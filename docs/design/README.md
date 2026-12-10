@@ -17,6 +17,11 @@ disagree with the tokens of the selfhostr guidelines, the mockups win.
 
 The other boards of the canvas (Focus, Triage, Comptes) were dropped and are not kept here.
 
+The boards follow the type scale and spacing of `packages/tokens`: five font sizes (11, 12, 13, 14 and
+18 px, by role), padding, margin and gap on a 4 px grid, one height per kind of control (32, 28, 24 px). They
+were moved to it together with the app, one step smaller and denser than the first drawings, at the user's
+request. Avatar initials, emoji and file-type plates keep the size of their glyph.
+
 ## Reading a mockup
 
 Each file is a board of the design tool: plain HTML and inline styles, with `<sc-for>`, `<sc-if>` and

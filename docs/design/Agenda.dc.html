@@ -15,10 +15,10 @@ body{margin:0;background:#07080a}
 a{color:#eceef1}a:hover{color:#ffffff}
 .ico{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .sico{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.item{display:flex;align-items:center;gap:10px;height:32px;padding:0 10px;border-radius:8px;color:#8a919c;font-size:14px;text-decoration:none}
-.iconbtn{width:34px;height:34px;border:0;border-radius:8px;background:transparent;color:#8a919c;display:flex;align-items:center;justify-content:center;cursor:pointer}
-.appbtn{width:34px;height:34px;border:0;border-radius:8px;background:transparent;color:#8a919c;display:flex;align-items:center;justify-content:center;cursor:pointer}
-.seg{border:0;border-radius:6px;padding:5px 12px;background:transparent;color:#8a919c;font:500 13px Inter,sans-serif;cursor:pointer}
+.item{display:flex;align-items:center;gap:12px;height:32px;padding:0 12px;border-radius:8px;color:#8a919c;font-size:13px;text-decoration:none}
+.iconbtn{width:32px;height:32px;border:0;border-radius:8px;background:transparent;color:#8a919c;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.appbtn{width:32px;height:32px;border:0;border-radius:8px;background:transparent;color:#8a919c;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.seg{border:0;border-radius:6px;padding:4px 12px;background:transparent;color:#8a919c;font:500 13px Inter,sans-serif;cursor:pointer}
 .mday{width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-size:12px;border-radius:50%;color:#8a919c}
 </style>
 </helmet>
@@ -26,14 +26,14 @@ a{color:#eceef1}a:hover{color:#ffffff}
 
   <aside style="width: 260px; flex-shrink: 0; display: flex; flex-direction: column; border-right: 1px solid #16191e">
     <div style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2px; padding: 16px 12px">
-      <button style="height: 40px; border: 0; border-radius: 10px; background: #eceef1; color: #07080a; font: 600 14px Inter, sans-serif; display: flex; align-items: center; gap: 8px; padding: 0 14px; cursor: pointer; margin-bottom: 16px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Nouvel événement</button>
+      <button style="height: 36px; border: 0; border-radius: 10px; background: #eceef1; color: #07080a; font: 600 13px Inter, sans-serif; display: flex; align-items: center; gap: 8px; padding: 0 16px; cursor: pointer; margin-bottom: 16px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Nouvel événement</button>
 
       <section aria-label="Décembre 2026" style="padding: 0 4px 16px">
         <div style="display: flex; align-items: center; justify-content: space-between; padding: 0 4px 8px">
-          <span style="font-size: 14px; font-weight: 600">Décembre 2026</span>
+          <span style="font-size: 13px; font-weight: 600">Décembre 2026</span>
           <span style="display: flex; gap: 2px">
-            <button class="iconbtn" aria-label="Mois précédent" style="width: 26px; height: 26px"><svg class="sico" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 7-5 5 5 5"></path></svg></button>
-            <button class="iconbtn" aria-label="Mois suivant" style="width: 26px; height: 26px"><svg class="sico" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 7 5 5-5 5"></path></svg></button>
+            <button class="iconbtn" aria-label="Mois précédent" style="width: 24px; height: 24px"><svg class="sico" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 7-5 5 5 5"></path></svg></button>
+            <button class="iconbtn" aria-label="Mois suivant" style="width: 24px; height: 24px"><svg class="sico" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 7 5 5-5 5"></path></svg></button>
           </span>
         </div>
         <div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); justify-items: center; row-gap: 2px">
@@ -42,7 +42,7 @@ a{color:#eceef1}a:hover{color:#ffffff}
         </div>
       </section>
 
-      <p style="margin: 0 10px 6px; font-size: 12px; color: #7a818c">Agendas</p>
+      <p style="margin: 0 12px 4px; font-size: 12px; color: #7a818c">Agendas</p>
       <sc-for list="{{calendars}}" as="c" hint-placeholder-count="4">
         <label class="item" style="cursor: pointer">
           <input type="checkbox" checked aria-label="{{c.name}}" style="width: 14px; height: 14px; margin: 0; accent-color: #eceef1">
@@ -51,8 +51,8 @@ a{color:#eceef1}a:hover{color:#ffffff}
       </sc-for>
     </div>
 
-    <div style="display: flex; align-items: center; gap: 4px; height: 56px; padding: 0 10px 0 12px; border-top: 1px solid #16191e">
-      <button aria-label="Profil et réglages" style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 6px; border: 0; border-radius: 9px; background: transparent; color: #eceef1; font: 500 14px Inter, sans-serif; cursor: pointer">
+    <div style="display: flex; align-items: center; gap: 4px; height: 56px; padding: 0 12px 0 12px; border-top: 1px solid #16191e">
+      <button aria-label="Profil et réglages" style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 8px; border: 0; border-radius: 9px; background: transparent; color: #eceef1; font: 500 13px Inter, sans-serif; cursor: pointer">
         <span aria-hidden="true" style="width: 28px; height: 28px; border-radius: 50%; background: #23272e; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600">N</span>Noé
       </button>
       <button class="appbtn" aria-label="Courrier"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m3 7 9 6 9-6"></path></svg></button>
@@ -80,7 +80,7 @@ a{color:#eceef1}a:hover{color:#ffffff}
     <div style="display: grid; grid-template-columns: 56px repeat(7, minmax(0, 1fr)); border-bottom: 1px solid #16191e">
       <span></span>
       <sc-for list="{{days}}" as="d" hint-placeholder-count="7">
-        <div style="display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0">
+        <div style="display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0">
           <span style="font-size: 12px; color: #8a919c">{{d.name}}</span>
           <span style="width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 600; {{d.style}}">{{d.n}}</span>
         </div>
@@ -96,7 +96,7 @@ a{color:#eceef1}a:hover{color:#ffffff}
       <sc-for list="{{days}}" as="d" hint-placeholder-count="7">
         <div style="position: relative; border-left: 1px solid #16191e; background-image: repeating-linear-gradient(to bottom, #16191e 0, #16191e 1px, transparent 1px, transparent 60px); {{d.colStyle}}">
           <sc-for list="{{d.events}}" as="e" hint-placeholder-count="1">
-            <a href="#" style="position: absolute; left: 4px; right: 4px; top: {{e.top}}px; height: {{e.h}}px; box-sizing: border-box; padding: 6px 8px; border-radius: 8px; background: #16191e; border: 1px solid #2c3340; text-decoration: none; color: #eceef1; font-size: 12px; display: flex; flex-direction: column; gap: 2px; overflow: hidden">
+            <a href="#" style="position: absolute; left: 4px; right: 4px; top: {{e.top}}px; height: {{e.h}}px; box-sizing: border-box; padding: 4px 8px; border-radius: 8px; background: #16191e; border: 1px solid #2c3340; text-decoration: none; color: #eceef1; font-size: 12px; display: flex; flex-direction: column; gap: 2px; overflow: hidden">
               <span style="font-weight: 600">{{e.title}}</span>
               <span style="color: #8a919c">{{e.time}}</span>
               <sc-if value="{{e.loc}}" hint-placeholder-val="{{ false }}"><span style="display: flex; align-items: center; gap: 4px; color: #c9cdd3"><svg viewBox="0 0 24 24" aria-hidden="true" style="width: 12px; height: 12px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2"><path d="M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z"></path><circle cx="12" cy="10" r="2.2"></circle></svg><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{e.loc}}</span></span></sc-if>

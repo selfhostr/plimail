@@ -3,7 +3,7 @@
   flex-shrink: 0;
   align-items: center;
   gap: var(--space-4);
-  height: 34px;
+  height: var(--size-control);
   padding: 0 var(--space-8);
   border-bottom: 1px solid var(--c-line);
   background: var(--c-surface-2);
@@ -23,7 +23,7 @@
 
 .action {
   margin-left: auto;
-  padding: 3px 10px;
+  padding: 2px 12px;
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-chip);
   background: transparent;

@@ -8,8 +8,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 18px 0 var(--space-2);
-  padding: 0 var(--space-2) 0 var(--space-5);
+  margin: 16px 0 var(--space-2);
+  padding: 0 var(--space-2) 0 var(--space-6);
 }
 
 .title {
@@ -21,8 +21,8 @@
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  margin: var(--space-3) var(--space-2) 0;
-  padding: var(--space-5);
+  margin: var(--space-2) var(--space-2) 0;
+  padding: var(--space-4) var(--space-6);
   border: 1px dashed var(--c-line-strong);
   border-radius: var(--radius-block);
   color: var(--c-ink-2);
@@ -34,7 +34,7 @@
   border: 0;
   background: transparent;
   color: var(--c-ink);
-  font: var(--fs-base) var(--font-ui);
+  font: var(--fs-md) var(--font-ui);
   outline: none;
 }
 

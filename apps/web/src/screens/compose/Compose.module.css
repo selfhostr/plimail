@@ -13,7 +13,7 @@
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-4);
   height: 56px;
   padding: 0 var(--space-8) 0 48px;
   border-bottom: 1px solid var(--c-line);
@@ -76,7 +76,7 @@
   flex-shrink: 0;
   align-items: center;
   gap: var(--space-6);
-  min-height: 46px;
+  min-height: 40px;
   border-bottom: 1px solid var(--c-line);
 }
 
@@ -119,7 +119,7 @@
   border: 0;
   background: transparent;
   color: var(--c-ink);
-  font: var(--fs-base) var(--font-ui);
+  font: var(--fs-md) var(--font-ui);
   text-align: left;
   cursor: pointer;
   outline: none;
@@ -151,16 +151,16 @@
   flex: 1;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) 0;
+  gap: var(--space-4);
+  padding: var(--space-2) 0;
 }
 
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-4);
   height: 28px;
-  padding: 0 var(--space-3) 0 var(--space-2);
+  padding: 0 var(--space-4) 0 var(--space-2);
   border-radius: 14px;
   background: var(--c-line);
   font-size: var(--fs-md);
@@ -213,7 +213,7 @@
   border: 0;
   background: transparent;
   color: var(--c-ink);
-  font: var(--fs-base) var(--font-ui);
+  font: var(--fs-md) var(--font-ui);
   outline: none;
 }
 
@@ -280,7 +280,7 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--space-7);
+  gap: var(--space-6);
   min-height: 0;
   padding: var(--space-4) 0 var(--space-8);
   overflow-y: auto;
@@ -311,13 +311,13 @@
 }
 
 .prose > * + * {
-  margin-top: var(--space-7);
+  margin-top: var(--space-6);
 }
 
 .prose ul,
 .prose ol {
   margin: 0;
-  padding-left: 22px;
+  padding-left: 24px;
 }
 
 .prose li > p + p {
@@ -356,8 +356,8 @@
 .files {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3);
-  margin: var(--space-3) 0 0;
+  gap: var(--space-4);
+  margin: var(--space-2) 0 0;
   padding: 0;
   list-style: none;
 }
@@ -365,9 +365,9 @@
 .file {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  height: 26px;
-  padding: 0 var(--space-2) 0 var(--space-3);
+  gap: var(--space-4);
+  height: var(--size-chip);
+  padding: 0 var(--space-2) 0 var(--space-4);
   border-radius: var(--radius-chip);
   background: var(--c-surface-2);
   color: var(--c-ink);
@@ -395,7 +395,7 @@
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: var(--space-5);
+  gap: var(--space-6);
   height: 68px;
   border-top: 1px solid var(--c-line);
 }
@@ -417,8 +417,8 @@
 .textBtn {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  height: 34px;
+  gap: var(--space-4);
+  height: var(--size-control);
   padding: 0 var(--space-6);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-control);
@@ -441,7 +441,7 @@
 .sendSplit {
   display: flex;
   align-items: stretch;
-  height: 38px;
+  height: var(--size-control);
   border-radius: var(--radius-block);
   background: var(--c-primary);
   color: var(--c-on-primary);
@@ -456,7 +456,7 @@
   border-radius: var(--radius-block) 0 0 var(--radius-block);
   background: transparent;
   color: inherit;
-  font: var(--fw-semibold) var(--fs-base) var(--font-ui);
+  font: var(--fw-semibold) var(--fs-md) var(--font-ui);
   cursor: pointer;
 }
 
@@ -556,12 +556,12 @@
 }
 
 .menuItem {
-  padding: var(--space-5) var(--space-6);
+  padding: var(--space-4) var(--space-6);
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--c-ink);
-  font: var(--fs-base) var(--font-ui);
+  font: var(--fs-md) var(--font-ui);
   text-align: left;
   cursor: pointer;
   outline: none;
@@ -582,8 +582,8 @@
 }
 
 .popInput {
-  height: 34px;
-  padding: 0 var(--space-5);
+  height: var(--size-control);
+  padding: 0 var(--space-6);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-control);
   background: var(--c-surface-2);
@@ -609,7 +609,7 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
-  padding: var(--space-4) var(--space-5);
+  padding: var(--space-4) var(--space-6);
   border-radius: var(--radius-item);
   cursor: pointer;
   outline: none;
@@ -621,7 +621,7 @@
 }
 
 .suggestionName {
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
 }
 
 .suggestionEmail {
@@ -672,8 +672,8 @@
 }
 
 .danger {
-  height: 34px;
-  padding: 0 var(--space-7);
+  height: var(--size-control);
+  padding: 0 var(--space-8);
   border: 0;
   border-radius: var(--radius-control);
   background: var(--c-warning);
@@ -698,7 +698,7 @@
   align-items: center;
   gap: var(--space-4);
   height: 40px;
-  padding: 0 var(--space-4) 0 var(--space-7);
+  padding: 0 var(--space-4) 0 var(--space-8);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-block);
   background: var(--c-line);
@@ -798,7 +798,7 @@
 .signature {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-3);
+  gap: var(--space-4);
   color: var(--c-ink-2);
   font-size: var(--fs-md);
   line-height: 1.5;
@@ -811,7 +811,7 @@
 
 .signatureImages {
   display: block;
-  margin-top: var(--space-3);
+  margin-top: var(--space-2);
 }
 
 .signatureNote {
@@ -845,7 +845,7 @@
 
 .quoteToggle {
   height: 20px;
-  padding: 0 var(--space-3);
+  padding: 0 var(--space-4);
   border: 0;
   border-radius: var(--radius-item);
   background: var(--c-line);
@@ -871,7 +871,7 @@
 .attachArea {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
 
 .attachLimit {
@@ -914,7 +914,7 @@
   outline-offset: -16px;
   background: var(--c-canvas);
   color: var(--c-ink);
-  font: var(--fw-medium) var(--fs-base) var(--font-ui);
+  font: var(--fw-medium) var(--fs-md) var(--font-ui);
   pointer-events: none;
 }
 
@@ -925,8 +925,8 @@
 }
 
 .primaryBtn {
-  height: 34px;
-  padding: 0 var(--space-7);
+  height: var(--size-control);
+  padding: 0 var(--space-8);
   border: 0;
   border-radius: var(--radius-control);
   background: var(--c-primary);
@@ -1000,7 +1000,7 @@
 
 .window .header {
   height: 48px;
-  padding: 0 var(--space-3) 0 var(--space-7);
+  padding: 0 var(--space-4) 0 var(--space-8);
   cursor: grab;
   touch-action: none;
   user-select: none;
@@ -1011,12 +1011,12 @@
 }
 
 .window .title {
-  font-size: var(--fs-base);
+  font-size: var(--fs-md);
 }
 
 .window .form {
   max-width: none;
-  padding: var(--space-1) var(--space-7) 0;
+  padding: var(--space-1) var(--space-8) 0;
 }
 
 .window[data-minimized="true"] .pane > :not(.header) {
@@ -1054,7 +1054,7 @@
 .popupDone {
   margin: auto;
   color: var(--c-ink-2);
-  font: var(--fs-base) var(--font-ui);
+  font: var(--fs-md) var(--font-ui);
 }
 
 .menu {
@@ -1072,7 +1072,7 @@
 .toolSep {
   width: 1px;
   height: 18px;
-  margin: 0 var(--space-3);
+  margin: 0 var(--space-4);
   background: var(--c-line-strong);
 }
 

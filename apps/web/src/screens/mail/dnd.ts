@@ -101,7 +101,7 @@ export function setRowDragImage(e: DragEvent, count: number) {
       borderRadius: '11px',
       background: 'var(--c-primary)',
       color: 'var(--c-on-primary)',
-      font: '600 12px var(--font-ui)',
+      font: '600 var(--fs-sm) var(--font-ui)',
       textAlign: 'center',
     });
     ghost.append(badge);
@@ -138,7 +138,7 @@ export function setFolderDragImage(e: DragEvent, label: string, subfolders: stri
     background: 'var(--c-surface-2)',
     boxShadow: 'var(--shadow-float)',
     color: 'var(--c-ink)',
-    font: '500 13px var(--font-ui)',
+    font: '500 var(--fs-md) var(--font-ui)',
     whiteSpace: 'nowrap',
     pointerEvents: 'none',
   });
@@ -168,7 +168,7 @@ export function setFolderDragImage(e: DragEvent, label: string, subfolders: stri
   if (subfolders) {
     const more = document.createElement('span');
     more.textContent = subfolders;
-    Object.assign(more.style, { flexShrink: '0', color: 'var(--c-ink-2)', fontSize: '12px' });
+    Object.assign(more.style, { flexShrink: '0', color: 'var(--c-ink-2)', fontSize: 'var(--fs-sm)' });
     pill.append(more);
   }
   document.body.append(pill);

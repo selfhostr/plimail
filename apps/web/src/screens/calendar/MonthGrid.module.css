@@ -13,7 +13,7 @@
 }
 
 .dow {
-  padding: var(--space-5) var(--space-6);
+  padding: var(--space-4) var(--space-6);
   color: var(--c-ink-2);
   font-size: var(--fs-sm);
 }
@@ -32,7 +32,7 @@
   min-height: 0;
   flex-direction: column;
   gap: var(--space-1);
-  padding: var(--space-3) var(--space-3) var(--space-2);
+  padding: var(--space-2) var(--space-4) var(--space-2);
   overflow: hidden;
   border-top: 1px solid var(--c-line);
   border-left: 1px solid var(--c-line);
@@ -72,8 +72,8 @@
   align-items: center;
   justify-content: center;
   align-self: flex-start;
-  width: 26px;
-  height: 26px;
+  width: var(--size-chip);
+  height: var(--size-chip);
   flex-shrink: 0;
   padding: 0;
   border: 0;
@@ -102,10 +102,10 @@
 .event {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-4);
   height: 20px;
   flex-shrink: 0;
-  padding: 0 var(--space-3);
+  padding: 0 var(--space-4);
   border: 0;
   border-radius: var(--radius-chip);
   background: transparent;
@@ -149,7 +149,7 @@
 .more {
   align-self: flex-start;
   height: 18px;
-  padding: 0 var(--space-3);
+  padding: 0 var(--space-4);
   border: 0;
   background: transparent;
   color: var(--c-ink-2);

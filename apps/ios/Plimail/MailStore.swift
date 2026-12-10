@@ -36,6 +36,8 @@ final class MailStore {
     let client: PlimailClient
     let user: User
     private(set) var accounts: [MailAccount] = []
+    /// What the mail screens follow of the user's preferences (the sender's address beside the name).
+    private(set) var preferences = MailPreferences()
     var compose: ComposeRequest?
     /// Moves when the composer saved, deleted or sent a message: the lists read their mailbox again.
     private(set) var revision = 0
@@ -68,6 +70,8 @@ final class MailStore {
             let loaded = try await client.accounts()
             accounts = loaded
             remember { await $0.save(accounts: loaded) }
+            // Unreadable, the defaults stay: the address shown, as on the web.
+            if let read = try? await client.mailPreferences() { preferences = read }
         } catch {
             await restoreAccounts()
             throw error

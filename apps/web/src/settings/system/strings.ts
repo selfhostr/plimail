@@ -1,5 +1,6 @@
 // Texts of Réglages > Système: the administration link, À propos and Quoi de neuf.
-export const y = {
+import { defineStrings } from '../../i18n/core.ts';
+export const y = defineStrings('settings.system.strings.y', {
   diagTitle: 'Rapport de diagnostic',
   diagInfo:
     'Versions, état du serveur et de la synchronisation de chaque compte, erreurs récentes. Les comptes y sont désignés par un code : aucun mot de passe, jeton, adresse, nom de compte, serveur ni message n’y figure.',
@@ -32,7 +33,7 @@ export const y = {
   credits: "Écrit par @laupernoe et @Theroxat, avec l'aide de Claude.",
   newsIntro: (v: string) => `Version ${v} de l'application web.`,
   newsEmpty: 'Aucune nouveauté à afficher.',
-};
+});
 
 /** What Plimail is built with, and under which licence each piece is distributed. */
 export const thirdParty: { name: string; license: string; url: string }[] = [

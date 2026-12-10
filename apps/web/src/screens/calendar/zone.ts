@@ -1,7 +1,8 @@
 // Calendar dates and times through `Intl` only. A calendar day is a `Date` at UTC midnight (arithmetic on
 // it never meets a DST change); an instant is read in a zone with `Intl.DateTimeFormat`.
 
-export const LOCALE = 'fr';
+import { locale } from '../../i18n/core.ts';
+
 export const DAY_MS = 86_400_000;
 export const DAY_MINUTES = 1440;
 
@@ -97,15 +98,15 @@ const utc = { timeZone: 'UTC' } as const;
 
 export function monthTitle(month: Date): string {
   return capitalize(
-    new Intl.DateTimeFormat(LOCALE, { ...utc, month: 'long', year: 'numeric' }).format(month),
+    new Intl.DateTimeFormat(locale(), { ...utc, month: 'long', year: 'numeric' }).format(month),
   );
 }
 
 /** "30 nov. – 6 déc. 2026". */
 export function weekTitle(monday: Date): string {
   const sunday = addDays(monday, 6);
-  const dm = new Intl.DateTimeFormat(LOCALE, { ...utc, day: 'numeric', month: 'short' });
-  const y = new Intl.DateTimeFormat(LOCALE, { ...utc, year: 'numeric' });
+  const dm = new Intl.DateTimeFormat(locale(), { ...utc, day: 'numeric', month: 'short' });
+  const y = new Intl.DateTimeFormat(locale(), { ...utc, year: 'numeric' });
   const startYear = y.format(monday);
   const endYear = y.format(sunday);
   const start = startYear === endYear ? dm.format(monday) : `${dm.format(monday)} ${startYear}`;
@@ -113,20 +114,20 @@ export function weekTitle(monday: Date): string {
 }
 
 export function weekdayShort(day: Date): string {
-  return new Intl.DateTimeFormat(LOCALE, { ...utc, weekday: 'short' }).format(day);
+  return new Intl.DateTimeFormat(locale(), { ...utc, weekday: 'short' }).format(day);
 }
 
 export function weekdayNarrow(day: Date): string {
-  return new Intl.DateTimeFormat(LOCALE, { ...utc, weekday: 'narrow' }).format(day).toUpperCase();
+  return new Intl.DateTimeFormat(locale(), { ...utc, weekday: 'narrow' }).format(day).toUpperCase();
 }
 
 export function dayNumber(day: Date): string {
-  return new Intl.DateTimeFormat(LOCALE, { ...utc, day: 'numeric' }).format(day);
+  return new Intl.DateTimeFormat(locale(), { ...utc, day: 'numeric' }).format(day);
 }
 
 /** "mardi 1 décembre 2026". */
 export function dayLong(day: Date): string {
-  return new Intl.DateTimeFormat(LOCALE, {
+  return new Intl.DateTimeFormat(locale(), {
     ...utc,
     weekday: 'long',
     day: 'numeric',
@@ -136,7 +137,7 @@ export function dayLong(day: Date): string {
 }
 
 export function timeLabel(instant: Date, zone: string): string {
-  return new Intl.DateTimeFormat(LOCALE, { timeZone: zone, hour: '2-digit', minute: '2-digit' }).format(
+  return new Intl.DateTimeFormat(locale(), { timeZone: zone, hour: '2-digit', minute: '2-digit' }).format(
     instant,
   );
 }

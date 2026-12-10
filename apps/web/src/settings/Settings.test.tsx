@@ -99,9 +99,10 @@ describe('settings saving', () => {
     const box = await screen.findByRole('region', { name: 'Expéditeurs de confiance' });
     expect(
       within(box)
-        .getAllByRole('listitem')
-        .map((li) => li.textContent),
-    ).toEqual(['Adressebob@news.example', 'Domaineshop.example', 'Domainecdn.example']);
+        .getAllByRole('button')
+        .map((b) => b.getAttribute('aria-label')),
+    ).toEqual(['Retirer bob@news.example', 'Retirer shop.example', 'Retirer cdn.example']);
+    expect(within(box).getAllByText('Domaine de confiance')).toHaveLength(2);
     await user.click(within(box).getByRole('button', { name: 'Retirer shop.example' }));
     await waitFor(() => expect(preferencePatches).toHaveLength(1));
     expect(preferencePatches[0]).toEqual({
@@ -113,11 +114,10 @@ describe('settings saving', () => {
     expect(preferencePatches[1]).toEqual({ imageWhitelist: { addresses: [], domains: ['cdn.example'] } });
   });
 
-  it('says so when no sender is trusted yet', async () => {
+  it('shows no list while no sender is trusted', async () => {
     await openGeneral();
-    const box = await screen.findByRole('region', { name: 'Expéditeurs de confiance' });
-    expect(within(box).queryAllByRole('listitem')).toHaveLength(0);
-    expect(within(box).getByText(/Aucun expéditeur de confiance/)).toBeTruthy();
+    await screen.findByRole('combobox', { name: 'Images distantes' });
+    expect(screen.queryByRole('region', { name: 'Expéditeurs de confiance' })).toBeNull();
   });
 
   it('turns the keyboard shortcuts off for real, and back on', async () => {

@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { tx } from './extra.ts';
 import { trc } from './moreStrings.ts';
 import s from './RecurrenceEditor.module.css';
 import {
@@ -12,7 +13,7 @@ import {
   monthlyModes,
   newRule,
   nthOf,
-  ordinals,
+  ordinal,
   type Rule,
   describe as sayRule,
   WEEKDAYS,
@@ -88,7 +89,7 @@ export function RecurrenceEditor({
   };
 
   const modes = modesOf(start, lenient).filter((m) => m === 'day' || rulesSupported);
-  const nth = ordinals[nthOf(start)] ?? '';
+  const nth = ordinal(nthOf(start));
   const monthlyLabel = (m: Monthly): string =>
     m === 'day'
       ? trc.monthly.day(start.getUTCDate())
@@ -104,7 +105,7 @@ export function RecurrenceEditor({
       <select
         id={`${id}-rep`}
         className={s.select}
-        aria-label="Répétition"
+        aria-label={tx.repeat}
         value={preset}
         disabled={disabled}
         aria-describedby={describedBy}

@@ -88,10 +88,7 @@ const screens: Screen[] = [
       ).toBeVisible();
     },
     act: async (page) => {
-      await page
-        .getByRole('button', { name: /Assistant|IA/ })
-        .first()
-        .click();
+      await page.getByRole('button', { name: 'Assistant IA', exact: true }).click();
       await expect(page.getByRole('dialog').first()).toBeVisible();
     },
   },

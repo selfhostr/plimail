@@ -149,3 +149,33 @@ private func query(_ transport: FixtureTransport) -> [URLQueryItem] {
         #expect(Draft.resuming(noUid, body: body) == nil, "without a uid a save could not replace it")
     }
 }
+
+@Suite struct ListNames {
+    private let own: Set<String> = ["alex@example.org"]
+
+    private func sent(to: [MailAddress]?) -> MessageSummary {
+        MessageSummary(
+            id: "s", accountId: "a", subject: nil, fromName: "Alex Martin", fromEmail: "Alex@Example.org ", date: nil,
+            snippet: nil, isRead: true, to: to)
+    }
+
+    /// In Envoyés every row read the user's own name: mail the user sent names who it went to, as on the web.
+    @Test func sentMailNamesWhoItWentTo() {
+        let mathieu = MailAddress(name: "Mathieu", email: "m@x.test")
+        #expect(sent(to: [mathieu]).listName(ownAddresses: own) == "Mathieu")
+        #expect(sent(to: [mathieu, MailAddress(email: "s@x.test")]).listName(ownAddresses: own) == "Mathieu, s@x.test")
+        #expect(sent(to: [MailAddress(name: "Alex", email: "ALEX@example.org")]).listName(ownAddresses: own) == "Alex Martin")
+        #expect(sent(to: nil).listName(ownAddresses: own) == "Alex Martin")
+        let received = MessageSummary(
+            id: "r", accountId: "a", subject: nil, fromName: "Mathieu", fromEmail: "m@x.test", date: nil, snippet: nil,
+            isRead: true, to: [MailAddress(email: "alex@example.org")])
+        #expect(received.listName(ownAddresses: own) == "Mathieu")
+    }
+
+    @Test func listRowsCarryTheirRecipients() async throws {
+        let (client, _) = try await signedIn()
+        let drafts = try await client.messagePage(accountId: personnel, mailboxPath: "Drafts")
+        #expect(drafts.messages.first?.to == [MailAddress(name: "Jonas Weber", email: "jonas@example.com")])
+        #expect(drafts.messages.first?.listName(ownAddresses: ["alex@example.org"]) == "Jonas Weber")
+    }
+}

@@ -250,12 +250,18 @@ extension MessageSummary {
     init(_ row: Components.Schemas.MessageListItem) {
         self.init(
             id: row.id, accountId: row.accountId, subject: row.subject, fromName: row.fromName, fromEmail: row.fromEmail, date: row.date,
-            snippet: row.snippet, isRead: row.isRead, isStarred: row.isStarred, hasAttachments: row.hasAttachments)
+            snippet: row.snippet, isRead: row.isRead, isStarred: row.isStarred, hasAttachments: row.hasAttachments,
+            to: Self.addresses(row.toAddresses))
     }
 
     init(_ row: Components.Schemas.ThreadListItem) {
         self.init(
             id: row.id, accountId: row.accountId, subject: row.subject, fromName: row.fromName, fromEmail: row.fromEmail, date: row.date,
-            snippet: row.snippet, isRead: row.isRead, isStarred: row.isStarred, hasAttachments: row.hasAttachments)
+            snippet: row.snippet, isRead: row.isRead, isStarred: row.isStarred, hasAttachments: row.hasAttachments,
+            to: Self.addresses(row.toAddresses))
+    }
+
+    static func addresses(_ list: [Components.Schemas.MailAddress]?) -> [MailAddress] {
+        (list ?? []).map { MailAddress(name: $0.name, email: $0.email) }
     }
 }

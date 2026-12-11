@@ -47,7 +47,7 @@ export function Upcoming({ now = new Date() }: { now?: Date }) {
             <IconChevronDown size="sm" className={s.chevron} />
           )}
         </AriaButton>
-        {calendars.data && calendars.data.length > 1 ? (
+        {calendars.data ? (
           <MenuTrigger>
             <AriaButton
               className={s.filter}
@@ -63,7 +63,13 @@ export function Upcoming({ now = new Date() }: { now?: Date }) {
                 selectionMode="single"
                 disallowEmptySelection
                 selectedKeys={[chosen || 'all']}
-                onAction={(key) => patch.mutate({ upcomingCalendarId: key === 'all' ? '' : String(key) })}
+                onAction={(key) =>
+                  patch.mutate(
+                    key === 'hide'
+                      ? { upcomingEnabled: false }
+                      : { upcomingCalendarId: key === 'all' ? '' : String(key) },
+                  )
+                }
               >
                 <MenuItem id="all" className={s.menuItem} textValue={t.upcomingFilter.all}>
                   {t.upcomingFilter.all}
@@ -78,6 +84,9 @@ export function Upcoming({ now = new Date() }: { now?: Date }) {
                     {c.name}
                   </MenuItem>
                 ))}
+                <MenuItem id="hide" className={s.menuItem} textValue={t.upcomingFilter.hide}>
+                  {t.upcomingFilter.hide}
+                </MenuItem>
               </Menu>
             </Popover>
           </MenuTrigger>

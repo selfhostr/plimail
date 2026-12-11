@@ -22,5 +22,9 @@ export const c: Shape<typeof fr> = {
   defaultCalendar: 'Calendario predefinito',
   defaultCalendarHint: 'Quello per un nuovo evento. Altrimenti, l’ultimo calendario usato.',
   tasks: 'Mostra le attività',
+  upcoming: 'Mostra «In arrivo»',
+  upcomingHint: 'Nella barra laterale della posta, sotto le cartelle.',
+  upcomingSource: 'Calendario di «In arrivo»',
+  allCalendars: 'Tutti i calendari',
   lastUsed: 'L’ultimo usato',
 };

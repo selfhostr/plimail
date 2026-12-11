@@ -70,6 +70,28 @@ describe('settings calendar', () => {
     );
   });
 
+  it('turns the « À venir » tile of the mail sidebar off, on by default', async () => {
+    const user = userEvent.setup();
+    await renderApp('/settings/calendar');
+    const toggle = await screen.findByRole('switch', { name: 'Afficher « À venir »' });
+    expect((toggle as HTMLInputElement).checked).toBe(true);
+    await user.click(toggle);
+    await waitFor(() => expect(preferencePatches).toEqual([{ upcomingEnabled: false }]));
+  });
+
+  it('chooses the calendar that feeds « À venir », « Tous » writing an empty id', async () => {
+    const user = userEvent.setup();
+    await renderApp('/settings/calendar');
+    const select = await screen.findByRole('combobox', { name: 'Agenda de « À venir »' });
+    expect(within(select).getAllByRole('option')[0]?.textContent).toBe('Tous les agendas');
+    const first = within(select).getAllByRole('option')[1] as HTMLOptionElement;
+    await user.selectOptions(select, first.value);
+    await user.selectOptions(select, '');
+    await waitFor(() =>
+      expect(preferencePatches).toEqual([{ upcomingCalendarId: first.value }, { upcomingCalendarId: '' }]),
+    );
+  });
+
   it('writes the default calendar to the preferences, and an empty one for « le dernier utilisé »', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/calendar');

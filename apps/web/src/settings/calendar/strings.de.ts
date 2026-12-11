@@ -22,5 +22,9 @@ export const c: Shape<typeof fr> = {
   defaultCalendar: 'Standardkalender',
   defaultCalendarHint: 'Der Kalender für einen neuen Termin. Sonst der zuletzt verwendete.',
   tasks: 'Aufgaben anzeigen',
+  upcoming: '„Demnächst“ anzeigen',
+  upcomingHint: 'In der Seitenleiste der Mail, unter den Ordnern.',
+  upcomingSource: 'Kalender für „Demnächst“',
+  allCalendars: 'Alle Kalender',
   lastUsed: 'Der zuletzt verwendete',
 };

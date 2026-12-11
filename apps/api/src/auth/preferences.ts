@@ -47,6 +47,7 @@ const BOOLEAN_KEYS = [
   'showMobileAvatars',
   'gravatarAvatars',
   'tasksEnabled',
+  'upcomingEnabled',
   'showMessagePreviews',
   'showAccountColors',
   'sidebarAccountColors',

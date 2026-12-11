@@ -26,7 +26,7 @@ export function zoomAt(view: View, next: number, px: number, py: number): View {
   return { scale, x: px - (px - view.x) * k, y: py - (py - view.y) * k };
 }
 
-function IconMinus() {
+export function IconMinus() {
   return (
     <svg
       viewBox="0 0 24 24"

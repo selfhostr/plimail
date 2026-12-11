@@ -8,6 +8,7 @@ import type { z } from 'zod';
 import * as fx from './fixtures.ts';
 import * as mail from './mailFixtures.ts';
 import { echoFlags } from './onboardingMock.ts';
+import { previewFile } from './previewFixtures.ts';
 
 type In<S extends z.ZodType> = z.input<S>;
 
@@ -266,8 +267,15 @@ export const mailExtraHandlers = [
     const a = m?.attachments?.find((x) => x.part === String(params.part));
     if (!m || !a) return HttpResponse.json({ error: 'Attachment not found' }, { status: 404 });
     const inline = new URL(request.url).searchParams.get('inline') === '1';
-    const body = a.type === 'image/png' ? PNG : a.type === 'application/pdf' ? PDF : 'log\n';
-    return new HttpResponse(body, {
+    const file = previewFile(a.filename);
+    const body = file
+      ? file.bytes
+      : a.type === 'image/png'
+        ? PNG
+        : a.type === 'application/pdf'
+          ? PDF
+          : 'log\n';
+    return new HttpResponse(body as BodyInit, {
       headers: {
         'Content-Type': a.type,
         'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${a.filename}"`,

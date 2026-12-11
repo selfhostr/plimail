@@ -18,6 +18,12 @@ const GLYPHS: Record<string, string[]> = {
   'screens/compose/Compose.module.css': ['9px'],
   // Collapsed sidebar: the label of a button is hidden by a zero size.
   'shell/Shell.module.css': ['0'],
+  // A previewed document's text follows the viewer's zoom (--z) and its own headings' relative sizes.
+  'screens/mail/preview/Viewer.module.css': [
+    'calc(var(--fs-md) * var(--z, 1))',
+    'calc(var(--fs-lg) * var(--z, 1))',
+    '1.5em',
+  ],
   // The printed sheet of a mail, measured in points like paper.
   'screens/mail/actions/Extra.module.css': ['16pt', '10pt'],
 };

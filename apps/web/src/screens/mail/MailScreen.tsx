@@ -36,7 +36,7 @@ import { sortable } from './listSort.ts';
 import { useListWidth } from './listWidth.ts';
 import s from './MailScreen.module.css';
 import { MessageList, type PickMode } from './MessageList.tsx';
-import { MovePopover } from './MoveMenu.tsx';
+import { MovePopover, type MoveTarget } from './MoveMenu.tsx';
 import { useMarkAllRead } from './markAllRead.ts';
 import { usePendingOverlay } from './pendingOverlay.ts';
 import {
@@ -361,10 +361,10 @@ export function MailScreen({
     actions.archive(targets);
   };
 
-  const move = (targets: Entry[], path: string, label: string) => {
+  const move = (targets: Entry[], to: MoveTarget) => {
     if (targets.length === 0 || !requireNetwork()) return;
     leave(targets);
-    actions.move(targets, path, label);
+    actions.move(targets, to);
   };
 
   /**
@@ -406,8 +406,8 @@ export function MailScreen({
         : extend(from, orderIds, entry.id, mode === 'rangeAdd');
     });
 
-  useDropHandler(({ path, label }) => {
-    if (dragging) move(dragging, path, label);
+  useDropHandler((folder) => {
+    if (dragging) move(dragging, folder);
   });
   useLabelDropHandler((ids, labelId) => {
     if (!requireNetwork()) return;
@@ -498,7 +498,7 @@ export function MailScreen({
       }
       case 'move': {
         const list = targets();
-        if (list.length > 0 && new Set(list.map((e) => e.accountId)).size === 1) setMoving(true);
+        if (list.length > 0) setMoving(true);
         return;
       }
       case 'label': {
@@ -530,7 +530,7 @@ export function MailScreen({
   // The pane's handlers close over the cursor: kept under one identity, a cursor move does not re-render the pane.
   const paneArchive = useLatestFn((entry: Entry) => archive([entry]));
   const paneDelete = useLatestFn((entry: Entry) => void requestDelete([entry]));
-  const paneMove = useLatestFn((entry: Entry, path: string, label: string) => move([entry], path, label));
+  const paneMove = useLatestFn((entry: Entry, to: MoveTarget) => move([entry], to));
   const paneLeave = useLatestFn((entry: Entry) => leave([entry]));
 
   return (
@@ -553,7 +553,7 @@ export function MailScreen({
                   onStar={(starred) => actions.setStar(selected, starred, { undo: true })}
                   onArchive={() => archive(selected)}
                   onDelete={() => void requestDelete(selected)}
-                  onMove={(target) => move(selected, target.path, target.label)}
+                  onMove={(target) => move(selected, target)}
                 />
               ) : (
                 <div className={s.searchRow}>
@@ -619,11 +619,11 @@ export function MailScreen({
           {moving && targets()[0] ? (
             <MovePopover
               accountId={targets()[0]?.accountId as string}
-              currentFolders={[...new Set(targets().map((e) => e.folder))]}
+              current={targets().map((e) => ({ accountId: e.accountId, folder: e.folder }))}
               triggerRef={listPaneRef}
               isOpen={moving}
               onOpenChange={setMoving}
-              onMove={(target) => move(targets(), target.path, target.label)}
+              onMove={(target) => move(targets(), target)}
             />
           ) : null}
           {labelling ? (

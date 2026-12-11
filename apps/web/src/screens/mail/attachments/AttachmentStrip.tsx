@@ -11,6 +11,7 @@ import { plainName } from '../safety/attachments.ts';
 import { scanText } from '../safety/strings.ts';
 import type { BlockFile } from './AttachmentBlock.tsx';
 import b from './AttachmentStrip.module.css';
+import { fillFileDrag } from './dragFile.ts';
 import { at } from './strings.ts';
 
 type Props = {
@@ -69,7 +70,17 @@ export function AttachmentStrip({ messageId, files, zipHref, onPreview, onRisky,
       </div>
       <ul className={b.chips} ref={list} aria-label={at.strip} data-collapsed={open ? undefined : ''}>
         {files.map((f, i) => (
-          <li key={f.part} data-clipped={!open && i >= first ? '' : undefined} inert={!open && i >= first}>
+          <li
+            key={f.part}
+            data-clipped={!open && i >= first ? '' : undefined}
+            inert={!open && i >= first}
+            // As the tiles: a risky file is not draggable out, that would skip the question before a download.
+            draggable={f.risk ? undefined : true}
+            onDragStart={(e) => {
+              if (f.risk) return;
+              fillFileDrag(e.dataTransfer, f, attachmentUrl(messageId, f.part), window.location.origin);
+            }}
+          >
             <Chip messageId={messageId} file={f} onPreview={onPreview} onRisky={onRisky} />
           </li>
         ))}

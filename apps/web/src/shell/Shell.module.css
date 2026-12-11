@@ -253,8 +253,8 @@
   margin-bottom: var(--space-8);
 }
 
-/* One column of icons at every level: the chevron sits in the panel's left margin, and a subfolder's name
-   steps in after its icon (NameIndent in screens/mail/FolderNav.tsx), not the whole row. */
+/* The arrow sits just left of the icon it opens, so it follows the indentation; a subfolder's icon and name
+   steps in with its icon (indent in screens/mail/FolderNav.tsx), and its arrow with it. */
 .folderRow {
   /* The fold chevron's target is a square as tall as the row (28 px at least), in the margin left of the icons. */
   position: relative;
@@ -267,6 +267,11 @@
   position: absolute;
   top: 0;
   left: calc(var(--size-nav-item) * -1);
+}
+
+/* The accounts' arrow (.chevron), centred in its square: it has no row margin to pull it left here. */
+.fold .chevron {
+  margin-left: 0;
 }
 
 .fold {

@@ -16,6 +16,7 @@ const bank = id(7101);
 const poste = id(7102);
 const recraft = id(7103);
 const perso = accounts[0]?.id as string;
+const selfhostr = accounts[1]?.id as string;
 
 /** Every request the app sends, as "METHOD /path", and the JSON bodies of the writes. */
 let calls: string[] = [];
@@ -717,8 +718,10 @@ describe('reading', () => {
   it('shows the rest of the thread folded under the open message, and opens one in place', async () => {
     await renderApp('/mail');
     const user = userEvent.setup();
-    await user.click(await link(/^Mathieu \(3\), Re: shadow run G3/));
-    const others = await within(reading()).findByRole('region', { name: 'Autres messages du fil' });
+    await user.click(await link(/^Mathieu, moi, Re: shadow run G3/));
+    const others = await within(reading()).findByRole('region', {
+      name: '2 mails plus anciens de la conversation',
+    });
     const folded = within(others).getAllByRole('button', { expanded: false });
     expect(folded.map((b) => b.textContent)).toEqual([
       'MMoiJe regarde ce matin.08:15',
@@ -732,6 +735,51 @@ describe('reading', () => {
     );
     await user.click(within(others).getByRole('button', { expanded: true }));
     expect(within(reading()).getAllByTitle('Contenu du mail')).toHaveLength(1);
+  });
+
+  it('a conversation of four mails: its timeline newest first, the newest in a card, the unread one open', async () => {
+    const newest = id(7974);
+    await renderApp(`/mail/${selfhostr}/Exemples?m=${newest}`);
+    const user = userEvent.setup();
+    const row = await link(
+      /^Claire, moi, Marc, Re: Réservation de la salle polyvalente, 14 janvier, Conversation de 4 mails/,
+    );
+    expect(row).toBeTruthy();
+
+    const timeline = await within(reading()).findByRole('navigation', {
+      name: 'Mails de cette conversation',
+    });
+    expect(within(timeline).getByText('Cette conversation contient 4 mails')).toBeTruthy();
+    const chips = within(timeline).getAllByRole('button');
+    expect(chips.map((c) => c.textContent)).toEqual([
+      'CClaire10:24',
+      'MMarcHier',
+      'MMoi26 nov.',
+      'CClaire26 nov.',
+    ]);
+    expect(chips.map((c) => c.getAttribute('aria-current'))).toEqual(['true', null, null, null]);
+
+    // The newest mail's files under its own body; the older ones behind the separator.
+    expect(
+      within(reading()).getByRole('link', { name: 'Télécharger contrat-location-signe.pdf' }),
+    ).toBeTruthy();
+    const older = within(reading()).getByRole('region', { name: '3 mails plus anciens de la conversation' });
+    // Marc's mail was unread: open from the start, and read now.
+    await waitFor(() => expect(within(reading()).getAllByTitle('Contenu du mail')).toHaveLength(2));
+    expect(within(older).getByTitle('Contenu du mail').getAttribute('src')).toBe(
+      `/api/mail/messages/${id(7973)}/render?theme=dark`,
+    );
+    await waitFor(() => expect(calls).toContain(`PATCH /api/mail/messages/${id(7973)}/read`));
+    for (const folded of [/Oui, elle est libre/, /La salle polyvalente est-elle/])
+      expect(within(older).getByRole('button', { name: folded }).getAttribute('aria-expanded')).toBe('false');
+
+    // The oldest from the timeline: it opens in place, with its file, and the timeline marks it.
+    await user.click(chips[3] as HTMLElement);
+    await waitFor(() => expect(within(reading()).getAllByTitle('Contenu du mail')).toHaveLength(3));
+    expect(within(older).getByRole('link', { name: 'Télécharger plan-de-salle.pdf' })).toBeTruthy();
+    expect(chips[3]?.getAttribute('aria-current')).toBe('true');
+    expect(chips[0]?.getAttribute('aria-current')).toBeNull();
+    expect(document.activeElement?.id).toBe(`mail-${id(7971)}`);
   });
 
   it('says remote images are blocked, shows them once, or always for the sender', async () => {

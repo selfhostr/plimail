@@ -1,37 +1,58 @@
 import { describe, expect, it } from 'vitest';
-import { emptySelection, extend, prune, toggle } from './selection.ts';
+import { emptySelection, extend, extendTo, only, prune, toggle } from './selection.ts';
 
 const order = ['a', 'b', 'c', 'd', 'e'];
+const ids = (s: { ids: ReadonlySet<string> }) => [...s.ids].sort();
 
 describe('selection', () => {
   it('toggles one message and remembers it as the anchor', () => {
     const one = toggle(emptySelection, 'b');
-    expect([...one.ids]).toEqual(['b']);
+    expect(ids(one)).toEqual(['b']);
     expect(one.anchor).toBe('b');
-    expect([...toggle(one, 'b').ids]).toEqual([]);
+    expect(ids(toggle(one, 'b'))).toEqual([]);
   });
 
-  it('adds the range from the anchor, in either direction', () => {
-    const from = toggle(emptySelection, 'b');
-    expect([...extend(from, order, 'd').ids].sort()).toEqual(['b', 'c', 'd']);
-    const back = toggle(emptySelection, 'd');
-    expect([...extend(back, order, 'a').ids].sort()).toEqual(['a', 'b', 'c', 'd']);
+  it('a plain click selects nothing but is the anchor, and Ctrl click then keeps the opened message', () => {
+    const clicked = only('b');
+    expect(clicked.ids.size).toBe(0);
+    expect(ids(toggle(clicked, 'd'))).toEqual(['b', 'd']);
+    expect(ids(toggle(clicked, 'b'))).toEqual(['b']);
   });
 
-  it('keeps what was picked before the range', () => {
+  it('Shift click replaces the selection with the range from the anchor, in either direction', () => {
+    expect(ids(extend(only('b'), order, 'd'))).toEqual(['b', 'c', 'd']);
+    expect(ids(extend(only('d'), order, 'a'))).toEqual(['a', 'b', 'c', 'd']);
+    const pivot = extend(only('c'), order, 'e');
+    expect(ids(extend(pivot, order, 'a'))).toEqual(['a', 'b', 'c']);
+    expect(pivot.anchor).toBe('c');
+  });
+
+  it('Ctrl+Shift click keeps what was picked before the range', () => {
     const picked = toggle(toggle(emptySelection, 'a'), 'c');
-    expect([...extend(picked, order, 'e').ids].sort()).toEqual(['a', 'c', 'd', 'e']);
+    expect(ids(extend(picked, order, 'e', true))).toEqual(['a', 'c', 'd', 'e']);
+    expect(ids(extend(picked, order, 'e'))).toEqual(['c', 'd', 'e']);
   });
 
   it('toggles when there is no anchor to extend from', () => {
-    expect([...extend(emptySelection, order, 'c').ids]).toEqual(['c']);
+    expect(ids(extend(emptySelection, order, 'c'))).toEqual(['c']);
+    expect(ids(extend(only('zz'), order, 'c'))).toEqual(['c']);
+  });
+
+  it('Shift+arrow grows and shrinks the range around the anchor', () => {
+    const one = extendTo(only('b'), order, 'b', 'c');
+    expect(ids(one)).toEqual(['b', 'c']);
+    expect(ids(extendTo(one, order, 'c', 'd'))).toEqual(['b', 'c', 'd']);
+    expect(ids(extendTo(one, order, 'c', 'b'))).toEqual(['b']);
+    expect(ids(extendTo(one, order, 'c', 'a'))).toEqual(['a', 'b']);
+    expect(ids(extendTo(emptySelection, order, 'c', 'd'))).toEqual(['c', 'd']);
   });
 
   it('drops messages that left the list', () => {
     const sel = extend(toggle(emptySelection, 'a'), order, 'c');
     const pruned = prune(sel, ['a', 'd']);
     expect([...pruned.ids]).toEqual(['a']);
-    expect(pruned.anchor).toBeUndefined();
+    expect(pruned.anchor).toBe('a');
     expect(prune(sel, order)).toBe(sel);
+    expect(prune(toggle(emptySelection, 'a'), ['b']).anchor).toBeUndefined();
   });
 });

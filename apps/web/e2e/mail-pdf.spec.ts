@@ -1,5 +1,5 @@
-// Attachment previews in the full Chromium (the headless shell has no PDF viewer): an image, and a PDF in
-// a frame of its own.
+// Attachment previews in the full Chromium, opened from the tiles at the foot of the mail: an image, and a
+// PDF drawn by pdf.js in the viewer.
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -16,14 +16,17 @@ test('previews an image, and a PDF from the inline attachment route', async ({ p
   await page.clock.setFixedTime(new Date('2026-11-30T12:00:00+01:00'));
   await page.goto(`/mail?m=${THREAD}`);
   const files = page.getByRole('list', { name: 'Pièces jointes' });
-  await files.getByRole('link', { name: /capture\.png/ }).click();
+  await files.getByRole('button', { name: /^Aperçu de capture\.png/ }).click();
   const image = page.getByRole('dialog', { name: 'capture.png' });
   await expect(image.getByRole('img', { name: 'capture.png' })).toBeVisible();
   await image.getByRole('button', { name: 'Fermer' }).click();
 
-  await files.getByRole('link', { name: /rapport-shadow-run\.pdf/ }).click();
-  const frame = page.getByRole('dialog', { name: 'rapport-shadow-run.pdf' }).locator('iframe');
-  await expect(frame).toHaveAttribute('src', `/api/mail/messages/${THREAD}/attachments/2?inline=1`);
+  await files.getByRole('button', { name: /^Aperçu de rapport-shadow-run\.pdf/ }).click();
+  const pdf = page.getByRole('dialog', { name: 'rapport-shadow-run.pdf' });
+  await expect(pdf.getByRole('link', { name: 'Télécharger' })).toHaveAttribute(
+    'href',
+    `/api/mail/messages/${THREAD}/attachments/2`,
+  );
 
   await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
   const violations = await page.evaluate(async () => {

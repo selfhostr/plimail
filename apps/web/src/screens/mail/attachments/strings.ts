@@ -10,8 +10,5 @@ export const at = defineStrings('screens.mail.attachments.strings.at', {
   openApart: 'Ouvrir à part',
   downloadName: (name: string) => `Télécharger ${name}`,
   openApartName: (name: string) => `Ouvrir ${name} dans un nouvel onglet`,
-  more: (n: number) => `+ ${n} autres`,
-  fewer: 'Réduire',
-  strip: 'Raccourcis vers les fichiers',
   preview: (name: string) => `Aperçu de ${name}`,
 });

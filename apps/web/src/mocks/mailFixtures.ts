@@ -78,6 +78,7 @@ const mails: Mail[] = [
     read: true,
     snippet: 'Voici la PR du shadow run pour G3.',
     paragraphs: ['Salut,', 'Voici la PR du shadow run pour G3. Tu peux relire ?', 'Mathieu'],
+    attachments: [{ part: '2', filename: 'notes-pr.txt', type: 'text/plain', size: 2 * 1024 }],
   },
   {
     id: id(7002),

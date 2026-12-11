@@ -18,6 +18,52 @@ enum MailScope: Hashable {
 }
 
 /// How a message leaves the list.
+/// The view the user left, kept between launches without a setting.
+enum StartScope {
+    private static let kindKey = "startScopeKind"
+    private static let accountKey = "startScopeAccount"
+    private static let pathKey = "startScopePath"
+
+    static func save(_ scope: MailScope) {
+        let defaults = UserDefaults.standard
+        switch scope {
+        case .all:
+            defaults.set("all", forKey: kindKey)
+        case .account(let id):
+            defaults.set("account", forKey: kindKey)
+            defaults.set(id, forKey: accountKey)
+        case .mailbox(let mailbox):
+            defaults.set("mailbox", forKey: kindKey)
+            defaults.set(mailbox.accountId, forKey: accountKey)
+            defaults.set(mailbox.path, forKey: pathKey)
+        }
+    }
+
+    /// The saved view if its account still exists; else the first account's inbox.
+    @MainActor static func restore(
+        accounts: [MailAccount], mailboxes: (String) async -> [Mailbox]?
+    ) async -> MailScope {
+        let defaults = UserDefaults.standard
+        let fallback = MailScope.account(accounts[0].id)
+        guard let kind = defaults.string(forKey: kindKey) else { return fallback }
+        let accountId = defaults.string(forKey: accountKey) ?? ""
+        let known = accounts.contains { $0.id == accountId }
+        switch kind {
+        case "all":
+            return .all
+        case "account":
+            return known ? .account(accountId) : fallback
+        case "mailbox":
+            guard known, let path = defaults.string(forKey: pathKey) else { return fallback }
+            let boxes = await mailboxes(accountId) ?? []
+            if let box = boxes.first(where: { $0.path == path }) { return .mailbox(box) }
+            return .account(accountId)
+        default:
+            return fallback
+        }
+    }
+}
+
 enum Removal: Equatable {
     case archive
     case trash
@@ -39,6 +85,8 @@ struct InboxView: View {
     @Environment(MailStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @State private var scope = MailScope.all
+    /// The list opened on the view the user left (`StartScope`) before its first load.
+    @State private var startApplied = false
     @State private var feed = MessageFeed(sources: [])
     @State private var query = ""
     /// The server's answer to `query`; nil while not searching.
@@ -108,6 +156,7 @@ struct InboxView: View {
         .task(id: SearchKey(query: query, scope: scope)) { await search() }
         .task(id: PushCenter.shared.opening) { await openPushed() }
         .onChange(of: feed.messages) { store.remember(feed) }
+        .onChange(of: scope) { _, next in if startApplied { StartScope.save(next) } }
         .onChange(of: Connectivity.shared.isOnline) { _, online in
             if online { store.mailChanged() }
         }
@@ -594,6 +643,7 @@ struct InboxView: View {
         }
         // What this phone kept of the list, at once: offline it is all there is, online the server's answer replaces it.
         await store.restoreAccounts()
+        if await applyStartScope() { return }
         let kept = sources
         if feed.sources != kept, let cached = await store.keptFeed(kept), !Task.isCancelled {
             feed = cached
@@ -601,6 +651,7 @@ struct InboxView: View {
         }
         do {
             try await store.loadAccounts()
+            if await applyStartScope() { return }
             let sources = self.sources
             let client = store.client
             let size = Self.pageSize
@@ -625,6 +676,17 @@ struct InboxView: View {
             failed = true
         }
         loaded = true
+    }
+
+    /// The first time, once there are accounts: the view the user left, or the first account's inbox when
+    /// nothing was saved (as Mail does). True when the scope changed: the list is then loaded again for it.
+    private func applyStartScope() async -> Bool {
+        guard !startApplied, !store.accounts.isEmpty else { return false }
+        startApplied = true
+        let start = await StartScope.restore(accounts: store.accounts) { id in try? await store.mailboxes(accountId: id) }
+        guard start != scope else { return false }
+        scope = start
+        return true
     }
 
     /// The mailboxes the list reads.

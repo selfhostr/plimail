@@ -126,6 +126,8 @@ export const composeHandlers = [
   // Only the compose tests' message: the mail screen's own handlers answer the others.
   on('mail.getMessage', ({ params }) => (params.id === message.id ? HttpResponse.json(message) : undefined)),
   on('mail.getBody', ({ params }) => (params.id === message.id ? HttpResponse.json(messageBody) : undefined)),
+  // The fixtures have no source to read again: every original is quoted as text, as one without HTML.
+  on('mailSend.getQuote', () => HttpResponse.json({ html: null, inline: [] })),
   // The reopened draft's file reads as its part name; every other attachment is the mail screen's.
   on('mail.getAttachment', ({ params }) =>
     params.id === fx.id(7801)

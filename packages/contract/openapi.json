@@ -24822,6 +24822,75 @@
         }
       }
     },
+    "/api/mail/messages/{id}/quote": {
+      "get": {
+        "operationId": "mailSend_getQuote",
+        "tags": [
+          "mailSend"
+        ],
+        "description": "specs/api/mail-send.md#mailsendgetquote",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Quote"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/mail/messages/{id}/reply-draft": {
       "get": {
         "operationId": "mailSend_getReplyDraft",
@@ -37448,6 +37517,9 @@
           },
           "part": {
             "type": "string"
+          },
+          "contentId": {
+            "type": "string"
           }
         },
         "required": [
@@ -41448,6 +41520,47 @@
           "end",
           "days",
           "timezone"
+        ]
+      },
+      "Quote": {
+        "type": "object",
+        "properties": {
+          "html": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inline": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "part": {
+                  "type": "string"
+                },
+                "contentId": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "size": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "part",
+                "contentId",
+                "type",
+                "size"
+              ]
+            }
+          }
+        },
+        "required": [
+          "html",
+          "inline"
         ]
       },
       "Reaction": {

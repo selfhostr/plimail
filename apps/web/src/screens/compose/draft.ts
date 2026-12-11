@@ -34,11 +34,35 @@ export type ReplyContext = {
   references?: string;
   quotedBody?: string;
   quotedBodyHtml?: string;
-  /** Files of the original that go with a forward; name and size are for the chips and the limit. */
+  /**
+   * Parts of the original the server sends: a forward's files, shown as chips, and the inline images of the
+   * quote (`contentId`), which are not. Name and size are for the chips and the limit.
+   */
   forwardedAttachments?: ForwardedFile[];
 };
 
-export type ForwardedFile = { messageId: string; part: string; filename?: string; size?: number };
+export type ForwardedFile = {
+  messageId: string;
+  part: string;
+  filename?: string;
+  size?: number;
+  /** An inline image of the quoted HTML, sent under this Content-ID: no chip, it cannot be removed alone. */
+  contentId?: string;
+};
+
+/** The forwarded parts as the send and draft routes take them. */
+function forwardedParts(d: ComposeDraft) {
+  const list = d.reply?.forwardedAttachments ?? [];
+  return list.length
+    ? {
+        forwardedAttachments: list.map((f) => ({
+          messageId: f.messageId,
+          part: f.part,
+          ...(f.contentId ? { contentId: f.contentId } : {}),
+        })),
+      }
+    : {};
+}
 
 export type ComposeDraft = {
   /** The writing defaults of the preferences when the message was opened: the style of the editor and of the sent body. */
@@ -206,14 +230,7 @@ function sendInput(d: ComposeDraft) {
           })),
         }
       : {}),
-    ...(d.reply?.forwardedAttachments?.length
-      ? {
-          forwardedAttachments: d.reply.forwardedAttachments.map((f) => ({
-            messageId: f.messageId,
-            part: f.part,
-          })),
-        }
-      : {}),
+    ...forwardedParts(d),
   };
 }
 
@@ -274,6 +291,8 @@ export function draftBody(d: ComposeDraft): SaveDraftBody {
           })),
         }
       : {}),
+    // A forward kept as a draft keeps the original's files and the quote's images: the server fetches them.
+    ...forwardedParts(d),
   };
 }
 

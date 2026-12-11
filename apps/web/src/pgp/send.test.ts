@@ -123,6 +123,15 @@ describe('an encrypted message', () => {
     });
     const forwarded = draft({ reply: { forwardedAttachments: [{ messageId: 'm', part: '2' }] } });
     await expect(pgpSendBody(forwarded, 0, opts())).rejects.toMatchObject({ code: 'forwarded' });
+    // The inline images of a quoted original are no files: the reply goes, encrypted, without them.
+    const quoted = draft({
+      reply: {
+        quotedBodyHtml: '<blockquote><p>Bonjour</p><img src="cid:logo@x" alt="logo"></blockquote>',
+        forwardedAttachments: [{ messageId: 'm', part: '1.2', contentId: 'logo@x' }],
+      },
+    });
+    const sent = await pgpSendBody(quoted, 0, opts());
+    expect(sent).not.toHaveProperty('forwardedAttachments');
     const big = draft({
       attachments: [
         { id: 'a', filename: 'x', contentType: 'a/b', size: PGP_MAX_ATTACHMENT_BYTES + 1, content: '' },

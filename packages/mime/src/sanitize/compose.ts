@@ -37,7 +37,12 @@ const INLINE_AND_BLOCKS = [
 const TABLES = ['table', 'thead', 'tbody', 'tr', 'th', 'td', 'font', 'center'];
 const CELL = ['colspan', 'rowspan', 'align', 'valign'];
 
-const shared = (tags: string[], img: string[], extra: Record<string, string[]>): sanitizeHtml.IOptions => ({
+const shared = (
+  tags: string[],
+  img: string[],
+  extra: Record<string, string[]>,
+  imgSchemes: string[] = ['https', 'data'],
+): sanitizeHtml.IOptions => ({
   allowedTags: tags,
   allowedAttributes: {
     '*': ['style', 'class'],
@@ -51,15 +56,18 @@ const shared = (tags: string[], img: string[], extra: Record<string, string[]>):
   },
   // Every scheme normalizeHref can emit, so no link survives without its destination.
   allowedSchemes: ['https', 'mailto', 'tel', 'sms', 'cid'],
-  allowedSchemesByTag: { img: ['https', 'data'] },
+  allowedSchemesByTag: { img: imgSchemes },
   transformTags: { a: composedAnchor },
   disallowedTagsMode: 'discard',
 });
 
+// A body may show a part of its own message by `cid:`: the quoted original of a forward or a reply keeps
+// its inline images that way (the send drops a `cid:` no part of the message carries). A signature may not.
 const COMPOSE_OPTIONS = shared(
   [...INLINE_AND_BLOCKS, 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'blockquote', 'pre', 'code', ...TABLES],
   ['src', 'alt', 'width', 'height', 'title'],
   { code: ['class'] },
+  ['https', 'data', 'cid'],
 );
 
 // A signature is shown inside the app's own DOM (settings, the composer): no class (it would pick up the app's

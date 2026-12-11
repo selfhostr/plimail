@@ -1,4 +1,4 @@
-/* The message list of docs/design/Main.dc.html: rows of 14 + 32 + text columns, day headings, threads. */
+/* The message list of docs/design/Main.dc.html: rows of 32 + text columns, day headings, one row per conversation. */
 
 .scroll {
   flex: 1;
@@ -64,41 +64,6 @@
   box-shadow: inset 0 0 0 1px var(--c-selected-line);
 }
 
-/* The thread chevron sits on the avatar's lower left corner: no column of its own, so no gap before the avatar. */
-.toggleCell {
-  position: absolute;
-  bottom: var(--space-4);
-  left: var(--space-4);
-  z-index: 2;
-  display: flex;
-}
-
-.toggle {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  padding: 0;
-  border: 1px solid var(--c-line-strong);
-  border-radius: var(--radius-round);
-  background: var(--c-canvas);
-  color: var(--c-ink-2);
-  cursor: pointer;
-}
-
-.toggle:hover {
-  color: var(--c-ink);
-}
-
-.toggle:focus-visible {
-  outline: 2px solid var(--c-ink);
-  outline-offset: 0;
-  border-radius: 4px;
-}
-
 .fav {
   display: flex;
   align-items: center;
@@ -151,7 +116,7 @@
   text-overflow: ellipsis;
 }
 
-/* The sender is the row's link; it covers the whole row, under the thread toggle and the star. */
+/* The sender is the row's link; it covers the whole row, under the star. */
 .link {
   flex: 0 1 auto;
   min-width: 0;
@@ -308,23 +273,23 @@
   fill: currentColor;
 }
 
-.child {
-  position: relative;
-  padding-left: 28px;
+/* A conversation's one mark in the list: a bubble and how many mails it holds, under the subject, in info. */
+.conversation {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-top: var(--space-1);
+  overflow: hidden;
+  color: var(--c-info);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
-.connector {
-  position: absolute;
-  top: 0;
-  left: 4px;
-  stroke: var(--c-connector);
-}
-
-.threadNote {
-  margin: 0;
-  padding: var(--space-4) var(--space-8);
-  color: var(--c-ink-2);
-  font-size: var(--fs-md);
+.conversation > svg {
+  flex-shrink: 0;
 }
 
 .state,

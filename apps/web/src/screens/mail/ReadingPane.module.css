@@ -255,39 +255,177 @@
   display: inline-flex;
 }
 
-/* The rest of the thread, under the open message: one line each until opened. */
-.others {
+/* The conversation's timeline (canvas « Fils de discussion », C): one chip per mail, newest first. */
+.timeline {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  padding-top: var(--space-6);
-  border-top: 1px solid var(--c-line);
+  gap: var(--space-4);
 }
 
-.folded {
-  display: grid;
-  grid-template-columns: 28px minmax(0, max-content) minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-6);
-  width: 100%;
-  min-height: 44px;
-  padding: var(--space-2) var(--space-4);
-  border: 0;
-  border-radius: var(--radius-block);
-  background: transparent;
+.timelineCount {
+  margin: 0;
   color: var(--c-ink-2);
-  font: var(--fs-md) var(--font-ui);
+  font-size: var(--fs-sm);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: 40px;
+  padding: 0 var(--space-6) 0 var(--space-2);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-block);
+  background: var(--c-surface-raised);
+  color: var(--c-ink-body);
+  font: inherit;
   text-align: left;
   cursor: pointer;
 }
 
+.chip:hover {
+  border-color: var(--c-selected-line);
+  background: var(--c-surface-2);
+}
+
+.chip:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+/* The mail shown: tinted with the info colour, its date in it. */
+.chip[aria-current] {
+  border-color: color-mix(in srgb, var(--c-info) 55%, var(--c-canvas));
+  background: color-mix(in srgb, var(--c-info) 14%, var(--c-canvas));
+  color: var(--c-ink);
+}
+
+.chipAvatar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-avatar);
+  height: var(--size-avatar);
+  border-radius: var(--radius-round);
+  background: var(--c-line-strong);
+  color: var(--c-ink);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+
+.chipText {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.chipName {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+}
+
+.chip[aria-current] .chipName {
+  font-weight: var(--fw-semibold);
+}
+
+.chipDate {
+  color: var(--c-ink-2);
+  font-size: var(--fs-xs);
+}
+
+.chip[aria-current] .chipDate {
+  color: var(--c-info);
+}
+
+/* A mail of the conversation, open: a card, its files under its own body. */
+.card {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: calc(var(--density-pane) - 4px);
+  padding: var(--space-8) var(--space-10);
+  border: 1px solid var(--c-selected-line);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-raised);
+  scroll-margin-top: var(--space-8);
+}
+
+.card:focus {
+  outline: none;
+}
+
+.card:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+/* The other mails, one line each until opened; the older ones under a separator that says how many. */
+.older {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.separator {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
+.separator::before,
+.separator::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--c-line-strong);
+}
+
+.threadError {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.folded {
+  display: grid;
+  flex-shrink: 0;
+  grid-template-columns: 28px minmax(0, max-content) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-6);
+  width: 100%;
+  min-height: 48px;
+  padding: var(--space-2) var(--space-6);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-block);
+  background: var(--c-surface-raised);
+  color: var(--c-ink-2);
+  font: var(--fs-md) var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  scroll-margin-top: var(--space-8);
+}
+
 .folded:hover {
-  background: var(--c-surface);
+  border-color: var(--c-selected-line);
+  background: var(--c-surface-2);
 }
 
 .folded:focus-visible {
   outline: 2px solid var(--c-ink);
-  outline-offset: -2px;
+  outline-offset: 2px;
 }
 
 .foldedAvatar {
@@ -335,13 +473,6 @@
 .foldedDate {
   font-size: var(--fs-md);
   white-space: nowrap;
-}
-
-.unfolded {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  padding: var(--space-6) 0;
 }
 
 /* An opened message of the thread folds back from its sender line. */

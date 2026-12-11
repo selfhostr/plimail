@@ -9,7 +9,7 @@ import { expect, type Page, test } from '@playwright/test';
 const require = createRequire(import.meta.url);
 const NOW = new Date('2026-11-30T12:00:00+01:00');
 const THREAD = '00000000-0000-4000-8000-000000007001';
-const OPENER = '00000000-0000-4000-8000-000000007003';
+const BANK = '00000000-0000-4000-8000-000000007101';
 const shots = join(import.meta.dirname, '..', 'test-results', 'ai-dock');
 
 async function openMessage(page: Page, id = THREAD) {
@@ -73,10 +73,9 @@ test('the Assistant column talks about the open message, keeps its conversation,
 
   // Another message of the list: a conversation of its own. Back to the first: its conversation is there.
   const list = page.getByRole('region', { name: 'Liste des mails' });
-  await list.getByRole('button', { name: 'Afficher les mails du fil' }).click();
-  await list.locator(`a[href*="${OPENER}"]`).first().click();
+  await list.locator(`a[href*="${BANK}"]`).first().click();
   await expect(dock).toBeVisible();
-  await expect(dock).toContainText('À propos de « shadow run G3 »');
+  await expect(dock).toContainText("À propos de « Calendrier de l'Avent »");
   await expect(dock.getByText(/Résumé du fil/)).toHaveCount(0);
   await expect(field).not.toBeFocused();
   await list.locator(`a[href*="${THREAD}"]`).first().click();

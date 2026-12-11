@@ -20,10 +20,10 @@ import { useExtra } from './actions/ExtraHost.tsx';
 import { IconAttachment, IconMuted, IconPin } from './actions/icons.tsx';
 import { xt } from './actions/strings.ts';
 import { type Target, targetOf } from './actions/target.ts';
-import type { Row, ThreadMsg } from './cache.ts';
+import type { Row } from './cache.ts';
 import { Favicon } from './Favicon.tsx';
-import { fullDate, rowLabel, rowTime, senderLabel, threadTime } from './format.ts';
-import { IconCheck, IconThreadChevron, ThreadConnector } from './icons.tsx';
+import { fullDate, participants, rowLabel, rowTime } from './format.ts';
+import { IconCheck, IconConversation } from './icons.tsx';
 import type { Entry, Item } from './items.ts';
 import { isListKey } from './keyboard.ts';
 import { LabelChips } from './labels/LabelChips.tsx';
@@ -48,8 +48,6 @@ export type ListProps = {
   cursorId: string | undefined;
   /** Bumped to move the keyboard focus to the cursor's row. */
   focusRequest: number;
-  expanded: ReadonlySet<string>;
-  onToggleThread: (threadId: string) => void;
   onOpen: (id: string) => void;
   hrefFor: (id: string) => string;
   onCursor: (id: string) => void;
@@ -72,8 +70,9 @@ export type ListProps = {
   now: Date;
 };
 
-/** Heights before measuring; rows are then measured as laid out, fractions included. */
-const estimate = (item: Item | undefined) => (item?.kind === 'day' ? 29 : 61);
+/** Heights before measuring; rows are then measured as laid out, fractions included. A conversation has a third line. */
+const estimate = (item: Item | undefined) =>
+  item?.kind === 'day' ? 29 : item?.kind === 'row' && item.count > 1 ? 79 : 61;
 
 export function MessageList(props: ListProps) {
   // The virtualizer is one mutable object: the compiler would memoize what it returns and freeze the list.
@@ -105,9 +104,7 @@ export function MessageList(props: ListProps) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the request alone, see above
   useEffect(() => {
     if (!focusRequest || !cursorId) return;
-    const index = items.findIndex(
-      (it) => (it.kind === 'row' || it.kind === 'child') && it.entry.id === cursorId,
-    );
+    const index = items.findIndex((it) => it.kind === 'row' && it.entry.id === cursorId);
     if (index < 0) return;
     virtualizer.scrollToIndex(index, { align: 'auto' });
     let tries = 0;
@@ -126,21 +123,21 @@ export function MessageList(props: ListProps) {
   // Once per new list, not on every scrolled frame: the list may hold tens of thousands of items.
   const { ids, firstId } = useMemo(
     () => ({
-      ids: new Set(items.flatMap((it) => (it.kind === 'row' || it.kind === 'child' ? [it.entry.id] : []))),
+      ids: new Set(items.flatMap((it) => (it.kind === 'row' ? [it.entry.id] : []))),
       firstId: items.find((it) => it.kind === 'row')?.key,
     }),
     [items],
   );
   const tabStopId = [cursorId, props.selectedId, firstId].find((id) => id !== undefined && ids.has(id));
   const on = useHandlers(props);
-  const { ownAddresses, accountMarks, now, hrefFor, selectedId, checked, expanded } = props;
+  const { ownAddresses, accountMarks, now, hrefFor, selectedId, checked } = props;
   // What every row shares: a row re-renders when this or its own state changes, not when the cursor moves elsewhere.
   const shared = useMemo<Shared>(
     () => ({ ownAddresses, accountMarks, now, hrefFor, on }),
     [ownAddresses, accountMarks, now, hrefFor, on],
   );
   const view = (item: Item) => {
-    const id = item.kind === 'row' || item.kind === 'child' ? item.entry.id : undefined;
+    const id = item.kind === 'row' ? item.entry.id : undefined;
     return (
       <ItemView
         item={item}
@@ -148,7 +145,6 @@ export function MessageList(props: ListProps) {
         selected={id !== undefined && id === selectedId}
         checked={id !== undefined && checked.has(id)}
         tabStop={id !== undefined && id === tabStopId}
-        threadOpen={item.kind === 'row' && !!item.threadId && expanded.has(item.threadId)}
       />
     );
   };
@@ -245,17 +241,7 @@ export function MessageList(props: ListProps) {
 }
 
 type Handlers = Required<
-  Pick<
-    ListProps,
-    | 'onToggleThread'
-    | 'onOpen'
-    | 'onCursor'
-    | 'onStar'
-    | 'onPick'
-    | 'onDragStart'
-    | 'onDragEnd'
-    | 'onPrefetch'
-  >
+  Pick<ListProps, 'onOpen' | 'onCursor' | 'onStar' | 'onPick' | 'onDragStart' | 'onDragEnd' | 'onPrefetch'>
 > & {
   /** The pointer enters (an id) or leaves (null) a row. */
   onHover: (id: string | null) => void;
@@ -284,7 +270,6 @@ function useHandlers(props: ListProps): Handlers {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const [on] = useState<Handlers>(() => ({
-    onToggleThread: (id) => latest.current.onToggleThread(id),
     onOpen: (id) => latest.current.onOpen(id),
     onCursor: (id) => latest.current.onCursor(id),
     onStar: (entry) => latest.current.onStar(entry),
@@ -309,7 +294,6 @@ type ViewProps = {
   selected: boolean;
   checked: boolean;
   tabStop: boolean;
-  threadOpen: boolean;
 };
 
 // The list opts out of the compiler (see above), so its rows are memoized by hand: an arrow key re-renders the
@@ -318,21 +302,6 @@ const ItemView = memo(function ItemView({ item, shared, ...state }: ViewProps) {
   switch (item.kind) {
     case 'day':
       return <p className={s.day}>{item.label}</p>;
-    case 'threadStatus':
-      return (
-        <div className={s.child}>
-          <ThreadConnector className={s.connector} />
-          {item.status === 'pending' ? (
-            <p role="status" className={s.threadNote}>
-              {t.loading}
-            </p>
-          ) : (
-            <p role="alert" className={s.threadNote}>
-              {t.messages.threadError}
-            </p>
-          )}
-        </div>
-      );
     case 'row':
       return (
         <MessageRow
@@ -340,8 +309,12 @@ const ItemView = memo(function ItemView({ item, shared, ...state }: ViewProps) {
           shared={shared}
           entry={item.entry}
           target={targetOf(item.row, item.entry, rowThreadId(item.row))}
-          from={rowSender(item.row, shared.ownAddresses)}
-          countSuffix={item.count > 1 ? ` (${item.count})` : ''}
+          from={
+            item.count > 1
+              ? rowParticipants(item.row, shared.ownAddresses)
+              : rowSender(item.row, shared.ownAddresses)
+          }
+          conversation={item.count > 1 ? item.count : null}
           subject={rowSubject(item.row)}
           date={item.row.date}
           time={
@@ -352,29 +325,7 @@ const ItemView = memo(function ItemView({ item, shared, ...state }: ViewProps) {
           email={rowEmail(item.row)}
           unread={item.unread}
           attachments={item.row.has_attachments}
-          thread={item.threadId ? { id: item.threadId, open: state.threadOpen } : null}
         />
-      );
-    case 'child':
-      return (
-        <div className={s.child}>
-          <ThreadConnector className={s.connector} />
-          <MessageRow
-            {...state}
-            shared={shared}
-            entry={item.entry}
-            target={targetOf(item.msg, item.entry, item.msg.thread_id)}
-            from={senderLabel({ name: item.msg.from_name, email: item.msg.from_email }, shared.ownAddresses)}
-            countSuffix=""
-            subject={msgSubject(item.msg)}
-            date={item.msg.date}
-            time={threadTime(item.msg.date, shared.now)}
-            email={item.msg.from_email}
-            unread={!item.msg.is_read}
-            attachments={item.msg.has_attachments}
-            thread={null}
-          />
-        </div>
       );
   }
 });
@@ -390,6 +341,19 @@ function rowSender(row: Row, own: ReadonlySet<string>): string {
   return root;
 }
 
+/** "Claire, moi, Marc": the people of a conversation, as far as its row tells them. */
+function rowParticipants(row: Row, own: ReadonlySet<string>): string {
+  const reply = 'reply_from_email' in row ? { name: row.reply_from_name, email: row.reply_from_email } : null;
+  return participants(
+    {
+      opener: { name: row.from_name, email: row.from_email },
+      newest: reply ?? { name: row.from_name, email: row.from_email },
+      recipients: [row.to_addresses, row.cc_addresses],
+    },
+    own,
+  );
+}
+
 function rowThreadId(row: Row): string | null {
   return 'thread_id' in row && typeof row.thread_id === 'string' ? row.thread_id : null;
 }
@@ -403,10 +367,6 @@ function rowSubject(row: Row): string {
   return (reply ?? row.subject)?.trim() || t.messages.noSubject;
 }
 
-function msgSubject(msg: ThreadMsg): string {
-  return msg.subject?.trim() || t.messages.noSubject;
-}
-
 export type PickMode = 'toggle' | 'range' | 'rangeAdd';
 
 function pickMode(e: Pick<MouseEvent, 'shiftKey' | 'ctrlKey' | 'metaKey'>): PickMode {
@@ -418,11 +378,13 @@ function isPlainClick(e: MouseEvent) {
 }
 
 function MessageRow(
-  props: Omit<ViewProps, 'item' | 'threadOpen'> & {
+  props: Omit<ViewProps, 'item'> & {
     entry: Entry;
     target: Target;
+    /** The sender, or for a conversation its people. */
     from: string;
-    countSuffix: string;
+    /** How many mails the conversation holds; null for a mail on its own. */
+    conversation: number | null;
     subject: string;
     date: string | null;
     time: string;
@@ -430,11 +392,9 @@ function MessageRow(
     unread: boolean;
     /** The message, or for a thread row any message of the thread, has files attached. */
     attachments: boolean;
-    thread: { id: string; open: boolean } | null;
   },
 ) {
-  const { entry, target, from, countSuffix, subject, time, unread, attachments, thread, selected, checked } =
-    props;
+  const { entry, target, from, conversation, subject, time, unread, attachments, selected, checked } = props;
   const { on } = props.shared;
   const category = categoryOf(target.category);
   const { openContext } = useExtra();
@@ -442,11 +402,15 @@ function MessageRow(
   const mark = props.shared.accountMarks?.get(entry.accountId);
   // The address beside the name, so a display name cannot pass for someone else's.
   const showAddress = usePreferences().data?.showSenderAddress !== false;
+  // A conversation names its people, not one sender: no address beside them.
   const address =
-    showAddress && props.email && props.email.toLowerCase() !== from.toLowerCase() ? props.email : null;
+    showAddress && !conversation && props.email && props.email.toLowerCase() !== from.toLowerCase()
+      ? props.email
+      : null;
   const label = [
-    `${from}${countSuffix}`,
+    from,
     subject,
+    conversation ? t.messages.conversation(conversation) : null,
     time,
     unread ? t.messages.unreadSuffix : null,
     entry.isStarred ? t.messages.starredSuffix : null,
@@ -469,6 +433,7 @@ function MessageRow(
       data-checked={checked || undefined}
       data-unread={unread || undefined}
       data-starred={entry.isStarred || undefined}
+      data-conversation={conversation ?? undefined}
       draggable
       onContextMenu={(e) => {
         e.preventDefault();
@@ -492,19 +457,6 @@ function MessageRow(
       }}
     >
       {unread && <span className={s.dot} aria-hidden="true" />}
-      <span className={s.toggleCell}>
-        {thread && (
-          <button
-            type="button"
-            className={s.toggle}
-            aria-label={t.messages.showThread}
-            aria-expanded={thread.open}
-            onClick={() => on.onToggleThread(thread.id)}
-          >
-            <IconThreadChevron open={thread.open} />
-          </button>
-        )}
-      </span>
       <button
         type="button"
         className={s.pick}
@@ -547,7 +499,6 @@ function MessageRow(
               }}
             >
               <Marked text={from} />
-              {countSuffix}
             </a>
             {/* Beside the link, not in it: the link's name is its label, and the row's overlay still takes the click. */}
             {address ? (
@@ -613,6 +564,13 @@ function MessageRow(
             <Marked text={subject} />
           </span>
         )}
+        {conversation ? (
+          // Part of the link's name already: hidden here so that it is not read twice.
+          <span className={s.conversation} aria-hidden="true">
+            <IconConversation />
+            {t.messages.conversation(conversation)}
+          </span>
+        ) : null}
       </span>
     </div>
   );

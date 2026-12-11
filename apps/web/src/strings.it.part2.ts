@@ -44,7 +44,8 @@ export const part2: Pick<
     unreadSuffix: 'non letto',
     starredSuffix: 'preferito',
     attachmentsSuffix: 'con allegati',
-    showThread: 'Mostra i messaggi della conversazione',
+    conversation: (n: number) => `Conversazione di ${n} messaggi`,
+    meInList: 'io',
     star: 'Aggiungi ai preferiti questo messaggio',
     favorite: 'Aggiungi ai preferiti',
     unfavorite: 'Rimuovi dai preferiti',
@@ -275,7 +276,14 @@ export const part2: Pick<
     },
   },
   thread: {
-    others: 'Altri messaggi della conversazione',
+    timeline: 'Messaggi di questa conversazione',
+    contains: (n: number) => `Questa conversazione contiene ${n} messaggi`,
+    older: (n: number) =>
+      n === 1 ? '1 messaggio precedente della conversazione' : `${n} messaggi precedenti della conversazione`,
+    newer: (n: number) =>
+      n === 1
+        ? '1 messaggio più recente della conversazione'
+        : `${n} messaggi più recenti della conversazione`,
   },
   find: {
     label: 'Cerca nel messaggio',

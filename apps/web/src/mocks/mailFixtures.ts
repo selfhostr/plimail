@@ -12,6 +12,7 @@ import type {
   ThreadMessage,
 } from '@plimail/contract';
 import type { z } from 'zod';
+import { conversationMails } from './conversationFixtures.ts';
 import { accounts, id } from './fixtures.ts';
 import { previewMails } from './previewFixtures.ts';
 import { safetyMails } from './safetyFixtures.ts';
@@ -37,6 +38,8 @@ export type Mail = {
   account: Account;
   folder: string;
   threadId: string;
+  /** The Message-ID, when the mail shares its thread with others; else the thread id stands for it. */
+  messageId?: string;
   fromName: string;
   fromEmail: string;
   to: In<typeof MailAddress>[];
@@ -72,7 +75,7 @@ const mails: Mail[] = [
     threadId: G3,
     fromName: 'Mathieu',
     fromEmail: 'mathieu@selfhostr.test',
-    to: [{ name: '', email: 'noe@selfhostr.ch' }],
+    to: [{ name: '', email: 'noe@selfhostr.test' }],
     subject: 'shadow run G3',
     when: [-1, 17, 5],
     read: true,
@@ -103,7 +106,7 @@ const mails: Mail[] = [
     threadId: G3,
     fromName: 'Mathieu',
     fromEmail: 'mathieu@selfhostr.test',
-    to: [{ name: '', email: 'noe@selfhostr.ch' }],
+    to: [{ name: '', email: 'noe@selfhostr.test' }],
     subject: 'Re: shadow run G3',
     when: [0, 9, 52],
     read: false,
@@ -209,6 +212,7 @@ const mails: Mail[] = [
   ),
   ...safetyMails,
   ...previewMails,
+  ...conversationMails,
 ];
 
 function single(
@@ -341,7 +345,7 @@ function base(m: Mail, now: Date) {
     id: m.id,
     uid: String(1000 + Number(m.id.slice(-4))),
     folder: folderOf(m),
-    message_id: m.threadId === G3 ? `<${m.id}@selfhostr.test>` : m.threadId,
+    message_id: m.messageId ?? (m.threadId === G3 ? `<${m.id}@selfhostr.test>` : m.threadId),
     subject: m.subject,
     from_name: m.fromName,
     from_email: m.fromEmail,

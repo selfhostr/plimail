@@ -120,7 +120,7 @@ encapsulates) or a JSON too long for it (a folder path over about 1600 bytes) se
 only and logs a warning with the install id. On the phone, an X-Wing frame that does not open (key gone,
 another key, iOS before 26) shows the generic "Nouveau message" and is logged.
 
-Storage: `push_devices.xwing_key` (base64url, nullable), added by its own migration. Until it has run, the
+Storage: `push_devices.xwing_key` (base64url, nullable), added by migration `0066_push_device_xwing_key`. Until it has run, the
 store neither writes nor reads it: a key in `push.registerDevice` is checked, not kept, and a warning says
 so; every push is then RFC 8291 only.
 

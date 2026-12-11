@@ -209,6 +209,7 @@ export const part2: Pick<
     favoritesDrop: 'Drag a folder here to add it to favorites.',
     moveUp: 'Move up',
     moveDown: 'Move down',
+    placed: (folder: string, pos: number, total: number) => `“${folder}” in position ${pos} of ${total}.`,
     hide: 'Hide',
     unhide: 'Show again',
     hiddenFolders: (n: number) => `Hidden folders (${n})`,

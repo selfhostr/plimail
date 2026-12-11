@@ -7,6 +7,8 @@ export type FolderIconName =
   | 'newFolder'
   | 'rename'
   | 'move'
+  | 'up'
+  | 'down'
   | 'read'
   | 'empty'
   | 'delete'
@@ -27,6 +29,8 @@ const paths: Record<FolderIconName, ReactNode> = {
   newFolder: <path d={`${FOLDER}M12 10.5v6M9 13.5h6`} />,
   rename: <path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17zM14 8l3 3" />,
   move: <path d={`${FOLDER}M10 13.5h6m-2.5-2.5 2.5 2.5-2.5 2.5`} />,
+  up: <path d="M12 19V5m-6 6 6-6 6 6" />,
+  down: <path d="M12 5v14m-6-6 6 6 6-6" />,
   read: <path d="M4 9.5 12 4l8 5.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 9.5l8 5.5 8-5.5" />,
   empty: <path d="M5 7h14M10 4h4M7 7l1 12a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1l1-12M10 11l4 4m0-4-4 4" />,
   delete: <path d="M5 7h14M10 4h4M7 7l1 12a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1l1-12M10.5 11v5M13.5 11v5" />,

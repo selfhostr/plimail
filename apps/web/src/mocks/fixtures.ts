@@ -120,6 +120,9 @@ const projectFolders: In<typeof MailFolder>[] = [
   { ...folder(4, 6, 'Projets', null, 0), no_select: true },
   folder(4, 7, 'Projets/Copropriété', null, 2),
   folder(4, 8, 'Projets/Rénovation', null, 0),
+  // Under the special Archive, two levels deep: the icons of every level stay in one column.
+  folder(4, 9, 'Archive/2025', null, 0),
+  folder(4, 10, 'Archive/2025/Banque', null, 0),
 ];
 
 /** Folders by account id. Listed in server order, which is not the display order. */

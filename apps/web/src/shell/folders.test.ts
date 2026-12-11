@@ -123,6 +123,40 @@ describe('folderTree', () => {
     expect(shape(folderTree([g('A', null), g('A/b', null)], new Set()))).toEqual(['0 A', '0 A/b']);
   });
 
+  it('gives each row its parent, the key of its group of siblings', () => {
+    const list = [g('INBOX', '/', { special_use: '\\Inbox' }), g('A', '/'), g('A/b', '/'), g('A/b/c', '/')];
+    expect(folderTree(list, new Set()).map((r) => [r.folder.path, r.parent])).toEqual([
+      ['INBOX', null],
+      ['A', null],
+      ['A/b', 'A'],
+      ['A/b/c', 'A/b'],
+    ]);
+  });
+
+  it('puts the siblings the user ordered first, in that order, specials included, the others after as before', () => {
+    const list = [
+      g('INBOX', '/', { special_use: '\\Inbox' }),
+      g('Sent', '/', { special_use: '\\Sent' }),
+      g('Archive', '/', { special_use: '\\Archive' }),
+      g('Archive/2025', '/'),
+      g('Archive/2026', '/'),
+      g('Archive/2024', '/'),
+      g('Zeta', '/'),
+      g('Alpha', '/'),
+    ];
+    const order = ['Zeta', 'Archive', 'INBOX', 'Archive/2026', 'Archive/2024', 'Gone'];
+    expect(shape(folderTree(list, new Set(), new Set(), order))).toEqual([
+      '0 Zeta',
+      '0+Archive',
+      '1 Archive/2026',
+      '1 Archive/2024',
+      '1 Archive/2025',
+      '0 INBOX',
+      '0 Sent',
+      '0 Alpha',
+    ]);
+  });
+
   it('lists the ancestors of the current folder', () => {
     const list = [g('A', '/'), g('A/b', '/'), g('A/b/c', '/')];
     expect([...ancestorsOf('A/b/c', list)].sort()).toEqual(['A', 'A/b']);

@@ -1,14 +1,25 @@
-// The draft a reply, a reply to all or a forward starts from, built from the message (`mail.getMessage`)
-// and its body (`mail.getBody`). The original is never shown in the editor: it travels as `quotedBody`
-// and `quotedBodyHtml`, built here from the text part, escaped, so no mail HTML reaches the app's DOM.
+// The draft a reply, a reply to all or a forward starts from, built from the message (`mail.getMessage`),
+// its body (`mail.getBody`) and its quote (`mailSend.getQuote`). The original is never shown in the editor:
+// it travels as `quotedBody` (the text part) and `quotedBodyHtml`, a string the app never puts in its DOM. The
+// HTML is the original's, sanitized by the server with its `cid:` images, when the quote came; else the text,
+// escaped. Its inline images go with the message as parts of the original (`contentId`), the server fetching
+// them; a forward also carries the original's files, a reply does not (as Gmail and Thunderbird do).
 import type { CallResult, RouteById } from '@plimail/client';
 import { formatDate } from '../../i18n/core.ts';
-import { addRecipients, type ComposeDraft, emptyDraft, prefixSubject, type Recipient } from './draft.ts';
+import {
+  addRecipients,
+  type ComposeDraft,
+  emptyDraft,
+  type ForwardedFile,
+  prefixSubject,
+  type Recipient,
+} from './draft.ts';
 import { cq } from './extra.ts';
 
 export type ComposeMode = 'new' | 'reply' | 'replyAll' | 'forward';
 export type Message = CallResult<RouteById<'mail.getMessage'>>;
 export type Body = CallResult<RouteById<'mail.getBody'>>;
+export type Quote = CallResult<RouteById<'mailSend.getQuote'>>;
 
 type Address = { name: string; email: string };
 
@@ -28,8 +39,9 @@ function senderLabel(m: Message): string {
   return m.from_email ?? m.from_name ?? '';
 }
 
-function quote(m: Message, body: Body | undefined, mode: 'reply' | 'forward') {
+function quote(m: Message, body: Body | undefined, mode: 'reply' | 'forward', original: Quote | undefined) {
   const text = (body?.text ?? m.snippet ?? '').replace(/\r\n/g, '\n').trimEnd();
+  const shown = original?.html ?? escapeHtml(text).replace(/\n/g, '<br>');
   if (mode === 'reply') {
     const head = cq.replyHead(dateLabel(m.date), senderLabel(m));
     const quoted = text
@@ -38,7 +50,7 @@ function quote(m: Message, body: Body | undefined, mode: 'reply' | 'forward') {
       .join('\n');
     return {
       quotedBody: `\n\n${head}\n${quoted}`,
-      quotedBodyHtml: `<br><div>${escapeHtml(head)}</div><blockquote style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex">${escapeHtml(text).replace(/\n/g, '<br>')}</blockquote>`,
+      quotedBodyHtml: `<br><div>${escapeHtml(head)}</div><blockquote style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex">${shown}</blockquote>`,
     };
   }
   const to = (m.to_addresses ?? []).map((a) => (a.name ? `${a.name} <${a.email}>` : a.email)).join(', ');
@@ -51,8 +63,19 @@ function quote(m: Message, body: Body | undefined, mode: 'reply' | 'forward') {
   ];
   return {
     quotedBody: `\n\n${lines.join('\n')}\n\n${text}`,
-    quotedBodyHtml: `<br><div>${lines.map(escapeHtml).join('<br>')}</div><br><div>${escapeHtml(text).replace(/\n/g, '<br>')}</div>`,
+    quotedBodyHtml: `<br><div>${lines.map(escapeHtml).join('<br>')}</div><br><div>${shown}</div>`,
   };
+}
+
+/** The inline images the quoted HTML shows, as parts of the original the server sends under their Content-ID. */
+function inlineOf(m: Message, original: Quote | undefined): ForwardedFile[] {
+  if (!original?.html) return [];
+  return original.inline.map((i) => ({
+    messageId: m.id,
+    part: i.part,
+    contentId: i.contentId,
+    size: i.size,
+  }));
 }
 
 /**
@@ -65,17 +88,25 @@ export function replyDraft(
   body: Body | undefined,
   own: ReadonlySet<string>,
   from: string,
+  original?: Quote,
 ): ComposeDraft {
   const draft = emptyDraft(from);
+  const inline = inlineOf(m, original);
   if (mode === 'forward') {
+    const shownInline = new Set(inline.map((i) => i.part));
     return {
       ...draft,
       subject: prefixSubject('Fwd', m.subject),
       reply: {
-        ...quote(m, body, 'forward'),
-        forwardedAttachments: (body?.attachments ?? [])
-          .filter((a) => a.disposition !== 'inline')
-          .map((a) => ({ messageId: m.id, part: a.part, filename: a.filename, size: a.size })),
+        ...quote(m, body, 'forward', original),
+        // Every file the reading pane lists: an inline part it lists is one the HTML does not show (Apple
+        // Mail's photos and PDFs), so it goes as a file too. One the quote shows goes inline only.
+        forwardedAttachments: [
+          ...inline,
+          ...(body?.attachments ?? [])
+            .filter((a) => !shownInline.has(a.part))
+            .map((a) => ({ messageId: m.id, part: a.part, filename: a.filename, size: a.size })),
+        ],
       },
     };
   }
@@ -109,7 +140,8 @@ export function replyDraft(
     reply: {
       ...(m.message_id ? { inReplyTo: m.message_id } : {}),
       ...(references ? { references } : {}),
-      ...quote(m, body, 'reply'),
+      ...quote(m, body, 'reply', original),
+      ...(inline.length ? { forwardedAttachments: inline } : {}),
     },
   };
 }

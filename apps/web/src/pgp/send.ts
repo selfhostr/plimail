@@ -33,13 +33,20 @@ export type RecipientKeys = Map<string, string[]>;
 const withoutServerImages = (html: string) =>
   html.replace(/<img\b[^>]*\bsrc\s*=\s*["']\/api\/[^"']*["'][^>]*>/gi, '');
 
+/**
+ * The quote's inline images are parts of the original the server would fetch: none goes inside an OpenPGP
+ * message, so their references go too, rather than show broken.
+ */
+const withoutCidImages = (html: string) =>
+  html.replace(/<img\b[^>]*\bsrc\s*=\s*["']cid:[^"']*["'][^>]*>/gi, '');
+
 /** What the composer would send as the message's body and text: the written part, the signature, then the quote. */
 function contents(d: ComposeDraft, signatureHtml: string | null) {
   const signature = d.signature === 'auto' && signatureHtml ? signatureHtml : null;
   const html =
     d.html +
     (signature ? `<div style="margin-top:16px">${withoutServerImages(signature)}</div>` : '') +
-    (d.reply?.quotedBodyHtml ?? '');
+    withoutCidImages(d.reply?.quotedBodyHtml ?? '');
   const text =
     d.text + (signature ? `\n\n-- \n${signatureText(signature)}` : '') + (d.reply?.quotedBody ?? '');
   return { html, text };
@@ -61,7 +68,7 @@ export type PgpSend = {
 
 /** The `mailSend.send` body for an OpenPGP message: the envelope, and the entity inside `pgp`. */
 export async function pgpSendBody(d: ComposeDraft, undoSeconds: number, o: PgpSend): Promise<SendBody> {
-  if (d.reply?.forwardedAttachments?.length) throw new PgpSendError('forwarded');
+  if (d.reply?.forwardedAttachments?.some((f) => !f.contentId)) throw new PgpSendError('forwarded');
   const total = d.attachments.reduce((n, a) => n + a.size, 0);
   if (total > PGP_MAX_ATTACHMENT_BYTES) throw new PgpSendError('tooLarge');
   if (o.sign && !o.signingKey) throw new PgpSendError('noSigningKey');

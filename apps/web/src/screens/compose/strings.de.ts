@@ -24,6 +24,10 @@ export const tc: Shape<typeof fr> = {
   retry: 'Erneut versuchen',
   retryUpload: (name: string) => `Erneut versuchen, ${name} hinzuzufügen`,
   forwarded: 'Anhang der weitergeleiteten Nachricht',
+  overLimit: (used: number, max: number) =>
+    `Die Anhänge sind ${formatSize(used)} groß, mehr als die ${formatSize(max)} einer Nachricht: Entfernen Sie welche, um sie zu senden.`,
+  quoteFailed:
+    'Die ursprüngliche Nachricht konnte nicht unverändert übernommen werden: Sie wird als Text zitiert, ohne ihre Bilder.',
   forwardEmlFailed: 'Die Nachricht konnte nicht angehängt werden. Versuchen Sie es erneut.',
   pastedAttached: (name: string) => `${name} ist zu gross für den Text: Es wird angehängt.`,
   loadingFiles: 'Anhänge des Entwurfs werden geladen…',

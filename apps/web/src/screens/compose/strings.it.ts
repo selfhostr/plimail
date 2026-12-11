@@ -24,6 +24,10 @@ export const tc: Shape<typeof fr> = {
   retry: 'Riprova',
   retryUpload: (name: string) => `Riprova ad aggiungere ${name}`,
   forwarded: 'Allegato del messaggio inoltrato',
+  overLimit: (used: number, max: number) =>
+    `Gli allegati pesano ${formatSize(used)}, più dei ${formatSize(max)} di un messaggio: rimuovine alcuni per inviarlo.`,
+  quoteFailed:
+    'Il messaggio originale non ha potuto essere ripreso così com’è: è citato come testo, senza le sue immagini.',
   forwardEmlFailed: 'Impossibile allegare il messaggio. Riprova.',
   pastedAttached: (name: string) => `${name} è troppo grande per il testo: viene allegato.`,
   loadingFiles: 'Caricamento degli allegati della bozza…',

@@ -35,9 +35,11 @@ struct MainView: View {
         }
         .tint(Color.ink)
         .environment(store)
+        .environment(\.timeFormat, store.preferences.timeFormat)
         .sheet(item: $store.compose) { request in
             ComposeView(draft: request.draft, files: request.files)
                 .environment(store)
+                .environment(\.timeFormat, store.preferences.timeFormat)
         }
         .overlay(alignment: .bottom) {
             if let toast = store.toast {

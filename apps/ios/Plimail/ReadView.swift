@@ -1,4 +1,5 @@
 import PlimailKit
+import PlimailWidgetData
 import QuickLook
 import SwiftUI
 
@@ -9,6 +10,7 @@ struct ReadView: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.timeFormat) private var timeFormat
     let neighbours: [MessageSummary]
     let scope: MailScope
     // Main-actor callbacks: the "Annuler" of a toast may call them after this screen is gone.
@@ -212,7 +214,7 @@ struct ReadView: View {
             own.contains($0.email.lowercased()) ? String(localized: "moi") : $0.label
         }
         let to = names.isEmpty ? nil : String(localized: "À \(names.joined(separator: ", "))")
-        let date = (detail?.date ?? current.date)?.readLabel
+        let date = (detail?.date ?? current.date)?.readLabel(timeFormat)
         return [to, date].compactMap { $0 }.joined(separator: " · ")
     }
 

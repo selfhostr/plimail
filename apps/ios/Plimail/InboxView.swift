@@ -1,5 +1,6 @@
 import PlimailKit
 import PlimailPush
+import PlimailWidgetData
 import SwiftUI
 
 /// What the mail list shows: every account's inbox, one account's inbox, or one mailbox.
@@ -898,6 +899,7 @@ struct MessageRow: View {
     var address: String?
     /// At the accessibility text sizes a row takes several lines instead of cutting its text at one.
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.timeFormat) private var timeFormat
 
     private var lines: Int { typeSize.isAccessibilitySize ? 3 : 1 }
 
@@ -938,7 +940,7 @@ struct MessageRow: View {
                             .accessibilityLabel("Pièce jointe")
                     }
                     if let date = message.date {
-                        Text(date.listLabel).plimailFont(13).foregroundStyle(Color.ink2)
+                        Text(date.listLabel(timeFormat)).plimailFont(13).foregroundStyle(Color.ink2)
                     }
                 }
                 // At the accessibility sizes the address takes its own line rather than squeeze the name.

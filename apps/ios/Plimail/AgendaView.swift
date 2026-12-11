@@ -1,4 +1,5 @@
 import PlimailKit
+import PlimailWidgetData
 import SwiftUI
 
 /// docs/design/mobile/Agenda.dc.html, drawn like Calendar on the iPhone: the month, "Aujourd'hui" and sync, a
@@ -394,6 +395,7 @@ private struct LoadKey: Hashable {
 }
 
 private struct EventCard: View {
+    @Environment(\.timeFormat) private var timeFormat
     let event: CalendarEvent
     let color: Color
     let answering: Bool
@@ -406,7 +408,7 @@ private struct EventCard: View {
                 Text(event.summary.isEmpty ? String(localized: "(sans titre)") : event.summary)
                     .plimailFont(15, weight: .medium)
                     .foregroundStyle(Color.ink)
-                Text(event.timeLabel())
+                Text(event.timeLabel(format: timeFormat))
                     .plimailFont(13)
                     .foregroundStyle(Color.ink2)
                 if event.awaitsAnswer {
@@ -577,6 +579,7 @@ private struct NewEventSheet: View {
 /// An event: when and where, the answer to an invitation not answered yet, "Modifier" and "Supprimer".
 private struct EventDetailSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.timeFormat) private var timeFormat
     let event: CalendarEvent
     let color: Color
     let canEdit: Bool
@@ -596,7 +599,7 @@ private struct EventDetailSheet: View {
                             .plimailFont(20, weight: .semibold).foregroundStyle(Color.ink)
                         Text(event.start.formatted(.dateTime.weekday(.wide).day().month(.wide)).capitalizedFirst)
                             .plimailFont(14).foregroundStyle(Color.ink2)
-                        Text(event.timeLabel()).plimailFont(14).foregroundStyle(Color.ink2)
+                        Text(event.timeLabel(format: timeFormat)).plimailFont(14).foregroundStyle(Color.ink2)
                     }
                     Spacer(minLength: 0)
                 }

@@ -1,4 +1,5 @@
 import PlimailKit
+import PlimailWidgetData
 import SwiftUI
 
 /// The "Jours" view, as Calendar draws its days: three days side by side on the hour grid, the hours down the
@@ -31,6 +32,7 @@ struct AgendaDayGrid: View {
     @State private var settling = false
 
     private var calendar: Calendar { .current }
+    @Environment(\.timeFormat) private var timeFormat
 
     /// The days drawn: the three on screen and `buffer` on each side.
     private var days: [Date] {
@@ -193,13 +195,13 @@ struct AgendaDayGrid: View {
         .accessibilityHidden(true)
     }
 
-    /// "00:00" to "23:00" on their lines, over a plain ground that also keeps taps there off the days slid to the
-    /// left; the time now in red when today is on screen.
+    /// "00:00" (or "12 AM") to "23:00" on their lines, over a plain ground that also keeps taps there off the days
+    /// slid to the left; the time now in red when today is on screen.
     private var hourLabels: some View {
         ZStack(alignment: .topTrailing) {
             Color.canvas
             ForEach(0..<24, id: \.self) { hour in
-                Text(String(format: "%02d:00", hour))
+                Text(hourLabel(hour))
                     .plimailFont(11, digits: true)
                     .foregroundStyle(Color.ink3)
                     .padding(.trailing, 6)
@@ -207,8 +209,10 @@ struct AgendaDayGrid: View {
             }
             if todayOnScreen {
                 TimelineView(.everyMinute) { context in
-                    Text(agendaClock(context.date, calendar: calendar))
+                    Text(agendaClock(context.date, calendar: calendar, format: timeFormat))
                         .plimailFont(11, weight: .semibold, digits: true)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .foregroundStyle(Color.agendaToday)
                         .padding(.vertical, 1)
                         .padding(.trailing, 6)
@@ -220,6 +224,11 @@ struct AgendaDayGrid: View {
         }
         .frame(width: Self.timeWidth, height: Self.hourHeight * 24, alignment: .topTrailing)
         .accessibilityHidden(true)
+    }
+
+    /// An hour of a fixed day in UTC, in the user's clock: the hour a change of time skips keeps its label.
+    private func hourLabel(_ hour: Int) -> String {
+        timeFormat.hour(Date(timeIntervalSince1970: Double(hour) * 3600), timeZone: TimeZone(secondsFromGMT: 0)!)
     }
 
     // MARK: A day
@@ -263,7 +272,7 @@ struct AgendaDayGrid: View {
                 .foregroundStyle(tint.ink)
                 .lineLimit(height >= 44 ? 3 : 1)
             if height >= 34 {
-                Text(agendaClock(event.start, calendar: calendar))
+                Text(agendaClock(event.start, calendar: calendar, format: timeFormat))
                     .plimailFont(11, digits: true)
                     .foregroundStyle(tint.ink.opacity(0.85))
                     .lineLimit(1)
@@ -286,7 +295,7 @@ struct AgendaDayGrid: View {
         .onTapGesture { open(event) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(agendaTitle(event))
-        .accessibilityValue(event.timeLabel(in: calendar))
+        .accessibilityValue(event.timeLabel(in: calendar, format: timeFormat))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { open(event) }
         .accessibilityIdentifier("event-\(event.id)")

@@ -105,3 +105,40 @@ test('Échap goes from the message back to its row in the list', async ({ page }
   await page.keyboard.press('Escape');
   await expect.poll(() => focused(page)).toBe(second);
 });
+
+test('no frame around the row under the keyboard: the open row has its background, a row reached with j a 2 px bar', async ({
+  page,
+}) => {
+  const list = await open(page);
+  const links = list.locator('[data-msg-link]');
+  await links.first().focus();
+  const look = (n: number) =>
+    links.nth(n).evaluate((a) => {
+      const row = a.closest('[data-row]') as HTMLElement;
+      const after = getComputedStyle(a, '::after');
+      return {
+        focused: document.activeElement === a,
+        selected: row.hasAttribute('data-selected'),
+        outline: getComputedStyle(a).outlineStyle,
+        afterOutline: after.outlineStyle,
+        afterShadow: after.boxShadow,
+        afterImage: after.backgroundImage,
+        afterSize: after.backgroundSize,
+      };
+    });
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(() => look(1)).toMatchObject({ focused: true, selected: true });
+  expect(await look(1)).toMatchObject({
+    outline: 'none',
+    afterOutline: 'none',
+    afterShadow: 'none',
+    afterImage: 'none',
+  });
+  // j moves the cursor without opening: that row is not the open one, so the bar on its left says where the keyboard is.
+  await page.keyboard.press('j');
+  await expect.poll(async () => (await look(2)).focused).toBe(true);
+  const bar = await look(2);
+  expect(bar).toMatchObject({ selected: false, outline: 'none', afterOutline: 'none', afterShadow: 'none' });
+  expect(bar.afterImage).toContain('linear-gradient');
+  expect(bar.afterSize.startsWith('2px ')).toBe(true);
+});

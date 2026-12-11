@@ -125,7 +125,7 @@ for (const theme of ['dark', 'light'] as const) {
   });
 
   test.describe(`compose ${theme}`, () => {
-    test(`Signer in Options and the encryption lock of the footer ${theme}`, async ({ page }) => {
+    test(`Signer and encrypting in « … » of the foot ${theme}`, async ({ page }) => {
       await openIn(page, '/mail', theme);
       await page.getByRole('button', { name: 'Écrire' }).click();
       const pane = page.getByRole('region', { name: 'Nouveau message' });
@@ -138,12 +138,18 @@ for (const theme of ['dark', 'light'] as const) {
       await pane.getByRole('button', { name: 'Options du message' }).click();
       await page.getByRole('button', { name: 'Signer avec PGP' }).click();
       await page.keyboard.press('Escape');
-      // Envoyer's menu no longer encrypts: the lock left of the bin does.
+      // Envoyer's menu does not encrypt: « … » of the foot does.
       await pane.getByRole('button', { name: 'Autres façons d’envoyer' }).click();
       await expect(page.getByRole('menuitem', { name: 'Envoyer plus tard' })).toBeVisible();
       await expect(page.getByRole('menuitem', { name: /chiffré/i })).toHaveCount(0);
       await page.keyboard.press('Escape');
-      const lock = pane.getByRole('button', { name: 'Chiffrer avec PGP' });
+      const options = page.getByRole('dialog', { name: 'Options du message' });
+      const openOptions = async () => {
+        await pane.getByRole('button', { name: 'Options du message' }).click();
+        await expect(options).toBeVisible();
+      };
+      await openOptions();
+      const lock = options.getByRole('button', { name: 'Chiffrer avec PGP' });
       await expect(lock).not.toHaveAttribute('aria-disabled', 'true', { timeout: 15_000 });
       await lock.click();
       await expect(lock).toHaveAttribute('aria-pressed', 'true');
@@ -159,15 +165,21 @@ for (const theme of ['dark', 'light'] as const) {
         });
       // polled: a colour transition of the theme may still be running
       await expect.poll(colors).toBe('signal');
+      await page.keyboard.press('Escape');
+      // While it is on, the foot says so, in the signal colour.
+      const mark = pane.locator('footer').getByText('Chiffré', { exact: true });
+      await expect(mark).toBeVisible();
       await shot(page, 'compose-encrypted-signed', theme);
+      await openOptions();
       await lock.click();
+      await page.keyboard.press('Escape');
+      await expect(mark).toHaveCount(0);
       await pane.getByRole('combobox', { name: 'À' }).fill('sans.cle@example.net');
       await page.keyboard.press('Enter');
+      await openOptions();
       await expect(lock).toHaveAttribute('aria-disabled', 'true');
-      // After typing, React Aria waits for the pointer to be used before a hover shows a tooltip.
-      await pane.getByRole('heading').click();
-      await lock.hover();
-      await expect(page.getByRole('tooltip')).toContainText('Pas de clé publique pour sans.cle@example.net');
+      // Why, written under it.
+      await expect(options).toContainText('Pas de clé publique pour sans.cle@example.net');
       await shot(page, 'compose-missing-key', theme);
     });
   });

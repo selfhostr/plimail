@@ -73,3 +73,36 @@ export function storeSize(size: Size): void {
     // a browser without storage forgets the size at the next reload; the window still works
   }
 }
+
+/** The narrowest a folded window's bar gets in the row before the row is full. */
+export const BAR_MIN_WIDTH = 160;
+
+/** A window of the row at the bottom right, as `foldToFit` weighs it. */
+export type RowItem = {
+  key: number;
+  /** Its width open; a folded one counts as its bar. */
+  width: number;
+  minimized: boolean;
+  /** When it was last brought forward (store.ts). */
+  front: number;
+};
+
+/**
+ * The windows to fold so that the row fits in `room` pixels: the open ones brought forward longest ago go first,
+ * and the one in front always stays open, even alone in too small a room.
+ */
+export function foldToFit(items: readonly RowItem[], room: number, gap: number): number[] {
+  if (!Number.isFinite(room) || items.length === 0) return [];
+  const widthOf = (x: RowItem, folded: boolean) => (folded ? BAR_MIN_WIDTH : x.width);
+  const folded = new Set(items.filter((x) => x.minimized).map((x) => x.key));
+  const need = () =>
+    items.reduce((n, x) => n + widthOf(x, folded.has(x.key)), 0) + gap * Math.max(0, items.length - 1);
+  const open = items.filter((x) => !x.minimized).sort((a, b) => a.front - b.front);
+  const out: number[] = [];
+  while (need() > room && open.length > 1) {
+    const oldest = open.shift() as RowItem;
+    folded.add(oldest.key);
+    out.push(oldest.key);
+  }
+  return out;
+}

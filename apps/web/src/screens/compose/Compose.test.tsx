@@ -103,14 +103,13 @@ describe('compose', () => {
       expect(within(pane).getByRole('button', { name })).toBeTruthy();
     }
     expect(within(pane).queryByRole('combobox', { name: 'Cc' })).toBeNull();
-    // The assistant is live, its button at the foot of the window with its name written, none in the header;
+    // The assistant is live, its button in the foot of the window with its name written, none in the header;
     // the own-window entry is in the chevron menu (ComposeWindow.test).
     const ai = within(pane).getByRole('button', { name: "Rédiger avec l'IA" });
     expect(ai.getAttribute('aria-disabled')).toBeNull();
     expect(ai.textContent).toBe('IA');
     const footer = pane.querySelector('footer') as HTMLElement;
     expect(footer.contains(ai)).toBe(true);
-    expect(footer.firstElementChild).toBe(ai);
     expect(pane.querySelector('header')?.querySelector('[aria-label="Rédiger avec l\'IA"]')).toBeNull();
     expect(within(pane).queryByRole('button', { name: 'Assistant' })).toBeNull();
     expect(within(pane).getByRole('button', { name: 'Ouvrir dans une nouvelle fenêtre' })).toBeTruthy();
@@ -601,7 +600,7 @@ describe('Envoyer and its menu', () => {
     expect(within(pane).getByRole('button', { name: 'Envoyer' }).textContent).toBe('Envoyer');
     await userEvent.click(within(pane).getByRole('button', { name: 'Autres façons d’envoyer' }));
     expect(await screen.findByRole('menuitem', { name: 'Envoyer plus tard' })).toBeTruthy();
-    // Encrypting is the lock of the footer; « Signer » an option of the message.
+    // Encrypting and « Signer » are options of the message, in « … ».
     expect(screen.queryByRole('menuitem', { name: /^Envoyer chiffré/ })).toBeNull();
     expect(within(pane).queryByRole('button', { name: /Signer/ })).toBeNull();
   });

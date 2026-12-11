@@ -164,17 +164,28 @@ describe('the sender of a new message', () => {
   });
 });
 
+/** The row of windows given `room` pixels (jsdom lays nothing out: the row's own bound is read from its style). */
+function rowOf(room: number) {
+  const real = window.getComputedStyle.bind(window);
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) =>
+    el instanceof HTMLElement && el.querySelector(':scope > [data-compose-window]')
+      ? ({ maxWidth: `${room}px`, columnGap: '8px' } as CSSStyleDeclaration)
+      : real(el, pseudo),
+  );
+}
+
 describe('several messages at once', () => {
-  it('opens a second window beside the first, folded to its bar under its subject, each with its own draft', async () => {
+  it('opens a second window open beside the first, each with its own draft', async () => {
     const first = await openWindow();
     await userEvent.type(within(first).getByRole('textbox', { name: 'Objet' }), 'Devis');
     await userEvent.click(screen.getByRole('button', { name: 'Écrire' }));
     await waitFor(() => expect(windows()).toHaveLength(2));
     const second = windows()[1] as HTMLElement;
     await findFromPicker(second, 5000);
-    expect(first.getAttribute('data-minimized')).toBe('true');
+    // Both open, the new one nearest the corner (last in the row).
+    expect(first.getAttribute('data-minimized')).toBe('false');
     expect(second.getAttribute('data-minimized')).toBe('false');
-    expect(within(headerOf(first)).getByRole('heading').textContent).toBe('Devis');
+    expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Two regions, two names.
     expect(within(first).getByRole('region', { name: 'Nouveau message' })).toBeTruthy();
     expect(within(second).getByRole('region', { name: 'Nouveau message (2)' })).toBeTruthy();
@@ -186,10 +197,13 @@ describe('several messages at once', () => {
     expect(saved.map((d) => d.subject).sort()).toEqual(['Devis', 'Facture']);
     expect(saved.every((d) => d.existingUid === undefined)).toBe(true);
 
-    // Back to the first: it unfolds as it was, the second folds.
+    // Folded, it is told apart by its subject; open again, it is as it was, and the second stays open.
+    await userEvent.click(within(first).getByRole('button', { name: 'Réduire' }));
+    expect(first.getAttribute('data-minimized')).toBe('true');
+    expect(within(headerOf(first)).getByRole('heading').textContent).toBe('Devis');
     await userEvent.click(within(first).getByRole('button', { name: 'Rouvrir' }));
     expect(first.getAttribute('data-minimized')).toBe('false');
-    expect(second.getAttribute('data-minimized')).toBe('true');
+    expect(second.getAttribute('data-minimized')).toBe('false');
     const subject = within(first).getByRole('textbox', { name: 'Objet' });
     expect(subject).toHaveProperty('value', 'Devis');
     await userEvent.type(subject, ' 2027');
@@ -209,13 +223,29 @@ describe('several messages at once', () => {
     );
   }, 30_000);
 
-  it('a press on the bar of a folded window unfolds it', async () => {
+  it('folds the older window to its bar when the row has no room for both, and a press on the bar opens it', async () => {
     const first = await openWindow();
+    // Two windows of 620 px and their gap need 1248 px.
+    rowOf(1000);
     await userEvent.click(screen.getByRole('button', { name: 'Écrire' }));
     await waitFor(() => expect(windows()).toHaveLength(2));
+    const second = windows()[1] as HTMLElement;
+    expect(first.getAttribute('data-minimized')).toBe('true');
+    expect(second.getAttribute('data-minimized')).toBe('false');
+    // Opened again from its bar, it is in front; the other folds in its turn.
     await userEvent.click(within(headerOf(first)).getByRole('heading'));
     expect(first.getAttribute('data-minimized')).toBe('false');
-    expect((windows()[1] as HTMLElement).getAttribute('data-minimized')).toBe('true');
+    expect(second.getAttribute('data-minimized')).toBe('true');
+    expect(currentSession()?.key).toBe(Number(first.dataset.composeKey));
+  });
+
+  it('keeps both open when the row has room for both', async () => {
+    const first = await openWindow();
+    rowOf(1300);
+    await userEvent.click(screen.getByRole('button', { name: 'Écrire' }));
+    await waitFor(() => expect(windows()).toHaveLength(2));
+    expect(first.getAttribute('data-minimized')).toBe('false');
+    expect((windows()[1] as HTMLElement).getAttribute('data-minimized')).toBe('false');
   });
 });
 
@@ -231,8 +261,8 @@ describe('the size of the window', () => {
   it('is changed by its corner and its edges, within bounds, and kept for the next window', async () => {
     const win = await openWindow();
     win.getBoundingClientRect = () => new DOMRect(400, 100, 620, 700);
-    // The free corner of a window in its corner shows a grip.
-    expect(win.querySelector('[data-edge="nw"]')?.hasAttribute('data-grip')).toBe(true);
+    // The edges draw nothing: a grip in a corner read as a broken corner.
+    expect(win.querySelector('[data-grip]')).toBeNull();
     pull(win, 'nw', -100, -50);
     expect(win.style.getPropertyValue('--compose-w')).toBe('720px');
     expect(win.style.getPropertyValue('--compose-h')).toBe('750px');
@@ -264,19 +294,38 @@ describe('the size of the window', () => {
   });
 });
 
+describe('the foot', () => {
+  it('is one line: the bin, Aa, files, emoji and IA at the left; « … » then Envoyer at the right', async () => {
+    const win = await openWindow();
+    const footer = win.querySelector('footer') as HTMLElement;
+    const names = within(footer)
+      .getAllByRole('button')
+      .map((b) => b.getAttribute('aria-label') ?? b.textContent);
+    expect(names).toEqual([
+      'Supprimer le brouillon',
+      'Barre de mise en forme',
+      'Joindre un fichier',
+      'Emoji',
+      "Rédiger avec l'IA",
+      'Options du message',
+      'Envoyer',
+      'Autres façons d’envoyer',
+    ]);
+    // The lock is in « … », not in the foot.
+    expect(within(footer).queryByRole('button', { name: 'Chiffrer avec PGP' })).toBeNull();
+  });
+});
+
 const frame = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
 
 describe('the formatting bar', () => {
-  it('sits at the foot of the window, with the attach button; the header has none', async () => {
+  it('sits above the foot in one pill: undo | font | size | B I U colour | lists, alignment | « … »', async () => {
     const win = await openWindow();
     const bar = within(win).getByRole('toolbar', { name: 'Mise en forme' });
-    const header = win.querySelector('header') as HTMLElement;
-    expect(within(header).queryByRole('button', { name: 'Joindre un fichier' })).toBeNull();
-    expect(within(bar).getByRole('button', { name: 'Joindre un fichier' })).toBeTruthy();
-    const form = win.querySelector('form') as HTMLElement;
-    const body = form.querySelector('[class*="body"]') as HTMLElement;
+    const footer = win.querySelector('footer') as HTMLElement;
+    const body = win.querySelector('form [class*="body"]') as HTMLElement;
     expect(body.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Gmail's order: undo, redo | font | size | B I U | colour | alignment | lists | indent | more; then emoji, clip.
+    expect(bar.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(
       within(bar)
         .getAllByRole('button')
@@ -290,20 +339,43 @@ describe('the formatting bar', () => {
       'Italique',
       'Souligné',
       'Couleur du texte',
-      'Alignement',
       'Liste numérotée',
       'Liste à puces',
-      'Diminuer le retrait',
-      'Augmenter le retrait',
+      'Alignement',
       'Plus de mise en forme',
-      'Emoji',
-      'Joindre un fichier',
     ]);
-    expect(within(bar).getAllByRole('separator')).toHaveLength(8);
+    expect(within(bar).getAllByRole('separator')).toHaveLength(4);
+    // The emoji and the paper clip are in the foot, not in the bar nor in the header.
+    expect(within(bar).queryByRole('button', { name: 'Joindre un fichier' })).toBeNull();
+    expect(within(bar).queryByRole('button', { name: 'Emoji' })).toBeNull();
+    expect(within(headerOf(win)).queryByRole('button', { name: 'Joindre un fichier' })).toBeNull();
     // Nothing to undo yet.
     expect(
       within(bar).getByRole('button', { name: 'Annuler la modification' }).hasAttribute('disabled'),
     ).toBe(true);
+  });
+
+  it('is shown and hidden by « Aa » of the foot, and the choice is kept', async () => {
+    const win = await openWindow();
+    const aa = within(win).getByRole('button', { name: 'Barre de mise en forme' });
+    expect(aa.getAttribute('aria-pressed')).toBe('true');
+    await userEvent.click(aa);
+    expect(within(win).queryByRole('toolbar', { name: 'Mise en forme' })).toBeNull();
+    expect(aa.getAttribute('aria-pressed')).toBe('false');
+    // The shortcuts still work without it.
+    const editor = within(win).getByRole('textbox', { name: 'Corps du message' });
+    await userEvent.click(editor);
+    await userEvent.keyboard('{Control>}b{/Control}gras');
+    expect(editor.innerHTML).toContain('<strong>gras</strong>');
+    // Kept for the next window.
+    await userEvent.click(within(win).getByRole('button', { name: /^Fermer/ }));
+    await waitFor(() => expect(windows()).toHaveLength(0));
+    await userEvent.click(screen.getByRole('button', { name: 'Écrire' }));
+    const next = await screen.findByRole('dialog', { name: "Fenêtre d'écriture" });
+    await findFromPicker(next, 5000);
+    expect(within(next).queryByRole('toolbar', { name: 'Mise en forme' })).toBeNull();
+    await userEvent.click(within(next).getByRole('button', { name: 'Barre de mise en forme' }));
+    expect(within(next).getByRole('toolbar', { name: 'Mise en forme' })).toBeTruthy();
   });
 
   it('says the name and the shortcut of a button', async () => {
@@ -336,25 +408,38 @@ describe('the formatting bar', () => {
     expect(editor.querySelector('p')?.getAttribute('style')).toMatch(/^text-align: center;?$/);
   });
 
-  it('indents a paragraph and takes it back, and keeps the rest in its « plus » menu', async () => {
+  it('keeps the indent and the rest in « … », and indents a paragraph and takes it back from there', async () => {
     const win = await openWindow();
     const editor = within(win).getByRole('textbox', { name: 'Corps du message' });
     const bar = within(win).getByRole('toolbar', { name: 'Mise en forme' });
     await userEvent.click(editor);
     await userEvent.keyboard('Texte');
-    await userEvent.click(within(bar).getByRole('button', { name: 'Augmenter le retrait' }));
-    await userEvent.click(within(bar).getByRole('button', { name: 'Augmenter le retrait' }));
+    const fromMore = async (name: RegExp) => {
+      await userEvent.click(within(bar).getByRole('button', { name: 'Plus de mise en forme' }));
+      await userEvent.click(await screen.findByRole('menuitem', { name }));
+      await frame();
+    };
+    await fromMore(/^Augmenter le retrait/);
+    await fromMore(/^Augmenter le retrait/);
     expect(editor.querySelector('p')?.getAttribute('style')).toMatch(/^margin-left: 80px;?$/);
-    await userEvent.click(within(bar).getByRole('button', { name: 'Diminuer le retrait' }));
+    await fromMore(/^Diminuer le retrait/);
     expect(editor.querySelector('p')?.getAttribute('style')).toMatch(/^margin-left: 40px;?$/);
 
     await userEvent.click(within(bar).getByRole('button', { name: 'Plus de mise en forme' }));
     const more = await screen.findByRole('menu', { name: 'Plus de mise en forme' });
+    // Everything fits in the bar (nothing is laid out here): « … » holds only the rest.
     expect(
       within(more)
         .getAllByRole('menuitem')
         .map((i) => i.getAttribute('aria-label') ?? i.textContent),
-    ).toEqual(['BarréCtrl+Maj+S', 'CitationCtrl+Maj+B', 'Lien', 'Effacer la mise en formeCtrl+\\']);
+    ).toEqual([
+      'Diminuer le retraitCtrl+[',
+      'Augmenter le retraitCtrl+]',
+      'BarréCtrl+Maj+S',
+      'CitationCtrl+Maj+B',
+      'Lien',
+      'Effacer la mise en formeCtrl+\\',
+    ]);
     await userEvent.click(within(more).getByRole('menuitem', { name: /^Barré/ }));
     await frame();
     await userEvent.keyboard(' barré');

@@ -1,13 +1,16 @@
 // Écrire as windows floating at the bottom right of the app, as MailFlow had them: they do not take the place of
-// the reading pane. Several messages can be written at once, each in its own window with its own draft: one is
-// unfolded, the others wait folded to their bar beside it. A window is dragged by its header, resized by its edges
-// and corners (the size is kept for the next ones), folded, enlarged, or closed. The form inside is the same one
-// the window of its own shows (ComposePane.tsx).
+// the reading pane. Several messages can be written at once, each in its own window with its own draft, side by
+// side in a row from the corner; when the row has no room for one more, the window brought forward longest ago
+// folds to its bar (windowSize.ts, `foldToFit`), and a press on the bar opens it again. A window is dragged by its
+// header, resized by its edges and corners (the size is kept for the next ones), folded, enlarged, or closed. The
+// form inside is the same one the window of its own shows (ComposePane.tsx).
 import {
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -19,7 +22,18 @@ import { ComposePane } from './ComposePane.tsx';
 import { type Chrome, ChromeContext } from './chrome.ts';
 import { type ComposeSession, useCompose } from './store.ts';
 import w from './Window.module.css';
-import { EDGES, type Edge, type Rect, resizeRect, type Size, storedSize, storeSize } from './windowSize.ts';
+import {
+  DEFAULT_SIZE,
+  EDGES,
+  type Edge,
+  foldToFit,
+  type Rect,
+  type RowItem,
+  resizeRect,
+  type Size,
+  storedSize,
+  storeSize,
+} from './windowSize.ts';
 
 type Pos = { left: number; top: number };
 
@@ -52,24 +66,64 @@ function morph(update: () => void) {
   else doc.startViewTransition(() => flushSync(update));
 }
 
+/**
+ * Folds what no longer fits in the row: the room is the row's own bound (`max-width` of `.dock`, the Assistant
+ * column kept clear), each open window counts its width and each folded one its narrowest bar. A window dragged
+ * out of the row or enlarged takes no room in it.
+ */
+function fitRow(dock: HTMLElement) {
+  const css = getComputedStyle(dock);
+  const room = Number.parseFloat(css.maxWidth);
+  const gap = Number.parseFloat(css.columnGap) || 0;
+  const { sessions, fold } = useCompose.getState();
+  const items: RowItem[] = [];
+  for (const el of dock.querySelectorAll<HTMLElement>(':scope > [data-compose-window]')) {
+    const session = sessions.find((x) => String(x.key) === el.dataset.composeKey);
+    if (!session) continue;
+    if (!session.minimized && (el.style.position === 'fixed' || el.dataset.maximized === 'true')) continue;
+    const wanted = Number.parseFloat(el.style.getPropertyValue('--compose-w')) || DEFAULT_SIZE.width;
+    items.push({
+      key: session.key,
+      width: Math.min(wanted, window.innerWidth - 32),
+      minimized: session.minimized,
+      front: session.front,
+    });
+  }
+  fold(foldToFit(items, room, gap));
+}
+
 /** Every open window, in a row from the bottom right corner: the newest nearest the corner. */
 export function ComposeWindow() {
   const sessions = useCompose((st) => st.sessions);
+  const dock = useRef<HTMLDivElement>(null);
+  const refit = useCallback(() => {
+    if (dock.current) fitRow(dock.current);
+  }, []);
+  // Before the frame is drawn: a window that opens never shows the row overflowing.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the row is weighed again whenever the windows change.
+  useLayoutEffect(refit, [sessions, refit]);
+  useEffect(() => {
+    window.addEventListener('resize', refit);
+    return () => window.removeEventListener('resize', refit);
+  }, [refit]);
   if (sessions.length === 0) return null;
   return (
-    <div className={w.dock}>
+    <div ref={dock} className={w.dock}>
       {sessions.map((session) => (
-        <Floating key={session.key} session={session} />
+        <Floating key={session.key} session={session} refit={refit} />
       ))}
     </div>
   );
 }
 
-function Floating({ session }: { session: ComposeSession }) {
+function Floating({ session, refit }: { session: ComposeSession; refit: () => void }) {
   const { key, minimized } = session;
   const setMinimized = useCompose((st) => st.setMinimized);
   const [maximized, setMaximized] = useState(false);
-  const [pos, setPos] = useState<Pos | null>(remembered);
+  // Where the last window was dragged, for a window that opens alone; beside others it joins their row.
+  const [pos, setPos] = useState<Pos | null>(() =>
+    useCompose.getState().sessions.length <= 1 ? remembered : null,
+  );
   const [size, setSize] = useState<Size | null>(storedSize);
   const frame = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; from: Pos } | null>(null);
@@ -83,6 +137,11 @@ function Floating({ session }: { session: ComposeSession }) {
       if (back instanceof HTMLElement && back.isConnected) back.focus();
     };
   }, []);
+
+  // Back from enlarged, the window takes its room in the row again.
+  useLayoutEffect(() => {
+    if (!maximized) refit();
+  }, [maximized, refit]);
 
   // A smaller viewport must not strand the window outside of it.
   useEffect(() => {
@@ -140,6 +199,7 @@ function Floating({ session }: { session: ComposeSession }) {
           remembered = p;
           return p;
         });
+        requestAnimationFrame(refit);
       },
     );
   };
@@ -172,6 +232,7 @@ function Floating({ session }: { session: ComposeSession }) {
       () => {
         storeSize({ width: last.width, height: last.height });
         if (placed) remembered = { left: last.left, top: last.top };
+        requestAnimationFrame(refit);
       },
     );
   };
@@ -212,6 +273,7 @@ function Floating({ session }: { session: ComposeSession }) {
       aria-label={t.composer.windowLabel}
       className={s.window}
       data-compose-window
+      data-compose-key={key}
       data-minimized={minimized}
       data-maximized={maximized && !minimized}
       style={style}
@@ -221,13 +283,12 @@ function Floating({ session }: { session: ComposeSession }) {
       </ChromeContext.Provider>
       {free
         ? EDGES.map((edge) => (
+            // Invisible bands along the border: the pointer's resize cursor is the only sign of them.
             <div
               key={edge}
               aria-hidden="true"
               className={w.edge}
               data-edge={edge}
-              // The corner that shows a grip: the free one, top left while in the corner, bottom right once placed.
-              data-grip={edge === (pos ? 'se' : 'nw') || undefined}
               onPointerDown={onEdgeDown(edge)}
             />
           ))

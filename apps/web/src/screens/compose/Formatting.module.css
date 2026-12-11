@@ -1,21 +1,47 @@
 /* The formatting bar of Écrire (Formatting.tsx) and its menus, with the tooltips of its buttons: loaded with the
    editor, not with the first screen (Compose.module.css is in the first load, through ComposeLayer). */
 
+/* The pill: as wide as the window, never wider. What does not fit is folded into « … » (Formatting.tsx), never
+   cut: `overflow: hidden` only hides the groups set aside for weighing. */
 .toolPill {
+  position: relative;
   display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  height: 40px;
+  box-sizing: border-box;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-block);
+  background: var(--c-surface-2);
+  overflow: hidden;
+}
+
+.group {
+  display: flex;
+  flex: none;
   align-items: center;
   gap: 1px;
+}
+
+/* Folded into « … »: still laid out, to be weighed, but out of the row and out of sight. */
+.group[data-folded] {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.spacer {
+  flex: 1;
   min-width: 0;
-  height: 34px;
-  padding: 0 var(--space-2);
-  border-radius: 999px;
-  background: var(--c-surface-2);
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 
 .tool {
   display: inline-flex;
+  box-sizing: border-box;
   flex: none;
   align-items: center;
   justify-content: center;
@@ -24,7 +50,7 @@
   height: 28px;
   padding: 0 var(--space-2);
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-chip);
   background: transparent;
   color: var(--c-ink-2);
   font: var(--fs-md) var(--font-ui);
@@ -127,6 +153,32 @@
   display: inline-flex;
   flex: none;
   width: 14px;
+}
+
+/* In « … »: the folded groups, then a rule, then the rest. */
+.moreRest {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--c-line);
+}
+
+.menuGlyph {
+  display: inline-flex;
+  justify-content: center;
+  width: 16px;
+  font-weight: var(--fw-bold);
+}
+
+.menuItalic {
+  font:
+    italic var(--fw-medium) var(--fs-lg) Georgia,
+    serif;
+}
+
+.menuSwatch {
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-round);
 }
 
 .menuKeys {

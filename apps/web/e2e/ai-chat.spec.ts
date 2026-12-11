@@ -51,14 +51,16 @@ test('the AI button of Écrire opens the Assistant column on the draft, which re
   await editor.click();
   await page.keyboard.type('ok jeudi');
 
-  // No Assistant button in the window's bar: the AI button sits at the bottom left, its name written.
+  // No Assistant button in the window's bar: the AI button sits in the left group of the foot (after the bin,
+  // « Aa », the paper clip and the emoji), its name written.
   await expect(reply.getByRole('button', { name: 'Assistant', exact: true })).toHaveCount(0);
   const ai = reply.getByRole('button', { name: "Rédiger avec l'IA" });
   await expect(ai).toHaveText('IA');
   const f = await reply.locator('footer').boundingBox();
   const a = await ai.boundingBox();
   if (!f || !a) throw new Error('no box for the footer or the AI button');
-  expect(a.x - f.x).toBeLessThan(40);
+  expect(a.x - f.x).toBeLessThan(200);
+  expect(a.x + a.width).toBeLessThan(f.x + f.width / 2);
   expect(a.y).toBeGreaterThanOrEqual(f.y);
   await openAssistant(page, reply);
   const chat = page.getByRole('region', { name: 'Assistant' });

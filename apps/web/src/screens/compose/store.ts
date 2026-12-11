@@ -3,8 +3,9 @@
 //
 // `openCompose({ mode, messageId })` is the one entry point: the Écrire button, the `c` key, and the
 // reading pane's Répondre / Répondre à tous / Transférer call it. Several messages can be written at once: each
-// open session is a window of its own (ComposeWindow.tsx) with its own draft. One of them at most is unfolded;
-// the others wait as bars at the bottom right.
+// open session is a window of its own (ComposeWindow.tsx) with its own draft, side by side at the bottom right.
+// When the row has no room left for one more, the window brought forward longest ago folds to its bar
+// (`foldToFit` of windowSize.ts, applied by ComposeWindow.tsx), and a press on the bar opens it again.
 import { create } from 'zustand';
 import type { ComposeDraft } from './draft.ts';
 import type { ComposeMode } from './reply.ts';
@@ -36,6 +37,8 @@ export type ComposeSession = {
   box: string | undefined;
   /** Folded to its bar. */
   minimized: boolean;
+  /** When it was last opened or brought forward: the lowest folds first when the row is full. */
+  front: number;
 };
 
 export type Toast = {
@@ -56,24 +59,24 @@ type ComposeState = {
   reopen: (draft: ComposeDraft, notice?: string) => void;
   closeCompose: (key: number) => void;
   setMinimized: (key: number, minimized: boolean) => void;
+  /** Folds these windows to their bars, for want of room in the row (ComposeWindow.tsx). */
+  fold: (keys: readonly number[]) => void;
   showToast: (toast: Omit<Toast, 'key'>) => void;
   dismissToast: (key?: number) => void;
 };
 
 let seq = 0;
 
-/** `key` unfolded and every other window folded: one draft is in front at a time. */
+/** `key` unfolded and brought forward; the others stay as they are, side by side while the row has room. */
 function unfold(sessions: ComposeSession[], key: number): ComposeSession[] {
-  return sessions.map((x) => {
-    const minimized = x.key !== key;
-    return x.minimized === minimized ? x : { ...x, minimized };
-  });
+  const front = ++seq;
+  return sessions.map((x) => (x.key === key ? { ...x, minimized: false, front } : x));
 }
 
 export const useCompose = create<ComposeState>()((set, get) => {
-  const add = (session: Omit<ComposeSession, 'key' | 'minimized'>) => {
+  const add = (session: Omit<ComposeSession, 'key' | 'minimized' | 'front'>) => {
     const key = ++seq;
-    set({ sessions: unfold([...get().sessions, { ...session, key, minimized: false }], key) });
+    set({ sessions: [...get().sessions, { ...session, key, minimized: false, front: key }] });
   };
   return {
     sessions: [],
@@ -106,6 +109,10 @@ export const useCompose = create<ComposeState>()((set, get) => {
           : unfold(sessions, key),
       });
     },
+    fold: (keys) => {
+      if (keys.length === 0) return;
+      set({ sessions: get().sessions.map((x) => (keys.includes(x.key) ? { ...x, minimized: true } : x)) });
+    },
     showToast: (toast) => set({ toast: { ...toast, key: ++seq } }),
     dismissToast: (key) => {
       if (key === undefined || get().toast?.key === key) set({ toast: null });
@@ -116,8 +123,13 @@ export const useCompose = create<ComposeState>()((set, get) => {
 /** For callers outside React (keyboard handlers, the reading pane's menu). */
 export const openCompose = (request?: OpenRequest) => useCompose.getState().openCompose(request);
 
-/** The window in front (the unfolded one, else the last opened); null when none is open. */
+/** The window in front (the unfolded one brought forward last, else the last opened); null when none is open. */
 export function currentSession(): ComposeSession | null {
   const { sessions } = useCompose.getState();
-  return sessions.find((x) => !x.minimized) ?? sessions.at(-1) ?? null;
+  const open = sessions.filter((x) => !x.minimized);
+  return (
+    open.reduce<ComposeSession | null>((a, x) => (a && a.front > x.front ? a : x), null) ??
+    sessions.at(-1) ??
+    null
+  );
 }

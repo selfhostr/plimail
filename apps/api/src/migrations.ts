@@ -762,6 +762,18 @@ const APP_MIGRATIONS: Migration[] = [
       'CREATE INDEX IF NOT EXISTS account_deletions_due_idx ON account_deletions (scheduled_for)',
     ],
   },
+  {
+    // specs/api/mail-actions.md#mailpinmessage: a pinned message is Plimail's own state (no IMAP flag), one row per
+    // pinned message. A table of its own, not a column of `messages`: the old backend's tables keep their shape (the
+    // old backend never reads it and keeps running after a rollback). A pin goes with its message (ON DELETE CASCADE).
+    name: '0069_message_pins',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS message_pins (
+        message_id UUID PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+        pinned_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+      )`,
+    ],
+  },
 ];
 
 /**

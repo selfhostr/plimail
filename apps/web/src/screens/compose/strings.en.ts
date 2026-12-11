@@ -24,6 +24,9 @@ export const tc: Shape<typeof fr> = {
   retry: 'Retry',
   retryUpload: (name: string) => `Retry adding ${name}`,
   forwarded: 'Attachment of the forwarded message',
+  overLimit: (used: number, max: number) =>
+    `The attachments come to ${formatSize(used)}, more than a message's ${formatSize(max)}: remove some to send it.`,
+  quoteFailed: "The original message couldn't be quoted as it is: it is quoted as text, without its images.",
   forwardEmlFailed: "The message couldn't be attached. Try again.",
   pastedAttached: (name: string) => `${name} is too large for the text: it is attached.`,
   loadingFiles: 'Loading the draft attachments…',

@@ -76,7 +76,7 @@ import type { Entry } from './items.ts';
 import { useShortcuts } from './keyboard.ts';
 import { LabelChips } from './labels/LabelChips.tsx';
 import { useLabels } from './labels/labels.ts';
-import { MovePopover } from './MoveMenu.tsx';
+import { MovePopover, type MoveTarget } from './MoveMenu.tsx';
 import { notify } from './Notices.tsx';
 import { OriginalDialog } from './Original.tsx';
 import pop from './Popover.module.css';
@@ -126,7 +126,7 @@ type Props = {
   actions: MailActions;
   onArchive: (entry: Entry) => void;
   onDelete: (entry: Entry) => void;
-  onMove: (entry: Entry, path: string, label: string) => void;
+  onMove: (entry: Entry, to: MoveTarget) => void;
   /** The message leaves the list (snoozed or woken): the screen moves the cursor and closes the pane. */
   onLeave: (entry: Entry) => void;
 };
@@ -447,11 +447,11 @@ function Toolbar({
       />
       <MovePopover
         accountId={detail.account_id}
-        currentFolders={[detail.folder]}
+        current={[{ accountId: detail.account_id, folder: detail.folder }]}
         triggerRef={anchor}
         isOpen={popover === 'move'}
         onOpenChange={(open) => setPopover(open ? 'move' : null)}
-        onMove={(target) => onMove(entry, target.path, target.label)}
+        onMove={(target) => onMove(entry, target)}
       />
       <OriginalDialog id={detail.id} open={showOriginal} onClose={() => setShowOriginal(false)} />
       <ConfirmDialog

@@ -145,7 +145,6 @@ export const part2: Pick<
     archive: 'Archivia la selezione',
     delete: 'Elimina la selezione',
     move: 'Sposta in una cartella',
-    moveOneAccount: 'Sposta: scegli messaggi di un solo account',
   },
   move: {
     action: 'Sposta in una cartella…',

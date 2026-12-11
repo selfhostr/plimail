@@ -488,7 +488,6 @@ export const t = defineStrings('shell', {
     archive: 'Archiver la sélection',
     delete: 'Supprimer la sélection',
     move: 'Déplacer vers un dossier',
-    moveOneAccount: 'Déplacer : choisissez des mails d’un seul compte',
   },
   move: {
     action: 'Déplacer vers un dossier…',

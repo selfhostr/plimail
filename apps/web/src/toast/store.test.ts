@@ -8,6 +8,7 @@ import {
   resetToasts,
   showToast,
   TOAST_MS,
+  updateToast,
 } from './store.ts';
 
 const base = { close: { label: 'Fermer' } };
@@ -28,6 +29,20 @@ describe('toast store', () => {
     vi.advanceTimersByTime(TOAST_MS * 2);
     expect(items()).toHaveLength(0);
     expect(ends).toEqual(['expired']);
+  });
+
+  it('changes a notice in place: same id and place, and a new clock only when asked', () => {
+    showToast({ ...base, text: 'autre' });
+    const id = showToast({ ...base, text: 'Déplacement… 0/12', ms: null });
+    vi.advanceTimersByTime(TOAST_MS * 3);
+    expect(updateToast(id, { text: 'Déplacement… 5/12' })).toBe(true);
+    expect(items().map((x) => [x.id, x.text])).toEqual([[id, 'Déplacement… 5/12']]);
+    updateToast(id, { text: '12 mails déplacés', ms: TOAST_MS });
+    vi.advanceTimersByTime(TOAST_MS - 1);
+    expect(items()).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(items()).toHaveLength(0);
+    expect(updateToast(id, { text: 'trop tard' })).toBe(false);
   });
 
   it('keeps an error until it is closed', () => {

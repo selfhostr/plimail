@@ -85,6 +85,8 @@ import { TemplatesButton } from './Templates.tsx';
 
 /** How long typing pauses before the draft is saved. */
 export const AUTOSAVE_MS = 2_000;
+/** How long the check mark of a file just read stays before its icon comes back. */
+export const ADDED_MARK_MS = 1_000;
 
 function titleOf(mode: ComposeMode, draft: ComposeDraft | undefined): string {
   const reply = draft ? draft.reply : null;
@@ -325,6 +327,8 @@ export function ComposeForm(props: {
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [uploads, setUploads] = useState<Upload[]>([]);
+  /** Files just read: their check mark shows for a second, then the icon comes back. */
+  const [justAdded, setJustAdded] = useState<ReadonlySet<string>>(new Set());
   const [dragging, setDragging] = useState(false);
   const [confirm, setConfirm] = useState<{ warnings: Warning[]; at: Date | null; encrypt: boolean } | null>(
     null,
@@ -549,54 +553,81 @@ export function ComposeForm(props: {
     } else setConfirmDelete(true);
   };
 
-  /** Reads files into attachments, each with its progress and a cancel, within the 25 MB of the message. */
-  const addFiles = (list: File[]) => {
-    for (const f of list) {
-      const room = roomLeft(usedBytes(draftRef.current) + reserved.current);
-      if (f.size > room) {
-        setError(tc.tooLarge(f.name, room));
-        continue;
-      }
-      const id = crypto.randomUUID();
-      const controller = new AbortController();
-      readers.current.set(id, controller);
-      reserved.current += f.size;
-      setUploads((u) => [...u, { id, name: f.name, size: f.size, progress: 0 }]);
-      const settle = () => {
-        readers.current.delete(id);
-        reserved.current -= f.size;
-        setUploads((u) => u.filter((x) => x.id !== id));
-      };
-      readDataUrl(
-        f,
-        (progress) => setUploads((u) => u.map((x) => (x.id === id ? { ...x, progress } : x))),
-        controller.signal,
-      ).then(
-        (url) => {
-          settle();
-          if (finished.current) return;
-          update({
-            attachments: [
-              ...draftRef.current.attachments,
-              {
-                id,
-                filename: safeFilename(f.name),
-                contentType: f.type || 'application/octet-stream',
-                size: f.size,
-                content: base64Of(url),
-              },
-            ],
-          });
-        },
-        (err) => {
-          settle();
-          if (!(err instanceof ReadCancelled)) setError(t.composer.readFailed(f.name));
-        },
-      );
+  /**
+   * Reads files into attachments, each with its progress and a cancel, within the 25 MB of the message. A file
+   * that cannot be read stays in the list, failed, with « Réessayer »; one read shows a check for a second.
+   */
+  const readFile = (f: File, id: string) => {
+    const room = roomLeft(usedBytes(draftRef.current) + reserved.current);
+    if (f.size > room) {
+      setError(tc.tooLarge(f.name, room));
+      setUploads((u) => u.filter((x) => x.id !== id));
+      return;
     }
+    const controller = new AbortController();
+    readers.current.set(id, controller);
+    reserved.current += f.size;
+    const entry: Upload = { id, name: f.name, size: f.size, progress: 0, file: f };
+    setUploads((u) => (u.some((x) => x.id === id) ? u.map((x) => (x.id === id ? entry : x)) : [...u, entry]));
+    const settle = () => {
+      readers.current.delete(id);
+      reserved.current -= f.size;
+    };
+    readDataUrl(
+      f,
+      (progress) => setUploads((u) => u.map((x) => (x.id === id ? { ...x, progress } : x))),
+      controller.signal,
+    ).then(
+      (url) => {
+        settle();
+        setUploads((u) => u.filter((x) => x.id !== id));
+        if (finished.current) return;
+        update({
+          attachments: [
+            ...draftRef.current.attachments,
+            {
+              id,
+              filename: safeFilename(f.name),
+              contentType: f.type || 'application/octet-stream',
+              size: f.size,
+              content: base64Of(url),
+            },
+          ],
+        });
+        setJustAdded((s) => new Set(s).add(id));
+        setTimeout(
+          () =>
+            setJustAdded((s) => {
+              const next = new Set(s);
+              next.delete(id);
+              return next;
+            }),
+          ADDED_MARK_MS,
+        );
+      },
+      (err) => {
+        settle();
+        if (err instanceof ReadCancelled) {
+          setUploads((u) => u.filter((x) => x.id !== id));
+          return;
+        }
+        setUploads((u) => u.map((x) => (x.id === id ? { ...x, failed: true } : x)));
+        setError(t.composer.readFailed(f.name));
+      },
+    );
   };
-
-  const cancelUpload = (id: string) => readers.current.get(id)?.abort();
+  const addFiles = (list: File[]) => {
+    for (const f of list) readFile(f, crypto.randomUUID());
+  };
+  const retryUpload = (id: string) => {
+    const u = uploads.find((x) => x.id === id);
+    if (u?.failed) readFile(u.file, id);
+  };
+  const cancelUpload = (id: string) => {
+    const reader = readers.current.get(id);
+    if (reader) reader.abort();
+    else setUploads((u) => u.filter((x) => x.id !== id));
+  };
 
   const editorRef = useRef<ReturnType<typeof useComposeEditor> | null>(null);
 
@@ -839,6 +870,8 @@ export function ComposeForm(props: {
                 update({ attachments: draftRef.current.attachments.filter((x) => x.id !== id) })
               }
               onCancel={cancelUpload}
+              onRetry={retryUpload}
+              justAdded={justAdded}
               onRemoveForwarded={(part) => {
                 const reply = draftRef.current.reply;
                 if (!reply) return;

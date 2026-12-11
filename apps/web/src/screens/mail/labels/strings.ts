@@ -29,7 +29,7 @@ export const lb = defineStrings('screens.mail.labels.strings.lb', {
   settings: {
     intro:
       "Une étiquette se pose sur n'importe quel mail, de n'importe quel compte. Elle est gardée sur le serveur IMAP, où vos autres applications la retrouvent.",
-    group: 'Étiquettes',
+    group: 'Vos étiquettes',
     new: 'Nouvelle étiquette',
     empty: "Aucune étiquette pour l'instant.",
     list: 'Liste des étiquettes',

@@ -29,7 +29,7 @@ export const lb: Shape<typeof fr> = {
   settings: {
     intro:
       'Ein Label lässt sich auf jede E-Mail aus jedem Konto setzen. Es wird auf dem IMAP-Server gespeichert, wo Ihre anderen Apps es ebenfalls finden.',
-    group: 'Labels',
+    group: 'Ihre Labels',
     new: 'Neues Label',
     empty: 'Noch keine Labels.',
     list: 'Liste der Labels',

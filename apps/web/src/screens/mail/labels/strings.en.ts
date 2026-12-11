@@ -29,7 +29,7 @@ export const lb: Shape<typeof fr> = {
   settings: {
     intro:
       'A label goes on any email, from any account. It is kept on the IMAP server, where your other apps find it too.',
-    group: 'Labels',
+    group: 'Your labels',
     new: 'New label',
     empty: 'No labels yet.',
     list: 'List of labels',

@@ -15,7 +15,7 @@ import {
   NavItem,
   Skeleton,
 } from '@plimail/ui';
-import { useParams, useRouterState } from '@tanstack/react-router';
+import { useNavigate, useParams, useRouterState } from '@tanstack/react-router';
 import {
   type DragEvent,
   type KeyboardEvent,
@@ -125,6 +125,7 @@ export function MailNav({ compact = false }: { compact?: boolean }) {
   const unread = useUnreadCounts();
   const { health } = useAccountHealths();
   const pathname = useRouterState({ select: (st) => st.location.pathname });
+  const searchStr = useRouterState({ select: (st) => st.location.searchStr });
   const params = useParams({ strict: false }) as { account?: string; folder?: string };
   // Open by default: the first account, and the one whose folder is shown. A choice made is kept.
   const open = useAccountOpen();
@@ -148,7 +149,17 @@ export function MailNav({ compact = false }: { compact?: boolean }) {
     ordered.map((a) => a.id),
   );
   // Réglages › « Afficher la couleur des comptes dans la barre latérale »: the lists keep theirs either way.
-  const showColor = usePreferencesQuery().data?.sidebarAccountColors !== false;
+  const prefs = usePreferencesQuery().data;
+  const showColor = prefs?.sidebarAccountColors !== false;
+  // Réglages › « Afficher « Toutes les boîtes » »: off hides the entry, and the unified view with it.
+  const showAll = prefs?.showAllInboxes !== false;
+  const navigate = useNavigate();
+  const unifiedHere = (pathname === '/mail' || pathname === '/mail/') && !searchStr.includes('messageId=');
+  const firstAccount = ordered[0]?.id;
+  useEffect(() => {
+    if (showAll || !prefs || !firstAccount || !unifiedHere) return;
+    void navigate({ to: folderHref(firstAccount, 'INBOX') as never, replace: true });
+  }, [showAll, prefs, firstAccount, unifiedHere, navigate]);
 
   return (
     <>
@@ -165,7 +176,7 @@ export function MailNav({ compact = false }: { compact?: boolean }) {
         <NewButton />
       )}
       <nav aria-label={t.mailboxes} className={s.nav}>
-        {!compact && (
+        {!compact && showAll && (
           <NavItem
             href="/mail"
             icon={<IconInbox />}
@@ -195,6 +206,7 @@ export function MailNav({ compact = false }: { compact?: boolean }) {
             allActive={pathname === '/mail' || pathname === '/mail/'}
             total={total}
             showColor={showColor}
+            showAll={showAll}
           />
         ) : accounts.isPending ? (
           <AccountsSkeleton />
@@ -422,20 +434,23 @@ function CompactAccounts(props: {
   allActive: boolean;
   total: number | null;
   showColor: boolean;
+  showAll: boolean;
 }) {
   if (props.accounts.length === 0) return null;
   return (
     <div data-chips className={s.chips}>
-      <Link
-        href="/mail"
-        aria-label={props.total ? `${t.allInboxes}, ${t.unread(props.total)}` : t.allInboxes}
-        aria-current={props.allActive ? 'page' : undefined}
-        data-chip
-        className={cx(s.chip, s.chipAll, props.allActive && s.chipActive)}
-      >
-        <IconInbox aria-hidden="true" />
-        {props.total ? <span aria-hidden="true" className={s.chipMark} /> : null}
-      </Link>
+      {props.showAll && (
+        <Link
+          href="/mail"
+          aria-label={props.total ? `${t.allInboxes}, ${t.unread(props.total)}` : t.allInboxes}
+          aria-current={props.allActive ? 'page' : undefined}
+          data-chip
+          className={cx(s.chip, s.chipAll, props.allActive && s.chipActive)}
+        >
+          <IconInbox aria-hidden="true" />
+          {props.total ? <span aria-hidden="true" className={s.chipMark} /> : null}
+        </Link>
+      )}
       {props.accounts.map((a) => (
         <AccountChip
           key={a.id}

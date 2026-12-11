@@ -163,6 +163,9 @@ export const part3: Pick<
     sidebarColors: 'Mostra i colori degli account nella barra laterale',
     sidebarColorsHint:
       'Un punto colorato prima del nome di ogni casella, nella colonna di sinistra. Gli elenchi mantengono il loro.',
+    allInboxes: 'Mostra «Tutte le caselle in arrivo»',
+    allInboxesHint:
+      'Il pulsante sotto «Scrivi» che riunisce le caselle in arrivo di tutti gli account. Nascosto, si apre invece la posta in arrivo del primo account.',
     senderAddress: 'Indirizzo del mittente',
     senderAddressHint:
       'Mostrato accanto al nome, nell’elenco e durante la lettura, per riconoscere i tentativi di spoofing.',

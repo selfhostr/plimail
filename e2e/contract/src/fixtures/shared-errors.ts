@@ -100,6 +100,7 @@ export const ID_ERRORS: Record<string, IdErrorSetup> = {
   'mail.changeSnooze': { only: 'malformed' },
   'mail.unsnooze': {},
   'mail.setCategory': { only: 'malformed' },
+  'mail.pinMessage': { only: 'malformed' },
   'mail.unsubscribe': {},
   'mail.listFolders': { only: 'unknown' },
   'mail.getMessage': {},

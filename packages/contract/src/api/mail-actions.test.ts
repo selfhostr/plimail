@@ -57,6 +57,8 @@ const ok: Record<string, { status: number; body: unknown }> = {
   'mail.moveFolder': { status: 200, body: { ok: true, newPath: 'INBOX.Archive.Clients' } },
   'mail.emptyFolder': { status: 202, body: { ok: true, started: true } },
   'mail.setCategory': { status: 200, body: { ok: true, category: 'newsletter' } },
+  'mail.pinMessage': { status: 200, body: { ok: true, pinned: true } },
+  'mail.muteThread': { status: 200, body: { ok: true, muted: true } },
   'mail.unsubscribe': {
     status: 200,
     body: { ok: true, type: 'url', url: 'https://lists.example.org/unsub?u=42', mailto: null },

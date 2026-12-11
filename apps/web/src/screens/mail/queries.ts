@@ -13,7 +13,6 @@ import { isPushUp, pushedStale } from '../../app/push.ts';
 import { flagQueue, isOffline } from '../../offline/offline.ts';
 import { ot } from '../../offline/strings.ts';
 import { t } from '../../strings.ts';
-import { getMessageRoute, getThreadRoute, listMessagesRoute } from './actions/extended.ts';
 import { type Flags, keys, patchFlags, removeMessage } from './cache.ts';
 import type { Entry } from './items.ts';
 import { defaultOrder, type ListOrder, orderOf, orderQuery } from './listSort.ts';
@@ -21,6 +20,10 @@ import { notify } from './Notices.tsx';
 import { noteOwnFlags } from './ownFlags.ts';
 import { getBodyRoute } from './safety/routes.ts';
 import { holdAction, offerUndo } from './undo.ts';
+
+const listMessagesRoute = route('mail.listMessages');
+const getThreadRoute = route('mail.getThread');
+const getMessageRoute = route('mail.getMessage');
 
 export const PAGE_SIZE = 50;
 /** The server's cap on a page (`pageOf` in apps/api). */

@@ -10,9 +10,11 @@ import { notify } from '../Notices.tsx';
 import { holdAction } from '../undo.ts';
 import { categoryOf } from './categories.ts';
 import { patchExtra } from './patch.ts';
-import { muteRoute, pinRoute } from './routes.ts';
 import { xt } from './strings.ts';
 import type { Target } from './target.ts';
+
+const pinRoute = route('mail.pinMessage');
+const muteRoute = route('mail.muteThread');
 
 type Kind = 'pin' | 'mute' | 'category' | 'block' | 'junk' | 'notJunk';
 

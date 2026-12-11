@@ -730,6 +730,14 @@ const CASES: Record<string, Case> = {
     error: MESSAGE,
     req: (v) => patch(`/api/mail/messages/${v.messageId}/category`, { category: 'social' }),
   },
+  'mail.pinMessage': {
+    error: MESSAGE,
+    req: (v) => patch(`/api/mail/messages/${v.messageId}/pin`, { pinned: true }),
+  },
+  'mail.muteThread': {
+    error: 'Thread not found',
+    req: (v) => patch(`/api/mail/threads/${v.threadKey}/mute`, { muted: true }),
+  },
   'mail.unsubscribe': {
     error: MESSAGE,
     noControl: 'the owner would reach a third party',

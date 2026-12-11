@@ -776,6 +776,7 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   user_notifications: 'notification feed, not setup',
   folders: 'mail cache: resynced from IMAP',
   messages: 'mail cache: resynced from IMAP',
+  message_pins: 'pins of cached messages: they go with the mail cache (a restore does not keep them)',
   mail_invites: 'mail cache: resynced from IMAP',
   unfetchable_uids: 'mail cache: resynced from IMAP',
   pending_flag_pushes: 'mail cache: resynced from IMAP',

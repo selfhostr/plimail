@@ -19976,6 +19976,150 @@
         }
       }
     },
+    "/api/mail/threads/archive": {
+      "post": {
+        "operationId": "mail_archiveThreads",
+        "tags": [
+          "mail"
+        ],
+        "description": "specs/api/mail-actions.md#mailarchivethreads",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "threads": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/MailThreadInFolder"
+                    }
+                  }
+                },
+                "required": [
+                  "threads"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailArchiveThreadsResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/mail/threads/trash": {
+      "post": {
+        "operationId": "mail_trashThreads",
+        "tags": [
+          "mail"
+        ],
+        "description": "specs/api/mail-actions.md#mailtrashthreads",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "threads": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/MailThreadInFolder"
+                    }
+                  }
+                },
+                "required": [
+                  "threads"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailTrashThreadsResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/mail/messages/{id}/copy": {
       "post": {
         "operationId": "mail_copyMessage",
@@ -38248,6 +38392,32 @@
           "$ref": "#/components/schemas/MailAddress"
         }
       },
+      "MailArchiveThreadsResult": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Always `true`."
+          },
+          "threads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MailThreadMoved"
+            }
+          },
+          "noArchiveFolder": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "threads",
+          "noArchiveFolder"
+        ]
+      },
       "MailBulkArchiveResult": {
         "type": "object",
         "properties": {
@@ -38761,6 +38931,63 @@
           }
         ]
       },
+      "MailThreadInFolder": {
+        "type": "object",
+        "properties": {
+          "threadId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 998
+          },
+          "folder": {
+            "$ref": "#/components/schemas/MailFolderName"
+          },
+          "accountId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          }
+        },
+        "required": [
+          "threadId",
+          "folder"
+        ]
+      },
+      "MailThreadMoved": {
+        "type": "object",
+        "properties": {
+          "threadId": {
+            "type": "string"
+          },
+          "folder": {
+            "type": "string"
+          },
+          "accountId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "moved": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "threadId",
+          "folder",
+          "accountId",
+          "ids",
+          "moved"
+        ]
+      },
       "MailTransferCheckBody": {
         "type": "object",
         "properties": {
@@ -38889,6 +39116,25 @@
         "required": [
           "index",
           "status"
+        ]
+      },
+      "MailTrashThreadsResult": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Always `true`."
+          },
+          "threads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MailThreadMoved"
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "threads"
         ]
       },
       "MailUnsubscribeResult": {

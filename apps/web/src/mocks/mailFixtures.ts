@@ -609,6 +609,20 @@ export function removeMail(messageId: string) {
   state.gone.add(messageId);
 }
 
+export type ThreadInFolder = { threadId: string; folder: string; accountId?: string };
+
+/** The live mails of a conversation in one folder, of one account or of every account (the unified inbox). */
+export function threadInFolder(t: ThreadInFolder): string[] {
+  return live()
+    .filter(
+      (m) =>
+        m.threadId === t.threadId &&
+        folderOf(m) === t.folder &&
+        (!t.accountId || m.account.id === t.accountId),
+    )
+    .map((m) => m.id);
+}
+
 export function moveMail(messageId: string, folder: string) {
   state.folder.set(messageId, folder);
 }

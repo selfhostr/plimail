@@ -388,6 +388,45 @@ and only then the source removed: an expunge is permanent, so any doubt keeps th
   (`threadActions.js` l. 186-190, `frontend/src/utils/threadedArchive.js` l. 88-98).
 - Source: `mail.js` l. 1906-2058.
 
+## mail.archiveThreads
+
+`POST /api/mail/threads/archive`, session. Archive whole conversations of a folder. New.
+
+- Body: `{ "threads": [{ "threadId": string, "folder": string, "accountId"?: UUID }] }`, 1 to 100 entries.
+  `threadId` is the thread key a row of the threaded list carries as `thread_id` (1 to 998 characters),
+  `folder` the folder that list shows, `accountId` its account. Without `accountId` the entry is the
+  unified inbox: every enabled account of the user that is in it.
+- 200 `{ "ok": true, "threads": [{ "threadId", "folder", "accountId": string | null, "ids": string[],
+  "moved": string[] }], "noArchiveFolder": string[] }`, one entry per requested thread, in the order of the
+  request. `ids` are the live messages of that thread the server found in that folder, `moved` those it
+  archived. `noArchiveFolder` as in `mail.bulkArchive`.
+- 400 `Invalid threads` (a body that does not match).
+- **What is a conversation here.** The server resolves each entry itself, from its own rows: the messages
+  of the user (`email_accounts.user_id`) whose `thread_key` is `threadId`, whose `folder` is exactly
+  `folder`, in the account named (it must be the user's and enabled) or in the unified scope, not
+  `is_deleted`, and not a placeholder row (the rows the list leaves out). Nothing else is touched: the
+  messages of the same conversation in another folder (Sent, an older one in Archive) stay where they are.
+  An unknown thread, folder or account, or another user's, resolves to `ids: []` and changes nothing.
+- Effects: the resolved ids go through `mail.bulkArchive` (guard I6, IMAP MOVE I3-I5, relocation I7). It is
+  a move: nothing is ever expunged.
+- Why: a conversation is one row of the threaded list. Archiving only the row's newest message left the
+  older ones in the folder, and the row came back with the previous one.
+
+## mail.trashThreads
+
+`POST /api/mail/threads/trash`, session. Move whole conversations of a folder to the Trash. New.
+
+- Body and resolution: as `mail.archiveThreads`.
+- 200 `{ "ok": true, "threads": [{ "threadId", "folder", "accountId": string | null, "ids": string[],
+  "moved": string[] }] }`: `moved` are the ids now in the account's Trash.
+- 400 `Invalid threads`.
+- Effects: the resolved ids go through `mail.bulkDelete` with the permanent delete turned off: each one is
+  moved to the account's Trash (guard I6, I3-I5, I7). A message that is in a Trash or Drafts path when the
+  move runs (the folder named was one, or the message moved there meanwhile) is **not expunged**: it is
+  left where it is and out of `moved`. An account with no Trash folder moves nothing. Deleting mail of the
+  Trash for good stays `mail.deleteMessage` / `mail.bulkDelete`, one message at a time, after the front
+  asked.
+
 ## mail.copyMessage
 
 `POST /api/mail/messages/:id/copy`, session. Applies a "label": the message stays where it is and a copy

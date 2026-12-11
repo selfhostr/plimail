@@ -45,6 +45,7 @@ import {
   prefetchMessage,
   requireNetwork,
   type Scope,
+  type ThreadTarget,
   useMailActions,
   useMessage,
   useMessageList,
@@ -168,6 +169,12 @@ export function MailScreen({
   const items = useMemo(() => buildItems(rows, { now }), [rows, now]);
   const order = useMemo(() => entries(items), [items]);
   const orderIds = useMemo(() => order.map((e) => e.id), [order]);
+  /** The thread key of each conversation row, by row id. */
+  const rowThreads = useMemo(() => {
+    const out = new Map<string, string>();
+    for (const it of items) if (it.kind === 'row' && it.threadId) out.set(it.entry.id, it.threadId);
+    return out;
+  }, [items]);
 
   const [cursorId, setCursorId] = useState<string | undefined>(openId);
   // The row a click or an arrow is opening: it shows as the open one at once, before the URL follows. Once the
@@ -331,10 +338,29 @@ export function MailScreen({
     setSelection(emptySelection);
   };
 
+  /**
+   * The conversation rows among `targets`, in a folder's list: archive and delete send their thread and folder,
+   * and the server takes every mail of it there. A search, a label or the Snoozed view spans folders: by row there.
+   */
+  const threadsOf = (targets: Entry[]) => {
+    const out = new Map<string, ThreadTarget>();
+    if (searching || scope.snoozed || scope.label) return out;
+    for (const e of targets) {
+      const threadId = rowThreads.get(e.id);
+      if (threadId)
+        out.set(e.id, {
+          threadId,
+          folder: e.folder,
+          ...(scope.accountId ? { accountId: scope.accountId } : {}),
+        });
+    }
+    return out;
+  };
+
   const archive = (targets: Entry[]) => {
     if (targets.length === 0 || !requireNetwork()) return;
     leave(targets);
-    actions.archive(targets);
+    actions.archive(targets, threadsOf(targets));
   };
 
   const move = (targets: Entry[], to: MoveTarget) => {
@@ -362,7 +388,7 @@ export function MailScreen({
     if (forGood) setPendingDelete(targets);
     else {
       leave(targets);
-      actions.trash(targets);
+      actions.trash(targets, threadsOf(targets));
     }
   };
 

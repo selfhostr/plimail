@@ -745,9 +745,11 @@
   white-space: pre-line;
 }
 
-.signatureImages {
-  display: block;
-  margin-top: var(--space-2);
+/* At the size it goes at (its width and height attributes, as mail clients draw them), never wider than the text. */
+.signatureImage {
+  max-width: 100%;
+  vertical-align: middle;
+  object-fit: contain;
 }
 
 .signatureNote {

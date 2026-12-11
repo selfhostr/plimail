@@ -2,7 +2,7 @@
 // is the HTML the send route takes (`bodyIsHtml`). Pasted HTML is
 // cleaned first (paste.ts); a pasted picture goes into the text as a `data:` image, which the server turns
 // into an inline part of the message.
-import { Extension } from '@tiptap/core';
+import { Extension, type Extensions } from '@tiptap/core';
 import Image from '@tiptap/extension-image';
 import { Color, FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-style';
 import { EditorContent, type Editor as TiptapEditor, useEditor } from '@tiptap/react';
@@ -36,6 +36,37 @@ function filesOf(data: DataTransfer | null): File[] {
   return data ? [...data.files] : [];
 }
 
+/** The editor's schema and keys. */
+export function composeExtensions(onSend: () => void): Extensions {
+  return [
+    StarterKit.configure({
+      heading: false,
+      code: false,
+      codeBlock: false,
+      horizontalRule: false,
+      link: { openOnClick: false, autolink: true, defaultProtocol: 'https' },
+    }),
+    // Inline, as mail writes it: a block image would split its paragraph and stand on a line of its own.
+    Image.configure({ inline: true, allowBase64: true }),
+    TextStyle,
+    Color,
+    FontFamily,
+    FontSize,
+    ParagraphLayout,
+    // Before HardBreak, which takes Mod-Enter for a line break.
+    Extension.create({
+      name: 'sendShortcut',
+      priority: 1000,
+      addKeyboardShortcuts: () => ({
+        'Mod-Enter': () => {
+          onSend();
+          return true;
+        },
+      }),
+    }),
+  ];
+}
+
 export function useComposeEditor(opts: {
   html: string;
   /** The writing defaults: the editor shows the text as it will be sent. */
@@ -56,32 +87,7 @@ export function useComposeEditor(opts: {
     injectCSS: false,
     shouldRerenderOnTransaction: false,
     content: opts.html,
-    extensions: [
-      StarterKit.configure({
-        heading: false,
-        code: false,
-        codeBlock: false,
-        horizontalRule: false,
-        link: { openOnClick: false, autolink: true, defaultProtocol: 'https' },
-      }),
-      Image.configure({ allowBase64: true }),
-      TextStyle,
-      Color,
-      FontFamily,
-      FontSize,
-      ParagraphLayout,
-      // Before HardBreak, which takes Mod-Enter for a line break.
-      Extension.create({
-        name: 'sendShortcut',
-        priority: 1000,
-        addKeyboardShortcuts: () => ({
-          'Mod-Enter': () => {
-            latest.current.onSend();
-            return true;
-          },
-        }),
-      }),
-    ],
+    extensions: composeExtensions(() => latest.current.onSend()),
     editorProps: {
       transformPastedHTML: cleanPastedHtml,
       handlePaste: (_view, event) => {

@@ -75,13 +75,15 @@ extension PlimailClient {
     }
 
     /// Gives the instance the relay's endpoint and this install's keys (base64url: the 65-byte uncompressed P-256
-    /// public key and the 16-byte auth secret). Returns the install's id, to unregister it.
+    /// public key and the 16-byte auth secret, and from iOS 26 the 1216-byte X-Wing public key of the post-quantum
+    /// layer). Returns the install's id, to unregister it.
     public func registerPushDevice(
-        endpoint: String, p256dh: String, auth: String, appVersion: String, locale: String, previews: Bool
+        endpoint: String, p256dh: String, auth: String, xwing: String? = nil, appVersion: String, locale: String,
+        previews: Bool
     ) async throws -> String {
         let body = Components.Schemas.RegisterPushDeviceBody(
-            platform: .ios, endpoint: endpoint, keys: .init(p256dh: p256dh, auth: auth), appVersion: appVersion,
-            locale: locale, previews: previews)
+            platform: .ios, endpoint: endpoint, keys: .init(p256dh: p256dh, auth: auth, xwing: xwing),
+            appVersion: appVersion, locale: locale, previews: previews)
         return try await signedIn {
             switch try await client.pushRegisterDevice(body: .json(body)) {
             case .ok(let ok): return try ok.body.json.device.id

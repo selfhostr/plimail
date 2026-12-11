@@ -54,7 +54,7 @@ previews: boolean, createdAt (ISO), updatedAt (ISO), lastPushAt: ISO | null }`.
 
 ## Payload
 
-The decrypted JSON an app gets for new mail, at most 2897 bytes:
+The decrypted JSON an app gets for new mail, at most 2897 bytes (1760 with the post-quantum layer, below):
 
 ```json
 {
@@ -74,8 +74,8 @@ The decrypted JSON an app gets for new mail, at most 2897 bytes:
 - `from` (sender name, else address), `subject` and `preview` (the start of the text: the message's
   snippet, on one line, at most 600 JSON bytes; left out while the sync has not read it, which providers
   without the snippet index never do) are added only when the install registered with `previews: true`,
-  cut on a grapheme boundary (ellipsis) to fit the relay's 3000-byte ciphertext cap: `preview` gives way
-  first, then `subject`, then `from`. The snippet is read once per push; a failed read sends the push
+  cut on a grapheme boundary (ellipsis) to fit the relay's 3000-byte ciphertext cap (a smaller budget with
+  the post-quantum layer): `preview` gives way first, then `subject`, then `from`. The snippet is read once per push; a failed read sends the push
   without it. What the phone then shows of them is its own setting (the iOS app: full, sender only, none).
 - Who gets a push, when, and for which folders is the same as for browser push: nothing for a muted or
   disabled account (mute is per account, there is no per-device or per-user mute), only for the folders the account notifies about (`accounts.updateNotificationFolders`,
@@ -93,6 +93,39 @@ The decrypted JSON an app gets for new mail, at most 2897 bytes:
   FCM or APNs) are not retried, nor any other error. 404 or 410 (the relay, or FCM/APNs through
   it, says the device is gone) deletes the install. Other failures are logged with the install id.
   `lastPushAt` is set on each delivered push.
+
+## Post-quantum layer
+
+An install that registered an X-Wing public key (`keys.xwing`, ML-KEM-768 + X25519,
+draft-connolly-cfrg-xwing-kem; the iOS app from iOS 26) gets its JSON sealed to that key before the usual
+RFC 8291 encryption: a push recorded on the way (Cloudflare, Apple, Google) and decrypted later with a
+quantum computer stays closed while ML-KEM holds. The relay and the Web Push format do not change: the
+X-Wing frame is the plaintext of the `aes128gcm` layer. Code: `packages/push/src/xwing.ts`; app side
+`apps/ios/PlimailKit/Sources/PlimailPush/PushFrame.swift` and `XWingPush.swift`.
+
+The plaintext of the RFC 8291 layer is one of:
+
+- `{`…: the JSON payload above, as is (Android, iOS before 26, any install without an X-Wing key);
+- `0x01 || enc || sealed`: X-Wing version 1. `enc` is the 1120-byte X-Wing encapsulation to the install's
+  key, `sealed` the AES-256-GCM ciphertext of the JSON followed by its 16-byte tag. Key (32 bytes) and nonce
+  (12 bytes): HKDF-SHA256 of the X-Wing shared secret, no salt, info `Plimail push X-Wing v1`, 44 bytes. The
+  version byte is the GCM additional data.
+
+Any other first byte is a format the app does not know: it shows its generic notification. The frame adds
+1137 bytes, so the JSON gets 3000 − 103 (aes128gcm) − 1137 = 1760 bytes, which the previews give way to; the
+relay's 3000-byte cap (4096 bytes of APNs payload once base64url) is unchanged.
+
+Fallbacks, so that the layer never costs a notification: a seal that fails (a key that no longer
+encapsulates) or a JSON too long for it (a folder path over about 1600 bytes) sends the JSON with RFC 8291
+only and logs a warning with the install id. On the phone, an X-Wing frame that does not open (key gone,
+another key, iOS before 26) shows the generic "Nouveau message" and is logged.
+
+Storage: `push_devices.xwing_key` (base64url, nullable), added by its own migration. Until it has run, the
+store neither writes nor reads it: a key in `push.registerDevice` is checked, not kept, and a warning says
+so; every push is then RFC 8291 only.
+
+Test vectors: `packages/push/scripts/xwing-vectors.ts` writes the same frozen bytes for both suites
+(`packages/push/src/fixtures/xwing-vectors.json`, `apps/ios/PlimailKit/Tests/PlimailPushTests/XWingVectors.swift`).
 
 ## push.config
 
@@ -117,8 +150,10 @@ the device tokens, matched by `deviceTokenId`.
 - `endpoint`: what the relay answered, at most 2048 characters. Must be `https` on the configured relay's
   origin, path `/push/<token>`: any other endpoint is 400 `Push endpoint is not on this instance's relay.`
   (browsers keep using `auth.pushSubscribe`).
-- `keys`: `{ p256dh, auth }`, base64url, the uncompressed P-256 public key (65 bytes, starting 0x04) and the
-  16-byte auth secret; anything else is 400.
+- `keys`: `{ p256dh, auth, xwing? }`, base64url, the uncompressed P-256 public key (65 bytes, starting 0x04)
+  and the 16-byte auth secret; anything else is 400. `xwing` (optional): the install's X-Wing public key,
+  1216 bytes (1622 characters, no padding), for the post-quantum layer; one of another size or that does not
+  encapsulate (ML-KEM's modulus check) is 400 too. Registering without it clears a key registered before.
 - `appVersion`: 1 to 32 characters. `locale`: BCP 47 (`fr-CH`), for the app's own wording.
 - `previews` (optional, default false): let pushes carry the sender, the subject and the start of the text.
 

@@ -1,7 +1,14 @@
 import type { Logger } from '@plimail/core';
 import type { PushDeviceStore, PushDeviceTarget } from './devices.ts';
-import { type AlertMessage, MAX_PAYLOAD_JSON_BYTES, truncateGraphemes } from './payload.ts';
+import {
+  AES128GCM_OVERHEAD,
+  type AlertMessage,
+  MAX_CIPHERTEXT_BYTES,
+  MAX_PAYLOAD_JSON_BYTES,
+  truncateGraphemes,
+} from './payload.ts';
 import type { PushSender } from './sender.ts';
+import { sealXWing, XWING_FRAME_OVERHEAD } from './xwing.ts';
 
 /**
  * What a native app gets (specs/api/push.md#payload). No mail content by default: the account, the folder,
@@ -34,6 +41,35 @@ const MIN_PREVIEW_JSON_BYTES = 24;
 
 const jsonBytes = (text: string) => encoder.encode(JSON.stringify(text)).length - 2;
 
+/** Largest JSON that still fits the relay's cap once sealed with X-Wing, then encrypted with RFC 8291. */
+export const MAX_XWING_PAYLOAD_JSON_BYTES = MAX_CIPHERTEXT_BYTES - AES128GCM_OVERHEAD - XWING_FRAME_OVERHEAD;
+
+/** How many bytes of JSON a push to this install may take: less with the X-Wing layer. */
+export const payloadBudget = (device: Pick<PushDeviceTarget, 'xwing'>): number =>
+  device.xwing ? MAX_XWING_PAYLOAD_JSON_BYTES : MAX_PAYLOAD_JSON_BYTES;
+
+/**
+ * What goes to the install: the JSON sealed to its X-Wing key when it registered one, else the JSON as is
+ * (RFC 8291 alone, as for Android and iOS before 26). A seal that fails, or JSON too long for it, sends the
+ * JSON with RFC 8291 only and says so in the log: the push is never lost for its post-quantum layer.
+ */
+export function deviceBody(
+  device: PushDeviceTarget,
+  json: string,
+  log: Pick<Logger, 'warn'>,
+  userId: string,
+): string | Buffer {
+  if (!device.xwing) return json;
+  try {
+    const plain = encoder.encode(json);
+    if (plain.length > MAX_XWING_PAYLOAD_JSON_BYTES) throw new Error('payload too long for the X-Wing layer');
+    return sealXWing(Buffer.from(device.xwing, 'base64url'), plain);
+  } catch (err) {
+    log.warn({ err, userId, device: device.id }, 'push: X-Wing encryption failed, sent with RFC 8291 only');
+    return json;
+  }
+}
+
 export function mobileNewMailPayload(
   accountId: string,
   folder: string,
@@ -43,6 +79,8 @@ export function mobileNewMailPayload(
   unreadCount?: number,
   /** The latest message's snippet (`messages.snippet`), when the sync read it. */
   snippet?: string | null,
+  /** payloadBudget of the install. */
+  maxJsonBytes: number = MAX_PAYLOAD_JSON_BYTES,
 ): MobilePushPayload {
   const latest = messages[messages.length - 1];
   if (!latest) throw new Error('mobileNewMailPayload needs at least one message');
@@ -59,8 +97,7 @@ export function mobileNewMailPayload(
   // The folder is a path of any length too, but the app needs it whole: previews give way first, the text
   // before the subject, the subject before the sender.
   const room =
-    MAX_PAYLOAD_JSON_BYTES -
-    encoder.encode(JSON.stringify({ ...payload, from: '', subject: '', preview: '' })).length;
+    maxJsonBytes - encoder.encode(JSON.stringify({ ...payload, from: '', subject: '', preview: '' })).length;
   if (room <= 16) return payload;
   const from = truncateGraphemes(
     latest.fromName || latest.fromEmail || '',
@@ -105,7 +142,7 @@ export function isTransient(err: unknown): boolean {
 export async function sendWithRetry(
   send: PushSender,
   target: PushDeviceTarget,
-  body: string,
+  body: string | Buffer,
   options: RetryOptions = {},
 ): Promise<void> {
   const delays = options.delays ?? [2_000];
@@ -130,7 +167,8 @@ export type MobileFanoutDeps = {
 };
 
 /**
- * Sends `bodyOf(device)` to every install of the user. 404/410 (the relay, or APNs/FCM through it, says
+ * Sends `bodyOf(device)`, a JSON payload within `payloadBudget(device)`, to every install of the user,
+ * through `deviceBody`. 404/410 (the relay, or APNs/FCM through it, says
  * the device is gone) drops the install; other failures are logged with the install id only (the
  * endpoint is a capability). Never throws.
  */
@@ -148,7 +186,7 @@ export async function fanOutToDevices(
     await Promise.allSettled(
       targets.map(async (d) => {
         try {
-          await sendWithRetry(send, d, bodyOf(d), deps.retry);
+          await sendWithRetry(send, d, deviceBody(d, bodyOf(d), log, userId), deps.retry);
           delivered.push(d.id);
         } catch (err) {
           const status = (err as { statusCode?: number }).statusCode;

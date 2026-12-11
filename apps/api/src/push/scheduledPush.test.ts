@@ -28,7 +28,7 @@ function setup(env: NodeJS.ProcessEnv = {}) {
       log: { warn: (o: unknown) => void warns.push(o), error: () => {} },
       send: async (t, body) => {
         if (fail && t.endpoint.endsWith('/2')) throw Object.assign(new Error('x'), { statusCode: fail });
-        sent.push({ endpoint: t.endpoint, body });
+        sent.push({ endpoint: t.endpoint, body: String(body) });
       },
     });
   return { sent, removed, warns, push: make(), make };

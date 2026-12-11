@@ -99,6 +99,15 @@ describe('normalizePreferencesPatch', () => {
     });
   });
 
+  it('keeps the lock delays the apps offer, 20 and 60 minutes included', () => {
+    for (const minutes of [0, 1, 5, 15, 20, 30, 60]) {
+      expect(normalizePreferencesPatch({ autoLockMinutes: minutes })).toEqual({
+        set: { autoLockMinutes: String(minutes) },
+      });
+    }
+    expect(normalizePreferencesPatch({ autoLockMinutes: 10 })).toEqual({ set: {} });
+  });
+
   it('checks the compose font, the default sender and the list sort', () => {
     expect(
       normalizePreferencesPatch({ composeFontFamily: 'Arial, "Helvetica"', composeFontSize: '14px' }),

@@ -44,6 +44,17 @@ const ok: Record<string, { status: number; body: unknown }> = {
     },
   },
   'mail.bulkMove': { status: 200, body: { ok: true, moved: [A, B] } },
+  'mail.bulkMoveToAccount': {
+    status: 200,
+    body: {
+      ok: true,
+      moved: [A],
+      failed: [
+        { id: B, reason: 'source_kept' },
+        { id: ACCOUNT, reason: 'append_failed' },
+      ],
+    },
+  },
   'mail.bulkArchive': { status: 200, body: { ok: true, archived: [A], noArchiveFolder: [ACCOUNT] } },
   'mail.copyMessage': { status: 200, body: { ok: true, uid: null } },
   'mail.markSpam': { status: 200, body: { ok: true, folder: 'Junk', newUid: 4812 } },
@@ -129,6 +140,17 @@ describe('mail action bodies', () => {
     expect(schema?.safeParse({ ok: true, deleted: [], failed: [{ id: A, reason: 'quota' }] }).success).toBe(
       false,
     );
+  });
+
+  it('bounds a move to another account to 50 ids and needs the destination account and folder', () => {
+    const body = route('mail.bulkMoveToAccount').body;
+    expect(body?.safeParse({ ids: [A], accountId: ACCOUNT, folder: 'Archive' }).success).toBe(true);
+    expect(body?.safeParse({ ids: Array(51).fill(A), accountId: ACCOUNT, folder: 'Archive' }).success).toBe(
+      false,
+    );
+    expect(body?.safeParse({ ids: [A], folder: 'Archive' }).success).toBe(false);
+    expect(body?.safeParse({ ids: [A], accountId: 'nope', folder: 'Archive' }).success).toBe(false);
+    expect(body?.safeParse({ ids: [A], accountId: ACCOUNT, folder: '' }).success).toBe(false);
   });
 
   it('answers the sync triggers with an empty body', () => {

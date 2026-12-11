@@ -215,6 +215,52 @@ describe('resolveForwarded', () => {
     expect(fetchPart).not.toHaveBeenCalled();
   });
 
+  it('sends an inline image of the quote under its Content-ID, though the attachment list does not hold it', async () => {
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489', 'hex');
+    const fetchPart = vi.fn(async (_ref: unknown, part: string) =>
+      part === '1.2'
+        ? { data: new Uint8Array(png), contentType: 'image/png' }
+        : { data: new Uint8Array(Buffer.from('%PDF-1.4')), contentType: 'application/pdf' },
+    );
+    const s = svc(
+      { message: async () => row([{ partId: '2', size: 8, filename: 'facture.pdf' }]) },
+      { fetchPart },
+    );
+    const out = await resolveForwarded(s, 'u1', {
+      ...none,
+      forwardedAttachments: [
+        { messageId: 'x', part: '1.2', contentId: 'logo@orig' },
+        { messageId: 'x', part: '2' },
+      ],
+    });
+    expect(out.parts).toEqual([
+      expect.objectContaining({
+        filename: 'image.png',
+        contentType: 'image/png',
+        contentDisposition: 'inline',
+        cid: 'logo@orig',
+      }),
+      { filename: 'facture.pdf', content: Buffer.from('%PDF-1.4'), contentType: 'application/pdf' },
+    ]);
+    // A part named with a Content-ID that is not a picture goes as a plain file: nothing shows it broken.
+    const notImage = await resolveForwarded(s, 'u1', {
+      ...none,
+      forwardedAttachments: [{ messageId: 'x', part: '2', contentId: 'x@y' }],
+    });
+    expect(notImage.parts[0]).not.toHaveProperty('cid');
+    // Still counted in the 25 MB once fetched.
+    const big = svc(
+      { message: async () => row([]) },
+      { fetchPart: async () => ({ data: new Uint8Array(26 * 1024 * 1024), contentType: 'image/png' }) },
+    );
+    await expect(
+      resolveForwarded(big, 'u1', {
+        ...none,
+        forwardedAttachments: [{ messageId: 'x', part: '1.2', contentId: 'a@b' }],
+      }),
+    ).rejects.toMatchObject({ status: 400, message: 'Total attachment size exceeds 25 MB' });
+  });
+
   it('refuses by the declared size before fetching a single byte (25 MB with the uploads)', async () => {
     const fetchPart = vi.fn();
     const s = svc(

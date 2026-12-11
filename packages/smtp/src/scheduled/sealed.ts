@@ -85,6 +85,8 @@ export type AttachmentMeta = {
   kind: AttachmentKind;
   size: number;
   sha256: string;
+  /** The Content-ID of an inline image the quoted original shows (`cid:`), kept for the send. */
+  cid?: string;
 };
 
 export type StoredAttachment = {
@@ -92,6 +94,7 @@ export type StoredAttachment = {
   contentType?: string;
   disposition?: 'inline' | 'attachment' | null;
   kind?: AttachmentKind;
+  cid?: string;
   content: Buffer;
 };
 
@@ -118,6 +121,7 @@ export function chunkRows(
       kind: att.kind ?? 'upload',
       size: att.content.length,
       sha256: createHash('sha256').update(att.content).digest('hex'),
+      ...(att.cid ? { cid: att.cid } : {}),
     };
     const count = Math.max(1, Math.ceil(att.content.length / CHUNK_BYTES));
     for (let c = 0; c < count; c++) {

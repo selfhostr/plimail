@@ -31,7 +31,21 @@ export const UploadedAttachment = z.object({
  * A part of another message of the user, fetched by the server. `part: 'rfc822'` is the whole message, attached
  * as message/rfc822 (`<subject>.eml`), as `forwardedMessages` does; at most 20 whole messages in all.
  */
-export const ForwardedAttachment = z.object({ messageId: uuid, part: z.string() });
+export const ForwardedAttachment = z.object({
+  messageId: uuid,
+  part: z.string(),
+  /**
+   * An inline image of the quoted original (`mailSend.getQuote`): sent in `multipart/related` with this
+   * Content-ID (no angle brackets), so the quote's `cid:` reference shows it. Not with `part: 'rfc822'`.
+   */
+  contentId: z.string().optional(),
+});
+
+/** `mailSend.getQuote`: the original's HTML with its `cid:` references, and the inline images they name. */
+export const Quote = z.object({
+  html: z.string().nullable(),
+  inline: z.array(z.object({ part: z.string(), contentId: z.string(), type: z.string(), size: z.number() })),
+});
 
 export const ComposeFont = z.object({
   family: z.string().optional(),
@@ -527,6 +541,20 @@ export const mailSendRoutes = defineRoutes([
       503: ErrorBody,
     },
     spec: `${SPEC}#mailsendreplydraftindicators`,
+  },
+  {
+    id: 'mailSend.getQuote',
+    method: 'GET',
+    path: '/api/mail/messages/:id/quote',
+    auth: 'session',
+    params: IdParams,
+    responses: {
+      200: Quote,
+      400: ErrorBody,
+      404: ErrorBody,
+      502: ErrorBody,
+    },
+    spec: `${SPEC}#mailsendgetquote`,
   },
   {
     id: 'mailSend.getReplyDraft',

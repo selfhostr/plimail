@@ -138,6 +138,7 @@ export function NotificationBell() {
     <DialogTrigger isOpen={open} onOpenChange={setOpen}>
       <AriaButton
         className={s.bell}
+        data-bell=""
         aria-label={`${ts.notices.button}${unread > 0 ? ts.notices.unreadSuffix(unread) : ''}`}
       >
         <IconBell />

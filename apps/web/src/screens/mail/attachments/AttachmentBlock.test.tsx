@@ -76,7 +76,7 @@ describe('AttachmentBlock', () => {
     block([zip]);
     const links = within(screen.getByRole('list')).getAllByRole('link');
     expect(links).toHaveLength(1);
-    expect(links[0]?.getAttribute('aria-label')).toBe('Télécharger pieces.zip, 2 Ko');
+    expect(links[0]).toBe(screen.getByRole('link', { name: 'Télécharger pieces.zip, 2 Ko' }));
     expect(screen.queryByRole('link', { name: /nouvel onglet/ })).toBeNull();
   });
 

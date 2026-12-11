@@ -24,6 +24,24 @@ export { AttachmentJump, blockId } from './AttachmentJump.tsx';
 /** `badge`: the scan's seal of the file, given the class that places it on the tile. */
 export type BlockFile = Attachment & { risk: Risk | null; badge?: (className: string) => ReactNode };
 
+/** The words of a sentence before and after the file's name, in whatever order the language puts them. */
+function around(sentence: (name: string) => string): [string, string] {
+  const [before = '', after = ''] = sentence('\u0000').split('\u0000');
+  return [before, after];
+}
+
+/** Words only a screen reader says. Their spaces stay outside the hidden span, where the name keeps them. */
+function Unseen({ text }: { text: string }) {
+  if (!text.trim()) return null;
+  return (
+    <>
+      {text.startsWith(' ') ? ' ' : null}
+      <span className="sr-only">{text.trim()}</span>
+      {text.endsWith(' ') ? ' ' : null}
+    </>
+  );
+}
+
 /** A picture of an image: the server's small JPEG for the types it draws, else the image itself. */
 function imageThumb(messageId: string, a: Attachment): string | null {
   if (previewKind(a) !== 'image') return null;
@@ -70,7 +88,10 @@ function Tile({
   const lookRef = useRef<HTMLSpanElement>(null);
   const doc = useDocThumb(messageId, file, lookRef, !image && !file.risk);
   const size = file.size > 0 ? fileSize(file.size) : '';
-  const label = [name, size].filter(Boolean).join(', ');
+  // The tile is named by its own text, with the words around it for a screen reader only: a label of its
+  // own would leave out the extension drawn on the icon and the first lines of the page, which are text too.
+  const [before, after] = around(kind && !file.risk ? at.preview : at.downloadName);
+  const tail = file.risk ? `${after}, ${t.safety.risky}` : after;
 
   const look = (
     <span ref={lookRef} className={b.look} data-file-kind={fileKind(name, file.type)} aria-hidden="true">
@@ -101,9 +122,15 @@ function Tile({
     <span className={b.meta}>
       <FileIcon filename={name} type={file.type} size={22} />
       <span className={b.metaText}>
+        <Unseen text={before} />
         <span className={b.name}>{name}</span>
-        {/* A space between name and size, so the visible text reads as the label does. */}
-        {size ? <> <span className={b.size}>{size}</span></> : null}
+        {size ? (
+          <>
+            <Unseen text=", " />
+            <span className={b.size}>{size}</span>
+          </>
+        ) : null}
+        <Unseen text={tail} />
       </span>
       {file.risk ? (
         <span className={b.alert} data-level={file.risk.level}>
@@ -120,7 +147,6 @@ function Tile({
         type="button"
         className={b.main}
         aria-haspopup="dialog"
-        aria-label={at.preview(label)}
         onClick={() => onPreview(file)}
       >
         {look}
@@ -131,7 +157,6 @@ function Tile({
         type="button"
         className={b.main}
         aria-haspopup="dialog"
-        aria-label={`${at.downloadName(label)}, ${t.safety.risky}`}
         data-risk={file.risk.level}
         onClick={() => onRisky(file)}
       >
@@ -139,7 +164,7 @@ function Tile({
         {meta}
       </button>
     ) : (
-      <a className={b.main} href={href} download={file.filename} aria-label={at.downloadName(label)}>
+      <a className={b.main} href={href} download={file.filename}>
         {look}
         {meta}
       </a>

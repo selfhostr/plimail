@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   cleanName,
-  extLabel,
   faviconDomain,
   fileSize,
   groupLabel,
@@ -117,11 +116,5 @@ describe('attachments', () => {
     expect(fileSize(Math.round(1.2 * 1024 * 1024))).toBe('1,2 Mo');
     expect(fileSize(500)).toBe('500 o');
     expect(fileSize(0)).toBe('');
-  });
-
-  it('labels a chip with the extension, or the type when there is none', () => {
-    expect(extLabel('rapport-shadow-run.pdf', 'application/pdf')).toBe('PDF');
-    expect(extLabel('compare.log', 'text/plain')).toBe('LOG');
-    expect(extLabel('scan', 'image/x-png')).toBe('PNG');
   });
 });

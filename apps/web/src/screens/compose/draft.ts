@@ -292,16 +292,6 @@ export function formatSize(bytes: number): string {
   return `${formatNumber(mb, { maximumFractionDigits: 1 })} ${tcUnits.mega}`;
 }
 
-/** The short type label of a file chip: its extension, upper case, at most four letters. */
-export function extLabel(filename: string): string {
-  const dot = filename.lastIndexOf('.');
-  if (dot <= 0 || dot === filename.length - 1) return '';
-  return filename
-    .slice(dot + 1)
-    .slice(0, 4)
-    .toUpperCase();
-}
-
 export function clockLabel(date: Date): string {
   return formatDate(date, { hour: '2-digit', minute: '2-digit' });
 }

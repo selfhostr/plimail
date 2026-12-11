@@ -11,6 +11,23 @@ const root = join(import.meta.dirname, '..');
 const ALLOWED: Record<string, string[]> = {
   // The page behind a previewed PDF: the viewer draws white sheets, in either theme.
   'screens/mail/Preview.module.css': ['#ffffff'],
+  // One colour per family of files (the validated icon sheet), mixed with the theme's tokens in the stylesheet.
+  'screens/mail/FileIcon.module.css': [
+    '#6b7280',
+    '#d1453b',
+    '#2f6fd6',
+    '#1f8a4c',
+    '#c2611f',
+    '#7a4fd0',
+    '#8a6d1f',
+    '#5b6270',
+    '#b0357a',
+    '#4a5a8a',
+    '#0f7c8c',
+    '#1d6f96',
+    '#3f4652',
+    '#fff',
+  ],
   // The theme cards of the first-run flow draw each theme as it is, whatever the theme in use.
   'onboarding/Onboarding.module.css': [
     '#fcfcfc',

@@ -55,6 +55,11 @@ function initialAccounts(): Acc[] {
   return base;
 }
 
+// A 4x4 red PNG.
+const LOGO_PNG =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR4nGP8z8DwnwEJMGIXAAA+pAIB5F0wGwAAAABJRU5ErkJggg==';
+const LOGO_HTML = `<p>Noé <img src="${LOGO_PNG}" alt="logo" width="40"></p>`;
+
 let signatures = initialSignatures();
 let accounts = initialAccounts();
 let nextId = 7500;
@@ -84,7 +89,12 @@ export const signatureAccountHandlers: RequestHandler[] = [
 
 export const signaturesHandlers: RequestHandler[] = [
   ...signatureAccountHandlers,
-  mockRoute(route('signatures.list'), () => signatures),
+  // The browser tests set `__mockSignatureImage` to get a signature whose logo is a data: image, as an import leaves it.
+  mockRoute(route('signatures.list'), () =>
+    (globalThis as { __mockSignatureImage?: boolean }).__mockSignatureImage
+      ? [...signatures, { ...signatures[0], id: fx.id(7900), name: 'Avec logo', html: LOGO_HTML } as Sig]
+      : signatures,
+  ),
   mockRoute(route('signatures.create'), async ({ request }) => {
     const b = await body<{ name: string; html?: string | null }>(request);
     if (!b.name?.trim()) return fail(400, 'A signature needs a name');

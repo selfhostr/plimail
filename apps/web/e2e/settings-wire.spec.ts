@@ -34,9 +34,13 @@ for (const theme of themes) {
   test(`${theme} security: sessions and security log`, async ({ page }) => {
     mkdirSync(outDir, { recursive: true });
     await open(page, 'security', 'Sécurité', theme);
+    // The page: folded sessions, then the log on a page of its own.
+    await page.getByRole('button', { name: /^Afficher : Sessions actives/ }).click();
+    await expect(page.getByRole('list', { name: 'Sessions actives' })).toBeVisible();
+    expect(await violations(page)).toEqual([]);
+    await page.getByRole('button', { name: 'Ouvrir le journal de sécurité' }).click();
     const log = page.getByRole('region', { name: 'Journal de sécurité' });
     await expect(log.getByRole('listitem').first()).toBeVisible();
-    await log.scrollIntoViewIfNeeded();
     await page.screenshot({ path: join(outDir, `security-log-${theme}.png`) });
     expect(await violations(page)).toEqual([]);
   });

@@ -32,12 +32,6 @@
   box-shadow: inset 0 0 0 1px var(--c-selected-line);
 }
 
-/* A subfolder's name steps in a little per level; its icon stays in the column of the others. */
-.indent {
-  display: inline-block;
-  width: calc(var(--depth, 0) * var(--space-6));
-}
-
 /* "· Compte" after a favourite's name: the same folder name can exist in two mailboxes. */
 .account {
   color: var(--c-ink-3);

@@ -59,6 +59,31 @@ describe('mobileNewMailPayload', () => {
     expect(huge.subject?.endsWith('…')).toBe(true);
     expect(huge.from?.endsWith('…')).toBe(true);
   });
+
+  it('adds the start of the text on one line, after the subject, only with previews', () => {
+    const snippet = '  Hello Ann,\r\n\r\n  the numbers   are in. ';
+    expect(mobileNewMailPayload('acc', 'INBOX', [msg('m1')], 1, true, 3, snippet)).toMatchObject({
+      from: 'Ann',
+      subject: 'Quarterly numbers',
+      preview: 'Hello Ann, the numbers are in.',
+    });
+    expect(mobileNewMailPayload('acc', 'INBOX', [msg('m1')], 1, false, 3, snippet)).not.toHaveProperty(
+      'preview',
+    );
+    expect(mobileNewMailPayload('acc', 'INBOX', [msg('m1')], 1, true, 3, null)).not.toHaveProperty('preview');
+    expect(mobileNewMailPayload('acc', 'INBOX', [msg('m1')], 1, true, 3, ' \n ')).not.toHaveProperty(
+      'preview',
+    );
+  });
+
+  it('keeps the start of the text short and gives it up first when the payload is full', () => {
+    const long = mobileNewMailPayload('acc', 'INBOX', [msg('m1')], 1, true, 3, 'mot '.repeat(2000));
+    expect(long.preview?.endsWith('…')).toBe(true);
+    expect(bytes(long.preview ?? '')).toBeLessThanOrEqual(600);
+    const full = mobileNewMailPayload('acc', 'INBOX', [msg('m1', 'é'.repeat(5000))], 1, true, 3, 'Hello');
+    expect(full).not.toHaveProperty('preview');
+    expect(bytes(JSON.stringify(full))).toBeLessThanOrEqual(MAX_PAYLOAD_JSON_BYTES);
+  });
 });
 
 const net = (code: string) => Object.assign(new Error(code), { code });
@@ -176,7 +201,9 @@ describe('fanOutToDevices', () => {
 });
 
 describe('notifyNewMail with native app installs', () => {
-  function setup(over: { muted?: boolean; folders?: string[]; webSubs?: number } = {}) {
+  function setup(
+    over: { muted?: boolean; folders?: string[]; webSubs?: number; snippet?: string | Error } = {},
+  ) {
     const sent: Array<{ endpoint: string; body: Record<string, unknown> }> = [];
     const devices = [device('quiet'), device('chatty', true)];
     const notifier = createNewMailNotifier({
@@ -196,6 +223,10 @@ describe('notifyNewMail with native app installs', () => {
           folders: over.folders ?? ['INBOX'],
         }),
         unreadCount: async () => 4,
+        snippet: async (id: string) => {
+          if (over.snippet instanceof Error) throw over.snippet;
+          return id === 'm1' ? (over.snippet ?? null) : null;
+        },
       },
       devices: {
         any: async () => devices.length > 0,
@@ -226,6 +257,20 @@ describe('notifyNewMail with native app installs', () => {
       from: 'Ann',
       subject: 'Quarterly numbers',
     });
+  });
+
+  it('adds the start of the text where previews are asked, and sends without it when it cannot be read', async () => {
+    const { notifier, sent } = setup({ snippet: 'Hello Ann,\nthe numbers are in.' });
+    await notifier.notifyNewMail('u1', 'acc', [msg('m1')], 1);
+    const byEndpoint = Object.fromEntries(sent.map((s) => [s.endpoint, s.body]));
+    expect(byEndpoint['https://relay.test/push/chatty']).toMatchObject({
+      preview: 'Hello Ann, the numbers are in.',
+    });
+    expect(byEndpoint['https://relay.test/push/quiet']).not.toHaveProperty('preview');
+    const failing = setup({ snippet: new Error('db down') });
+    await failing.notifier.notifyNewMail('u1', 'acc', [msg('m1')], 1);
+    expect(failing.sent).toHaveLength(2);
+    expect(failing.sent.find((s) => s.endpoint.endsWith('chatty'))?.body).toMatchObject({ from: 'Ann' });
   });
 
   it('keeps the browser payload for browsers', async () => {

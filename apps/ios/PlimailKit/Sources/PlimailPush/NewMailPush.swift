@@ -14,6 +14,8 @@ public struct NewMailPush: Decodable, Equatable, Sendable {
     /// Only when the install registered with previews.
     public var from: String?
     public var subject: String?
+    /// The start of the text, when the server has it (only with previews too).
+    public var preview: String?
 
     /// Nil for anything else than a version 1 `new_mail` (a later payload this app does not know).
     public static func parse(_ plain: Data) -> NewMailPush? {
@@ -71,14 +73,21 @@ public struct MailNotification: Equatable, Sendable {
         title: "Nouveau message", subtitle: "", body: "", threadIdentifier: "plimail", badge: nil, link: nil)
 
     /// The sender as title when the push carries it, else the count ("Nouveau message", "3 nouveaux messages");
-    /// the subject as text when there is one. The same choices as the Android app's `MailNotice`.
-    public init(_ push: NewMailPush) {
+    /// the subject as text, then the start of the message under it. The same choices as the Android app's
+    /// `MailNotice`. `preview` leaves out what the user chose not to show: the subject and the text with
+    /// `.sender`, everything of the mail with `.hidden`, whatever the push carries.
+    public init(_ push: NewMailPush, preview: NotificationPreview = .standard) {
         let count = max(push.count, 1)
         let countTitle = count == 1 ? "Nouveau message" : "\(count) nouveaux messages"
-        let sender = push.from?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+        let sender = preview == .hidden ? nil : push.from?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
         title = sender ?? countTitle
         subtitle = sender != nil && count > 1 ? countTitle : ""
-        body = push.subject?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty ?? ""
+        if preview == .full {
+            let lines = [push.subject, push.preview].compactMap { $0?.oneLine.nonEmpty }
+            body = lines.joined(separator: "\n")
+        } else {
+            body = ""
+        }
         threadIdentifier = "account:\(push.accountId.lowercased())"
         badge = push.unreadCount.map { max($0, 0) }
         link = MailLink(accountId: push.accountId, messageId: push.messageId)
@@ -114,4 +123,9 @@ public enum Base64URL {
 
 extension String {
     fileprivate var nonEmpty: String? { isEmpty ? nil : self }
+
+    /// Its words on one line: a subject or a text's start may carry line breaks and runs of spaces.
+    fileprivate var oneLine: String {
+        split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
 }

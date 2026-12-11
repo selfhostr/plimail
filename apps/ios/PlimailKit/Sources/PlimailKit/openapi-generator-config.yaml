@@ -56,6 +56,8 @@ filter:
     - calendar_listEvents
     - calendar_createEvent
     - calendar_replyEvent
+    - tasks_listLists
+    - tasks_listTasks
     - contacts_list
     - contacts_create
     - contacts_update

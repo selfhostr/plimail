@@ -42,6 +42,18 @@ for (const e of calendar.events) {
   e.end = move(e.end);
   e.id = `${e.eventId}:${e.start}`;
 }
+// The tasks' due dates move with the clock as the events do.
+const tasks = fixture('tasks');
+for (const list of Object.values(tasks.tasks)) {
+  for (const t of list) {
+    if (!t.due) continue;
+    const { value, dateOnly } = t.due;
+    t.due.value = dateOnly
+      ? new Date(Date.parse(`${value}T00:00:00Z`) + Math.round(shift / day) * day).toISOString().slice(0, 10)
+      : new Date(Date.parse(value.endsWith('Z') ? value : `${value}Z`) + shift).toISOString().slice(0, 19) +
+        (value.endsWith('Z') ? 'Z' : '');
+  }
+}
 let draftUid = 100;
 // `limit` and `cursor` (the offset as text) over a fixture list, as the server pages.
 function page(list, params) {
@@ -350,6 +362,14 @@ createServer(async (req, res) => {
   if (route === 'GET /api/calendar/calendars') return send(res, 200, calendar.calendars);
   if (route === 'GET /api/calendar/events') return send(res, 200, { events: calendar.events });
   if (route === 'POST /api/calendar/events') return send(res, 200, { ok: true, eventId: 'new-event' });
+  if (route === 'GET /api/tasks/lists') return send(res, 200, { lists: tasks.lists, errors: tasks.errors });
+  {
+    const m = /^GET \/api\/tasks\/lists\/([^/]+)\/tasks$/.exec(route);
+    if (m) {
+      const list = tasks.tasks[decodeURIComponent(m[1])];
+      return list ? send(res, 200, { tasks: list, invalid: 0 }) : send(res, 404, { error: 'Not found' });
+    }
+  }
   if (/^POST \/api\/calendar\/events\/[^/]+\/reply$/.test(route))
     return send(res, 200, { ok: true, invitesSent: 1 });
   if (route === 'GET /api/contacts') {

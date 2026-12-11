@@ -157,18 +157,31 @@ test.describe('reduced motion', () => {
   });
 });
 
-test('no notification, no bell', async ({ page }) => {
-  await page.addInitScript(() => {
-    (window as unknown as { __mockSync: string }).__mockSync = 'calm';
+for (const theme of ['dark', 'light'] as const) {
+  test(`no notification, no bell, ${theme}`, async ({ page }) => {
+    await page.addInitScript(() => {
+      (window as unknown as { __mockSync: string }).__mockSync = 'calm';
+    });
+    await page.goto('/mail');
+    if (theme === 'light') {
+      await page.goto('/settings/general');
+      await page.getByText('Clair', { exact: true }).click();
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+      await page.keyboard.press('Escape');
+      await page
+        .getByRole('navigation', { name: 'Applications' })
+        .getByRole('link', { name: 'Courrier' })
+        .click();
+    }
+    await expect(page.getByRole('button', { name: /^Noé ?Profil et réglages$/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Notifications/ })).toHaveCount(0);
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({
+      path: join(outDir, `bar-no-notification-${theme}.png`),
+      clip: { x: 0, y: 800, width: 330, height: 100 },
+    });
   });
-  await page.goto('/mail');
-  await expect(page.getByRole('button', { name: /^Noé ?Profil et réglages$/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Notifications/ })).toHaveCount(0);
-  await page.screenshot({
-    path: join(outDir, 'bar-no-notification.png'),
-    clip: { x: 0, y: 800, width: 330, height: 100 },
-  });
-});
+}
 
 test('a notification brings the bell', async ({ page }) => {
   await trouble(page);

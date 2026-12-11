@@ -122,7 +122,9 @@ test('« Envoyer » sends at once, the cross cancels the send, each with its too
   await page.keyboard.press('Tab');
   await expect(cross).toBeFocused();
   await expect(page.getByRole('tooltip')).toHaveText("Annuler l'envoi");
-  const now = page.waitForRequest((r) => /\/api\/mail\/send\/[^/]+\/now$/.test(r.url()) && r.method() === 'POST');
+  const now = page.waitForRequest(
+    (r) => /\/api\/mail\/send\/[^/]+\/now$/.test(r.url()) && r.method() === 'POST',
+  );
   const started = Date.now();
   await toast.getByRole('button', { name: 'Envoyer', exact: true }).click();
   await now;
@@ -134,6 +136,9 @@ test('« Envoyer » sends at once, the cross cancels the send, each with its too
 
 test('the notice does not animate when motion is reduced', async ({ page }) => {
   await archiveFirst(page);
-  const name = await page.locator('[data-toast]').first().evaluate((el) => getComputedStyle(el).animationName);
+  const name = await page
+    .locator('[data-toast]')
+    .first()
+    .evaluate((el) => getComputedStyle(el).animationName);
   expect(name).toBe('none');
 });

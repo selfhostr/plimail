@@ -82,10 +82,16 @@ export function ToastRegion() {
     if (!el || items.length === 0) return;
     let frame = 0;
     const place = () => {
-      const win = document.querySelector('[data-compose-window]')?.getBoundingClientRect();
       // Measured without the lift it already has: the region's own rest position.
       el.style.setProperty('--toast-lift', '0px');
-      const lift = liftFor(el.getBoundingClientRect(), win, window.innerHeight);
+      const region = el.getBoundingClientRect();
+      // Several windows may be open: the stack clears the highest one that is in the way.
+      const lift = Math.max(
+        0,
+        ...[...document.querySelectorAll('[data-compose-window]')].map((w) =>
+          liftFor(region, w.getBoundingClientRect(), window.innerHeight),
+        ),
+      );
       el.style.setProperty('--toast-lift', `${lift}px`);
       frame = requestAnimationFrame(place);
     };

@@ -5,7 +5,7 @@ import { api } from '../../app/api.ts';
 import { createError, isUnavailable } from '../../qr/errors.ts';
 import { type Created, PairDialog } from '../../qr/PairDialog.tsx';
 import { qr } from '../../qr/strings.ts';
-import { Field, FormDialog, Group, Row, TextButton } from '../kit/Kit.tsx';
+import { Field, FormDialog, Group, PrimaryButton, Row } from '../kit/Kit.tsx';
 
 /** Réglages > Sécurité > Appareils: connect a phone by showing a QR code (flow A of QR sign-in). */
 export function PhonesGroup() {
@@ -36,11 +36,11 @@ export function PhonesGroup() {
     create.reset();
   };
   return (
-    <Group title={qr.pair.group}>
+    <Group title={qr.pair.group} wide>
       <Row label={qr.pair.row} info={qr.pair.info}>
-        <TextButton isDisabled={soon} onPress={() => setAsking(true)}>
+        <PrimaryButton isDisabled={soon} onPress={() => setAsking(true)}>
           {soon ? qr.soon : qr.pair.button}
-        </TextButton>
+        </PrimaryButton>
       </Row>
       {asking && (
         <FormDialog

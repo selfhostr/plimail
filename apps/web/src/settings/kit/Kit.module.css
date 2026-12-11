@@ -44,6 +44,12 @@
   line-height: 1.45;
 }
 
+.groupActions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
 .groupTitleLine {
   display: inline-flex;
   align-items: center;

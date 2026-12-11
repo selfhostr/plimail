@@ -4,6 +4,7 @@ import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setExpectedUser } from '../../app/activeUser.ts';
+import * as fx from '../../mocks/fixtures.ts';
 import { preferencePatches } from '../../mocks/handlers.ts';
 import { server } from '../../mocks/server.ts';
 import { accountCalls, accountsHandlers, resetAccountsMocks } from '../../mocks/settings/accounts.ts';
@@ -41,6 +42,22 @@ describe('mail accounts list', () => {
     expect(within(proton).getByText('Erreur de synchro')).toBeTruthy();
     expect(within(proton).getByText(/Invalid credentials/).textContent).toMatch(/Identifiants refusés/);
     expect(within(rowOf(list, 'Association')).getByText('Désactivé')).toBeTruthy();
+  });
+
+  it('says why an address is unverified and offers a Vérifier button next to it', async () => {
+    const first = fx.accounts[0];
+    if (!first) throw new Error('fixture');
+    server.use(
+      http.get('*/api/accounts', () =>
+        HttpResponse.json(fx.accounts.map((acc, i) => ({ ...acc, aliases: [], verified: i !== 0 }))),
+      ),
+    );
+    const { user, list } = await open();
+    const row = rowOf(list, first.name);
+    expect(within(row).getByText(/non vérifiée.*partage d'agendas/)).toBeTruthy();
+    expect(within(rowOf(list, fx.accounts[1]?.name ?? '')).queryByText(/non vérifiée/)).toBeNull();
+    await user.click(within(row).getByRole('button', { name: `Vérifier l'adresse ${first.email_address}` }));
+    expect(await screen.findByRole('dialog', { name: `Vérifier ${first.email_address}` })).toBeTruthy();
   });
 
   it('reconnects an account and shows the result', async () => {

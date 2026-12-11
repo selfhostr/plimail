@@ -180,6 +180,59 @@ describe('Réglages > Signatures: bibliothèque', () => {
     expect(editor.querySelector('img[src]')?.getAttribute('src')).toBe(src);
   });
 
+  it('shows the data: and https images of a stored signature in the editor and saves them back', async () => {
+    const png = 'data:image/png;base64,iVBORw0KGgo=';
+    const https = 'https://cdn.example.test/logo.png';
+    server.use(
+      http.get('*/api/signatures', () =>
+        HttpResponse.json([
+          {
+            id: signatureWorkId,
+            name: 'Importée',
+            html: `<p>Noé <img src="${png}" alt="a"><img src="${https}" alt="b"></p>`,
+            created_at: '2026-11-01T09:00:00.000Z',
+            updated_at: '2026-11-01T09:00:00.000Z',
+          },
+        ]),
+      ),
+    );
+    const user = userEvent.setup();
+    await renderApp('/settings/signatures');
+    await screen.findAllByText('Importée');
+    await rowMenu(user, 'Importée', 'Modifier');
+    const dialog = await screen.findByRole('dialog', { name: 'Modifier la signature' });
+    expect(dialog.textContent).not.toContain('ne sait pas garder');
+    const editor = within(dialog).getByRole('textbox', { name: 'Contenu de la signature' });
+    expect(
+      [...editor.querySelectorAll('img:not(.ProseMirror-separator)')].map((i) => i.getAttribute('src')),
+    ).toEqual([png, https]);
+  });
+
+  it('does not load an SVG data: image into the editor', async () => {
+    const svg = 'data:image/svg+xml;base64,PHN2Zy8+';
+    server.use(
+      http.get('*/api/signatures', () =>
+        HttpResponse.json([
+          {
+            id: signatureWorkId,
+            name: 'Vectorielle',
+            html: `<p>Noé <img src="${svg}" alt="a"></p>`,
+            created_at: '2026-11-01T09:00:00.000Z',
+            updated_at: '2026-11-01T09:00:00.000Z',
+          },
+        ]),
+      ),
+    );
+    const user = userEvent.setup();
+    await renderApp('/settings/signatures');
+    await screen.findAllByText('Vectorielle');
+    await rowMenu(user, 'Vectorielle', 'Modifier');
+    const dialog = await screen.findByRole('dialog', { name: 'Modifier la signature' });
+    const editor = within(dialog).getByRole('textbox', { name: 'Contenu de la signature' });
+    expect(editor.querySelector('img:not(.ProseMirror-separator)')).toBeNull();
+    expect(dialog.textContent).toContain('ne sait pas garder');
+  });
+
   it('renames a signature without touching its content', async () => {
     const { user, library } = await open();
     await rowMenu(user, 'Travail', 'Renommer');

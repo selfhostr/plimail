@@ -1,7 +1,7 @@
 // The shared pieces of the settings sections. Each section composes these; none draws its own rows,
 // buttons, fields, menus or dialogs, so every section reads like Général (docs/design/Reglages.dc.html).
 import { Skeleton } from '@plimail/ui';
-import { type ReactNode, useId } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import {
   Button as AriaButton,
   type ButtonProps as AriaButtonProps,
@@ -46,6 +46,7 @@ export function Group({
   info,
   action,
   wide = false,
+  fold,
   children,
 }: {
   title: string;
@@ -54,9 +55,17 @@ export function Group({
   info?: ReactNode;
   action?: ReactNode;
   wide?: boolean;
+  /**
+   * A group folded by default, which a button unfolds. `count` is how many items it holds, shown on the
+   * button while it is folded; its `action` shows only once it is unfolded.
+   */
+  fold?: { count?: number | null };
   children: ReactNode;
 }) {
   const id = useId();
+  const bodyId = useId();
+  const [open, setOpen] = useState(!fold);
+  const count = fold?.count;
   return (
     <section aria-labelledby={id} className={cx(s.group, wide && s.wide)}>
       <div className={s.groupHead}>
@@ -66,10 +75,25 @@ export function Group({
           </h2>
           {info && <InfoTip>{info}</InfoTip>}
         </span>
-        {action}
+        <span className={s.groupActions}>
+          {(!fold || open) && action}
+          {fold && (
+            <AriaButton
+              className={s.textBtn}
+              aria-expanded={open}
+              aria-controls={bodyId}
+              aria-label={open ? k.foldHideLabel(title) : k.foldShowLabel(title, count)}
+              onPress={() => setOpen((v) => !v)}
+            >
+              {open ? k.foldHide : k.foldShow(count)}
+            </AriaButton>
+          )}
+        </span>
       </div>
-      {hint && <p className={s.groupHint}>{hint}</p>}
-      <div className={s.card}>{children}</div>
+      {hint && (!fold || open) && <p className={s.groupHint}>{hint}</p>}
+      <div id={bodyId} className={s.card} hidden={!open}>
+        {open && children}
+      </div>
     </section>
   );
 }

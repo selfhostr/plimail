@@ -3,6 +3,11 @@
   color: var(--c-warning-ink);
 }
 
+.noteLine {
+  display: block;
+  color: var(--c-ink-2);
+}
+
 .fieldGroup {
   display: flex;
   flex-direction: column;

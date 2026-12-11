@@ -17,6 +17,10 @@ afterEach(() => vi.restoreAllMocks());
 async function open() {
   const user = userEvent.setup();
   await renderApp('/settings/security');
+  // Both key groups are folded by default.
+  expect(screen.queryByRole('list', { name: 'Mes clés PGP' })).toBeNull();
+  await user.click(await screen.findByRole('button', { name: /^Afficher : Mes clés/ }));
+  await user.click(await screen.findByRole('button', { name: /^Afficher : Clés de vos correspondants/ }));
   await screen.findByRole('list', { name: 'Mes clés PGP' });
   return user;
 }

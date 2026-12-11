@@ -1,6 +1,8 @@
 // What a signature's HTML looks like as plain text. The HTML is parsed into an inert document (DOMParser
 // runs no script and loads nothing) and only its text is read: it is never put in the page.
 
+import { isRasterDataUrl } from './images.ts';
+
 const BLOCKS = 'br,p,div,li,tr,h1,h2,h3,hr,blockquote';
 
 function parse(html: string): Document {
@@ -16,14 +18,16 @@ export function plainPreview(html: string, max = 110): string {
 }
 
 /**
- * What the editor cannot keep: data: images (only uploaded and https ones stay), tables and the other tags
- * the library accepts but the bar lacks.
+ * What the editor cannot keep: images that are not a raster picture or an uploaded, https or data: one,
+ * tables and the other tags the library accepts but the bar lacks.
  */
 export function hasUneditableContent(html: string): boolean {
   if (!html.trim()) return false;
+  const body = parse(html).body;
+  const badData = [...body.querySelectorAll('img[src^="data:" i]')].some(
+    (img) => !isRasterDataUrl(img.getAttribute('src') ?? ''),
+  );
   return (
-    parse(html).body.querySelector(
-      'img[src^="data:" i],img:not([src]),table,font,center,hr,h1,h2,h3,u,s,del,[style]',
-    ) !== null
+    badData || body.querySelector('img:not([src]),table,font,center,hr,h1,h2,h3,u,s,del,[style]') !== null
   );
 }

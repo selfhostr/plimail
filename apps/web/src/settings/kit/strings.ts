@@ -13,6 +13,11 @@ export const k = defineStrings('settings.kit.strings.k', {
   remove: 'Supprimer',
   rename: 'Renommer',
   more: (what: string) => `Plus d'actions : ${what}`,
+  foldShow: (count?: number | null) => (count == null ? 'Afficher' : `Afficher (${count})`),
+  foldShowLabel: (what: string, count?: number | null) =>
+    count == null ? `Afficher : ${what}` : `Afficher : ${what} (${count})`,
+  foldHide: 'Masquer',
+  foldHideLabel: (what: string) => `Masquer : ${what}`,
   pending: 'Un instant…',
   loading: 'Chargement…',
   loadError: 'Impossible de charger cette section. Réessayez dans un instant.',

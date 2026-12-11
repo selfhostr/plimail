@@ -1,14 +1,20 @@
 // The signature editor: the one of the Écrire screen (screens/compose/Editor.tsx, Tiptap 3 with
 // StarterKit) without headings, code and rule, and without the send shortcut. Its output is the HTML the
 // library takes as is; the server sanitizes it. Images (button, paste, drop) are uploaded at once and
-// named by their server path (./images.ts); a pasted data: image is not kept.
+// named by their server path (./images.ts); a data: image already in the signature is shown and kept.
 import Image from '@tiptap/extension-image';
 import { type Editor, EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Button, Dialog, DialogTrigger, Input, Popover } from 'react-aria-components';
 import { ErrorText, IconButton, kit } from '../kit/Kit.tsx';
-import { imageFiles, insertWidth, SIGNATURE_IMAGE_TYPES, uploadSignatureImage } from './images.ts';
+import {
+  imageFiles,
+  insertWidth,
+  isRasterDataUrl,
+  SIGNATURE_IMAGE_TYPES,
+  uploadSignatureImage,
+} from './images.ts';
 import s from './SignatureEditor.module.css';
 import { sg } from './strings.ts';
 
@@ -58,6 +64,21 @@ const IconList = (
     <path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" />
   </Svg>
 );
+
+/** The image node, but a data: source is read only when it is a raster picture. */
+const RasterImage = Image.extend({
+  parseHTML() {
+    return [
+      {
+        tag: 'img[src]',
+        getAttrs: (el) => {
+          const src = (el as HTMLElement).getAttribute('src') ?? '';
+          return /^data:/i.test(src) && !isRasterDataUrl(src) ? false : null;
+        },
+      },
+    ];
+  },
+});
 
 export function SignatureEditor({ html, onChange }: { html: string; onChange: (html: string) => void }) {
   const latest = useRef(onChange);
@@ -111,8 +132,11 @@ export function SignatureEditor({ html, onChange }: { html: string; onChange: (h
         blockquote: false,
         link: { openOnClick: false, autolink: true, defaultProtocol: 'https' },
       }),
-      // Inline, so a logo can sit next to a name; data: images are not taken (they would bloat the library).
-      Image.configure({ inline: true, allowBase64: false }),
+      // Inline, so a logo can sit next to a name. A signature kept from elsewhere (an import, a paste) carries
+      // its logo as a data: image, which the server keeps and sends: the editor has to show it, or it looks
+      // lost and the next save drops it. Only raster kinds (never SVG); a pasted or dropped file still goes
+      // through the upload.
+      RasterImage.configure({ inline: true, allowBase64: true }),
     ],
     editorProps: {
       attributes: {

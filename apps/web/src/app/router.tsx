@@ -6,6 +6,7 @@ import {
   Outlet,
   type RouterHistory,
   redirect,
+  useParams,
   useRouter,
   useRouterState,
 } from '@tanstack/react-router';
@@ -325,8 +326,30 @@ const settings = createRoute({
   },
 });
 
-const settingsSection = createRoute({
+/**
+ * The settings window, one layout for every page under /settings (tabs and administration alike). It stays
+ * mounted from a tab to an administration page, so the left menu keeps its scroll and does not play its
+ * entrance again; the child routes only guard, redirect and preload, and the window reads their params.
+ */
+const settingsWindow = createRoute({
   getParentRoute: () => root,
+  id: 'settings-window',
+  wrapInSuspense: true,
+  component: function SettingsWindow() {
+    const params = useParams({ strict: false }) as { section?: string; page?: string };
+    const hash = useRouterState({ select: (state) => state.location.hash });
+    const pathname = useRouterState({ select: (state) => state.location.pathname });
+    if (pathname.replace(/\/$/, '') === '/settings/security/journal')
+      return <SettingsPage section="security" sub="journal" />;
+    if (params.page !== undefined)
+      return isAdminSectionId(params.page) ? <SettingsPage section="system" admin={params.page} /> : null;
+    const found = params.section ? resolveSection(params.section) : null;
+    return found ? <SettingsPage section={found.tab} part={found.part ?? (hash as PartId)} /> : null;
+  },
+});
+
+const settingsSection = createRoute({
+  getParentRoute: () => settingsWindow,
   path: '/settings/$section',
   beforeLoad: ({ params }) => {
     if (params.section === 'admin') {
@@ -342,12 +365,7 @@ const settingsSection = createRoute({
   },
   loader: () => load(SettingsPage),
   wrapInSuspense: true,
-  component: function SettingsSection() {
-    const { section } = settingsSection.useParams();
-    const found = resolveSection(section);
-    const hash = useRouterState({ select: (state) => state.location.hash });
-    return found ? <SettingsPage section={found.tab} part={found.part ?? (hash as PartId)} /> : null;
-  },
+  component: () => null,
 });
 
 const help = createRoute({
@@ -364,9 +382,17 @@ const about = createRoute({
     throw redirect({ to: '/settings/$section', params: { section: 'about' } });
   },
 });
+/** The security log, a page of the Security tab with its own address and a way back. */
+const settingsJournal = createRoute({
+  getParentRoute: () => settingsWindow,
+  path: '/settings/security/journal',
+  loader: () => load(SettingsPage),
+  component: () => null,
+});
+
 /** A page of the administration, in the settings window: the server refuses its routes to anyone but an admin. */
 const settingsAdmin = createRoute({
-  getParentRoute: () => root,
+  getParentRoute: () => settingsWindow,
   path: '/settings/admin/$page',
   beforeLoad: ({ params }) => {
     if (!isAdminSectionId(params.page)) {
@@ -375,10 +401,7 @@ const settingsAdmin = createRoute({
   },
   loader: () => load(SettingsPage, AdminPage),
   wrapInSuspense: true,
-  component: function SettingsAdmin() {
-    const { page } = settingsAdmin.useParams();
-    return isAdminSectionId(page) ? <SettingsPage section="system" admin={page} /> : null;
-  },
+  component: () => null,
 });
 
 // The administration was a page of its own: its addresses open the same page in the settings window.
@@ -429,8 +452,7 @@ export const routeTree = top.addChildren([
     contacts,
     tasks,
     settings,
-    settingsSection,
-    settingsAdmin,
+    settingsWindow.addChildren([settingsSection, settingsJournal, settingsAdmin]),
     help,
     about,
     admin,

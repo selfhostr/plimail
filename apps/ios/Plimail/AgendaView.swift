@@ -527,7 +527,7 @@ private struct NewEventSheet: View {
                 }
             }
         }
-        .tint(Color.info)
+        .tint(Color.ink)
         .presentationBackground(Color.canvas)
     }
 

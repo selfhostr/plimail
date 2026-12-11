@@ -95,7 +95,7 @@ struct SettingsView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Réglages")
         }
-        .tint(Color.info)
+        .tint(Color.ink)
         .task { await load() }
         .fullScreenCover(isPresented: $connectingComputer) {
             ConnectComputerFlow(server: store.client.serverURL)

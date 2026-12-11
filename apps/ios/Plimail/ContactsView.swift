@@ -44,7 +44,7 @@ struct ContactsView: View {
                 ContactDetailView(contact: contact, onSaved: replace, onDelete: remove)
             }
         }
-        .tint(Color.info)
+        .tint(Color.ink)
         .task(id: Key(query: query, filter: filter)) { await load() }
         .sheet(isPresented: $creating) {
             ContactFormSheet { contact in
@@ -407,7 +407,7 @@ private struct ContactFormSheet: View {
                 }
             }
         }
-        .tint(Color.info)
+        .tint(Color.ink)
         .presentationBackground(Color.canvas)
     }
 

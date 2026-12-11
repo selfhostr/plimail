@@ -168,7 +168,7 @@ struct PGPUnlockSheet: View {
                             .plimailFont(14)
                             .foregroundStyle(Color.ink)
                     }
-                    .tint(Color.info)
+                    .tint(Color.ink)
                     ErrorText(message: reader.unlockError)
                     Button(action: submit) {
                         if reader.unlocking { ProgressView().tint(Color.onPrimary) } else { Text("Déverrouiller") }
@@ -185,7 +185,7 @@ struct PGPUnlockSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Annuler") { reader.cancelUnlock() }.foregroundStyle(Color.info)
+                    Button("Annuler") { reader.cancelUnlock() }
                 }
             }
         }

@@ -146,7 +146,6 @@ export const part2: Pick<
     archive: 'Auswahl archivieren',
     delete: 'Auswahl löschen',
     move: 'In einen Ordner verschieben',
-    moveOneAccount: 'Verschieben: Nachrichten eines einzelnen Kontos auswählen',
   },
   move: {
     action: 'In einen Ordner verschieben…',

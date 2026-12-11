@@ -155,6 +155,9 @@ export const part3: Pick<
     threads: 'Raggruppa in conversazioni',
     accountColors: 'Colori degli account',
     accountColorsHint: 'Un indicatore colorato per ogni account negli elenchi che riuniscono più caselle.',
+    sidebarColors: 'Mostra i colori degli account nella barra laterale',
+    sidebarColorsHint:
+      'Un punto colorato prima del nome di ogni casella, nella colonna di sinistra. Gli elenchi mantengono il loro.',
     senderAddress: 'Indirizzo del mittente',
     senderAddressHint:
       'Mostrato accanto al nome, nell’elenco e durante la lettura, per riconoscere i tentativi di spoofing.',

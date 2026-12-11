@@ -13,9 +13,11 @@ for (const behind of ['/calendar', '/contacts'] as const) {
     await expect(toggle).toBeChecked();
     const apps = page.getByRole('navigation', { name: 'Applications' });
     await expect(apps.getByRole('link', { name: 'Tâches' })).toBeVisible();
-    await toggle.uncheck();
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
     await expect(apps.getByRole('link', { name: 'Tâches' })).toHaveCount(0);
-    await toggle.check();
+    await toggle.click();
+    await expect(toggle).toBeChecked();
     await expect(apps.getByRole('link', { name: 'Tâches' })).toBeVisible();
     await page.keyboard.press('Escape');
     await apps.getByRole('link', { name: 'Tâches' }).click();

@@ -64,7 +64,7 @@ test.describe('motion on', () => {
     await expect(page.locator(`[data-row="${id}"]`)).toHaveCount(0);
     const bar = page.locator('[data-undo-notice]');
     await expect(bar).toBeVisible();
-    expect(await started(page)).toContain('notice-in');
+    expect(await started(page)).toContain('toast-in');
     expect(await rows.count()).toBeLessThan(before);
     await shot(page, 'undo-bar');
   });

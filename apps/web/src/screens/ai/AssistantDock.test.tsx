@@ -1,5 +1,5 @@
-// The Assistant of Courrier: a column at the right of every screen that talks about the message open, one
-// conversation per message, and turns an answer into a reply only on its button.
+// The Assistant column: at the right of every screen, opened from the first entry of the AI menu, it talks about
+// the message open, one conversation per message, and turns an answer into a reply only on its button.
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -45,12 +45,16 @@ const field = (panel: HTMLElement) =>
 async function openOn(path: string) {
   const view = await renderApp(path);
   await within(reading()).findByRole('heading', { name: 'Re: shadow run G3' });
-  const toggle = await within(reading()).findByRole('button', { name: 'Assistant' });
-  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  // No Assistant button of its own: the column is the first entry of the AI menu.
+  expect(within(reading()).queryByRole('button', { name: 'Assistant' })).toBeNull();
+  const toggle = await within(reading()).findByRole('button', { name: 'Assistant IA' });
   await userEvent.click(toggle);
+  const menu = await screen.findByRole('dialog', { name: 'Assistant IA' });
+  const first = (await within(menu).findAllByRole('menuitem'))[0] as HTMLElement;
+  expect(first.textContent).toMatch(/^❝Assistant/);
+  await userEvent.click(first);
   const panel = await dock();
-  expect(toggle.getAttribute('aria-expanded')).toBe('true');
-  expect(toggle.getAttribute('aria-controls')).toBe(panel.id);
+  expect(panel.id).toBe('assistant-dock');
   return { ...view, panel, toggle };
 }
 
@@ -141,19 +145,26 @@ describe('the Assistant column', () => {
 
   it('says what is wrong when the assistant is off, and sends nothing', async () => {
     resetAiMock({ enabled: false }, 0);
-    const { panel } = await openOn(`/mail?m=${thread}`);
+    await renderApp(`/mail?m=${thread}`);
+    await within(reading()).findByRole('heading', { name: 'Re: shadow run G3' });
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
+    const panel = await dock();
+    await within(panel).findByText(/désactivé/);
     expect(panel.textContent).toContain("L'assistant IA est désactivé : rien n'est envoyé.");
     expect(within(panel).getByRole('link', { name: 'Activer dans les réglages' })).toBeTruthy();
     expect(within(panel).queryByRole('textbox')).toBeNull();
     expect(chatRequests).toHaveLength(0);
   });
 
-  it('has no button where the instance offers no assistant', async () => {
+  it('is not offered where the instance offers no assistant', async () => {
     resetAiMock({ enabled: false, providers: [] }, 0);
     await renderApp(`/mail?m=${thread}`);
     await within(reading()).findByRole('heading', { name: 'Re: shadow run G3' });
-    await within(reading()).findByRole('button', { name: 'Assistant IA' });
-    expect(within(reading()).queryByRole('button', { name: 'Assistant' })).toBeNull();
+    await userEvent.click(await within(reading()).findByRole('button', { name: 'Assistant IA' }));
+    const menu = await screen.findByRole('dialog', { name: 'Assistant IA' });
+    await within(menu).findByText("L'assistant IA est désactivé par l'administrateur.");
+    expect(within(menu).queryByRole('menuitem')).toBeNull();
+    expect(screen.queryByRole('button', { name: "Chercher avec l'IA" })).toBeNull();
   });
 });
 

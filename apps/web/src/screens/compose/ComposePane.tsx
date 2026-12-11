@@ -67,7 +67,6 @@ import {
   IconPaperclip,
   IconPopOut,
   IconRestore,
-  IconSparkle,
 } from './icons.tsx';
 import { OptionsButton } from './Options.tsx';
 import { Picker } from './Picker.tsx';
@@ -232,14 +231,9 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
 }
 
 function HeaderButtons({
-  assistant,
-  ai,
   onPopOut,
   onClose,
 }: {
-  /** The Assistant button, which opens the conversation beside the draft. */
-  assistant?: ReactNode;
-  ai?: ReactNode;
   /** Absent while the form loads, or in the window of its own. */
   onPopOut?: () => void;
   onClose: () => void;
@@ -247,14 +241,6 @@ function HeaderButtons({
   const chrome = useChrome();
   return (
     <>
-      {/* A folded window is only its bar: the conversation it would open has no room there. */}
-      {chrome?.minimized ? null : assistant}
-      {/* The assistant needs the editor: while the form loads, its button is shown inert. */}
-      {ai ?? (
-        <button type="button" className={s.iconBtn} aria-label={t.composer.ai} aria-disabled="true">
-          <IconSparkle />
-        </button>
-      )}
       {onPopOut && chrome ? (
         <Button className={s.iconBtn} aria-label={t.composer.popOut} onPress={onPopOut}>
           <IconPopOut />
@@ -683,7 +669,7 @@ export function ComposeForm(props: {
         replyTo: replyToId ? { messageId: replyToId } : null,
       }),
     },
-    { triggerClassName: s.iconBtn },
+    { triggerClassName: s.aiButton, subject: () => draftRef.current.subject },
   );
 
   const status =
@@ -702,6 +688,7 @@ export function ComposeForm(props: {
     <section
       aria-label={title}
       className={s.pane}
+      data-compose-pane=""
       onKeyDown={(e) => {
         // Échap closes the window (the draft is kept), unless it was closing a menu or the suggestions.
         if (e.key !== 'Escape' || e.defaultPrevented || !chrome) return;
@@ -734,12 +721,7 @@ export function ComposeForm(props: {
     >
       <header className={s.header} onPointerDown={chrome?.onGripDown}>
         <h2 className={s.title}>{title}</h2>
-        <HeaderButtons
-          assistant={assistant.toggle}
-          ai={assistant.menu}
-          onPopOut={popOut}
-          onClose={() => void close()}
-        />
+        <HeaderButtons onPopOut={popOut} onClose={() => void close()} />
       </header>
       <input
         ref={fileInput}
@@ -752,8 +734,7 @@ export function ComposeForm(props: {
           e.currentTarget.value = '';
         }}
       />
-      {/* The assistant's conversation sits beside the draft, not in it: both stay readable at once. */}
-      <div className={s.split} data-assistant={assistant.aside ? 'open' : undefined}>
+      <div className={s.split}>
         <form
           className={s.form}
           onSubmit={(e) => {
@@ -878,6 +859,8 @@ export function ComposeForm(props: {
           )}
 
           <footer className={s.footer}>
+            {/* The AI menu, its name written, where people look for it: the Assistant column first, then the rewrites. */}
+            {assistant.menu}
             <span className={error ? s.statusError : s.status} role={error ? 'alert' : 'status'}>
               {status}
             </span>
@@ -900,7 +883,6 @@ export function ComposeForm(props: {
             />
           </footer>
         </form>
-        {assistant.aside}
       </div>
 
       {dragging ? (

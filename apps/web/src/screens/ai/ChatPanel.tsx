@@ -1,9 +1,13 @@
 // A conversation with the assistant: beside the draft in Écrire (it sees the draft and the message answered),
 // and beside the reading pane in Courrier (it sees the message open). An answer goes anywhere only on one of
 // its buttons. Text is rendered as text, never as markup.
+
+import type { AiFoundMessage } from '@plimail/contract';
 import { IconButton, IconClose, IconPlus, Button as UiButton } from '@plimail/ui';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button, Link } from 'react-aria-components';
+import { locale } from '../../i18n/core.ts';
+import { folderHref } from '../../shell/MailNav.tsx';
 import s from './Ai.module.css';
 import { aiBlocker } from './AiMenu.tsx';
 import { IconSparkle } from './icons.tsx';
@@ -41,6 +45,7 @@ export function ChatPanel({
   onClose,
   className,
   autoFocus = true,
+  notice,
 }: {
   id?: string;
   chat: ReturnType<typeof useChat>;
@@ -57,6 +62,8 @@ export function ChatPanel({
   className?: string;
   /** The field takes the caret once the assistant can run. */
   autoFocus?: boolean;
+  /** Said above the conversation for as long as it lasts, in place of where the text goes (search mode). */
+  notice?: ReactNode;
 }) {
   const settings = useAiSettings();
   const { state, send, stop, retry, reset } = chat;
@@ -133,11 +140,12 @@ export function ChatPanel({
         <div className={s.chatOff}>{blocked}</div>
       ) : (
         <>
+          {notice ? <p className={s.chatNotice}>{notice}</p> : null}
           <div className={s.chatLog} ref={log} role="log" aria-label={c.log} aria-live="polite">
             {state.messages.length === 0 ? (
               <>
                 <p className={s.chatHint}>{intro}</p>
-                {provider ? (
+                {provider && !notice ? (
                   <p className={s.chatHint}>
                     {provider.local ? ta.sendsToLocal(provider.label) : ta.sendsTo(provider.label)}
                   </p>
@@ -160,14 +168,23 @@ export function ChatPanel({
                 // biome-ignore lint/suspicious/noArrayIndexKey: append-only conversation.
                 <div key={i} className={m.role === 'user' ? `${s.turn} ${s.turnUser}` : s.turn}>
                   <span className={s.turnWho}>{m.role === 'user' ? c.you : c.ai}</span>
+                  {m.searches?.length ? (
+                    <ul className={s.searches} aria-label={ta.search.searchesLabel}>
+                      {m.searches.map((q, k) => (
+                        // biome-ignore lint/suspicious/noArrayIndexKey: append-only, a query may come twice.
+                        <li key={k}>{ta.search.searched(q)}</li>
+                      ))}
+                    </ul>
+                  ) : null}
                   {m.content ? (
                     <p className={s.bubble}>{m.content}</p>
                   ) : writing ? (
                     <p role="status" className={s.chatHint}>
-                      {c.thinking}
+                      {m.searches?.length ? ta.search.searching : c.thinking}
                     </p>
                   ) : null}
-                  {m.role === 'assistant' && m.content && !writing ? (
+                  {m.found ? <FoundList found={m.found} /> : null}
+                  {m.role === 'assistant' && m.content && !writing && !m.found ? (
                     <>
                       <div className={s.turnActions}>
                         {actions.map((a) => (
@@ -241,5 +258,51 @@ export function ChatPanel({
         </>
       )}
     </section>
+  );
+}
+
+const dateFormats = new Map<boolean, Intl.DateTimeFormat>();
+
+function shortDate(iso: string | null): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  let f = dateFormats.get(sameYear);
+  if (!f) {
+    f = new Intl.DateTimeFormat(locale(), {
+      day: 'numeric',
+      month: 'short',
+      ...(sameYear ? {} : { year: 'numeric' }),
+    });
+    dateFormats.set(sameYear, f);
+  }
+  return f.format(date);
+}
+
+/** The messages search mode found: each opens in its folder, as from the list. */
+function FoundList({ found }: { found: readonly AiFoundMessage[] }) {
+  if (found.length === 0) return <p className={s.chatHint}>{ta.search.none}</p>;
+  return (
+    <ul className={s.found} aria-label={ta.search.foundLabel(found.length)}>
+      {found.map((m) => (
+        <li key={m.id}>
+          <Link
+            className={s.foundItem}
+            href={`${folderHref(m.accountId, m.folder)}?${new URLSearchParams({ m: m.id })}`}
+            data-unread={m.isRead ? undefined : ''}
+          >
+            <span className={s.foundTop}>
+              <span className={s.foundFrom}>{m.fromName || m.fromEmail || ta.search.noSender}</span>
+              <span className={s.foundDate}>{shortDate(m.date)}</span>
+            </span>
+            <span className={s.foundSubject}>
+              {m.subject?.trim() || ta.dock.noSubject}
+              {m.hasAttachments ? <span className="sr-only">{ta.search.attachment}</span> : null}
+            </span>
+            {m.snippet ? <span className={s.foundSnippet}>{m.snippet}</span> : null}
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }

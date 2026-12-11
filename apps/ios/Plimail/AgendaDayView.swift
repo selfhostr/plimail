@@ -1,4 +1,5 @@
 import PlimailKit
+import PlimailWidgetData
 import SwiftUI
 
 /// The "Jour" view: one day over the whole width. A week strip to jump between days, a thin bar of the day from
@@ -25,6 +26,7 @@ struct AgendaDayView: View {
     @State private var settling = false
 
     private var calendar: Calendar { .current }
+    @Environment(\.timeFormat) private var timeFormat
 
     /// The day before, the day itself and the day after: what a swipe slides in.
     private var pages: [Date] {
@@ -145,7 +147,7 @@ struct AgendaDayView: View {
             .padding(.vertical, 3)
             .accessibilityHidden(true)
             HStack(spacing: 8) {
-                Text(agendaDaySummary(count: count, free: free))
+                Text(agendaDaySummary(count: count, free: free, format: timeFormat))
                     .plimailFont(12)
                     .foregroundStyle(Color.ink2)
                     .lineLimit(1)
@@ -264,7 +266,7 @@ struct AgendaDayView: View {
         ZStack(alignment: .topTrailing) {
             Color.canvas
             ForEach(0..<24, id: \.self) { hour in
-                Text(String(format: "%02d:00", hour))
+                Text(agendaHourLabel(hour, format: timeFormat))
                     .plimailFont(11, digits: true)
                     .foregroundStyle(Color.ink3)
                     .padding(.trailing, 8)
@@ -272,8 +274,10 @@ struct AgendaDayView: View {
             }
             if isToday {
                 TimelineView(.everyMinute) { context in
-                    Text(agendaClock(context.date, calendar: calendar))
+                    Text(agendaClock(context.date, calendar: calendar, format: timeFormat))
                         .plimailFont(11, weight: .semibold, digits: true)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .foregroundStyle(Color.agendaNow)
                         .padding(.vertical, 1)
                         .padding(.trailing, 8)

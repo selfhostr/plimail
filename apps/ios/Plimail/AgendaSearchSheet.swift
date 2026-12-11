@@ -1,4 +1,5 @@
 import PlimailKit
+import PlimailWidgetData
 import SwiftUI
 
 /// Search over the events the agenda has loaded (title, place), the nearest first; a tap opens the event.
@@ -8,6 +9,7 @@ struct AgendaSearchSheet: View {
     let pick: (CalendarEvent) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.timeFormat) private var timeFormat
     @State private var query = ""
     @FocusState private var focused: Bool
 
@@ -70,7 +72,7 @@ struct AgendaSearchSheet: View {
                     .plimailFont(15, weight: .semibold)
                     .foregroundStyle(Color.ink)
                     .lineLimit(1)
-                Text(event.start.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) + " · " + event.timeLabel())
+                Text(event.start.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) + " · " + event.timeLabel(format: timeFormat))
                     .plimailFont(13)
                     .foregroundStyle(Color.ink2)
                     .lineLimit(1)

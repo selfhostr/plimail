@@ -85,13 +85,20 @@ extension Color {
     static let agendaNow = Color(red: 1, green: 0x7A / 255, blue: 0x59 / 255)
 }
 
-/// "09:30" for a minute of the day.
-nonisolated func agendaMinuteLabel(_ minute: Int) -> String {
-    String(format: "%02d:%02d", minute / 60, minute % 60)
+/// "09:30" or "9:30 AM" for a minute of the day; its end, 24:00, in the 24-hour clock.
+nonisolated func agendaMinuteLabel(_ minute: Int, format: TimeFormat) -> String {
+    if minute >= 24 * 60, format.uses24Hour() { return "24:00" }
+    // A minute of a fixed day in UTC: one that a change of time skips keeps its label.
+    return format.time(Date(timeIntervalSince1970: Double(minute) * 60), timeZone: TimeZone(secondsFromGMT: 0)!)
+}
+
+/// An hour on the grid's lines: "08:00" or "8 AM".
+nonisolated func agendaHourLabel(_ hour: Int, format: TimeFormat) -> String {
+    format.hour(Date(timeIntervalSince1970: Double(hour) * 3600), timeZone: TimeZone(secondsFromGMT: 0)!)
 }
 
 /// "3 rendez-vous · libre de 10:30 à 13:30 et dès 16:00": what the day holds and the time it leaves.
-nonisolated func agendaDaySummary(count: Int, free: [DayTimeline.FreeRange]) -> String {
+nonisolated func agendaDaySummary(count: Int, free: [DayTimeline.FreeRange], format: TimeFormat) -> String {
     let busy =
         count == 0
         ? String(localized: "Aucun rendez-vous")
@@ -99,8 +106,10 @@ nonisolated func agendaDaySummary(count: Int, free: [DayTimeline.FreeRange]) -> 
     guard !free.isEmpty else { return busy + " · " + String(localized: "journée complète") }
     let parts = free.prefix(3).map { range in
         range.runsToEnd()
-            ? String(localized: "dès \(agendaMinuteLabel(range.start))")
-            : String(localized: "de \(agendaMinuteLabel(range.start)) à \(agendaMinuteLabel(range.end))")
+            ? String(localized: "dès \(agendaMinuteLabel(range.start, format: format))")
+            : String(
+                localized:
+                    "de \(agendaMinuteLabel(range.start, format: format)) à \(agendaMinuteLabel(range.end, format: format))")
     }
     let wholeWindow = free.count == 1 && free[0].start <= DayTimeline.startHour * 60 && free[0].runsToEnd()
     if wholeWindow { return busy + " · " + String(localized: "libre toute la journée") }

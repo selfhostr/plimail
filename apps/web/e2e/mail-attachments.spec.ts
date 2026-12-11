@@ -107,3 +107,29 @@ test('a tile shows the first page of a PDF and the first lines of a document', a
     .filter({ has: page.getByRole('button', { name: /^Aperçu de [^,]+\.docx/ }) });
   await expect(doc.locator('[data-file-kind] span span').first()).not.toBeEmpty({ timeout: 15000 });
 });
+
+test('dragging a tile out carries the file (DownloadURL), the link for the other targets', async ({
+  page,
+}) => {
+  const pane = await openMail(page);
+  const block = pane.getByRole('region', { name: '3 pièces jointes' });
+  const tile = block.getByRole('listitem').filter({ hasText: 'capture.png' });
+  const href = await tile.getByRole('link', { name: 'Télécharger capture.png' }).getAttribute('href');
+  const carried = await tile.evaluate((el) => {
+    const dt = new DataTransfer();
+    el.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    return {
+      draggable: (el as HTMLElement).draggable,
+      download: dt.getData('DownloadURL'),
+      list: dt.getData('text/uri-list'),
+      plain: dt.getData('text/plain'),
+      origin: location.origin,
+    };
+  });
+  const url = new URL(href ?? '', carried.origin).href;
+  expect(carried.draggable).toBe(true);
+  expect(carried.download).toBe(`image/png:capture.png:${url}`);
+  expect(carried.list).toBe(url);
+  expect(carried.plain).toBe(url);
+  expect(url).not.toMatch(/token|[?&]t=/i);
+});

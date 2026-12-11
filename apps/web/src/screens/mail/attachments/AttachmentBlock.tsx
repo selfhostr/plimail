@@ -16,6 +16,7 @@ import { plainName, type Risk } from '../safety/attachments.ts';
 import { IconAlert, IconExternal } from '../safety/icons.tsx';
 import b from './AttachmentBlock.module.css';
 import { blockId } from './AttachmentJump.tsx';
+import { fillFileDrag } from './dragFile.ts';
 import { at } from './strings.ts';
 import { useDocThumb } from './thumb.ts';
 
@@ -166,7 +167,17 @@ function Tile({
     );
 
   return (
-    <li className={b.tile} data-attachment={file.part} data-risk={file.risk?.level}>
+    // A risky file is not draggable out: that would skip the question the Download button asks first.
+    <li
+      className={b.tile}
+      data-attachment={file.part}
+      data-risk={file.risk?.level}
+      draggable={file.risk ? undefined : true}
+      onDragStart={(e) => {
+        if (file.risk) return;
+        fillFileDrag(e.dataTransfer, file, href, window.location.origin);
+      }}
+    >
       {main}
       {file.badge ? <Suspense fallback={null}>{file.badge(b.seal ?? '')}</Suspense> : null}
       <span className={b.actions}>

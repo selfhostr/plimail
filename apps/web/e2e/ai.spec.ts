@@ -57,7 +57,7 @@ async function openThread(page: Page) {
 async function openMenu(page: Page) {
   await page.getByRole('button', { name: 'Assistant IA' }).click();
   const dialog = page.getByRole('dialog', { name: 'Assistant IA' });
-  await expect(dialog.getByRole('menuitem')).toHaveCount(5);
+  await expect(dialog.getByRole('menuitem')).toHaveCount(6);
   // Retour 70: no line under the menu on where the text goes.
   await expect(dialog.getByText(/Le texte part chez/)).toHaveCount(0);
   return dialog;

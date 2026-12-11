@@ -459,8 +459,8 @@
   color: var(--c-ink-3);
 }
 
-/* The Assistant button of Écrire: a labelled button, filled while its conversation is open. */
-.assistantToggle {
+/* The AI button of Écrire's footer: the menu's trigger with its name written, filled while the menu is open. */
+.labeledTrigger {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
@@ -477,16 +477,16 @@
   white-space: nowrap;
 }
 
-.assistantToggle[data-hovered] {
+.labeledTrigger[data-hovered] {
   background: var(--c-line);
 }
 
-.assistantToggle[data-focus-visible] {
+.labeledTrigger[data-focus-visible] {
   outline: 2px solid var(--c-ink);
   outline-offset: 2px;
 }
 
-.assistantToggle[aria-expanded="true"] {
+.labeledTrigger[aria-expanded="true"] {
   border-color: var(--c-primary);
   background: var(--c-primary);
   color: var(--c-on-primary);
@@ -509,4 +509,153 @@
   font-weight: var(--fw-regular);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Search mode: where the snippets go, said for as long as the conversation lasts. */
+.chatNotice {
+  margin: 0;
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--c-line);
+  background: var(--c-surface-2);
+  color: var(--c-ink-2);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+
+.searches {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-xs);
+  list-style: none;
+}
+
+.searches li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.found {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-block);
+  list-style: none;
+  overflow: hidden;
+}
+
+.found li + li {
+  border-top: 1px solid var(--c-line);
+}
+
+.foundItem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-4) var(--space-6);
+  color: var(--c-ink);
+  text-decoration: none;
+  outline: none;
+  cursor: pointer;
+}
+
+.foundItem[data-hovered] {
+  background: var(--c-line);
+}
+
+.foundItem[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+.foundTop {
+  display: flex;
+  gap: var(--space-4);
+  align-items: baseline;
+  font-size: var(--fs-sm);
+}
+
+.foundFrom {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.foundItem[data-unread] .foundFrom,
+.foundItem[data-unread] .foundSubject {
+  font-weight: var(--fw-semibold);
+}
+
+.foundDate {
+  flex-shrink: 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.foundSubject,
+.foundSnippet {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.foundSubject {
+  font-size: var(--fs-sm);
+}
+
+.foundSnippet {
+  color: var(--c-ink-2);
+  font-size: var(--fs-xs);
+}
+
+/* The AI button at the right of the search field: the size of the field's own buttons, filled while its column is open. */
+.searchAi {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-control);
+  height: var(--size-control);
+  padding: 0;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--c-ink-2);
+  cursor: pointer;
+  outline: none;
+}
+
+.searchAi[data-hovered] {
+  background: var(--c-line);
+  color: var(--c-ink);
+}
+
+.searchAi[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.searchAi[aria-expanded="true"] {
+  border-color: var(--c-primary);
+  background: var(--c-primary);
+  color: var(--c-on-primary);
+}
+
+.tooltip {
+  padding: var(--space-2) var(--space-6);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-item);
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-float);
+  color: var(--c-ink);
+  font-size: var(--fs-sm);
 }

@@ -1,6 +1,7 @@
-// The Assistant of Écrire (retour de Noé : « il n'y a toujours pas de mode chat pour aider à la rédaction »): a
-// labelled button in the window's bar opens a conversation beside the draft, the answers stream from the MSW
-// fixture (mocks/aiChat.ts, no provider is called) and go in the draft only on Remplacer le brouillon or Insérer.
+// The Assistant of Écrire (retour de Noé : « il n'y a toujours pas de mode chat pour aider à la rédaction »): the
+// AI button at the foot of the window, its name written, opens the AI menu whose first entry opens the one
+// Assistant column about the draft; the answers stream from the MSW fixture (mocks/aiChat.ts, no provider is
+// called) and go in the draft only on Remplacer le brouillon or Insérer.
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -24,6 +25,14 @@ async function openReply(page: Page) {
   return reply;
 }
 
+/** The AI button at the bottom left of Écrire, then the first entry of its menu. */
+async function openAssistant(page: Page, reply: ReturnType<Page['getByRole']>) {
+  await reply.getByRole('button', { name: "Rédiger avec l'IA" }).click();
+  const first = page.getByRole('dialog', { name: 'Assistant IA' }).getByRole('menuitem').first();
+  await expect(first).toContainText('Assistant');
+  await first.click();
+}
+
 async function axe(page: Page) {
   await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
   return page.evaluate(async () => {
@@ -33,7 +42,7 @@ async function axe(page: Page) {
   });
 }
 
-test('Assistant opens beside the draft, reads the mail answered, and replaces the draft on request', async ({
+test('the AI button of Écrire opens the Assistant column on the draft, which replaces the draft on request', async ({
   page,
 }) => {
   await page.addInitScript(() => localStorage.setItem('plimail.mock.chatPaceMs', '40'));
@@ -42,23 +51,28 @@ test('Assistant opens beside the draft, reads the mail answered, and replaces th
   await editor.click();
   await page.keyboard.type('ok jeudi');
 
-  const toggle = reply.getByRole('button', { name: 'Assistant', exact: true });
-  await expect(toggle).toBeVisible();
-  await expect(toggle).toHaveText('Assistant');
-  await toggle.click();
-  const chat = page.getByRole('region', { name: 'Assistant de rédaction' });
+  // No Assistant button in the window's bar: the AI button sits at the bottom left, its name written.
+  await expect(reply.getByRole('button', { name: 'Assistant', exact: true })).toHaveCount(0);
+  const ai = reply.getByRole('button', { name: "Rédiger avec l'IA" });
+  await expect(ai).toHaveText('IA');
+  const f = await reply.locator('footer').boundingBox();
+  const a = await ai.boundingBox();
+  if (!f || !a) throw new Error('no box for the footer or the AI button');
+  expect(a.x - f.x).toBeLessThan(40);
+  expect(a.y).toBeGreaterThanOrEqual(f.y);
+  await openAssistant(page, reply);
+  const chat = page.getByRole('region', { name: 'Assistant' });
   await expect(chat).toBeVisible();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(chat).toContainText('Brouillon « Re: shadow run G3 »');
 
-  // Beside the draft, both whole and inside the viewport, the draft still wide enough to write in.
+  // The one Assistant column, at the right edge of the window; Écrire at its left, not under it.
   const view = page.viewportSize() ?? { width: 1440, height: 900 };
   const c = await chat.boundingBox();
-  const e = await editor.boundingBox();
-  if (!c || !e) throw new Error('no box for the assistant or the draft');
-  expect(c.x).toBeGreaterThanOrEqual(e.x + e.width - 1);
-  expect(c.x + c.width).toBeLessThanOrEqual(view.width);
-  expect(c.height).toBeGreaterThan(400);
-  expect(e.width).toBeGreaterThan(400);
+  const w = await reply.boundingBox();
+  if (!c || !w) throw new Error('no box for the assistant or Écrire');
+  expect(Math.round(c.x + c.width)).toBe(view.width);
+  expect(w.x + w.width).toBeLessThanOrEqual(c.x + 1);
+  expect(c.height).toBeGreaterThan(view.height - 2);
 
   const field = chat.getByRole('textbox', { name: 'Votre demande à l’assistant' });
   await expect(field).toBeFocused();
@@ -85,10 +99,11 @@ test('Assistant opens beside the draft, reads the mail answered, and replaces th
   await page.mouse.move(0, 899);
   await page.screenshot({ path: join(shots, 'assistant-beside-draft.png') });
 
-  // Closed and opened again while writing: the conversation is still there.
-  await toggle.click();
+  // Closed and opened again while writing: the conversation is still there, the caret back on the AI button.
+  await chat.getByRole('button', { name: 'Fermer' }).click();
   await expect(chat).toHaveCount(0);
-  await toggle.click();
+  await expect(ai).toBeFocused();
+  await openAssistant(page, reply);
   await expect(chat.getByText('Réponds que je suis d’accord pour jeudi')).toBeVisible();
 });
 
@@ -96,8 +111,8 @@ for (const theme of ['dark', 'light'] as const) {
   test(`axe finds no violation with the Assistant open and answering (${theme})`, async ({ page }) => {
     await page.addInitScript((t) => localStorage.setItem('plimail.theme', t), theme);
     const reply = await openReply(page);
-    await reply.getByRole('button', { name: 'Assistant', exact: true }).click();
-    const chat = page.getByRole('region', { name: 'Assistant de rédaction' });
+    await openAssistant(page, reply);
+    const chat = page.getByRole('region', { name: 'Assistant' });
     await chat.getByRole('button', { name: 'Rends-le plus poli' }).click();
     await expect(chat.getByRole('button', { name: 'Remplacer le brouillon' })).toBeVisible();
     await expect(chat).toHaveAttribute('aria-busy', 'false');

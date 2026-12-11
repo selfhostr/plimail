@@ -391,6 +391,11 @@
   height: 18px;
 }
 
+/* The AI button opens the AI menu above it, at the left of the foot, its name written so that it is found. */
+.aiButton {
+  flex-shrink: 0;
+}
+
 .footer {
   display: flex;
   flex-shrink: 0;
@@ -991,11 +996,6 @@
   right: calc(360px + 32px);
 }
 
-/* With the assistant open the window grows to its left, so that the draft keeps its width beside the conversation. */
-.window[data-minimized="false"][data-maximized="false"]:has(.split[data-assistant="open"]) {
-  width: min(1000px, calc(100vw - 32px));
-}
-
 .window[data-maximized="true"] {
   inset: 32px;
   width: auto;
@@ -1135,11 +1135,4 @@
 
 .iconBtn[data-active] {
   color: var(--c-primary);
-}
-
-/* Too narrow for two columns: the conversation goes under the draft. */
-@media (max-width: 760px) {
-  .split[data-assistant="open"] {
-    flex-direction: column;
-  }
 }

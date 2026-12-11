@@ -1,4 +1,4 @@
-// The Assistant of Courrier: the reading pane's Assistant button opens a column at the right of the window, the
+// The Assistant column: the first entry of the reading pane's AI menu opens a column at the right of the window, the
 // answers stream from the MSW fixture (mocks/aiChat.ts, no provider is called) about the message open, each
 // message keeps its own conversation, and an answer becomes a reply only on Répondre avec ce texte.
 import { mkdirSync } from 'node:fs';
@@ -21,6 +21,15 @@ async function openMessage(page: Page, id = THREAD) {
   return page.getByRole('region', { name: 'Lecture' });
 }
 
+/** The first entry of the AI menu, Assistant: there is no Assistant button of its own. */
+async function openAssistant(page: Page, where: ReturnType<Page['getByRole']>) {
+  await expect(where.getByRole('button', { name: 'Assistant', exact: true })).toHaveCount(0);
+  await where.getByRole('button', { name: 'Assistant IA' }).click();
+  const first = page.getByRole('dialog', { name: 'Assistant IA' }).getByRole('menuitem').first();
+  await expect(first).toContainText('Assistant');
+  await first.click();
+}
+
 async function axe(page: Page) {
   await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
   return page.evaluate(async () => {
@@ -35,12 +44,10 @@ test('the Assistant column talks about the open message, keeps its conversation,
 }) => {
   await page.addInitScript(() => localStorage.setItem('plimail.mock.chatPaceMs', '40'));
   const reading = await openMessage(page);
-  const toggle = reading.getByRole('button', { name: 'Assistant', exact: true });
-  await toggle.click();
+  await openAssistant(page, reading);
   const dock = page.getByRole('region', { name: 'Assistant' });
   await expect(dock).toBeVisible();
   await expect(dock).toContainText('À propos de « Re: shadow run G3 »');
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 
   // A column at the right edge of the window, the full height, the reading pane still wide beside it.
   const view = page.viewportSize() ?? { width: 1440, height: 900 };
@@ -108,7 +115,7 @@ for (const theme of ['dark', 'light'] as const) {
   test(`axe finds no violation with the Assistant column open and answering (${theme})`, async ({ page }) => {
     await page.addInitScript((t) => localStorage.setItem('plimail.theme', t), theme);
     const reading = await openMessage(page);
-    await reading.getByRole('button', { name: 'Assistant', exact: true }).click();
+    await openAssistant(page, reading);
     const dock = page.getByRole('region', { name: 'Assistant' });
     await dock.getByRole('button', { name: 'Propose une réponse' }).click();
     await expect(dock.getByRole('button', { name: 'Répondre avec ce texte' })).toBeVisible();

@@ -217,6 +217,46 @@ test.describe('compose', () => {
     await shot(page, 'drop-zone');
   });
 
+  test('the logo of a signature shows where it stands, between its lines', async ({ page }) => {
+    const logo =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkaPhfDwAEhgHRsUZ5mwAAAABJRU5ErkJggg==';
+    await page.addInitScript((logo) => {
+      (window as { __mockSignatures?: string }).__mockSignatures =
+        `<p>Noé Lauper<br><img src="${logo}" alt="selfhostr" width="120" height="40"><br>selfhostr · infrastructure</p>`;
+    }, logo);
+    const pane = await openCompose(page);
+    const signature = pane.getByRole('region', { name: 'Signature' });
+    const image = signature.getByRole('img', { name: 'selfhostr' });
+    await expect(image).toBeVisible();
+    const box = await image.boundingBox();
+    // The rectangles of the two lines of text, read from the text itself.
+    const lines = await signature.evaluate((el) =>
+      ['Noé Lauper', 'selfhostr · infrastructure'].map((needle) => {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          const at = node.textContent?.indexOf(needle) ?? -1;
+          if (at < 0) continue;
+          const range = document.createRange();
+          range.setStart(node, at);
+          range.setEnd(node, at + needle.length);
+          const r = range.getBoundingClientRect();
+          return { top: r.top, bottom: r.bottom };
+        }
+        return null;
+      }),
+    );
+    const [name, company] = lines;
+    expect(box && name && company).toBeTruthy();
+    if (!box || !name || !company) return;
+    expect(box.y).toBeGreaterThanOrEqual(name.bottom - 1);
+    expect(box.y + box.height).toBeLessThanOrEqual(company.top + 1);
+    // At the size it goes at.
+    expect([box.width, box.height]).toEqual([120, 40]);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await shot(page, 'signature-image');
+  });
+
   test('a pasted picture goes into the text', async ({ page }) => {
     const pane = await openCompose(page);
     await pane.getByRole('textbox', { name: 'Objet' }).fill('Capture');

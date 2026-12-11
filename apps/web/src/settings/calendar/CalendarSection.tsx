@@ -223,9 +223,14 @@ function Display() {
           {(aria) => (
             <Select
               {...aria}
-              value={visible.some((cal) => cal.id === prefs.upcomingCalendarId) ? prefs.upcomingCalendarId : ''}
+              value={
+                visible.some((cal) => cal.id === prefs.upcomingCalendarId) ? prefs.upcomingCalendarId : ''
+              }
               onChange={save.setUpcomingCalendar}
-              options={[{ value: '', label: c.allCalendars }, ...visible.map((cal) => ({ value: cal.id, label: cal.name }))]}
+              options={[
+                { value: '', label: c.allCalendars },
+                ...visible.map((cal) => ({ value: cal.id, label: cal.name })),
+              ]}
             />
           )}
         </ControlRow>

@@ -186,6 +186,8 @@ export const Preferences = z.object({
   showAccountColors: z.boolean().optional(),
   /** New key, default `true`: the colour dot of each account in the left column. `false`: the names alone there; the lists keep `showAccountColors`. */
   sidebarAccountColors: z.boolean().optional(),
+  /** New key, default `true`: the « Toutes les boîtes » entry (unified inbox) under « Écrire ». `false`: hidden; the first account's inbox opens instead. */
+  showAllInboxes: z.boolean().optional(),
   /** New key, default `true`: the sender's address beside the display name, in the lists and when reading. `false`: the name alone, the address on hover. */
   showSenderAddress: z.boolean().optional(),
 });

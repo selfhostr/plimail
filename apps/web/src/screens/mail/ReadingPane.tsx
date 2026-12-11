@@ -48,6 +48,7 @@ import { textToParagraphs } from '../compose/mailto.ts';
 import { openCompose } from '../compose/store.ts';
 import { AttachmentPreview } from './AttachmentPreviewLazy.tsx';
 import { type ExtraKey, extraItems, printItems, useExtra, useIsJunk } from './actions/ExtraHost.tsx';
+import { IconAttachment } from './actions/icons.tsx';
 import { MenuIcon } from './actions/MenuIcon.tsx';
 import { targetOf } from './actions/target.ts';
 import ad from './address/AddressMenu.module.css';
@@ -55,7 +56,6 @@ import { AddressMenu, type Person } from './address/AddressMenu.tsx';
 import { am } from './address/strings.ts';
 import { type Attachment, attachmentUrl } from './attachmentFiles.ts';
 import { AttachmentJump } from './attachments/AttachmentJump.tsx';
-import { AttachmentStrip } from './attachments/AttachmentStrip.tsx';
 import { useAutoRead } from './autoRead.ts';
 import { BodyFrame, type BodyTheme, openLink } from './BodyFrame.tsx';
 import type { Detail, ThreadMsg } from './cache.ts';
@@ -549,9 +549,16 @@ function FoldedMessage(props: Props & { m: ThreadMsg }) {
       </span>
       <span className={s.foldedFrom}>{from}</span>
       <span className={s.foldedSnippet}>{m.snippet ?? ''}</span>
-      <time className={s.foldedDate} dateTime={m.date ?? undefined} title={fullDate(m.date)}>
-        {threadTime(m.date, now)}
-      </time>
+      <span className={s.foldedEnd}>
+        {m.has_attachments ? (
+          <span className={s.foldedClip} role="img" aria-label={t.messages.attachments}>
+            <IconAttachment size={14} />
+          </span>
+        ) : null}
+        <time className={s.foldedDate} dateTime={m.date ?? undefined} title={fullDate(m.date)}>
+          {threadTime(m.date, now)}
+        </time>
+      </span>
     </button>
   );
 }
@@ -898,22 +905,6 @@ function MessageContent({
       </div>
       <SenderNotice notice={safe.notice} />
       <ReadReceipt messageId={m.id} />
-      {attachments.length > 0 ? (
-        <AttachmentStrip
-          messageId={m.id}
-          files={attachments.map((a) => ({
-            ...a,
-            risk: attachmentRisk(a, scans.get(a.part)),
-            scan: scans.get(a.part),
-          }))}
-          zipHref={zipHref}
-          onPreview={setPreview}
-          onRisky={askRisky}
-          onRiskyZip={
-            risky.length > 0 ? () => setAskDownload({ kind: 'zip', names: risky, href: zipHref }) : null
-          }
-        />
-      ) : null}
       {askImages ? (
         <section className={s.images} aria-label={t.images.region}>
           <span className={s.imagesText}>

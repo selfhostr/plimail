@@ -1,6 +1,5 @@
-// Routes the second round of mail actions needs and the contract does not have yet. Asked on #49
-// (`[noe] DEMANDE`), with these exact shapes; the MSW fixtures answer them meanwhile. Against a server that
-// does not have them yet they answer 404, which the actions turn into a visible failure and a rollback.
+// The route the second round of mail actions needs and the contract does not have yet (the attachments view). Asked
+// on #49 (`[noe] DEMANDE`), with this exact shape; the MSW fixtures answer it meanwhile.
 import { defineRoutes, ErrorBody } from '@plimail/contract';
 import { z } from 'zod';
 
@@ -24,30 +23,6 @@ export const AttachmentRow = z.object({
 
 export const pendingRoutes = defineRoutes([
   {
-    id: 'mail.pinMessage',
-    method: 'PATCH',
-    path: '/api/mail/messages/:id/pin',
-    auth: 'session',
-    params: z.object({ id: Id }),
-    body: z.object({ pinned: z.boolean() }),
-    responses: {
-      200: z.object({ ok: z.literal(true), pinned: z.boolean() }),
-      401: ErrorBody,
-      404: ErrorBody,
-    },
-    spec: 'specs/api/mail-actions.md#mailpinmessage',
-  },
-  {
-    id: 'mail.muteThread',
-    method: 'PATCH',
-    path: '/api/mail/threads/:threadId/mute',
-    auth: 'session',
-    params: z.object({ threadId: z.string().min(1) }),
-    body: z.object({ muted: z.boolean() }),
-    responses: { 200: z.object({ ok: z.literal(true), muted: z.boolean() }), 401: ErrorBody, 404: ErrorBody },
-    spec: 'specs/api/mail-actions.md#mailmutethread',
-  },
-  {
     id: 'mail.listAttachments',
     method: 'GET',
     path: '/api/mail/attachments',
@@ -68,4 +43,4 @@ export const pendingRoutes = defineRoutes([
   },
 ]);
 
-export const [pinRoute, muteRoute, attachmentsRoute] = pendingRoutes;
+export const [attachmentsRoute] = pendingRoutes;

@@ -5,7 +5,7 @@ import { type Ctx, defineFixtures } from './types.ts';
 const id = (key: SeedKey) => async (ctx: Ctx) => ({ id: (await seeded(ctx, key)).id });
 
 /** The thread of the seeded plain message and its reply. Flat list rows carry no thread_id. */
-async function threadId(ctx: Ctx): Promise<string> {
+export async function threadId(ctx: Ctx): Promise<string> {
   const resolved = await ctx.http.get('/api/mail/resolve-message', {
     query: { ref: seedMessageId(ctx.runId, 'reply'), accountId: ctx.account.id },
   });

@@ -282,6 +282,60 @@ describe('mail.renderBody', () => {
     expect(html).toContain('.plimail-text{white-space:pre-wrap}');
   });
 
+  it("fetches the text of a row the old backend's sync left with only its attachment list", async () => {
+    const w = await world();
+    const text = 'Bonjour,\nvoici le résumé de la séance.';
+    const id = await w.message({ html: null, text }, false);
+    // What the old sync wrote from BODYSTRUCTURE for an Outlook mail with a winmail.dat, before any body fetch.
+    const listed = [
+      {
+        part: '2',
+        size: 84142,
+        type: 'application/ms-tnef',
+        encoding: 'base64',
+        filename: 'winmail.dat',
+        disposition: 'attachment',
+      },
+    ];
+    await q('UPDATE messages SET attachments = $2 WHERE id = $1', [id, JSON.stringify(listed)]);
+    const fetches = () => w.deps.engine.calls.filter((c) => c.method === 'fetchBody').length;
+    expect((await jsonOf(await w.get(`/api/mail/messages/${id}/body`))).text).toBe(text);
+    expect(fetches()).toBe(1);
+    expect((await jsonOf(await w.get(`/api/mail/messages/${id}/body`))).text).toBe(text);
+    expect(fetches()).toBe(1);
+  });
+
+  it('fetches a message of attachments only once, and serves it without a text', async () => {
+    const w = await world();
+    const messageId = `m-files-${randomUUID()}@example.org`;
+    const file = {
+      partId: '1',
+      filename: 'scan.pdf',
+      contentType: 'application/pdf',
+      size: 900,
+      contentId: null,
+    };
+    const uid = w.deps.engine.seed(w.accountId, 'INBOX', { messageId, body: { attachments: [file] } });
+    const id = await insert('messages', {
+      account_id: w.accountId,
+      folder: 'INBOX',
+      uid,
+      message_id: messageId,
+      subject: 'scan',
+      date: new Date(),
+    });
+    const fetches = () => w.deps.engine.calls.filter((c) => c.method === 'fetchBody').length;
+    for (let i = 0; i < 2; i++) {
+      const body = await jsonOf(await w.get(`/api/mail/messages/${id}/body`));
+      expect(body).toMatchObject({
+        html: null,
+        text: null,
+        attachments: [{ part: '1', filename: 'scan.pdf' }],
+      });
+    }
+    expect(fetches()).toBe(1);
+  });
+
   it('is 401 signed out and 404 for a message of another user, like mail.getBody', async () => {
     const owner = await world();
     const id = await owner.message({ html: '<p>secret</p>' });

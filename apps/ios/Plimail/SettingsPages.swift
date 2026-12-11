@@ -479,7 +479,7 @@ struct LockSettingsView: View {
     @State private var failure: String?
     @State private var done: String?
 
-    private static let delays = [0, 1, 5, 15, 30, 60]
+    private static let delays = [0, 1, 5, 15, 20, 30, 60]
 
     var body: some View {
         SettingsPage(title: String(localized: "Verrouillage")) {
@@ -577,7 +577,7 @@ struct LockSettingsView: View {
             .accessibilityIdentifier(id)
     }
 
-    /// Only a successful read enables the delay: "Jamais" is the default, not the account's setting.
+    /// Only a successful read enables the delay: no delay chosen shows the default the lock applies, not "Jamais".
     private func load() async {
         let store = self.store
         let model = self.model
@@ -586,7 +586,7 @@ struct LockSettingsView: View {
             return
         }
         do {
-            minutes = try await store.client.settings().autoLockMinutes ?? 0
+            minutes = try await store.client.settings().autoLockMinutes ?? LockSettings.defaultMinutes
             loaded = true
         } catch {
             failure = model.failure(error)
@@ -599,6 +599,8 @@ struct LockSettingsView: View {
         guard store.sample == nil else { return }
         do {
             try await store.client.setAutoLock(minutes: minutes)
+            // A delay the server did not keep shows again the one it did.
+            minutes = try await store.client.settings().autoLockMinutes ?? LockSettings.defaultMinutes
             // The lock reads its cached settings: refresh them now, not at the next launch.
             await model.loadLock()
             failure = nil

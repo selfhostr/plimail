@@ -31,7 +31,7 @@ export const lb: Shape<typeof fr> = {
   settings: {
     intro:
       "Un'etichetta si applica a qualsiasi email, di qualsiasi account. Viene salvata sul server IMAP, dove la ritrovano anche le altre app.",
-    group: 'Etichette',
+    group: 'Le tue etichette',
     new: 'Nuova etichetta',
     empty: 'Ancora nessuna etichetta.',
     list: 'Elenco delle etichette',

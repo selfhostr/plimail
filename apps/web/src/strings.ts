@@ -388,6 +388,7 @@ export const t = defineStrings('shell', {
     noSubject: '(sans objet)',
     unreadSuffix: 'non lu',
     starredSuffix: 'suivi',
+    attachmentsSuffix: 'avec pièces jointes',
     showThread: 'Afficher les mails du fil',
     star: 'Suivre ce mail',
     favorite: 'Ajouter aux favoris',

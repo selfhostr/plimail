@@ -1093,6 +1093,9 @@ export const t = defineStrings('shell', {
     sidebarColors: 'Afficher la couleur des comptes dans la barre latérale',
     sidebarColorsHint:
       'Une pastille devant le nom de chaque boîte, dans la colonne de gauche. Les listes gardent la leur.',
+    allInboxes: 'Afficher « Toutes les boîtes »',
+    allInboxesHint:
+      'Le bouton qui réunit les boîtes de réception de tous les comptes, sous « Écrire ». Masqué, la boîte de réception du premier compte s’ouvre à la place.',
     senderAddress: 'Adresse de l’expéditeur',
     senderAddressHint: 'Affichée à côté du nom, dans la liste et à la lecture, pour repérer une usurpation.',
     markRead: 'Marquer comme lu',

@@ -1315,7 +1315,7 @@ Normalized, silently dropped when invalid:
 Stored as given (strings): `font`, `layout`, `notificationSound`, `pageSize`, `scrollMode`,
 `syncInterval`, `language`. Booleans: `blockRemoteImages`, `threadedView`, `plaintextEmail`,
 `hoverQuickActions`, `showAppBadge`, `showFaviconBadge`, `categorizationEnabled`, `showMobileAvatars`,
-`gravatarAvatars`, `showMessagePreviews`, `sidebarAccountColors`, `soundsEnabled` (the app's sounds; absent reads as on). JSON: `imageWhitelist`, `shortcuts`, `hiddenFolders`,
+`gravatarAvatars`, `showMessagePreviews`, `sidebarAccountColors`, `showAllInboxes` (the « Toutes les boîtes » entry of the sidebar; absent reads as shown, `false` hides it), `soundsEnabled` (the app's sounds; absent reads as on). JSON: `imageWhitelist`, `shortcuts`, `hiddenFolders`,
 `swipeActions`, `expandedAccounts`, `collapsedFolders`, `favoriteFolders`, `recentFolders`,
 `folderOrder`.
 

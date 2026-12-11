@@ -162,6 +162,9 @@ export const part3: Pick<
     accountColorsHint: 'A color marker for each account in lists that combine several mailboxes.',
     sidebarColors: 'Show account colors in the sidebar',
     sidebarColorsHint: 'A dot before the name of each mailbox, in the left column. The lists keep theirs.',
+    allInboxes: 'Show “All inboxes”',
+    allInboxesHint:
+      'The button under “Compose” that gathers the inboxes of every account. Hidden, the first account’s inbox opens instead.',
     senderAddress: 'Sender address',
     senderAddressHint: 'Shown next to the name, in the list and when reading, to spot spoofing.',
     markRead: 'Mark as read',

@@ -108,6 +108,8 @@ export type General = {
   accountColors: boolean;
   /** The account dots of the left column (`sidebarAccountColors`). */
   sidebarColors: boolean;
+  /** The « Toutes les boîtes » entry of the left column (`showAllInboxes`). */
+  allInboxes: boolean;
   senderAddress: boolean;
   images: ImagesMode;
   markRead: MarkRead;
@@ -155,6 +157,7 @@ export function useGeneral() {
     threads: p?.threadedView ?? true,
     accountColors: p?.showAccountColors ?? true,
     sidebarColors: p?.sidebarAccountColors ?? true,
+    allInboxes: p?.showAllInboxes ?? true,
     senderAddress: p?.showSenderAddress ?? true,
     images: imagesOf(p),
     markRead: p?.markReadBehavior ?? 'immediate',

@@ -3,8 +3,8 @@ import PlimailPush
 import SwiftUI
 import UIKit
 
-// The settings pages the API lets a phone manage: signatures, notifications (the quiet hours), the lock and the
-// PGP keys. docs/design/mobile/Settings.dc.html.
+// The settings pages the API lets a phone manage: signatures, notifications (preview, per account, quiet hours),
+// the lock and the PGP keys. docs/design/mobile/Settings.dc.html.
 
 /// A grouped page of the settings: the canvas, a title in the bar, rows in cards.
 private struct SettingsPage<Content: View>: View {
@@ -255,6 +255,9 @@ struct NotificationsView: View {
     @State private var loaded = false
     @State private var failure: String?
     @State private var preview = PushCenter.shared.preview
+    /// The accounts whose notifications are off (`notifications_muted`, shared with the web).
+    @State private var muted: Set<String> = []
+    @State private var mutedLoaded = false
 
     var body: some View {
         SettingsPage(title: String(localized: "Notifications")) {
@@ -276,6 +279,37 @@ struct NotificationsView: View {
                 Task { await PushCenter.shared.setPreview(choice) }
             }
             Footnote(text: Self.explanation(preview))
+            if !store.accounts.isEmpty {
+                Text("Par compte")
+                    .plimailFont(13, weight: .medium)
+                    .foregroundStyle(Color.ink2)
+                    .padding(.horizontal, 4)
+                    .padding(.top, 4)
+                    .accessibilityAddTraits(.isHeader)
+                Card {
+                    ForEach(store.accounts) { account in
+                        HStack(spacing: 12) {
+                            AccountChip(account: account, size: 28)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(account.name).plimailFont(16).foregroundStyle(Color.ink)
+                                Text(account.email).plimailFont(13).foregroundStyle(Color.ink2)
+                            }
+                            Spacer()
+                            Toggle(String(localized: "Notifications de \(account.name)"), isOn: notifies(account.id))
+                                .labelsHidden()
+                                .tint(Color.info)
+                                .accessibilityIdentifier("accountNotifications-\(account.id)")
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .overlay(alignment: .bottom) { RowDivider() }
+                    }
+                }
+                .disabled(!mutedLoaded)
+                Footnote(
+                    text: String(
+                        localized: "Un compte coupé ne notifie plus, ni sur l'iPhone ni sur l'ordinateur. Un nouveau compte notifie."))
+            }
             Card {
                 HStack {
                     Text("Heures calmes").plimailFont(16).foregroundStyle(Color.ink)
@@ -296,6 +330,7 @@ struct NotificationsView: View {
             if let failure { ErrorText(message: failure) }
         }
         .task { await load() }
+        .task { await loadMuted() }
     }
 
     static func label(_ preview: NotificationPreview) -> String {
@@ -374,6 +409,45 @@ struct NotificationsView: View {
             hours = try await store.client.settings().quietHours
             loaded = true
         } catch {
+            failure = model.failure(error)
+        }
+    }
+
+    /// The switches stay disabled until the server said which accounts are off.
+    private func loadMuted() async {
+        let store = self.store
+        let model = self.model
+        guard store.sample == nil else {
+            mutedLoaded = true
+            return
+        }
+        do {
+            muted = try await store.client.mutedAccountIds()
+            mutedLoaded = true
+        } catch {
+            failure = model.failure(error)
+        }
+    }
+
+    private func notifies(_ id: String) -> Binding<Bool> {
+        Binding(
+            get: { !muted.contains(id) },
+            set: { on in
+                if on { muted.remove(id) } else { muted.insert(id) }
+                Task { await setNotifications(id, on: on) }
+            })
+    }
+
+    private func setNotifications(_ id: String, on: Bool) async {
+        let store = self.store
+        let model = self.model
+        guard store.sample == nil else { return }
+        do {
+            try await store.client.setNotifications(accountId: id, on: on)
+            failure = nil
+        } catch {
+            // The switch goes back to what the server holds.
+            if on { muted.insert(id) } else { muted.remove(id) }
             failure = model.failure(error)
         }
     }

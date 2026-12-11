@@ -57,7 +57,7 @@
     "oauth_public_client": false,
     "enabled": true,
     "include_in_unified_inbox": true,
-    "notifications_muted": false,
+    "notifications_muted": true,
     "notificationFolders": ["INBOX"],
     "last_sync": "2026-12-03T08:00:00.000Z",
     "sync_error": "Authentification refusée par le serveur IMAP",

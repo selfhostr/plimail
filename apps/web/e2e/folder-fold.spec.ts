@@ -62,7 +62,9 @@ test('a subfolder steps in with its icon and its name, and its arrow follows', a
   const sibling = nav(page).locator(`a[href="/mail/${ASSO}/Trash"]`);
   const x = async (l: Locator) => ((await l.boundingBox()) as { x: number }).x;
   const iconStep = (await x(child.locator('svg').first())) - (await x(parent.locator('svg').first()));
-  const nameStep = (await x(child.getByText('2025', { exact: true }))) - (await x(parent.getByText('Archives', { exact: true })));
+  const nameStep =
+    (await x(child.getByText('2025', { exact: true }))) -
+    (await x(parent.getByText('Archives', { exact: true })));
   expect(iconStep).toBeGreaterThanOrEqual(16);
   expect(iconStep).toBeLessThanOrEqual(24);
   expect(Math.abs(nameStep - iconStep)).toBeLessThanOrEqual(1);

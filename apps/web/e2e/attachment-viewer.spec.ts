@@ -53,7 +53,7 @@ test.afterEach(() => expect(violations).toEqual([]));
 const chip = (page: Page, name: string) =>
   page
     .getByRole('list', { name: 'Pièces jointes' })
-    .getByRole('link', { name: new RegExp(name.replace('.', '\\.')) });
+    .getByRole('button', { name: new RegExp(`^Aperçu de ${name.replace('.', '\\.')}`) });
 
 async function open(page: Page, name: string) {
   await chip(page, name).click();

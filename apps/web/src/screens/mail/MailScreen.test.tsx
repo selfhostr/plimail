@@ -151,7 +151,7 @@ describe('message list', () => {
     const address = await within(reading()).findByText(/^\S+@\S+$/, { selector: '[data-sender-address]' });
     expect(address.getAttribute('title')).toBe(address.textContent);
     expect(
-      within(list()).getAllByText(/^\S+@\S+$/, { selector: '[data-sender-address]' }).length,
+      (await within(list()).findAllByText(/^\S+@\S+$/, { selector: '[data-sender-address]' })).length,
     ).toBeGreaterThan(0);
   });
 
@@ -205,16 +205,17 @@ describe('reading', () => {
     expect(within(pane).getByText('3 messages')).toBeTruthy();
     expect(within(pane).getByText('09:52')).toBeTruthy();
 
+    // The files at the foot of the mail; at its top, the paperclip and their number only.
     const files = await within(pane).findByRole('list', { name: 'Pièces jointes' });
     expect(
-      within(files)
-        .getByRole('link', { name: /rapport-shadow-run\.pdf/ })
-        .getAttribute('href'),
+      within(files).getByRole('link', { name: 'Télécharger rapport-shadow-run.pdf' }).getAttribute('href'),
     ).toBe(`/api/mail/messages/${thread}/attachments/2`);
-    expect(within(files).getByRole('link', { name: /capture\.png ?1,2 Mo/ })).toBeTruthy();
-    expect(within(files).getByRole('link', { name: 'Tout télécharger' }).getAttribute('href')).toBe(
+    expect(within(files).getByRole('button', { name: 'Aperçu de capture.png, 1,2 Mo' })).toBeTruthy();
+    const block = within(pane).getByRole('region', { name: '3 pièces jointes' });
+    expect(within(block).getByRole('link', { name: 'Tout télécharger' }).getAttribute('href')).toBe(
       `/api/mail/messages/${thread}/attachments.zip`,
     );
+    expect(within(pane).getByRole('link', { name: '3 pièces jointes, aller aux fichiers' }).textContent).toBe('3');
 
     const frame = within(pane).getByTitle('Contenu du mail');
     expect(frame.getAttribute('sandbox')).toBe(

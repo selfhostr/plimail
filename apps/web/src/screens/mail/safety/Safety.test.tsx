@@ -227,6 +227,7 @@ describe('attachments', () => {
     const files = await within(reading()).findByRole('list', { name: 'Pièces jointes' });
     const exe = within(files).getByRole('button', { name: /Facture_2026\.pdf\.exe.*Fichier à risque/ });
     expect(within(files).queryByRole('link', { name: /Facture_2026/ })).toBeNull();
+    expect(within(files).queryByRole('button', { name: /^Aperçu de Facture_2026/ })).toBeNull();
 
     await userEvent.click(exe);
     const dialog = await screen.findByRole('alertdialog', { name: 'Télécharger « Facture_2026.pdf.exe » ?' });
@@ -239,7 +240,7 @@ describe('attachments', () => {
     expect(saved).toEqual([`Facture_2026.pdf.exe /api/mail/messages/${PHISHING}/attachments/2`]);
 
     // The PDF keeps its link and its preview.
-    expect(within(files).getByRole('link', { name: /conditions\.pdf/ })).toBeTruthy();
+    expect(within(files).getByRole('button', { name: /^Aperçu de conditions\.pdf/ })).toBeTruthy();
   });
 
   it('shows a disguised name in its real order and says so', async () => {
@@ -277,7 +278,8 @@ describe('attachments', () => {
   it('asks before the archive of every attachment when one of them is risky', async () => {
     await open(PHISHING);
     const files = await within(reading()).findByRole('list', { name: 'Pièces jointes' });
-    await userEvent.click(within(files).getByRole('button', { name: 'Tout télécharger' }));
+    expect(files).toBeTruthy();
+    await userEvent.click(within(reading()).getByRole('button', { name: 'Tout télécharger' }));
     const dialog = await screen.findByRole('alertdialog', {
       name: 'Télécharger toutes les pièces jointes ?',
     });

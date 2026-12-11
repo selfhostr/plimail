@@ -327,6 +327,51 @@ missing from `moved`, `deleted` or `archived` is shown again.
   Drag and drop and "move conversation" both use this route.
 - Source: `mail.js` l. 1749-1868.
 
+## mail.bulkMoveToAccount
+
+`POST /api/mail/messages/bulk-move-to-account`, session. New in Plimail (the old backend never moved mail
+across accounts). A move inside one account stays `bulk-move` (IMAP MOVE); this route is only for messages of
+other accounts of the user. IMAP has no move between servers, so each message is copied, the copy checked,
+and only then the source removed: an expunge is permanent, so any doubt keeps the source.
+
+- Body: `{ "ids": UUID[1..50], "accountId": UUID, "folder": string }`: the destination account and the path
+  of one of its folders. The front sends small batches (a few ids per request) and shows the progress
+  between them.
+- 200 `{ "ok": true, "moved": string[], "failed": [{ "id", "reason" }] }`. Every requested id is in exactly
+  one list. Reasons, nothing changed: `not_found` (not the user's, or a deleted row), `busy` (a delete or
+  another move of that message is running), `same_account` (already in the destination account: use
+  `bulk-move`), `no_message_id` (nothing could prove the source UID still holds it at delete time),
+  `changed` (the source UID holds another message, or none any more: the source folder is synced),
+  `fetch_failed`, `append_failed`. Reasons where a copy may be in both accounts: `not_verified` (the APPEND
+  was answered but the copy was not found at the destination; the source is kept) and `source_kept` (the
+  copy is confirmed, the source could not be removed).
+- 400 `ids, accountId and folder required`, `Too many ids — maximum 50 per request`,
+  `Invalid message id format`, `Invalid destination folder` (also: not a folder of that account, or
+  `\Noselect`). 404 `Account not found` (not the user's, or disabled). 500 `Internal server error`.
+- Effects, one message at a time (one raw message in memory), every connection from the accounts' pools,
+  never the IDLE session:
+  1. The source row is guarded (I6) until its row is updated.
+  2. The whole message is read from the source (`BODY.PEEK[]`, so it stays unread), after the engine checked
+     UIDVALIDITY and Message-ID at that UID (I9).
+  3. APPEND to the destination folder, once, never retried, with the row's INTERNALDATE (`date`) and flags:
+     `\Seen` and `\Flagged` from the row (the user's truth, I8), `\Answered` and `\Draft` from the flags the
+     sync stored. Keywords are not carried: a server without `\*` in PERMANENTFLAGS may refuse them.
+  4. The copy is checked. Its UID comes from APPENDUID (UIDPLUS), else from a search of the destination by
+     Message-ID that must find exactly one message; then the message at that UID is read back and must
+     carry the Message-ID. Anything else is `not_verified`, and the source is not touched.
+  5. Source removed. With UIDPLUS on the source server: `\Deleted` then `UID EXPUNGE` of that UID alone,
+     after the engine checked the Message-ID again (I1). Without UIDPLUS a plain EXPUNGE would take every
+     `\Deleted` message of the folder, so the source is moved to the source account's Trash instead (I3,
+     I4); with no Trash, or a source already in Trash, it is kept (`source_kept`).
+  6. Source row deleted (or relocated to Trash, I7), counts adjusted. The destination row comes from the
+     destination sync the APPEND starts, with a new id.
+  After the batch: `folder_updated { folder, accountId }` for each source folder that lost mail and for the
+  destination folder; count refresh.
+- Sharp edges: a message with no Message-ID is refused, even with UIDPLUS on both sides: the delete of
+  the source could not be proved to hit the same message. Moving it twice (two tabs) is refused by `busy`
+  while the first runs. Plimail-only state of the row (category, pin, thread, snooze) does not follow the
+  message to the other account.
+
 ## mail.bulkArchive
 
 `POST /api/mail/messages/bulk-archive`, session.

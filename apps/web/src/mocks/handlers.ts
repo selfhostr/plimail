@@ -160,6 +160,23 @@ export const mailHandlers = [
     for (const id of archived) mail.removeMail(id);
     return HttpResponse.json({ ok: true, archived, noArchiveFolder: [] });
   }),
+  // A conversation of a folder, found from its thread and folder as the server does: every mail of it there moves.
+  ...(['archiveThreads', 'trashThreads'] as const).map((which) =>
+    http.post(path(`mail.${which}`), async ({ request }) => {
+      const { threads } = (await request.json()) as { threads: mail.ThreadInFolder[] };
+      const to = which === 'archiveThreads' ? 'Archive' : 'Trash';
+      const done = threads.map((t) => {
+        const ids = mail.threadInFolder(t);
+        for (const id of ids) mail.moveMail(id, to);
+        return { threadId: t.threadId, folder: t.folder, accountId: t.accountId ?? null, ids, moved: ids };
+      });
+      return HttpResponse.json(
+        which === 'archiveThreads'
+          ? { ok: true, threads: done, noArchiveFolder: [] }
+          : { ok: true, threads: done },
+      );
+    }),
+  ),
   http.delete(path('mail.deleteMessage'), ({ params }) => {
     const id = String(params.id);
     if (!mail.findMail(id)) return notFound();

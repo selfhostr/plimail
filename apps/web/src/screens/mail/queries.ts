@@ -327,8 +327,74 @@ async function sendFlags(ids: string[], flags: Flags): Promise<void> {
 
 type Removal = { kind: 'archive' } | { kind: 'delete' } | { kind: 'move'; folder: string; label: string };
 
-/** Sends a removal; throws a `PartialError` naming what the server did not do. */
-async function sendRemoval(ids: string[], removal: Removal): Promise<void> {
+/**
+ * A conversation row of a folder's list, as the server finds it again: its thread key, the folder, and the list's
+ * account (none in the unified inbox). Archive and delete of that row take every mail of it in that folder.
+ */
+export type ThreadTarget = { threadId: string; folder: string; accountId?: string };
+/** Conversation rows by row id. */
+export type ThreadTargets = ReadonlyMap<string, ThreadTarget>;
+
+/** The server's cap on conversations per request (`mail.archiveThreads`). */
+const THREADS_PER_REQUEST = 100;
+
+/**
+ * Archive or trash of conversation rows: the server moves every mail of each in its folder, never expunges. A row
+ * fails when one of its mails did not move.
+ */
+async function sendThreads(
+  rows: string[],
+  kind: 'archive' | 'delete',
+  threads: ThreadTargets,
+): Promise<void> {
+  const failed: string[] = [];
+  let noArchive = false;
+  for (let i = 0; i < rows.length; i += THREADS_PER_REQUEST) {
+    const chunk = rows.slice(i, i + THREADS_PER_REQUEST);
+    const body = { threads: chunk.map((id) => threads.get(id) as ThreadTarget) };
+    let res: { threads: { ids: string[]; moved: string[] }[] };
+    if (kind === 'archive') {
+      const archived = await api.call(route('mail.archiveThreads'), { body });
+      if (archived.noArchiveFolder.length > 0) noArchive = true;
+      res = archived;
+    } else res = await api.call(route('mail.trashThreads'), { body });
+    chunk.forEach((id, n) => {
+      const done = res.threads[n];
+      if (!done || done.moved.length < done.ids.length) failed.push(id);
+    });
+  }
+  if (failed.length === 0) return;
+  if (noArchive) throw new NoArchiveFolderError();
+  throw new PartialError(failed);
+}
+
+/**
+ * Sends a removal; throws a `PartialError` naming what the server did not do. Conversation rows (`threads`) go by
+ * their thread and folder, the other rows by their id.
+ */
+async function sendRemoval(ids: string[], removal: Removal, threads?: ThreadTargets): Promise<void> {
+  if (!threads || removal.kind === 'move') return sendMessages(ids, removal);
+  const rows = ids.filter((id) => threads.has(id));
+  if (rows.length === 0) return sendMessages(ids, removal);
+  const plain = ids.filter((id) => !threads.has(id));
+  const parts = [
+    { ids: plain, sent: plain.length > 0 ? sendMessages(plain, removal) : Promise.resolve() },
+    { ids: rows, sent: sendThreads(rows, removal.kind, threads) },
+  ];
+  const settled = await Promise.allSettled(parts.map((p) => p.sent));
+  const failed: string[] = [];
+  let first: unknown;
+  settled.forEach((r, i) => {
+    if (r.status === 'fulfilled') return;
+    first ??= r.reason;
+    failed.push(...(r.reason instanceof PartialError ? r.reason.failed : (parts[i]?.ids ?? [])));
+  });
+  if (failed.length === 0) return;
+  if (failed.length === ids.length && !(first instanceof PartialError)) throw first;
+  throw new PartialError(failed, first instanceof PartialError ? first.reason : undefined);
+}
+
+async function sendMessages(ids: string[], removal: Removal): Promise<void> {
   const [one] = ids;
   switch (removal.kind) {
     case 'archive': {
@@ -442,7 +508,7 @@ export function useMailActions() {
     });
   };
 
-  const remove = (targets: Entry[], removal: Removal) => {
+  const remove = (targets: Entry[], removal: Removal, threads?: ThreadTargets) => {
     if (targets.length === 0) return;
     if (!requireNetwork()) return;
     const ids = targets.map((e) => e.id);
@@ -458,7 +524,7 @@ export function useMailActions() {
       },
       revert: () => putBack(ids),
       commit: () =>
-        track(qc, ids, sendRemoval(ids, removal), { accounts: accountsOf(targets) }).catch((err) => {
+        track(qc, ids, sendRemoval(ids, removal, threads), { accounts: accountsOf(targets) }).catch((err) => {
           putBack(err instanceof PartialError ? err.failed : ids);
           notify(actionError(removal.kind, err, ids.length));
         }),
@@ -548,8 +614,9 @@ export function useMailActions() {
       setFlags(targets, { is_read: read }, opts),
     setStar: (targets: Entry[], starred: boolean, opts?: { undo?: boolean }) =>
       setFlags(targets, { is_starred: starred }, opts),
-    archive: (targets: Entry[]) => remove(targets, { kind: 'archive' }),
-    trash: (targets: Entry[]) => remove(targets, { kind: 'delete' }),
+    /** `threads`: the conversation rows among `targets`, whose every mail in their folder goes. */
+    archive: (targets: Entry[], threads?: ThreadTargets) => remove(targets, { kind: 'archive' }, threads),
+    trash: (targets: Entry[], threads?: ThreadTargets) => remove(targets, { kind: 'delete' }, threads),
     /** Inside one account an IMAP MOVE, held for the undo bar; the messages of other accounts go across. */
     move: (targets: Entry[], to: MoveTarget) => {
       const same = targets.filter((e) => e.accountId === to.accountId);

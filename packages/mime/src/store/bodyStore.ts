@@ -8,6 +8,9 @@
 //   into a tag it never saw. HTML with nothing left is stored as NULL.
 // - Nothing is written when the fetch gave no html, text or attachments: a transient empty fetch must not overwrite a
 //   good cached body. The snippet is replaced only by a non-empty one.
+// - A body is stored when body_html or body_text is not NULL (`isStoredBody`); an attachment list alone proves
+//   nothing, because the old backend's sync wrote one from BODYSTRUCTURE before any body was fetched. A fetch that
+//   found only attachments (S/MIME, PGP/MIME, a lone file) stores body_text '' so it is not fetched on every open.
 // - `over` (the row as read before the fetch) makes the write conditional: it lands only while the row still holds that
 //   body at that uid and folder, so a late repair cannot clobber a body stored since or a reused UID (#640).
 // - Stale = cached but worth fetching again: cid: references without the current marker (needsCidRefetch), or an image
@@ -129,6 +132,10 @@ export async function getStoredBody(db: Database, messageId: string): Promise<St
   };
 }
 
+/** Whether the row holds a fetched body (see the rule above): an attachment list alone does not count. */
+export const isStoredBody = (body: { html: string | null; text: string | null }): boolean =>
+  body.html !== null || body.text !== null;
+
 /** Stores a fetched body. Returns whether a row was written. */
 export async function storeBody(
   db: Database,
@@ -137,8 +144,8 @@ export async function storeBody(
   opts: { over?: BodyGuard } = {},
 ): Promise<boolean> {
   const html = htmlToStore(body.html, body.cidsComplete);
-  const text = stripNul(body.text ?? null);
   const attachments = body.attachments ?? [];
+  const text = stripNul(body.text ?? (html ? null : ''));
   const snippet = stripNul(body.snippet ?? '');
   if (!html && !body.text && attachments.length === 0) return false;
 

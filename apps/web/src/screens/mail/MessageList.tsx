@@ -1,6 +1,15 @@
 import { Button, EmptyState, IconStar, Skeleton } from '@plimail/ui';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { type DragEvent, type MouseEvent, useEffect, useMemo, useRef } from 'react';
+import {
+  type DragEvent,
+  type MouseEvent,
+  memo,
+  useEffect,
+  useInsertionEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { AccountDot, type AccountMark } from '../../accounts/AccountDot.tsx';
 import { useLeaving } from '../../motion/leaving.ts';
 import { Marked } from '../../search/Highlight.tsx';
@@ -53,6 +62,8 @@ export type ListProps = {
   onPick: (entry: Entry, mode: 'toggle' | 'range') => void;
   onDragStart: (e: DragEvent, entry: Entry) => void;
   onDragEnd: () => void;
+  /** The pointer rests on a row, or presses it: its message can be fetched ahead of the click. */
+  onPrefetch?: (id: string) => void;
   ownAddresses: ReadonlySet<string>;
   /** Account colours, given where several mailboxes share the list: each row then says which one. */
   accountMarks?: ReadonlyMap<string, AccountMark>;
@@ -119,6 +130,26 @@ export function MessageList(props: ListProps) {
     [items],
   );
   const tabStopId = [cursorId, props.selectedId, firstId].find((id) => id !== undefined && ids.has(id));
+  const on = useHandlers(props);
+  const { ownAddresses, accountMarks, now, hrefFor, selectedId, checked, expanded } = props;
+  // What every row shares: a row re-renders when this or its own state changes, not when the cursor moves elsewhere.
+  const shared = useMemo<Shared>(
+    () => ({ ownAddresses, accountMarks, now, hrefFor, on }),
+    [ownAddresses, accountMarks, now, hrefFor, on],
+  );
+  const view = (item: Item) => {
+    const id = item.kind === 'row' || item.kind === 'child' ? item.entry.id : undefined;
+    return (
+      <ItemView
+        item={item}
+        shared={shared}
+        selected={id !== undefined && id === selectedId}
+        checked={id !== undefined && checked.has(id)}
+        tabStop={id !== undefined && id === tabStopId}
+        threadOpen={item.kind === 'row' && !!item.threadId && expanded.has(item.threadId)}
+      />
+    );
+  };
 
   if (status === 'pending') return <ListSkeleton />;
   if (status === 'error') {
@@ -173,12 +204,10 @@ export function MessageList(props: ListProps) {
             >
               {folding.has(item.key) ? (
                 <div className={s.folding} inert aria-hidden="true">
-                  <div>
-                    <ItemView item={item} {...props} tabStopId={tabStopId} />
-                  </div>
+                  <div>{view(item)}</div>
                 </div>
               ) : (
-                <ItemView item={item} {...props} tabStopId={tabStopId} />
+                view(item)
               )}
             </div>
           );
@@ -200,9 +229,77 @@ export function MessageList(props: ListProps) {
   );
 }
 
-type ViewProps = ListProps & { tabStopId: string | undefined };
+type Handlers = Required<
+  Pick<
+    ListProps,
+    | 'onToggleThread'
+    | 'onOpen'
+    | 'onCursor'
+    | 'onStar'
+    | 'onPick'
+    | 'onDragStart'
+    | 'onDragEnd'
+    | 'onPrefetch'
+  >
+> & {
+  /** The pointer enters (an id) or leaves (null) a row. */
+  onHover: (id: string | null) => void;
+};
 
-function ItemView({ item, ...props }: ViewProps & { item: Item }) {
+type Shared = {
+  ownAddresses: ReadonlySet<string>;
+  accountMarks: ReadonlyMap<string, AccountMark> | undefined;
+  now: Date;
+  hrefFor: (id: string) => string;
+  on: Handlers;
+};
+
+/** How long the pointer rests on a row before its message is fetched: a pointer crossing the list fetches nothing. */
+const HOVER_PREFETCH_MS = 100;
+
+/**
+ * The list's callbacks under one identity that never changes, each calling the latest one given: the screen makes
+ * new ones on every cursor move, and a row that got them would re-render with it. Called from events only.
+ */
+function useHandlers(props: ListProps): Handlers {
+  const latest = useRef(props);
+  useInsertionEffect(() => {
+    latest.current = props;
+  });
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const [on] = useState<Handlers>(() => ({
+    onToggleThread: (id) => latest.current.onToggleThread(id),
+    onOpen: (id) => latest.current.onOpen(id),
+    onCursor: (id) => latest.current.onCursor(id),
+    onStar: (entry) => latest.current.onStar(entry),
+    onPick: (entry, mode) => latest.current.onPick(entry, mode),
+    onDragStart: (e, entry) => latest.current.onDragStart(e, entry),
+    onDragEnd: () => latest.current.onDragEnd(),
+    onPrefetch: (id) => {
+      clearTimeout(timer.current);
+      latest.current.onPrefetch?.(id);
+    },
+    onHover: (id) => {
+      clearTimeout(timer.current);
+      if (id) timer.current = setTimeout(() => latest.current.onPrefetch?.(id), HOVER_PREFETCH_MS);
+    },
+  }));
+  return on;
+}
+
+type ViewProps = {
+  item: Item;
+  shared: Shared;
+  selected: boolean;
+  checked: boolean;
+  tabStop: boolean;
+  threadOpen: boolean;
+};
+
+// The list opts out of the compiler (see above), so its rows are memoized by hand: an arrow key re-renders the
+// row it leaves and the row it reaches, not every row on screen.
+const ItemView = memo(function ItemView({ item, shared, ...state }: ViewProps) {
   switch (item.kind) {
     case 'day':
       return <p className={s.day}>{item.label}</p>;
@@ -224,21 +321,22 @@ function ItemView({ item, ...props }: ViewProps & { item: Item }) {
     case 'row':
       return (
         <MessageRow
-          {...props}
+          {...state}
+          shared={shared}
           entry={item.entry}
           target={targetOf(item.row, item.entry, rowThreadId(item.row))}
-          from={rowSender(item.row, props.ownAddresses)}
+          from={rowSender(item.row, shared.ownAddresses)}
           countSuffix={item.count > 1 ? ` (${item.count})` : ''}
           subject={rowSubject(item.row)}
           date={item.row.date}
           time={
             'snooze_until' in item.row && item.row.snooze_until
               ? t.snooze.until(snoozeWhen(new Date(item.row.snooze_until)))
-              : rowTime(item.row.date, props.now)
+              : rowTime(item.row.date, shared.now)
           }
           email={rowEmail(item.row)}
           unread={item.unread}
-          thread={item.threadId ? { id: item.threadId, open: props.expanded.has(item.threadId) } : null}
+          thread={item.threadId ? { id: item.threadId, open: state.threadOpen } : null}
         />
       );
     case 'child':
@@ -246,14 +344,15 @@ function ItemView({ item, ...props }: ViewProps & { item: Item }) {
         <div className={s.child}>
           <ThreadConnector className={s.connector} />
           <MessageRow
-            {...props}
+            {...state}
+            shared={shared}
             entry={item.entry}
             target={targetOf(item.msg, item.entry, item.msg.thread_id)}
-            from={senderLabel({ name: item.msg.from_name, email: item.msg.from_email }, props.ownAddresses)}
+            from={senderLabel({ name: item.msg.from_name, email: item.msg.from_email }, shared.ownAddresses)}
             countSuffix=""
             subject={msgSubject(item.msg)}
             date={item.msg.date}
-            time={threadTime(item.msg.date, props.now)}
+            time={threadTime(item.msg.date, shared.now)}
             email={item.msg.from_email}
             unread={!item.msg.is_read}
             thread={null}
@@ -261,7 +360,7 @@ function ItemView({ item, ...props }: ViewProps & { item: Item }) {
         </div>
       );
   }
-}
+});
 
 /** A thread row shows its newest message: the reply's sender and subject when there is one. */
 function rowSender(row: Row, own: ReadonlySet<string>): string {
@@ -296,7 +395,7 @@ function isPlainClick(e: MouseEvent) {
 }
 
 function MessageRow(
-  props: ViewProps & {
+  props: Omit<ViewProps, 'item' | 'threadOpen'> & {
     entry: Entry;
     target: Target;
     from: string;
@@ -309,13 +408,12 @@ function MessageRow(
     thread: { id: string; open: boolean } | null;
   },
 ) {
-  const { entry, target, from, countSuffix, subject, time, unread, thread } = props;
+  const { entry, target, from, countSuffix, subject, time, unread, thread, selected, checked } = props;
+  const { on } = props.shared;
   const category = categoryOf(target.category);
   const { openContext } = useExtra();
   const labelNames = useLabelMap();
-  const selected = props.selectedId === entry.id;
-  const checked = props.checked.has(entry.id);
-  const mark = props.accountMarks?.get(entry.accountId);
+  const mark = props.shared.accountMarks?.get(entry.accountId);
   // The address beside the name, so a display name cannot pass for someone else's.
   const showAddress = usePreferences().data?.showSenderAddress !== false;
   const address =
@@ -347,7 +445,7 @@ function MessageRow(
       draggable
       onContextMenu={(e) => {
         e.preventDefault();
-        props.onCursor(entry.id);
+        on.onCursor(entry.id);
         openContext(target, { x: e.clientX, y: e.clientY });
       }}
       onKeyDown={(e) => {
@@ -355,11 +453,16 @@ function MessageRow(
         if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return;
         e.preventDefault();
         const box = e.currentTarget.getBoundingClientRect();
-        props.onCursor(entry.id);
+        on.onCursor(entry.id);
         openContext(target, { x: box.left + 48, y: box.top + box.height / 2 });
       }}
-      onDragStart={(e) => props.onDragStart(e, entry)}
-      onDragEnd={props.onDragEnd}
+      onDragStart={(e) => on.onDragStart(e, entry)}
+      onDragEnd={on.onDragEnd}
+      onPointerEnter={() => on.onHover(entry.id)}
+      onPointerLeave={() => on.onHover(null)}
+      onPointerDown={(e) => {
+        if (e.button === 0) on.onPrefetch(entry.id);
+      }}
     >
       {unread && <span className={s.dot} aria-hidden="true" />}
       <span className={s.toggleCell}>
@@ -369,7 +472,7 @@ function MessageRow(
             className={s.toggle}
             aria-label={t.messages.showThread}
             aria-expanded={thread.open}
-            onClick={() => props.onToggleThread(thread.id)}
+            onClick={() => on.onToggleThread(thread.id)}
           >
             <IconThreadChevron open={thread.open} />
           </button>
@@ -380,7 +483,7 @@ function MessageRow(
         className={s.pick}
         aria-label={t.bulk.pick(from)}
         aria-pressed={checked}
-        onClick={(e) => props.onPick(entry, e.shiftKey ? 'range' : 'toggle')}
+        onClick={(e) => on.onPick(entry, e.shiftKey ? 'range' : 'toggle')}
       >
         {checked ? (
           <span className={s.checkSquare}>
@@ -396,24 +499,24 @@ function MessageRow(
             <a
               draggable={false}
               className={s.link}
-              href={props.hrefFor(entry.id)}
+              href={props.shared.hrefFor(entry.id)}
               data-msg-link={entry.id}
               aria-label={label}
               aria-current={selected ? 'true' : undefined}
-              tabIndex={props.tabStopId === entry.id ? 0 : -1}
+              tabIndex={props.tabStop ? 0 : -1}
               title={fullDate(props.date)}
-              onFocus={() => props.onCursor(entry.id)}
+              onFocus={() => on.onCursor(entry.id)}
               onClick={(e) => {
                 if (e.button === 0 && (e.ctrlKey || e.metaKey || e.shiftKey) && !e.altKey) {
                   e.preventDefault();
-                  props.onCursor(entry.id);
-                  props.onPick(entry, e.shiftKey ? 'range' : 'toggle');
+                  on.onCursor(entry.id);
+                  on.onPick(entry, e.shiftKey ? 'range' : 'toggle');
                   return;
                 }
                 if (!isPlainClick(e)) return;
                 e.preventDefault();
-                props.onCursor(entry.id);
-                props.onOpen(entry.id);
+                on.onCursor(entry.id);
+                on.onOpen(entry.id);
               }}
             >
               <Marked text={from} />
@@ -431,7 +534,7 @@ function MessageRow(
             className={s.star}
             aria-label={t.messages.star}
             aria-pressed={entry.isStarred}
-            onClick={() => props.onStar(entry)}
+            onClick={() => on.onStar(entry)}
           >
             <IconStar size="sm" />
           </button>

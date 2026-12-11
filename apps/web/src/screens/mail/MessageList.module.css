@@ -175,14 +175,16 @@
   cursor: pointer;
 }
 
-/* The ring is drawn by ::after around the whole row; the browser's own one would frame only the name. */
+/* No frame around the row, nor the browser's around the name: the open row's background says where the reader is.
+   A row that has the keyboard and is not open (j, k) gets a 2 px bar on its left edge, between the corners. */
 .link:focus-visible {
   outline: none;
 }
 
-.link:focus-visible::after {
-  outline: 2px solid var(--c-ink);
-  outline-offset: -2px;
+.row:not([data-selected]) .link:focus-visible::after {
+  background:
+    linear-gradient(var(--c-primary), var(--c-primary)) 0 50% / 2px calc(100% - 2 * var(--radius-block))
+    no-repeat;
 }
 
 .subject {

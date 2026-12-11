@@ -29,6 +29,7 @@ import type { Entry } from '../items.ts';
 import { LabelFormDialog } from '../labels/LabelFormDialogLazy.tsx';
 import { labelSubmenu } from '../labels/LabelMenu.tsx';
 import { type MailLabel, useLabelActions, useLabelMap, useLabels } from '../labels/labels.ts';
+import { useLatestFn } from '../latestFn.ts';
 import s from '../MailScreen.module.css';
 import { notify } from '../Notices.tsx';
 import p from '../Popover.module.css';
@@ -263,55 +264,52 @@ export function ExtraProvider({
   const [printingThread, setPrintingThread] = useState<{ threadId: string; n: number } | null>(null);
   const printCount = useRef(0);
 
-  const ctx = useMemo<Ctx>(
-    () => ({
-      openContext: (target, at) => setMenu({ target, ...at }),
-      run: (key, target, isJunk) => {
-        if (key.startsWith('category:')) return actions.setCategory(target, key.slice('category:'.length));
-        if (key.startsWith('label:'))
-          return void labelActions.toggle([target.entry], key.slice('label:'.length), labelNames);
-        switch (key) {
-          case 'pin':
-            return actions.pin(target, !target.pinned);
-          case 'mute':
-            return actions.mute(target, !target.muted);
-          case 'labelNew':
-            return setDialog({ kind: 'label', target });
-          case 'rule':
-            return setDialog({ kind: 'rule', target });
-          case 'block':
-            return target.fromEmail ? setDialog({ kind: 'block', target }) : notify(xt.noSender);
-          case 'junk':
-            onLeave([target.entry]);
-            return actions.junk(target, !isJunk);
-          case 'print':
-            return setPrinting({ id: target.entry.id, n: ++printCount.current });
-          case 'printThread':
-            return target.threadId
-              ? setPrintingThread({ threadId: target.threadId, n: ++printCount.current })
-              : undefined;
-          case 'download':
-            return download(target.entry.id);
-          case 'toggleRead':
-            return mail.setRead([target.entry], !target.entry.isRead, { undo: true });
-          // Each opens Écrire and nothing else: a Répondre that fell into 'toggleRead' flipped the read state.
-          case 'reply':
-          case 'replyAll':
-          case 'forward':
-            return openCompose({ mode: key, messageId: target.entry.id });
-          case 'forwardEml':
-            return void forwardEml(target.entry.id);
-          case 'copyAddress':
-            return copyText(target.fromEmail ?? '', xt.done.addressCopied);
-          case 'copySubject':
-            return copyText(target.subject ?? '', xt.done.subjectCopied);
-          case 'source':
-            return setDialog({ kind: 'source', id: target.entry.id });
-        }
-      },
-    }),
-    [actions, labelActions, labelNames, mail, onLeave, forwardEml],
-  );
+  // Every row of the list reads this context: it keeps one value, so that the screen re-rendering (the cursor
+  // moving) does not re-render every row through it. `run` calls the latest actions.
+  const run = useLatestFn<Parameters<Ctx['run']>, void>((key, target, isJunk) => {
+    if (key.startsWith('category:')) return actions.setCategory(target, key.slice('category:'.length));
+    if (key.startsWith('label:'))
+      return void labelActions.toggle([target.entry], key.slice('label:'.length), labelNames);
+    switch (key) {
+      case 'pin':
+        return actions.pin(target, !target.pinned);
+      case 'mute':
+        return actions.mute(target, !target.muted);
+      case 'labelNew':
+        return setDialog({ kind: 'label', target });
+      case 'rule':
+        return setDialog({ kind: 'rule', target });
+      case 'block':
+        return target.fromEmail ? setDialog({ kind: 'block', target }) : notify(xt.noSender);
+      case 'junk':
+        onLeave([target.entry]);
+        return actions.junk(target, !isJunk);
+      case 'print':
+        return setPrinting({ id: target.entry.id, n: ++printCount.current });
+      case 'printThread':
+        return target.threadId
+          ? setPrintingThread({ threadId: target.threadId, n: ++printCount.current })
+          : undefined;
+      case 'download':
+        return download(target.entry.id);
+      case 'toggleRead':
+        return mail.setRead([target.entry], !target.entry.isRead, { undo: true });
+      // Each opens Écrire and nothing else: a Répondre that fell into 'toggleRead' flipped the read state.
+      case 'reply':
+      case 'replyAll':
+      case 'forward':
+        return openCompose({ mode: key, messageId: target.entry.id });
+      case 'forwardEml':
+        return void forwardEml(target.entry.id);
+      case 'copyAddress':
+        return copyText(target.fromEmail ?? '', xt.done.addressCopied);
+      case 'copySubject':
+        return copyText(target.subject ?? '', xt.done.subjectCopied);
+      case 'source':
+        return setDialog({ kind: 'source', id: target.entry.id });
+    }
+  });
+  const ctx = useMemo<Ctx>(() => ({ openContext: (target, at) => setMenu({ target, ...at }), run }), [run]);
 
   const who = (tg: Target) => tg.fromName || tg.fromEmail || '';
 

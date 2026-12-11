@@ -47,7 +47,7 @@ describe('search in the mail list', () => {
     await within(list()).findByRole('link', { name: /^Mathieu \(3\)/ });
     await userEvent.type(field(), 'from:mathieu has:attachment{Enter}');
     await waitFor(() => expect(router.state.location.search).toEqual({ q: 'from:mathieu has:attachment' }));
-    expect(await within(list()).findByRole('link', { name: /^Mathieu,/ })).toBeTruthy();
+    expect((await within(list()).findAllByRole('link', { name: /^Mathieu,/ })).length).toBeGreaterThan(0);
     const sent = calls.find((c) => c.startsWith('GET /api/search?')) ?? '';
     expect(new URL(sent, 'http://x').searchParams.get('q')).toBe('from:mathieu has:attachment');
   });

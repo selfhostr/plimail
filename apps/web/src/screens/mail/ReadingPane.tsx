@@ -14,7 +14,6 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, type ReactNode, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import {
-  Button as AriaButton,
   Dialog,
   DialogTrigger,
   Focusable,
@@ -22,6 +21,7 @@ import {
   MenuItem,
   MenuTrigger,
   Popover,
+  Pressable,
   Separator,
   Tooltip,
   TooltipTrigger,
@@ -589,13 +589,16 @@ export function Recipients({
           <AddressMenu email={who.email} label={who.label} className={s.recipientsFirst} data-recipient="" />
           {people.length > 1 ? (
             <DialogTrigger>
-              <AriaButton
-                className={`${s.recipients} ${s.recipientsMore}`}
-                title={to.join(', ')}
-                data-recipients
-              >
-                +{people.length - 1}
-              </AriaButton>
+              <Pressable>
+                <button
+                  type="button"
+                  className={`${s.recipients} ${s.recipientsMore}`}
+                  title={to.join(', ')}
+                  data-recipients
+                >
+                  +{people.length - 1}
+                </button>
+              </Pressable>
               <Popover placement="bottom start" className={pop.popover}>
                 <Dialog aria-label={am.everyone} className={ad.dialog}>
                   <ul className={ad.list}>

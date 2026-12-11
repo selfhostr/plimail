@@ -976,12 +976,16 @@
   stroke-linejoin: round;
 }
 
+/*
+ * On the raised surface, not a second warning tint: stacked over the failed chip's own tint, the warning ink fell
+ * under 4.5:1 in the light theme (4.4:1).
+ */
 .fileRetry {
   height: 24px;
   padding: 0 var(--space-4);
-  border: 0;
+  border: 1px solid color-mix(in srgb, var(--c-warning) 40%, transparent);
   border-radius: var(--radius-chip);
-  background: color-mix(in srgb, var(--c-warning) 14%, transparent);
+  background: var(--c-surface-raised);
   color: var(--c-warning-ink);
   font: inherit;
   font-weight: var(--fw-medium);
@@ -989,7 +993,7 @@
 }
 
 .fileRetry:hover {
-  background: color-mix(in srgb, var(--c-warning) 22%, transparent);
+  background: color-mix(in srgb, var(--c-warning) 10%, var(--c-surface-raised));
 }
 
 @media (prefers-reduced-motion: reduce) {

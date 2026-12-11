@@ -243,3 +243,12 @@ export const IconCheck = () => (
     <path d="m5 12 5 5 9-10" />
   </Svg>
 );
+
+/** « … »: what does not have a place of its own (the rest of the formatting, the options of the message). */
+export const IconMore = () => (
+  <svg viewBox="0 0 24 24" width={18} height={18} fill="currentColor" aria-hidden="true" focusable="false">
+    <circle cx="5" cy="12" r="1.6" />
+    <circle cx="12" cy="12" r="1.6" />
+    <circle cx="19" cy="12" r="1.6" />
+  </svg>
+);

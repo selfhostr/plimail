@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { clampSize, MAX_SIZE, MIN_SIZE, resizeRect, storedSize, storeSize } from './windowSize.ts';
+import { clampSize, foldToFit, MAX_SIZE, MIN_SIZE, resizeRect, storedSize, storeSize } from './windowSize.ts';
 
 const view = { width: 1440, height: 900 };
 const start = { left: 800, top: 200, width: 600, height: 700 };
@@ -60,5 +60,32 @@ describe('the size kept', () => {
     expect(storedSize()).toBeNull();
     localStorage.setItem('plimail.compose.size', JSON.stringify({ width: 'wide' }));
     expect(storedSize()).toBeNull();
+  });
+});
+
+describe('foldToFit', () => {
+  const win = (key: number, front: number, minimized = false) => ({ key, front, minimized, width: 620 });
+
+  it('folds nothing while the windows fit side by side', () => {
+    expect(foldToFit([win(1, 1), win(2, 2)], 1392, 8)).toEqual([]);
+  });
+
+  it('folds the window brought forward longest ago first, until the row fits', () => {
+    // 3 × 620 + 2 × 8 = 1876 > 1392; with the oldest a bar: 160 + 1240 + 16 = 1416, still too wide.
+    expect(foldToFit([win(1, 1), win(2, 3), win(3, 2)], 1392, 8)).toEqual([1, 3]);
+    expect(foldToFit([win(1, 1), win(2, 3), win(3, 2)], 1500, 8)).toEqual([1]);
+  });
+
+  it('counts a folded window as its narrowest bar', () => {
+    expect(foldToFit([win(1, 1, true), win(2, 2), win(3, 3)], 160 + 1240 + 16, 8)).toEqual([]);
+  });
+
+  it('keeps the window in front open, even alone in too small a room', () => {
+    expect(foldToFit([win(1, 1), win(2, 2)], 500, 8)).toEqual([1]);
+    expect(foldToFit([win(1, 1)], 300, 8)).toEqual([]);
+  });
+
+  it('does nothing when the room is unknown', () => {
+    expect(foldToFit([win(1, 1), win(2, 2)], Number.NaN, 8)).toEqual([]);
   });
 });

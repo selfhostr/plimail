@@ -5,7 +5,7 @@ import { HttpResponse, http } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import { preferences as fixturePreferences } from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
-import { TemplatesButton } from './Templates.tsx';
+import { OptionsButton } from './Options.tsx';
 
 const withTemplates = () =>
   server.use(
@@ -19,27 +19,38 @@ const withTemplates = () =>
     ),
   );
 
-const renderButton = (onInsert: (html: string) => void) =>
+const renderButton = (onTemplate: (html: string) => void) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <TemplatesButton onInsert={onInsert} />
+      <OptionsButton
+        priority="normal"
+        readReceipt={false}
+        sign={false}
+        encrypt={false}
+        cannotEncrypt={null}
+        onChange={vi.fn()}
+        onSign={vi.fn()}
+        onEncrypt={vi.fn()}
+        onTemplate={onTemplate}
+      />
     </QueryClientProvider>,
   );
 
-describe('TemplatesButton', () => {
-  it('inserts the html of the chosen template', async () => {
+describe('the templates of « … »', () => {
+  it('inserts the html of the chosen template, and closes', async () => {
     withTemplates();
-    const onInsert = vi.fn();
-    renderButton(onInsert);
-    await userEvent.click(screen.getByRole('button', { name: 'Modèles' }));
+    const onTemplate = vi.fn();
+    renderButton(onTemplate);
+    await userEvent.click(screen.getByRole('button', { name: 'Options du message' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Merci' }));
-    expect(onInsert).toHaveBeenCalledWith('<p>Merci !</p>');
+    expect(onTemplate).toHaveBeenCalledWith('<p>Merci !</p>');
+    expect(screen.queryByRole('dialog', { name: 'Options du message' })).toBeNull();
   });
 
   it('says where to create one when there is none', async () => {
     server.use(http.get('*/api/auth/preferences', () => HttpResponse.json({})));
     renderButton(vi.fn());
-    await userEvent.click(screen.getByRole('button', { name: 'Modèles' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Options du message' }));
     expect(await screen.findByText(/Aucun modèle/)).toBeTruthy();
   });
 });

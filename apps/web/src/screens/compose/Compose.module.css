@@ -259,15 +259,14 @@
   outline: none;
 }
 
-/* The formatting bar (Formatting.tsx): a pill holding the formatting, its groups split by thin rules, then the
-   emoji and the paper clip. Too narrow a window scrolls the pill rather than wrapping it. */
+/* The formatting bar (Formatting.tsx): one pill as wide as the form, above the foot. */
 .toolbar {
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: var(--space-2);
   min-width: 0;
-  padding: var(--space-4) 0;
+  min-height: 40px;
+  padding-top: var(--space-4);
 }
 
 .body {
@@ -372,9 +371,43 @@
   color: var(--c-ink-3);
 }
 
+/* « … » of the foot (Options.tsx). */
+.optionsPop {
+  width: 300px;
+}
+
+.optionItem {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.optionItem svg {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+}
+
+.optionNote {
+  margin: 0 var(--space-6) var(--space-4);
+  color: var(--c-ink-3);
+  font-size: var(--fs-xs);
+}
+
+.priorityRow {
+  display: flex;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+
 .footer .iconBtn svg {
   width: 18px;
   height: 18px;
+}
+
+.footer .iconBtn[data-hovered] {
+  background: color-mix(in srgb, var(--c-ink) 8%, transparent);
 }
 
 /* The AI button opens the AI menu above it, at the left of the foot, its name written so that it is found. */
@@ -382,13 +415,64 @@
   flex-shrink: 0;
 }
 
+/* The foot, one line: the bin and what is used while writing at the left (formatting bar, files, emoji, AI);
+   the state of the draft in between; « … » and Envoyer at the right, Envoyer always last. */
 .footer {
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: var(--space-6);
-  height: 68px;
-  border-top: 1px solid var(--c-line);
+  gap: var(--space-1);
+  height: 56px;
+  container-type: inline-size;
+}
+
+.footer > .aiButton {
+  margin-left: var(--space-2);
+}
+
+/* « Aa »: the formatting bar shown or not. */
+.aaBtn {
+  font: var(--fw-semibold) var(--fs-md) var(--font-ui);
+}
+
+.aaBtn[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--c-ink) 10%, transparent);
+  color: var(--c-ink);
+}
+
+/* Encrypting is on: the foot says so, in the signal colour, left of « … ». Its word goes in a narrow window. */
+.encrypted {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--size-control-sm);
+  margin-right: var(--space-2);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-chip);
+  background: color-mix(in srgb, var(--c-signal) 14%, transparent);
+  color: var(--c-signal);
+  font: var(--fw-medium) var(--fs-sm) var(--font-ui);
+}
+
+.footer .encrypted svg {
+  width: 14px;
+  height: 14px;
+}
+
+@container (max-width: 470px) {
+  .encrypted {
+    padding: 0 var(--space-2);
+  }
+
+  .encryptedText {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 /* The pop out, fold, enlarge and close buttons: small, side by side, as one group. */
@@ -399,27 +483,32 @@
 }
 
 .window .windowControls .iconBtn {
-  width: 26px;
-  height: 26px;
+  width: 30px;
+  height: 30px;
 }
 
 .window .windowControls .iconBtn svg {
-  width: 14px;
-  height: 14px;
-}
-
-.status,
-.statusError {
-  flex: 1;
-  font-size: var(--fs-sm);
+  width: 16px;
+  height: 16px;
 }
 
 .status {
+  flex: 1;
+  min-width: 0;
+  margin: 0 var(--space-4);
+  overflow: hidden;
   color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
+/* What stopped a send or a save, read whole above the foot. */
 .statusError {
+  flex-shrink: 0;
+  margin: var(--space-4) 0 0;
   color: var(--c-warning-ink);
+  font-size: var(--fs-sm);
 }
 
 .textBtn {
@@ -577,6 +666,11 @@
 
 .menuItem[data-hovered] {
   background: var(--c-line);
+}
+
+.menuItem[data-disabled] {
+  color: var(--c-ink-3);
+  cursor: default;
 }
 
 .timeField {
@@ -906,7 +1000,7 @@
 
 .dropZone {
   position: absolute;
-  inset: 56px 0 0;
+  inset: 44px 0 0;
   z-index: 10;
   display: flex;
   flex-direction: column;
@@ -956,10 +1050,9 @@
   flex-direction: column;
   box-sizing: border-box;
   width: min(var(--compose-w, 620px), calc(100vw - 32px));
-  height: min(var(--compose-h, 700px), calc(100vh - 24px));
+  height: min(var(--compose-h, 700px), calc(100vh - 2 * var(--space-6)));
   border: 1px solid var(--c-line-strong);
-  border-bottom: 0;
-  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  border-radius: var(--radius-card);
   background: var(--c-canvas);
   box-shadow: var(--shadow-float);
   overflow: hidden;
@@ -985,7 +1078,7 @@
   flex: 0 1 280px;
   width: 280px;
   min-width: 160px;
-  height: 40px;
+  height: 44px;
   cursor: pointer;
 }
 
@@ -999,8 +1092,6 @@
   inset: 32px;
   width: auto;
   height: auto;
-  border-bottom: 1px solid var(--c-line-strong);
-  border-radius: var(--radius-card);
 }
 
 :global(body:has(#assistant-dock)) .window[data-maximized="true"] {
@@ -1013,7 +1104,7 @@
 
 .window .header {
   box-sizing: border-box;
-  height: 40px;
+  height: 44px;
   padding: 0 var(--space-4) 0 var(--space-8);
   cursor: grab;
   touch-action: none;
@@ -1024,8 +1115,9 @@
   cursor: default;
 }
 
+/* The same size as the subject and the text of the message under it. */
 .window .title {
-  font-size: var(--fs-md);
+  font-size: var(--fs-lg);
 }
 
 .window .form {
@@ -1105,7 +1197,7 @@
 .iconBtn[data-active] {
   color: var(--c-primary);
 }
-/* The PGP lock of the footer: shut and in the signal colour when the message goes encrypted. */
+/* « Chiffrer avec PGP » in « … »: shut and in the signal colour when the message goes encrypted. */
 .lock[aria-pressed="true"],
 .lock[aria-pressed="true"]:hover:not([aria-disabled="true"]) {
   background: color-mix(in srgb, var(--c-signal) 14%, transparent);

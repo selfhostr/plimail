@@ -1,5 +1,6 @@
 // "Envoyer": the big button sends now; its chevron opens, above it, what else can be done with the message: send it
-// later (a few times offered, or one chosen). Encrypting is the lock of the footer (Encrypt.tsx).
+// later (a few times offered, or one chosen). Encrypting is in « … » (Options.tsx); while it is on, the button is
+// described by the mark of the foot that says so.
 import { useState } from 'react';
 import {
   Button,
@@ -22,7 +23,16 @@ import { IconChevronDown, IconChevronRight, IconClock } from './icons.tsx';
 import { clockOf, inOneHour, localInput, nextMondayMorning, tomorrowMorning } from './Schedule.tsx';
 import { tc } from './strings.ts';
 
-export function SendButton({ busy, onSchedule }: { busy: boolean; onSchedule: (at: Date) => void }) {
+export function SendButton({
+  busy,
+  describedBy,
+  onSchedule,
+}: {
+  busy: boolean;
+  /** The id of what the send will be beyond itself (encrypted). */
+  describedBy?: string | undefined;
+  onSchedule: (at: Date) => void;
+}) {
   const [custom, setCustom] = useState<string | null>(null);
   const customDate = custom ? new Date(custom) : null;
   const customOk = !!customDate && !Number.isNaN(customDate.getTime()) && customDate.getTime() > Date.now();
@@ -43,7 +53,7 @@ export function SendButton({ busy, onSchedule }: { busy: boolean; onSchedule: (a
   return (
     <>
       <div className={s.sendSplit}>
-        <button type="submit" className={s.send} disabled={busy}>
+        <button type="submit" className={s.send} disabled={busy} aria-describedby={describedBy}>
           {t.composer.send}
         </button>
         <MenuTrigger>

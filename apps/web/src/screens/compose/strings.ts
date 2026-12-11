@@ -59,6 +59,8 @@ export const tc = defineStrings('screens.compose.strings.tc', {
   laterMonday: (time: string) => `Lundi matin, ${time}`,
   encrypt: 'Chiffrer avec PGP',
   encryptOnHint: 'Chiffré avec PGP : seuls les destinataires pourront le lire.',
+  encrypted: 'Chiffré',
+  formatBar: 'Barre de mise en forme',
 });
 
 /** The byte units `formatSize` writes after a number. */

@@ -57,6 +57,8 @@ export const tc: Shape<typeof fr> = {
   laterMonday: (time: string) => `Montag früh, ${time}`,
   encrypt: 'Mit PGP verschlüsseln',
   encryptOnHint: 'Mit PGP verschlüsselt: Nur die Empfänger können sie lesen.',
+  encrypted: 'Verschlüsselt',
+  formatBar: 'Formatierungsleiste',
 };
 
 export const tcUnits: Shape<typeof frUnits> = {

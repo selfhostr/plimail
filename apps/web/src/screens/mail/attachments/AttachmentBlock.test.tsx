@@ -126,3 +126,35 @@ describe('AttachmentJump', () => {
     expect(screen.queryByRole('link')).toBeNull();
   });
 });
+
+describe('AttachmentBlock drag', () => {
+  function dragOf(item: HTMLElement) {
+    const data: Record<string, string> = {};
+    const dataTransfer = {
+      effectAllowed: 'none',
+      setData: (k: string, v: string) => {
+        data[k] = v;
+      },
+    };
+    fireEvent.dragStart(item, { dataTransfer });
+    return data;
+  }
+
+  it('carries the file itself (DownloadURL) and the link on the drag of a tile', () => {
+    block([pdf]);
+    const item = screen.getByRole('listitem');
+    expect(item.getAttribute('draggable')).toBe('true');
+    const url = `${window.location.origin}/api/mail/messages/${ID}/attachments/2`;
+    const data = dragOf(item);
+    expect(data.DownloadURL).toBe(`application/pdf:Offre_76032.pdf:${url}`);
+    expect(data['text/uri-list']).toBe(url);
+    expect(data['text/plain']).toBe(url);
+  });
+
+  it('carries nothing for a risky file: it is asked about first, as for the Download button', () => {
+    block([exe]);
+    const item = screen.getByRole('listitem');
+    expect(item.getAttribute('draggable')).toBeNull();
+    expect(dragOf(item)).toEqual({});
+  });
+});

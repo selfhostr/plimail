@@ -138,6 +138,9 @@ public enum UnlockResult: Sendable, Equatable {
 /// The app's own lock (`auth.lock` holds browser sessions only): the account's PIN, asked when the app comes
 /// back after `minutes` away (`autoLockMinutes`, as the web sets it; 0: the lock is off, as on the web).
 public struct LockSettings: Sendable, Hashable, Codable {
+    /// The delay when the account has not chosen one.
+    public static let defaultMinutes = 20
+
     public var hasPin: Bool
     public var minutes: Int
     /// How many digits the PIN has (4 to 6, `lockPinLength`): the lock screen draws that many boxes and checks the
@@ -153,6 +156,42 @@ public struct LockSettings: Sendable, Hashable, Codable {
         self.hasPin = hasPin
         self.minutes = minutes
         self.pinLength = pinLength.flatMap { (4...6).contains($0) ? $0 : nil }
+    }
+
+    /// The delay `autoLockMinutes` holds (text, as the web stores it), or the default when it holds none: the
+    /// account's choice is kept, and no choice locks after the default rather than never.
+    public static func minutes(preference: String?) -> Int {
+        guard let value = preference.flatMap({ Int($0.trimmingCharacters(in: .whitespaces)) }), value >= 0 else {
+            return defaultMinutes
+        }
+        return value
+    }
+}
+
+/// When the app left the screen, on two clocks: the wall clock, and `ContinuousClock`, which keeps counting while the
+/// phone sleeps and which setting the time does not move. Kept on the device, so that a launch after iOS closed the
+/// app counts the time away too.
+public struct Departure: Sendable, Hashable, Codable {
+    /// How far the two clocks may drift apart (the network time correcting the wall clock) before the time away is
+    /// taken as unknown.
+    public static let tolerance: TimeInterval = 30
+
+    public var date: Date
+    public var instant: ContinuousClock.Instant
+
+    public init(date: Date = Date(), instant: ContinuousClock.Instant = ContinuousClock.now) {
+        self.date = date
+        self.instant = instant
+    }
+
+    /// How long the app was away, by `ContinuousClock`. That clock starts again from zero when the phone restarts and
+    /// the wall clock can be set by hand: when the two disagree, the time away is unknown and counts as infinite,
+    /// which locks.
+    public func away(date now: Date = Date(), instant nowInstant: ContinuousClock.Instant = ContinuousClock.now) -> TimeInterval {
+        let elapsed = instant.duration(to: nowInstant).components
+        let seconds = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
+        guard seconds >= 0, abs(now.timeIntervalSince(date) - seconds) <= Self.tolerance else { return .infinity }
+        return seconds
     }
 }
 
@@ -387,14 +426,11 @@ extension PlimailClient {
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case let other: throw Self.rejection(other)
             }
-            // Unreadable preferences: lock after 5 minutes rather than never.
-            var minutes = 5
-            if case .ok(let ok) = try await preferences,
-                let text = try? ok.body.json.autoLockMinutes, let value = Int(text), value >= 0
-            {
-                minutes = value
-            }
-            return LockSettings(hasPin: hasPin, minutes: minutes, pinLength: hasPin ? pinLength : nil)
+            // Unreadable preferences, or no delay chosen: the default delay rather than never.
+            var preference: String?
+            if case .ok(let ok) = try await preferences { preference = try? ok.body.json.autoLockMinutes }
+            return LockSettings(
+                hasPin: hasPin, minutes: LockSettings.minutes(preference: preference), pinLength: hasPin ? pinLength : nil)
         }
     }
 

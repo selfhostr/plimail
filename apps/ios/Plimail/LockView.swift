@@ -8,13 +8,22 @@ import SwiftUI
 /// sends it by itself, as on the web. While the length is unknown (a PIN set before the server counted them, until
 /// its next unlock) "OK" sends a shorter PIN, so that it never burns a try at its fourth digit, and the sixth digit
 /// sends it by itself.
+///
+/// With Face ID or Touch ID, the request opens by itself once the app is active (iOS cancels one made while it is
+/// inactive), at a launch as on a return. Once per stay in the foreground: cancelled, it leaves the button and the
+/// PIN, and the system's own sheet making the app inactive then active again does not bring it back.
 struct LockView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
     let user: User
     @State private var pin = ""
     @State private var message: String?
     @State private var checking = false
     @State private var biometry: LABiometryType = .none
+    /// A Face ID / Touch ID request is open: never two at once.
+    @State private var authenticating = false
+    /// The automatic request was made since the app came to the foreground.
+    @State private var prompted = false
 
     private let keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
 
@@ -63,6 +72,14 @@ struct LockView: View {
             let context = LAContext()
             if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) {
                 biometry = context.biometryType
+            }
+            await promptBiometrics()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .active: Task { await promptBiometrics() }
+            case .background: prompted = false
+            default: break
             }
         }
     }
@@ -135,7 +152,17 @@ struct LockView: View {
         }
     }
 
+    /// The automatic request: only while active, once per stay in the foreground, and not over one already open.
+    private func promptBiometrics() async {
+        guard scenePhase == .active, biometry != .none, !prompted, !authenticating, !checking else { return }
+        prompted = true
+        await unlockWithBiometrics()
+    }
+
     private func unlockWithBiometrics() async {
+        guard !authenticating else { return }
+        authenticating = true
+        defer { authenticating = false }
         let context = LAContext()
         let reason = String(localized: "Déverrouiller Plimail")
         if (try? await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason)) == true {

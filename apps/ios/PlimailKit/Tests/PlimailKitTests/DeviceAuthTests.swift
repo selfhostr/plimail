@@ -267,6 +267,30 @@ private func signedInWithToken() async throws -> (PlimailClient, FixtureTranspor
         #expect(transport.lastBody?["timeFormat"] as? String == "24")
     }
 
+    @Test func theDelayIsTheAccountsChoiceElseTwentyMinutes() {
+        #expect(LockSettings.minutes(preference: nil) == 20)
+        #expect(LockSettings.minutes(preference: "") == 20)
+        #expect(LockSettings.minutes(preference: "-1") == 20)
+        #expect(LockSettings.minutes(preference: " 5 ") == 5)
+        #expect(LockSettings.minutes(preference: "0") == 0, "Jamais stays Jamais")
+        #expect(!LockSettings(hasPin: true, minutes: LockSettings.defaultMinutes).locks(after: 19 * 60 + 59))
+        #expect(LockSettings(hasPin: true, minutes: LockSettings.defaultMinutes).locks(after: 20 * 60))
+    }
+
+    @Test func timeAwayIsCountedOnAClockThatSettingTheTimeDoesNotMove() throws {
+        let left = Departure(date: Date(timeIntervalSince1970: 1_800_000_000), instant: ContinuousClock.now)
+        let later = { (seconds: Int) in left.instant.advanced(by: .seconds(seconds)) }
+        #expect(left.away(date: left.date.addingTimeInterval(19 * 60), instant: later(19 * 60)) == 19 * 60)
+        #expect(left.away(date: left.date.addingTimeInterval(19 * 60 + 20), instant: later(19 * 60)) == 19 * 60, "drift")
+        // The time set an hour back while away: unknown, so the lock asks rather than wait an hour more.
+        #expect(left.away(date: left.date.addingTimeInterval(21 * 60 - 3600), instant: later(21 * 60)) == .infinity)
+        #expect(left.away(date: left.date.addingTimeInterval(21 * 60 + 3600), instant: later(21 * 60)) == .infinity)
+        // A restart: the continuous clock started again below the instant kept.
+        #expect(left.away(date: left.date.addingTimeInterval(5 * 60), instant: later(-3600)) == .infinity)
+        let kept = try JSONDecoder().decode(Departure.self, from: try JSONEncoder().encode(left))
+        #expect(kept == left)
+    }
+
     @Test func theLockFollowsTheDelayAndNeedsAPin() {
         #expect(LockSettings(hasPin: true, minutes: 5).locks(after: 300))
         #expect(!LockSettings(hasPin: true, minutes: 5).locks(after: 299))

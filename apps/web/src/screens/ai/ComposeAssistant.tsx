@@ -4,7 +4,7 @@
 // replaces the user's text until they press Remplacer or Insérer.
 import type { AiRunInput, Tone, WriteAction } from '@plimail/contract';
 import { Button } from '@plimail/ui';
-import { type ReactNode, useId, useLayoutEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { AiMenu, type AiMenuItem, assistantItem } from './AiMenu.tsx';
 import type { ChatContext } from './chat.ts';
 import { type DockCompose, useAssistantDock } from './dock.ts';

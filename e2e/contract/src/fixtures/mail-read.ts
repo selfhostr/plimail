@@ -190,6 +190,10 @@ export default defineFixtures({
       legacySkip: 'new route (mobile apps): the old backend has none',
     },
   ],
+  'mail.getAttachmentScan': {
+    params: id('attachment'),
+    legacySkip: 'new route: the old backend has no attachment scan',
+  },
   'mail.getAttachmentsZip': { params: id('attachment') },
   'mail.getImage': [
     {

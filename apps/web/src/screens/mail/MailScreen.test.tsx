@@ -151,7 +151,7 @@ describe('message list', () => {
     const address = await within(reading()).findByText(/^\S+@\S+$/, { selector: '[data-sender-address]' });
     expect(address.getAttribute('title')).toBe(address.textContent);
     expect(
-      within(list()).getAllByText(/^\S+@\S+$/, { selector: '[data-sender-address]' }).length,
+      (await within(list()).findAllByText(/^\S+@\S+$/, { selector: '[data-sender-address]' })).length,
     ).toBeGreaterThan(0);
   });
 

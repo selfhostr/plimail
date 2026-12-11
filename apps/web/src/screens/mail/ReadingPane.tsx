@@ -33,7 +33,14 @@ import {
 } from 'react-aria-components';
 import { AccountTag, accountMarks } from '../../accounts/AccountDot.tsx';
 import { api, useAccounts } from '../../app/api.ts';
-import { InvitationCard, load, PgpHost, ReadAssistantHost } from '../../app/lazy.ts';
+import {
+  AttachmentBlock,
+  InvitationCard,
+  load,
+  PgpHost,
+  ReadAssistantHost,
+  ScanBadge,
+} from '../../app/lazy.ts';
 import type { PgpPart } from '../../pgp/PgpReader.tsx';
 import { useReactions } from '../../reactions/queries.ts';
 import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
@@ -49,7 +56,7 @@ import { type ExtraKey, extraItems, printItems, useExtra, useIsJunk } from './ac
 import { MenuIcon } from './actions/MenuIcon.tsx';
 import { targetOf } from './actions/target.ts';
 import { type Attachment, attachmentUrl } from './attachmentFiles.ts';
-import { AttachmentBlock, AttachmentJump } from './attachments/AttachmentBlock.tsx';
+import { AttachmentJump } from './attachments/AttachmentJump.tsx';
 import { useAutoRead } from './autoRead.ts';
 import { BodyFrame, type BodyTheme, openLink } from './BodyFrame.tsx';
 import type { Detail, ThreadMsg } from './cache.ts';
@@ -99,7 +106,6 @@ import {
   SenderSigns,
   useSenderSafety,
 } from './safety/Safety.tsx';
-import { ScanBadge } from './safety/ScanBadge.tsx';
 import { scansByPart, useAttachmentScan } from './safety/scan.ts';
 import { scanText } from './safety/strings.ts';
 import { SnoozePopover } from './snooze.tsx';
@@ -857,27 +863,31 @@ function MessageContent({
         <InvitationCard messageId={m.id} />
       </Suspense>
       {content}
-      <AttachmentBlock
-        messageId={m.id}
-        files={attachments.map((a) => ({
-          ...a,
-          risk: attachmentRisk(a, scans.get(a.part)),
-          badge: (className: string) => <ScanBadge scan={scans.get(a.part)} className={className} />,
-        }))}
-        zipHref={zipHref}
-        analysis={
-          scan.data
-            ? { label: scanText.label, info: scanText.scanInfo, infoLabel: scanText.infoButton }
-            : null
-        }
-        onPreview={setPreview}
-        onRisky={(f) => {
-          const name = plainName(f.filename);
-          if (f.risk)
-            setAskDownload({ kind: 'file', filename: f.filename, name, risk: f.risk, href: attachmentUrl(m.id, f.part) });
-        }}
-        onRiskyZip={risky.length > 0 ? () => setAskDownload({ kind: 'zip', names: risky, href: zipHref }) : null}
-      />
+      {attachments.length > 0 ? (
+        <Suspense fallback={null}>
+          <AttachmentBlock
+            messageId={m.id}
+            files={attachments.map((a) => ({
+              ...a,
+              risk: attachmentRisk(a, scans.get(a.part)),
+              badge: (className: string) => <ScanBadge scan={scans.get(a.part)} className={className} />,
+            }))}
+            zipHref={zipHref}
+            analysis={
+              scan.data
+                ? { label: scanText.label, info: scanText.scanInfo, infoLabel: scanText.infoButton }
+                : null
+            }
+            onPreview={setPreview}
+            onRisky={(f) => {
+              const name = plainName(f.filename);
+              if (f.risk)
+                setAskDownload({ kind: 'file', filename: f.filename, name, risk: f.risk, href: attachmentUrl(m.id, f.part) });
+            }}
+            onRiskyZip={risky.length > 0 ? () => setAskDownload({ kind: 'zip', names: risky, href: zipHref }) : null}
+          />
+        </Suspense>
+      ) : null}
       <ReactionList state={reactions} own={ownAddresses} />
       <AttachmentPreview messageId={m.id} attachment={preview} onClose={() => setPreview(null)} />
       <LinkStatus link={hovered} />

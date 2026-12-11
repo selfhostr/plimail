@@ -1,0 +1,13 @@
+.jump {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  text-decoration: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.jump:hover {
+  color: var(--c-ink);
+}

@@ -4,6 +4,7 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 import { AssistantDock } from '../../app/lazy.ts';
 import { t } from '../../strings.ts';
 import { useAssistantDock, useDockKeys } from '../ai/dock.ts';
+import { ToastRegion } from '../../toast/ToastRegion.tsx';
 import s from './Compose.module.css';
 import { SendToast } from './ComposeLayer.tsx';
 import { ComposePane } from './ComposePane.tsx';
@@ -63,6 +64,7 @@ export function ComposePopup() {
         </p>
       )}
       <SendToast />
+      <ToastRegion />
     </main>
   );
 }

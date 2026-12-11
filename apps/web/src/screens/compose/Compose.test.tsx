@@ -227,8 +227,8 @@ describe('compose', () => {
       ],
     });
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Nouveau message' })).toBeNull());
-    const bar = screen.getByText('Envoyé').parentElement as HTMLElement;
-    await userEvent.click(within(bar).getByRole('button', { name: 'Annuler' }));
+    const bar = screen.getByText('Message envoyé').parentElement as HTMLElement;
+    await userEvent.click(within(bar).getByRole('button', { name: "Annuler l'envoi" }));
 
     const back = await screen.findByRole('region', { name: 'Nouveau message' });
     expect(within(back).getByRole('button', { name: 'Retirer Mathieu' })).toBeTruthy();
@@ -275,8 +275,30 @@ describe('compose', () => {
     await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
     await waitFor(() => expect(composeState.sends).toHaveLength(1));
     expect((composeState.sends[0] as Sent).undoSeconds).toBe(0);
-    expect(await screen.findByText('Envoyé')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Annuler' })).toBeNull();
+    expect(await screen.findByText('Message envoyé')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: "Annuler l'envoi" })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Envoyer' })).toBeNull();
+  });
+
+  it('Envoyer on the notice sends the held message at once, without waiting for the delay', async () => {
+    const sentNow: string[] = [];
+    server.use(
+      http.post('*/api/mail/send/:id/now', ({ params }) => {
+        sentNow.push(String(params.id));
+        return HttpResponse.json({ status: 'sending', started: true });
+      }),
+    );
+    const { pane } = await openNew();
+    await addTo('mathieu@selfhostr.test');
+    await addSubject();
+    await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
+    await waitFor(() => expect(composeState.sends).toHaveLength(1));
+    const bar = (await screen.findByText('Message envoyé')).parentElement as HTMLElement;
+    await userEvent.click(within(bar).getByRole('button', { name: 'Envoyer' }));
+    await waitFor(() => expect(sentNow).toHaveLength(1));
+    // The notice is done with, and nothing was cancelled.
+    await waitFor(() => expect(screen.queryByText('Message envoyé')).toBeNull());
+    expect(screen.queryByRole('region', { name: 'Nouveau message' })).toBeNull();
   });
 
   it('Envoyer plus tard schedules the send', async () => {

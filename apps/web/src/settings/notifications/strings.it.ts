@@ -1,7 +1,9 @@
 import type { Shape } from '../../i18n/core.ts';
 import type { n as fr } from './strings.ts';
 export const n: Shape<typeof fr> = {
-  soundTitle: 'Suono',
+  soundTitle: 'Suoni',
+  soundsLabel: 'Suoni',
+  soundsHint: "Un suono per la nuova posta e per un messaggio inviato, mentre l'app è aperta.",
   soundLabel: 'Suono per nuova posta',
   soundNone: 'Nessun suono',
   volumeLabel: 'Volume',

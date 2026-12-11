@@ -211,6 +211,7 @@ function Floating({ session }: { session: ComposeSession }) {
       aria-modal="false"
       aria-label={t.composer.windowLabel}
       className={s.window}
+      data-compose-window
       data-minimized={minimized}
       data-maximized={maximized && !minimized}
       style={style}

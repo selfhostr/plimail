@@ -8,7 +8,7 @@ import { api, useAccounts } from '../../app/api.ts';
 import { t } from '../../strings.ts';
 import { ConfirmDialog } from './Dialogs.tsx';
 import { IconScheduled } from './icons.tsx';
-import { Notices, notify } from './Notices.tsx';
+import { notify } from './Notices.tsx';
 import s from './Scheduled.module.css';
 import { snoozeWhen } from './snooze.tsx';
 import { offerUndo, useUndoKeys } from './undo.ts';
@@ -183,7 +183,6 @@ export function ScheduledScreen() {
           })}
         </ul>
       )}
-      <Notices />
       <ConfirmDialog
         open={confirm !== null}
         title={sc.confirmTitle}

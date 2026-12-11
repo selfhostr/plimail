@@ -30,7 +30,7 @@ import {
   useUpdateContact,
 } from './queries.ts';
 import type { ContactDetail } from './routes.ts';
-import { Toasts, useToasts } from './Toasts.tsx';
+import { useToasts } from './Toasts.tsx';
 
 const c = t.contactsPage;
 
@@ -391,7 +391,6 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
           }}
         />
       )}
-      <Toasts toasts={toasts.toasts} dismiss={toasts.dismiss} />
     </div>
   );
 }

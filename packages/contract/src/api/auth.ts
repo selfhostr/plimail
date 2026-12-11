@@ -167,6 +167,8 @@ export const Preferences = z.object({
   upcomingEnabled: z.boolean().optional(),
   /** New key: whether the Tâches screen is on (nav, palette, shortcuts, `/tasks`). Absent: off. */
   tasksEnabled: z.boolean().optional(),
+  /** New key: the sounds of the app (a new mail, a sent message) are on. Absent: on. */
+  soundsEnabled: z.boolean().optional(),
   /** New key: the user's saved searches ("smart folders"), replaced as a whole. Absent: none. */
   savedSearches: z.array(z.object({ id: z.string(), name: z.string(), q: z.string() })).optional(),
   /** New key: the user's reply templates, replaced as a whole (at most 50, html as the signatures). Absent: none. */

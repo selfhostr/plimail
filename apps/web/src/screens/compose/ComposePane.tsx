@@ -2,7 +2,7 @@
 // in a floating window (ComposeWindow.tsx) or in a window of its own (ComposePopup.tsx).
 import { ApiError, route } from '@plimail/client';
 import { IconClose, IconTrash, Skeleton } from '@plimail/ui';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type DragEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { type Identity, identitiesOf, identityOption } from '../../accounts/identities.ts';
@@ -12,6 +12,7 @@ import { formatDate } from '../../i18n/core.ts';
 import { usePgpCompose } from '../../pgp/ComposePgp.tsx';
 import { pgpErrorText } from '../../pgp/send.ts';
 import { pgp } from '../../pgp/strings.ts';
+import { soundForSent } from '../../sounds/useSound.ts';
 import { t } from '../../strings.ts';
 import { textToDoc, useComposeAssistant } from '../ai/ComposeAssistant.tsx';
 import { Attachments, type Upload } from './Attachments.tsx';
@@ -336,6 +337,7 @@ export function ComposeForm(props: {
   const closeSession = useCompose((st) => st.closeCompose);
   const closeCompose = () => closeSession(sessionKey);
   const showToast = useCompose((st) => st.showToast);
+  const queryClient = useQueryClient();
   const chrome = useChrome();
   // Several windows can be open at once: their fields need ids of their own.
   const uid = useId();
@@ -467,6 +469,7 @@ export function ComposeForm(props: {
       finished.current = true;
       rememberRecipients(recipientsOf(ready));
       closeCompose();
+      soundForSent(queryClient);
       if ('pending' in res && res.pending) {
         const until = Date.now() + Math.min(undo * 1000, res.remainingMs);
         showToast({ text: t.composer.sent, undo: { pendingId: res.pendingId, until, draft: ready } });

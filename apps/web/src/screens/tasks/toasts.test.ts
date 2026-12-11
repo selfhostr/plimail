@@ -1,13 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  clearToasts,
-  holdToast,
-  pushToast,
-  releaseToast,
-  settleToast,
-  UNDO_MS,
-  undoCurrentToast,
-} from './toasts.ts';
+import { closeToast, holdToast, releaseToast, toastItems } from '../../toast/store.ts';
+import { clearToasts, pushToast, UNDO_MS, undoCurrentToast } from './toasts.ts';
 
 const make = (label: string, log: string[]) => ({
   message: label,
@@ -36,7 +29,8 @@ describe('toasts', () => {
   it('undoes without committing', () => {
     const log: string[] = [];
     const id = pushToast(make('a', log));
-    settleToast(id, true);
+    toastItems()[0]?.actions?.[0]?.run();
+    closeToast(id, 'acted');
     vi.advanceTimersByTime(UNDO_MS * 2);
     expect(log).toEqual(['undo a']);
   });
@@ -57,10 +51,10 @@ describe('toasts', () => {
     const log: string[] = [];
     pushToast(make('a', log));
     vi.advanceTimersByTime(UNDO_MS - 1);
-    holdToast();
+    holdToast(toastItems()[0]?.id ?? 0);
     vi.advanceTimersByTime(UNDO_MS * 3);
     expect(log).toEqual([]);
-    releaseToast();
+    releaseToast(toastItems()[0]?.id ?? 0);
     vi.advanceTimersByTime(UNDO_MS - 1);
     expect(log).toEqual([]);
     vi.advanceTimersByTime(1);

@@ -12,6 +12,8 @@ public struct PushKeyStore: Sendable {
 
     private static let service = "plimail.push"
     private static let account = "keys"
+    /// The X-Wing seed (iOS 26 and later), beside the Web Push keys: an install made before has none until it is made.
+    private static let xwingAccount = "xwing"
 
     public init(accessGroup: String?) {
         self.accessGroup = accessGroup
@@ -22,21 +24,25 @@ public struct PushKeyStore: Sendable {
         PushKeyStore(accessGroup: (Bundle.main.object(forInfoDictionaryKey: "PlimailAppGroup") as? String)?.nilIfBlank)
     }
 
-    private var query: [String: Any] {
+    private func query(_ account: String = Self.account) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.service,
-         kSecAttrAccount as String: Self.account]
+         kSecAttrAccount as String: account]
     }
 
-    /// Nil before the first registration, or after a sign-out.
-    public func load() -> PushKeys? {
-        var query = query
+    private func read(_ account: String) -> Data? {
+        var query = query(account)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data else {
-            return nil
-        }
-        return try? PushKeys(stored: data)
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess else { return nil }
+        return item as? Data
+    }
+
+    /// Nil before the first registration, or after a sign-out. With the X-Wing seed when there is one.
+    public func load() -> PushKeys? {
+        guard let data = read(Self.account), var keys = try? PushKeys(stored: data) else { return nil }
+        if let seed = read(Self.xwingAccount), seed.count == 32 { keys.xwingSeed = seed }
+        return keys
     }
 
     public func loadOrCreate() throws -> PushKeys {
@@ -46,10 +52,29 @@ public struct PushKeyStore: Sendable {
         return keys
     }
 
+    /// The X-Wing public key to register (base64url, 1216 bytes), from the kept seed or a new one. Throws when the
+    /// seed cannot be kept: the install then registers without it, RFC 8291 only, rather than with a key it could
+    /// not decrypt for.
+    @available(iOS 26, macOS 26, *)
+    public func loadOrCreateXWingPublicKey() throws -> String {
+        if let seed = read(Self.xwingAccount), seed.count == XWingPush.seedSize,
+            let publicKey = try? XWingPush.publicKey(seed: seed)
+        {
+            return Base64URL.encode(publicKey)
+        }
+        let fresh = try XWingPush.generate()
+        try write(fresh.seed, account: Self.xwingAccount)
+        return Base64URL.encode(fresh.publicKey)
+    }
+
     func save(_ keys: PushKeys) throws {
-        delete()
-        var item = query
-        item[kSecValueData as String] = keys.stored
+        try write(keys.stored, account: Self.account)
+    }
+
+    private func write(_ data: Data, account: String) throws {
+        SecItemDelete(query(account) as CFDictionary)
+        var item = query(account)
+        item[kSecValueData as String] = data
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         var status = errSecMissingEntitlement
         if let accessGroup {
@@ -64,7 +89,8 @@ public struct PushKeyStore: Sendable {
 
     /// On sign-out: a push still on its way for the old keys no longer decrypts.
     public func delete() {
-        SecItemDelete(query as CFDictionary)
+        SecItemDelete(query(Self.account) as CFDictionary)
+        SecItemDelete(query(Self.xwingAccount) as CFDictionary)
     }
 }
 

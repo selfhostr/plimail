@@ -9,8 +9,11 @@ import type { Vapid } from './vapid.ts';
 
 export type PushTarget = { endpoint: string; p256dh: string; auth: string };
 
-/** Rejects with a `statusCode` when the push service answers an error (404/410: the subscription is gone). */
-export type PushSender = (target: PushTarget, body: string) => Promise<void>;
+/**
+ * Rejects with a `statusCode` when the push service answers an error (404/410: the subscription is gone).
+ * The body is JSON, or the binary X-Wing frame of a native app (xwing.ts); either is encrypted with RFC 8291.
+ */
+export type PushSender = (target: PushTarget, body: string | Buffer) => Promise<void>;
 
 /** How long (seconds) the push service keeps an undelivered message: a day, then it is no longer timely. */
 export const PUSH_TTL_SECONDS = 86400;

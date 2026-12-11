@@ -1,5 +1,11 @@
 import type { Logger } from '@plimail/core';
-import { fanOutToDevices, type MobileFanoutDeps, mobileNewMailPayload, type RetryOptions } from './mobile.ts';
+import {
+  fanOutToDevices,
+  type MobileFanoutDeps,
+  mobileNewMailPayload,
+  payloadBudget,
+  type RetryOptions,
+} from './mobile.ts';
 import { type AlertMessage, newMailPayload } from './payload.ts';
 import { applyNotifyRules, inQuietHours, NO_RULES, type NotifyRules, type ThreadIds } from './rules.ts';
 import type { PushSender } from './sender.ts';
@@ -234,7 +240,16 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
       const apps = devices
         ? fanOutToDevices({ devices, send, log, ...(deps.retry ? { retry: deps.retry } : {}) }, userId, (d) =>
             JSON.stringify(
-              mobileNewMailPayload(accountId, folder, list, count, d.previews, payload.unreadCount, snippet),
+              mobileNewMailPayload(
+                accountId,
+                folder,
+                list,
+                count,
+                d.previews,
+                payload.unreadCount,
+                snippet,
+                payloadBudget(d),
+              ),
             ),
           )
         : Promise.resolve();

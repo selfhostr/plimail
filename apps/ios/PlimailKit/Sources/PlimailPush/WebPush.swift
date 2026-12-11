@@ -10,6 +10,9 @@ public struct PushKeys: Sendable, Equatable {
     public let authSecret: Data
     /// The uncompressed public point (65 bytes, 0x04 X Y).
     public let publicKey: Data
+    /// This install's X-Wing seed (32 bytes, iOS 26 and later), for the post-quantum layer (XWingPush): kept in its
+    /// own Keychain item, nil before it was made or on an older iOS.
+    public var xwingSeed: Data?
 
     /// A fresh pair and secret.
     public static func generate() -> PushKeys {

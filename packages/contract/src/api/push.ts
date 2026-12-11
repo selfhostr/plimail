@@ -36,6 +36,11 @@ export const RegisterPushDeviceBody = z.object({
   keys: z.object({
     p256dh: z.string().regex(base64url).min(86).max(88),
     auth: z.string().regex(base64url).min(22).max(24),
+    /**
+     * The app's X-Wing (ML-KEM-768 + X25519) public key, 1216 bytes base64url without padding, when it can
+     * decrypt the post-quantum layer (iOS 26 and later). Absent: RFC 8291 only.
+     */
+    xwing: z.string().regex(base64url).length(1622).optional(),
   }),
   appVersion: z.string().trim().min(1).max(32),
   /** BCP 47, e.g. `fr-CH`. iOS adds the user's preferences as extensions (`fr-CH-u-hc-h23-mu-celsius`). */

@@ -200,7 +200,7 @@ describe('startBusPush with notification rules', () => {
       store,
       log,
       now: () => t,
-      send: async (_target, body) => void sent.push(String(JSON.parse(body).messageId)),
+      send: async (_target, body) => void sent.push(String(JSON.parse(String(body)).messageId)),
     });
     const bus = new EventBus();
     startBusPush({ bus, notifier, log, env: {}, maxPerWindow: opts.max ?? 5, now: () => t });

@@ -118,6 +118,9 @@ final class PushCenter {
         let hex = token.map { String(format: "%02x", $0) }.joined()
         do {
             let keys = try PushKeyStore.main.loadOrCreate()
+            // The post-quantum layer where CryptoKit has X-Wing; without it (or its seed), RFC 8291 alone as before.
+            var xwing: String?
+            if #available(iOS 26, *) { xwing = try? PushKeyStore.main.loadOrCreateXWingPublicKey() }
             #if DEBUG
             let sandbox = true
             #else
@@ -127,8 +130,8 @@ final class PushCenter {
                 apnsToken: hex, applicationServerKey: vapidKey, sandbox: sandbox)
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
             let id = try await client.registerPushDevice(
-                endpoint: registration.endpoint, p256dh: keys.p256dh, auth: keys.auth, appVersion: version,
-                locale: Self.pushLocale, previews: preview.asksServerForPreviews)
+                endpoint: registration.endpoint, p256dh: keys.p256dh, auth: keys.auth, xwing: xwing,
+                appVersion: version, locale: Self.pushLocale, previews: preview.asksServerForPreviews)
             defaults.set(id, forKey: Self.installKey)
             defaults.set(
                 try JSONEncoder().encode(Saved(origin: relayURL, registration: registration, apnsToken: hex)),

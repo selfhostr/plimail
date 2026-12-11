@@ -306,11 +306,9 @@ describe('an .ics file in a mail', () => {
     server.use(http.get(at('calendar.getMessageInvitation'), () => HttpResponse.json({ invitation })));
     await renderApp(`/mail?m=${thread}`);
     expect(await screen.findByRole('region', { name: 'Invitation' })).toBeTruthy();
-    // The file is reached from the shortcuts under the header and from the foot of the mail, neither of
-    // which offers to add it.
-    const shortcuts = await screen.findByRole('list', { name: 'Raccourcis vers les fichiers' });
-    expect(within(shortcuts).getByRole('link', { name: /reunion\.ics/ })).toBeTruthy();
-    expect(screen.getAllByRole('link', { name: /reunion\.ics/ })).toHaveLength(2);
+    // The file is reached from the foot of its mail only, which does not offer to add it.
+    await screen.findAllByRole('link', { name: /reunion\.ics/ });
+    expect(screen.getAllByRole('link', { name: /reunion\.ics/ })).toHaveLength(1);
     expect(screen.queryByRole('button', { name: "Ajouter reunion.ics à l'agenda" })).toBeNull();
   });
 

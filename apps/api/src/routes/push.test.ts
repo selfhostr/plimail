@@ -383,6 +383,8 @@ describe('the X-Wing key of an install (post-quantum layer)', () => {
   });
 
   it('without the xwing_key column, registers the install for RFC 8291 and warns', async () => {
+    // As before migration 0066 has run; the describe below puts the column back.
+    await q('ALTER TABLE push_devices DROP COLUMN IF EXISTS xwing_key');
     const w = await world();
     const warn = vi.spyOn(w.deps.log, 'warn');
     const res = await w.call('POST', '/api/push/devices', reg({ platform: 'ios', keys: keys(XWING) }));
@@ -396,7 +398,7 @@ describe('the X-Wing key of an install (post-quantum layer)', () => {
   });
 
   describe('once the column exists', () => {
-    // What the pending migration adds (a nullable TEXT column), on this test's database only.
+    // What migration 0066 adds; the test above dropped it.
     beforeAll(async () => {
       await q('ALTER TABLE push_devices ADD COLUMN IF NOT EXISTS xwing_key TEXT');
     });

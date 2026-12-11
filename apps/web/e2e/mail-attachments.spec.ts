@@ -66,9 +66,11 @@ test('a tile previews on a click; hovering it offers Télécharger and Ouvrir à
   const block = pane.getByRole('region', { name: '3 pièces jointes' });
   const image = block.getByRole('listitem').filter({ hasText: 'capture.png' });
   const download = image.getByRole('link', { name: 'Télécharger capture.png' });
-  await expect(download).toHaveCSS('opacity', '0');
+  // The actions fade in together: their row carries the opacity.
+  const actions = download.locator('xpath=..');
+  await expect(actions).toHaveCSS('opacity', '0');
   await image.hover();
-  await expect(download).toHaveCSS('opacity', '1');
+  await expect(actions).toHaveCSS('opacity', '1');
   await expect(download).toHaveAttribute('download', 'capture.png');
   await expect(image.getByRole('link', { name: 'Ouvrir capture.png dans un nouvel onglet' })).toHaveAttribute(
     'target',

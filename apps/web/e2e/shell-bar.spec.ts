@@ -78,7 +78,9 @@ for (const theme of ['dark', 'light'] as const) {
       expect(pb && bb && mb).toBeTruthy();
       // The bar settles once the webfont is in: wait for it rather than read the boxes mid-layout.
       await expect
-        .poll(async () => ((await profile.boundingBox())?.x ?? 0) + ((await profile.boundingBox())?.width ?? 0))
+        .poll(
+          async () => ((await profile.boundingBox())?.x ?? 0) + ((await profile.boundingBox())?.width ?? 0),
+        )
         .toBeLessThanOrEqual((await bell.boundingBox())?.x ?? 0);
       expect((bb?.x ?? 0) + (bb?.width ?? 0)).toBeLessThanOrEqual(mb?.x ?? 0);
       await expect(bell.locator('[data-unread-dot]')).toBeVisible();

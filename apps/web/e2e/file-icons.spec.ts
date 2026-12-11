@@ -13,9 +13,12 @@ test('the attachments view draws one icon per family of file, with its extension
     ['archive', 'ZIP'],
     ['doc', 'DOCX'],
   ] as const) {
-    const icon = list.locator(`svg[data-file-icon][data-kind="${kind}"]`).first();
+    // Another file of the family may come first (a .docm beside the .docx): look for this extension.
+    const icon = list
+      .locator(`svg[data-file-icon][data-kind="${kind}"]`)
+      .filter({ has: page.locator('text', { hasText: new RegExp(`^${label}$`) }) })
+      .first();
     await expect(icon, kind).toBeVisible();
-    await expect(icon.locator('text')).toHaveText(label);
   }
   // Each family has its own colour on the band.
   const fills = await list

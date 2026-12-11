@@ -703,6 +703,12 @@ const APP_MIGRATIONS: Migration[] = [
       'CREATE UNIQUE INDEX IF NOT EXISTS calendar_public_links_token_hash_key ON calendar_public_links (token_hash)',
     ],
   },
+  {
+    // specs/api/push.md#post-quantum-layer: the X-Wing public key of a native app install, nullable. A column
+    // added to `push_devices`, a table of this backend only (0054): the old backend never reads it.
+    name: '0066_push_device_xwing_key',
+    statements: ['ALTER TABLE push_devices ADD COLUMN IF NOT EXISTS xwing_key TEXT'],
+  },
 ];
 
 /**

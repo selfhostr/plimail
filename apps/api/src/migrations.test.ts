@@ -507,7 +507,8 @@ describe('MIGRATIONS', () => {
     // ours (`plimail_*`, 0056) is the one thing attached to an existing table: no column changes. 0063 and 0064
     // are the audit 5 data fixes (items 21 and 29), approved on 2026-12-06: a DELETE of wrong bindings and the
     // token hash column of calendar_public_links, both idempotent and run under the migrations' lock_timeout.
-    for (const m of MIGRATIONS.filter((x) => !/^(000[34]|0063|0064)_/.test(x.name))) {
+    // 0066 adds a nullable column to push_devices, a table of this backend (0054) that the old one never had.
+    for (const m of MIGRATIONS.filter((x) => !/^(000[34]|0063|0064|0066)_/.test(x.name))) {
       for (const s of m.statements) expect(isAllowedStatement(s), s).toBe(true);
     }
   });

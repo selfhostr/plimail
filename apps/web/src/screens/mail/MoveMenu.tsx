@@ -92,13 +92,17 @@ export function MovePopover({
         onOpenChange(open);
       }}
       placement="bottom end"
-      className={p.popover}
+      // The popover scrolls, not the menu: the folders of every account run past its height, and the field on top
+      // (its focus drives the menu) is what makes the scrolling part reachable from the keyboard.
+      className={`${p.popover} ${p.scrolls}`}
       aria-label={t.move.menu}
     >
       <Autocomplete inputValue={filter} onInputChange={setFilter} filter={contains}>
-        <SearchField aria-label={t.move.filter} className={p.filter} autoFocus>
-          <Input className={p.filterInput} placeholder={t.move.filterPlaceholder} />
-        </SearchField>
+        <div className={p.stickyFilter}>
+          <SearchField aria-label={t.move.filter} className={p.filter} autoFocus>
+            <Input className={p.filterInput} placeholder={t.move.filterPlaceholder} />
+          </SearchField>
+        </div>
         {pending ? (
           <p role="status" className={p.empty}>
             {t.loading}
@@ -110,7 +114,7 @@ export function MovePopover({
         ) : (
           <Menu
             aria-label={t.move.menu}
-            className={p.menu}
+            className={`${p.menu} ${p.unbounded}`}
             renderEmptyState={() => <p className={p.empty}>{t.move.none}</p>}
             onAction={(key) => {
               const choice = choices.find((c) => c.id === key);

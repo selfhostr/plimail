@@ -28,6 +28,8 @@ const ALLOWED: Record<string, string[]> = {
     '#3f4652',
     '#fff',
   ],
+  // The sheets of the attachment viewer: a document page is white in either theme, as on paper.
+  'screens/mail/preview/Viewer.module.css': ['#fff', '#fff'],
   // The theme cards of the first-run flow draw each theme as it is, whatever the theme in use.
   'onboarding/Onboarding.module.css': [
     '#fcfcfc',

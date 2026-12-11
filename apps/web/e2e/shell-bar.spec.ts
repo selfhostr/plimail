@@ -1,4 +1,4 @@
-// The foot of the left column: the bell with its dot and popover, « par Plimail » under the name, the profile
+// The foot of the left column: the bell with its dot and popover, the name and « par Plimail » on the second row, the profile
 // menu against the context menu of the mails, and the « À venir » setting. Dark and light, axe on each.
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -105,16 +105,16 @@ for (const theme of ['dark', 'light'] as const) {
       await expect(by).toHaveText('par Plimail');
       await expect(by).toHaveAttribute('href', 'https://plimail.kxn.ch');
       expect((await style(by, ['font-size']))['font-size']).toBe('12px');
-      const barBox = await by.locator('xpath=..').boundingBox();
-      const name = page
-        .getByRole('button', { name: /^Noé ?Profil et réglages$/ })
-        .locator('span[aria-hidden]')
-        .nth(1);
+      const barBox = await by.locator('xpath=../..').boundingBox();
+      // The name has no room beside the bell and the apps: it reads in full on the second row, before the credit.
+      const name = page.locator('[class*="_name_"]').first();
+      await expect(name).toHaveText('Noé');
+      expect(await name.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
       const [nb, bb] = await Promise.all([name.boundingBox(), by.boundingBox()]);
-      expect(bb?.y ?? 0).toBeGreaterThanOrEqual((nb?.y ?? 0) + (nb?.height ?? 0) - 1);
+      expect((bb?.x ?? 0) + 1).toBeGreaterThanOrEqual((nb?.x ?? 0) + (nb?.width ?? 0));
+      expect(Math.abs((bb?.y ?? 0) - (nb?.y ?? 0))).toBeLessThanOrEqual(2);
       expect(bb?.y ?? 0).toBeGreaterThanOrEqual(barBox?.y ?? 0);
       expect((bb?.y ?? 0) + (bb?.height ?? 0)).toBeLessThanOrEqual((barBox?.y ?? 0) + (barBox?.height ?? 0));
-      expect(Math.abs((bb?.x ?? 0) - (nb?.x ?? 0))).toBeLessThanOrEqual(1);
       await page.screenshot({
         path: join(outDir, `bar-${theme}.png`),
         clip: { x: 0, y: 800, width: 330, height: 100 },

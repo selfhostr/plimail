@@ -12,7 +12,6 @@ export const t = defineStrings('shell', {
   today: "Aujourd'hui",
   tomorrow: 'Demain',
   profile: 'Profil et réglages',
-  profileBy: 'par Plimail',
   apps: 'Applications',
   mail: 'Courrier',
   calendar: 'Agenda',

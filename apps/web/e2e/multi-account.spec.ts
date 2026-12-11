@@ -65,7 +65,7 @@ for (const theme of ['dark', 'light']) {
       await open(page, '/mail', theme);
       await page
         .getByRole('region', { name: 'Liste des mails' })
-        .getByRole('link', { name: /^Mathieu \(3\)/ })
+        .getByRole('link', { name: /^Mathieu, moi, Re: shadow run G3, Conversation de 3 mails/ })
         .click();
       const pane = page.getByRole('region', { name: 'Lecture' });
       await expect(pane.locator('[data-account-tag]')).toBeVisible();

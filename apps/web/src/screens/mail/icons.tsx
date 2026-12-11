@@ -109,43 +109,12 @@ export function IconPerson() {
   );
 }
 
-/** The thread toggle: a bare chevron, 12 px, stroke 2.2. */
-export function IconThreadChevron({ open }: { open: boolean }) {
+/** A speech bubble, for the conversation badge of a list row (docs/design canvas, « Fils de discussion » A). */
+export function IconConversation() {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      width={12}
-      height={12}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2.2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d={open ? 'm7 10 5 5 5-5' : 'm10 7 5 5-5 5'} />
-    </svg>
-  );
-}
-
-/** The line from a thread to each of its messages: down, a rounded corner, then right. No arrowhead. */
-export function ThreadConnector({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 32"
-      width={20}
-      height={32}
-      fill="none"
-      strokeWidth={1.5}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-      className={className}
-    >
-      <path d="M5 0v12a6 6 0 0 0 6 6h8" />
-    </svg>
+    <Svg size="sm">
+      <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />
+    </Svg>
   );
 }
 

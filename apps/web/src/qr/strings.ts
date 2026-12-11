@@ -23,7 +23,7 @@ export const qr = defineStrings('qr.strings.qr', {
     other: 'Impossible d’afficher le code. Réessayez dans un instant.',
   },
   pair: {
-    group: 'Appareils',
+    group: 'Connecter l’application mobile',
     row: 'Application mobile',
     info: 'Connectez l’application Plimail de votre téléphone en scannant un code, sans saisir votre mot de passe. Le code est à usage unique et expire après une minute.',
     button: 'Connecter un téléphone',

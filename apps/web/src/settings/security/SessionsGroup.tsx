@@ -98,6 +98,7 @@ export function SessionsGroup() {
     <Group
       title={t.title}
       wide
+      fold={{ count: list.data ? sessions.length : null }}
       action={
         list.data && (
           <TextButton danger isDisabled={!hasOthers} onPress={() => setDialog({ kind: 'others' })}>

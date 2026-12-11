@@ -76,7 +76,11 @@ for (const theme of ['dark', 'light'] as const) {
         .getByRole('link', { name: 'Courrier' });
       // The bar settles once the webfont is in: wait for it rather than read the boxes mid-layout.
       const gaps = async () => {
-        const [pb, bb, mb] = await Promise.all([profile.boundingBox(), bell.boundingBox(), mail.boundingBox()]);
+        const [pb, bb, mb] = await Promise.all([
+          profile.boundingBox(),
+          bell.boundingBox(),
+          mail.boundingBox(),
+        ]);
         if (!(pb && bb && mb)) return [Number.NaN, Number.NaN];
         return [bb.x - (pb.x + pb.width), mb.x - (bb.x + bb.width)];
       };

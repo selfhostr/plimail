@@ -256,8 +256,7 @@
 /* One column of icons at every level: the chevron sits in the panel's left margin, and a subfolder's name
    steps in after its icon (NameIndent in screens/mail/FolderNav.tsx), not the whole row. */
 .folderRow {
-  /* The fold chevron's target: the whole margin left of the icons, as tall as the row (24 px at least). */
-  --size-fold: 28px;
+  /* The fold chevron's target is a square as tall as the row (28 px at least), in the margin left of the icons. */
   position: relative;
   display: flex;
   align-items: center;
@@ -267,7 +266,7 @@
 .folderRow > .fold {
   position: absolute;
   top: 0;
-  left: calc(var(--size-fold) * -1);
+  left: calc(var(--size-nav-item) * -1);
 }
 
 .fold {
@@ -275,7 +274,7 @@
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: var(--size-fold);
+  width: var(--size-nav-item);
   height: var(--size-nav-item);
   padding: 0;
   border: 0;

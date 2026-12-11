@@ -108,6 +108,17 @@ export class PushStore {
     return out;
   }
 
+  /** The message's snippet (`messages.snippet`, plain text), null when it has none yet or is unknown. */
+  async snippet(id: string): Promise<string | null> {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+    const row = await this.db
+      .selectFrom('messages')
+      .select('snippet')
+      .where('id', '=', id)
+      .executeTakeFirst();
+    return row?.snippet || null;
+  }
+
   /** Unread INBOX mail over the user's enabled accounts: the home screen badge. */
   async unreadCount(userId: string): Promise<number> {
     const row = await this.db

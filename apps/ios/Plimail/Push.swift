@@ -53,8 +53,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 @MainActor @Observable
 final class PushCenter {
     static let shared = PushCenter()
-    /// Whether pushes carry the sender and the subject (Réglages › Notifications), off by default as on Android.
-    static let previewsKey = "pushPreviews"
 
     /// A tapped notification's message: the inbox opens it, then sets this back to nil.
     var opening: MailLink?
@@ -83,7 +81,13 @@ final class PushCenter {
             hiddenPreviewsBodyPlaceholder: String(localized: "Nouveau message"), options: [])
     }
 
-    var previews: Bool { defaults.bool(forKey: Self.previewsKey) }
+    /// Where the choice of what a notification shows is kept: the App Group's defaults, which the Notification
+    /// Service Extension reads at each push; this app's own without an App Group (no extension can decrypt then).
+    static var previewDefaults: UserDefaults { NotificationPreview.mainDefaults ?? .standard }
+
+    /// What a notification shows (Réglages › Notifications): the sender, the subject and the start of the text
+    /// unless the user chose less. The app's PIN does not change it.
+    var preview: NotificationPreview { NotificationPreview.load(from: Self.previewDefaults) }
 
     func received(_ token: Data?) {
         waiting?.resume(returning: token)
@@ -124,7 +128,7 @@ final class PushCenter {
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
             let id = try await client.registerPushDevice(
                 endpoint: registration.endpoint, p256dh: keys.p256dh, auth: keys.auth, appVersion: version,
-                locale: Self.pushLocale, previews: previews)
+                locale: Self.pushLocale, previews: preview.asksServerForPreviews)
             defaults.set(id, forKey: Self.installKey)
             defaults.set(
                 try JSONEncoder().encode(Saved(origin: relayURL, registration: registration, apnsToken: hex)),
@@ -134,10 +138,14 @@ final class PushCenter {
         }
     }
 
-    /// Previews on or off: registering again updates the install on the instance (same endpoint, same id).
-    func setPreviews(_ on: Bool) async {
-        defaults.set(on, forKey: Self.previewsKey)
-        guard defaults.string(forKey: Self.installKey) != nil, let client else { return }
+    /// The extension follows at its next push. The instance is asked again only when what it sends changes
+    /// (`previews`): registering again updates the install (same endpoint, same id).
+    func setPreview(_ choice: NotificationPreview) async {
+        let before = preview
+        choice.save(to: Self.previewDefaults)
+        guard before.asksServerForPreviews != choice.asksServerForPreviews,
+            defaults.string(forKey: Self.installKey) != nil, let client
+        else { return }
         await enable(client: client)
     }
 

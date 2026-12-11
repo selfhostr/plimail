@@ -18,6 +18,12 @@ private func event(_ id: String, start: Double, end: Double, allDay: Bool = fals
         end: base.addingTimeInterval(end * 60), allDay: allDay, color: nil)
 }
 
+private func todo(_ id: String, due minutes: Double?, day: Bool = false, priority: Int? = nil) -> WidgetSnapshot.Todo {
+    WidgetSnapshot.Todo(
+        id: id, title: id, due: minutes.map { base.addingTimeInterval($0 * 60) }, dueIsDay: day, priority: priority,
+        color: nil)
+}
+
 private func snapshot(personalUnread: Int? = 3, workUnread: Int? = 1, hidesContent: Bool = false) -> WidgetSnapshot {
     WidgetSnapshot(
         updatedAt: base,
@@ -29,7 +35,7 @@ private func snapshot(personalUnread: Int? = 3, workUnread: Int? = 1, hidesConte
         ],
         messages: [message("a", personal, minutes: -10), message("b", work, minutes: -5), message("c", personal, minutes: -60)],
         events: [event("later", start: 120, end: 180), event("now", start: -30, end: 30), event("past", start: -90, end: -60)],
-        hidesContent: hidesContent)
+        todos: [todo("someday", due: nil)], todosReadAt: base, hidesContent: hidesContent)
 }
 
 @Suite struct Counts {
@@ -59,11 +65,85 @@ private func snapshot(personalUnread: Int? = 3, workUnread: Int? = 1, hidesConte
         #expect(shot.agendaChanges(after: base, limit: 5) == [base.addingTimeInterval(1800), base.addingTimeInterval(10_800)])
     }
 
-    @Test func aPinKeepsSendersSubjectsAndEventsOut() {
+    @Test func hiddenContentKeepsSendersSubjectsEventsAndTasksOut() {
         let shot = snapshot(hidesContent: true)
         #expect(shot.messages.isEmpty)
         #expect(shot.events == nil)
+        #expect(shot.todos == nil)
+        #expect(shot.todosReadAt == nil)
         #expect(shot.unread(accountId: nil) == 4)
+    }
+}
+
+@Suite struct Todos {
+    private var utc: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar
+    }
+
+    @Test func dueOnesComeFirstByDueThenTheOthersByPriorityThenTitle() {
+        let shot = WidgetSnapshot(
+            updatedAt: base, accounts: [], messages: [], events: nil,
+            todos: [
+                todo("b-none", due: nil), todo("a-none", due: nil), todo("urgent", due: nil, priority: 1),
+                todo("zero", due: nil, priority: 0), todo("tomorrow", due: 1_440), todo("late", due: -60),
+                todo("today-day", due: 0, day: true), todo("today-time", due: 0),
+            ],
+            hidesContent: false)
+        #expect(shot.openTodos(limit: 10).map(\.id) == [
+            "late", "today-day", "today-time", "tomorrow", "urgent", "a-none", "b-none", "zero",
+        ])
+        #expect(shot.openTodos(limit: 2).map(\.id) == ["late", "today-day"])
+    }
+
+    @Test func aDueTimeIsOverdueOnceItPassedADueDayOnlyTheNextDay() {
+        // base is 15 January 2027, 08:00 UTC.
+        let midnight = utc.startOfDay(for: base)
+        #expect(todo("t", due: -1).isOverdue(at: base, calendar: utc))
+        #expect(!todo("t", due: 1).isOverdue(at: base, calendar: utc))
+        let today = WidgetSnapshot.Todo(id: "d", title: "d", due: midnight, dueIsDay: true, priority: nil, color: nil)
+        #expect(!today.isOverdue(at: base, calendar: utc))
+        #expect(today.isOverdue(at: midnight.addingTimeInterval(86_400), calendar: utc))
+        #expect(!todo("n", due: nil).isOverdue(at: base, calendar: utc))
+    }
+
+    @Test func theTasksChangeAtTheirDueTimesAndAtMidnight() {
+        let shot = WidgetSnapshot(
+            updatedAt: base, accounts: [], messages: [], events: nil,
+            todos: [todo("past", due: -60), todo("soon", due: 30), todo("day", due: 1_440, day: true)],
+            hidesContent: false)
+        let midnight = utc.date(byAdding: .day, value: 1, to: utc.startOfDay(for: base))!
+        #expect(shot.todoChanges(after: base, limit: 5, calendar: utc) == [base.addingTimeInterval(1_800), midnight])
+    }
+
+    @Test func aSnapshotOfTheBuildBeforeTasksStillReads() throws {
+        let old = #"{"version":1,"updatedAt":0,"accounts":[],"messages":[],"hidesContent":true,"pushed":[]}"#
+        let shot = try JSONDecoder().decode(WidgetSnapshot.self, from: Data(old.utf8))
+        #expect(shot.todos == nil)
+        #expect(shot.hidesContent)
+    }
+}
+
+@Suite struct Privacy {
+    @Test func hidingTheContentKeepsTheCountsAndWhatWasPushed() {
+        var shot = snapshot()
+        shot.pushed = ["m1"]
+        let hidden = shot.withoutContent()
+        #expect(hidden.hidesContent)
+        #expect(hidden.messages.isEmpty && hidden.events == nil && hidden.todos == nil)
+        #expect(hidden.accounts == shot.accounts)
+        #expect(hidden.pushed == ["m1"])
+        #expect(hidden.updatedAt == shot.updatedAt)
+    }
+
+    @Test func theWidgetsShowTheirContentUntilTheUserHidesIt() {
+        let name = "plimail-tests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        #expect(!WidgetPrivacy.hidesContent(in: defaults))
+        WidgetPrivacy.setHidesContent(true, in: defaults)
+        #expect(WidgetPrivacy.hidesContent(in: defaults))
     }
 }
 
@@ -107,7 +187,7 @@ private func snapshot(personalUnread: Int? = 3, workUnread: Int? = 1, hidesConte
         #expect(shot == once)
     }
 
-    @Test func aPinKeepsThePushedSenderOut() {
+    @Test func hiddenContentKeepsThePushedSenderOut() {
         var shot = snapshot(hidesContent: true)
         shot.recordNewMail(
             accountId: personal, folder: "INBOX", count: 1, unreadTotal: nil, messageId: "m1", sender: "A", subject: "B",

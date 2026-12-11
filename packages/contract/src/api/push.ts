@@ -43,7 +43,10 @@ export const RegisterPushDeviceBody = z.object({
     .string()
     .regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8}){0,15}$/)
     .max(128),
-  /** Let the push carry the sender and subject. Default false: the app fetches the message. */
+  /**
+   * Let the push carry the sender, the subject and the start of the text. Default false: the app fetches
+   * the message.
+   */
   previews: z.boolean().optional(),
 });
 

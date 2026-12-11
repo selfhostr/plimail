@@ -223,7 +223,7 @@ describe('reading', () => {
     expect(frame.getAttribute('src')).toBe(`/api/mail/messages/${thread}/render?theme=dark`);
 
     await waitFor(() => expect(calls).toContain(`PATCH /api/mail/messages/${thread}/read`));
-    const row = rowOf(await link(/^Mathieu \(3\), Re: shadow run G3, 09:52(, \w+)?$/));
+    const row = rowOf(await link(/^Mathieu \(3\), Re: shadow run G3, 09:52, avec pièces jointes(, \w+)?$/));
     expect(row.hasAttribute('data-unread')).toBe(false);
     expect(row.hasAttribute('data-selected')).toBe(true);
     expect(within(row).getByRole('link').getAttribute('aria-current')).toBe('true');

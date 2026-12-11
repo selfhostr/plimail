@@ -1,6 +1,6 @@
 // "Demain, 10:00" labels of the upcoming block.
 
-import { locale } from '../i18n/core.ts';
+import { formatDate, locale } from '../i18n/core.ts';
 import { t } from '../strings.ts';
 
 function startOfDay(d: Date): number {
@@ -34,6 +34,6 @@ export function whenLabel(start: string, allDay: boolean, now: Date): string {
   const date = parseStart(start, allDay);
   const day = dayLabel(date, now);
   if (allDay) return day;
-  const time = date.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+  const time = formatDate(date, { hour: '2-digit', minute: '2-digit' });
   return `${day}, ${time}`;
 }

@@ -1,7 +1,7 @@
 // Calendar dates and times through `Intl` only. A calendar day is a `Date` at UTC midnight (arithmetic on
 // it never meets a DST change); an instant is read in a zone with `Intl.DateTimeFormat`.
 
-import { locale } from '../../i18n/core.ts';
+import { locale, timeOptions } from '../../i18n/core.ts';
 
 export const DAY_MS = 86_400_000;
 export const DAY_MINUTES = 1440;
@@ -137,9 +137,12 @@ export function dayLong(day: Date): string {
 }
 
 export function timeLabel(instant: Date, zone: string): string {
-  return new Intl.DateTimeFormat(locale(), { timeZone: zone, hour: '2-digit', minute: '2-digit' }).format(
-    instant,
-  );
+  return new Intl.DateTimeFormat(locale(), {
+    timeZone: zone,
+    hour: '2-digit',
+    minute: '2-digit',
+    ...timeOptions(),
+  }).format(instant);
 }
 
 /** "09:00 – 10:00". */
@@ -149,5 +152,10 @@ export function timeRange(start: Date, end: Date, zone: string): string {
 
 /** "08:00" for the label of an hour row. */
 export function hourLabel(hour: number): string {
-  return `${String(hour).padStart(2, '0')}:00`;
+  return new Intl.DateTimeFormat(locale(), {
+    timeZone: 'UTC',
+    hour: 'numeric',
+    minute: '2-digit',
+    ...timeOptions(),
+  }).format(Date.UTC(2000, 0, 1, hour));
 }

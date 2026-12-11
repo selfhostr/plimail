@@ -91,6 +91,8 @@ export const Preferences = z.object({
   /** New key: the volume of that sound, 0 to 100 (stored as text). Absent: 70. */
   notificationVolume: z.union([z.string(), z.number()]).optional(),
   language: z.string().optional(),
+  /** How times are written: `auto` (language and system), `24` (13:00) or `12` (1:00 PM). The server already kept it. */
+  timeFormat: z.enum(['auto', '12', '24']).optional(),
   pageSize: z.union([z.string(), z.number()]).optional(),
   syncInterval: z.union([z.string(), z.number()]).optional(),
   fontSize: z.union([z.string(), z.number()]).optional(),

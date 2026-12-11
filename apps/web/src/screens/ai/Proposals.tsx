@@ -6,6 +6,7 @@ import { Button } from '@plimail/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, useCalendars } from '../../app/api.ts';
+import { timeOptions } from '../../i18n/core.ts';
 import { swissLocale } from '../../shell/swissLocale.ts';
 import { useTaskLists } from '../tasks/api.ts';
 import { taskRoutes } from '../tasks/contract.ts';
@@ -24,6 +25,7 @@ function dueLabel(due: ProposedTask['due']): string | null {
         month: 'long',
         hour: '2-digit',
         minute: '2-digit',
+        ...timeOptions(),
       });
 }
 

@@ -1,7 +1,7 @@
 // Dragging messages from the list onto a folder of the left column moves them there. The list says what is
-// being dragged; a folder accepts it only when every message belongs to its account (a move never crosses
-// accounts), and hands the drop to the mail screen, which owns the move and its undo. A label of the left
-// column takes messages of any account and puts itself on them.
+// being dragged; any folder of any account accepts it and hands the drop to the mail screen, which owns the
+// move: inside one account an IMAP move with its undo, into another account a copy then a delete. A label of
+// the left column takes messages of any account and puts itself on them.
 import { type DragEvent, useEffect, useEffectEvent, useState } from 'react';
 
 export const DRAG_TYPE = 'application/x-plimail-messages';
@@ -78,8 +78,8 @@ export function useLabelDrop(labelId: string) {
   };
 }
 
-function accepts(accountId: string): boolean {
-  return !!dragging && !!onDrop && dragging.accountIds.every((a) => a === accountId);
+function accepts(): boolean {
+  return !!dragging && !!onDrop;
 }
 
 /** Props for a folder link of the left column, and whether messages are held over it. */
@@ -89,7 +89,7 @@ export function useFolderDrop(accountId: string, path: string, label: string) {
     isOver: over,
     dropProps: {
       onDragOver: (e: DragEvent) => {
-        if (!accepts(accountId)) return;
+        if (!accepts()) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
         if (!over) setOver(true);
@@ -97,7 +97,7 @@ export function useFolderDrop(accountId: string, path: string, label: string) {
       onDragLeave: () => setOver(false),
       onDrop: (e: DragEvent) => {
         setOver(false);
-        if (!accepts(accountId)) return;
+        if (!accepts()) return;
         e.preventDefault();
         onDrop?.({ accountId, path, label });
         dragging = null;

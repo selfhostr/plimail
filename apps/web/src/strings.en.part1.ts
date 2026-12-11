@@ -14,6 +14,7 @@ export const part1: Pick<
   | 'today'
   | 'tomorrow'
   | 'profile'
+  | 'profileBy'
   | 'apps'
   | 'mail'
   | 'calendar'
@@ -46,11 +47,12 @@ export const part1: Pick<
   mailboxes: 'Mailboxes',
   upcoming: 'Upcoming',
   upcomingEmpty: 'Nothing this week.',
-  upcomingFilter: { label: 'Calendars in the “Upcoming” tile', all: 'All calendars' },
+  upcomingFilter: { label: 'Calendars in the “Upcoming” tile', all: 'All calendars', hide: 'Hide' },
   upcomingUnavailable: 'Calendar unavailable.',
   today: 'Today',
   tomorrow: 'Tomorrow',
   profile: 'Profile and settings',
+  profileBy: 'by Plimail',
   apps: 'Apps',
   mail: 'Mail',
   calendar: 'Calendar',

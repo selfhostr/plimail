@@ -39981,6 +39981,9 @@
           "upcomingCalendarId": {
             "type": "string"
           },
+          "upcomingEnabled": {
+            "type": "boolean"
+          },
           "tasksEnabled": {
             "type": "boolean"
           },

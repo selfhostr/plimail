@@ -33,7 +33,6 @@ import { usePreferencesQuery } from '../settings/prefs.ts';
 import { AccountIssues } from '../status/AccountIssues.tsx';
 import { OfflineBanner } from '../status/OfflineBanner.tsx';
 import { t } from '../strings.ts';
-import { NotificationBell } from '../syncstatus/NotificationBell.tsx';
 import { ts } from '../syncstatus/strings.ts';
 import { applyTheme, toTheme } from '../theme.ts';
 import { type AppId, BottomBar } from './BottomBar.tsx';
@@ -100,6 +99,7 @@ export function Shell() {
   const navigate = useNavigate();
   const calendarView = useCalendarView();
   const prefs = usePreferencesQuery().data;
+  const upcomingOn = prefs?.upcomingEnabled !== false;
   // Until the preferences load, the theme theme-init.js took from the cache stays.
   const theme = prefs ? toTheme(prefs.theme) : undefined;
   useEffect(() => {
@@ -164,10 +164,7 @@ export function Shell() {
             </Suspense>
           )}
         </div>
-        <div className={s.hideCompact}>
-          {mailNav && <Upcoming />}
-          <NotificationBell />
-        </div>
+        <div className={s.hideCompact}>{mailNav && upcomingOn && <Upcoming />}</div>
         <BottomBar app={app} />
         {/* The only way to fold or unfold with the mouse: drag this edge under SIDEBAR_SNAP to fold, back past it
             to unfold. It stays on a folded column so it can be dragged out again. */}

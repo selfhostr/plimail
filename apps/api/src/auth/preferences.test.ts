@@ -13,6 +13,13 @@ describe('normalizePreferencesPatch', () => {
     });
   });
 
+  it('keeps upcomingEnabled as a boolean, and reads it as on until it is set', () => {
+    expect(normalizePreferencesPatch({ upcomingEnabled: false })).toEqual({
+      set: { upcomingEnabled: false },
+    });
+    expect(effectivePreferences({}).upcomingEnabled).toBeUndefined();
+  });
+
   it('keeps tasksEnabled as a boolean, and reads it as off until it is set', () => {
     expect(normalizePreferencesPatch({ tasksEnabled: true })).toEqual({ set: { tasksEnabled: true } });
     expect(normalizePreferencesPatch({ tasksEnabled: 'false' })).toEqual({ set: { tasksEnabled: false } });

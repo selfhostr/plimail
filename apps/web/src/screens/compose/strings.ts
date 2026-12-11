@@ -51,6 +51,10 @@ export const tc = defineStrings('screens.compose.strings.tc', {
   readReceiptInfo: 'Le destinataire peut refuser : un accusé n’est jamais garanti.',
   backToMessage: 'Revenir au message',
   waitFiles: 'Attendez la fin de l’ajout des pièces jointes.',
+  laterTomorrow: (time: string) => `Demain matin, ${time}`,
+  laterMonday: (time: string) => `Lundi matin, ${time}`,
+  encrypt: 'Chiffrer avec PGP',
+  encryptOnHint: 'Chiffré avec PGP : seuls les destinataires pourront le lire.',
 });
 
 /** The byte units `formatSize` writes after a number. */

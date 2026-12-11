@@ -44,12 +44,12 @@ beforeEach(() => {
   resetPgpMocks();
   forgetUnlockedKeys();
   localStorage.clear();
-  useCompose.setState({ session: null, toast: null });
+  useCompose.setState({ sessions: [], toast: null });
 });
 afterEach(() => {
   vi.useRealTimers();
   forgetUnlockedKeys();
-  useCompose.setState({ session: null, toast: null });
+  useCompose.setState({ sessions: [], toast: null });
 });
 
 async function openNew() {
@@ -71,10 +71,20 @@ async function write(pane: HTMLElement, to: string) {
 const sendButton = (pane: HTMLElement) => within(pane).getByRole('button', { name: 'Envoyer' });
 const more = (pane: HTMLElement) => within(pane).getByRole('button', { name: 'Autres façons d’envoyer' });
 
-/** The chevron menu of Envoyer, opened; its « Envoyer chiffré » entry. */
-async function encryptedItem(pane: HTMLElement) {
-  await userEvent.click(more(pane));
-  return screen.findByRole('menuitem', { name: /^Envoyer chiffré/ });
+/** The lock of the footer, which turns encryption on and off. */
+const lock = (pane: HTMLElement) => within(pane).getByRole('button', { name: 'Chiffrer avec PGP' });
+
+/** What the lock says about itself beyond its name: why it cannot be turned on. */
+function lockReason(button: HTMLElement): string {
+  const id = button.getAttribute('aria-describedby');
+  return id ? (document.getElementById(id)?.textContent ?? '') : '';
+}
+
+/** Turns the lock on once every recipient has a key. */
+async function encryptOn(pane: HTMLElement) {
+  await waitFor(() => expect(lock(pane).getAttribute('aria-disabled')).toBeNull(), { timeout: 15_000 });
+  await userEvent.click(lock(pane));
+  expect(lock(pane).getAttribute('aria-pressed')).toBe('true');
 }
 
 async function signOption(pane: HTMLElement) {
@@ -83,30 +93,58 @@ async function signOption(pane: HTMLElement) {
   await userEvent.keyboard('{Escape}');
 }
 
-describe('Signer and Envoyer chiffré in Écrire', () => {
-  it('has no sign or encrypt button in the bottom bar: Signer is an option, Envoyer chiffré a send action', async () => {
+describe('Signer and the encryption lock in Écrire', () => {
+  it('encrypts with the lock of the footer, left of the bin, not from the menu of Envoyer', async () => {
     const { pane } = await openNew();
-    expect(within(pane).queryByRole('button', { name: /Chiffrer|Signer le message/ })).toBeNull();
-    // no recipient yet: it says why
-    const item = await encryptedItem(pane);
-    expect(item.getAttribute('aria-disabled')).toBe('true');
-    expect(item.textContent).toContain('Ajoutez d’abord un destinataire');
+    const button = lock(pane);
+    const bin = within(pane).getByRole('button', { name: 'Supprimer le brouillon' });
+    expect(button.compareDocumentPosition(bin) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    // no recipient yet: it cannot be turned on, and says why
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(lockReason(button)).toContain('Ajoutez d’abord un destinataire');
+    await userEvent.click(button);
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    await userEvent.click(more(pane));
+    expect(await screen.findByRole('menuitem', { name: 'Envoyer plus tard' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: /chiffré/i })).toBeNull();
+    // « Signer » is still an option of the message.
+    expect(within(pane).queryByRole('button', { name: /Signer le message/ })).toBeNull();
   });
 
-  it('offers Envoyer chiffré only once every recipient has a known key', async () => {
+  it('can be turned on only once every recipient has a known key', async () => {
     const { pane } = await openNew();
     await fromGmail(pane);
     await userEvent.type(within(pane).getByRole('combobox', { name: 'À' }), 'ann@example.org{Enter}');
-    const item = await encryptedItem(pane);
-    await waitFor(() => expect(item.getAttribute('aria-disabled')).toBeNull());
-    await userEvent.keyboard('{Escape}');
+    await encryptOn(pane);
+    await userEvent.click(lock(pane));
+    expect(lock(pane).getAttribute('aria-pressed')).toBe('false');
     await userEvent.type(within(pane).getByRole('combobox', { name: 'À' }), 'sans.cle@example.net{Enter}');
-    const again = await encryptedItem(pane);
     await waitFor(() => {
-      expect(again.getAttribute('aria-disabled')).toBe('true');
-      expect(again.textContent).toMatch(/Pas de clé publique pour sans.cle@example.net/);
+      expect(lock(pane).getAttribute('aria-disabled')).toBe('true');
+      expect(lockReason(lock(pane))).toMatch(/Pas de clé publique pour sans.cle@example.net/);
     });
     expect(composeState.sends).toHaveLength(0);
+  }, 40_000);
+
+  it('on, it never lets the message go in the clear when a recipient without a key is added', async () => {
+    const { pane } = await openNew();
+    await fromGmail(pane);
+    await write(pane, 'ann@example.org');
+    await encryptOn(pane);
+    await userEvent.type(within(pane).getByRole('combobox', { name: 'À' }), 'sans.cle@example.net{Enter}');
+    await waitFor(() => expect(lockReason(lock(pane))).toMatch(/sans.cle@example.net/));
+    expect(lock(pane).getAttribute('aria-pressed')).toBe('true');
+    await userEvent.click(sendButton(pane));
+    expect((await within(pane).findByRole('alert')).textContent).toMatch(
+      /Pas de clé publique pour sans.cle@example.net/,
+    );
+    expect(composeState.sends).toHaveLength(0);
+    // nor later
+    await userEvent.click(more(pane));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Envoyer plus tard' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Dans 1 heure' }));
+    expect(composeState.scheduled).toHaveLength(0);
   }, 40_000);
 
   it('sends the ciphertext and nothing of the text', async () => {
@@ -115,9 +153,8 @@ describe('Signer and Envoyer chiffré in Écrire', () => {
     await userEvent.type(within(pane).getByRole('combobox', { name: 'À' }), 'ann@example.org{Enter}');
     await userEvent.type(within(pane).getByRole('textbox', { name: 'Objet' }), 'Objet chiffré');
     await userEvent.type(screen.getByRole('textbox', { name: 'Corps du message' }), 'Code 9876');
-    const item = await encryptedItem(pane);
-    await waitFor(() => expect(item.getAttribute('aria-disabled')).toBeNull());
-    await userEvent.click(item);
+    await encryptOn(pane);
+    await userEvent.click(sendButton(pane));
     await waitFor(() => expect(composeState.sends).toHaveLength(1));
     const sent = composeState.sends[0] as Record<string, unknown>;
     expect(sent.pgp).toEqual({ encrypted: expect.stringContaining('BEGIN PGP MESSAGE') });
@@ -131,9 +168,8 @@ describe('Signer and Envoyer chiffré in Écrire', () => {
     await userEvent.type(within(pane).getByRole('combobox', { name: 'À' }), 'ann@example.org{Enter}');
     await userEvent.type(within(pane).getByRole('textbox', { name: 'Objet' }), 'Rendez-vous secret');
     await waitFor(() => expect(composeState.drafts).toHaveLength(1), { timeout: AUTOSAVE_MS + 5000 });
-    const item = await encryptedItem(pane);
-    await waitFor(() => expect(item.getAttribute('aria-disabled')).toBeNull());
-    await userEvent.click(item);
+    await encryptOn(pane);
+    await userEvent.click(sendButton(pane));
     await waitFor(() => expect(composeState.sends).toHaveLength(1));
     expect((composeState.sends[0] as { draft?: unknown }).draft).toBeDefined();
   }, 40_000);

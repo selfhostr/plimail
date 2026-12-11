@@ -97,6 +97,8 @@ export type General = {
   language: Language;
   threads: boolean;
   accountColors: boolean;
+  /** The account dots of the left column (`sidebarAccountColors`). */
+  sidebarColors: boolean;
   senderAddress: boolean;
   images: ImagesMode;
   markRead: MarkRead;
@@ -142,6 +144,7 @@ export function useGeneral() {
     language: toLanguage(p?.language) ?? currentLanguage(),
     threads: p?.threadedView ?? true,
     accountColors: p?.showAccountColors ?? true,
+    sidebarColors: p?.sidebarAccountColors ?? true,
     senderAddress: p?.showSenderAddress ?? true,
     images: imagesOf(p),
     markRead: p?.markReadBehavior ?? 'immediate',

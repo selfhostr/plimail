@@ -554,6 +554,7 @@ export const t = defineStrings('shell', {
     favoritesDrop: 'Glissez un dossier ici pour l’ajouter aux favoris.',
     moveUp: 'Monter',
     moveDown: 'Descendre',
+    placed: (folder: string, pos: number, total: number) => `« ${folder} » en position ${pos} sur ${total}.`,
     hide: 'Masquer',
     unhide: 'Réafficher',
     hiddenFolders: (n: number) => `Dossiers masqués (${n})`,
@@ -1059,6 +1060,9 @@ export const t = defineStrings('shell', {
     threads: 'Regrouper en fils de discussion',
     accountColors: 'Couleur des comptes',
     accountColorsHint: 'Un repère de couleur par compte dans les listes qui réunissent plusieurs boîtes.',
+    sidebarColors: 'Afficher la couleur des comptes dans la barre latérale',
+    sidebarColorsHint:
+      'Une pastille devant le nom de chaque boîte, dans la colonne de gauche. Les listes gardent la leur.',
     senderAddress: 'Adresse de l’expéditeur',
     senderAddressHint: 'Affichée à côté du nom, dans la liste et à la lecture, pour repérer une usurpation.',
     markRead: 'Marquer comme lu',

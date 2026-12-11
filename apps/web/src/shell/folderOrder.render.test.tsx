@@ -1,0 +1,245 @@
+// The left column's own order of folders and favorites (dragging, Alt + arrows, "Monter" / "Descendre"), the
+// nesting drawn by the name only, and the setting that drops the account colours from the column.
+import { route } from '@plimail/client';
+import { act, createEvent, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { api, type Folder } from '../app/api.ts';
+import * as fx from '../mocks/fixtures.ts';
+import { preferencePatches, resetPreferences } from '../mocks/handlers.ts';
+import { server } from '../mocks/server.ts';
+import { endFolderDrag, FOLDER_DRAG, startFolderDrag } from '../screens/mail/folderMove.ts';
+import { renderApp } from '../test/renderApp.tsx';
+
+const perso = fx.accounts[0]?.id as string;
+const asso = fx.accounts[4]?.id as string;
+const assoFolders = (fx.folders[asso] ?? []) as Folder[];
+const persoFolders = (fx.folders[perso] ?? []) as Folder[];
+
+beforeEach(() => {
+  localStorage.clear();
+  resetPreferences();
+});
+afterEach(() => {
+  endFolderDrag();
+  localStorage.clear();
+});
+
+const nav = () => screen.getByRole('navigation', { name: 'Boîtes aux lettres' });
+const lastPatch = (key: string) => [...preferencePatches].reverse().find((p) => key in p)?.[key];
+const row = (path: string) => {
+  const el = [...nav().querySelectorAll<HTMLElement>('[data-folder-drop]')].find(
+    (r) => r.getAttribute('data-folder-drop') === path,
+  );
+  if (!el) throw new Error(`no row ${path}`);
+  return el;
+};
+/** The order in which the column shows the folders named, by the start of their link's text. */
+const linkNames = (names: string[]) =>
+  within(nav())
+    .getAllByRole('link')
+    .map((a) => names.find((x) => (a.textContent ?? '').startsWith(x)))
+    .filter((n) => n !== undefined);
+
+/** A drag event at `y` pixels from the top of a 30 px row (jsdom lays nothing out). */
+function dragAt(type: 'dragOver' | 'drop', el: HTMLElement, y: number) {
+  el.getBoundingClientRect = () =>
+    ({ top: 0, bottom: 30, height: 30, left: 0, right: 200, width: 200 }) as DOMRect;
+  const ev = createEvent[type](el, {
+    dataTransfer: { types: [FOLDER_DRAG], dropEffect: 'none', getData: () => '' },
+  });
+  Object.defineProperty(ev, 'clientY', { value: y });
+  fireEvent(el, ev);
+}
+
+function drag(accountId: string, list: Folder[], path: string) {
+  const folder = list.find((f) => f.path === path);
+  if (!folder) throw new Error(`no folder ${path}`);
+  act(() => startFolderDrag({ accountId, folder, list }));
+}
+
+function noServerMove() {
+  const moves: string[] = [];
+  server.events.on('request:start', ({ request }) => {
+    if (request.method !== 'GET' && request.url.includes('/folders')) moves.push(request.url);
+  });
+  return moves;
+}
+
+describe('folder order in the left column', () => {
+  it('drops a folder in the gap above a sibling: the order changes in the column only', async () => {
+    const moves = noServerMove();
+    await renderApp(`/mail/${asso}/INBOX`);
+    await within(nav()).findByRole('link', { name: /^Rénovation/ });
+    drag(asso, assoFolders, 'Projets/Rénovation');
+    const target = row('Projets/Copropriété');
+    dragAt('dragOver', target, 3);
+    expect(target.getAttribute('data-drop-zone')).toBe('before');
+    dragAt('drop', target, 3);
+    await waitFor(() =>
+      expect(lastPatch('folderOrder')).toEqual({ [asso]: ['Projets/Rénovation', 'Projets/Copropriété'] }),
+    );
+    await waitFor(() =>
+      expect(linkNames(['Copropriété', 'Rénovation'])).toEqual(['Rénovation', 'Copropriété']),
+    );
+    expect(moves).toEqual([]);
+  });
+
+  it('still moves a folder under the row when dropped in its middle', async () => {
+    await renderApp(`/mail/${asso}/INBOX`);
+    await within(nav()).findByRole('link', { name: /^Rénovation/ });
+    drag(asso, assoFolders, 'Projets/Rénovation');
+    const target = row('Projets/Copropriété');
+    dragAt('dragOver', target, 15);
+    expect(target.getAttribute('data-drop-zone')).toBe('into');
+  });
+
+  it('lets a special folder be placed among its siblings but never moved under another', async () => {
+    await renderApp(`/mail/${asso}/INBOX`);
+    await within(nav()).findByRole('link', { name: /^Rénovation/ });
+    drag(asso, assoFolders, 'Sent');
+    const inbox = row('INBOX');
+    expect(inbox.hasAttribute('data-drop-refused')).toBe(false);
+    dragAt('dragOver', inbox, 15);
+    expect(inbox.getAttribute('data-drop-zone')).toBe('before');
+    // Not a sibling: nowhere to go, as before.
+    expect(row('Projets/Copropriété').hasAttribute('data-drop-refused')).toBe(true);
+    dragAt('drop', inbox, 15);
+    await waitFor(() =>
+      expect(lastPatch('folderOrder')).toEqual({
+        [asso]: ['Sent', 'INBOX', 'Drafts', 'Archive', 'Trash', 'Projets'],
+      }),
+    );
+  });
+
+  it('moves a folder down with Alt + arrow down and says where it went', async () => {
+    const user = userEvent.setup();
+    const moves = noServerMove();
+    await renderApp(`/mail/${asso}/INBOX`);
+    const inbox = await within(nav()).findByRole('link', { name: /^Réception/ });
+    inbox.focus();
+    await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
+    await waitFor(() =>
+      expect(lastPatch('folderOrder')).toEqual({
+        [asso]: ['Sent', 'INBOX', 'Drafts', 'Archive', 'Trash', 'Projets'],
+      }),
+    );
+    expect(await within(nav()).findByText('« Réception » en position 2 sur 6.')).toBeTruthy();
+    // The row moved in the page: the focus stays on it.
+    await waitFor(() => expect(document.activeElement).toBe(inbox));
+    expect(moves).toEqual([]);
+  });
+
+  it('has "Monter" and "Descendre" in the folder menu, off where the folder cannot go further', async () => {
+    const user = userEvent.setup();
+    await renderApp(`/mail/${asso}/INBOX`);
+    const copro = await within(nav()).findByRole('link', { name: /^Copropriété/ });
+    fireEvent.contextMenu(copro);
+    expect((await screen.findByRole('menuitem', { name: 'Monter' })).getAttribute('aria-disabled')).toBe(
+      'true',
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'Descendre' }));
+    await waitFor(() =>
+      expect(lastPatch('folderOrder')).toEqual({ [asso]: ['Projets/Rénovation', 'Projets/Copropriété'] }),
+    );
+  });
+
+  it('shows the order saved in the preferences', async () => {
+    server.use(
+      http.get('*/api/auth/preferences', () =>
+        HttpResponse.json({ ...fx.preferences, folderOrder: { [perso]: ['Trash', 'Archive'] } }),
+      ),
+    );
+    await renderApp(`/mail/${perso}/INBOX`);
+    await within(nav()).findByRole('link', { name: /^Corbeille/ });
+    expect(linkNames(['Corbeille', 'Archives', 'Réception', 'Envoyés'])).toEqual([
+      'Corbeille',
+      'Archives',
+      'Réception',
+      'Envoyés',
+    ]);
+  });
+
+  it('keeps every icon in one column and steps in the name of a subfolder only', async () => {
+    await renderApp(`/mail/${asso}/INBOX`);
+    await within(nav()).findByRole('link', { name: /^Banque/ });
+    for (const path of ['Archive', 'Archive/2025', 'Archive/2025/Banque', 'Projets/Rénovation'])
+      expect(row(path).style.paddingLeft).toBe('');
+    expect(row('Archive').querySelector('[data-indent]')).toBeNull();
+    expect(row('Archive/2025').querySelector('[data-indent]')?.getAttribute('data-indent')).toBe('1');
+    expect(row('Archive/2025/Banque').querySelector('[data-indent]')?.getAttribute('data-indent')).toBe('2');
+    // The unselectable Projets steps in the same way.
+    expect(row('Projets').querySelector('[data-indent]')).toBeNull();
+  });
+});
+
+describe('favorites', () => {
+  const favorites = [`${perso}:INBOX`, `${asso}:INBOX`];
+  const withFavorites = () =>
+    server.use(
+      http.get('*/api/auth/preferences', () =>
+        HttpResponse.json({ ...fx.preferences, favoriteFolders: favorites }),
+      ),
+    );
+  const section = () => within(nav()).getByRole('region', { name: 'Favoris' });
+
+  it('takes a folder dropped on a favorite at that place', async () => {
+    withFavorites();
+    await renderApp('/mail');
+    const rows = await waitFor(() => {
+      const found = within(section()).getAllByRole('link', { name: /^Réception/ });
+      if (found.length < 2) throw new Error('not loaded');
+      return found;
+    });
+    drag(perso, persoFolders, 'Archive');
+    const second = rows[1]?.closest('[draggable]') as HTMLElement;
+    dragAt('dragOver', second, 3);
+    dragAt('drop', second, 3);
+    await waitFor(() =>
+      expect(lastPatch('favoriteFolders')).toEqual([`${perso}:INBOX`, `${perso}:Archive`, `${asso}:INBOX`]),
+    );
+  });
+
+  it('moves a favorite with "Descendre" in its menu', async () => {
+    withFavorites();
+    const user = userEvent.setup();
+    await renderApp('/mail');
+    const first = await waitFor(() => {
+      const found = within(section()).getAllByRole('link', { name: /^Réception/ });
+      if (found.length < 2) throw new Error('not loaded');
+      return found[0] as HTMLElement;
+    });
+    fireEvent.contextMenu(first);
+    await user.click(await screen.findByRole('menuitem', { name: 'Descendre' }));
+    await waitFor(() => expect(lastPatch('favoriteFolders')).toEqual([`${asso}:INBOX`, `${perso}:INBOX`]));
+  });
+});
+
+describe('account colours in the left column', () => {
+  // The message list is virtual: it draws rows only for a height jsdom does not have.
+  const clientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+  beforeAll(() => {
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 900 });
+    Element.prototype.scrollTo ??= () => {};
+  });
+  afterAll(() => {
+    if (clientHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', clientHeight);
+  });
+
+  it('shows a dot before each mailbox by default', async () => {
+    await renderApp('/mail');
+    await within(nav()).findByRole('button', { name: /^Perso/ });
+    expect(nav().querySelectorAll('[data-account-dot]').length).toBe(fx.accounts.length);
+  });
+
+  it('drops the dots from the column when the setting is off, and the list keeps its own', async () => {
+    await api.call(route('auth.patchPreferences'), { body: { sidebarAccountColors: false } });
+    await renderApp('/mail');
+    await within(nav()).findByRole('button', { name: /^Perso/ });
+    expect(nav().querySelectorAll('[data-account-dot]').length).toBe(0);
+    const list = await screen.findByRole('region', { name: 'Liste des mails' });
+    await within(list).findAllByRole('link', { name: /Perso|selfhostr|Gmail/ });
+    expect(list.querySelector('[data-account-mark] [data-account-dot]')).not.toBeNull();
+  });
+});

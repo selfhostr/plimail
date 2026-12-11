@@ -155,6 +155,9 @@ export const part3: Pick<
     threads: 'In Unterhaltungen gruppieren',
     accountColors: 'Farben der Konten',
     accountColorsHint: 'Eine Farbmarkierung pro Konto in Listen, die mehrere Postfächer zusammenführen.',
+    sidebarColors: 'Kontofarben in der Seitenleiste anzeigen',
+    sidebarColorsHint:
+      'Ein Farbpunkt vor dem Namen jedes Postfachs in der linken Spalte. Die Listen behalten ihren.',
     senderAddress: 'Absenderadresse',
     senderAddressHint:
       'Wird neben dem Namen in der Liste und beim Lesen angezeigt, um Fälschungen zu erkennen.',

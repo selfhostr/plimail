@@ -1,7 +1,7 @@
 .item {
   display: flex;
   align-items: center;
-  gap: var(--space-6);
+  gap: var(--space-4);
   height: var(--size-nav-item);
   padding: 0 var(--space-6);
   border-radius: var(--radius-item);

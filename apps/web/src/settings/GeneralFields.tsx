@@ -97,6 +97,15 @@ const groups: Record<GroupId, (h: ReturnType<typeof useGeneral>) => ReactNode> =
           />
         )}
       </Row>
+      <Row label={t.general.sidebarColors} info={t.general.sidebarColorsHint}>
+        {(aria) => (
+          <Toggle
+            {...aria}
+            checked={h.general.sidebarColors}
+            onChange={(sidebarAccountColors) => h.patch.mutate({ sidebarAccountColors })}
+          />
+        )}
+      </Row>
     </>
   ),
   reading: (h) => (

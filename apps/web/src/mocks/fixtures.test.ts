@@ -33,6 +33,11 @@ const answers: [Parameters<typeof route>[0], unknown][] = [
       ['mail.getBody', mail.body(m)],
     ];
   }),
+  ...[7901, 7908].map((n): [Parameters<typeof route>[0], unknown] => {
+    const m = mail.findMail(fx.id(n));
+    if (!m) throw new Error(`no mail ${n}`);
+    return ['mail.getAttachmentScan', mail.attachmentScan(m)];
+  }),
 ];
 
 describe('mock fixtures', () => {

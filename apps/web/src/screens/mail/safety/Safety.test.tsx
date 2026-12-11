@@ -4,7 +4,14 @@ import { configure, fireEvent, screen, waitFor, within } from '@testing-library/
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { accounts, id } from '../../../mocks/fixtures.ts';
-import { ENCRYPTED, NAMESAKE, PHISHING, SAFETY_FOLDER, SIGNED } from '../../../mocks/safetyFixtures.ts';
+import {
+  ENCRYPTED,
+  NAMESAKE,
+  PHISHING,
+  SAFETY_FOLDER,
+  SCANNED,
+  SIGNED,
+} from '../../../mocks/safetyFixtures.ts';
 import { renderApp } from '../../../test/renderApp.tsx';
 
 const selfhostr = accounts[1]?.id as string;
@@ -241,6 +248,30 @@ describe('attachments', () => {
     await userEvent.click(within(files).getByRole('button', { name: /photogpj\.exe/ }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Télécharger « photogpj.exe » ?' });
     expect(within(dialog).getByText(/son vrai nom est « photogpj\.exe »/)).toBeTruthy();
+  });
+
+  it("shows the server's scan on each file, and asks before one whose bytes are a program", async () => {
+    const saved: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push(this.download);
+    });
+    await open(SCANNED);
+    const files = await within(reading()).findByRole('list', { name: 'Pièces jointes' });
+    await within(files).findByRole('button', { name: /^Dangereux : Programme déguisé en document$/ });
+    within(files).getByRole('button', { name: /^À vérifier : Archive chiffrée/ });
+    within(files).getByRole('img', { name: 'Aucun risque repéré' });
+    within(files).getByRole('button', { name: /^Aucun risque repéré : Contenu non analysé/ });
+    // warn: a badge, the file keeps its link.
+    expect(within(files).getByRole('link', { name: /pieces\.zip/ })).toBeTruthy();
+
+    await userEvent.click(
+      within(files).getByRole('button', { name: /acte-de-vente\.pdf.*Fichier à risque/ }),
+    );
+    const dialog = await screen.findByRole('alertdialog', { name: 'Télécharger « acte-de-vente.pdf » ?' });
+    expect(within(dialog).getByText('Programme déguisé en document')).toBeTruthy();
+    expect(within(dialog).queryByText(/C'est un programme ou un script/)).toBeNull();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Annuler' }));
+    expect(saved).toEqual([]);
   });
 
   it('asks before the archive of every attachment when one of them is risky', async () => {

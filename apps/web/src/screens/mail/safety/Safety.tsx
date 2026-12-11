@@ -43,6 +43,7 @@ import {
   ownDomains,
   searchWord,
 } from './sender.ts';
+import { scanText } from './strings.ts';
 
 const st = t.safety;
 
@@ -384,11 +385,26 @@ export function DownloadDialog({
               </li>
             ) : (
               <>
-                <li data-tone={ask.risk.level === 'block' ? 'warning' : undefined}>
-                  <IconAlert />
-                  <span>{(ask.risk.level === 'block' ? st.block : st.warn)(ask.risk.ext ?? st.noExt)}</span>
-                </li>
-                {ask.name !== ask.filename ? (
+                {ask.risk.reasons?.length ? (
+                  <>
+                    {ask.risk.reasons.map((r) => (
+                      <li key={r} data-tone={ask.risk.level === 'block' ? 'warning' : undefined}>
+                        <IconAlert />
+                        <span>{scanText.reasons[r]}</span>
+                      </li>
+                    ))}
+                    <li>
+                      <IconAlert />
+                      <span>{scanText.advice}</span>
+                    </li>
+                  </>
+                ) : (
+                  <li data-tone={ask.risk.level === 'block' ? 'warning' : undefined}>
+                    <IconAlert />
+                    <span>{(ask.risk.level === 'block' ? st.block : st.warn)(ask.risk.ext ?? st.noExt)}</span>
+                  </li>
+                )}
+                {ask.name !== ask.filename && !ask.risk.reasons?.includes('hiddenName') ? (
                   <li data-tone="warning">
                     <IconAlert />
                     <span>{st.disguised(ask.name)}</span>

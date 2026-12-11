@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { AttachmentStrip } from './AttachmentStrip.tsx';
@@ -45,6 +45,22 @@ describe('the files line under the header', () => {
     await userEvent.click(screen.getByRole('button', { name: /contrat\.pdf/ }));
     expect(props.onPreview).toHaveBeenCalledWith(expect.objectContaining({ part: '2' }));
     expect(screen.getByRole('link', { name: /archive\.zip/ }).getAttribute('download')).toBe('archive.zip');
+  });
+
+  it('drags a file out like a tile does, except a risky one', () => {
+    strip({
+      files: [
+        files[0] as (typeof files)[number],
+        { ...file('9', 'x.exe', 'application/x-msdownload'), risk: { level: 'danger' } as never },
+      ],
+    });
+    const [ok, risky] = screen.getAllByRole('listitem');
+    expect(ok?.getAttribute('draggable')).toBe('true');
+    const data: Record<string, string> = {};
+    const dt = { setData: (k: string, v: string) => (data[k] = v), effectAllowed: '' };
+    fireEvent.dragStart(ok as HTMLElement, { dataTransfer: dt });
+    expect(data.DownloadURL).toMatch(/^application\/pdf:contrat\.pdf:http/);
+    expect(risky?.getAttribute('draggable')).toBeNull();
   });
 
   it('names the analysis of a file for a screen reader', () => {

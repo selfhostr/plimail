@@ -20,11 +20,14 @@ public struct SenderAlias: Sendable, Hashable, Codable, Identifiable {
     public var id: String
     public var name: String
     public var email: String
+    /// The alias's own signature (HTML); nil: it inherits the account's.
+    public var signature: String?
 
-    public init(id: String, name: String, email: String) {
+    public init(id: String, name: String, email: String, signature: String? = nil) {
         self.id = id
         self.name = name
         self.email = email
+        self.signature = signature
     }
 }
 

@@ -47,6 +47,19 @@ export default defineFixtures({
   'mail.bulkArchive': {
     body: async (ctx) => ({ ids: [(await seeded(ctx, 'spare-archive')).id] }),
   },
+  // A thread key no message carries: the shape of the answer, and nothing of the run's mail moves.
+  'mail.archiveThreads': {
+    body: (ctx) => ({
+      threads: [{ threadId: `contract-none-${ctx.runId}`, folder: 'INBOX', accountId: ctx.account.id }],
+    }),
+    legacySkip: 'new route: the old backend has none',
+  },
+  'mail.trashThreads': {
+    body: (ctx) => ({
+      threads: [{ threadId: `contract-none-${ctx.runId}`, folder: 'INBOX', accountId: ctx.account.id }],
+    }),
+    legacySkip: 'new route: the old backend has none',
+  },
   // Copy is the label action: the old backend refuses a system folder as the target.
   'mail.copyMessage': {
     before: async (ctx) => {

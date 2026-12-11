@@ -82,6 +82,36 @@ export const MailBulkArchiveResult = z.object({
   noArchiveFolder: z.array(z.string()),
 });
 
+/**
+ * A conversation as one row of a folder's list: its thread key (`thread_id` of the threaded list), the folder, and
+ * the account of the list (absent: the unified inbox, every account in it).
+ */
+export const MailThreadInFolder = z.object({
+  threadId: z.string().min(1).max(998),
+  folder: MailFolderName,
+  accountId: Id.optional(),
+});
+const ThreadTargets = z.array(MailThreadInFolder).min(1).max(100);
+
+/** One requested conversation: the ids of its messages the server found in the folder, and those it moved. */
+export const MailThreadMoved = z.object({
+  threadId: z.string(),
+  folder: z.string(),
+  accountId: z.string().nullable(),
+  ids: z.array(z.string()),
+  moved: z.array(z.string()),
+});
+
+export const MailArchiveThreadsResult = z.object({
+  ok: z.literal(true),
+  /** In the order of the request. */
+  threads: z.array(MailThreadMoved),
+  /** Account ids with no archive folder. */
+  noArchiveFolder: z.array(z.string()),
+});
+
+export const MailTrashThreadsResult = z.object({ ok: z.literal(true), threads: z.array(MailThreadMoved) });
+
 /** Spam and ham: moved (`newUid`), or already there (`alreadyInFolder`). */
 export const MailSpamMoveResult = z.union([
   z.object({ ok: z.literal(true), folder: z.string(), newUid: z.number().int().nullable() }),
@@ -200,6 +230,24 @@ export const mailActionsRoutes = defineRoutes([
     body: z.object({ ids: BulkIds }),
     responses: { 200: MailBulkArchiveResult, ...E400, 500: ErrorBody },
     spec: `${SPEC}#mailbulkarchive`,
+  },
+  {
+    id: 'mail.archiveThreads',
+    method: 'POST',
+    path: '/api/mail/threads/archive',
+    auth: 'session',
+    body: z.object({ threads: ThreadTargets }),
+    responses: { 200: MailArchiveThreadsResult, ...E400 },
+    spec: `${SPEC}#mailarchivethreads`,
+  },
+  {
+    id: 'mail.trashThreads',
+    method: 'POST',
+    path: '/api/mail/threads/trash',
+    auth: 'session',
+    body: z.object({ threads: ThreadTargets }),
+    responses: { 200: MailTrashThreadsResult, ...E400 },
+    spec: `${SPEC}#mailtrashthreads`,
   },
   {
     id: 'mail.copyMessage',

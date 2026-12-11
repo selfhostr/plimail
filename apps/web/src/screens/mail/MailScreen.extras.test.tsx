@@ -145,6 +145,62 @@ describe('selection and bulk actions', () => {
     expect(mail.findMail(bank)).toBeUndefined();
   });
 
+  describe('a conversation row', () => {
+    const G3 = '<g3@selfhostr.test>';
+    const g3Row = /shadow run G3/;
+    /** A list asked for after `call`: the conversation had its chance to come back. */
+    const listedAfter = (call: string) =>
+      waitFor(() => expect(calls.slice(calls.indexOf(call)).includes('GET /api/mail/messages')).toBe(true));
+    const folderOf = (n: number) => {
+      const m = mail.findMail(id(n));
+      return m ? mail.folderOf(m) : undefined;
+    };
+
+    it('archives every mail of it in the folder, found by its thread and folder, and only those', async () => {
+      await renderApp('/mail');
+      const user = userEvent.setup();
+      const row = await link(/^Mathieu, moi, Re: shadow run G3/);
+      await user.click(
+        within(row.closest('[data-row]') as HTMLElement).getByRole('button', { name: /^Sélectionner/ }),
+      );
+      await user.click(within(list()).getByRole('button', { name: 'Archiver la sélection' }));
+      await waitFor(() => expect(within(list()).queryByRole('link', { name: g3Row })).toBeNull());
+      send();
+      await waitFor(() => expect(calls).toContain('POST /api/mail/threads/archive'));
+      expect(bodyOf('POST /api/mail/threads/archive')).toEqual({
+        threads: [{ threadId: G3, folder: 'INBOX' }],
+      });
+      expect(calls).not.toContain('POST /api/mail/messages/bulk-archive');
+      // Both mails of the inbox, not the reply in Sent.
+      expect([folderOf(7001), folderOf(7003), folderOf(7002)]).toEqual(['Archive', 'Archive', 'Sent']);
+      await listedAfter('POST /api/mail/threads/archive');
+      expect(within(list()).queryByRole('link', { name: g3Row })).toBeNull();
+    });
+
+    it('goes whole to the trash, never for good, and Annuler first brings it back unsent', async () => {
+      await renderApp(`/mail/${selfhostr}/INBOX?m=${thread}`);
+      const user = userEvent.setup();
+      await user.click(await within(reading()).findByRole('button', { name: 'Supprimer' }));
+      await waitFor(() => expect(within(list()).queryByRole('link', { name: g3Row })).toBeNull());
+      await user.click(await screen.findByRole('button', { name: 'Annuler' }));
+      expect(await link(g3Row)).toBeTruthy();
+      send();
+      expect(calls).not.toContain('POST /api/mail/threads/trash');
+
+      await user.click(await link(g3Row));
+      await user.click(await within(reading()).findByRole('button', { name: 'Supprimer' }));
+      send();
+      await waitFor(() => expect(calls).toContain('POST /api/mail/threads/trash'));
+      expect(bodyOf('POST /api/mail/threads/trash')).toEqual({
+        threads: [{ threadId: G3, folder: 'INBOX', accountId: selfhostr }],
+      });
+      expect(calls.some((c) => c.startsWith('DELETE') || c.endsWith('/bulk-delete'))).toBe(false);
+      expect([folderOf(7001), folderOf(7003), folderOf(7002)]).toEqual(['Trash', 'Trash', 'Sent']);
+      await listedAfter('POST /api/mail/threads/trash');
+      expect(within(list()).queryByRole('link', { name: g3Row })).toBeNull();
+    });
+  });
+
   it('takes a held delete back with Ctrl+Z', async () => {
     await renderApp(`/mail?m=${bank}`);
     const user = userEvent.setup();

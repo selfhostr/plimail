@@ -447,8 +447,16 @@ const refKey = (r: MessageRef) => `${r.accountId}\u0000${r.folder}\u0000${r.uid}
 
 export type BulkDeleteResult = { deleted: string[]; failed: Array<{ id: string; reason: DeleteFailReason }> };
 
-/** Trash, or expunge what already is in Trash or Drafts. Every requested id ends in exactly one list. */
-export async function bulkDelete(ctx: MailContext, userId: string, ids: string[]): Promise<BulkDeleteResult> {
+/**
+ * Trash, or expunge what already is in Trash or Drafts. Every requested id ends in exactly one list. With
+ * `expunge: false` nothing is deleted for good: a row found in Trash or Drafts is left there and fails `changed`.
+ */
+export async function bulkDelete(
+  ctx: MailContext,
+  userId: string,
+  ids: string[],
+  opts: { expunge?: boolean } = {},
+): Promise<BulkDeleteResult> {
   // UUIDs compare without case: an owned id sent in uppercase is the same message.
   const unique = [...new Set(ids.map((id) => id.toLowerCase()))];
   const rows = (await ownedMessages(ctx.db, userId, unique)).filter((r) => !r.is_deleted);
@@ -470,8 +478,11 @@ export async function bulkDelete(ctx: MailContext, userId: string, ids: string[]
         for (const r of list) result.failed.push({ id: r.id, reason: 'no_trash' });
         continue;
       }
-      const expunge = list.filter((r) => plan.trashPaths.has(r.folder) || plan.draftsPaths.has(r.folder));
-      const trash = list.filter((r) => !expunge.includes(r));
+      const binned = list.filter((r) => plan.trashPaths.has(r.folder) || plan.draftsPaths.has(r.folder));
+      const expunge = opts.expunge === false ? [] : binned;
+      for (const r of opts.expunge === false ? binned : [])
+        result.failed.push({ id: r.id, reason: 'changed' });
+      const trash = list.filter((r) => !binned.includes(r));
       const rowOf = byRef(list);
 
       const removed = await ctx.ops.remove(expunge.map(refOf));

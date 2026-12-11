@@ -1868,6 +1868,133 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       expect((data.archived as string[]).length).toBe(1);
     });
 
+    describe('a conversation of a folder (threads/archive, threads/trash)', () => {
+      const T = '<plan@x>#plan';
+      const ids = (rows: Row[]) => rows.map((r) => r.id as string);
+      const inFolder = async (path: string, accountId = acc) =>
+        deps.engine
+          .messages(accountId, path)
+          .map((m) => m.messageId)
+          .sort();
+      /** Three mails of the conversation in INBOX, its reply in Sent, and another conversation in INBOX. */
+      async function conversation() {
+        const three = [
+          await msg('INBOX', { thread_id: T, message_id: 'plan-1@x' }),
+          await msg('INBOX', { thread_id: T, message_id: 'plan-2@x' }),
+          await msg('INBOX', { thread_id: T, message_id: 'plan-3@x' }),
+        ];
+        const sent = await msg('Sent', { thread_id: T, message_id: 'plan-sent@x' });
+        const other = await msg('INBOX', { thread_id: '<other@x>', message_id: 'other@x' });
+        return { three, sent, other };
+      }
+
+      it('archives every mail of the conversation in the folder, and only those', async () => {
+        const { three, sent, other } = await conversation();
+        const { status, data } = await call('POST', '/api/mail/threads/archive', {
+          threads: [{ threadId: T, folder: 'INBOX', accountId: acc }],
+        });
+        expect(status).toBe(200);
+        const all = three.map((m) => m.id).sort();
+        expect(data).toEqual({
+          ok: true,
+          threads: [{ threadId: T, folder: 'INBOX', accountId: acc, ids: all, moved: all }],
+          noArchiveFolder: [],
+        });
+        expect(await inFolder('Archive')).toEqual(['plan-1@x', 'plan-2@x', 'plan-3@x']);
+        expect(await inFolder('INBOX')).toEqual(['other@x']);
+        expect(await inFolder('Sent')).toEqual(['plan-sent@x']);
+        expect(await rowById(sent.id)).toMatchObject({ folder: 'Sent' });
+        expect(await rowById(other.id)).toMatchObject({ folder: 'INBOX' });
+        const left = await q(
+          'SELECT id FROM messages WHERE account_id = $1 AND folder = $2 AND thread_key = $3',
+          [acc, 'INBOX', T],
+        );
+        expect(ids(left)).toEqual([]);
+      });
+
+      it('moves the conversation to the Trash, and never expunges what already is in Trash or Drafts', async () => {
+        const { three } = await conversation();
+        const binned = await msg('Trash', { thread_id: T, message_id: 'plan-binned@x' });
+        const { data } = await call('POST', '/api/mail/threads/trash', {
+          threads: [{ threadId: T, folder: 'INBOX', accountId: acc }],
+        });
+        const all = three.map((m) => m.id).sort();
+        expect(data).toEqual({
+          ok: true,
+          threads: [{ threadId: T, folder: 'INBOX', accountId: acc, ids: all, moved: all }],
+        });
+        expect(await inFolder('Trash')).toEqual(['plan-1@x', 'plan-2@x', 'plan-3@x', 'plan-binned@x']);
+        expect(await inFolder('INBOX')).toEqual(['other@x']);
+
+        // Asked for the Trash itself: found, left as it is, nothing deleted for good.
+        const again = await call('POST', '/api/mail/threads/trash', {
+          threads: [{ threadId: T, folder: 'Trash', accountId: acc }],
+        });
+        const thread = (again.data.threads as Row[])[0];
+        expect(thread?.ids).toHaveLength(4);
+        expect(thread?.moved).toEqual([]);
+        expect(await inFolder('Trash')).toEqual(['plan-1@x', 'plan-2@x', 'plan-3@x', 'plan-binned@x']);
+        expect(await rowById(binned.id)).toMatchObject({ folder: 'Trash' });
+        const expunged = deps.engine.calls.filter(
+          (c) => c.method === 'remove' && (c.args[0] as unknown[]).length > 0,
+        );
+        expect(expunged).toEqual([]);
+      });
+
+      it('takes the unified inbox without an account, and leaves the accounts out of it alone', async () => {
+        const home = await account('Home');
+        await folder('INBOX', {}, home);
+        await folder('Archive', { special_use: '\\Archive' }, home);
+        const hidden = await account('Hidden', { include_in_unified_inbox: false });
+        await folder('INBOX', {}, hidden);
+        await folder('Archive', { special_use: '\\Archive' }, hidden);
+        const mine = await msg('INBOX', { thread_id: T, message_id: 'u-1@x' });
+        const theirs = await msg('INBOX', { thread_id: T, message_id: 'u-2@x' }, home);
+        await msg('INBOX', { thread_id: T, message_id: 'u-3@x' }, hidden);
+        const { data } = await call('POST', '/api/mail/threads/archive', {
+          threads: [{ threadId: T, folder: 'INBOX' }],
+        });
+        expect((data.threads as Row[])[0]).toMatchObject({
+          accountId: null,
+          ids: [mine.id, theirs.id].sort(),
+          moved: [mine.id, theirs.id].sort(),
+        });
+        expect(await inFolder('INBOX', hidden)).toEqual(['u-3@x']);
+        expect(await inFolder('Archive', home)).toEqual(['u-2@x']);
+      });
+
+      it("finds nothing in another user's account, an unknown folder or another thread", async () => {
+        const { three } = await conversation();
+        const [other] = await q(`INSERT INTO users (username, password_hash) VALUES ($1, 'x') RETURNING id`, [
+          `mail-other-${Date.now()}-${++n}`,
+        ]);
+        const [foreign] = await q(
+          `INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'Bob', $2) RETURNING id`,
+          [other?.id, `bob-${++n}@example.org`],
+        );
+        const { data } = await call('POST', '/api/mail/threads/archive', {
+          threads: [
+            { threadId: T, folder: 'INBOX', accountId: foreign?.id },
+            { threadId: T, folder: 'Projects', accountId: acc },
+            { threadId: '<nope@x>', folder: 'INBOX', accountId: acc },
+          ],
+        });
+        expect((data.threads as Row[]).map((t) => [t.ids, t.moved])).toEqual([
+          [[], []],
+          [[], []],
+          [[], []],
+        ]);
+        for (const m of three) expect(await rowById(m.id)).toMatchObject({ folder: 'INBOX' });
+      });
+
+      it('refuses a body without threads', async () => {
+        for (const body of [{}, { threads: [] }, { threads: [{ threadId: T }] }]) {
+          const { status, data } = await call('POST', '/api/mail/threads/archive', body);
+          expect([status, data]).toEqual([400, { error: 'Invalid threads' }]);
+        }
+      });
+    });
+
     it('moves to spam keeping the id, and back with ham', async () => {
       const a = await msg('INBOX');
       const spam = await call('POST', `/api/mail/messages/${a.id}/spam`);

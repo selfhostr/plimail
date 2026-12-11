@@ -684,6 +684,21 @@ const CASES: Record<string, Case> = {
     ...bulk((b) => expect(b).toMatchObject({ archived: [] })),
     req: (v) => post('/api/mail/messages/bulk-archive', { ids: [v.messageId] }),
   },
+  // Another user's thread resolves to no message: 200, nothing found, nothing moved.
+  'mail.archiveThreads': {
+    ...bulk((b) => expect(b).toMatchObject({ threads: [{ ids: [], moved: [] }], noArchiveFolder: [] })),
+    req: (v) =>
+      post('/api/mail/threads/archive', {
+        threads: [{ threadId: v.threadKey, folder: 'INBOX', accountId: v.accountId }],
+      }),
+  },
+  'mail.trashThreads': {
+    ...bulk((b) => expect(b).toMatchObject({ threads: [{ ids: [], moved: [] }] })),
+    req: (v) =>
+      post('/api/mail/threads/trash', {
+        threads: [{ threadId: v.threadKey, folder: 'INBOX', accountId: v.accountId }],
+      }),
+  },
   'mail.copyMessage': {
     error: MESSAGE,
     req: (v) => post(`/api/mail/messages/${v.messageId}/copy`, { folder: 'Projects' }),

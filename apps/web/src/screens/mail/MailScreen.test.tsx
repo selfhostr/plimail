@@ -477,7 +477,7 @@ describe('keyboard', () => {
     await waitFor(() => expect(calls).toContain(`DELETE /api/mail/messages/${id(7102)}`));
   });
 
-  it('sends the message under the cursor to the trash with Delete, and marks it read with Shift+I', async () => {
+  it('sends the conversation under the cursor to the trash with Delete, and marks it read with Shift+I', async () => {
     await renderApp('/mail');
     await link(threadRow);
     const user = userEvent.setup();
@@ -487,7 +487,9 @@ describe('keyboard', () => {
     await waitFor(() => expect(calls).toContain(`PATCH /api/mail/messages/${thread}/read`));
     await user.keyboard('{Delete}');
     send();
-    await waitFor(() => expect(calls).toContain(`DELETE /api/mail/messages/${thread}`));
+    // A conversation row: every mail of it in the inbox, by its thread, not the row's message alone.
+    await waitFor(() => expect(calls).toContain('POST /api/mail/threads/trash'));
+    expect(calls).not.toContain(`DELETE /api/mail/messages/${thread}`);
   });
 
   it('ignores the shortcuts while typing in the search field', async () => {

@@ -97,9 +97,12 @@ export function shownImages(html: string): Array<{ src: string; alt: string }> {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   return [...doc.body.querySelectorAll('img')]
     .map((img) => ({ src: (img.getAttribute('src') ?? '').trim(), alt: img.getAttribute('alt') ?? '' }))
-    .filter(
-      (img) => isUploadedImage(img.src) || DATA_IMAGE.test(img.src) || /^https:\/\/[^\s]+$/i.test(img.src),
-    );
+    .filter((img) => isShownImage(img.src));
+}
+
+/** Whether a preview may draw `src` (trimmed): see `shownImages`. */
+export function isShownImage(src: string): boolean {
+  return isUploadedImage(src) || DATA_IMAGE.test(src) || /^https:\/\/[^\s]+$/i.test(src);
 }
 
 /** The image files of a paste or a drop. */

@@ -199,13 +199,16 @@ export const composeHandlers = [
   }),
 ];
 
-/** The accounts with signatures, as Réglages › Signatures assigns them: selfhostr has one, Perso has it off. */
+/**
+ * The accounts with signatures, as Réglages › Signatures assigns them: selfhostr has one, Perso has it off.
+ * `window.__mockSignatures` may name selfhostr's signature HTML instead of `true`.
+ */
 const signedId = selfhostr.id;
 
-export function signedAccounts() {
+export function signedAccounts(html = '<p>Noé Lauper<br>selfhostr · infrastructure</p>') {
   return fx.accounts.map((a) =>
     a.id === signedId
-      ? { ...a, signature: '<p>Noé Lauper<br>selfhostr · infrastructure</p>', signature_enabled: true }
+      ? { ...a, signature: html, signature_enabled: true }
       : a.id === fx.accounts[0]?.id
         ? { ...a, signature: '<p>Noé</p>', signature_enabled: false }
         : a,
@@ -216,8 +219,8 @@ export function signedAccounts() {
  * First of all handlers: with `window.__mockSignatures` set before the page loads (compose captures), the
  * accounts carry signatures; otherwise the other `accounts.list` handlers answer.
  */
-export const signatureSwitch = on('accounts.list', () =>
-  (globalThis as { __mockSignatures?: boolean }).__mockSignatures
-    ? HttpResponse.json(signedAccounts())
-    : undefined,
-);
+export const signatureSwitch = on('accounts.list', () => {
+  const signatures = (globalThis as { __mockSignatures?: boolean | string }).__mockSignatures;
+  if (!signatures) return undefined;
+  return HttpResponse.json(signedAccounts(typeof signatures === 'string' ? signatures : undefined));
+});

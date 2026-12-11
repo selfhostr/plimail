@@ -11,8 +11,3 @@
   border-radius: 3px;
   object-fit: contain;
 }
-
-.large {
-  max-width: 220px;
-  max-height: 72px;
-}

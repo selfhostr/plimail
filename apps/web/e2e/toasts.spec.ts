@@ -117,8 +117,11 @@ test('« Envoyer » sends at once, the cross cancels the send, each with its too
 
   const toast = await send();
   const cross = toast.getByRole('button', { name: "Annuler l'envoi" });
-  await cross.hover();
-  await expect(page.locator('[data-toast-region] [role="tooltip"]')).toHaveText("Annuler l'envoi");
+  // The keyboard reaches the cross after « Envoyer », and its tooltip says what it does.
+  await toast.getByRole('button', { name: 'Envoyer', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await expect(cross).toBeFocused();
+  await expect(page.getByRole('tooltip')).toHaveText("Annuler l'envoi");
   const now = page.waitForRequest((r) => /\/api\/mail\/send\/[^/]+\/now$/.test(r.url()) && r.method() === 'POST');
   const started = Date.now();
   await toast.getByRole('button', { name: 'Envoyer', exact: true }).click();

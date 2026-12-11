@@ -685,77 +685,11 @@
   outline: none;
 }
 
-/* The bar after a send. */
-
-.toastRegion {
-  position: fixed;
-  bottom: var(--space-12);
-  left: 50%;
-  z-index: 20;
-  transform: translateX(-50%);
-}
-
-.toast {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  height: 40px;
-  padding: 0 var(--space-4) 0 var(--space-8);
-  border: 1px solid var(--c-line-strong);
-  border-radius: var(--radius-block);
-  background: var(--c-line);
-  box-shadow: var(--shadow-float);
-  color: var(--c-ink);
-  font: var(--fs-md) var(--font-ui);
-  white-space: nowrap;
-  animation: toast-in var(--motion-base) var(--motion-standard);
-}
-
-.toast[data-leaving] {
-  pointer-events: none;
-  animation: toast-out var(--motion-base) var(--motion-standard) forwards;
-}
-
-@keyframes toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-}
-
-@keyframes toast-out {
-  to {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-}
-
-.toastDot {
-  color: var(--c-ink-3);
-}
-
-.toastAction {
-  height: var(--size-control-sm);
-  padding: 0 var(--space-4);
-  border: 0;
-  border-radius: var(--radius-item);
-  background: transparent;
-  color: var(--c-ink);
-  font: var(--fw-semibold) var(--fs-md) var(--font-ui);
-  cursor: pointer;
-  outline: none;
-}
-
-.toastAction[data-hovered] {
-  background: var(--c-line-strong);
-}
-
 .textBtn[data-focus-visible],
 .send:focus-visible,
 .menuItem[data-focused],
 .danger[data-focus-visible],
-.menuItem[data-focus-visible],
-.toastAction[data-focus-visible] {
+.menuItem[data-focus-visible] {
   outline: 2px solid var(--c-ink);
   outline-offset: 2px;
 }

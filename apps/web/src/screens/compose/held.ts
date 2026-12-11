@@ -78,3 +78,13 @@ export async function undoHeldSend(pendingId: string, draft: ComposeDraft) {
     store.showToast({ text: t.composer.undoFailed });
   }
 }
+
+/** « Envoyer » on the notice: the server delivers the held message now instead of at the end of the window. */
+export async function sendHeldNow(pendingId: string) {
+  try {
+    await api.call(route('mailSend.sendHeldNow'), { params: { id: pendingId } });
+  } catch {
+    // The message is still held and goes out when its window ends: say so rather than leave it unexplained.
+    useCompose.getState().showToast({ text: t.composer.sendNowFailed });
+  }
+}

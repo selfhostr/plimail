@@ -35,6 +35,7 @@ import { OfflineBanner } from '../status/OfflineBanner.tsx';
 import { t } from '../strings.ts';
 import { ts } from '../syncstatus/strings.ts';
 import { applyTheme, toTheme } from '../theme.ts';
+import { ToastRegion } from '../toast/ToastRegion.tsx';
 import { type AppId, BottomBar } from './BottomBar.tsx';
 import { ConnectionBanner } from './ConnectionBanner.tsx';
 import { MailNav } from './MailNav.tsx';
@@ -232,6 +233,7 @@ export function Shell() {
         <AccountIssues />
         {settingsOpen && <Backdrop href={behind} />}
         <Outlet />
+        <ToastRegion />
       </main>
       {dockOpen && (
         <Suspense fallback={null}>

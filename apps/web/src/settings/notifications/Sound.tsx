@@ -1,8 +1,8 @@
 // Réglages > Notifications: the sound of a new message, its volume and a preview.
 import { useEffect, useRef, useState } from 'react';
 import { sn } from '../../sounds/copy.ts';
-import { playSound, SOUND_IDS, soundOf, volumeOf } from '../../sounds/sounds.ts';
-import { Select } from '../Controls.tsx';
+import { playSound, SOUND_CHOICES, soundOf, volumeOf } from '../../sounds/sounds.ts';
+import { Select, Toggle } from '../Controls.tsx';
 import { Group, Row, TextButton } from '../kit/Kit.tsx';
 import { usePatchPreferences, usePreferencesQuery } from '../prefs.ts';
 import { n } from './strings.ts';
@@ -10,7 +10,13 @@ import { n } from './strings.ts';
 export function SoundGroup() {
   const prefs = usePreferencesQuery().data;
   const patch = usePatchPreferences();
+  const on = prefs?.soundsEnabled !== false;
   const sound = soundOf(prefs?.notificationSound);
+  // A sound chosen in MailFlow that is not one of the soft five stays selectable while it is the one in use.
+  const choices: readonly string[] =
+    sound === 'none' || (SOUND_CHOICES as readonly string[]).includes(sound)
+      ? SOUND_CHOICES
+      : [...SOUND_CHOICES, sound];
   const stored = volumeOf(prefs?.notificationVolume);
   // The slider follows the finger; the preference is written when it is let go.
   const [volume, setVolume] = useState(stored);
@@ -27,6 +33,13 @@ export function SoundGroup() {
   };
   return (
     <Group title={n.soundTitle}>
+      <Row label={n.soundsLabel} info={n.soundsHint}>
+        <Toggle
+          aria-label={n.soundsLabel}
+          checked={on}
+          onChange={(soundsEnabled) => patch.mutate({ soundsEnabled })}
+        />
+      </Row>
       <Row label={n.soundLabel}>
         <Select<string>
           aria-label={n.soundLabel}
@@ -34,7 +47,7 @@ export function SoundGroup() {
           onChange={(notificationSound) => patch.mutate({ notificationSound })}
           options={[
             { value: 'none', label: n.soundNone },
-            ...SOUND_IDS.map((id) => ({ value: id as string, label: sn.labels[id] })),
+            ...choices.map((id) => ({ value: id, label: sn.labels[id as keyof typeof sn.labels] })),
           ]}
         />
       </Row>
@@ -47,15 +60,15 @@ export function SoundGroup() {
           value={volume}
           aria-label={n.volumeLabel}
           aria-valuetext={`${volume} %`}
-          disabled={sound === 'none'}
+          disabled={!on || sound === 'none'}
           onChange={(e) => setVolume(Number(e.target.value))}
           onPointerUp={() => patch.mutate({ notificationVolume: String(volume) })}
           onKeyUp={() => patch.mutate({ notificationVolume: String(volume) })}
         />
       </Row>
       <Row label={n.previewLabel}>
-        <TextButton onPress={preview} isDisabled={sound === 'none'}>
-          {playing ? n.previewing : n.preview}
+        <TextButton onPress={preview} isDisabled={!on || sound === 'none'}>
+          <span aria-hidden="true">▶</span> {playing ? n.previewing : n.preview}
         </TextButton>
       </Row>
     </Group>

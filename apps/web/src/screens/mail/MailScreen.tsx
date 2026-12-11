@@ -38,7 +38,6 @@ import s from './MailScreen.module.css';
 import { MessageList } from './MessageList.tsx';
 import { MovePopover } from './MoveMenu.tsx';
 import { useMarkAllRead } from './markAllRead.ts';
-import { Notices } from './Notices.tsx';
 import { usePendingOverlay } from './pendingOverlay.ts';
 import {
   foldersQuery,
@@ -643,7 +642,6 @@ export function MailScreen({
             onMove={paneMove}
             onLeave={paneLeave}
           />
-          <Notices />
           <ConfirmDialog
             open={confirmAllRead}
             title={t.sort.markAllTitle}

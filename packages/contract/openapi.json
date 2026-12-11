@@ -40139,6 +40139,9 @@
           "tasksEnabled": {
             "type": "boolean"
           },
+          "soundsEnabled": {
+            "type": "boolean"
+          },
           "savedSearches": {
             "type": "array",
             "items": {

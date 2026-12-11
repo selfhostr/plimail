@@ -86,6 +86,14 @@ export const SOUNDS = {
   },
 } as const;
 
+/** The short, soft ones the settings offer; the others stay playable for a choice made in MailFlow. */
+export const SOUND_CHOICES = ['tritone', 'marimba', 'xylophone', 'vibraphone', 'slack'] as const;
+
+/** « Message envoyé »: one low, short note, quieter than a new mail. */
+const SENT_NOTES: readonly Note[] = [n(660, 'sine', 0.22, 0, 0.16, 880)];
+/** Its level against the chosen volume. */
+export const SENT_GAIN = 0.6;
+
 export type SoundId = keyof typeof SOUNDS;
 export const SOUND_IDS = Object.keys(SOUNDS) as SoundId[];
 export const DEFAULT_SOUND: SoundId = 'tritone';
@@ -108,10 +116,10 @@ export function volumeOf(value: unknown): number {
 type Ctx = Pick<AudioContext, 'currentTime' | 'destination' | 'createOscillator' | 'createGain'>;
 
 /** Schedules the notes on `ctx`; `volume` is 0 to 100. Returns the number of notes scheduled. */
-export function schedule(ctx: Ctx, id: SoundId, volume: number): number {
+export function schedule(ctx: Ctx, id: SoundId | 'sent', volume: number): number {
   const gain = volume / 100;
   if (gain <= 0) return 0;
-  const notes = SOUNDS[id].notes;
+  const notes: readonly Note[] = id === 'sent' ? SENT_NOTES : SOUNDS[id].notes;
   for (const x of notes) {
     const t = ctx.currentTime + x.at;
     const osc = ctx.createOscillator();
@@ -132,7 +140,7 @@ export function schedule(ctx: Ctx, id: SoundId, volume: number): number {
 let shared: AudioContext | null = null;
 
 /** Plays `id` now. Silent for `none`, for a volume of 0 and where the browser has no Web Audio. */
-export function playSound(id: SoundId | 'none', volume: number): void {
+export function playSound(id: SoundId | 'sent' | 'none', volume: number): void {
   if (id === 'none') return;
   try {
     const Ctor =

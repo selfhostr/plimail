@@ -11,7 +11,6 @@ import { AttachmentPreview } from '../AttachmentPreviewLazy.tsx';
 import { type Attachment, attachmentUrl, previewKind } from '../attachmentFiles.ts';
 import { FileIcon } from '../FileIcon.tsx';
 import { fileSize, rowTime, senderLabel } from '../format.ts';
-import { Notices } from '../Notices.tsx';
 import x from './Attachments.module.css';
 import { IconAttachment } from './icons.tsx';
 import { attachmentsRoute } from './routes.ts';
@@ -205,7 +204,6 @@ export function AttachmentsScreen() {
         attachment={preview?.attachment ?? null}
         onClose={() => setPreview(null)}
       />
-      <Notices />
     </div>
   );
 }

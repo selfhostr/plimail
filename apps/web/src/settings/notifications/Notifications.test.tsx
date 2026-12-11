@@ -120,6 +120,22 @@ describe('settings notifications, sound', () => {
     fireEvent.keyUp(slider);
     await waitFor(() => expect(preferencePatches).toContainEqual({ notificationVolume: '40' }));
   });
+
+  it('the Sons switch is on by default, turns every sound off and offers five soft sounds to hear', async () => {
+    fakeEnv({ supported: false });
+    resetPreferences();
+    const user = userEvent.setup();
+    await renderApp('/settings/notifications');
+    const toggle = await screen.findByRole('switch', { name: 'Sons' });
+    expect((toggle as HTMLInputElement).checked).toBe(true);
+    const select = screen.getByRole('combobox', { name: 'Son d’un nouveau mail' });
+    // None, then the five.
+    expect(within(select).getAllByRole('option')).toHaveLength(6);
+    expect(screen.getByRole('button', { name: /Écouter/ })).toBeTruthy();
+    await user.click(toggle);
+    await waitFor(() => expect(preferencePatches).toContainEqual({ soundsEnabled: false }));
+    expect((screen.getByRole('button', { name: /Écouter/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });
 
 describe('settings notifications, per account', () => {

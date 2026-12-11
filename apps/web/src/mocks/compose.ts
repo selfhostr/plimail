@@ -77,6 +77,8 @@ type Held = { status: 'pending' | 'sent' | 'cancelled'; sendAt: number };
 export const composeState = {
   nextUid: 900,
   held: new Map<string, Held>(),
+  /** Ids of held sends released by « Envoyer » before their window ended. */
+  sentNow: [] as string[],
   sends: [] as unknown[],
   drafts: [] as unknown[],
   deleted: [] as unknown[],
@@ -86,6 +88,7 @@ export const composeState = {
 export function resetComposeMock() {
   composeState.nextUid = 900;
   composeState.held.clear();
+  composeState.sentNow.length = 0;
   composeState.sends.length = 0;
   composeState.drafts.length = 0;
   composeState.deleted.length = 0;
@@ -170,6 +173,17 @@ export const composeHandlers = [
       return HttpResponse.json({ cancelled: true });
     }
     return HttpResponse.json({ cancelled: false, status });
+  }),
+  on('mailSend.sendHeldNow', ({ params }) => {
+    const id = String(params.id);
+    const h = composeState.held.get(id);
+    const started = h?.status === 'pending';
+    // The window is cut short: the message goes out now.
+    if (h && started) {
+      h.sendAt = Date.now();
+      composeState.sentNow.push(id);
+    }
+    return HttpResponse.json({ status: heldStatus(id) === 'unknown' ? 'unknown' : 'sent', started });
   }),
   on('mailSend.sendStatus', ({ params }) => {
     const status = heldStatus(String(params.id));

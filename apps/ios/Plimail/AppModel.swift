@@ -25,7 +25,8 @@ final class AppModel {
 
     private static let serverKey = "serverURL"
     private static let refreshedKey = "deviceTokenRefreshedAt"
-    private static let leftKey = "leftAt"
+    /// When the app left the screen (Departure, as JSON).
+    private static let leftKey = "leftClock"
     /// A day between refreshes, as the spec asks of the apps.
     private static let refreshInterval: TimeInterval = 86_400
 
@@ -107,7 +108,7 @@ final class AppModel {
             let user = try await client.currentUser()
             if let settings = await lock { lockSettings = settings }
             // Coming back to a closed app counts as coming back: the time away is the time it was closed.
-            let away = (defaults.object(forKey: Self.leftKey) as? Date).map { Date.now.timeIntervalSince($0) } ?? .infinity
+            let away = departure()?.away() ?? .infinity
             locked = lockSettings?.locks(after: away) ?? false
             forgetKeysIfLocked()
             screen = .mail(user)
@@ -126,7 +127,7 @@ final class AppModel {
                 return
             }
             lockSettings = kept.lock
-            let away = (defaults.object(forKey: Self.leftKey) as? Date).map { Date.now.timeIntervalSince($0) } ?? .infinity
+            let away = departure()?.away() ?? .infinity
             locked = kept.lock.locks(after: away)
             unconfirmed = true
             screen = .mail(kept.user)
@@ -368,10 +369,10 @@ final class AppModel {
         rememberSession()
     }
 
-    /// The app leaves the screen.
+    /// The app leaves the screen: the time away counts from now.
     func didLeave() {
         guard case .mail = screen else { return }
-        defaults.set(Date.now, forKey: Self.leftKey)
+        defaults.set(try? JSONEncoder().encode(Departure()), forKey: Self.leftKey)
         // What was read in the app leaves the widgets' counts.
         refreshWidgets(force: true)
     }
@@ -381,11 +382,13 @@ final class AppModel {
         guard case .mail = screen else { return }
         // The lock the account had last applies at once: the mail does not show while the server is asked (up to
         // the request's timeout on a bad network). The server's answer then applies too.
-        lockIfAwayLongEnough()
+        let left = departure()
+        lockIfAway(since: left)
         await confirmSession()
         await loadLock()
-        lockIfAwayLongEnough()
-        defaults.removeObject(forKey: Self.leftKey)
+        lockIfAway(since: left)
+        // Left again while the server was asked: that departure is the next return's to count.
+        if departure() == left { defaults.removeObject(forKey: Self.leftKey) }
         await refreshIfDue()
         refreshWidgets()
     }
@@ -408,9 +411,14 @@ final class AppModel {
         WidgetFeed.shared.refresh(client: client, hidesContent: widgetsHideContent, force: force)
     }
 
-    private func lockIfAwayLongEnough() {
-        guard let left = defaults.object(forKey: Self.leftKey) as? Date, !locked else { return }
-        locked = lockSettings?.locks(after: Date.now.timeIntervalSince(left)) ?? false
+    /// The departure kept on this device, or nil when the app has not left the screen since it was last back.
+    private func departure() -> Departure? {
+        defaults.data(forKey: Self.leftKey).flatMap { try? JSONDecoder().decode(Departure.self, from: $0) }
+    }
+
+    private func lockIfAway(since left: Departure?) {
+        guard let left, !locked else { return }
+        locked = lockSettings?.locks(after: left.away()) ?? false
         forgetKeysIfLocked()
     }
 

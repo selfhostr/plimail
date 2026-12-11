@@ -4,7 +4,7 @@
 // (its first entry), from that button, or with Ctrl/⌘ J. This file is what the first screen needs (whether the
 // column is open, in which mode, what it talks about, the key that opens it); the column itself is a chunk of its
 // own (AssistantDock.tsx, loaded when it opens).
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { create } from 'zustand';
 import { expectedUser } from '../../app/activeUser.ts';
 import type { ChatContext, ChatMessage } from './chat.ts';
@@ -77,10 +77,6 @@ const conversations = new Map<string, ChatMessage[]>();
 
 const keyOf = (mailId: string | null) => `${expectedUser() ?? ''}\u0000${mailId ?? ''}`;
 
-/** The conversation of search mode, and that of a compose session, kept beside the ones per message. */
-export const SEARCH_CONVERSATION = '\u0001search';
-export const composeConversation = (key: string) => `\u0001compose:${key}`;
-
 export function loadConversation(mailId: string | null): ChatMessage[] {
   return conversations.get(keyOf(mailId)) ?? [];
 }
@@ -132,32 +128,4 @@ export function usePublishDockMail(mail: DockMail | null) {
     useAssistantDock.getState().setMail(id ? { id, subject } : null);
   }, [id, subject]);
   useEffect(() => () => useAssistantDock.getState().setMail(null), []);
-}
-
-/** Écrire lends its draft to the column for as long as it is open. */
-export function usePublishDockCompose(compose: DockCompose | null) {
-  const key = compose?.key ?? null;
-  const latest = useLatest(compose);
-  useEffect(() => {
-    if (key === null) return;
-    const read = () => latest.current;
-    useAssistantDock.getState().setCompose({
-      key,
-      subject: () => read()?.subject() ?? '',
-      chatContext: () => read()?.chatContext() ?? { draft: null, replyTo: null },
-      replace: (text) => read()?.replace(text),
-      insert: (text) => read()?.insert(text),
-    });
-    return () => {
-      if (useAssistantDock.getState().compose?.key === key) useAssistantDock.getState().setCompose(null);
-    };
-  }, [key, latest]);
-}
-
-function useLatest<T>(value: T) {
-  const ref = useRef(value);
-  useLayoutEffect(() => {
-    ref.current = value;
-  });
-  return ref;
 }

@@ -98,7 +98,7 @@ function Tile({
   const label = [name, size].filter(Boolean).join(', ');
 
   const look = (
-    <span ref={lookRef} className={b.look} data-file-kind={fileKind(name, file.type)}>
+    <span ref={lookRef} className={b.look} data-file-kind={fileKind(name, file.type)} aria-hidden="true">
       {image && !broken ? (
         <img
           src={image}
@@ -127,7 +127,8 @@ function Tile({
       <FileIcon filename={name} type={file.type} size={22} />
       <span className={b.metaText}>
         <span className={b.name}>{name}</span>
-        {size ? <span className={b.size}>{size}</span> : null}
+        {/* A space between name and size, so the visible text reads as the label does. */}
+        {size ? <> <span className={b.size}>{size}</span></> : null}
       </span>
       {file.risk ? (
         <span className={b.alert} data-level={file.risk.level}>

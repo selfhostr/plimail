@@ -1,0 +1,125 @@
+/* The row of Écrire windows at the bottom right, and the sides and corners a window is resized by (ComposeWindow.tsx):
+   loaded with the window, not with the first screen. */
+
+/* The open windows of Écrire: a row from the bottom right corner of the app, over the page, the newest nearest
+   the corner (ComposeWindow.tsx). The row lets the pointer through to the page between its windows. */
+.dock {
+  position: fixed;
+  right: var(--space-12);
+  bottom: 0;
+  z-index: 30;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: var(--space-4);
+  max-width: calc(100vw - 2 * var(--space-12));
+  pointer-events: none;
+}
+
+/* The Assistant column of Courrier stays in view: the windows sit at its left, never over it. */
+:global(body:has(#assistant-dock)) .dock {
+  right: calc(360px + var(--space-12));
+  max-width: calc(100vw - 360px - 32px);
+}
+
+/* The sides and corners a window is resized by: thin bands along its border, over its content. */
+.edge {
+  position: absolute;
+  z-index: 3;
+  touch-action: none;
+}
+
+.edge[data-edge="n"],
+.edge[data-edge="s"] {
+  right: 12px;
+  left: 12px;
+  height: 6px;
+  cursor: ns-resize;
+}
+
+.edge[data-edge="n"] {
+  top: 0;
+}
+
+.edge[data-edge="s"] {
+  bottom: 0;
+}
+
+.edge[data-edge="e"],
+.edge[data-edge="w"] {
+  top: 12px;
+  bottom: 12px;
+  width: 6px;
+  cursor: ew-resize;
+}
+
+.edge[data-edge="e"] {
+  right: 0;
+}
+
+.edge[data-edge="w"] {
+  left: 0;
+}
+
+.edge[data-edge="ne"],
+.edge[data-edge="nw"],
+.edge[data-edge="se"],
+.edge[data-edge="sw"] {
+  width: 14px;
+  height: 14px;
+}
+
+.edge[data-edge="nw"] {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+
+.edge[data-edge="ne"] {
+  top: 0;
+  right: 0;
+  cursor: nesw-resize;
+}
+
+.edge[data-edge="sw"] {
+  bottom: 0;
+  left: 0;
+  cursor: nesw-resize;
+}
+
+.edge[data-edge="se"] {
+  right: 0;
+  bottom: 0;
+  cursor: nwse-resize;
+}
+
+/* The grip shown in the free corner: two short diagonal strokes, firmer under the pointer. */
+.edge[data-grip] {
+  color: var(--c-ink-3);
+  background: linear-gradient(
+    135deg,
+    transparent 0 14%,
+    currentColor 14% 22%,
+    transparent 22% 38%,
+    currentColor 38% 46%,
+    transparent 46%
+  );
+  opacity: 0.7;
+}
+
+.edge[data-edge="se"][data-grip] {
+  background: linear-gradient(
+    135deg,
+    transparent 0 54%,
+    currentColor 54% 62%,
+    transparent 62% 78%,
+    currentColor 78% 86%,
+    transparent 86%
+  );
+}
+
+.edge[data-grip]:hover,
+.edge[data-grip]:active {
+  color: var(--c-ink);
+  opacity: 1;
+}

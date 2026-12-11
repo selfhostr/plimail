@@ -24,6 +24,8 @@ function useComposeEntries() {
   const mailtoParam = useRouterState({
     select: (st) => new URLSearchParams(st.location.searchStr).get('mailto'),
   });
+  // Which mailbox is on screen: a new message is written from it (sender.ts).
+  useEffect(() => useCompose.getState().setHere(pathname), [pathname]);
   const toMail = useEffectEvent(() => {
     if (!pathname.startsWith('/mail')) void navigate({ to: '/mail' });
   });
@@ -93,7 +95,7 @@ export function SendToast() {
 
 export function ComposeLayer() {
   useComposeEntries();
-  const open = useCompose((st) => st.session !== null);
+  const open = useCompose((st) => st.sessions.length > 0);
   return (
     <>
       {open ? (

@@ -12,7 +12,7 @@ import { currentFrom, findFromPicker, pickFrom, sendLater } from '../../test/fro
 import { renderApp } from '../../test/renderApp.tsx';
 import { resetDock } from '../ai/dock.ts';
 import { AUTOSAVE_MS } from './ComposePane.tsx';
-import { useCompose } from './store.ts';
+import { currentSession, useCompose } from './store.ts';
 
 const selfhostr = fx.accounts[1];
 
@@ -55,11 +55,11 @@ beforeEach(() => {
   vi.setSystemTime(new Date(2026, 10, 30, 9, 0));
   resetComposeMock();
   localStorage.clear();
-  useCompose.setState({ session: null, toast: null });
+  useCompose.setState({ sessions: [], toast: null });
 });
 afterEach(() => {
   vi.useRealTimers();
-  useCompose.setState({ session: null, toast: null });
+  useCompose.setState({ sessions: [], toast: null });
 });
 
 async function openNew() {
@@ -91,7 +91,14 @@ describe('compose', () => {
     expect(within(pane).getByRole('combobox', { name: 'À' })).toBe(document.activeElement);
     expect(within(pane).getByRole('textbox', { name: 'Objet' })).toBeTruthy();
     expect(within(pane).getByRole('toolbar', { name: 'Mise en forme' })).toBeTruthy();
-    for (const name of ['Gras', 'Italique', 'Lien', 'Liste', 'Citation']) {
+    for (const name of [
+      'Gras',
+      'Italique',
+      'Souligné',
+      'Liste à puces',
+      'Liste numérotée',
+      'Plus de mise en forme',
+    ]) {
       expect(within(pane).getByRole('button', { name })).toBeTruthy();
     }
     expect(within(pane).queryByRole('combobox', { name: 'Cc' })).toBeNull();
@@ -276,7 +283,7 @@ describe('compose', () => {
     const { pane } = await openNew();
     await addTo('mathieu@selfhostr.test');
     await addSubject();
-    await sendLater(pane, 'Demain matin');
+    await sendLater(pane, 'Demain matin, 8:00');
     await waitFor(() => expect(composeState.scheduled).toHaveLength(1));
     const body = composeState.scheduled[0] as { sendAt: string; clientKey: string; to: string[] };
     expect(new Date(body.sendAt).getTime()).toBe(new Date(2026, 11, 1, 8, 0).getTime());
@@ -549,7 +556,7 @@ describe('the assistant in compose', () => {
     it('goes back to the mail when Écrire closes', async () => {
       const { pane } = await openNew();
       await openChat(pane);
-      act(() => useCompose.getState().closeCompose());
+      act(() => useCompose.getState().closeCompose(currentSession()?.key ?? -1));
       await waitFor(() =>
         expect(screen.getByRole('region', { name: 'Assistant' }).textContent).toMatch(/Aucun mail ouvert/),
       );
@@ -571,9 +578,21 @@ describe('Envoyer and its menu', () => {
     expect(within(pane).getByRole('button', { name: 'Envoyer' }).textContent).toBe('Envoyer');
     await userEvent.click(within(pane).getByRole('button', { name: 'Autres façons d’envoyer' }));
     expect(await screen.findByRole('menuitem', { name: 'Envoyer plus tard' })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: /^Envoyer chiffré/ })).toBeTruthy();
-    // « Signer » is an option of the message, not a button of the bar.
-    expect(within(pane).queryByRole('button', { name: /Signer|Chiffrer/ })).toBeNull();
+    // Encrypting is the lock of the footer; « Signer » an option of the message.
+    expect(screen.queryByRole('menuitem', { name: /^Envoyer chiffré/ })).toBeNull();
+    expect(within(pane).queryByRole('button', { name: /Signer/ })).toBeNull();
+  });
+
+  it('says the hour of each quick choice of Envoyer plus tard', async () => {
+    const { pane } = await openNew();
+    await userEvent.click(within(pane).getByRole('button', { name: 'Autres façons d’envoyer' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Envoyer plus tard' }));
+    const later = await screen.findByRole('menu', { name: 'Envoyer plus tard' });
+    expect(
+      within(later)
+        .getAllByRole('menuitem')
+        .map((i) => i.textContent),
+    ).toEqual(['Dans 1 heure', 'Demain matin, 8:00', 'Lundi matin, 8:00', 'Choisir une date et une heure']);
   });
 
   it('Dans 1 heure schedules one hour from now', async () => {
@@ -623,7 +642,7 @@ describe('Écrire in a window of its own', () => {
     expect(open).toHaveBeenCalledTimes(1);
     expect(String(open.mock.calls[0]?.[0])).toBe('/compose?new=1');
     // the floating window did not open here
-    expect(useCompose.getState().session).toBeNull();
+    expect(currentSession()).toBeNull();
     open.mockRestore();
   });
 });

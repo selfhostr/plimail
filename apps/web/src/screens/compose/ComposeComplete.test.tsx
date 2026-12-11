@@ -15,7 +15,7 @@ import { findFromPicker, pickFrom, sendLater } from '../../test/fromPicker.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { CHIP_TYPE } from './Recipients.tsx';
 import { forgetRecents, rememberRecipients } from './recents.ts';
-import { useCompose } from './store.ts';
+import { currentSession, useCompose } from './store.ts';
 
 const selfhostr = fx.accounts[1];
 if (!selfhostr) throw new Error('fixtures');
@@ -62,11 +62,11 @@ beforeEach(() => {
   resetComposeMock();
   localStorage.clear();
   forgetRecents();
-  useCompose.setState({ session: null, toast: null });
+  useCompose.setState({ sessions: [], toast: null });
 });
 afterEach(() => {
   vi.restoreAllMocks();
-  useCompose.setState({ session: null, toast: null });
+  useCompose.setState({ sessions: [], toast: null });
 });
 
 async function openNew() {
@@ -398,7 +398,7 @@ describe('before sending', () => {
     await subject('Devis');
     await userEvent.click(screen.getByRole('textbox', { name: 'Corps du message' }));
     await userEvent.keyboard('Voici le devis ci-joint.');
-    await sendLater(pane, 'Demain matin');
+    await sendLater(pane, 'Demain matin, 8:00');
     const dialog = await screen.findByRole('alertdialog', { name: 'Envoyer quand même ?' });
     expect(dialog.textContent).toContain('aucun fichier n’est joint');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Programmer' }));
@@ -477,15 +477,15 @@ describe('entries', () => {
       'value',
       'Fwd: Re: shadow run G3',
     );
-    act(() => useCompose.getState().closeCompose());
+    act(() => useCompose.getState().closeCompose(currentSession()?.key ?? -1));
     fireEvent.keyDown(document.body, { key: 'r' });
     const reply = await formPane('Réponse');
     expect(within(reply).getByRole('button', { name: 'Retirer Mathieu' })).toBeTruthy();
-    act(() => useCompose.getState().closeCompose());
+    act(() => useCompose.getState().closeCompose(currentSession()?.key ?? -1));
     fireEvent.keyDown(document.body, { key: 'g' });
     fireEvent.keyDown(document.body, { key: 'a' });
     await waitFor(() => expect(router.state.location.pathname).toBe('/calendar'));
-    expect(useCompose.getState().session).toBeNull();
+    expect(currentSession()).toBeNull();
   });
 
   it('the palette offers Écrire, no longer « Bientôt »', async () => {

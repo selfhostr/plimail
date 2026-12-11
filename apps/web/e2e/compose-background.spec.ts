@@ -31,7 +31,7 @@ async function canvas(page: Page) {
   });
 }
 
-const parts = ['form', 'input[id="compose-subject"]', '[contenteditable="true"]', 'footer'];
+const parts = ['form', 'input[id$="-subject"]', '[contenteditable="true"]', 'footer'];
 
 for (const theme of ['dark', 'light'] as const) {
   test.describe(theme, () => {

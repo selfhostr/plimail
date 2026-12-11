@@ -51,7 +51,7 @@ afterEach(() => {
   resetReactionsMock();
   resetSyncMock();
   // An open composer replaces the reading pane: it must not outlive its test.
-  useCompose.setState({ session: null, toast: null });
+  useCompose.setState({ sessions: [], toast: null });
   resetAccountOpen();
   resetOffline();
   setOfflineStore(null);

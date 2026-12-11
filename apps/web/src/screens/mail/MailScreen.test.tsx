@@ -77,9 +77,11 @@ describe('message list', () => {
       'Mathieu (3), Re: shadow run G3, 09:52, non lu, avec pièces jointes, selfhostr', // the unified list says the account
     );
     // The paperclip of a mail with files, none on one without.
-    expect(rowOf(await link(threadRow)).querySelector('[data-clip]')?.getAttribute('aria-label')).toBe(
-      'Pièces jointes',
-    );
+    expect(
+      rowOf(await link(threadRow))
+        .querySelector('[data-clip]')
+        ?.getAttribute('aria-label'),
+    ).toBe('Pièces jointes');
     expect(rowOf(await link(bankRow)).querySelector('[data-clip]')).toBeNull();
     expect(within(list()).getByText("Aujourd'hui")).toBeTruthy();
     expect(within(list()).getByText('Plus anciens')).toBeTruthy();
@@ -215,7 +217,9 @@ describe('reading', () => {
     expect(within(block).getByRole('link', { name: 'Tout télécharger' }).getAttribute('href')).toBe(
       `/api/mail/messages/${thread}/attachments.zip`,
     );
-    expect(within(pane).getByRole('link', { name: '3 pièces jointes, aller aux fichiers' }).textContent).toBe('3');
+    expect(within(pane).getByRole('link', { name: '3 pièces jointes, aller aux fichiers' }).textContent).toBe(
+      '3',
+    );
 
     const frame = within(pane).getByTitle('Contenu du mail');
     expect(frame.getAttribute('sandbox')).toBe(

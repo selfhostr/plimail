@@ -143,12 +143,7 @@ function Tile({
   // The tile itself: a preview when the file has one, else the download (asked first when it is risky).
   const main =
     kind && !file.risk ? (
-      <button
-        type="button"
-        className={b.main}
-        aria-haspopup="dialog"
-        onClick={() => onPreview(file)}
-      >
+      <button type="button" className={b.main} aria-haspopup="dialog" onClick={() => onPreview(file)}>
         {look}
         {meta}
       </button>

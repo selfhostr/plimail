@@ -11,6 +11,7 @@ import type {
 } from '@plimail/contract';
 import type { z } from 'zod';
 import { accounts, id } from './fixtures.ts';
+import { previewMails } from './previewFixtures.ts';
 import { safetyMails } from './safetyFixtures.ts';
 
 type In<S extends z.ZodType> = z.input<S>;
@@ -202,6 +203,7 @@ const mails: Mail[] = [
     "Jusqu'à 98 % sur 30 extensions",
   ),
   ...safetyMails,
+  ...previewMails,
 ];
 
 function single(

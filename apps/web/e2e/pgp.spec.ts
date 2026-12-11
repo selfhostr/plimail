@@ -125,7 +125,7 @@ for (const theme of ['dark', 'light'] as const) {
   });
 
   test.describe(`compose ${theme}`, () => {
-    test(`Signer in Options and Envoyer chiffré in the send menu ${theme}`, async ({ page }) => {
+    test(`Signer in Options and the encryption lock of the footer ${theme}`, async ({ page }) => {
       await openIn(page, '/mail', theme);
       await page.getByRole('button', { name: 'Écrire' }).click();
       const pane = page.getByRole('region', { name: 'Nouveau message' });
@@ -138,17 +138,36 @@ for (const theme of ['dark', 'light'] as const) {
       await pane.getByRole('button', { name: 'Options du message' }).click();
       await page.getByRole('button', { name: 'Signer avec PGP' }).click();
       await page.keyboard.press('Escape');
-      const more = pane.getByRole('button', { name: 'Autres façons d’envoyer' });
-      await more.click();
-      await expect(page.getByRole('menuitem', { name: /^Envoyer chiffré/ })).toBeEnabled({ timeout: 15_000 });
-      await shot(page, 'compose-encrypted-signed', theme);
+      // Envoyer's menu no longer encrypts: the lock left of the bin does.
+      await pane.getByRole('button', { name: 'Autres façons d’envoyer' }).click();
+      await expect(page.getByRole('menuitem', { name: 'Envoyer plus tard' })).toBeVisible();
+      await expect(page.getByRole('menuitem', { name: /chiffré/i })).toHaveCount(0);
       await page.keyboard.press('Escape');
+      const lock = pane.getByRole('button', { name: 'Chiffrer avec PGP' });
+      await expect(lock).not.toHaveAttribute('aria-disabled', 'true', { timeout: 15_000 });
+      await lock.click();
+      await expect(lock).toHaveAttribute('aria-pressed', 'true');
+      // shut, in the signal colour
+      const colors = () =>
+        lock.evaluate((el) => {
+          const probe = document.createElement('i');
+          probe.style.color = 'var(--c-signal)';
+          document.body.append(probe);
+          const want = getComputedStyle(probe).color;
+          probe.remove();
+          return getComputedStyle(el).color === want ? 'signal' : `${getComputedStyle(el).color} not ${want}`;
+        });
+      // polled: a colour transition of the theme may still be running
+      await expect.poll(colors).toBe('signal');
+      await shot(page, 'compose-encrypted-signed', theme);
+      await lock.click();
       await pane.getByRole('combobox', { name: 'À' }).fill('sans.cle@example.net');
       await page.keyboard.press('Enter');
-      await more.click();
-      await expect(page.getByRole('menuitem', { name: /^Envoyer chiffré/ })).toContainText(
-        'Pas de clé publique pour sans.cle@example.net',
-      );
+      await expect(lock).toHaveAttribute('aria-disabled', 'true');
+      // After typing, React Aria waits for the pointer to be used before a hover shows a tooltip.
+      await pane.getByRole('heading').click();
+      await lock.hover();
+      await expect(page.getByRole('tooltip')).toContainText('Pas de clé publique pour sans.cle@example.net');
       await shot(page, 'compose-missing-key', theme);
     });
   });

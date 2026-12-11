@@ -71,13 +71,34 @@
   padding: var(--space-4) 48px 0;
 }
 
-.row {
-  display: flex;
+/* De, À, Cc, Cci and Objet: one column of labels, as wide as the longest of them in the language shown, and the
+   fields right after it. Each row is a subgrid of it, so the fields start on the same line. */
+.fields {
+  display: grid;
   flex-shrink: 0;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: var(--space-4);
+}
+
+.row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: var(--space-6);
   min-height: 40px;
   border-bottom: 1px solid var(--c-line);
+}
+
+.row > :not(.label) {
+  grid-column: 2;
+}
+
+/* The recipients and what follows them on the row (the Cc/Cci toggle). */
+.rowField {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
 }
 
 /* The field being typed in shows as a firmer rule under its row: the caret says where, the rule says which.
@@ -95,9 +116,8 @@
 }
 
 .label {
-  flex: 0 0 52px;
-  width: 52px;
   color: var(--c-ink-2);
+  white-space: nowrap;
   font-size: var(--fs-md);
 }
 
@@ -239,41 +259,15 @@
   outline: none;
 }
 
+/* The formatting bar (Formatting.tsx): a pill holding the formatting, its groups split by thin rules, then the
+   emoji and the paper clip. Too narrow a window scrolls the pill rather than wrapping it. */
 .toolbar {
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: var(--space-1);
-  height: 48px;
-  border-top: 1px solid var(--c-line);
-}
-
-.toolBtn {
-  flex: 1 1 0;
-  min-width: 32px;
-  max-width: 64px;
-  width: auto;
-  height: 36px;
-}
-
-.toolbar svg {
-  width: 20px;
-  height: 20px;
-}
-
-.toolBtn[aria-pressed="true"] {
-  background: var(--c-line);
-  color: var(--c-ink);
-}
-
-.bold {
-  font: var(--fw-bold) var(--fs-lg) var(--font-ui);
-}
-
-.italic {
-  font:
-    italic var(--fw-medium) var(--fs-lg) Georgia,
-    serif;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-4) 0;
 }
 
 .body {
@@ -395,6 +389,23 @@
   gap: var(--space-6);
   height: 68px;
   border-top: 1px solid var(--c-line);
+}
+
+/* The pop out, fold, enlarge and close buttons: small, side by side, as one group. */
+.windowControls {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+}
+
+.window .windowControls .iconBtn {
+  width: 26px;
+  height: 26px;
+}
+
+.window .windowControls .iconBtn svg {
+  width: 14px;
+  height: 14px;
 }
 
 .status,
@@ -566,12 +577,6 @@
 
 .menuItem[data-hovered] {
   background: var(--c-line);
-}
-
-.linkForm {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
 }
 
 .timeField {
@@ -1006,23 +1011,23 @@
   outline-offset: 2px;
 }
 
-/* The floating window: bottom right of the app, over the page. Placed by these rules until it is dragged,
-   then by its own coordinates (ComposeWindow.tsx). */
+/* One window. Its size is the one last given by its edges (`--compose-w`, `--compose-h`, set by the window),
+   or the default, and never more than the viewport. Once dragged it is placed by its own coordinates. */
 .window {
-  position: fixed;
-  right: var(--space-12);
-  bottom: 0;
-  z-index: 30;
+  position: relative;
   display: flex;
+  flex: none;
   flex-direction: column;
-  width: min(620px, calc(100vw - 32px));
-  height: min(700px, calc(100vh - 24px));
+  box-sizing: border-box;
+  width: min(var(--compose-w, 620px), calc(100vw - 32px));
+  height: min(var(--compose-h, 700px), calc(100vh - 24px));
   border: 1px solid var(--c-line-strong);
   border-bottom: 0;
   border-radius: var(--radius-card) var(--radius-card) 0 0;
   background: var(--c-canvas);
   box-shadow: var(--shadow-float);
   overflow: hidden;
+  pointer-events: auto;
   transform-origin: bottom right;
   /* Folding to the bar and unfolding: the height and the width move, the content follows the clip. */
   transition:
@@ -1038,23 +1043,23 @@
   }
 }
 
-/* The bar is the header alone: its height, not `auto`, so that the fold can be animated. */
+/* The bar is the header alone: its height, not `auto`, so that the fold can be animated. Folded beside others,
+   the bars share the row and shorten their titles rather than leave the screen. */
 .window[data-minimized="true"] {
-  width: min(340px, calc(100vw - 32px));
-  height: 48px;
+  flex: 0 1 280px;
+  width: 280px;
+  min-width: 160px;
+  height: 40px;
+  cursor: pointer;
 }
 
-/* The Assistant column of Courrier stays in view: the window sits at its left, never over it. */
-:global(body:has(#assistant-dock)) .window[data-maximized="false"] {
-  right: calc(360px + var(--space-12));
-  max-width: calc(100vw - 360px - 32px);
-}
-
-:global(body:has(#assistant-dock)) .window[data-maximized="true"] {
-  right: calc(360px + 32px);
+/* While an edge is held, the size follows the pointer at once. */
+.window:has([data-edge]:active) {
+  transition: none;
 }
 
 .window[data-maximized="true"] {
+  position: fixed;
   inset: 32px;
   width: auto;
   height: auto;
@@ -1062,12 +1067,17 @@
   border-radius: var(--radius-card);
 }
 
+:global(body:has(#assistant-dock)) .window[data-maximized="true"] {
+  right: calc(360px + 32px);
+}
+
 .window .pane {
   min-height: 0;
 }
 
 .window .header {
-  height: 48px;
+  box-sizing: border-box;
+  height: 40px;
   padding: 0 var(--space-4) 0 var(--space-8);
   cursor: grab;
   touch-action: none;
@@ -1101,6 +1111,14 @@
 
 .window[data-minimized="true"] .header {
   border-bottom: 0;
+  cursor: pointer;
+}
+
+.window[data-minimized="true"] .title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* The page of a window of its own: the form as the whole page. */
@@ -1137,49 +1155,6 @@
   white-space: nowrap;
 }
 
-.toolSep {
-  width: 1px;
-  height: 18px;
-  margin: 0 var(--space-4);
-  background: var(--c-line-strong);
-}
-
-.swatches {
-  display: grid;
-  grid-template-columns: repeat(4, 28px);
-  gap: var(--space-4);
-  margin-bottom: var(--space-4);
-}
-
-.swatch {
-  width: 28px;
-  height: 28px;
-  border: 2px solid transparent;
-  border-radius: var(--radius-round);
-  cursor: pointer;
-  outline: none;
-}
-
-.swatch[data-current] {
-  border-color: var(--c-ink);
-}
-
-.swatch[data-focus-visible] {
-  outline: 2px solid var(--c-ink);
-  outline-offset: 2px;
-}
-
-.emojiDialog {
-  padding: 0;
-  outline: none;
-}
-
-.emojiWait {
-  margin: var(--space-8);
-  color: var(--c-ink-2);
-  font: var(--fs-md) var(--font-ui);
-}
-
 .menuItem[aria-pressed="true"] {
   background: var(--c-line);
   font-weight: var(--fw-medium);
@@ -1193,4 +1168,14 @@
 
 .iconBtn[data-active] {
   color: var(--c-primary);
+}
+/* The PGP lock of the footer: shut and in the signal colour when the message goes encrypted. */
+.lock[aria-pressed="true"],
+.lock[aria-pressed="true"]:hover:not([aria-disabled="true"]) {
+  background: color-mix(in srgb, var(--c-signal) 14%, transparent);
+  color: var(--c-signal);
+}
+
+.lock[aria-disabled="true"] {
+  opacity: 0.45;
 }

@@ -48,6 +48,10 @@ export const tc: Shape<typeof fr> = {
   readReceiptInfo: 'Il destinatario può rifiutare: una conferma non è mai garantita.',
   backToMessage: 'Torna al messaggio',
   waitFiles: 'Attendi che il caricamento degli allegati sia terminato.',
+  laterTomorrow: (time: string) => `Domani mattina, ${time}`,
+  laterMonday: (time: string) => `Lunedì mattina, ${time}`,
+  encrypt: 'Cifra con PGP',
+  encryptOnHint: 'Cifrato con PGP: solo i destinatari potranno leggerlo.',
 };
 
 export const tcUnits: Shape<typeof frUnits> = {

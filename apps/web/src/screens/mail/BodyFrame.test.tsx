@@ -1,6 +1,6 @@
 import { fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { useCompose } from '../compose/store.ts';
+import { currentSession } from '../compose/store.ts';
 import { BodyFrame, SANDBOX } from './BodyFrame.tsx';
 
 let seen: KeyboardEvent[] = [];
@@ -49,7 +49,7 @@ describe('body frame', () => {
       ['https://example.org/a', '_blank', 'noopener,noreferrer'],
       ['http://example.org/b', '_blank', 'noopener,noreferrer'],
     ]);
-    expect(useCompose.getState().session?.prefill?.to).toEqual([{ email: 'ann@example.org', name: null }]);
+    expect(currentSession()?.prefill?.to).toEqual([{ email: 'ann@example.org', name: null }]);
   });
 
   it('follows no other scheme, nor an anchor', () => {

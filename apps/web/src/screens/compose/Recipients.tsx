@@ -165,77 +165,83 @@ export function RecipientRow(props: {
     >
       <FollowSuggestions count={items.length} active={focused && typed.length > 0} />
       <Label className={s.label}>{label}</Label>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: dropping a dragged chip; the keyboard way is to remove it and type it in the other row. */}
-      <div
-        className={dropping ? `${s.chips} ${s.chipsDrop}` : s.chips}
-        data-field={field}
-        onDragOver={(e) => {
-          if (!accepts(e)) return;
-          e.preventDefault();
-          e.dataTransfer.dropEffect = 'move';
-          setDropping(true);
-        }}
-        onDragLeave={() => setDropping(false)}
-        onDrop={(e) => {
-          setDropping(false);
-          if (!accepts(e)) return;
-          e.preventDefault();
-          const chip = droppedChip(e);
-          if (chip && chip.from !== field) onDropChip(chip.r, chip.from);
-        }}
-      >
-        {value.map((r) => (
-          // biome-ignore lint/a11y/noStaticElementInteractions: dragging is a shortcut; the cross and the field do the same by keyboard.
-          <span
-            key={r.email}
-            className={s.chip}
-            title={r.email}
-            draggable
-            onDragStart={(e) => {
-              e.dataTransfer.setData(CHIP_TYPE, JSON.stringify({ r, from: field }));
-              e.dataTransfer.setData('text/plain', r.email);
-              e.dataTransfer.effectAllowed = 'move';
-            }}
-          >
-            <span aria-hidden="true" className={s.chipAvatar}>
-              {chipLabel(r).charAt(0).toUpperCase()}
-            </span>
-            {chipLabel(r)}
-            <button
-              type="button"
-              className={s.chipX}
-              aria-label={t.composer.removeRecipient(chipLabel(r))}
-              onClick={() => onChange(value.filter((x) => x !== r))}
+      <div className={s.rowField}>
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: dropping a dragged chip; the keyboard way is to remove it and type it in the other row. */}
+        <div
+          className={dropping ? `${s.chips} ${s.chipsDrop}` : s.chips}
+          data-field={field}
+          onDragOver={(e) => {
+            if (!accepts(e)) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            setDropping(true);
+          }}
+          onDragLeave={() => setDropping(false)}
+          onDrop={(e) => {
+            setDropping(false);
+            if (!accepts(e)) return;
+            e.preventDefault();
+            const chip = droppedChip(e);
+            if (chip && chip.from !== field) onDropChip(chip.r, chip.from);
+          }}
+        >
+          {value.map((r) => (
+            // biome-ignore lint/a11y/noStaticElementInteractions: dragging is a shortcut; the cross and the field do the same by keyboard.
+            <span
+              key={r.email}
+              className={s.chip}
+              title={r.email}
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.setData(CHIP_TYPE, JSON.stringify({ r, from: field }));
+                e.dataTransfer.setData('text/plain', r.email);
+                e.dataTransfer.effectAllowed = 'move';
+              }}
             >
-              <IconChipClose />
-            </button>
-          </span>
-        ))}
-        <Input
-          className={invalid !== null ? `${s.recipientInput} ${s.recipientInvalid}` : s.recipientInput}
-          autoFocus={autoFocus}
-          aria-describedby={invalid !== null ? errorId : undefined}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && text.trim() && !e.currentTarget.getAttribute('aria-activedescendant')) {
-              e.preventDefault();
+              <span aria-hidden="true" className={s.chipAvatar}>
+                {chipLabel(r).charAt(0).toUpperCase()}
+              </span>
+              {chipLabel(r)}
+              <button
+                type="button"
+                className={s.chipX}
+                aria-label={t.composer.removeRecipient(chipLabel(r))}
+                onClick={() => onChange(value.filter((x) => x !== r))}
+              >
+                <IconChipClose />
+              </button>
+            </span>
+          ))}
+          <Input
+            className={invalid !== null ? `${s.recipientInput} ${s.recipientInvalid}` : s.recipientInput}
+            autoFocus={autoFocus}
+            aria-describedby={invalid !== null ? errorId : undefined}
+            onKeyDown={(e) => {
+              if (
+                e.key === 'Enter' &&
+                text.trim() &&
+                !e.currentTarget.getAttribute('aria-activedescendant')
+              ) {
+                e.preventDefault();
+                commit();
+              } else if (e.key === 'Backspace' && !text && value.length) {
+                onChange(value.slice(0, -1));
+              }
+            }}
+            onFocus={() => setFocused(true)}
+            onBlur={() => {
+              setFocused(false);
               commit();
-            } else if (e.key === 'Backspace' && !text && value.length) {
-              onChange(value.slice(0, -1));
-            }
-          }}
-          onFocus={() => setFocused(true)}
-          onBlur={() => {
-            setFocused(false);
-            commit();
-          }}
-        />
-        {invalid !== null ? (
-          <span id={errorId} className={s.rowError}>
-            {tc.invalidAddress}
-          </span>
-        ) : null}
+            }}
+          />
+          {invalid !== null ? (
+            <span id={errorId} className={s.rowError}>
+              {tc.invalidAddress}
+            </span>
+          ) : null}
+        </div>
+        {trailing}
       </div>
-      {trailing}
       <Popover triggerRef={rowRef} placement="bottom start" className={s.popover} offset={4}>
         <ListBox className={s.suggestions} aria-label={t.composer.suggestions}>
           {(item: Suggestion) => (

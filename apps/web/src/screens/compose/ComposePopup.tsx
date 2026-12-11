@@ -14,7 +14,8 @@ import { useCompose } from './store.ts';
 export function ComposePopup() {
   const [state, setState] = useState<'loading' | 'lost' | 'open'>('loading');
   const asked = useRef<Promise<ComposeDraft | null> | null>(null);
-  const session = useCompose((st) => st.session);
+  // A window of its own holds one message.
+  const session = useCompose((st) => st.sessions[0] ?? null);
   const toast = useCompose((st) => st.toast);
   // The window of its own has no shell: the Assistant column opens here, beside the draft.
   useDockKeys();
@@ -49,7 +50,7 @@ export function ComposePopup() {
     <main className={s.popup}>
       {session ? (
         <>
-          <ComposePane />
+          <ComposePane session={session} />
           {dockOpen ? (
             <Suspense fallback={null}>
               <AssistantDock />

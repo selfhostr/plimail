@@ -1,21 +1,11 @@
-// Compose, from docs/design/Ecrire.dc.html: it takes the place of the reading pane, right of the list.
-// Shown while `useCompose().session` is set (see store.ts).
+// Compose, from docs/design/Ecrire.dc.html: the form of one open session of `useCompose().sessions` (store.ts),
+// in a floating window (ComposeWindow.tsx) or in a window of its own (ComposePopup.tsx).
 import { ApiError, route } from '@plimail/client';
 import { IconClose, IconTrash, Skeleton } from '@plimail/ui';
 import { useQuery } from '@tanstack/react-query';
-import { type DragEvent, type ReactNode, useEffect, useRef, useState } from 'react';
-import {
-  Button,
-  Dialog,
-  Heading,
-  Menu,
-  MenuItem,
-  MenuTrigger,
-  Modal,
-  ModalOverlay,
-  Popover,
-} from 'react-aria-components';
-import { defaultIdentity, type Identity, identitiesOf, identityOption } from '../../accounts/identities.ts';
+import { type DragEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { type Identity, identitiesOf, identityOption } from '../../accounts/identities.ts';
 import { replyIdentity } from '../../accounts/reply.ts';
 import { type Account, api, useAccounts } from '../../app/api.ts';
 import { formatDate } from '../../i18n/core.ts';
@@ -45,7 +35,9 @@ import {
   senderOf,
   undoDelayOf,
 } from './draft.ts';
-import { EditorBody, Toolbar, useComposeEditor } from './Editor.tsx';
+import { EditorBody, useComposeEditor } from './Editor.tsx';
+import { EncryptToggle } from './Encrypt.tsx';
+import { Toolbar } from './Formatting.tsx';
 import {
   base64Of,
   INLINE_MAX_BYTES,
@@ -60,7 +52,6 @@ import {
 } from './files.ts';
 import { watchHeldSend } from './held.ts';
 import {
-  IconChevronDown,
   IconChevronUp,
   IconMaximize,
   IconMinimize,
@@ -78,6 +69,7 @@ import { type Body, type ComposeMode, replyDraft } from './reply.ts';
 import { SendButton } from './SendButton.tsx';
 import { SignatureBlock } from './Signature.tsx';
 import { savedDraftOf } from './savedDraft.ts';
+import { pickSender } from './sender.ts';
 import { signatureOf } from './signature.ts';
 import { type ComposeSession, useCompose } from './store.ts';
 import { tc } from './strings.ts';
@@ -103,9 +95,7 @@ function usePreferences() {
   });
 }
 
-export function ComposePane() {
-  const session = useCompose((st) => st.session);
-  if (!session) return null;
+export function ComposePane({ session }: { session: ComposeSession }) {
   return <ComposeLoader key={session.key} session={session} />;
 }
 
@@ -153,6 +143,12 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
     retry: 1,
   });
   const title = isDraft ? t.composer.titleNew : titleOf(session.mode as ComposeMode, session.restore);
+  // Several windows of the same kind are several regions: each needs a name of its own (« Nouveau message (2) »).
+  const rank = useCompose((st) => {
+    const at = st.sessions.findIndex((x) => x.key === session.key);
+    return st.sessions.slice(0, Math.max(at, 0)).filter((x) => x.mode === session.mode).length;
+  });
+  const landmark = rank > 0 ? `${title} (${rank + 1})` : title;
 
   const failed =
     accounts.isError ||
@@ -161,7 +157,7 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
     (isDraft && (body.isError || files.isError));
   if (failed) {
     return (
-      <Frame title={title}>
+      <Frame title={title} sessionKey={session.key}>
         <p className={s.loadError} role="alert">
           {accounts.isError
             ? t.accountsError
@@ -183,7 +179,7 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
     !filesReady
   ) {
     return (
-      <Frame title={title}>
+      <Frame title={title} sessionKey={session.key}>
         <div className={s.loading} role="status" aria-label={isDraft ? tc.loadingFiles : t.loading}>
           <Skeleton width={260} />
           <Skeleton width={180} />
@@ -194,7 +190,9 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
   }
 
   const identities = identitiesOf(accounts.data);
-  const fallback = defaultIdentity(identities, prefs.data?.defaultSender)?.value ?? 'account:';
+  const pref = prefs.data?.defaultSender;
+  // A new message leaves from the mailbox it is written in; else from the default sender, else the first account.
+  const fallback = pickSender({ identities, box: session.box, pref }) ?? 'account:';
   let initial = session.restore ?? { ...emptyDraft(fallback), ...session.prefill };
   if (needsMessage && message.data) {
     const m = message.data;
@@ -206,9 +204,10 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
       initial = savedDraftOf(m, body.data ?? undefined, from, files.data ?? []);
     } else {
       const own = new Set(identities.map((i) => i.email.trim().toLowerCase()));
-      // The address the mail was sent to wins; a mail in an account that cannot send uses the default.
-      const received = replyIdentity(m, accounts.data);
-      const from = identities.some((i) => i.value === received) ? (received ?? fallback) : fallback;
+      // The address the mail was sent to wins; a mail in an account that cannot send falls back as a new one does.
+      const from =
+        pickSender({ identities, reply: replyIdentity(m, accounts.data), box: session.box, pref }) ??
+        fallback;
       initial = {
         ...replyDraft(session.mode as Exclude<ComposeMode, 'new'>, m, body.data ?? undefined, own, from),
         // A reply written by the assistant starts with its text.
@@ -220,7 +219,9 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
   initial = { ...initial, font: initial.font ?? composeFontOf(prefs.data) };
   return (
     <ComposeForm
+      sessionKey={session.key}
       title={title}
+      landmark={landmark}
       initial={initial}
       identities={identities}
       accounts={accounts.data}
@@ -232,6 +233,7 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
   );
 }
 
+/** The window's own controls, side by side at the right of its title: pop out, fold, enlarge, close. */
 function HeaderButtons({
   onPopOut,
   onClose,
@@ -242,8 +244,8 @@ function HeaderButtons({
 }) {
   const chrome = useChrome();
   return (
-    <>
-      {onPopOut && chrome ? (
+    <div className={s.windowControls}>
+      {onPopOut && chrome && !chrome.minimized ? (
         <Button className={s.iconBtn} aria-label={t.composer.popOut} onPress={onPopOut}>
           <IconPopOut />
         </Button>
@@ -271,19 +273,20 @@ function HeaderButtons({
       <Button className={s.iconBtn} aria-label={t.composer.close} onPress={onClose}>
         <IconClose />
       </Button>
-    </>
+    </div>
   );
 }
 
 /** The pane without a form yet (loading, error). */
-function Frame({ title, children }: { title: string; children: ReactNode }) {
+function Frame({ title, sessionKey, children }: { title: string; sessionKey: number; children: ReactNode }) {
   const close = useCompose((st) => st.closeCompose);
   const chrome = useChrome();
   return (
     <section aria-label={title} className={s.pane}>
-      <header className={s.header} onPointerDown={chrome?.onGripDown}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: dragging and unfolding by pointer; the buttons do both by keyboard. */}
+      <header className={s.header} onPointerDown={chrome?.onGripDown} onClick={chrome?.onHeaderClick}>
         <h2 className={s.title}>{title}</h2>
-        <HeaderButtons onClose={close} />
+        <HeaderButtons onClose={() => close(sessionKey)} />
       </header>
       {children}
     </section>
@@ -303,7 +306,11 @@ function errorText(err: unknown, fallback: string): string {
 }
 
 export function ComposeForm(props: {
+  /** The session of `useCompose` this form writes (store.ts). */
+  sessionKey: number;
   title: string;
+  /** The name of its region, told apart from the other windows'. */
+  landmark: string;
   initial: ComposeDraft;
   identities: Identity[];
   accounts: readonly Account[];
@@ -314,10 +321,24 @@ export function ComposeForm(props: {
   /** The message being answered or forwarded: what "Discuter" reads besides the draft. */
   replyToId?: string | undefined;
 }) {
-  const { title, initial, identities, accounts, notice, focusBody, undoSeconds, replyToId } = props;
-  const closeCompose = useCompose((st) => st.closeCompose);
+  const {
+    sessionKey,
+    title,
+    landmark,
+    initial,
+    identities,
+    accounts,
+    notice,
+    focusBody,
+    undoSeconds,
+    replyToId,
+  } = props;
+  const closeSession = useCompose((st) => st.closeCompose);
+  const closeCompose = () => closeSession(sessionKey);
   const showToast = useCompose((st) => st.showToast);
   const chrome = useChrome();
+  // Several windows can be open at once: their fields need ids of their own.
+  const uid = useId();
 
   const [draft, setDraft] = useState(initial);
   const [showCc, setShowCc] = useState(initial.cc.length + initial.bcc.length > 0);
@@ -330,6 +351,8 @@ export function ComposeForm(props: {
   /** Files just read: their check mark shows for a second, then the icon comes back. */
   const [justAdded, setJustAdded] = useState<ReadonlySet<string>>(new Set());
   const [dragging, setDragging] = useState(false);
+  /** The footer's lock: Envoyer sends the message encrypted with PGP. */
+  const [encrypt, setEncrypt] = useState(false);
   const [confirm, setConfirm] = useState<{ warnings: Warning[]; at: Date | null; encrypt: boolean } | null>(
     null,
   );
@@ -488,11 +511,11 @@ export function ComposeForm(props: {
   };
 
   /** Send now (`at` null) or later, once the checks pass and the warnings, if any, are confirmed. */
-  const request = (at: Date | null, encrypt = false) => {
+  const request = (at: Date | null) => {
     if (busy || confirm) return;
     const stop = blocked(encrypt);
     if (stop) return setError(stop);
-    if (at && pgpc.sign) return setError(pgp.compose.notScheduled);
+    if (at && (pgpc.sign || encrypt)) return setError(pgp.compose.notScheduled);
     const warnings = warningsOf(draftRef.current);
     if (warnings.length) return setConfirm({ warnings, at, encrypt });
     void (at ? doSchedule(at) : doSend(encrypt));
@@ -717,7 +740,7 @@ export function ComposeForm(props: {
 
   return (
     <section
-      aria-label={title}
+      aria-label={landmark}
       className={s.pane}
       data-compose-pane=""
       onKeyDown={(e) => {
@@ -750,8 +773,10 @@ export function ComposeForm(props: {
         addFiles([...e.dataTransfer.files]);
       }}
     >
-      <header className={s.header} onPointerDown={chrome?.onGripDown}>
-        <h2 className={s.title}>{title}</h2>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: dragging and unfolding by pointer; the buttons do both by keyboard. */}
+      <header className={s.header} onPointerDown={chrome?.onGripDown} onClick={chrome?.onHeaderClick}>
+        {/* Folded among others, a window is told apart by its subject. */}
+        <h2 className={s.title}>{chrome?.minimized && draft.subject.trim() ? draft.subject : title}</h2>
         <HeaderButtons onPopOut={popOut} onClose={() => void close()} />
       </header>
       <input
@@ -779,65 +804,67 @@ export function ComposeForm(props: {
             }
           }}
         >
-          <div className={s.row}>
-            <span aria-hidden="true" className={s.label}>
-              {t.composer.from}
-            </span>
-            <Picker
-              id="compose-from"
-              label={t.composer.from}
-              value={draft.from}
-              options={identities.map((i) => ({ value: i.value, label: identityOption(i) }))}
-              onChange={(from) => update({ from })}
-            />
-          </div>
-          <RecipientRow
-            field="to"
-            label={t.composer.to}
-            value={draft.to}
-            onChange={(to) => update({ to })}
-            onInvalid={(text) => setInvalid((v) => ({ ...v, to: text }))}
-            onDropChip={moveChip('to')}
-            autoFocus={!focusBody && draft.to.length === 0}
-            trailing={
-              showCc ? null : (
-                // A plain button: a React Aria one inside the combobox would become its trigger.
-                <button type="button" className={s.ccToggle} onClick={() => setShowCc(true)}>
-                  {t.composer.ccBcc}
-                </button>
-              )
-            }
-          />
-          {showCc && (
-            <>
-              <RecipientRow
-                field="cc"
-                label={t.composer.cc}
-                value={draft.cc}
-                onChange={(cc) => update({ cc })}
-                onInvalid={(text) => setInvalid((v) => ({ ...v, cc: text }))}
-                onDropChip={moveChip('cc')}
+          <div className={s.fields}>
+            <div className={s.row}>
+              <span aria-hidden="true" className={s.label}>
+                {t.composer.from}
+              </span>
+              <Picker
+                id={`${uid}-from`}
+                label={t.composer.from}
+                value={draft.from}
+                options={identities.map((i) => ({ value: i.value, label: identityOption(i) }))}
+                onChange={(from) => update({ from })}
               />
-              <RecipientRow
-                field="bcc"
-                label={t.composer.bcc}
-                value={draft.bcc}
-                onChange={(bcc) => update({ bcc })}
-                onInvalid={(text) => setInvalid((v) => ({ ...v, bcc: text }))}
-                onDropChip={moveChip('bcc')}
-              />
-            </>
-          )}
-          <div className={s.row}>
-            <label htmlFor="compose-subject" className={s.label}>
-              {t.composer.subject}
-            </label>
-            <input
-              id="compose-subject"
-              className={s.subject}
-              value={draft.subject}
-              onChange={(e) => update({ subject: e.target.value })}
+            </div>
+            <RecipientRow
+              field="to"
+              label={t.composer.to}
+              value={draft.to}
+              onChange={(to) => update({ to })}
+              onInvalid={(text) => setInvalid((v) => ({ ...v, to: text }))}
+              onDropChip={moveChip('to')}
+              autoFocus={!focusBody && draft.to.length === 0}
+              trailing={
+                showCc ? null : (
+                  // A plain button: a React Aria one inside the combobox would become its trigger.
+                  <button type="button" className={s.ccToggle} onClick={() => setShowCc(true)}>
+                    {t.composer.ccBcc}
+                  </button>
+                )
+              }
             />
+            {showCc && (
+              <>
+                <RecipientRow
+                  field="cc"
+                  label={t.composer.cc}
+                  value={draft.cc}
+                  onChange={(cc) => update({ cc })}
+                  onInvalid={(text) => setInvalid((v) => ({ ...v, cc: text }))}
+                  onDropChip={moveChip('cc')}
+                />
+                <RecipientRow
+                  field="bcc"
+                  label={t.composer.bcc}
+                  value={draft.bcc}
+                  onChange={(bcc) => update({ bcc })}
+                  onInvalid={(text) => setInvalid((v) => ({ ...v, bcc: text }))}
+                  onDropChip={moveChip('bcc')}
+                />
+              </>
+            )}
+            <div className={s.row}>
+              <label htmlFor={`${uid}-subject`} className={s.label}>
+                {t.composer.subject}
+              </label>
+              <input
+                id={`${uid}-subject`}
+                className={s.subject}
+                value={draft.subject}
+                onChange={(e) => update({ subject: e.target.value })}
+              />
+            </div>
           </div>
 
           {assistant.panel}
@@ -897,6 +924,7 @@ export function ComposeForm(props: {
             <span className={error ? s.statusError : s.status} role={error ? 'alert' : 'status'}>
               {status}
             </span>
+            <EncryptToggle on={encrypt} reason={pgpc.cannotEncrypt} onChange={setEncrypt} />
             <Button className={s.iconBtn} aria-label={t.composer.deleteDraft} onPress={askDelete}>
               <IconTrash />
             </Button>
@@ -908,12 +936,7 @@ export function ComposeForm(props: {
               onChange={update}
               onSign={pgpc.setSign}
             />
-            <SendButton
-              busy={busy}
-              encrypted={{ reason: pgpc.cannotEncrypt }}
-              onSchedule={(at) => request(at)}
-              onEncrypted={() => request(null, true)}
-            />
+            <SendButton busy={busy} onSchedule={(at) => request(at)} />
           </footer>
         </form>
       </div>

@@ -8,7 +8,7 @@ import { resetAiMock } from '../../mocks/aiFixtures.ts';
 import { id } from '../../mocks/fixtures.ts';
 import * as mail from '../../mocks/mailFixtures.ts';
 import { renderApp } from '../../test/renderApp.tsx';
-import { useCompose } from '../compose/store.ts';
+import { currentSession, useCompose } from '../compose/store.ts';
 import { DOCK_MAX_CONVERSATIONS, loadConversation, resetDock, saveConversation } from './dock.ts';
 
 const thread = id(7001);
@@ -33,7 +33,7 @@ beforeEach(() => {
   resetDock();
   chatRequests.length = 0;
   setChatPace(0);
-  useCompose.setState({ session: null });
+  useCompose.setState({ sessions: [] });
 });
 afterEach(() => setChatPace(10));
 
@@ -113,9 +113,9 @@ describe('the Assistant column', () => {
     const { panel } = await openOn(`/mail?m=${thread}`);
     await userEvent.type(field(panel), 'Propose une réponse{Enter}');
     const reply = await within(panel).findByRole('button', { name: 'Répondre avec ce texte' });
-    expect(useCompose.getState().session).toBeNull();
+    expect(currentSession()).toBeNull();
     await userEvent.click(reply);
-    const session = useCompose.getState().session;
+    const session = currentSession();
     expect(session?.mode).toBe('reply');
     expect(session?.messageId).toBe(thread);
     expect(session?.prefill?.text).toBe('Bonjour,\n\nJe valide, vous pouvez lancer ce soir.\n\nMerci,');
@@ -138,7 +138,7 @@ describe('the Assistant column', () => {
     await within(panel).findByText(/je réponds à votre question seule/);
     expect(chatRequests[0]?.context).toEqual({ draft: null, replyTo: null, message: null });
     await userEvent.click(within(panel).getByRole('button', { name: 'Nouveau mail avec ce texte' }));
-    expect(useCompose.getState().session?.mode).toBe('new');
+    expect(currentSession()?.mode).toBe('new');
     fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Assistant' })).toBeNull());
   });

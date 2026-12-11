@@ -1,7 +1,14 @@
 // push.* (specs/api/push.md) on a real schema, and the new-mail push to native app installs through a mocked relay.
 import { randomUUID } from 'node:crypto';
-import { createNewMailNotifier, MAX_PUSH_DEVICES, PushDeviceStore, PushStore } from '@plimail/push';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  createNewMailNotifier,
+  MAX_PUSH_DEVICES,
+  openXWing,
+  PushDeviceStore,
+  PushStore,
+  xwingKeyPair,
+} from '@plimail/push';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PgSessionStore } from '../pgSessionStore.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../testing.ts';
@@ -303,7 +310,7 @@ describe('new mail to native apps through a mocked relay', () => {
       devices: new PushDeviceStore(t.db),
       send: async (target, body) => {
         if (target.endpoint === endpoint('gone')) throw Object.assign(new Error('gone'), { statusCode: 410 });
-        relayed.push({ endpoint: target.endpoint, body: JSON.parse(body) });
+        relayed.push({ endpoint: target.endpoint, body: JSON.parse(String(body)) });
       },
       log: { warn: () => {}, error: () => {} },
       retry: { delays: [], sleep: async () => {} },
@@ -350,5 +357,95 @@ describe('new mail to native apps through a mocked relay', () => {
       1,
     );
     expect(relayed).toEqual([]);
+  });
+});
+
+describe('the X-Wing key of an install (post-quantum layer)', () => {
+  const pair = xwingKeyPair(Buffer.alloc(32, 7));
+  const XWING = Buffer.from(pair.publicKey).toString('base64url');
+  const keys = (xwing?: string) => ({
+    p256dh: P256DH,
+    auth: AUTH,
+    ...(xwing === undefined ? {} : { xwing }),
+  });
+  const stored = async (ep: string) =>
+    (await q('SELECT xwing_key FROM push_devices WHERE endpoint = $1', [ep]))[0]?.xwing_key;
+
+  it('refuses a key that is not one, as it refuses bad Web Push keys', async () => {
+    const w = await world();
+    for (const bad of [
+      XWING.slice(0, -2),
+      Buffer.alloc(1216, 0xff).toString('base64url'), // fails ML-KEM's modulus check
+      `${XWING.slice(0, -1)}=`,
+    ]) {
+      expect((await w.call('POST', '/api/push/devices', reg({ keys: keys(bad) }))).status).toBe(400);
+    }
+  });
+
+  it('without the xwing_key column, registers the install for RFC 8291 and warns', async () => {
+    const w = await world();
+    const warn = vi.spyOn(w.deps.log, 'warn');
+    const res = await w.call('POST', '/api/push/devices', reg({ platform: 'ios', keys: keys(XWING) }));
+    expect(res.status).toBe(200);
+    expect(warn).toHaveBeenCalledWith(
+      { userId: w.ann },
+      'push: X-Wing key not kept, push_devices has no xwing_key column yet',
+    );
+    const [target] = await new PushDeviceStore(t.db).targets(w.ann);
+    expect(target?.xwing).toBeNull();
+  });
+
+  describe('once the column exists', () => {
+    // What the pending migration adds (a nullable TEXT column), on this test's database only.
+    beforeAll(async () => {
+      await q('ALTER TABLE push_devices ADD COLUMN IF NOT EXISTS xwing_key TEXT');
+    });
+
+    it('keeps the key, and a registration without one clears it', async () => {
+      const w = await world();
+      const warn = vi.spyOn(w.deps.log, 'warn');
+      await w.call('POST', '/api/push/devices', reg({ platform: 'ios', keys: keys(XWING) }));
+      expect(await stored(endpoint(1))).toBe(XWING);
+      expect(warn).not.toHaveBeenCalled();
+      const [target] = await new PushDeviceStore(t.db).targets(w.ann);
+      expect(target?.xwing).toBe(XWING);
+      await w.call('POST', '/api/push/devices', reg({ platform: 'ios', keys: keys() }));
+      expect(await stored(endpoint(1))).toBeNull();
+    });
+
+    it('new mail reaches the X-Wing install sealed, and the Android one as JSON', async () => {
+      const w = await world();
+      const [acc] = await q(
+        "INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'Ann', 'ann@example.org') RETURNING id",
+        [w.ann],
+      );
+      await w.call('POST', '/api/push/devices', reg({ platform: 'ios', keys: keys(XWING), previews: true }));
+      await w.call('POST', '/api/push/devices', reg({ endpoint: endpoint(2) }));
+      const relayed: Record<string, string | Buffer> = {};
+      const notifier = createNewMailNotifier({
+        store: new PushStore(t.db),
+        devices: new PushDeviceStore(t.db),
+        send: async (target, body) => {
+          relayed[target.endpoint] = body;
+        },
+        log: { warn: () => {}, error: () => {} },
+        retry: { delays: [], sleep: async () => {} },
+      });
+      await notifier.notifyNewMail(
+        w.ann,
+        acc?.id as string,
+        [{ id: 'msg-1', subject: 'Secret plans', fromName: 'Eve', fromEmail: 'eve@example.org' }],
+        1,
+      );
+      const ios = relayed[endpoint(1)];
+      expect(Buffer.isBuffer(ios)).toBe(true);
+      expect(String(ios)).not.toContain('Secret plans');
+      expect(JSON.parse(openXWing(pair.seed, ios as Buffer).toString('utf8'))).toMatchObject({
+        messageId: 'msg-1',
+        from: 'Eve',
+        subject: 'Secret plans',
+      });
+      expect(JSON.parse(String(relayed[endpoint(2)]))).toMatchObject({ messageId: 'msg-1' });
+    });
   });
 });

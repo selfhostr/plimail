@@ -28,6 +28,11 @@ export type PushDevicesTable = {
   locale: string;
   /** Whether the push may carry the sender and subject. Off by default: the app fetches the message. */
   previews: Generated<boolean>;
+  /**
+   * The install's X-Wing public key (base64url), for the post-quantum layer (xwing.ts). A column added by a
+   * later migration: until it runs the store neither writes nor reads it (`supportsXWing`).
+   */
+  xwing_key?: string | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
   last_push_at: Date | null;
@@ -52,6 +57,11 @@ export type PushDeviceTarget = {
   p256dh: string;
   auth: string;
   previews: boolean;
+  /**
+   * The install's X-Wing public key (base64url, 1216 bytes), when it registered one: its pushes get the
+   * post-quantum layer (xwing.ts).
+   */
+  xwing?: string | null;
 };
 
 /** What the device list shows: no endpoint and no keys (capabilities). */
@@ -77,6 +87,8 @@ export type PushDeviceInput = {
   appVersion: string;
   locale: string;
   previews: boolean;
+  /** The X-Wing public key (base64url, 1216 bytes); null or absent: RFC 8291 only. */
+  xwing?: string | null;
 };
 
 /** Native app installs per user; one more is refused (409) until the user removes one. */
@@ -136,6 +148,9 @@ export class PushDeviceStore {
    * Null when the user already has MAX_PUSH_DEVICES other installs.
    */
   async upsert(userId: string, input: PushDeviceInput): Promise<PushDeviceInfo | null> {
+    // Asked before the transaction: on a single connection (PGlite) a query beside it would wait for it.
+    // A registration without a key clears the previous one: the app no longer has it, or never had it.
+    const xwing = (await this.supportsXWing()) ? { xwing_key: input.xwing ?? null } : {};
     return this.db.transaction().execute(async (trx) => {
       // Serializes the count and the insert per user: two registrations at once cannot pass the cap together.
       await sql`SELECT pg_advisory_xact_lock(hashtext('push_devices'), hashtext(${userId}))`.execute(trx);
@@ -162,6 +177,7 @@ export class PushDeviceStore {
         app_version: input.appVersion,
         locale: input.locale,
         previews: input.previews,
+        ...xwing,
       };
       // ON CONFLICT also takes the row over when another user's registration of the same endpoint raced ours.
       const row = await trx
@@ -250,8 +266,9 @@ export class PushDeviceStore {
       AND encode(sha256(convert_to(s.id, 'UTF8')), 'hex') = d.session_hash
       AND s.expires_at > NOW()
       AND COALESCE((s.data->>'sessionEpoch')::int, 0) >= ${epoch})`;
+    const xwing = (await this.supportsXWing()) ? sql`d.xwing_key` : sql`NULL`;
     const { rows } = await sql<PushDeviceTarget & { valid: boolean }>`
-      SELECT d.id, d.endpoint, d.p256dh, d.auth, d.previews,
+      SELECT d.id, d.endpoint, d.p256dh, d.auth, d.previews, ${xwing} AS xwing,
         CASE WHEN d.device_token_id IS NOT NULL THEN ${tokenValid}
              WHEN d.session_hash IS NOT NULL THEN ${sessionValid}
              ELSE false END AS valid
@@ -272,6 +289,22 @@ export class PushDeviceStore {
     );
     this.deviceTokensSeen = !!rows[0]?.t;
     return this.deviceTokensSeen;
+  }
+
+  private xwingSeen = false;
+
+  /**
+   * Whether `push_devices` has its `xwing_key` column (its migration has run): without it the X-Wing key of
+   * a registration is not kept and every push is RFC 8291 only. Once the column exists it stays.
+   */
+  async supportsXWing(): Promise<boolean> {
+    if (this.xwingSeen) return true;
+    const { rows } = await sql<{ n: number }>`SELECT 1 AS n FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = 'push_devices' AND column_name = 'xwing_key'`.execute(
+      this.db,
+    );
+    this.xwingSeen = rows.length > 0;
+    return this.xwingSeen;
   }
 
   /** Installs the relay said are gone (404/410): the app was uninstalled or its token was renewed. */

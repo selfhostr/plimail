@@ -40907,6 +40907,12 @@
                 "minLength": 22,
                 "maxLength": 24,
                 "pattern": "^[A-Za-z0-9_-]+$"
+              },
+              "xwing": {
+                "type": "string",
+                "minLength": 1622,
+                "maxLength": 1622,
+                "pattern": "^[A-Za-z0-9_-]+$"
               }
             },
             "required": [

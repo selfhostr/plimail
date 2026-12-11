@@ -3,6 +3,7 @@ import type { Database, Logger } from '@plimail/core';
 import {
   type BodyGuard,
   getStoredBody,
+  isStoredBody,
   keepBodySettled,
   needsCidRefetch,
   needsImageRefetch,
@@ -161,7 +162,13 @@ export function createBodyService(deps: BodyServiceDeps) {
   }
 
   function present(stored: StoredBody): ServedBody {
-    return { ...stored, html: withoutCidMarker(stored.html), pgp: pgpOfStored(stored) };
+    // An empty text only marks a body of attachments as fetched (storeBody): there is no text to show.
+    return {
+      ...stored,
+      html: withoutCidMarker(stored.html),
+      text: stored.text || null,
+      pgp: pgpOfStored(stored),
+    };
   }
 
   /** Body fetches under way, by row id: a second caller for the same row waits for the first. */
@@ -184,11 +191,9 @@ export function createBodyService(deps: BodyServiceDeps) {
 
   async function loadBody(ref: BodyRef, background: boolean): Promise<ServedBody> {
     const stored = await getStoredBody(db, ref.id);
-    const hasBody =
-      !!stored && (stored.html !== null || stored.text !== null || stored.attachments.length > 0);
     if (
       stored &&
-      hasBody &&
+      isStoredBody(stored) &&
       !needsCidRefetch(stored.html) &&
       !needsImageRefetch(stored.html, stored.attachments)
     ) {

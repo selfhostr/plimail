@@ -94,6 +94,7 @@ import { RENDER_HEADERS, renderDocument } from '../mail/render.ts';
 import { SearchTimeoutError, searchMessages, suggestContacts } from '../mail/search.ts';
 import { changeSnooze, parseSnoozeUntil, snooze, unsnooze } from '../mail/snooze.ts';
 import { enabledAccounts, ownedAccount, ownedMessage, ownedMessages, refOf } from '../mail/store.ts';
+import { archiveThreads, trashThreads } from '../mail/threadActions.ts';
 import {
   THUMBNAIL_MAX_INPUT_BYTES,
   type ThumbnailSize,
@@ -1032,6 +1033,20 @@ function registerActions(api: Api, ctx: MailContext) {
     async (c, { body }) =>
       c.json({ ok: true as const, ...(await bulkArchive(ctx, c.get('userId'), body.ids)) }),
     { onInvalid: bulkInvalid('Invalid message IDs') },
+  );
+
+  api.route(
+    actionRoute('mail.archiveThreads'),
+    async (c, { body }) =>
+      c.json({ ok: true as const, ...(await archiveThreads(ctx, c.get('userId'), body.threads)) }),
+    { onInvalid: fixed('Invalid threads') },
+  );
+
+  api.route(
+    actionRoute('mail.trashThreads'),
+    async (c, { body }) =>
+      c.json({ ok: true as const, ...(await trashThreads(ctx, c.get('userId'), body.threads)) }),
+    { onInvalid: fixed('Invalid threads') },
   );
 
   api.route(

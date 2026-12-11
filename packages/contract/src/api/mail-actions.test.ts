@@ -56,6 +56,21 @@ const ok: Record<string, { status: number; body: unknown }> = {
     },
   },
   'mail.bulkArchive': { status: 200, body: { ok: true, archived: [A], noArchiveFolder: [ACCOUNT] } },
+  'mail.archiveThreads': {
+    status: 200,
+    body: {
+      ok: true,
+      threads: [{ threadId: '<root@x>', folder: 'INBOX', accountId: ACCOUNT, ids: [A, B], moved: [A, B] }],
+      noArchiveFolder: [],
+    },
+  },
+  'mail.trashThreads': {
+    status: 200,
+    body: {
+      ok: true,
+      threads: [{ threadId: '<root@x>', folder: 'INBOX', accountId: null, ids: [A], moved: [] }],
+    },
+  },
   'mail.copyMessage': { status: 200, body: { ok: true, uid: null } },
   'mail.markSpam': { status: 200, body: { ok: true, folder: 'Junk', newUid: 4812 } },
   'mail.markHam': { status: 200, body: { ok: true, alreadyInFolder: true, folder: 'INBOX' } },
@@ -151,6 +166,20 @@ describe('mail action bodies', () => {
     expect(body?.safeParse({ ids: [A], folder: 'Archive' }).success).toBe(false);
     expect(body?.safeParse({ ids: [A], accountId: 'nope', folder: 'Archive' }).success).toBe(false);
     expect(body?.safeParse({ ids: [A], accountId: ACCOUNT, folder: '' }).success).toBe(false);
+  });
+
+  it('names a conversation by its thread key and folder, 1..100 of them, the account optional', () => {
+    for (const id of ['mail.archiveThreads', 'mail.trashThreads']) {
+      const body = route(id).body;
+      const one = { threadId: '<root@x>', folder: 'INBOX' };
+      expect(body?.safeParse({ threads: [one] }).success).toBe(true);
+      expect(body?.safeParse({ threads: [{ ...one, accountId: ACCOUNT }] }).success).toBe(true);
+      expect(body?.safeParse({ threads: [] }).success).toBe(false);
+      expect(body?.safeParse({ threads: Array(101).fill(one) }).success).toBe(false);
+      expect(body?.safeParse({ threads: [{ ...one, threadId: '' }] }).success).toBe(false);
+      expect(body?.safeParse({ threads: [{ threadId: '<root@x>' }] }).success).toBe(false);
+      expect(body?.safeParse({ threads: [{ ...one, accountId: 'nope' }] }).success).toBe(false);
+    }
   });
 
   it('answers the sync triggers with an empty body', () => {

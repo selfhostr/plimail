@@ -9,11 +9,14 @@ export {
   type PushDeviceTarget,
 } from './devices.ts';
 export {
+  deviceBody,
   fanOutToDevices,
   isTransient,
+  MAX_XWING_PAYLOAD_JSON_BYTES,
   type MobileFanoutDeps,
   type MobilePushPayload,
   mobileNewMailPayload,
+  payloadBudget,
   type RetryOptions,
   sendWithRetry,
 } from './mobile.ts';
@@ -50,3 +53,4 @@ export {
 } from './sender.ts';
 export { type AccountAlertState, PushStore, type Subscription } from './store.ts';
 export { loadVapid, type Vapid } from './vapid.ts';
+export { isXWingPublicKey, openXWing, sealXWing, XWING_PUBLIC_KEY_BYTES, xwingKeyPair } from './xwing.ts';

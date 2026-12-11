@@ -2,7 +2,7 @@
 // query is scoped by the session user (INV-24). The app's FCM or APNs token never reaches this instance:
 // the app registers with the relay itself and gives us the relay endpoint and its Web Push keys.
 import { pushRoutes } from '@plimail/contract';
-import { PushDeviceStore } from '@plimail/push';
+import { isXWingPublicKey, PushDeviceStore } from '@plimail/push';
 import type { Context } from 'hono';
 import type { AppDeps, AppEnv } from '../env.ts';
 import type { Api } from '../route.ts';
@@ -97,6 +97,17 @@ export function registerPushRoutes(api: Api): void {
         refused(c, 'invalid_keys');
         return c.json({ error: 'Invalid push keys.' }, 400);
       }
+      if (body.keys.xwing !== undefined && !isXWingPublicKey(body.keys.xwing)) {
+        refused(c, 'invalid_xwing_key');
+        return c.json({ error: 'Invalid push keys.' }, 400);
+      }
+      // The pushes of this install would be RFC 8291 only while the app believes otherwise: say so.
+      if (body.keys.xwing !== undefined && !(await store.supportsXWing())) {
+        api.deps.log.warn(
+          { userId: c.get('userId') },
+          'push: X-Wing key not kept, push_devices has no xwing_key column yet',
+        );
+      }
       // The install lives as long as the sign-in that registered it: the device token of a bearer request
       // (auth/bearer.ts sets `session.deviceId`), else the cookie session. Never an id from the body.
       const session = c.get('session') as { id: string | null; deviceId?: string | null };
@@ -114,6 +125,7 @@ export function registerPushRoutes(api: Api): void {
         endpoint: body.endpoint,
         p256dh: body.keys.p256dh,
         auth: body.keys.auth,
+        xwing: body.keys.xwing ?? null,
         signIn,
         appVersion: body.appVersion,
         locale: body.locale,

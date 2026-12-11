@@ -3,7 +3,16 @@ import { readFileSync } from 'node:fs';
 import { globalAgent, createServer as httpsServer, type Server } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { getRequestListener } from '@hono/node-server';
-import { newMailPayload, type PushSender, webPushSender } from '@plimail/push';
+import {
+  deviceBody,
+  MAX_XWING_PAYLOAD_JSON_BYTES,
+  mobileNewMailPayload,
+  newMailPayload,
+  openXWing,
+  type PushSender,
+  webPushSender,
+  xwingKeyPair,
+} from '@plimail/push';
 import type { Hono } from 'hono';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createRelay } from '../src/app.ts';
@@ -104,6 +113,47 @@ describe('end to end', () => {
     expect(call?.headers[':path']).toBe(`/3/device/${token}`);
     const clear = decryptAes128gcm(Buffer.from(String(call?.body.p), 'base64url'), device);
     expect(JSON.parse(clear.toString('utf8'))).toEqual(payload);
+  });
+
+  it('APNs: the largest push with the X-Wing layer passes the relay and fits APNs, and opens on the phone', async () => {
+    const device = deviceKeys();
+    const xwing = xwingKeyPair(randomBytes(32));
+    const token = 'ab'.repeat(32);
+    const { endpoint } = await registerDevice({ platform: 'apns', deviceToken: token });
+    const big = mobileNewMailPayload(
+      '6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b',
+      'INBOX',
+      [
+        {
+          id: '0190f3c2-9a1b-7c3d-8e4f-5a6b7c8d9e0f',
+          fromName: 'É'.repeat(900),
+          fromEmail: null,
+          subject: '😀'.repeat(900),
+        },
+      ],
+      Number.MAX_SAFE_INTEGER,
+      true,
+      Number.MAX_SAFE_INTEGER,
+      'Le texte du message '.repeat(100),
+      MAX_XWING_PAYLOAD_JSON_BYTES,
+    );
+    const target = {
+      id: 'i1',
+      endpoint,
+      p256dh: device.p256dh,
+      auth: device.auth,
+      previews: true,
+      xwing: Buffer.from(xwing.publicKey).toString('base64url'),
+    };
+    const body = deviceBody(target, JSON.stringify(big), { warn: () => {} }, 'u1');
+    expect(Buffer.isBuffer(body)).toBe(true);
+    await sender(target, body);
+
+    const call = apnsFake.state.calls.at(-1);
+    expect(call?.headers[':path']).toBe(`/3/device/${token}`);
+    expect(Buffer.byteLength(JSON.stringify(call?.body))).toBeLessThanOrEqual(4096);
+    const frame = decryptAes128gcm(Buffer.from(String(call?.body.p), 'base64url'), device);
+    expect(JSON.parse(openXWing(xwing.seed, frame).toString('utf8'))).toEqual(big);
   });
 
   it('an uninstalled app makes the sender see 410, so packages/push drops the subscription', async () => {

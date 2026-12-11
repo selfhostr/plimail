@@ -101,15 +101,17 @@ for (const theme of ['dark', 'light'] as const) {
       const by = page.getByRole('link', { name: 'par Plimail' });
       await expect(by).toHaveText('par Plimail');
       await expect(by).toHaveAttribute('href', 'https://plimail.kxn.ch');
-      expect((await style(by, ['font-size']))['font-size']).toBe('11px');
+      expect((await style(by, ['font-size']))['font-size']).toBe('12px');
+      const barBox = await by.locator('xpath=..').boundingBox();
       const name = page
         .getByRole('button', { name: /^Noé ?Profil et réglages$/ })
         .locator('span[aria-hidden]')
         .nth(1);
       const [nb, bb] = await Promise.all([name.boundingBox(), by.boundingBox()]);
       expect(bb?.y ?? 0).toBeGreaterThanOrEqual((nb?.y ?? 0) + (nb?.height ?? 0) - 1);
-      const pad = Number.parseFloat((await style(by, ['padding-left']))['padding-left'] ?? '0');
-      expect(Math.abs((bb?.x ?? 0) + pad - (nb?.x ?? 0))).toBeLessThanOrEqual(1);
+      expect(bb?.y ?? 0).toBeGreaterThanOrEqual(barBox?.y ?? 0);
+      expect((bb?.y ?? 0) + (bb?.height ?? 0)).toBeLessThanOrEqual((barBox?.y ?? 0) + (barBox?.height ?? 0));
+      expect(Math.abs((bb?.x ?? 0) - (nb?.x ?? 0))).toBeLessThanOrEqual(1);
       await page.screenshot({
         path: join(outDir, `bar-${theme}.png`),
         clip: { x: 0, y: 800, width: 330, height: 100 },

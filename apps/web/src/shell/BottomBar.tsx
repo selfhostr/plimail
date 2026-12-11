@@ -25,20 +25,16 @@ export function BottomBar({ app }: { app: AppId }) {
   const name = user ? (user.displayName ?? user.username) : '';
   return (
     <div className={s.bar}>
-      <div className={s.who}>
-        <ProfileMenu
-          name={name}
-          label={t.profile}
-          className={cx(s.profile, app === 'settings' && s.active)}
-          avatarClass={s.avatar}
-          nameClass={s.name}
-        />
-        {name ? (
-          <a className={s.by} href={BY_URL} target="_blank" rel="noreferrer">
-            {t.profileBy}
-          </a>
-        ) : null}
-      </div>
+      <div className={s.row}>
+        <div className={s.who}>
+          <ProfileMenu
+            name={name}
+            label={t.profile}
+            className={cx(s.profile, app === 'settings' && s.active)}
+            avatarClass={s.avatar}
+            nameClass={s.name}
+          />
+        </div>
       <NotificationBell />
       <nav aria-label={t.apps} className={s.apps}>
         {apps
@@ -54,6 +50,12 @@ export function BottomBar({ app }: { app: AppId }) {
             />
           ))}
       </nav>
+      </div>
+      {name ? (
+        <a className={s.by} href={BY_URL} target="_blank" rel="noreferrer">
+          {t.profileBy}
+        </a>
+      ) : null}
     </div>
   );
 }

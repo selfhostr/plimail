@@ -92,14 +92,12 @@ struct AgendaView: View {
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            if mode != .day {
-                FloatingButton(symbol: "plus", title: nil, label: String(localized: "Nouvel événement")) {
-                    creatingAt = nil
-                    creating = true
-                }
-                .disabled(!canCreate)
-                .accessibilityIdentifier("newEventButton")
+            FloatingButton(symbol: "plus", title: nil, label: String(localized: "Nouvel événement")) {
+                creatingAt = nil
+                creating = true
             }
+            .disabled(!canCreate)
+            .accessibilityIdentifier("newEventButton")
         }
         .onAppear { if mode == .list { mode = .day } }
         .task(id: LoadKey(start: range.start, end: range.end)) { await load() }
@@ -146,33 +144,9 @@ struct AgendaView: View {
             : month.formatted(.dateTime.month(.wide).year())).capitalizedFirst
     }
 
-    /// "Vendredi 11" with the month in grey, and the search and new-event buttons: the header of the day view.
-    private var dayTitle: some View {
-        HStack(spacing: 4) {
-            Text(
-                "\(Text(selected.formatted(.dateTime.weekday(.wide).day()).capitalizedFirst).fontWeight(.semibold).foregroundStyle(Color.ink)) \(Text(selected.formatted(.dateTime.month(.wide))).foregroundStyle(Color.ink2))"
-            )
-                .font(.system(size: 22))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("agendaTitle")
-            Spacer(minLength: 0)
-            IconButton(symbol: "magnifyingglass", label: String(localized: "Rechercher"), size: 20) { searching = true }
-                .accessibilityIdentifier("agendaSearchButton")
-            IconButton(symbol: "plus", label: String(localized: "Nouvel événement"), size: 20) {
-                creatingAt = nil
-                creating = true
-            }
-            .disabled(!canCreate)
-            .accessibilityIdentifier("newEventButton")
-        }
-        .padding(.trailing, -8)
-    }
-
     private var header: some View {
-        VStack(alignment: .leading, spacing: mode == .day ? 12 : 14) {
-            if mode == .day { dayTitle } else { titleRow }
+        VStack(alignment: .leading, spacing: 14) {
+            titleRow
             Picker("Vue", selection: $mode) {
                 ForEach(AgendaMode.allCases.filter { $0 != .list }) { Text($0.title).tag($0) }
             }
@@ -182,7 +156,7 @@ struct AgendaView: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
-        .padding(.bottom, mode == .day ? 0 : 8)
+        .padding(.bottom, 8)
     }
 
     private var titleRow: some View {
@@ -205,6 +179,10 @@ struct AgendaView: View {
                     Task { await sync() }
                 }
                 .disabled(syncing)
+                IconButton(symbol: "magnifyingglass", label: String(localized: "Rechercher"), size: 18, color: .ink2) {
+                    searching = true
+                }
+                .accessibilityIdentifier("agendaSearchButton")
                 .padding(.trailing, -10)
             }
         }
@@ -549,7 +527,7 @@ private struct NewEventSheet: View {
                 }
             }
         }
-        .tint(Color.info)
+        .tint(Color.ink)
         .presentationBackground(Color.canvas)
     }
 

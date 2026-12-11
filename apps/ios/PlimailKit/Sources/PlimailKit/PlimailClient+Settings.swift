@@ -1,5 +1,6 @@
 public import Foundation
 internal import OpenAPIRuntime
+public import PlimailWidgetData
 
 // The calls of the settings screens: signatures, the lock PIN and the user's preferences (quiet hours, the
 // delay of the automatic lock).
@@ -69,9 +70,12 @@ public struct MailPreferences: Sendable, Hashable {
     /// The sender's address beside their name, in the list and in the reader, so that a display name cannot pass
     /// for someone else's (`showSenderAddress`, on unless the user turned it off).
     public var showSenderAddress: Bool
+    /// The clock of every time shown (`timeFormat`): the phone's, 24 or 12 hours.
+    public var timeFormat: TimeFormat
 
-    public init(showSenderAddress: Bool = true) {
+    public init(showSenderAddress: Bool = true, timeFormat: TimeFormat = .auto) {
         self.showSenderAddress = showSenderAddress
+        self.timeFormat = timeFormat
     }
 }
 
@@ -160,7 +164,10 @@ extension PlimailClient {
         try await signedIn {
             switch try await client.authGetPreferences() {
             case .ok(let ok):
-                return MailPreferences(showSenderAddress: try ok.body.json.showSenderAddress ?? true)
+                let preferences = try ok.body.json
+                return MailPreferences(
+                    showSenderAddress: preferences.showSenderAddress ?? true,
+                    timeFormat: TimeFormat(preference: preferences.timeFormat?.rawValue))
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case let other: throw Self.rejection(other)
             }
@@ -169,6 +176,10 @@ extension PlimailClient {
 
     public func setAutoLock(minutes: Int) async throws {
         try await patchPreferences(["autoLockMinutes": minutes])
+    }
+
+    public func setTimeFormat(_ format: TimeFormat) async throws {
+        try await patchPreferences(["timeFormat": format.rawValue])
     }
 
     public func setQuietHours(_ hours: QuietHours) async throws {

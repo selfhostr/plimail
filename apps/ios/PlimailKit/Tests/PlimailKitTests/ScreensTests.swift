@@ -377,7 +377,9 @@ private var utc: Calendar {
         let today = events.filter { $0.occurs(on: day, in: utc) }
         #expect(today.map(\.summary) == ["Point hebdo", "Réunion de jeudi (déplacée)", "Sport"])
         #expect(today.map(\.awaitsAnswer) == [false, true, false])
-        #expect(today[0].timeLabel(in: utc) == "08:00 – 08:30 · Visio")
+        #expect(today[0].timeLabel(in: utc, format: .twentyFourHour) == "08:00 – 08:30 · Visio")
+        let twelve = today[0].timeLabel(in: utc, format: .twelveHour, locale: Locale(identifier: "fr_CH"))
+        #expect(twelve.hasPrefix("8:00") && twelve.hasSuffix(" · Visio") && !twelve.contains("08:00"))
         let items = URLComponents(string: try #require(transport.requests.last?.path))?.queryItems ?? []
         #expect(items.contains(URLQueryItem(name: "tz", value: "Europe/Zurich")))
         #expect(items.contains { $0.name == "from" && $0.value?.hasPrefix("2025-12-03T") == true })

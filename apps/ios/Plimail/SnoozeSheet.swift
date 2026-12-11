@@ -1,10 +1,12 @@
 import PlimailKit
+import PlimailWidgetData
 import SwiftUI
 
 /// « Plus tard… »: when the mail comes back, the same choices as the web.
 struct SnoozeSheet: View {
     let onPick: (Date) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.timeFormat) private var timeFormat
     private let presets = SnoozePresets.from(.now)
 
     var body: some View {
@@ -16,7 +18,7 @@ struct SnoozeSheet: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(label(preset.choice))
-                        Text(preset.until.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute())).plimailFont(12).foregroundStyle(Color.ink3)
+                        Text(timeFormat.dayAndTime(preset.until)).plimailFont(12).foregroundStyle(Color.ink3)
                     }
                     .frame(minHeight: 44, alignment: .leading)
                 }

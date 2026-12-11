@@ -663,7 +663,7 @@ struct ComposeView: View {
                 message, at: date, timeZone: TimeZone.current.identifier, clientKey: scheduleKey)
             dismiss()
             store.mailChanged()
-            store.show(String(localized: "Envoi programmé \(SendLaterLabel.text(for: date))"))
+            store.show(String(localized: "Envoi programmé \(SendLaterLabel.text(for: date, format: store.preferences.timeFormat))"))
         } catch PlimailError.rejected("too_soon", _) {
             failure = String(localized: "Choisissez une heure au moins une minute plus tard.")
         } catch PlimailError.rejected("too_far", _) {

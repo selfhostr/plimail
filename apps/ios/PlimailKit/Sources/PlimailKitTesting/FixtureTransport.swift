@@ -172,7 +172,10 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
         case "DELETE /api/push/devices/e0000000-0000-4000-8000-000000000001":
             return try reply(200, ["ok": true])
         case "GET /api/auth/preferences":
-            return try reply(200, ["autoLockMinutes": "1", "theme": "dark", "showSenderAddress": false])
+            return try reply(
+                200, ["autoLockMinutes": "1", "theme": "dark", "showSenderAddress": false, "timeFormat": "12"])
+        case "PATCH /api/auth/preferences":
+            return try reply(200, ["ok": true])
         case "POST /api/auth/unlock":
             if json["pin"] as? String == Self.lockPin {
                 lock.withLock { unlockFailures = 0 }

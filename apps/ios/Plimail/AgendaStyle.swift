@@ -1,4 +1,5 @@
 import PlimailKit
+import PlimailWidgetData
 import SwiftUI
 import UIKit
 
@@ -46,10 +47,9 @@ extension UIColor {
     }
 }
 
-/// "09:30", the start of a timed event on a card.
-func agendaClock(_ date: Date, calendar: Calendar = .current) -> String {
-    let c = calendar.dateComponents([.hour, .minute], from: date)
-    return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
+/// "09:30" or "9:30 AM", the start of a timed event on a card, in the user's clock.
+func agendaClock(_ date: Date, calendar: Calendar = .current, format: TimeFormat) -> String {
+    format.time(date, timeZone: calendar.timeZone)
 }
 
 /// An all-day event in one line: a dot of its colour and its title.

@@ -1,4 +1,5 @@
 public import Foundation
+public import PlimailWidgetData
 
 // The agenda, the contacts and the settings screens.
 
@@ -66,13 +67,11 @@ public struct CalendarEvent: Sendable, Hashable, Identifiable {
         return start < dayEnd && (end > dayStart || (end == start && start >= dayStart))
     }
 
-    /// The text under the title: "09:00 – 09:30 · Salle 2", or "Toute la journée".
-    public func timeLabel(in calendar: Calendar = .current) -> String {
-        let clock = { (date: Date) in
-            let c = calendar.dateComponents([.hour, .minute], from: date)
-            return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
-        }
-        let time = allDay ? "Toute la journée" : "\(clock(start)) – \(clock(end))"
+    /// The text under the title: "09:00 – 09:30 · Salle 2", or "Toute la journée"; in the user's clock.
+    public func timeLabel(
+        in calendar: Calendar = .current, format: TimeFormat = .auto, locale: Locale = .autoupdatingCurrent
+    ) -> String {
+        let time = allDay ? "Toute la journée" : format.range(start, end, locale: locale, timeZone: calendar.timeZone)
         guard let location = location?.trimmingCharacters(in: .whitespaces), !location.isEmpty else { return time }
         return "\(time) · \(location)"
     }

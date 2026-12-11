@@ -1,4 +1,5 @@
 import PlimailKit
+import PlimailWidgetData
 import SwiftUI
 
 // The pieces the screens of docs/design/mobile share.
@@ -253,11 +254,23 @@ struct EmptyState: View {
     }
 }
 
+private struct TimeFormatKey: EnvironmentKey {
+    static let defaultValue = TimeFormat.auto
+}
+
+extension EnvironmentValues {
+    /// The user's clock (Réglages › Apparence › Format de l'heure), set once over the signed-in screens.
+    var timeFormat: TimeFormat {
+        get { self[TimeFormatKey.self] }
+        set { self[TimeFormatKey.self] = newValue }
+    }
+}
+
 extension Date {
     /// "10:42" today, "Hier", the weekday within the week ("Lun."), then the day and month.
-    var listLabel: String {
+    func listLabel(_ format: TimeFormat) -> String {
         let calendar = Calendar.current
-        if calendar.isDateInToday(self) { return formatted(date: .omitted, time: .shortened) }
+        if calendar.isDateInToday(self) { return format.time(self) }
         if calendar.isDateInYesterday(self) { return String(localized: "Hier") }
         if let days = calendar.dateComponents([.day], from: self, to: .now).day, days < 7 {
             return formatted(.dateTime.weekday(.abbreviated)).capitalized
@@ -266,12 +279,12 @@ extension Date {
     }
 
     /// "aujourd'hui 10:42", "hier 18:03", else "2 déc. 2026 18:03".
-    var readLabel: String {
+    func readLabel(_ format: TimeFormat) -> String {
         let calendar = Calendar.current
-        let time = formatted(date: .omitted, time: .shortened)
+        let time = format.time(self)
         if calendar.isDateInToday(self) { return String(localized: "aujourd'hui \(time)") }
         if calendar.isDateInYesterday(self) { return String(localized: "hier \(time)") }
-        return formatted(.dateTime.day().month(.abbreviated).year().hour().minute())
+        return "\(formatted(.dateTime.day().month(.abbreviated).year())) \(time)"
     }
 }
 

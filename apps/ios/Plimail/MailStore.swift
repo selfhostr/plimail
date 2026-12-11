@@ -1,6 +1,8 @@
 import Foundation
 import Observation
 import PlimailKit
+import PlimailWidgetData
+import WidgetKit
 
 /// What the signed-in screens share: the client, the accounts, the composer to open and the toast at the
 /// bottom. An action that can be undone (archive, trash, a held send) waits for its toast to go before it
@@ -37,7 +39,8 @@ final class MailStore {
     let user: User
     private(set) var accounts: [MailAccount] = []
     /// What the mail screens follow of the user's preferences (the sender's address beside the name).
-    private(set) var preferences = MailPreferences()
+    /// The clock the widgets were last given, until the server answers.
+    private(set) var preferences = MailPreferences(timeFormat: TimeFormat.stored())
     var compose: ComposeRequest?
     /// Moves when the composer saved, deleted or sent a message: the lists read their mailbox again.
     private(set) var revision = 0
@@ -64,6 +67,26 @@ final class MailStore {
 
     func account(_ id: String) -> MailAccount? { accounts.first { $0.id == id } }
 
+    /// Réglages › Apparence › Format de l'heure: shown at once, written to the server, back as it was if it fails.
+    func setTimeFormat(_ format: TimeFormat) async throws {
+        let previous = preferences.timeFormat
+        guard format != previous else { return }
+        preferences.timeFormat = format
+        guard sample == nil else { return }
+        do {
+            try await client.setTimeFormat(format)
+            keepForWidgets(format)
+        } catch {
+            preferences.timeFormat = previous
+            throw error
+        }
+    }
+
+    /// The widgets read the clock from the App Group: they are drawn again when it changes.
+    private func keepForWidgets(_ format: TimeFormat) {
+        if format.store() { WidgetCenter.shared.reloadAllTimelines() }
+    }
+
     func loadAccounts() async throws {
         guard sample == nil else { return }
         do {
@@ -71,7 +94,10 @@ final class MailStore {
             accounts = loaded
             remember { await $0.save(accounts: loaded) }
             // Unreadable, the defaults stay: the address shown, as on the web.
-            if let read = try? await client.mailPreferences() { preferences = read }
+            if let read = try? await client.mailPreferences() {
+                preferences = read
+                keepForWidgets(read.timeFormat)
+            }
         } catch {
             await restoreAccounts()
             throw error

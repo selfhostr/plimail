@@ -1,4 +1,5 @@
 import PlimailKit
+import PlimailWidgetData
 import SwiftUI
 
 /// docs/design/mobile/Settings.dc.html: the user and their server, the mail accounts, the signatures, the
@@ -228,33 +229,37 @@ private struct AccountsView: View {
     }
 }
 
-/// Système, Sombre or Clair, kept on this device.
+/// Système, Sombre or Clair, kept on this device; the clock, kept in the account as on the web.
 private struct AppearanceView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MailStore.self) private var store
     @AppStorage(Appearance.key) private var appearance = Appearance.system
+    @State private var failure: String?
 
     var body: some View {
         ScrollView {
-            Card {
-                ForEach(Appearance.allCases) { option in
-                    Button {
-                        appearance = option
-                    } label: {
-                        HStack {
-                            Text(option.title).plimailFont(16).foregroundStyle(Color.ink)
-                            Spacer()
-                            if option == appearance {
-                                Image(systemName: "checkmark").plimailFont(15, weight: .semibold)
-                                    .foregroundStyle(Color.info)
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 48)
-                        .contentShape(Rectangle())
+            VStack(alignment: .leading, spacing: 12) {
+                Card {
+                    ForEach(Appearance.allCases) { option in
+                        choice(option.title, detail: nil, selected: option == appearance) { appearance = option }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(option == appearance ? .isSelected : [])
-                    .overlay(alignment: .bottom) { RowDivider() }
                 }
+                Text("Format de l'heure").plimailFont(13, weight: .semibold).foregroundStyle(Color.ink2)
+                    .padding(.top, 10)
+                    .padding(.horizontal, 4)
+                    .accessibilityAddTraits(.isHeader)
+                Card {
+                    ForEach(TimeFormat.allCases) { format in
+                        choice(
+                            Self.title(format), detail: format.time(Self.example),
+                            selected: format == store.preferences.timeFormat
+                        ) {
+                            Task { await save(format) }
+                        }
+                        .accessibilityIdentifier("timeFormat-\(format.rawValue)")
+                    }
+                }
+                if let failure { ErrorText(message: failure) }
             }
             .padding(16)
         }
@@ -262,6 +267,52 @@ private struct AppearanceView: View {
         .navigationTitle("Apparence")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.canvas, for: .navigationBar)
+    }
+
+    /// 14:30 today: what each clock makes of it.
+    private static var example: Date {
+        Calendar.current.date(bySettingHour: 14, minute: 30, second: 0, of: .now) ?? .now
+    }
+
+    private static func title(_ format: TimeFormat) -> String {
+        switch format {
+        case .auto: String(localized: "Automatique")
+        case .twentyFourHour: String(localized: "24 heures")
+        case .twelveHour: String(localized: "12 heures")
+        }
+    }
+
+    private func choice(
+        _ title: String, detail: String?, selected: Bool, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(title).plimailFont(16).foregroundStyle(Color.ink)
+                Spacer()
+                if let detail {
+                    Text(detail).plimailFont(14, digits: true).foregroundStyle(Color.ink3)
+                }
+                if selected {
+                    Image(systemName: "checkmark").plimailFont(15, weight: .semibold)
+                        .foregroundStyle(Color.info)
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .overlay(alignment: .bottom) { RowDivider() }
+    }
+
+    private func save(_ format: TimeFormat) async {
+        do {
+            try await store.setTimeFormat(format)
+            failure = nil
+        } catch {
+            failure = model.failure(error)
+        }
     }
 }
 

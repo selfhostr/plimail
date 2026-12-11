@@ -1,10 +1,11 @@
 import PlimailKit
+import PlimailWidgetData
 import SwiftUI
 
 enum SendLaterLabel {
-    /// "lundi 8 décembre, 08:00" in the phone's language.
-    static func text(for date: Date) -> String {
-        date.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute())
+    /// "lundi 8 décembre, 08:00" in the phone's language and the user's clock.
+    static func text(for date: Date, format: TimeFormat) -> String {
+        format.dayAndTime(date)
     }
 }
 
@@ -12,6 +13,7 @@ enum SendLaterLabel {
 struct SendLaterSheet: View {
     let onPick: (Date) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.timeFormat) private var timeFormat
     @State private var picking = false
     @State private var custom = SendLater.tomorrowMorning(from: .now)
 
@@ -48,7 +50,7 @@ struct SendLaterSheet: View {
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(label)
-                Text(SendLaterLabel.text(for: date)).plimailFont(12).foregroundStyle(Color.ink3)
+                Text(SendLaterLabel.text(for: date, format: timeFormat)).plimailFont(12).foregroundStyle(Color.ink3)
             }
             .frame(minHeight: 44, alignment: .leading)
         }

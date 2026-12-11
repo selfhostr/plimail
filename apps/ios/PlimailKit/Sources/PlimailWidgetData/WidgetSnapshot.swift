@@ -170,9 +170,11 @@ extension WidgetSnapshot {
         return Array(coming.sorted { ($0.start, $0.allDay ? 0 : 1) < ($1.start, $1.allDay ? 0 : 1) }.prefix(max(limit, 0)))
     }
 
-    /// When the list of `upcoming(at:limit:)` changes on its own: each end of an event it shows, after `now`.
+    /// When what `upcoming(at:limit:)` shows changes on its own, after `now`: each start of an event (it is then
+    /// "En cours") and each end (it leaves the list).
     public func agendaChanges(after now: Date, limit: Int) -> [Date] {
-        Array(Set(upcoming(at: now, limit: limit).map(\.end).filter { $0 > now })).sorted()
+        let shown = upcoming(at: now, limit: limit)
+        return Array(Set((shown.map(\.start) + shown.map(\.end)).filter { $0 > now })).sorted()
     }
 
     /// The open tasks: overdue and due ones by due (a due day before the tasks due at a time that day),

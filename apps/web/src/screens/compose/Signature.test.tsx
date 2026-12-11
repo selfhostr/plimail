@@ -47,4 +47,20 @@ describe('SignatureBlock', () => {
     expect(container.querySelector('img')).toBeNull();
     expect(container.textContent).toContain('+ image');
   });
+
+  it('shows each image where it stands in the signature, not under the text', () => {
+    const png = 'data:image/png;base64,iVBORw0KGgo=';
+    const { container } = render(
+      <SignatureBlock
+        html={`<p>Noé Lauper<br><img src="${LOGO}" alt="logo"><br>selfhostr</p><p>Tél. <img src="${png}" alt="tel"> 021</p>`}
+        off={false}
+        onToggle={() => {}}
+      />,
+    );
+    const p = container.querySelector('p');
+    const order = [...(p?.childNodes ?? [])].map((n) =>
+      n.nodeType === Node.TEXT_NODE ? n.textContent : (n as HTMLElement).getAttribute('alt'),
+    );
+    expect(order).toEqual(['Noé Lauper\n', 'logo', '\nselfhostr\nTél. ', 'tel', ' 021']);
+  });
 });

@@ -434,6 +434,8 @@ describe('folders', () => {
       'Nouveau sous-dossier…',
       'Renommer',
       'Déplacer vers…',
+      'Monter',
+      'Descendre',
       'Marquer tout comme lu',
       'Ajouter aux favoris',
       'Masquer',
@@ -544,9 +546,12 @@ describe('folders', () => {
         nav()
           .querySelector(`a[href="/mail/${accountId}/INBOX"]`)
           ?.closest('[data-folder-drop]') as HTMLElement;
-      // Special folders stay where they are: they cannot be picked up.
-      expect(inbox(asso).getAttribute('draggable')).toBeNull();
+      // Special folders are picked up too, to change their place in the column or star them; never to go
+      // under another folder (shell/folderOrder.render.test.tsx).
+      expect(inbox(asso).getAttribute('draggable')).toBe('true');
       fireEvent.dragStart(row(/^Copropriété/), { dataTransfer: dt });
+      // Moved onto a folder, copied onto Favoris: Chrome drops nothing whose effect the source did not allow.
+      expect(dt.effectAllowed).toBe('copyMove');
       // Its own preview (icon and name), not the link's: no URL travels with it.
       expect(dt.images).toHaveLength(1);
       expect(dt.images[0]?.getAttribute('data-drag-preview')).toBe('folder');

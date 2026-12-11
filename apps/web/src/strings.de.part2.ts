@@ -215,6 +215,7 @@ export const part2: Pick<
     favoritesDrop: 'Ziehen Sie einen Ordner hierher, um ihn zu den Favoriten hinzuzufügen.',
     moveUp: 'Nach oben',
     moveDown: 'Nach unten',
+    placed: (folder: string, pos: number, total: number) => `„${folder}“ an Position ${pos} von ${total}.`,
     hide: 'Ausblenden',
     unhide: 'Wieder anzeigen',
     hiddenFolders: (n: number) => `Ausgeblendete Ordner (${n})`,

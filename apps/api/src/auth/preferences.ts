@@ -49,6 +49,7 @@ const BOOLEAN_KEYS = [
   'tasksEnabled',
   'showMessagePreviews',
   'showAccountColors',
+  'sidebarAccountColors',
   'showSenderAddress',
   ...STRICT_BOOLEANS,
 ];

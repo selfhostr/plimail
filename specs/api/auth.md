@@ -1315,7 +1315,7 @@ Normalized, silently dropped when invalid:
 Stored as given (strings): `font`, `layout`, `notificationSound`, `pageSize`, `scrollMode`,
 `syncInterval`, `language`. Booleans: `blockRemoteImages`, `threadedView`, `plaintextEmail`,
 `hoverQuickActions`, `showAppBadge`, `showFaviconBadge`, `categorizationEnabled`, `showMobileAvatars`,
-`gravatarAvatars`, `showMessagePreviews`. JSON: `imageWhitelist`, `shortcuts`, `hiddenFolders`,
+`gravatarAvatars`, `showMessagePreviews`, `sidebarAccountColors`. JSON: `imageWhitelist`, `shortcuts`, `hiddenFolders`,
 `swipeActions`, `expandedAccounts`, `collapsedFolders`, `favoriteFolders`, `recentFolders`,
 `folderOrder`.
 

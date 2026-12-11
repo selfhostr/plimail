@@ -39831,6 +39831,16 @@
             "type": "array",
             "items": {}
           },
+          "folderOrder": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "array",
+              "items": {}
+            }
+          },
           "listSort": {
             "type": "object",
             "propertyNames": {
@@ -39965,6 +39975,9 @@
             "$ref": "#/components/schemas/QuietHours"
           },
           "showAccountColors": {
+            "type": "boolean"
+          },
+          "sidebarAccountColors": {
             "type": "boolean"
           },
           "showSenderAddress": {

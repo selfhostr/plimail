@@ -137,6 +137,11 @@ export const Preferences = z.object({
   favoriteFolders: z.array(z.unknown()).optional(),
   /** Folders hidden from the left column, as `accountId:path`. Absent: none. */
   hiddenFolders: z.array(z.unknown()).optional(),
+  /**
+   * The order the user gave the folders of the left column, `{ [accountId]: path[] }` (MailFlow's shape). Among
+   * siblings, the listed paths come first in this order. Display only: no folder moves on the server. Absent: none.
+   */
+  folderOrder: z.record(z.string(), z.array(z.unknown())).optional(),
   listSort: z.record(z.string(), ListSortEntry).optional(),
   defaultSender: z.string().optional(),
   /** New default of every message written (Réglages › Courrier › Rédaction): a CSS font stack. Absent or empty: the client's font. */
@@ -173,6 +178,8 @@ export const Preferences = z.object({
   quietHours: QuietHours.optional(),
   /** New key, default `true`: the colour of each account in the message lists that gather several mailboxes. `false`: the name alone. */
   showAccountColors: z.boolean().optional(),
+  /** New key, default `true`: the colour dot of each account in the left column. `false`: the names alone there; the lists keep `showAccountColors`. */
+  sidebarAccountColors: z.boolean().optional(),
   /** New key, default `true`: the sender's address beside the display name, in the lists and when reading. `false`: the name alone, the address on hover. */
   showSenderAddress: z.boolean().optional(),
 });

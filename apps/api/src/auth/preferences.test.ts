@@ -339,6 +339,21 @@ describe('account colours', () => {
   });
 });
 
+describe('sidebar account colours', () => {
+  it('keeps sidebarAccountColors as a boolean', () => {
+    expect(normalizePreferencesPatch({ sidebarAccountColors: false })).toEqual({
+      set: { sidebarAccountColors: false },
+    });
+  });
+});
+
+describe('folder order', () => {
+  it('stores folderOrder { accountId: paths[] } as given', () => {
+    const folderOrder = { a: ['Archive', 'INBOX'] };
+    expect(normalizePreferencesPatch({ folderOrder })).toEqual({ set: { folderOrder } });
+  });
+});
+
 describe('sender address', () => {
   it('keeps showSenderAddress as a boolean', () => {
     expect(normalizePreferencesPatch({ showSenderAddress: false })).toEqual({
@@ -503,6 +518,7 @@ describe('preferences imported from MailFlow, read in the contract shape', () =>
     ['hiddenFolders', 'Junk'],
     ['imageWhitelist', ['example.test']],
     ['favoriteFolders', { [A]: ['INBOX'] }],
+    ['folderOrder', ['INBOX']],
     ['listSort', [{ sort: 'date' }]],
     ['savedSearches', { a: 'from:x' }],
     ['weekStart', 'tuesday'],

@@ -198,12 +198,15 @@
   font: var(--fs-sm) var(--font-ui);
 }
 
-.favBefore {
-  box-shadow: 0 -1px 0 0 var(--c-ink);
+/* The gap a dragged folder or favorite would go into: a line above or below the row. Display order only. */
+.placeBefore {
+  border-radius: 0;
+  box-shadow: inset 0 2px 0 0 var(--c-ink);
 }
 
-.favAfter {
-  box-shadow: 0 1px 0 0 var(--c-ink);
+.placeAfter {
+  border-radius: 0;
+  box-shadow: inset 0 -2px 0 0 var(--c-ink);
 }
 
 .accountName {
@@ -250,10 +253,19 @@
   margin-bottom: var(--space-8);
 }
 
+/* One column of icons at every level: the chevron sits in the panel's left margin, and a subfolder's name
+   steps in after its icon (NameIndent in screens/mail/FolderNav.tsx), not the whole row. */
 .folderRow {
+  position: relative;
   display: flex;
   align-items: center;
   min-width: 0;
+}
+
+.folderRow > .fold {
+  position: absolute;
+  top: 0;
+  left: calc(var(--space-10) * -1);
 }
 
 .fold {
@@ -312,7 +324,7 @@
   display: flex;
   flex: 1;
   align-items: center;
-  gap: var(--space-6);
+  gap: var(--space-4);
   min-width: 0;
   height: var(--size-nav-item);
   padding: 0 var(--space-6);

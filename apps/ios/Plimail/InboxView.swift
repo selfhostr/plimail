@@ -2,6 +2,7 @@ import PlimailKit
 import PlimailPush
 import PlimailWidgetData
 import SwiftUI
+import UIKit
 
 /// What the mail list shows: every account's inbox, one account's inbox, or one mailbox.
 enum MailScope: Hashable {
@@ -279,17 +280,12 @@ struct InboxView: View {
         let showsAddress = store.preferences.showSenderAddress && name == message.sender && !from.isEmpty
             && from.caseInsensitiveCompare(name) != .orderedSame
         let address: String? = showsAddress ? from : nil
-        return MessageRow(message: message, index: index, showsPreview: showsPreview, name: name, address: address)
+        return MessageRow(
+            message: message, index: index, showsPreview: showsPreview, name: name, address: address,
+            chosen: chosen, client: store.client,
+            onAvatarTap: { if selection == nil { selection = [message.id] } else { toggle(message.id) } }
+        )
             .contentShape(Rectangle())
-            .overlay(alignment: .trailing) {
-                if selection != nil {
-                    Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
-                        .plimailFont(22)
-                        .foregroundStyle(chosen ? Color.info : Color.ink2)
-                        .padding(.trailing, 16)
-                        .accessibilityHidden(true)
-                }
-            }
             .background(chosen ? Color.selected.opacity(0.5) : Color.clear)
             .accessibilityAddTraits(chosen ? .isSelected : [])
             .overlay(alignment: .trailing) {
@@ -889,6 +885,60 @@ struct InboxView: View {
     }
 }
 
+/// The sender's square: a check when the row is selected, else the domain's icon, else the initial.
+struct SenderAvatar: View {
+    let initial: String
+    let background: Color
+    let domain: String?
+    let client: PlimailClient?
+    let chosen: Bool
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            if chosen {
+                Circle().fill(Color.info)
+                    .frame(width: 40, height: 40)
+                Image(systemName: "checkmark").font(.system(size: 17, weight: .bold)).foregroundStyle(Color.onAccent)
+            } else if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .padding(8)
+                    .frame(width: 40, height: 40)
+                    .background(Color.surface2, in: Circle())
+                    .clipShape(Circle())
+            } else {
+                InitialAvatar(initial: initial, background: background)
+            }
+        }
+        .frame(width: 40, height: 40)
+        .accessibilityHidden(true)
+        .task(id: domain) {
+            guard let domain, let client else { image = nil; return }
+            image = await FaviconCache.shared.image(for: domain, client: client)
+        }
+    }
+}
+
+/// The icons already asked for, found or not: a domain is fetched once per launch.
+actor FaviconCache {
+    static let shared = FaviconCache()
+    private var images: [String: UIImage] = [:]
+    private var missing: Set<String> = []
+
+    func image(for domain: String, client: PlimailClient) async -> UIImage? {
+        if let hit = images[domain] { return hit }
+        if missing.contains(domain) { return nil }
+        guard let data = await client.senderFavicon(domain: domain), let decoded = UIImage(data: data) else {
+            missing.insert(domain)
+            return nil
+        }
+        images[domain] = decoded
+        return decoded
+    }
+}
+
 struct MessageRow: View {
     let message: MessageSummary
     let index: Int
@@ -897,6 +947,12 @@ struct MessageRow: View {
     var name: String?
     /// The sender's address, shown beside the name so that a display name cannot pass for someone else's.
     var address: String?
+    /// Whether the row is in the selection: its avatar then shows a check.
+    var chosen = false
+    /// Where the sender's icon is fetched from; nil shows the initial only (previews, tests).
+    var client: PlimailClient?
+    /// A tap on the avatar: selects the row, as on the web.
+    var onAvatarTap: (() -> Void)?
     /// At the accessibility text sizes a row takes several lines instead of cutting its text at one.
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.timeFormat) private var timeFormat
@@ -905,10 +961,13 @@ struct MessageRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            InitialAvatar(
+            SenderAvatar(
                 initial: shownName.first.map { String($0).uppercased() } ?? message.senderInitial,
-                background: index.isMultiple(of: 2) ? Color.selected : Color.lineStrong
+                background: index.isMultiple(of: 2) ? Color.selected : Color.lineStrong,
+                domain: message.faviconDomain, client: client, chosen: chosen
             )
+            .contentShape(Circle())
+            .onTapGesture { onAvatarTap?() }
             .overlay(alignment: .leading) {
                 if !message.isRead {
                     Circle().fill(Color.info).frame(width: 8, height: 8).offset(x: -6)

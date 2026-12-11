@@ -47,6 +47,7 @@ export const ENCRYPTED = id(7904);
 export const UNKNOWN_SIGNER = id(7905);
 export const TAMPERED = id(7906);
 export const CALENDAR_FILE = id(7907);
+export const SCANNED = id(7908);
 
 export const safetyMails: Mail[] = [
   mail(7901, 0, {
@@ -76,6 +77,11 @@ export const safetyMails: Mail[] = [
       { part: '5', filename: 'conditions.pdf', type: 'application/pdf', size: 140 * 1024 },
     ],
     risks: { '2': 'block', '3': 'warn', '4': 'block' },
+    scans: {
+      '2': { verdict: 'danger', reasons: ['dangerousExtension', 'doubleExtension'], scanned: true },
+      '3': { verdict: 'warn', reasons: ['riskyExtension', 'macros'], scanned: true },
+      '4': { verdict: 'danger', reasons: ['dangerousExtension', 'hiddenName'], scanned: true },
+    },
     safety: { authentication: auth('fail'), firstContact: true, smime: null },
   }),
   mail(7902, 1, {
@@ -145,6 +151,31 @@ export const safetyMails: Mail[] = [
     paragraphs: ['Le programme est en pièce jointe.'],
     attachments: [{ part: '2', filename: 'programme.ics', type: 'text/calendar', size: 1024 }],
     safety: { authentication: auth('pass'), firstContact: false, smime: null },
+  }),
+  // Names that look harmless, contents that are not: only the server's scan of the bytes tells (scan.ts).
+  mail(7908, 3, {
+    fromName: 'Étude Martin',
+    fromEmail: 'contact@etude-martin.test',
+    subject: 'Documents pour la signature',
+    when: [-4, 11, 15],
+    snippet: "Voici l'acte et les pièces demandées.",
+    paragraphs: [
+      'Bonjour,',
+      "Voici l'acte et les pièces demandées, à nous retourner signés.",
+      'Étude Martin',
+    ],
+    attachments: [
+      { part: '2', filename: 'acte-de-vente.pdf', type: 'application/pdf', size: 236 * 1024 },
+      { part: '3', filename: 'pieces.zip', type: 'application/zip', size: 1200 * 1024 },
+      { part: '4', filename: 'plan.png', type: 'image/png', size: 64 * 1024 },
+      { part: '5', filename: 'video-visite.mp4', type: 'video/mp4', size: 48 * 1024 * 1024 },
+    ],
+    scans: {
+      '2': { verdict: 'danger', reasons: ['executableContent'], scanned: true },
+      '3': { verdict: 'warn', reasons: ['encryptedArchive'], scanned: true },
+      '5': { verdict: 'ok', reasons: [], scanned: false },
+    },
+    safety: { authentication: auth('pass'), firstContact: true, smime: null },
   }),
 ];
 

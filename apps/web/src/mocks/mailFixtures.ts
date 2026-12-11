@@ -2,6 +2,8 @@
 // visual test. A small in-memory mailbox: reads, stars, archives and deletes change it, and the next list,
 // thread or message answer shows the change, as the server would. `resetMailMock()` puts it back.
 import type {
+  AttachmentScan,
+  AttachmentScanResponse,
   MailAddress,
   MessageBody,
   MessageDetail,
@@ -52,6 +54,8 @@ export type Mail = {
   html?: string;
   /** `risk` of an attachment by part, and the body's safety fields: asked on issue #49 (`safetyFixtures.ts`). */
   risks?: Record<string, 'block' | 'warn'>;
+  /** The answer of `mail.getAttachmentScan` by part; a part not listed is `ok`, read. */
+  scans?: Record<string, Omit<In<typeof AttachmentScan>, 'part'>>;
   pgp?: 'encrypted' | 'signed';
   safety?: Record<string, unknown>;
 };
@@ -509,6 +513,16 @@ export function detail(now: Date, m: Mail): In<typeof MessageDetail> {
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+/** `mail.getAttachmentScan`: the scan the fixture gives each attachment, `ok` when it gives none. */
+export function attachmentScan(m: Mail): In<typeof AttachmentScanResponse> {
+  return {
+    attachments: (m.attachments ?? []).map((a) => ({
+      part: a.part,
+      ...(m.scans?.[a.part] ?? { verdict: 'ok', reasons: [], scanned: true }),
+    })),
+  };
 }
 
 export function body(m: Mail): In<typeof MessageBody> {

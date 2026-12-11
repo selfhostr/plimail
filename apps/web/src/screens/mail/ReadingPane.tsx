@@ -103,6 +103,8 @@ import {
   SenderSigns,
   useSenderSafety,
 } from './safety/Safety.tsx';
+import { ScanBadge } from './safety/ScanBadge.tsx';
+import { scansByPart, useAttachmentScan } from './safety/scan.ts';
 import { SnoozePopover } from './snooze.tsx';
 import { useHiddenIds } from './undo.ts';
 
@@ -678,8 +680,10 @@ function MessageContent({
     ...(loaded?.pgp ? safe.signs.filter((x) => x.key !== 'encrypted' && x.key !== 'signed') : safe.signs),
     ...pgp.signs,
   ];
+  const scan = useAttachmentScan(m.id, attachments.length > 0);
+  const scans = scansByPart(scan.data?.attachments);
   const risky = attachments
-    .map((a) => ({ a, risk: attachmentRisk(a) }))
+    .map((a) => ({ a, risk: attachmentRisk(a, scans.get(a.part)) }))
     .filter((x) => x.risk !== null)
     .map((x) => plainName(x.a.filename));
   const zipHref = buildPath(route('mail.getAttachmentsZip').path, { id: m.id });
@@ -853,13 +857,14 @@ function MessageContent({
       {attachments.length > 0 ? (
         <ul className={s.attachments} aria-label={t.messages.attachments}>
           {attachments.map((a) => {
-            const risk = attachmentRisk(a);
+            const risk = attachmentRisk(a, scans.get(a.part));
+            const badge = <ScanBadge scan={scans.get(a.part)} />;
             if (risk) {
               // A button, not a link: no middle click or "save link as" around the question.
               const name = plainName(a.filename);
               const href = attachmentUrl(m.id, a.part);
               return (
-                <li key={a.part} className={s.attachment}>
+                <li key={a.part} className={s.attachment} style={{ position: 'relative' }}>
                   <button
                     type="button"
                     className={`${s.chip} ${safety.riskyChip}`}
@@ -875,12 +880,13 @@ function MessageContent({
                     <IconAlert />
                     <span className={safety.srOnly}>{t.safety.risky}</span>
                   </button>
+                  {badge}
                 </li>
               );
             }
             const kind = previewKind(a);
             return (
-              <li key={a.part} className={s.attachment}>
+              <li key={a.part} className={s.attachment} style={{ position: 'relative' }}>
                 <a
                   className={s.chip}
                   href={attachmentUrl(m.id, a.part)}
@@ -903,6 +909,7 @@ function MessageContent({
                     {a.size > 0 ? <span className={s.size}>{fileSize(a.size)}</span> : null}
                   </span>
                 </a>
+                {badge}
                 {isIcsAttachment(a) && (
                   <Suspense fallback={null}>
                     <IcsAttachmentButton

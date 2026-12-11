@@ -764,6 +764,84 @@ attachment.
 
 Source: none (new route).
 
+## mail.getAttachmentScan
+
+`GET /api/mail/messages/:id/attachment-scan`
+
+New, not in the old backend. "Analysé par Plimail": what each attachment's name and bytes say about it, for
+the reading pane's badges and the question before a download. A heuristic run on the server, not an
+antivirus: it reads names, magic bytes and container headers, runs nothing, and sends nothing anywhere.
+
+- **Params.** `id` as the other message routes. Not under `/attachments/:part`, where `attachment-scan`
+  would be read as a part.
+- **Order of checks.** Ownership first (INV-24): another user's message is `404 Message not found`, before
+  any IMAP read.
+- **200.** `{ "attachments": [{ "part", "verdict", "reasons", "scanned" }] }`, one entry per attachment of
+  the body's stored list, in its order (`[]` when there is none). `reasons` are listed in the order below,
+  each at most once.
+- **Reasons.** From the name, always (the name without direction controls, without the spaces and dots
+  Windows drops at its end; the last extension, lower case):
+  - `dangerousExtension`: the last extension is in the BLOCK tier of the risky list
+    (`packages/imap/src/body/riskyExtensions.ts`: `exe`, `scr`, `js`, `bat`, `msi`, `iso`, `lnk`...).
+  - `riskyExtension`: the last extension is in the WARN tier (`html`, `svg`, `docm`, `xlsm`, `rtf`...).
+  - `doubleExtension`: a BLOCK or WARN extension right after a document, image, media or archive one
+    (`pdf`, `docx`, `jpg`, `mp4`, `zip`...), padding spaces and dots between them tolerated
+    (`facture.pdf.exe`, `facture.pdf      .exe`, `facture.pdf..exe`).
+  - `hiddenName`: bidirectional controls or marks in the name (U+061C, U+200E, U+200F, U+202A to U+202E,
+    U+2066 to U+2069), which make it read as something else on screen.
+  - `macros`, by name: a macro-enabled Office extension (`docm`, `dotm`, `xlsm`, `xltm`, `xlam`, `pptm`,
+    `potm`, `ppam`, `ppsm`, `sldm`).
+
+  From the bytes, when they were read:
+  - `typeMismatch`: the extension promises magic bytes the file does not have: `%PDF-` within the first
+    KiB for `pdf`; a ZIP for the OOXML, OpenDocument, `epub`, `zip`, `jar` and `apk` extensions; an OLE
+    compound file for `doc`, `xls`, `ppt` and their templates and `msg`; the signatures of `png`, `jpg`,
+    `gif`, `rar`, `7z`, `gz`. An extension not listed promises nothing; an empty file is not checked.
+    Not added when the bytes are a program (`executableContent` says more).
+  - `executableContent`: a Windows PE (`MZ`, then `PE\0\0` where the DOS header points, or the DOS stub's
+    message), an ELF or a Mach-O, under a name whose extension is neither in the BLOCK tier nor a native
+    code one (`so`, `dylib`, `sys`, `bin`...).
+  - `macros`: a `vbaProject.bin` entry in a ZIP, or a `_VBA_PROJECT` stream name in an OLE file.
+  - `encryptedArchive`: a ZIP entry with the encryption bit (general purpose flag bit 0); a RAR 4 with
+    encrypted headers or an encrypted file; a RAR 5 with an archive encryption header or a file encryption
+    record; a 7z whose header (where the start header points) names the AES coder `06 F1 07 01`. A 7z
+    whose header is itself compressed hides its coders and is not seen as encrypted. Its content could not
+    be checked, which is what the reason says.
+  - `encryptedDocument`: an OOXML extension over an OLE file holding `EncryptedPackage` (an Office file
+    saved with a password). Without `EncryptedPackage` it is a `typeMismatch`.
+  - `archiveExecutable`: a ZIP with an entry whose last extension (folders and end padding dropped) is in
+    the BLOCK tier. Not for `epub` (books carry scripts by design). Only the first level is read.
+  - `pdfScript`: a PDF naming `/JavaScript`, `/JS`, `/OpenAction`, `/AA` or `/Launch`, as a whole name
+    (`/JSON` is another name), `#xx` escapes decoded (`/J#61vaScript`). Looked for in the file's text and
+    in its Flate object streams (`/Type /ObjStm`), at most 256 of them, 8 MiB each and 32 MiB in all once
+    inflated.
+
+  A ZIP is read from its central directory (the End Of Central Directory record searched over the last
+  64 KiB, ZIP64 read, an archive after other data found from the directory's end), else from its local
+  headers. At most 10000 entries. Any bytes are looked at this way, not only those that start as a ZIP
+  (a self-extractor, a file with an archive appended). Every reader checks each offset against the
+  length and caps its loops: damaged or hostile input gives fewer reasons, never an error.
+- **Verdict.** `danger` when a reason is `dangerousExtension`, `doubleExtension`, `executableContent` or
+  `archiveExecutable`; else `warn` when there is any reason; else `ok`.
+- **`scanned`.** `true` when the bytes were read and checked. `false` when only the name was: a stored
+  size over 25 MiB decoded (the stored size counts encoded bytes, so up to a third more plus 64 KiB is
+  still read; over it, no IMAP read), bytes over 25 MiB once read, the server not returning the part, a
+  failed or timed out fetch (40 s, as a body), or past the first 100 attachments of the message. A failed
+  part never fails the answer and never hides the others; it is logged as a warning (message id and part).
+  The frontend must show `scanned: false` as "not analysed", never as safe.
+- **Reading.** Each part is fetched whole (`fetchParts`), at most 4 parts at once in the process, and
+  dropped once scanned.
+- **Cache.** In memory, per process: the verdicts of 5000 parts, least recently used out first, keyed as
+  the download's ETag (row id, account, folder, UIDVALIDITY, UID, Message-ID, part). Never the bytes. A
+  failed fetch is not kept, so the next request tries again. Two requests for the same part at once share
+  one fetch.
+- **400.** `{ "error": "Invalid message id" }`.
+- **404.** `{ "error": "Message not found" }`.
+- **500.** `{ "error": "Internal server error" }` (database failure).
+- **API tokens.** Allowed with the `mail:read` scope.
+
+Source: none (new route).
+
 ## mail.getAttachmentsZip
 
 `GET /api/mail/messages/:id/attachments.zip`

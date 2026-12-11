@@ -140,15 +140,16 @@ for (const theme of ['dark', 'light'] as const) {
     const tone = (badge: typeof danger) =>
       badge.locator('span').evaluate((el) => getComputedStyle(el).backgroundColor);
     const inks = await page.evaluate(() => {
-      const probe = document.createElement('span');
-      document.body.append(probe);
+      // One probe per ink: a second colour on the same probe would be read mid-transition.
       const read = (v: string) => {
+        const probe = document.createElement('span');
         probe.style.color = `var(${v})`;
-        return getComputedStyle(probe).color;
+        document.body.append(probe);
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
       };
-      const out = { red: read('--c-warning-ink'), orange: read('--c-advisory') };
-      probe.remove();
-      return out;
+      return { red: read('--c-warning-ink'), orange: read('--c-advisory') };
     });
     expect(await tone(danger)).toBe(inks.red);
     expect(await tone(warn)).toBe(inks.orange);

@@ -76,7 +76,10 @@ for (const theme of ['dark', 'light'] as const) {
         .getByRole('link', { name: 'Courrier' });
       const [pb, bb, mb] = await Promise.all([profile.boundingBox(), bell.boundingBox(), mail.boundingBox()]);
       expect(pb && bb && mb).toBeTruthy();
-      expect((pb?.x ?? 0) + (pb?.width ?? 0)).toBeLessThanOrEqual(bb?.x ?? 0);
+      // The bar settles once the webfont is in: wait for it rather than read the boxes mid-layout.
+      await expect
+        .poll(async () => ((await profile.boundingBox())?.x ?? 0) + ((await profile.boundingBox())?.width ?? 0))
+        .toBeLessThanOrEqual((await bell.boundingBox())?.x ?? 0);
       expect((bb?.x ?? 0) + (bb?.width ?? 0)).toBeLessThanOrEqual(mb?.x ?? 0);
       await expect(bell.locator('[data-unread-dot]')).toBeVisible();
       // Nothing under the « À venir » tile any more.

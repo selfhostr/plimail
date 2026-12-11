@@ -4,8 +4,8 @@
 import { buildPath, route } from '@plimail/client';
 import { IconDownload } from '@plimail/ui';
 import { type ReactNode, Suspense, useRef, useState } from 'react';
-import { Button, Tooltip, TooltipTrigger } from 'react-aria-components';
 import { IcsAttachmentButton } from '../../../app/lazy.ts';
+import { InfoTip } from '../../../settings/kit/InfoTip.tsx';
 import { t } from '../../../strings.ts';
 import { isIcsAttachment } from '../../calendar/isIcs.ts';
 import { type Attachment, attachmentUrl, inlineUrl, previewKind } from '../attachmentFiles.ts';
@@ -51,23 +51,6 @@ function imageThumb(messageId: string, a: Attachment): string | null {
     return `${buildPath(route('mail.getAttachmentThumbnail').path, { id: messageId, part: a.part })}?size=256`;
   }
   return inlineUrl(messageId, a.part);
-}
-
-/** The ⓘ beside « Analysé par Plimail »: what was looked at, on hover and on keyboard focus. */
-function InfoTip({ label, text }: { label: string; text: string }) {
-  return (
-    <TooltipTrigger delay={200} closeDelay={0}>
-      <Button className={b.info} aria-label={label}>
-        <svg viewBox="0 0 24 24" width={14} height={14} aria-hidden="true" focusable="false">
-          <circle cx="12" cy="12" r="9" />
-          <path d="M12 11v5M12 8h.01" />
-        </svg>
-      </Button>
-      <Tooltip placement="bottom" offset={6} className={b.tooltip}>
-        {text}
-      </Tooltip>
-    </TooltipTrigger>
-  );
 }
 
 function Tile({
@@ -260,7 +243,8 @@ export function AttachmentBlock({
               ·
             </span>
             {analysis.label}
-            <InfoTip label={analysis.infoLabel} text={analysis.info} />
+            {/* Opens on hover and keyboard focus, and a click or a tap pins it: a tooltip alone shows nothing to a tap. */}
+            <InfoTip label={analysis.infoLabel}>{analysis.info}</InfoTip>
           </span>
         ) : null}
         {onRiskyZip ? (

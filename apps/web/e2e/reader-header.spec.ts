@@ -54,7 +54,7 @@ test('in a thread, an opened mail shows its own files under its own body; a fold
   page,
 }) => {
   const pane = await openMail(page);
-  const others = pane.getByRole('region', { name: 'Autres messages du fil' });
+  const others = pane.getByRole('region', { name: '2 mails plus anciens de la conversation' });
   // Folded: the paperclip, no block.
   const folded = others.getByRole('button', { name: /Voici la PR du shadow run pour G3/ });
   await expect(folded.getByRole('img', { name: 'Pièces jointes' })).toBeVisible();
@@ -64,7 +64,7 @@ test('in a thread, an opened mail shows its own files under its own body; a fold
   await expect(mine).toBeVisible();
   await expect(mine.getByText('notes-pr.txt').first()).toBeVisible();
   // Under the body of the opened mail, not after the whole thread.
-  const open = others.locator('[class*="unfolded"]').first();
+  const open = others.locator('[class*="card"]').first();
   const body = await open.locator('iframe').first().boundingBox();
   const files = await mine.boundingBox();
   expect(files?.y ?? 0).toBeGreaterThan((body?.y ?? 0) + (body?.height ?? 0) - 1);

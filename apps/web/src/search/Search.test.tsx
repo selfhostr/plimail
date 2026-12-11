@@ -44,7 +44,9 @@ describe('search in the mail list', () => {
 
   it('sends the operators as typed, and Enter searches at once and writes ?q= in the URL', async () => {
     const { router } = await renderApp('/mail');
-    await within(list()).findByRole('link', { name: /^Mathieu \(3\)/ });
+    await within(list()).findByRole('link', {
+      name: /^Mathieu, moi, Re: shadow run G3, Conversation de 3 mails/,
+    });
     await userEvent.type(field(), 'from:mathieu has:attachment{Enter}');
     await waitFor(() => expect(router.state.location.search).toEqual({ q: 'from:mathieu has:attachment' }));
     expect((await within(list()).findAllByRole('link', { name: /^Mathieu,/ })).length).toBeGreaterThan(0);
@@ -69,7 +71,11 @@ describe('search in the mail list', () => {
     await userEvent.click(field());
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(router.state.location.search).not.toHaveProperty('q'));
-    expect(await within(list()).findByRole('link', { name: /^Mathieu \(3\)/ })).toBeTruthy();
+    expect(
+      await within(list()).findByRole('link', {
+        name: /^Mathieu, moi, Re: shadow run G3, Conversation de 3 mails/,
+      }),
+    ).toBeTruthy();
   });
 
   it('says that nothing matched', async () => {

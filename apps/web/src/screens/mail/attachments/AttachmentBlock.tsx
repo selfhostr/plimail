@@ -223,6 +223,7 @@ export function AttachmentBlock({
   onPreview,
   onRisky,
   onRiskyZip,
+  owner,
 }: {
   messageId: string;
   files: BlockFile[];
@@ -233,11 +234,22 @@ export function AttachmentBlock({
   onRisky: (file: BlockFile) => void;
   /** Set when some file is risky: « Tout télécharger » asks first. */
   onRiskyZip: (() => void) | null;
+  /**
+   * Whose mail it is ("Claire Dubois, 26 nov., 09:12"), when a conversation shows several opened mails: added to the
+   * region's name, so that two blocks of one file each are told apart.
+   */
+  owner?: string;
 }) {
   if (files.length === 0) return null;
   const titleId = `${blockId(messageId)}-title`;
   return (
-    <section id={blockId(messageId)} className={b.block} aria-labelledby={titleId} tabIndex={-1}>
+    <section
+      id={blockId(messageId)}
+      className={b.block}
+      aria-labelledby={owner ? undefined : titleId}
+      aria-label={owner ? `${at.count(files.length)}, ${owner}` : undefined}
+      tabIndex={-1}
+    >
       <div className={b.head}>
         <h3 id={titleId} className={b.title}>
           {at.count(files.length)}

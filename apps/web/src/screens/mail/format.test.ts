@@ -5,6 +5,7 @@ import {
   fileSize,
   groupLabel,
   initial,
+  participants,
   readingDate,
   recipients,
   rowLabel,
@@ -61,6 +62,28 @@ describe('people', () => {
     expect(rowLabel(me, [{ name: 'Noé', email: 'NOE@selfhostr.test' }], own)).toBe('Moi');
     expect(rowLabel(me, null, own)).toBe('Moi');
     expect(rowLabel(mathieu, [me], own)).toBe('Mathieu');
+  });
+
+  it('names the people of a conversation: opener, last writer, who it went to, first names and "moi"', () => {
+    const claire = { name: 'Claire Dubois', email: 'claire@x.test' };
+    const marc = { name: 'Marc Fontaine', email: 'marc@x.test' };
+    const me = { name: 'Noé', email: 'NOE@selfhostr.test' };
+    expect(participants({ opener: claire, newest: claire, recipients: [[me, marc], null] }, own)).toBe(
+      'Claire, moi, Marc',
+    );
+    expect(participants({ opener: me, newest: claire, recipients: [[me]] }, own)).toBe('Moi, Claire');
+    expect(participants({ opener: claire, newest: claire, recipients: [] }, own)).toBe('Claire Dubois');
+    expect(participants({ opener: me, newest: me, recipients: [[me]] }, own)).toBe('Moi');
+    expect(
+      participants(
+        {
+          opener: claire,
+          newest: marc,
+          recipients: [[me, { name: '', email: 'list@x.test' }, { name: 'Ana Ruiz', email: 'ana@x.test' }]],
+        },
+        own,
+      ),
+    ).toBe('Claire, Marc, moi, list@x.test +1');
   });
 
   it('lists recipients by name when known', () => {

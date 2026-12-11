@@ -18,10 +18,12 @@ const outDir = join(import.meta.dirname, '..', 'test-results', 'visual-mail');
  * Largest share of differing pixels accepted between the app's screen and the mockup's. The mockup predates
  * the changes Noé asked for after testing (3.4 % measured): the sender avatar flush left in the list rows, the
  * reading pane's actions in the mail's own header (no bar above), only « Aujourd'hui » and « Plus anciens » as
- * date separators, « Ctrl K » in the search field, the avatar alone in the profile button. The left column,
+ * date separators, « Ctrl K » in the search field, the avatar alone in the profile button. Then the conversation
+ * Noé chose on the canvas « Fils de discussion » (5.8 % measured): one row per conversation with its badge, no
+ * thread opened under it, and in the reader the timeline of its mails and the open mail in a card. The left column,
  * list and reading pane are still compared region by region below; anything past this bound is a real change.
  */
-const MAX_DIFF_RATIO = Number(process.env.MAIL_MAX_DIFF_RATIO ?? 0.04);
+const MAX_DIFF_RATIO = Number(process.env.MAIL_MAX_DIFF_RATIO ?? 0.065);
 // The mockup's list runs from 08:40 to 11:17 today: noon on a Monday.
 const NOW = new Date('2026-11-30T12:00:00+01:00');
 const THREAD = '00000000-0000-4000-8000-000000007001';
@@ -46,13 +48,14 @@ async function openMockup(page: Page) {
   await page.evaluate(() => document.fonts.ready);
 }
 
-/** The mockup's state: the thread open, its newest message in the reading pane, its body loaded. */
+/** The mockup's state: the thread's newest message in the reading pane, its body loaded. */
 async function openThread(page: Page) {
   await page.clock.setFixedTime(NOW);
   await page.goto(`/mail?m=${THREAD}`);
   const list = page.getByRole('region', { name: 'Liste des mails' });
-  await list.getByRole('button', { name: 'Afficher les mails du fil' }).click();
-  await expect(list.getByRole('link', { name: /^Mathieu, shadow run G3, Hier/ })).toBeVisible();
+  await expect(
+    list.getByRole('link', { name: /^Mathieu, moi, Re: shadow run G3, Conversation de 3 mails/ }),
+  ).toBeVisible();
   const body = page.frameLocator('iframe[title="Contenu du mail"]');
   await expect(body.getByText('On peut le lancer ce soir si tu valides de ton côté.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Noé Profil et réglages' })).toBeVisible();
@@ -168,8 +171,8 @@ test('the body frame is sandboxed without scripts, and forwards the list shortcu
     outer: el.clientHeight,
   }));
   expect(outer).toBeGreaterThanOrEqual(inner);
-  // j typed in the body moves the list cursor from the open message to the next one, in its thread.
+  // j typed in the body moves the list cursor from the open conversation to the next row: a conversation is one row.
   await page.frameLocator('iframe[title="Contenu du mail"]').getByText('Salut,').click();
   await page.keyboard.press('j');
-  await expect(page.getByRole('link', { name: /^Moi, Re: shadow run G3/ })).toBeFocused();
+  await expect(page.getByRole('link', { name: /^Banque Raiffeisen, Calendrier de l'Avent/ })).toBeFocused();
 });

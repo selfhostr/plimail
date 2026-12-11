@@ -117,8 +117,9 @@ public final class PlimailClient: Sendable {
                         MailAccount(
                             id: $0.id, name: $0.name, email: $0.emailAddress, color: $0.color,
                             hasError: $0.syncError != nil, senderName: $0.senderName?.nilIfEmpty,
-                            aliases: $0.aliases.map { alias in SenderAlias(id: alias.id, name: alias.name, email: alias.email) },
-                            signatureId: $0.signatureId)
+                            aliases: $0.aliases.map { alias in SenderAlias(id: alias.id, name: alias.name, email: alias.email, signature: alias.signature) },
+                            signatureId: $0.signatureId, signatureHtml: $0.signature,
+                            signatureEnabled: $0.signatureEnabled)
                     }
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case let other: throw Self.rejection(other)

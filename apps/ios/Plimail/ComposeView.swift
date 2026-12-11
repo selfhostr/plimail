@@ -21,6 +21,8 @@ struct ComposeView: View {
     @Environment(\.dismiss) private var dismiss
     let draft: Draft
     @State private var fromId: String?
+    /// The signature was removed from this message (the web's "Retirer la signature").
+    @State private var signatureOff = false
     @State private var to: [String]
     @State private var cc: [String]
     @State private var bcc: [String]
@@ -144,6 +146,7 @@ struct ComposeView: View {
                 .padding(.vertical, 16)
                 .accessibilityLabel("Message")
                 .accessibilityIdentifier("bodyField")
+            signatureBlock
             if let quoted = draft.quotedBody {
                 Text(quoted)
                     .plimailFont(14)
@@ -348,6 +351,46 @@ struct ComposeView: View {
         store.identities.first { $0.id == fromId } ?? store.identities.first
     }
 
+    /// The signature the server will add under the text for the chosen sender: the alias's own, else the
+    /// account's. nil for none, or when a resumed draft already holds it.
+    private var signatureHtml: String? {
+        guard !draft.bodyHasSignature, let sender else { return nil }
+        return store.account(sender.accountId)?.signature(aliasId: sender.aliasId)
+    }
+
+    /// The server must not add a signature: the draft holds it, or it was removed here.
+    private var suppressesSignature: Bool { draft.bodyHasSignature || (signatureOff && signatureHtml != nil) }
+
+    @ViewBuilder
+    private var signatureBlock: some View {
+        if let html = signatureHtml {
+            if signatureOff {
+                Button { signatureOff = false } label: {
+                    Text("Ajouter la signature").plimailFont(14).foregroundStyle(Color.ink)
+                        .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("addSignatureButton")
+                .padding(.bottom, 8)
+            } else {
+                HStack(alignment: .top, spacing: 8) {
+                    Text(MailSignature(id: "", name: "", html: html).plainText)
+                        .plimailFont(14)
+                        .foregroundStyle(Color.ink2)
+                        .lineSpacing(3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityLabel("Signature")
+                    Button { signatureOff = true } label: {
+                        Image(systemName: "xmark").plimailFont(12, weight: .semibold).foregroundStyle(Color.ink2)
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Retirer la signature")
+                    .accessibilityIdentifier("removeSignatureButton")
+                }
+                .padding(.bottom, 8)
+            }
+        }
+    }
+
     private var hasRecipient: Bool {
         !(to + cc + bcc).isEmpty || !(toText + ccText + bccText).trimmingCharacters(in: .whitespaces).isEmpty
     }
@@ -510,7 +553,7 @@ struct ComposeView: View {
         OutgoingMessage(
             from: sender, to: to + Recipients.split(toText), cc: cc + Recipients.split(ccText),
             bcc: bcc + Recipients.split(bccText), subject: subject, body: text, quotedBody: draft.quotedBody,
-            inReplyTo: draft.inReplyTo, references: draft.references, bodyHasSignature: draft.bodyHasSignature)
+            inReplyTo: draft.inReplyTo, references: draft.references, bodyHasSignature: suppressesSignature)
     }
 
     private func autosave() async {
@@ -615,7 +658,7 @@ struct ComposeView: View {
         // A save under way makes the copy that the send must delete: wait for its pointer.
         while saving, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
         message.draft = saved
-        message.bodyHasSignature = draft.bodyHasSignature
+        message.bodyHasSignature = suppressesSignature
         // The server holds it a little longer than the toast shows "Annuler", so that a late tap still stops it.
         message.undoSeconds = Int(MailStore.undoSeconds) + 2
         do {
@@ -657,7 +700,7 @@ struct ComposeView: View {
         defer { sending = false }
         while saving, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
         message.draft = saved
-        message.bodyHasSignature = draft.bodyHasSignature
+        message.bodyHasSignature = suppressesSignature
         do {
             try await store.client.schedule(
                 message, at: date, timeZone: TimeZone.current.identifier, clientKey: scheduleKey)

@@ -6,12 +6,12 @@ import UIKit
 /// The signed-in app: the tab bar of the mockups (Courrier, Agenda, Contacts, Réglages), the composer that any
 /// screen can open, and the toast.
 struct MainView: View {
-    enum Tab: Hashable {
+    enum Tab: String, Hashable {
         case mail, agenda, contacts, settings
     }
 
     @State private var store: MailStore
-    @State private var tab = Tab.mail
+    @State private var tab = Tab(rawValue: UserDefaults.standard.string(forKey: "startTab") ?? "") ?? Tab.mail
 
     init(client: PlimailClient, user: User, sample: SampleData? = nil) {
         _store = State(initialValue: MailStore(client: client, user: user, sample: sample))
@@ -34,6 +34,7 @@ struct MainView: View {
                 .tag(Tab.settings)
         }
         .tint(Color.ink)
+        .onChange(of: tab) { _, next in UserDefaults.standard.set(next.rawValue, forKey: "startTab") }
         .environment(store)
         .environment(\.timeFormat, store.preferences.timeFormat)
         .sheet(item: $store.compose) { request in

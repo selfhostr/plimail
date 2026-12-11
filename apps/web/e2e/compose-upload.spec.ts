@@ -51,7 +51,9 @@ test('a ring fills while a file is read, and a failed file can be read again', a
     w.__failOnce = true;
     const read = FileReader.prototype.readAsDataURL;
     FileReader.prototype.readAsDataURL = function (this: FileReader, blob: Blob) {
-      this.onprogress?.(new ProgressEvent('progress', { lengthComputable: true, loaded: 62, total: 100 }) as never);
+      this.onprogress?.(
+        new ProgressEvent('progress', { lengthComputable: true, loaded: 62, total: 100 }) as never,
+      );
       w.__release = () => {
         if (w.__failOnce) {
           w.__failOnce = false;

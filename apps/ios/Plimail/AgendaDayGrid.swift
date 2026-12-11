@@ -201,7 +201,7 @@ struct AgendaDayGrid: View {
         ZStack(alignment: .topTrailing) {
             Color.canvas
             ForEach(0..<24, id: \.self) { hour in
-                Text(hourLabel(hour))
+                Text(agendaHourLabel(hour, format: timeFormat))
                     .plimailFont(11, digits: true)
                     .foregroundStyle(Color.ink3)
                     .padding(.trailing, 6)
@@ -224,11 +224,6 @@ struct AgendaDayGrid: View {
         }
         .frame(width: Self.timeWidth, height: Self.hourHeight * 24, alignment: .topTrailing)
         .accessibilityHidden(true)
-    }
-
-    /// An hour of a fixed day in UTC, in the user's clock: the hour a change of time skips keeps its label.
-    private func hourLabel(_ hour: Int) -> String {
-        timeFormat.hour(Date(timeIntervalSince1970: Double(hour) * 3600), timeZone: TimeZone(secondsFromGMT: 0)!)
     }
 
     // MARK: A day

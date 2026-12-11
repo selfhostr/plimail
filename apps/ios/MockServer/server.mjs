@@ -282,6 +282,14 @@ createServer(async (req, res) => {
   }
   if (route === 'POST /api/auth/logout') return send(res, 200, { ok: true, endSessionUrl: null }, 'ended');
   if (route === 'GET /api/accounts') return send(res, 200, accounts);
+  const accountUpdate = /^PUT \/api\/accounts\/([^/]+)$/.exec(route);
+  if (accountUpdate) {
+    const account = accounts.find((a) => a.id === accountUpdate[1]);
+    if (!account) return send(res, 404, { error: 'Account not found' });
+    const { notifications_muted } = await readJson(req);
+    if (typeof notifications_muted === 'boolean') account.notifications_muted = notifications_muted;
+    return send(res, 200, account);
+  }
   const folderList = /^GET \/api\/accounts\/([^/]+)\/folders$/.exec(route);
   if (folderList) return send(res, 200, folders[folderList[1]] ?? []);
   if (route === 'GET /api/mail/messages') {

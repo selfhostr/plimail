@@ -1,6 +1,7 @@
 // The reading pane's safety signs in a real browser, on the MSW "Exemples" folder (safetyFixtures.ts): the
 // sender's signs and their details, a borrowed name, a link's real domain on hover and the question before a
-// lying link, the question before a risky attachment. axe on each state, dark and light, and captures.
+// lying link, the question before a risky attachment, the badges of the server's attachment scan. axe on each
+// state, dark and light, and captures.
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -13,6 +14,7 @@ const SELFHOSTR = '00000000-0000-4000-8000-000000000102';
 const PHISHING = '00000000-0000-4000-8000-000000007901';
 const NAMESAKE = '00000000-0000-4000-8000-000000007902';
 const SIGNED = '00000000-0000-4000-8000-000000007903';
+const SCANNED = '00000000-0000-4000-8000-000000007908';
 
 test.beforeAll(() => mkdirSync(outDir, { recursive: true }));
 
@@ -122,6 +124,54 @@ for (const theme of ['dark', 'light'] as const) {
     await axe(page);
     await shot(page, `${theme}-download`);
     await page.getByRole('button', { name: 'Annuler' }).click();
+  });
+
+  test(`${theme}: the attachment scan's badges, and the question before a file whose bytes are a program`, async ({
+    page,
+  }) => {
+    await open(page, SCANNED, theme);
+    const files = reading(page).getByRole('list', { name: 'Pièces jointes' });
+    const danger = files.getByRole('button', { name: 'Dangereux : Programme déguisé en document' });
+    const warn = files.getByRole('button', { name: /^À vérifier : Archive chiffrée/ });
+    await expect(danger).toBeVisible();
+    await expect(warn).toBeVisible();
+    await expect(files.getByRole('img', { name: 'Aucun risque repéré' })).toBeVisible();
+    // Red and orange: the marks take the theme's warning and advisory inks.
+    const tone = (badge: typeof danger) =>
+      badge.locator('span').evaluate((el) => getComputedStyle(el).backgroundColor);
+    const inks = await page.evaluate(() => {
+      const probe = document.createElement('span');
+      document.body.append(probe);
+      const read = (v: string) => {
+        probe.style.color = `var(${v})`;
+        return getComputedStyle(probe).color;
+      };
+      const out = { red: read('--c-warning-ink'), orange: read('--c-advisory') };
+      probe.remove();
+      return out;
+    });
+    expect(await tone(danger)).toBe(inks.red);
+    expect(await tone(warn)).toBe(inks.orange);
+    await axe(page);
+    await shot(page, `${theme}-scan`);
+
+    await warn.focus();
+    await expect(page.getByRole('tooltip')).toContainText(
+      "Archive chiffrée : son contenu n'a pas pu être analysé",
+    );
+    await shot(page, `${theme}-scan-tooltip`, false);
+    await warn.blur();
+
+    // warn: the file keeps its plain link; danger: a button that asks first.
+    await expect(files.getByRole('link', { name: /pieces\.zip/ })).toBeVisible();
+    const download = page.waitForEvent('download', { timeout: 1500 }).catch(() => null);
+    await files.getByRole('button', { name: /acte-de-vente\.pdf/ }).click();
+    const dialog = page.getByRole('alertdialog', { name: 'Télécharger « acte-de-vente.pdf » ?' });
+    await expect(dialog).toContainText('Programme déguisé en document');
+    await axe(page);
+    await shot(page, `${theme}-scan-download`);
+    await dialog.getByRole('button', { name: 'Annuler' }).click();
+    expect(await download).toBeNull();
   });
 
   test(`${theme}: a contact's name from another address, a signed mail`, async ({ page }) => {

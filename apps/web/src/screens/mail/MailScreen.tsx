@@ -30,6 +30,7 @@ import { LabelFormDialog } from './labels/LabelFormDialogLazy.tsx';
 import { LabelPopover } from './labels/LabelMenu.tsx';
 import { useLabelActions, useLabelMap, useLabels } from './labels/labels.ts';
 import { lb } from './labels/strings.ts';
+import { useLatestFn } from './latestFn.ts';
 import { sortable } from './listSort.ts';
 import { useListWidth } from './listWidth.ts';
 import s from './MailScreen.module.css';
@@ -121,8 +122,19 @@ export function MailScreen({
   const preferences = usePreferences().data;
   const afterRemove = preferences?.afterRemove ?? 'list';
   const accounts = useAccounts();
-  const ownAddresses = new Set(
-    (accounts.data ?? []).flatMap((a) => [a.email_address, ...a.aliases.map((al) => al.email)].map(lower)),
+  const ownAddresses = useMemo(
+    () =>
+      new Set(
+        (accounts.data ?? []).flatMap((a) =>
+          [a.email_address, ...a.aliases.map((al) => al.email)].map(lower),
+        ),
+      ),
+    [accounts.data],
+  );
+  const showAccountColors = preferences?.showAccountColors !== false;
+  const marks = useMemo(
+    () => (unified ? accountMarks(accounts.data, showAccountColors) : undefined),
+    [unified, accounts.data, showAccountColors],
   );
 
   const folders = useFolders(scope.accountId ?? '', !unified);
@@ -176,6 +188,14 @@ export function MailScreen({
   const orderIds = useMemo(() => order.map((e) => e.id), [order]);
 
   const [cursorId, setCursorId] = useState<string | undefined>(openId);
+  // The row a click or an arrow is opening: it shows as the open one at once, before the URL follows. Once the
+  // message is asked for (a click, or the arrow key at rest), the pane shows it too, from the cache when it is there.
+  const [opening, setOpening] = useState<{ id: string; pane: boolean } | undefined>(undefined);
+  useEffect(() => {
+    if (opening !== undefined && opening.id === openId) setOpening(undefined);
+  }, [opening, openId]);
+  const shownId = opening?.id ?? openId;
+  const paneId = opening?.pane ? opening.id : openId;
   const [focusRequest, setFocusRequest] = useState(0);
   const [confirmAllRead, setConfirmAllRead] = useState(false);
   const markAllRead = useMarkAllRead(scope);
@@ -218,8 +238,8 @@ export function MailScreen({
   // The thread of the open message, from its list row: the reading pane shows the whole conversation.
   const openThreadId = (() => {
     for (const it of items) {
-      if (it.kind === 'row' && it.entry.id === openId) return it.threadId;
-      if (it.kind === 'child' && it.entry.id === openId) {
+      if (it.kind === 'row' && it.entry.id === paneId) return it.threadId;
+      if (it.kind === 'child' && it.entry.id === paneId) {
         const parent = items.find((p) => p.kind === 'row' && p.entry.id === it.parentId);
         return parent?.kind === 'row' ? parent.threadId : null;
       }
@@ -228,8 +248,15 @@ export function MailScreen({
   })();
 
   // The open message and the search both live in the URL: opening or closing one keeps the other.
-  const withQ = { ...(q ? { q, ...(acc ? { acc } : {}) } : {}), ...(cat ? { cat } : {}) };
-  const hrefFor = (id: string) => `${pathname}?${new URLSearchParams({ ...withQ, m: id })}`;
+  const withQ = useMemo(
+    () => ({ ...(q ? { q, ...(acc ? { acc } : {}) } : {}), ...(cat ? { cat } : {}) }),
+    [q, acc, cat],
+  );
+  // The same function while the list stays the same: every row's link is drawn from it.
+  const hrefFor = useMemo(
+    () => (id: string) => `${pathname}?${new URLSearchParams({ ...withQ, m: id })}`,
+    [pathname, withQ],
+  );
   // A draft opens in Écrire, where it goes on being written, instead of the reading pane.
   const inDrafts = folder ? folderRole(folder) === 'drafts' : false;
   const lastListKey = useRef<{ id: string; at: number } | undefined>(undefined);
@@ -238,9 +265,16 @@ export function MailScreen({
   const openMessage = (id: string) => {
     clearTimeout(openTimer.current);
     if (inDrafts) return openCompose({ mode: 'draft', messageId: id });
+    setOpening(id === openId ? undefined : { id, pane: true });
+    // The body is asked for with the message, not once the message has come back and the pane asks for it.
+    prefetchMessage(qc, id);
     void navigate({ to: pathname, search: { ...withQ, m: id } } as never);
   };
-  const closeMessage = () => void navigate({ to: pathname, search: withQ } as never);
+  const closeMessage = () => {
+    clearTimeout(openTimer.current);
+    setOpening(undefined);
+    void navigate({ to: pathname, search: withQ } as never);
+  };
   const search = (next: string, account: string) =>
     void navigate({
       to: pathname,
@@ -274,7 +308,10 @@ export function MailScreen({
     moveCursor(to);
     lastListKey.current = { id: to.id, at: Date.now() };
     clearTimeout(openTimer.current);
-    if (!inDrafts && to.id !== openId) openTimer.current = setTimeout(() => openMessage(to.id), LIST_OPEN_MS);
+    if (inDrafts) return;
+    // The row shows as open at once; its message follows once the key rests.
+    setOpening(to.id === openId ? undefined : { id: to.id, pane: false });
+    if (to.id !== openId) openTimer.current = setTimeout(() => openMessage(to.id), LIST_OPEN_MS);
   };
 
   /** Before messages leave the list: the cursor goes to the next one left, the pane closes if it was open. */
@@ -458,11 +495,16 @@ export function MailScreen({
   });
 
   const threadCount = (() => {
-    for (const it of items) if (it.kind === 'row' && it.entry.id === openId) return it.count;
+    for (const it of items) if (it.kind === 'row' && it.entry.id === paneId) return it.count;
     return 1;
   })();
 
   const permanent = pendingDelete ?? [];
+  // The pane's handlers close over the cursor: kept under one identity, a cursor move does not re-render the pane.
+  const paneArchive = useLatestFn((entry: Entry) => archive([entry]));
+  const paneDelete = useLatestFn((entry: Entry) => void requestDelete([entry]));
+  const paneMove = useLatestFn((entry: Entry, path: string, label: string) => move([entry], path, label));
+  const paneLeave = useLatestFn((entry: Entry) => leave([entry]));
 
   return (
     <HighlightTerms terms={searching ? highlightTerms(q) : []}>
@@ -512,7 +554,7 @@ export function MailScreen({
               isFetchingNextPage={list.isFetchingNextPage}
               nextPageError={list.isFetchNextPageError}
               fetchNextPage={() => void list.fetchNextPage()}
-              selectedId={openId}
+              selectedId={shownId}
               cursorId={cursorId}
               focusRequest={focusRequest}
               expanded={expanded}
@@ -537,10 +579,11 @@ export function MailScreen({
                 setDragging(null);
                 endDrag();
               }}
+              onPrefetch={(id) => {
+                if (!inDrafts) prefetchMessage(qc, id);
+              }}
               ownAddresses={ownAddresses}
-              accountMarks={
-                unified ? accountMarks(accounts.data, preferences?.showAccountColors !== false) : undefined
-              }
+              accountMarks={marks}
               now={now}
             />
           </section>
@@ -585,7 +628,7 @@ export function MailScreen({
           ) : null}
           <ListResizer width={listWidth} onChange={setListWidth} />
           <ReadingPane
-            id={openId}
+            id={paneId}
             threadId={openThreadId}
             unified={unified}
             snoozed={!!scope.snoozed}
@@ -593,10 +636,10 @@ export function MailScreen({
             ownAddresses={ownAddresses}
             now={now}
             actions={actions}
-            onArchive={(entry) => archive([entry])}
-            onDelete={(entry) => void requestDelete([entry])}
-            onMove={(entry, path, label) => move([entry], path, label)}
-            onLeave={(entry) => leave([entry])}
+            onArchive={paneArchive}
+            onDelete={paneDelete}
+            onMove={paneMove}
+            onLeave={paneLeave}
           />
           <Notices />
           <ConfirmDialog

@@ -219,6 +219,13 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
             return try reply(200, ["ok": true, "endSessionUrl": NSNull()], cookie: "ended")
         case "GET /api/accounts":
             return try reply(200, try Self.fixture("accounts"))
+        case let r where r.hasPrefix("PUT /api/accounts/"):
+            let id = String(r.dropFirst("PUT /api/accounts/".count))
+            guard var account = (try Self.fixture("accounts") as? [[String: Any]])?.first(where: { $0["id"] as? String == id })
+            else { return try reply(404, ["error": "Account not found"]) }
+            // A partial update, as the API's: a field that is absent keeps its value.
+            for (key, value) in json { account[key] = value }
+            return try reply(200, account)
         case "GET /api/mail/messages":
             let lists = try Self.fixture("messages") as? [String: [String: Any]] ?? [:]
             let key = "\(query["accountId"] ?? "")/\(query["folder"] ?? "")"

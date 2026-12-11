@@ -302,6 +302,14 @@ export const mailExtraHandlers = [
       },
     });
   }),
+  // The tile of a picture asks for its thumbnail: the same tiny PNG, as the server answers with a small image.
+  http.get(path('mail.getAttachmentThumbnail'), ({ params }) => {
+    const m = mail.findMail(String(params.id));
+    const a = m?.attachments?.find((x) => x.part === String(params.part));
+    if (!m || !a || !a.type.startsWith('image/'))
+      return HttpResponse.json({ error: 'Attachment not found' }, { status: 404 });
+    return new HttpResponse(PNG as BodyInit, { headers: { 'Content-Type': 'image/png' } });
+  }),
   http.get(path('mailSend.listScheduled'), () =>
     HttpResponse.json({ messages: scheduled(), moreSent: false }),
   ),

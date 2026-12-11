@@ -192,6 +192,33 @@ extension PlimailClient {
         }
     }
 
+    // MARK: Notifications per account
+
+    /// The accounts whose new mail notifies nowhere (`notifications_muted`, the switch the web shows in
+    /// Réglages › Notifications). The server reads it before every push, so it holds for the phone and the computer.
+    public func mutedAccountIds() async throws -> Set<String> {
+        try await signedIn {
+            switch try await client.accountsList() {
+            case .ok(let ok): return Set(try ok.body.json.filter(\.notificationsMuted).map(\.id))
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
+    /// Turns the account's notifications on or off. A partial update: only `notifications_muted` is sent.
+    public func setNotifications(accountId: String, on: Bool) async throws {
+        try await signedIn {
+            switch try await client.accountsUpdate(
+                path: .init(id: accountId), body: .json(.init(notificationsMuted: !on)))
+            {
+            case .ok: return
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
     // MARK: Lock PIN
 
     /// Sets or changes the PIN of the server-side screen lock; `currentPin` when one is already set.

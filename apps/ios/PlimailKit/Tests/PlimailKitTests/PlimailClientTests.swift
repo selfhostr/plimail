@@ -179,3 +179,30 @@ private final class Captured: @unchecked Sendable {
         #expect(throws: PlimailError.invalidServerAddress) { try ServerAddress.parse(input) }
     }
 }
+
+@Suite struct NotificationsPerAccount {
+    @Test func theMutedAccountsComeFromTheAccountList() async throws {
+        let (client, _, _) = try await signedInClient()
+        #expect(try await client.mutedAccountIds() == ["7a1d9c34-2e5f-4b8a-a3c6-0f9e8d7c6b52"])
+    }
+
+    /// `PUT /api/accounts/{id}` replaces what it is given: anything beside the flag would overwrite the account.
+    @Test(arguments: [true, false])
+    func aSwitchSendsOnlyTheMuteFlag(on: Bool) async throws {
+        let (client, transport, _) = try await signedInClient()
+        try await client.setNotifications(accountId: "3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11", on: on)
+        let request = try #require(transport.requests.last)
+        #expect(request.method == .put)
+        #expect(request.path == "/api/accounts/3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11")
+        let body = try #require(transport.lastBody)
+        #expect(Array(body.keys) == ["notifications_muted"])
+        #expect(body["notifications_muted"] as? Bool == !on)
+    }
+
+    @Test func anUnknownAccountIsAnError() async throws {
+        let (client, _, _) = try await signedInClient()
+        await #expect(throws: PlimailError.self) {
+            try await client.setNotifications(accountId: "00000000-0000-4000-8000-000000000000", on: false)
+        }
+    }
+}

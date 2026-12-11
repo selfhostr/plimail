@@ -161,7 +161,7 @@ describe('folder order in the left column', () => {
     ]);
   });
 
-  it('keeps every icon in one column and steps in the name of a subfolder only', async () => {
+  it('steps in the whole row of a subfolder, icon and name together', async () => {
     await renderApp(`/mail/${asso}/INBOX`);
     await within(nav()).findByRole('link', { name: /^Banque/ });
     for (const path of ['Archive', 'Archive/2025', 'Archive/2025/Banque', 'Projets/Rénovation'])

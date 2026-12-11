@@ -413,6 +413,27 @@ describe('0062_send_idempotency', () => {
   });
 });
 
+describe('0068_account_deletions', () => {
+  let t: TestDb;
+  afterEach(() => t.close());
+
+  it('adds the table, runs again without error, and goes with its user', async () => {
+    t = await createTestDb();
+    const m = MIGRATIONS.find((x) => x.name === '0068_account_deletions');
+    expect(m).toBeDefined();
+    for (const statement of m?.statements ?? []) await t.pool.query(statement);
+    const { rows: users } = await t.pool.query(
+      "INSERT INTO users (username, password_hash) VALUES ('erin', 'x') RETURNING id",
+    );
+    await t.pool.query(
+      "INSERT INTO account_deletions (user_id, scheduled_for) VALUES ($1, NOW() + interval '7 days')",
+      [users[0].id],
+    );
+    await t.pool.query('DELETE FROM users WHERE id = $1', [users[0].id]);
+    expect((await t.pool.query('SELECT count(*)::int AS n FROM account_deletions')).rows[0].n).toBe(0);
+  });
+});
+
 describe('pending_flag_pushes', () => {
   let t: TestDb;
   afterEach(() => t.close());
@@ -587,6 +608,7 @@ describe('applying to a database in each state', () => {
     await client.query("INSERT INTO users (username, password_hash) VALUES ('alice', 'x')");
     await applyMigrations(db);
     expect((await tableNames(client)).filter((t) => !old.includes(t))).toEqual([
+      'account_deletions',
       'account_notification_folders',
       'address_verification_sends',
       'calendar_public_links',

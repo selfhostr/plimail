@@ -56,6 +56,7 @@ const plain: Record<string, readonly Rejection[]> = {
   'auth.whitelistAdd': [empty()],
   'auth.updateRecoveryEmail': [empty()],
   'auth.changePassword': [empty()],
+  'auth.scheduleDeletion': [empty()],
   'auth.pushSubscribe': [empty()],
   'auth.pushUnsubscribe': [empty()],
   'totp.disable': [{ ...empty(), as: 'totp-refusals' }],

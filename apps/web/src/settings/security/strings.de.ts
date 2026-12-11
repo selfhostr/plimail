@@ -191,6 +191,9 @@ export const sec: Shape<typeof fr> = {
       session_logout_other: 'Von einem anderen Konto im Browser abgemeldet',
       api_token_created: 'API-Token erstellt',
       api_token_revoked: 'API-Token widerrufen',
+      account_deletion_scheduled: 'Kontolöschung geplant',
+      account_deletion_cancelled: 'Kontolöschung abgebrochen',
+      account_deletion_fail: 'Kontolöschung abgelehnt',
     } as Record<string, string>,
   },
   lock: {

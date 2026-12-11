@@ -95,6 +95,11 @@ export const d = defineStrings('settings.data.strings.d', {
   typeLabel: 'Tapez « supprimer » pour confirmer',
   deleteConfirm: 'Supprimer mon compte',
   wrongPassword: 'Mot de passe incorrect.',
+  codeLabel: "Code de l'application ou code de secours",
+  wrongCode: "Ce code n'est pas bon.",
+  noPassword: 'Votre compte se connecte sans mot de passe : demandez à un administrateur de le supprimer.',
+  lastAdmin:
+    'Vous êtes le dernier administrateur de ce serveur. Nommez un autre administrateur avant de supprimer votre compte.',
   tooMany: 'Trop de tentatives. Réessayez dans quelques minutes.',
   deleteError: "La suppression n'a pas pu être programmée.",
   scheduled: (date: string) => `Suppression programmée le ${date}`,

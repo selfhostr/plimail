@@ -749,6 +749,19 @@ const APP_MIGRATIONS: Migration[] = [
       'CREATE INDEX IF NOT EXISTS calendar_subscription_events_range_idx ON calendar_subscription_events (subscription_id, range_start)',
     ],
   },
+  {
+    // specs/api/auth.md#account-deletion: a user's own deletion, pending for a grace period. A new table only,
+    // dropped with its user; the old backend ignores it after a rollback (and never runs the deletion).
+    name: '0068_account_deletions',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS account_deletions (
+        user_id        UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        scheduled_for  TIMESTAMPTZ NOT NULL,
+        requested_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      'CREATE INDEX IF NOT EXISTS account_deletions_due_idx ON account_deletions (scheduled_for)',
+    ],
+  },
 ];
 
 /**

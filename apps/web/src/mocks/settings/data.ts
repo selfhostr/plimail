@@ -28,7 +28,12 @@ export const dataMock = {
   exportScopes: [] as string[],
   jobPolls: 0,
   deletion: { scheduledFor: null as string | null },
-  deletions: [] as { password: string; confirmation: string }[],
+  deletions: [] as { password: string; confirmation: string; code?: string }[],
+  /** Two-factor is on (as `me` of the fixtures says), and the authenticator code the mock accepts. */
+  totp: true,
+  code: '123456',
+  /** The user is the last administrator: scheduling answers 409. */
+  lastAdmin: false,
   password: 'secret-passw0rd',
   davImports: [] as { kind: 'ics' | 'vcf'; id: string; text: string }[],
   unavailable: new Set<string>(),
@@ -123,15 +128,19 @@ export const dataHandlers: RequestHandler[] = [
     return job;
   }),
   http.get('*/api/exports/:id/download', () => file('plimail-export.tar.gz', 'application/gzip', 'GZ')),
-  mockRoute(dRoute('auth.deletionStatus'), () => dataMock.deletion),
-  mockRoute(dRoute('auth.scheduleDeletion'), async ({ request }) => {
-    const b = await body<{ password: string; confirmation: string }>(request);
+  mockRoute(route('auth.deletionStatus'), () => dataMock.deletion),
+  mockRoute(route('auth.scheduleDeletion'), async ({ request }) => {
+    const b = await body<{ password: string; confirmation: string; code?: string }>(request);
     dataMock.deletions.push(b);
-    if (b.password !== dataMock.password) return fail(403, 'Wrong password');
+    if (b.password !== dataMock.password)
+      return fail(403, 'The current password is wrong', { code: 'wrong_password' });
+    if (dataMock.totp && b.code === undefined) return fail(400, 'Code required', { code: 'code_required' });
+    if (dataMock.totp && b.code !== dataMock.code) return fail(403, 'Invalid code', { code: 'wrong_code' });
+    if (dataMock.lastAdmin) return fail(409, 'Last administrator', { code: 'last_admin' });
     dataMock.deletion = { scheduledFor: '2027-01-01T00:00:00.000Z' };
     return dataMock.deletion;
   }),
-  mockRoute(dRoute('auth.cancelDeletion'), () => {
+  mockRoute(route('auth.cancelDeletion'), () => {
     dataMock.deletion = { scheduledFor: null };
     return { ok: true };
   }),
@@ -150,6 +159,8 @@ export function resetDataMocks() {
   dataMock.jobPolls = 0;
   dataMock.deletion = { scheduledFor: null };
   dataMock.deletions.length = 0;
+  dataMock.totp = true;
+  dataMock.lastAdmin = false;
   dataMock.davImports.length = 0;
   dataMock.unavailable.clear();
 }

@@ -99,6 +99,11 @@ export const d: Shape<typeof fr> = {
   typeLabel: 'Geben Sie „löschen“ zur Bestätigung ein',
   deleteConfirm: 'Mein Konto löschen',
   wrongPassword: 'Falsches Passwort.',
+  codeLabel: 'Code der App oder Wiederherstellungscode',
+  wrongCode: 'Dieser Code stimmt nicht.',
+  noPassword: 'Ihr Konto meldet sich ohne Passwort an: Bitten Sie einen Administrator, es zu löschen.',
+  lastAdmin:
+    'Sie sind der letzte Administrator dieses Servers. Ernennen Sie einen anderen Administrator, bevor Sie Ihr Konto löschen.',
   tooMany: 'Zu viele Versuche. Versuchen Sie es in einigen Minuten erneut.',
   deleteError: 'Die Löschung konnte nicht eingeplant werden.',
   scheduled: (date: string) => `Löschung geplant für ${date}`,

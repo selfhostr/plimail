@@ -80,6 +80,9 @@ Source: `backend/src/routes/admin.js:100-189`
 - Self: `400 "Cannot delete your own account"`. Missing: `404 "User not found"`.
 - Stop the user's mail connections first (they look up the user's accounts), then delete the user:
   the cascade removes accounts, messages, sessions, passkeys, trusted devices and the rest.
+- New: the user's sessions are also ended (the store's `destroyUser`, beyond the cascade) and their sockets
+  closed. The deletion is the one a user's own deletion runs (`deleteUserAccount`, see
+  [Account deletion](auth.md#account-deletion)); nothing is sent to the user's mail or DAV servers.
 - Event `admin_user_delete` with `user_id` NULL and the deleted username (the row is gone).
 - The user's Google accounts: their refresh tokens are read before the delete and revoked at Google after it,
   in the background, with the rules of `specs/api/oauth.md` ("Removal").

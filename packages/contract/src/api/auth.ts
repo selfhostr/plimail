@@ -373,6 +373,22 @@ export const DeviceLoginResponse = z
 
 export const OidcProvider = z.object({ id: Uuid, name: z.string(), slug: z.string() });
 
+/**
+ * `auth.deletionStatus`, `auth.scheduleDeletion`: when the account will be deleted, ISO 8601, or `null` when no
+ * deletion is scheduled. The account works and the deletion can be cancelled until then.
+ */
+export const AccountDeletion = z.object({ scheduledFor: z.string().nullable() });
+
+/**
+ * `auth.scheduleDeletion` body. `confirmation` is the word the user typed (the web asks for « supprimer »);
+ * `code` is a current authenticator code or an unused recovery code, required when two-factor is on.
+ */
+export const ScheduleDeletionBody = z.object({
+  password: z.string().min(1).max(1024),
+  confirmation: z.literal('supprimer'),
+  code: z.string().optional(),
+});
+
 export const authRoutes = defineRoutes([
   {
     id: 'auth.register',
@@ -845,6 +861,38 @@ export const authRoutes = defineRoutes([
     body: z.object({ token: z.string(), password: z.string() }),
     responses: { 200: OkBody, 400: ErrorBody, 429: ErrorBody, 500: ErrorBody },
     spec: `${SPEC}#authresetpassword`,
+  },
+  {
+    id: 'auth.deletionStatus',
+    method: 'GET',
+    path: '/api/auth/account/deletion',
+    auth: 'session',
+    responses: { 200: AccountDeletion, 401: ErrorBody },
+    spec: `${SPEC}#authdeletionstatus`,
+  },
+  {
+    id: 'auth.scheduleDeletion',
+    method: 'POST',
+    path: '/api/auth/account/deletion',
+    auth: 'session',
+    body: ScheduleDeletionBody,
+    responses: {
+      200: AccountDeletion.extend({ scheduledFor: z.string() }),
+      400: CodedErrorBody,
+      401: ErrorBody,
+      403: CodedErrorBody,
+      409: CodedErrorBody,
+      429: CodedErrorBody,
+    },
+    spec: `${SPEC}#authscheduledeletion`,
+  },
+  {
+    id: 'auth.cancelDeletion',
+    method: 'DELETE',
+    path: '/api/auth/account/deletion',
+    auth: 'session',
+    responses: { 200: OkBody, 401: ErrorBody },
+    spec: `${SPEC}#authcanceldeletion`,
   },
   {
     id: 'auth.pushVapidKey',

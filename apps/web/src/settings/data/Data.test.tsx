@@ -264,36 +264,77 @@ describe('settings data: leaving', () => {
     return { user, dialog };
   }
 
-  it('needs the password and the typed word, and says the mailboxes are not touched', async () => {
+  it('needs the password, the two-factor code and the typed word, and says the mailboxes are not touched', async () => {
     const { user, dialog } = await openDelete();
     expect(within(dialog).getByText(/vos boîtes ne sont pas supprimées/)).toBeTruthy();
     const submit = within(dialog).getByRole('button', { name: 'Supprimer mon compte' });
     expect(submit.hasAttribute('disabled')).toBe(true);
     await user.type(within(dialog).getByLabelText('Mot de passe'), 'secret-passw0rd');
-    expect(submit.hasAttribute('disabled')).toBe(true);
     await user.type(within(dialog).getByLabelText('Tapez « supprimer » pour confirmer'), 'supprim');
     expect(submit.hasAttribute('disabled')).toBe(true);
     await user.type(within(dialog).getByLabelText('Tapez « supprimer » pour confirmer'), 'er');
+    // Two-factor is on: the code is still missing.
+    expect(submit.hasAttribute('disabled')).toBe(true);
+    await user.type(within(dialog).getByLabelText("Code de l'application ou code de secours"), '123456');
     expect(submit.hasAttribute('disabled')).toBe(false);
     expect(dataMock.deletions).toEqual([]);
   });
 
-  it('shows a wrong password and schedules nothing', async () => {
+  it('asks no code when two-factor is off', async () => {
+    dataMock.totp = false;
+    server.use(
+      http.get('*/api/auth/me', () => HttpResponse.json({ user: { ...fx.me, totpEnabled: false } })),
+    );
     const { user, dialog } = await openDelete();
-    await user.type(within(dialog).getByLabelText('Mot de passe'), 'nope');
-    await user.type(within(dialog).getByLabelText('Tapez « supprimer » pour confirmer'), 'supprimer');
-    await user.click(within(dialog).getByRole('button', { name: 'Supprimer mon compte' }));
-    expect((await within(dialog).findByRole('alert')).textContent).toBe('Mot de passe incorrect.');
-    expect(dataMock.deletion.scheduledFor).toBeNull();
-  });
-
-  it('schedules the deletion with the grace period, and cancels it', async () => {
-    const { user, dialog } = await openDelete();
+    expect(within(dialog).queryByLabelText("Code de l'application ou code de secours")).toBeNull();
     await user.type(within(dialog).getByLabelText('Mot de passe'), 'secret-passw0rd');
     await user.type(within(dialog).getByLabelText('Tapez « supprimer » pour confirmer'), 'supprimer');
     await user.click(within(dialog).getByRole('button', { name: 'Supprimer mon compte' }));
     expect(await screen.findByText(/Suppression programmée le 1 janvier 2027/)).toBeTruthy();
     expect(dataMock.deletions).toEqual([{ password: 'secret-passw0rd', confirmation: 'supprimer' }]);
+  });
+
+  async function fill(
+    dialog: HTMLElement,
+    user: ReturnType<typeof userEvent.setup>,
+    password: string,
+    code: string,
+  ) {
+    await user.type(within(dialog).getByLabelText('Mot de passe'), password);
+    await user.type(within(dialog).getByLabelText("Code de l'application ou code de secours"), code);
+    await user.type(within(dialog).getByLabelText('Tapez « supprimer » pour confirmer'), 'supprimer');
+    await user.click(within(dialog).getByRole('button', { name: 'Supprimer mon compte' }));
+  }
+
+  it('shows a wrong password and schedules nothing', async () => {
+    const { user, dialog } = await openDelete();
+    await fill(dialog, user, 'nope', '123456');
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('Mot de passe incorrect.');
+    expect(dataMock.deletion.scheduledFor).toBeNull();
+  });
+
+  it('shows a wrong code and schedules nothing', async () => {
+    const { user, dialog } = await openDelete();
+    await fill(dialog, user, 'secret-passw0rd', '000000');
+    expect((await within(dialog).findByRole('alert')).textContent).toBe("Ce code n'est pas bon.");
+    expect(dataMock.deletion.scheduledFor).toBeNull();
+  });
+
+  it('says the last administrator cannot delete their account', async () => {
+    dataMock.lastAdmin = true;
+    const { user, dialog } = await openDelete();
+    await fill(dialog, user, 'secret-passw0rd', '123456');
+    expect((await within(dialog).findByRole('alert')).textContent).toMatch(/dernier administrateur/);
+    expect(dataMock.deletion.scheduledFor).toBeNull();
+  });
+
+  it('schedules the deletion with the grace period, and cancels it', async () => {
+    const { user, dialog } = await openDelete();
+    await fill(dialog, user, 'secret-passw0rd', '123456');
+    expect(await screen.findByText(/Suppression programmée le 1 janvier 2027/)).toBeTruthy();
+    expect(dataMock.deletions).toEqual([
+      { password: 'secret-passw0rd', confirmation: 'supprimer', code: '123456' },
+    ]);
     await user.click(screen.getByRole('button', { name: 'Annuler la suppression' }));
     expect(await screen.findByRole('button', { name: 'Supprimer…' })).toBeTruthy();
     expect(dataMock.deletion.scheduledFor).toBeNull();

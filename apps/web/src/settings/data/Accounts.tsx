@@ -1,7 +1,7 @@
 import { ApiError, route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { api, useAccounts } from '../../app/api.ts';
+import { api, useAccounts, useMe } from '../../app/api.ts';
 import { formatDate } from '../../i18n/core.ts';
 import {
   ConfirmDialog,
@@ -16,7 +16,6 @@ import {
   TextButton,
 } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
-import { dRoute } from './routes.ts';
 import { d } from './strings.ts';
 
 /** « Retirer un compte mail »: deletes the account in Plimail only; the IMAP mailbox is not touched. */
@@ -77,43 +76,54 @@ function dateOf(iso: string): string {
 
 function deleteError(err: unknown): string {
   if (err instanceof ApiError) {
+    if (err.code === 'wrong_code' || err.code === 'code_required') return d.wrongCode;
+    if (err.code === 'no_password') return d.noPassword;
     if (err.status === 400 || err.status === 403) return d.wrongPassword;
+    if (err.status === 409) return d.lastAdmin;
     if (err.status === 429) return d.tooMany;
-    if (err.status === 404) return d.unavailable;
   }
   return d.deleteError;
 }
 
-/** « Supprimer mon compte Plimail »: password and the typed word, then a grace period that can be cancelled. */
+/**
+ * « Supprimer mon compte Plimail »: password, the two-factor code when it is on, and the typed word, then a grace
+ * period that can be cancelled.
+ */
 export function DeleteAccount() {
   const qc = useQueryClient();
+  const totp = useMe().data?.user.totpEnabled === true;
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
   const [word, setWord] = useState('');
   const status = useQuery({
     queryKey: ['auth.deletionStatus'],
     retry: false,
-    queryFn: ({ signal }) => api.call(dRoute('auth.deletionStatus'), {}, { signal }),
+    queryFn: ({ signal }) => api.call(route('auth.deletionStatus'), {}, { signal }),
   });
+  const reset = () => {
+    setOpen(false);
+    setPassword('');
+    setCode('');
+    setWord('');
+  };
   const schedule = useMutation({
     mutationFn: () =>
-      api.call(dRoute('auth.scheduleDeletion'), { body: { password, confirmation: 'supprimer' } }),
+      api.call(route('auth.scheduleDeletion'), {
+        body: { password, confirmation: 'supprimer', ...(totp ? { code: code.trim() } : {}) },
+      }),
     onSuccess: (r) => {
       qc.setQueryData(['auth.deletionStatus'], r);
-      setOpen(false);
-      setPassword('');
-      setWord('');
+      reset();
     },
   });
   const cancel = useMutation({
-    mutationFn: () => api.call(dRoute('auth.cancelDeletion'), {}),
+    mutationFn: () => api.call(route('auth.cancelDeletion'), {}),
     onSuccess: () => qc.setQueryData(['auth.deletionStatus'], { scheduledFor: null }),
   });
   const scheduledFor = status.data?.scheduledFor ?? null;
   const close = () => {
-    setOpen(false);
-    setPassword('');
-    setWord('');
+    reset();
     schedule.reset();
   };
 
@@ -140,7 +150,9 @@ export function DeleteAccount() {
         intro={d.deleteDialogIntro}
         submitLabel={d.deleteConfirm}
         pending={schedule.isPending}
-        canSubmit={password !== '' && word.trim().toLowerCase() === d.typeWord}
+        canSubmit={
+          password !== '' && (!totp || code.trim() !== '') && word.trim().toLowerCase() === d.typeWord
+        }
         error={schedule.isError ? deleteError(schedule.error) : null}
         onSubmit={() => schedule.mutate()}
         onClose={close}
@@ -154,6 +166,7 @@ export function DeleteAccount() {
           onChange={setPassword}
           autoFocus
         />
+        {totp && <Field label={d.codeLabel} value={code} onChange={setCode} autoComplete="one-time-code" />}
         <Field label={d.typeLabel} value={word} onChange={setWord} autoComplete="off" />
       </FormDialog>
     </Group>

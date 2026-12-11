@@ -2,6 +2,7 @@
 // `api.route(contract, handler)`. Keep this list sorted so parallel branches add lines, not conflicts.
 import { MailRuntime } from '../mail/context.ts';
 import type { RouteModule } from '../route.ts';
+import { registerAccountDeletionRoutes } from './accountDeletion.ts';
 import { registerAccountRoutes } from './accounts.ts';
 import { registerAddressBookRoutes } from './addressBooks.ts';
 import { registerAdminBackupRoutes } from './adminBackup.ts';
@@ -56,6 +57,7 @@ export const mailRuntime = new MailRuntime();
 export const categoryTasks = new CategoryTasks();
 
 export const routeModules: RouteModule[] = [
+  registerAccountDeletionRoutes,
   registerAccountRoutes,
   registerAddressBookRoutes,
   registerCalendarRoutes,

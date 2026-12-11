@@ -187,6 +187,9 @@ export const sec = defineStrings('settings.security.strings.sec', {
       session_logout_other: 'Déconnecté depuis un autre compte du navigateur',
       api_token_created: "Jeton d'API créé",
       api_token_revoked: "Jeton d'API révoqué",
+      account_deletion_scheduled: 'Suppression du compte programmée',
+      account_deletion_cancelled: 'Suppression du compte annulée',
+      account_deletion_fail: 'Suppression du compte refusée',
     } as Record<string, string>,
   },
   lock: {

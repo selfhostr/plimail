@@ -98,6 +98,11 @@ export const d: Shape<typeof fr> = {
   typeLabel: 'Type “delete” to confirm',
   deleteConfirm: 'Delete my account',
   wrongPassword: 'Wrong password.',
+  codeLabel: 'Authenticator code or recovery code',
+  wrongCode: 'This code is not right.',
+  noPassword: 'Your account signs in without a password: ask an administrator to delete it.',
+  lastAdmin:
+    'You are the last administrator of this server. Make someone else an administrator before deleting your account.',
   tooMany: 'Too many attempts. Try again in a few minutes.',
   deleteError: "The deletion couldn't be scheduled.",
   scheduled: (date: string) => `Deletion scheduled for ${date}`,

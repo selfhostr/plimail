@@ -9,6 +9,7 @@ import { anyPortFromEnv, createAccountsDeps } from './accounts/deps.ts';
 import { PgAccountStore } from './accounts/pgStore.ts';
 import { createAiServices } from './ai/services.ts';
 import { createApp } from './app.ts';
+import { ACCOUNT_DELETION_TICK_MS, runDueAccountDeletions } from './auth/accountDeletion.ts';
 import { deviceReuseHandler, deviceVerifier, pruneDeviceTokens } from './auth/deviceTokens.ts';
 import { pruneAuthEvents } from './auth/events.ts';
 import { SettingsMailer } from './auth/mailer.ts';
@@ -402,6 +403,11 @@ const housekeeping = [
   setInterval(
     () => pruneDeviceTokens(db).catch((err) => log.error({ err }, 'device tokens not pruned')),
     60 * 60 * 1000,
+  ), // specs/api/auth.md#account-deletion: the accounts whose users asked for their deletion, once the grace is over.
+  setInterval(
+    () =>
+      runDueAccountDeletions(deps).catch((err) => log.error({ err }, 'scheduled account deletions not run')),
+    ACCOUNT_DELETION_TICK_MS,
   ),
 ];
 for (const t of housekeeping) t.unref();

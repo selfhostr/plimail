@@ -60,6 +60,15 @@ describe('AttachmentBlock', () => {
     expect(within(region).getAllByRole('listitem')).toHaveLength(2);
   });
 
+  it('shows what the analysis checks when its ⓘ is clicked or tapped, not only on hover', async () => {
+    block([pdf]);
+    const info = screen.getByRole('button', { name: "À propos de l'analyse" });
+    expect(screen.queryByText('Ce qui est vérifié')).toBeNull();
+    fireEvent.click(info);
+    expect(await screen.findByText('Ce qui est vérifié')).toBeTruthy();
+    expect(info.getAttribute('aria-expanded')).toBe('true');
+  });
+
   it('previews a file that has a preview, with Télécharger and Ouvrir à part beside it', () => {
     const { onPreview } = block([pdf]);
     fireEvent.click(screen.getByRole('button', { name: 'Aperçu de Offre_76032.pdf, 184 Ko' }));

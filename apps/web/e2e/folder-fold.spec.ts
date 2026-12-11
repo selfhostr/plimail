@@ -26,7 +26,10 @@ test('the fold chevron is a 24 px target the height of its row, and its edge fol
   const link = nav(page).locator(`a[href="/mail/${ASSO}/Archive"]`);
   const b = (await fold.boundingBox()) as { x: number; y: number; width: number; height: number };
   const l = (await link.boundingBox()) as { x: number; y: number; width: number; height: number };
-  await page.screenshot({ path: join(outDir, 'before-click.png'), clip: { x: 0, y: 0, width: 360, height: 700 } });
+  await page.screenshot({
+    path: join(outDir, 'before-click.png'),
+    clip: { x: 0, y: 0, width: 360, height: 700 },
+  });
   expect(b.width).toBeGreaterThanOrEqual(24);
   expect(b.height).toBeGreaterThanOrEqual(24);
   // The whole height of the row it belongs to.

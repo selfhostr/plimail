@@ -35,21 +35,21 @@ export function BottomBar({ app }: { app: AppId }) {
             nameClass={s.name}
           />
         </div>
-      <NotificationBell />
-      <nav aria-label={t.apps} className={s.apps}>
-        {apps
-          .filter((a) => a.id !== 'tasks' || tasksOn || app === 'tasks')
-          .map((a) => (
-            <NavItem
-              key={a.id}
-              variant="app"
-              href={a.href}
-              aria-label={a.label}
-              icon={a.icon}
-              isActive={app === a.id}
-            />
-          ))}
-      </nav>
+        <NotificationBell />
+        <nav aria-label={t.apps} className={s.apps}>
+          {apps
+            .filter((a) => a.id !== 'tasks' || tasksOn || app === 'tasks')
+            .map((a) => (
+              <NavItem
+                key={a.id}
+                variant="app"
+                href={a.href}
+                aria-label={a.label}
+                icon={a.icon}
+                isActive={app === a.id}
+              />
+            ))}
+        </nav>
       </div>
       {name ? (
         <a className={s.by} href={BY_URL} target="_blank" rel="noreferrer">

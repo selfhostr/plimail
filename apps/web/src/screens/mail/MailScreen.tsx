@@ -1,7 +1,7 @@
 // Mail: the message list of a folder (or of every inbox, or of the snoozed mail) and the reading pane, from
 // docs/design/Main.dc.html. The open message is `?m=<id>` in the URL; the keyboard cursor and the
 // selection are local.
-import { useQueries, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { type DragEvent, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { accountMarks } from '../../accounts/AccountDot.tsx';
@@ -21,10 +21,10 @@ import { ExtraProvider } from './actions/ExtraHost.tsx';
 import type { Target } from './actions/target.ts';
 import { useExtraActions } from './actions/useExtraActions.ts';
 import { BulkBar } from './BulkBar.tsx';
-import type { ListPage, Row, ThreadResult } from './cache.ts';
+import type { ListPage, Row } from './cache.ts';
 import { ConfirmDialog } from './Dialogs.tsx';
 import { endDrag, setRowDragImage, startDrag, useDropHandler, useLabelDropHandler } from './dnd.ts';
-import { buildItems, type Entry, entries, type ThreadState } from './items.ts';
+import { buildItems, type Entry, entries } from './items.ts';
 import { listTarget, typingIn, useShortcuts } from './keyboard.ts';
 import { ListResizer } from './ListResizer.tsx';
 import { LabelFormDialog } from './labels/LabelFormDialogLazy.tsx';
@@ -45,7 +45,6 @@ import {
   prefetchMessage,
   requireNetwork,
   type Scope,
-  threadQuery,
   useMailActions,
   useMessage,
   useMessageList,
@@ -165,25 +164,8 @@ export function MailScreen({
     [pages, hidden, cat, searching],
   );
 
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
-  const expandedIds = useMemo(() => [...expanded], [expanded]);
-  const threadStates = useQueries({
-    queries: expandedIds.map((id) => threadQuery(id, unified)),
-    combine: threadStatesOf,
-  });
-  const items = useMemo(() => {
-    const threads = new Map<string, ThreadState>();
-    expandedIds.forEach((id, i) => {
-      const state = threadStates[i] ?? { status: 'pending' };
-      threads.set(
-        id,
-        state.status === 'success'
-          ? { status: 'success', messages: state.messages.filter((m) => !hidden.has(m.id)) }
-          : state,
-      );
-    });
-    return buildItems(rows, { now, expanded, threads, unified });
-  }, [rows, now, expanded, threadStates, unified, expandedIds, hidden]);
+  // A conversation is one row: its messages show in the reading pane, not under the row.
+  const items = useMemo(() => buildItems(rows, { now }), [rows, now]);
   const order = useMemo(() => entries(items), [items]);
   const orderIds = useMemo(() => order.map((e) => e.id), [order]);
 
@@ -241,13 +223,7 @@ export function MailScreen({
 
   // The thread of the open message, from its list row: the reading pane shows the whole conversation.
   const openThreadId = (() => {
-    for (const it of items) {
-      if (it.kind === 'row' && it.entry.id === paneId) return it.threadId;
-      if (it.kind === 'child' && it.entry.id === paneId) {
-        const parent = items.find((p) => p.kind === 'row' && p.entry.id === it.parentId);
-        return parent?.kind === 'row' ? parent.threadId : null;
-      }
-    }
+    for (const it of items) if (it.kind === 'row' && it.entry.id === paneId) return it.threadId;
     return null;
   })();
 
@@ -585,14 +561,6 @@ export function MailScreen({
               selectedId={shownId}
               cursorId={cursorId}
               focusRequest={focusRequest}
-              expanded={expanded}
-              onToggleThread={(id) =>
-                setExpanded((set) => {
-                  const next = new Set(set);
-                  if (!next.delete(id)) next.add(id);
-                  return next;
-                })
-              }
               onOpen={openMessage}
               hrefFor={hrefFor}
               onCursor={setCursorId}
@@ -697,13 +665,6 @@ export function MailScreen({
         </div>
       </ExtraProvider>
     </HighlightTerms>
-  );
-}
-
-/** A module-level `combine` keeps the same states while no thread query changes, and so the same items. */
-function threadStatesOf(results: { data?: ThreadResult; isError: boolean }[]): ThreadState[] {
-  return results.map((r) =>
-    r.data ? { status: 'success', messages: r.data.messages } : { status: r.isError ? 'error' : 'pending' },
   );
 }
 

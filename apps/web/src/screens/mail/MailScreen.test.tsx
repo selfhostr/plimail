@@ -67,14 +67,14 @@ function rowOf(el: HTMLElement): HTMLElement {
   return row;
 }
 
-const threadRow = /^Mathieu \(3\), Re: shadow run G3, 09:52/;
+const threadRow = /^Mathieu, moi, Re: shadow run G3, Conversation de 3 mails, 09:52/;
 const bankRow = /^Banque Raiffeisen, Calendrier de l'Avent, 11:17/;
 
 describe('message list', () => {
   it('lists every inbox by day, with sender, time and subject, and no snippet', async () => {
     await renderApp('/mail');
     expect((await link(threadRow)).getAttribute('aria-label')).toBe(
-      'Mathieu (3), Re: shadow run G3, 09:52, non lu, avec pièces jointes, selfhostr', // the unified list says the account
+      'Mathieu, moi, Re: shadow run G3, Conversation de 3 mails, 09:52, non lu, avec pièces jointes, selfhostr', // the unified list says the account
     );
     // The paperclip of a mail with files, none on one without.
     expect(
@@ -112,17 +112,17 @@ describe('message list', () => {
     expect(rowOf(await link(bankRow)).querySelector('[data-avatar-person]')).toBeTruthy();
   });
 
-  it('opens a thread under its row, newest first', async () => {
+  it('shows a conversation as one row: its people, then the badge under the subject, nothing to unfold', async () => {
     await renderApp('/mail');
-    await link(threadRow);
-    const toggle = within(list()).getByRole('button', { name: 'Afficher les mails du fil' });
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    await userEvent.click(toggle);
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    const me = await link(/^Moi, Re: shadow run G3, 08:15, \w+$/);
-    const first = await link(/^Mathieu, shadow run G3, Hier, /);
-    expect(me.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(calls).toContain('GET /api/mail/thread');
+    const row = rowOf(await link(threadRow));
+    expect(row.dataset.conversation).toBe('3');
+    expect(within(row).getByText('Conversation de 3 mails')).toBeTruthy();
+    expect(within(row).getByRole('link').textContent).toBe('Mathieu, moi');
+    // No toggle, no row for the thread's other mails, no count beside the name.
+    expect(within(row).queryByRole('button', { name: /fil/ })).toBeNull();
+    expect(within(list()).queryByRole('link', { name: /^Moi, Re: shadow run G3/ })).toBeNull();
+    expect(within(list()).queryByText(/\(3\)/)).toBeNull();
+    expect(calls).not.toContain('GET /api/mail/thread');
   });
 
   it('lists one row per message when « Regrouper en fils de discussion » is off, and opens that message', async () => {
@@ -137,7 +137,7 @@ describe('message list', () => {
     await renderApp('/mail');
     const newest = await link(/^Mathieu, Re: shadow run G3, 09:52/);
     expect(await link(/^Mathieu, shadow run G3, /)).toBeTruthy(); // the opener, on its own row
-    expect(within(list()).queryByRole('button', { name: 'Afficher les mails du fil' })).toBeNull();
+    expect(within(list()).queryByText(/^Conversation de/)).toBeNull();
     expect(asked.length).toBeGreaterThan(0);
     expect(asked.every((q) => !q.has('threaded'))).toBe(true);
     await userEvent.click(newest);
@@ -200,9 +200,9 @@ describe('reading', () => {
     expect(await within(pane).findByRole('heading', { level: 2, name: 'Re: shadow run G3' })).toBeTruthy();
     // The open message's sender; the thread's other message from Mathieu may be folded under it too.
     expect(within(pane).getAllByText('Mathieu')[0]).toBeTruthy();
-    expect(within(pane).getByText('noe@selfhostr.ch')).toBeTruthy();
-    expect(within(pane).getByText('3 messages')).toBeTruthy();
-    expect(within(pane).getByText('09:52')).toBeTruthy();
+    expect(within(pane).getAllByText('noe@selfhostr.test')[0]).toBeTruthy();
+    expect(await within(pane).findByText('Cette conversation contient 3 mails')).toBeTruthy();
+    expect(within(pane).getAllByText('09:52').length).toBeGreaterThan(0);
 
     // The files at the foot of the mail; at its top, the paperclip and their number only.
     const files = await within(pane).findByRole('list', { name: 'Pièces jointes' });
@@ -225,7 +225,11 @@ describe('reading', () => {
     expect(frame.getAttribute('src')).toBe(`/api/mail/messages/${thread}/render?theme=dark`);
 
     await waitFor(() => expect(calls).toContain(`PATCH /api/mail/messages/${thread}/read`));
-    const row = rowOf(await link(/^Mathieu \(3\), Re: shadow run G3, 09:52, avec pièces jointes(, \w+)?$/));
+    const row = rowOf(
+      await link(
+        /^Mathieu, moi, Re: shadow run G3, Conversation de 3 mails, 09:52, avec pièces jointes(, \w+)?$/,
+      ),
+    );
     expect(row.hasAttribute('data-unread')).toBe(false);
     expect(row.hasAttribute('data-selected')).toBe(true);
     expect(within(row).getByRole('link').getAttribute('aria-current')).toBe('true');

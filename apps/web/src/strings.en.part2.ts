@@ -44,7 +44,8 @@ export const part2: Pick<
     unreadSuffix: 'unread',
     starredSuffix: 'starred',
     attachmentsSuffix: 'with attachments',
-    showThread: 'Show messages in the thread',
+    conversation: (n: number) => `Conversation of ${n} messages`,
+    meInList: 'me',
     star: 'Star this message',
     favorite: 'Add to favorites',
     unfavorite: 'Remove from favorites',
@@ -268,7 +269,12 @@ export const part2: Pick<
     },
   },
   thread: {
-    others: 'Other messages in the thread',
+    timeline: 'Messages in this conversation',
+    contains: (n: number) => `This conversation has ${n} messages`,
+    older: (n: number) =>
+      n === 1 ? '1 older message in the conversation' : `${n} older messages in the conversation`,
+    newer: (n: number) =>
+      n === 1 ? '1 newer message in the conversation' : `${n} newer messages in the conversation`,
   },
   find: {
     label: 'Find in message',

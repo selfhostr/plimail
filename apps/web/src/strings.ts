@@ -391,7 +391,8 @@ export const t = defineStrings('shell', {
     unreadSuffix: 'non lu',
     starredSuffix: 'suivi',
     attachmentsSuffix: 'avec pièces jointes',
-    showThread: 'Afficher les mails du fil',
+    conversation: (n: number) => `Conversation de ${n} mails`,
+    meInList: 'moi',
     star: 'Suivre ce mail',
     favorite: 'Ajouter aux favoris',
     unfavorite: 'Retirer des favoris',
@@ -617,7 +618,12 @@ export const t = defineStrings('shell', {
     },
   },
   thread: {
-    others: 'Autres messages du fil',
+    timeline: 'Mails de cette conversation',
+    contains: (n: number) => `Cette conversation contient ${n} mails`,
+    older: (n: number) =>
+      n === 1 ? '1 mail plus ancien de la conversation' : `${n} mails plus anciens de la conversation`,
+    newer: (n: number) =>
+      n === 1 ? '1 mail plus récent de la conversation' : `${n} mails plus récents de la conversation`,
   },
   find: {
     label: 'Rechercher dans le mail',

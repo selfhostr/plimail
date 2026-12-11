@@ -219,7 +219,9 @@ describe('highlighting', () => {
 
   it('marks nothing when there is no search', async () => {
     await renderApp('/mail');
-    await within(list()).findByRole('link', { name: /^Mathieu \(3\)/ });
+    await within(list()).findByRole('link', {
+      name: /^Mathieu, moi, Re: shadow run G3, Conversation de 3 mails/,
+    });
     expect(list().querySelector('mark')).toBeNull();
   });
 });

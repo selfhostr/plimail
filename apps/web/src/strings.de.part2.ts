@@ -44,7 +44,8 @@ export const part2: Pick<
     unreadSuffix: 'ungelesen',
     starredSuffix: 'markiert',
     attachmentsSuffix: 'mit Anhängen',
-    showThread: 'Nachrichten der Unterhaltung anzeigen',
+    conversation: (n: number) => `Unterhaltung mit ${n} Nachrichten`,
+    meInList: 'ich',
     star: 'Diese Nachricht markieren',
     favorite: 'Zu Favoriten hinzufügen',
     unfavorite: 'Aus Favoriten entfernen',
@@ -278,7 +279,12 @@ export const part2: Pick<
     },
   },
   thread: {
-    others: 'Weitere Nachrichten der Unterhaltung',
+    timeline: 'Nachrichten dieser Unterhaltung',
+    contains: (n: number) => `Diese Unterhaltung enthält ${n} Nachrichten`,
+    older: (n: number) =>
+      n === 1 ? '1 ältere Nachricht der Unterhaltung' : `${n} ältere Nachrichten der Unterhaltung`,
+    newer: (n: number) =>
+      n === 1 ? '1 neuere Nachricht der Unterhaltung' : `${n} neuere Nachrichten der Unterhaltung`,
   },
   find: {
     label: 'In der Nachricht suchen',

@@ -261,6 +261,18 @@ describe('mail routes without data', () => {
     expect(await send('POST', '/api/mail/messages/bulk-move', { ids: [ID], folder: '' })).toBe(
       'Invalid destination folder',
     );
+    const across = '/api/mail/messages/bulk-move-to-account';
+    expect(await send('POST', across, { ids: [ID], folder: 'X' })).toBe('ids, accountId and folder required');
+    expect(await send('POST', across, { ids: Array(51).fill(ID), accountId: ID, folder: 'X' })).toBe(
+      'Too many ids — maximum 50 per request',
+    );
+    expect(await send('POST', across, { ids: ['x'], accountId: ID, folder: 'X' })).toBe(
+      'Invalid message id format',
+    );
+    expect(await send('POST', across, { ids: [ID], accountId: 'x', folder: 'X' })).toBe('Invalid account id');
+    expect(await send('POST', across, { ids: [ID], accountId: ID, folder: '' })).toBe(
+      'Invalid destination folder',
+    );
     expect(await send('POST', `/api/mail/messages/${ID}/snooze`, {})).toBe('until is required');
     expect(await send('POST', `/api/mail/messages/${ID}/snooze`, { until: '2000-01-01T00:00:00Z' })).toBe(
       'until must be in the future',

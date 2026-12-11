@@ -19791,6 +19791,108 @@
         }
       }
     },
+    "/api/mail/messages/bulk-move-to-account": {
+      "post": {
+        "operationId": "mail_bulkMoveToAccount",
+        "tags": [
+          "mail"
+        ],
+        "description": "specs/api/mail-actions.md#mailbulkmovetoaccount",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ids": {
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    }
+                  },
+                  "accountId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  },
+                  "folder": {
+                    "$ref": "#/components/schemas/MailFolderName"
+                  }
+                },
+                "required": [
+                  "ids",
+                  "accountId",
+                  "folder"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailBulkMoveToAccountResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/mail/messages/bulk-archive": {
       "post": {
         "operationId": "mail_bulkArchive",
@@ -38185,6 +38287,44 @@
           "moved"
         ]
       },
+      "MailBulkMoveToAccountResult": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Always `true`."
+          },
+          "moved": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "failed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "reason": {
+                  "$ref": "#/components/schemas/MailMoveToAccountFailReason"
+                }
+              },
+              "required": [
+                "id",
+                "reason"
+              ]
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "moved",
+          "failed"
+        ]
+      },
       "MailCategory": {
         "type": "string",
         "enum": [
@@ -38484,6 +38624,20 @@
             "$ref": "#/components/schemas/MailLabelColor"
           }
         }
+      },
+      "MailMoveToAccountFailReason": {
+        "type": "string",
+        "enum": [
+          "not_found",
+          "busy",
+          "same_account",
+          "no_message_id",
+          "changed",
+          "fetch_failed",
+          "append_failed",
+          "not_verified",
+          "source_kept"
+        ]
       },
       "MailSpamMoveResult": {
         "anyOf": [

@@ -29,8 +29,11 @@ test('the attachments view draws one icon per family of file, with its extension
 
 test('the reading pane shows the icon of each attached file', async ({ page }) => {
   await page.goto('/mail');
-  await page.getByRole('link', { name: /shadow run G3/ }).first().click();
+  await page
+    .getByRole('link', { name: /shadow run G3/ })
+    .first()
+    .click();
   const files = page.getByRole('list', { name: 'Pièces jointes' });
-  await expect(files.locator('svg[data-file-icon][data-kind="pdf"]')).toBeVisible();
-  await expect(files.locator('svg[data-file-icon][data-kind="text"] text')).toHaveText('LOG');
+  await expect(files.locator('svg[data-file-icon][data-kind="pdf"]').first()).toBeVisible();
+  await expect(files.locator('svg[data-file-icon][data-kind="text"] text').first()).toHaveText('LOG');
 });

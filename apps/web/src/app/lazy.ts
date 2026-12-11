@@ -60,6 +60,15 @@ export const ReadAssistantHost = lazyRouteComponent(
   () => import('../screens/ai/ReadAssistant.tsx'),
   'ReadAssistantHost',
 );
+// The files at the foot of a mail and the seal of their analysis: only a mail with files shows them.
+export const AttachmentBlock = lazyRouteComponent(
+  () => import('../screens/mail/attachments/AttachmentBlock.tsx'),
+  'AttachmentBlock',
+);
+export const ScanBadge = lazyRouteComponent(
+  () => import('../screens/mail/safety/ScanBadge.tsx'),
+  'ScanBadge',
+);
 export const IcsAttachmentButton = lazyRouteComponent(
   () => import('../screens/calendar/IcsAttachment.tsx'),
   'IcsAttachmentButton',
@@ -118,6 +127,8 @@ const all = [
   ForgotPage,
   ResetPage,
   IcsAttachmentButton,
+  AttachmentBlock,
+  ScanBadge,
   ReadAssistantHost,
   AssistantDock,
   PgpHost,

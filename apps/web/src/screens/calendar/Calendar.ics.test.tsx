@@ -312,7 +312,7 @@ describe('an .ics file in a mail', () => {
 
   it('offers nothing on another attachment', async () => {
     await renderApp(`/mail?m=${thread}`);
-    await screen.findByRole('link', { name: /capture\.png/ });
+    await screen.findByRole('button', { name: /^Aperçu de capture\.png/ });
     expect(screen.queryByRole('button', { name: /à l'agenda/ })).toBeNull();
   });
 });

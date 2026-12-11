@@ -135,3 +135,82 @@ private func event(_ id: String, _ start: Date, _ end: Date, allDay: Bool = fals
         #expect(range.end == utc.date(from: DateComponents(year: 2027, month: 3, day: 1)))
     }
 }
+
+@Suite struct DayBar {
+    @Test func segmentsAreFractionsOfTheWindow() {
+        // 08:00-20:00 is 720 minutes: 09:00-10:30 starts at 60/720 and lasts 90/720.
+        let segments = DayTimeline.segments([event("a", at(10, 9), at(10, 10, 30))], on: at(10), calendar: utc)
+        #expect(segments.count == 1)
+        #expect(abs(segments[0].start - 60.0 / 720) < 1e-9)
+        #expect(abs(segments[0].length - 90.0 / 720) < 1e-9)
+    }
+
+    @Test func segmentsAreClippedAndOutsidersDropped() {
+        let events = [
+            event("early", at(10, 6), at(10, 9)),
+            event("late", at(10, 19), at(10, 22)),
+            event("night", at(10, 21), at(10, 22)),
+            event("allday", at(10), at(11), allDay: true),
+        ]
+        let byId = Dictionary(uniqueKeysWithValues: DayTimeline.segments(events, on: at(10), calendar: utc).map { ($0.id, $0) })
+        #expect(Set(byId.keys) == ["early", "late"])
+        #expect(byId["early"]?.start == 0)
+        #expect(abs((byId["early"]?.length ?? 0) - 60.0 / 720) < 1e-9)
+        #expect(abs(((byId["late"]?.start ?? 0) + (byId["late"]?.length ?? 0)) - 1) < 1e-9)
+    }
+
+    @Test func positionIsNilOutsideTheWindow() {
+        #expect(DayTimeline.position(ofMinute: 7 * 60) == nil)
+        #expect(DayTimeline.position(ofMinute: 21 * 60) == nil)
+        #expect(DayTimeline.position(ofMinute: 8 * 60) == 0)
+        #expect(DayTimeline.position(ofMinute: 14 * 60) == 0.5)
+    }
+
+    @Test func freeTimeIsWhatTheEventsLeave() {
+        let events = [
+            event("a", at(10, 9, 30), at(10, 10, 30)),
+            event("b", at(10, 13, 30), at(10, 15)),
+            event("c", at(10, 15), at(10, 16)),
+        ]
+        let free = DayTimeline.freeRanges(events, on: at(10), calendar: utc)
+        #expect(free == [
+            .init(start: 8 * 60, end: 9 * 60 + 30),
+            .init(start: 10 * 60 + 30, end: 13 * 60 + 30),
+            .init(start: 16 * 60, end: 20 * 60),
+        ])
+        #expect(free.last?.runsToEnd() == true)
+        #expect(free.first?.runsToEnd() == false)
+    }
+
+    @Test func overlappingAndNestedEventsDoNotOpenAGap() {
+        let events = [
+            event("a", at(10, 9), at(10, 12)),
+            event("b", at(10, 10), at(10, 11)),
+            event("c", at(10, 11, 30), at(10, 13)),
+        ]
+        let free = DayTimeline.freeRanges(events, on: at(10), calendar: utc)
+        #expect(free == [.init(start: 8 * 60, end: 9 * 60), .init(start: 13 * 60, end: 20 * 60)])
+    }
+
+    @Test func shortGapsAreNotFreeTime() {
+        let events = [event("a", at(10, 8), at(10, 9, 45)), event("b", at(10, 10), at(10, 19, 45))]
+        #expect(DayTimeline.freeRanges(events, on: at(10), calendar: utc).isEmpty)
+    }
+
+    @Test func anEmptyDayIsFreeAllWindow() {
+        #expect(DayTimeline.freeRanges([], on: at(10), calendar: utc) == [.init(start: 480, end: 1200)])
+    }
+
+    @Test func allDayEventsDoNotBlockTime() {
+        let free = DayTimeline.freeRanges([event("a", at(10), at(11), allDay: true)], on: at(10), calendar: utc)
+        #expect(free == [.init(start: 480, end: 1200)])
+        #expect(DayTimeline.count([event("a", at(10), at(11), allDay: true)], on: at(10), calendar: utc) == 1)
+    }
+
+    @Test func theStripMarksDaysWithEvents() {
+        let days = (7...13).map { at($0) }
+        let events = [event("a", at(8, 9), at(8, 10)), event("b", at(11, 23), at(12, 1))]
+        let marked = WeekStrip.daysWithEvents(events, among: days, calendar: utc)
+        #expect(marked == [at(8), at(11), at(12)])
+    }
+}

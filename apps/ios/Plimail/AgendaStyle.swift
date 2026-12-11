@@ -79,3 +79,30 @@ struct AllDayPill: View {
 func agendaTitle(_ event: CalendarEvent) -> String {
     event.summary.isEmpty ? String(localized: "(sans titre)") : event.summary
 }
+
+extension Color {
+    /// The "now" line and its time in the single-day view.
+    static let agendaNow = Color(red: 1, green: 0x7A / 255, blue: 0x59 / 255)
+}
+
+/// "09:30" for a minute of the day.
+nonisolated func agendaMinuteLabel(_ minute: Int) -> String {
+    String(format: "%02d:%02d", minute / 60, minute % 60)
+}
+
+/// "3 rendez-vous · libre de 10:30 à 13:30 et dès 16:00": what the day holds and the time it leaves.
+nonisolated func agendaDaySummary(count: Int, free: [DayTimeline.FreeRange]) -> String {
+    let busy =
+        count == 0
+        ? String(localized: "Aucun rendez-vous")
+        : count == 1 ? String(localized: "1 rendez-vous") : String(localized: "\(count) rendez-vous")
+    guard !free.isEmpty else { return busy + " · " + String(localized: "journée complète") }
+    let parts = free.prefix(3).map { range in
+        range.runsToEnd()
+            ? String(localized: "dès \(agendaMinuteLabel(range.start))")
+            : String(localized: "de \(agendaMinuteLabel(range.start)) à \(agendaMinuteLabel(range.end))")
+    }
+    let wholeWindow = free.count == 1 && free[0].start <= DayTimeline.startHour * 60 && free[0].runsToEnd()
+    if wholeWindow { return busy + " · " + String(localized: "libre toute la journée") }
+    return busy + " · " + String(localized: "libre") + " " + parts.joined(separator: " " + String(localized: "et") + " ")
+}

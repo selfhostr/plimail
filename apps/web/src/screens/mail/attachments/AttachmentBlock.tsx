@@ -8,7 +8,6 @@ import { Button, Tooltip, TooltipTrigger } from 'react-aria-components';
 import { IcsAttachmentButton } from '../../../app/lazy.ts';
 import { t } from '../../../strings.ts';
 import { isIcsAttachment } from '../../calendar/isIcs.ts';
-import { IconAttachment } from '../actions/icons.tsx';
 import { type Attachment, attachmentUrl, inlineUrl, previewKind } from '../attachmentFiles.ts';
 import { fileKind } from '../attachmentKind.ts';
 import { FileIcon } from '../FileIcon.tsx';
@@ -16,14 +15,14 @@ import { fileSize } from '../format.ts';
 import { plainName, type Risk } from '../safety/attachments.ts';
 import { IconAlert, IconExternal } from '../safety/icons.tsx';
 import b from './AttachmentBlock.module.css';
+import { blockId } from './AttachmentJump.tsx';
 import { at } from './strings.ts';
 import { useDocThumb } from './thumb.ts';
 
+export { AttachmentJump, blockId } from './AttachmentJump.tsx';
+
 /** `badge`: the scan's seal of the file, given the class that places it on the tile. */
 export type BlockFile = Attachment & { risk: Risk | null; badge?: (className: string) => ReactNode };
-
-/** The id the paperclip at the top of the mail scrolls to. */
-export const blockId = (messageId: string) => `files-${messageId}`;
 
 /** A picture of an image: the server's small JPEG for the types it draws, else the image itself. */
 function imageThumb(messageId: string, a: Attachment): string | null {
@@ -33,30 +32,6 @@ function imageThumb(messageId: string, a: Attachment): string | null {
     return `${buildPath(route('mail.getAttachmentThumbnail').path, { id: messageId, part: a.part })}?size=256`;
   }
   return inlineUrl(messageId, a.part);
-}
-
-/** The paperclip and the number of files, at the top of the mail: it takes the reader to the block. */
-export function AttachmentJump({ messageId, count }: { messageId: string; count: number }) {
-  if (count === 0) return null;
-  return (
-    <a
-      className={b.jump}
-      href={`#${blockId(messageId)}`}
-      aria-label={at.jump(count)}
-      title={at.count(count)}
-      onClick={(e) => {
-        e.preventDefault();
-        const block = document.getElementById(blockId(messageId));
-        if (!block) return;
-        const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-        block.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'nearest' });
-        block.focus({ preventScroll: true });
-      }}
-    >
-      <IconAttachment size={14} />
-      {count}
-    </a>
-  );
 }
 
 /** The ⓘ beside « Analysé par Plimail »: what was looked at, on hover and on keyboard focus. */
@@ -173,7 +148,7 @@ function Tile({
   return (
     <li className={b.tile} data-attachment={file.part} data-risk={file.risk?.level}>
       {main}
-      {file.badge?.(b.seal ?? '')}
+      {file.badge ? <Suspense fallback={null}>{file.badge(b.seal ?? '')}</Suspense> : null}
       <span className={b.actions}>
         {kind && !file.risk ? (
           // Only beside a preview: a tile that downloads, or asks first, has no second way to the same file.

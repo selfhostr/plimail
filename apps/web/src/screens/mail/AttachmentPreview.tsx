@@ -12,7 +12,7 @@ import {
   IconDownload,
   IconPlus,
 } from '@plimail/ui';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { api } from '../../app/api.ts';
 import { t } from '../../strings.ts';
@@ -161,17 +161,16 @@ function Viewer({
     } else handled = false;
     if (handled) e.preventDefault();
   });
-  // A listener of its own: the dialog is the one element every key of the viewer passes through.
-  const dialog = useRef<HTMLElement>(null);
+  // On the document, not the dialog: « Page précédente » turns disabled on the first page and the focus
+  // falls to the body, where the keys must still page and zoom. The viewer is modal, so they are its own.
   useEffect(() => {
-    const el = dialog.current;
-    el?.addEventListener('keydown', onKeyDown);
-    return () => el?.removeEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
 
   const showPages = loaded?.type === 'pdf' || loaded?.type === 'slides';
   return (
-    <Dialog ref={dialog} className={s.dialog}>
+    <Dialog className={s.dialog}>
       <header className={s.head}>
         <Heading slot="title" className={s.title}>
           {attachment.filename}

@@ -47,7 +47,7 @@ order.
 | `readReceipt`                  | boolean                                               | only `true` counts: adds `Disposition-Notification-To: <from address>`                                                                                                                                                                                              |
 | `composeFont`                  | `{ family?, size? }`                                  | the writing font. Anything malformed: `composeFont must be { family, size } with a CSS font stack and a size such as "11px"`                                                                                                                                        |
 | `attachments`                  | `{ filename, content, contentType?, encoding? }[]`    | `content` is base64. At most 100 (`Too many attachments (max 100)`), filename required (`attachments[i].filename is required`), content a string (`attachments[i].content must be a base64 string`). `encoding: 'base64'` is sent by the frontend and ignored       |
-| `forwardedAttachments`         | `{ messageId: uuid, part: string }[]`                 | parts of messages the user owns, fetched from IMAP at send time. At most 100. `part: "rfc822"`: the whole message, as in `forwardedMessages` (see below)                                                                                                            |
+| `forwardedAttachments`         | `{ messageId: uuid, part: string, contentId? }[]`     | parts of messages the user owns, fetched from IMAP at send time. At most 100. `part: "rfc822"`: the whole message, as in `forwardedMessages` (see below). `contentId`: an inline image of the quote (see "Inline images of the quote")                              |
 | `forwardedMessages`            | uuid[]                                                | whole messages attached as `message/rfc822` (`.eml`, raw source, every header kept). At most 20                                                                                                                                                                     |
 | `pgp`                          | `{ encrypted } or { signed: { content, signature } }` | see "PGP field" below                                                                                                                                                                                                                                               |
 
@@ -78,6 +78,18 @@ stored with it, like the other forwarded parts) and `mailSend.saveDraft`. Not st
 
 Source: `backend/src/services/outgoingMail.js` l. 34-37, 162-186, 208-282, 336-448.
 
+**Inline images of the quote** (new, not in the old backend, whose quote carried them as `data:` images the
+browser uploaded again). A `forwardedAttachments` entry with `contentId` (1 to 250 characters, no space, `<`,
+`>`, `"`, `\` or control character, never with `part: "rfc822"`; else `400 forwardedAttachments[i].contentId is invalid`)
+is a picture the quoted original shows by `cid:` (`mailSend.getQuote` lists them). It is fetched like the other
+parts and counts in the same 25 MB once fetched (it is not in the message's stored attachment list, so there is
+no declared size and no `404 Attachment not found in message` for it). When its bytes are a PNG, JPEG, GIF or
+WebP it is sent with `Content-Disposition: inline` and that `Content-ID`, in the `multipart/related` of the
+HTML, so the recipient sees the image where the original showed it; anything else goes as a plain file. A
+forward sends these and the original's files; a reply or a reply to all sends these only (the convention of
+Gmail and Thunderbird: the files are not sent back to their sender). Works the same for the scheduled routes
+(the Content-ID is stored with the part) and `mailSend.saveDraft`.
+
 ### Identity
 
 The From is the account (`sender_name` or `name`, and `email_address`) unless `aliasId` names one of
@@ -97,7 +109,11 @@ with a warning. After that, on the sanitizer's normalized output, an `<img>` kee
 `style` attribute is removed when it holds a `url()` to anything else, `image-set()`, `image()`,
 `cross-fade()`, `element()` or a CSS escape. The same image named several times (body, signature,
 quote) is one `Content-ID` part. The parts go out as `multipart/related` with
-`Content-Disposition: inline`.
+`Content-Disposition: inline`. Last, an `<img>` whose `cid:` names no part of the outgoing message (an inline
+image of the quote not sent, a reference the original itself left dangling) is removed, so the recipient never
+sees a broken image; and an inline part of the quote that the HTML no longer shows (or every one of them, with
+`plaintextEmail`) is not sent. The compose sanitizer keeps `cid:` sources in the body and the quote, never in a
+signature.
 Source: `outgoingMail.js` l. 287-329; `backend/src/services/signatureImages.js` l. 100-131.
 
 ### Building the message
@@ -113,7 +129,9 @@ Source: `outgoingMail.js` l. 287-329; `backend/src/services/signatureImages.js` 
   then `quotedBodyHtml` (or `quotedBody` as HTML). Every `data:` image is turned into an inline `cid:`
   attachment.
 - Attachments, in order: inline images, uploads, forwarded parts, forwarded messages
-  (`Content-Disposition: attachment`, `.eml` named after the subject, cut to 80 characters).
+  (`Content-Disposition: attachment`, `.eml` named after the subject, cut to 80 characters). Inline images
+  (the `data:` ones and those of the quote) sit in `multipart/related` with the HTML; the files are beside it
+  in `multipart/mixed`. The Sent row's has-attachments does not count inline images.
 - **Bcc** is a header of the message object: nodemailer leaves it out of what goes over SMTP but
   keeps it in the Sent copy (raw render). The SMTP envelope includes To, Cc and Bcc.
 - Raw renders (Sent copy, drafts) use **CRLF** line ends: some IMAP servers store a bare-LF message as
@@ -600,6 +618,25 @@ generic message `Could not check reply drafts`); `503 Could not check reply draf
 
 Source: `backend/src/routes/draft.js` l. 54-190; `backend/src/services/replyDraftLookup.js`.
 
+## mailSend.getQuote
+
+`GET /api/mail/messages/:id/quote`, session required. New (not in the old backend). The original of a reply
+or a forward as the composer quotes it: its HTML with the `cid:` references kept, and the inline images they
+name, which the send then fetches from the mail server with their own Content-ID (`forwardedAttachments` with
+`contentId`, see "Inline images of the quote"), instead of the browser uploading them again.
+
+The stored body cannot serve it (its inline images are `data:` URIs, made for the reading pane): the raw source
+is read again from the mail server (`BODY.PEEK[]`: the message is not marked read), one at a time per user like
+a forwarded whole message, then parsed and run through the received-mail sanitizer, dark-scheme CSS removed.
+Remote images keep their original address: nothing is loaded for the quote, the recipient's mail program
+decides (the compose sanitizer later keeps `https:` sources only, as for the body).
+
+**200**: `{ "html": string | null, "inline": [{ "part", "contentId", "type", "size" }] }`. `html` is null for a
+message without an HTML part (the composer then quotes the text). `inline`: each PNG, JPEG, GIF or WebP part
+whose Content-ID (as written, without angle brackets) the HTML names by `cid:` (compared without case, URL
+encoding removed), once per Content-ID, in the message's order; `size` is the decoded size.
+**400** `Invalid message ID`. **404** `Message not found` (not a message of the user). **502** `Could not fetch the message`.
+
 ## mailSend.getReplyDraft
 
 `GET /api/mail/messages/:id/reply-draft`, session required. Finds the reply draft of an Inbox
@@ -1057,7 +1094,7 @@ the same 25 MB (`400 Total attachment size exceeds 25 MB`), and an id that is no
 unknown is `404 { error: "Attachment not found" }` with nothing sent or saved. Using a file keeps it another
 24 hours. A draft that names uploads is held to 100 files and 25 MB together instead of 5 files and 15 MB.
 
-`mailSend.saveDraft` also accepts `forwardedAttachments: { messageId, part }[]` (at most 100), as `SendInput`
+`mailSend.saveDraft` also accepts `forwardedAttachments: { messageId, part, contentId? }[]` (at most 100), as `SendInput`
 does: the parts are fetched from the mail server and kept in the saved draft, so a forward saved as a draft
 does not lose the files of the original (`404 Forwarded message not found`, `502 Could not fetch attachment: <name>`,
 within the same 25 MB). `part: "rfc822"` keeps the whole original as a `message/rfc822` attachment of the draft

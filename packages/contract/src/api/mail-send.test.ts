@@ -116,6 +116,17 @@ const examples: Record<string, Array<[number, unknown]>> = {
   'mailSend.replyDraftIndicators': [
     [200, { indicators: { [id1]: { exists: true, accountId: id2 }, [id2]: { unknown: true } } }],
   ],
+  'mailSend.getQuote': [
+    [200, { html: null, inline: [] }],
+    [
+      200,
+      {
+        html: '<p>Bonjour</p><img src="cid:logo@example.org">',
+        inline: [{ part: '1.2', contentId: 'logo@example.org', type: 'image/png', size: 4096 }],
+      },
+    ],
+    [404, { error: 'Message not found' }],
+  ],
   'mailSend.getReplyDraft': [
     [200, { draft: null }],
     [

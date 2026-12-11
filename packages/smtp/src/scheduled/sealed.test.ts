@@ -75,6 +75,29 @@ describe('chunks', () => {
     expect(back[1]?.content.length).toBe(0);
   });
 
+  it('keeps the Content-ID of an inline image of the quote with its meta', () => {
+    const rows = chunkRows(
+      row.id,
+      1,
+      [
+        {
+          filename: 'logo.png',
+          content: Buffer.from('png'),
+          disposition: 'inline',
+          cid: 'logo@x',
+          kind: 'forwarded',
+        },
+        { filename: 'f.pdf', content: Buffer.from('pdf'), kind: 'forwarded' },
+      ],
+      KEY,
+    );
+    const back = assemble(row, rows, KEY);
+    expect(back.map((a) => [a.meta.disposition, a.meta.cid])).toEqual([
+      ['inline', 'logo@x'],
+      [null, undefined],
+    ]);
+  });
+
   it('fails on a missing, moved or foreign chunk', () => {
     const content = Buffer.alloc(CHUNK_BYTES + 1, 1);
     const rows = chunkRows(row.id, 1, [{ filename: 'f', content }], KEY);

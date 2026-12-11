@@ -283,7 +283,14 @@ async function buildSpec(
       kind: 'upload' as const,
       content: Buffer.from(a.content, 'base64'),
     })),
-    ...forwarded.parts.map((a) => ({ ...a, kind: 'forwarded' as const, disposition: null })),
+    ...forwarded.parts.map(({ cid, contentDisposition, ...a }) => ({
+      ...a,
+      kind: 'forwarded' as const,
+      // An inline image of the quoted original keeps its Content-ID; the other parts are plain files.
+      ...(cid && contentDisposition === 'inline'
+        ? { disposition: 'inline' as const, cid }
+        : { disposition: null }),
+    })),
     ...forwarded.messages.map((a) => ({
       filename: a.filename,
       contentType: a.contentType,
@@ -798,6 +805,7 @@ export async function updateScheduled(
           contentType: meta.contentType,
           disposition: meta.disposition,
           kind: meta.kind,
+          ...(meta.cid ? { cid: meta.cid } : {}),
           content,
         })),
         ...spec.attachments,

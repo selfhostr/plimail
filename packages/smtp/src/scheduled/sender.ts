@@ -402,6 +402,7 @@ export class ScheduledSender {
       ...(meta.disposition
         ? { contentDisposition: meta.disposition === 'inline' ? 'inline' : 'attachment' }
         : {}),
+      ...(meta.cid && meta.disposition === 'inline' ? { cid: clean(meta.cid) } : {}),
     }));
     return {
       id: row.id,

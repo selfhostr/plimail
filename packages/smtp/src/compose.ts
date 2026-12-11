@@ -126,6 +126,35 @@ export function inlineDataImages(
   return { html: out, parts };
 }
 
+// On sanitized HTML only, where every attribute is double-quoted.
+const CID_IMG_RE = /<img\b[^>]*?\bsrc="cid:([^"]*)"[^>]*>/gi;
+
+/** A Content-ID as a `cid:` URL names it (RFC 2392: URL-encoded), compared without case. */
+function cidKey(cid: string): string {
+  let out = cid.trim().replace(/^<|>$/g, '');
+  try {
+    out = decodeURIComponent(out);
+  } catch {
+    // kept as written
+  }
+  return out.toLowerCase();
+}
+
+/**
+ * The `<img>` tags whose `cid:` names a part of `known`; the others are dropped, since a reference to a part
+ * the message does not carry shows a broken image. Returns the HTML and the Content-IDs it still names.
+ */
+export function keepKnownCids(html: string, known: ReadonlySet<string>): { html: string; used: Set<string> } {
+  const used = new Set<string>();
+  const out = html.replace(CID_IMG_RE, (tag, cid: string) => {
+    const key = cidKey(cid);
+    if (!known.has(key)) return '';
+    used.add(key);
+    return tag;
+  });
+  return { html: out, used };
+}
+
 const SIGNATURE_STYLE = 'margin-top:16px;color:#555;font-size:13px';
 
 /** A forwarded message as an attachment: raw source, every header kept, named after its subject. */
@@ -194,6 +223,9 @@ export function buildMessage(
   };
 
   let inline: OutgoingAttachment[] = [];
+  // Inline parts of the caller (the quoted original's images, `cid` set): sent only when the HTML shows them.
+  const extraInline = extra.filter((a) => a.cid && a.contentDisposition === 'inline');
+  let shown = new Set<string>();
   if (!identity.plaintextEmail) {
     const body = input.bodyIsHtml ? html.sanitizeCompose(input.body) : textToHtml(input.body);
     const sigAttr = options.draft ? ' data-mailflow-signature="1"' : '';
@@ -208,7 +240,12 @@ export function buildMessage(
         ? textToHtml(input.quotedBody)
         : '';
     const embedded = inlineDataImages(wrapFont(body + sigBlock, input.composeFont) + quoted, domain);
-    mail.html = embedded.html;
+    const known = new Set(
+      [...embedded.parts, ...extraInline].map((p) => cidKey(p.cid ?? '')).filter((c) => c !== ''),
+    );
+    const kept = keepKnownCids(embedded.html, known);
+    mail.html = kept.html;
+    shown = kept.used;
     inline = embedded.parts;
   }
 
@@ -222,7 +259,8 @@ export function buildMessage(
     content: Buffer.from(a.content, 'base64'),
     contentType: a.contentType ?? 'application/octet-stream',
   }));
-  const all = [...inline, ...uploads, ...extra];
+  const sentExtra = extra.filter((a) => !extraInline.includes(a) || shown.has(cidKey(a.cid ?? '')));
+  const all = [...inline, ...uploads, ...sentExtra];
   if (all.length) {
     mail.attachments = all.map((a) => ({
       filename: a.filename,

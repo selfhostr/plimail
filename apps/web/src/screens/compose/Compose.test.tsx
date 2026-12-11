@@ -5,7 +5,7 @@ import { HttpResponse, http } from 'msw';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chatRequests, setChatPace } from '../../mocks/aiChat.ts';
 import { resetAiMock } from '../../mocks/aiFixtures.ts';
-import { composeState, message, resetComposeMock } from '../../mocks/compose.ts';
+import { composeState, message, messageBody, resetComposeMock } from '../../mocks/compose.ts';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { currentFrom, findFromPicker, pickFrom, sendLater } from '../../test/fromPicker.ts';
@@ -28,6 +28,7 @@ type Sent = {
   inReplyTo?: string;
   references?: string;
   quotedBody?: string;
+  quotedBodyHtml?: string;
   forwardedAttachments?: unknown[];
 };
 
@@ -724,5 +725,123 @@ describe('reply and forward', () => {
     expect(sent.forwardedAttachments).toEqual([{ messageId: message.id, part: '2' }]);
     expect(sent.quotedBody).toContain('---------- Message transféré ----------');
     expect(sent.inReplyTo).toBeUndefined();
+  });
+
+  describe('an original with HTML, an inline logo and files', () => {
+    const quoteCalls: string[] = [];
+    beforeEach(() => {
+      quoteCalls.length = 0;
+      server.use(
+        http.get(`*${route('mail.getBody').path}`, ({ params }) =>
+          params.id === message.id
+            ? HttpResponse.json({
+                ...messageBody,
+                html: '<p>Bonjour</p><img src="data:image/png;base64,iVBORw0KGgo=">',
+                attachments: [
+                  { part: '2', filename: 'mesures.csv', type: 'text/csv', size: 2048 },
+                  // Apple Mail sends a photo the HTML does not show as inline: it is a file all the same.
+                  { part: '3', filename: 'photo.jpg', type: 'image/jpeg', size: 4096, disposition: 'inline' },
+                ],
+              })
+            : undefined,
+        ),
+        http.get(`*${route('mailSend.getQuote').path}`, ({ params }) => {
+          quoteCalls.push(String(params.id));
+          return HttpResponse.json({
+            html: '<p>Bonjour</p><img src="cid:logo@orig.test">',
+            inline: [{ part: '1.2', contentId: 'logo@orig.test', type: 'image/png', size: 1000 }],
+          });
+        }),
+      );
+    });
+
+    it('Transférer quotes the HTML with its cid image, sends the logo under its Content-ID and every file', async () => {
+      const pane = await openWith('forward', 'Transfert');
+      const files = within(pane).getByRole('list', { name: 'Pièces jointes' });
+      // The files are chips; the logo of the quote is not one.
+      expect(
+        within(files)
+          .getAllByRole('listitem')
+          .map((li) => li.textContent),
+      ).toEqual([expect.stringContaining('mesures.csv'), expect.stringContaining('photo.jpg')]);
+      // One can be removed before sending.
+      await userEvent.click(within(files).getByRole('button', { name: 'Retirer mesures.csv' }));
+      await addTo('sophie.martin@perso.test');
+      await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
+      await waitFor(() => expect(composeState.sends).toHaveLength(1));
+      const sent = composeState.sends[0] as Sent;
+      expect(quoteCalls).toEqual([message.id]);
+      expect(sent.quotedBodyHtml).toContain('<img src="cid:logo@orig.test">');
+      expect(sent.forwardedAttachments).toEqual([
+        { messageId: message.id, part: '1.2', contentId: 'logo@orig.test' },
+        { messageId: message.id, part: '3' },
+      ]);
+    });
+
+    it('Répondre keeps the inline logo of the quote, never the files', async () => {
+      const pane = await openWith('reply', 'Réponse');
+      expect(within(pane).queryByRole('list', { name: 'Pièces jointes' })).toBeNull();
+      await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
+      await waitFor(() => expect(composeState.sends).toHaveLength(1));
+      const sent = composeState.sends[0] as Sent;
+      expect(sent.quotedBodyHtml).toContain('<blockquote');
+      expect(sent.quotedBodyHtml).toContain('<img src="cid:logo@orig.test">');
+      expect(sent.forwardedAttachments).toEqual([
+        { messageId: message.id, part: '1.2', contentId: 'logo@orig.test' },
+      ]);
+    });
+
+    it('a forward saved as a draft keeps the files and the logo', async () => {
+      const pane = await openWith('forward', 'Transfert');
+      await userEvent.type(within(pane).getByRole('textbox', { name: 'Objet' }), ' (copie)');
+      await waitFor(() => expect(composeState.drafts).toHaveLength(1), { timeout: AUTOSAVE_MS + 2000 });
+      expect(composeState.drafts[0]).toMatchObject({
+        quotedBodyHtml: expect.stringContaining('cid:logo@orig.test'),
+        forwardedAttachments: [
+          { messageId: message.id, part: '1.2', contentId: 'logo@orig.test' },
+          { messageId: message.id, part: '2' },
+          { messageId: message.id, part: '3' },
+        ],
+      });
+    }, 15_000);
+
+    it('a quote that does not come is told, and the original is quoted as text', async () => {
+      server.use(
+        http.get(`*${route('mailSend.getQuote').path}`, () =>
+          HttpResponse.json({ error: 'Could not fetch the message' }, { status: 502 }),
+        ),
+      );
+      const pane = await openWith('forward', 'Transfert');
+      expect(within(pane).getByText(/cité en texte, sans ses images/)).toBeTruthy();
+      await addTo('sophie.martin@perso.test');
+      await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
+      await waitFor(() => expect(composeState.sends).toHaveLength(1));
+      const sent = composeState.sends[0] as Sent;
+      expect(sent.quotedBodyHtml).not.toContain('<img');
+      expect(sent.forwardedAttachments).toEqual([
+        { messageId: message.id, part: '2' },
+        { messageId: message.id, part: '3' },
+      ]);
+    }, 15_000);
+
+    it('files over the 25 MB of a message stop the send with a clear message', async () => {
+      server.use(
+        http.get(`*${route('mail.getBody').path}`, ({ params }) =>
+          params.id === message.id
+            ? HttpResponse.json({
+                ...messageBody,
+                attachments: [
+                  { part: '2', filename: 'film.mov', type: 'video/quicktime', size: 30 * 1024 * 1024 },
+                ],
+              })
+            : undefined,
+        ),
+      );
+      const pane = await openWith('forward', 'Transfert');
+      await addTo('sophie.martin@perso.test');
+      await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
+      expect(await within(pane).findByText(/Les pièces jointes font 30 Mo, plus que les 25 Mo/)).toBeTruthy();
+      expect(composeState.sends).toHaveLength(0);
+    });
   });
 });

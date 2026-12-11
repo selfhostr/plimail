@@ -96,6 +96,9 @@ function usePreferences() {
   });
 }
 
+/** The original's files a forward carries, as chips: not the inline images of the quote. */
+const forwardedFiles = (d: ComposeDraft) => (d.reply?.forwardedAttachments ?? []).filter((f) => !f.contentId);
+
 export function ComposePane({ session }: { session: ComposeSession }) {
   return <ComposeLoader key={session.key} session={session} />;
 }
@@ -135,6 +138,17 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
     queryFn: ({ signal }) => api.call(route('mail.getBody'), { params: { id: id ?? '' } }, { signal }),
     enabled: needsMessage,
   });
+  // The original as it is quoted, with its inline images: only for a mail that has HTML (a text one is quoted
+  // as text) and only once its body has come. Read again from the mail server, so not kept once used.
+  const wantsQuote = needsMessage && !isDraft && !!body.data?.html;
+  const quote = useQuery({
+    queryKey: ['mailSend.getQuote', { id }],
+    queryFn: ({ signal }) => api.call(route('mailSend.getQuote'), { params: { id: id ?? '' } }, { signal }),
+    enabled: wantsQuote,
+    gcTime: 0,
+    staleTime: 0,
+    retry: 1,
+  });
   const files = useQuery({
     queryKey: ['compose.draftFiles', { id }],
     queryFn: ({ signal }) => draftFiles(id ?? '', body.data, signal),
@@ -172,12 +186,15 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
   // The body of a reply is only for the quote: one that does not load is not worth blocking the reply.
   const bodyReady = !needsMessage || !body.isPending;
   const filesReady = !isDraft || !needsMessage || files.isSuccess;
+  // A quote that does not come is not worth blocking the message either: it is quoted as text, and told.
+  const quoteReady = !wantsQuote || !quote.isPending;
   if (
     accounts.isPending ||
     prefs.isPending ||
     (needsMessage && message.isPending) ||
     !bodyReady ||
-    !filesReady
+    !filesReady ||
+    !quoteReady
   ) {
     return (
       <Frame title={title} sessionKey={session.key}>
@@ -210,7 +227,14 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
         pickSender({ identities, reply: replyIdentity(m, accounts.data), box: session.box, pref }) ??
         fallback;
       initial = {
-        ...replyDraft(session.mode as Exclude<ComposeMode, 'new'>, m, body.data ?? undefined, own, from),
+        ...replyDraft(
+          session.mode as Exclude<ComposeMode, 'new'>,
+          m,
+          body.data ?? undefined,
+          own,
+          from,
+          quote.data ?? undefined,
+        ),
         // A reply written by the assistant starts with its text.
         ...session.prefill,
       };
@@ -226,7 +250,7 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
       initial={initial}
       identities={identities}
       accounts={accounts.data}
-      notice={session.notice}
+      notice={wantsQuote && quote.isError ? tc.quoteFailed : session.notice}
       focusBody={session.mode === 'reply' || session.mode === 'replyAll'}
       undoSeconds={undoDelayOf(prefs.data)}
       replyToId={needsMessage && !isDraft ? session.messageId : undefined}
@@ -443,6 +467,8 @@ export function ComposeForm(props: {
     if (d.to.length === 0) return t.composer.noRecipient;
     if (!senderOf(d.from).accountId) return t.composer.noAccount;
     if (readers.current.size > 0) return tc.waitFiles;
+    // The original's files can pass the 25 MB on their own; the server would refuse the message.
+    if (usedBytes(d) > TOTAL_MAX_BYTES) return tc.overLimit(usedBytes(d), TOTAL_MAX_BYTES);
     return pgpc.problemFor(encrypt);
   };
 
@@ -451,7 +477,7 @@ export function ComposeForm(props: {
       subject: d.subject,
       text: d.text,
       attachments: d.attachments.length,
-      forwarded: d.reply?.forwardedAttachments?.length ?? 0,
+      forwarded: forwardedFiles(d).length,
     });
 
   const recipientsOf = (d: ComposeDraft) => [...d.to, ...d.cc, ...d.bcc];
@@ -894,7 +920,7 @@ export function ComposeForm(props: {
             <Attachments
               files={draft.attachments}
               uploads={uploads}
-              forwarded={draft.reply?.forwardedAttachments ?? []}
+              forwarded={forwardedFiles(draft)}
               usedBytes={usedBytes(draft)}
               onRemove={(id) =>
                 update({ attachments: draftRef.current.attachments.filter((x) => x.id !== id) })

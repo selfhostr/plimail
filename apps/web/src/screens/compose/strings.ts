@@ -26,6 +26,10 @@ export const tc = defineStrings('screens.compose.strings.tc', {
   retry: 'Réessayer',
   retryUpload: (name: string) => `Réessayer d'ajouter ${name}`,
   forwarded: 'Pièce jointe du message transféré',
+  overLimit: (used: number, max: number) =>
+    `Les pièces jointes font ${formatSize(used)}, plus que les ${formatSize(max)} d’un message : retirez-en pour l’envoyer.`,
+  quoteFailed:
+    'Le message d’origine n’a pas pu être repris tel quel : il est cité en texte, sans ses images.',
   forwardEmlFailed: 'Le mail n’a pas pu être joint. Réessayez.',
   pastedAttached: (name: string) => `${name} est trop grande pour le texte : elle est jointe.`,
   loadingFiles: 'Chargement des pièces jointes du brouillon…',

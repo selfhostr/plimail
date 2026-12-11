@@ -52,6 +52,7 @@ const BOOLEAN_KEYS = [
   'showMessagePreviews',
   'showAccountColors',
   'sidebarAccountColors',
+  'showAllInboxes',
   'showSenderAddress',
   ...STRICT_BOOLEANS,
 ];

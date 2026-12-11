@@ -347,6 +347,14 @@ describe('account colours', () => {
 });
 
 describe('sidebar account colours', () => {
+  it('keeps showAllInboxes as a boolean, and the contract knows it', () => {
+    expect(normalizePreferencesPatch({ showAllInboxes: false })).toEqual({ set: { showAllInboxes: false } });
+    expect(Preferences.safeParse(effectivePreferences({ showAllInboxes: false })).data).toMatchObject({
+      showAllInboxes: false,
+    });
+    expect(effectivePreferences({}).showAllInboxes).toBeUndefined();
+  });
+
   it('keeps sidebarAccountColors as a boolean', () => {
     expect(normalizePreferencesPatch({ sidebarAccountColors: false })).toEqual({
       set: { sidebarAccountColors: false },

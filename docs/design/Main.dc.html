@@ -15,8 +15,8 @@ body{margin:0;background:#07080a}
 a{color:#eceef1}a:hover{color:#ffffff}
 .ico{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .sico{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.item{display:flex;align-items:center;gap:12px;height:32px;padding:0 12px;border-radius:8px;color:#8a919c;font-size:13px;text-decoration:none}
-.acc{display:flex;align-items:center;gap:8px;width:100%;height:32px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:#eceef1;font:500 13px Inter,sans-serif;cursor:pointer;text-align:left}
+.item{display:flex;align-items:center;gap:8px;height:32px;padding:0 12px;border-radius:8px;color:#8a919c;font-size:13px;text-decoration:none}
+.acc{display:flex;align-items:center;gap:8px;width:100%;height:32px;padding:0 4px;border:0;border-radius:8px;background:transparent;color:#eceef1;font:500 13px Inter,sans-serif;cursor:pointer;text-align:left}
 .row{display:grid;grid-template-columns:14px 32px minmax(0,1fr);gap:12px;padding:8px 16px 8px 8px;border-radius:10px;text-decoration:none;color:#8a919c}
 .fav{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700}
 .iconbtn{width:32px;height:32px;border:0;border-radius:8px;background:transparent;color:#8a919c;display:flex;align-items:center;justify-content:center;cursor:pointer}
@@ -34,7 +34,7 @@ a{color:#eceef1}a:hover{color:#ffffff}
       <div style="height: 8px"></div>
       <sc-for list="{{accounts}}" as="a" hint-placeholder-count="5">
         <button class="acc" aria-expanded="{{a.expanded}}" onClick="{{a.toggle}}">
-          <span aria-hidden="true" style="width: 14px; display: flex; color: #7a818c">{{a.chevron}}</span>
+          <svg class="sico" viewBox="0 0 24 24" aria-hidden="true" style="{{a.chevronStyle}}"><path d="m7 10 5 5 5-5"></path></svg>
           <span style="flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{a.name}}</span>
           <span style="font-size: 12px; color: #8a919c; font-weight: 400">{{a.unreadText}}</span>
         </button>
@@ -50,16 +50,19 @@ a{color:#eceef1}a:hover{color:#ffffff}
       </sc-for>
       <section aria-label="Étiquettes" style="display: flex; flex-direction: column; gap: 1px; margin-top: 8px">
         <h2 style="margin: 0; padding: 4px 12px; color: #6b727d; font-size: 12px; font-weight: 500">Étiquettes</h2>
-        <a class="item" href="#" style="gap: 8px"><span aria-hidden="true" style="display: block; width: 8px; height: 8px; margin: 4px; border-radius: 50%; background: #3b82f6"></span>Factures</a>
-        <a class="item" href="#" style="gap: 8px"><span aria-hidden="true" style="display: block; width: 8px; height: 8px; margin: 4px; border-radius: 50%; background: #22c55e"></span>Voyage</a>
+        <a class="item" href="#"><span aria-hidden="true" style="display: block; width: 8px; height: 8px; margin: 4px; border-radius: 50%; background: #3b82f6"></span>Factures</a>
+        <a class="item" href="#"><span aria-hidden="true" style="display: block; width: 8px; height: 8px; margin: 4px; border-radius: 50%; background: #22c55e"></span>Voyage</a>
       </section>
     </div>
 
     <section aria-label="À venir" style="margin: 0 12px 8px; border-radius: 10px; background: #0b0d10; border: 1px solid #16191e">
-      <button aria-expanded="true" style="display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 12px; border: 0; background: transparent; color: #eceef1; font: 500 13px Inter, sans-serif; cursor: pointer">
-        <span style="flex: 1; text-align: left">À venir</span>
-        <svg class="sico" viewBox="0 0 24 24" aria-hidden="true" style="color: #7a818c"><path d="m7 14 5-5 5 5"></path></svg>
-      </button>
+      <div style="display: flex; align-items: center; gap: 4px; padding-right: 4px">
+        <button aria-expanded="true" style="display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; height: 36px; padding: 0 12px; border: 0; background: transparent; color: #eceef1; font: 500 13px Inter, sans-serif; cursor: pointer">
+          <span style="flex: 1; text-align: left">À venir</span>
+          <svg class="sico" viewBox="0 0 24 24" aria-hidden="true" style="color: #7a818c"><path d="m7 14 5-5 5 5"></path></svg>
+        </button>
+        <button aria-label="Agendas de la tuile « À venir »" style="display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: #7a818c; cursor: pointer"><svg class="sico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 10h18M8 3v4M16 3v4"></path></svg></button>
+      </div>
       <div style="display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px">
         <div style="display: flex; gap: 12px; font-size: 13px">
           <span style="width: 3px; border-radius: 2px; background: #4b6bff"></span>
@@ -212,7 +215,7 @@ class Component extends DCLogic {
       ...a,
       isOpen: !!open[a.id],
       expanded: open[a.id] ? 'true' : 'false',
-      chevron: open[a.id] ? '▾' : '▸',
+      chevronStyle: open[a.id] ? 'flex-shrink: 0; color: #7a818c' : 'flex-shrink: 0; color: #7a818c; transform: rotate(-90deg)',
       unreadText: a.unread ? String(a.unread) : '',
       toggle: () => this.setState({ open: { ...open, [a.id]: !open[a.id] } })
     }));

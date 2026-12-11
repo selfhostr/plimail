@@ -11,17 +11,19 @@ import { type AnswerAction, ChatPanel } from './ChatPanel.tsx';
 import type { ChatContext } from './chat.ts';
 import {
   closeDock,
-  composeConversation,
   type DockCompose,
   type DockMail,
   loadConversation,
-  SEARCH_CONVERSATION,
   saveConversation,
   useAssistantDock,
 } from './dock.ts';
 import { providerOf, useAiSettings } from './queries.ts';
 import { ta } from './strings.ts';
 import { useChat } from './useChat.ts';
+
+/** The conversation of search mode, and that of a compose session, kept beside the ones per message. */
+const SEARCH_CONVERSATION = '\u0001search';
+const composeConversation = (key: string) => `\u0001compose:${key}`;
 
 const d = ta.dock;
 

@@ -48,6 +48,33 @@ export const MailBulkDeleteResult = z.object({
 
 export const MailBulkMoveResult = z.object({ ok: z.literal(true), moved: z.array(z.string()) });
 
+/**
+ * Why a message was not moved to another account. Nothing changed for `not_found`, `busy`, `same_account`
+ * (use `mail.bulkMove`), `no_message_id` (its identity cannot be proved before the delete), `changed` (the
+ * source UID no longer holds it), `fetch_failed` and `append_failed`: the message is only where it was.
+ * `not_verified`: the destination answered the APPEND but the copy could not be found there, so the source
+ * was kept and a copy may exist in both accounts. `source_kept`: the copy is confirmed in the destination,
+ * but the source could not be removed: the message is in both accounts.
+ */
+export const MailMoveToAccountFailReason = z.enum([
+  'not_found',
+  'busy',
+  'same_account',
+  'no_message_id',
+  'changed',
+  'fetch_failed',
+  'append_failed',
+  'not_verified',
+  'source_kept',
+]);
+
+export const MailBulkMoveToAccountResult = z.object({
+  ok: z.literal(true),
+  /** Copied to the destination, the copy checked there, then removed from the source. */
+  moved: z.array(z.string()),
+  failed: z.array(z.object({ id: z.string(), reason: MailMoveToAccountFailReason })),
+});
+
 export const MailBulkArchiveResult = z.object({
   ok: z.literal(true),
   archived: z.array(z.string()),
@@ -155,6 +182,15 @@ export const mailActionsRoutes = defineRoutes([
     body: z.object({ ids: BulkIds, folder: MailFolderName }),
     responses: { 200: MailBulkMoveResult, ...E400, 500: ErrorBody },
     spec: `${SPEC}#mailbulkmove`,
+  },
+  {
+    id: 'mail.bulkMoveToAccount',
+    method: 'POST',
+    path: '/api/mail/messages/bulk-move-to-account',
+    auth: 'session',
+    body: z.object({ ids: z.array(Id).min(1).max(50), accountId: Id, folder: MailFolderName }),
+    responses: { 200: MailBulkMoveToAccountResult, ...E404, 500: ErrorBody },
+    spec: `${SPEC}#mailbulkmovetoaccount`,
   },
   {
     id: 'mail.bulkArchive',

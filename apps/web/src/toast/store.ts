@@ -84,6 +84,20 @@ export function closeToast(id: number, why: ToastEnd = 'closed') {
   item.onEnd?.(why);
 }
 
+/**
+ * Changes a notice on screen in place (a progress count): same position, no new announcement, and its clock
+ * starts again when `ms` is given. False when it is already gone.
+ */
+export function updateToast(id: number, patch: Partial<Pick<ToastSpec, 'text' | 'tone' | 'ms' | 'actions'>>) {
+  const item = items.find((x) => x.id === id);
+  if (!item) return false;
+  const next: ToastItem = { ...item, ...patch, ms: patch.ms !== undefined ? patch.ms : item.ms };
+  items = items.map((x) => (x === item ? next : x));
+  if (patch.ms !== undefined) arm(next);
+  emit();
+  return true;
+}
+
 /** Closes the notice of a slot, if any (its action was taken elsewhere, a key press undid it). */
 export function closeSlot(slot: string, why: ToastEnd = 'acted') {
   const item = items.find((x) => x.slot === slot);

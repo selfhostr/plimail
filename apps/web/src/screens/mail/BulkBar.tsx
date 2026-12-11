@@ -33,8 +33,7 @@ export function BulkBar({
   const b = t.bulk;
   const anyUnread = selected.some((e) => !e.isRead);
   const allStarred = selected.every((e) => e.isStarred);
-  const accounts = new Set(selected.map((e) => e.accountId));
-  const [account] = accounts;
+  const account = selected[0]?.accountId;
   const moveRef = useRef<HTMLSpanElement>(null);
   const [moving, setMoving] = useState(false);
   const labelRef = useRef<HTMLSpanElement>(null);
@@ -72,10 +71,9 @@ export function BulkBar({
       </span>
       <span ref={moveRef} className={s.anchor}>
         <IconButton
-          aria-label={accounts.size > 1 ? b.moveOneAccount : b.move}
+          aria-label={b.move}
           aria-haspopup="menu"
           aria-expanded={moving}
-          isDisabled={accounts.size !== 1}
           icon={<IconMoveTo />}
           onPress={() => setMoving(true)}
         />
@@ -103,7 +101,7 @@ export function BulkBar({
       {account ? (
         <MovePopover
           accountId={account}
-          currentFolders={[...new Set(selected.map((e) => e.folder))]}
+          current={selected.map((e) => ({ accountId: e.accountId, folder: e.folder }))}
           triggerRef={moveRef}
           isOpen={moving}
           onOpenChange={setMoving}

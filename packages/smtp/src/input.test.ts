@@ -117,6 +117,28 @@ describe('validateSendInput', () => {
       400,
       'forwardedAttachments[0].messageId is invalid',
     ]);
+    const id = crypto.randomUUID();
+    for (const contentId of ['', 'a b@x', '<a@x>', 'a"@x', 'a\r\n@x', 'x'.repeat(251), 7]) {
+      expect(fails({ ...base, forwardedAttachments: [{ messageId: id, part: '2', contentId }] })).toEqual([
+        400,
+        'forwardedAttachments[0].contentId is invalid',
+      ]);
+    }
+    expect(
+      fails({ ...base, forwardedAttachments: [{ messageId: id, part: 'rfc822', contentId: 'a@x' }] }),
+    ).toEqual([400, 'forwardedAttachments[0].contentId is invalid']);
+    expect(
+      validateSendInput({
+        ...base,
+        forwardedAttachments: [
+          { messageId: id, part: '1.2', contentId: 'logo.png@01DB' },
+          { messageId: id, part: '3' },
+        ],
+      }).forwardedAttachments,
+    ).toEqual([
+      { messageId: id, part: '1.2', contentId: 'logo.png@01DB' },
+      { messageId: id, part: '3' },
+    ]);
   });
 
   it('checks the compose font', () => {

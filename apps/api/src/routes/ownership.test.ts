@@ -776,6 +776,10 @@ const CASES: Record<string, Case> = {
     check: (b) => expect(b).toEqual({ indicators: {} }),
     req: (v) => post('/api/mail/reply-drafts/indicators', { ids: [v.messageId] }),
   },
+  'mailSend.getQuote': {
+    error: MESSAGE,
+    req: (v) => get(`/api/mail/messages/${v.messageId}/quote`),
+  },
   'mailSend.getReplyDraft': {
     error: MESSAGE,
     req: (v) => get(`/api/mail/messages/${v.messageId}/reply-draft?open=true`),
@@ -1589,8 +1593,11 @@ describe('ids of another user never reach the engine (INV-24)', () => {
 });
 
 const ID_NAME = /^(id|ids|ref|refs)$|(Id|Ids|Ref|Refs)$/;
-/** Named like an id, or shaped like one, but not a resource of a user: an occurrence date, a token, a client key. */
-const NOT_A_RESOURCE = new Set(['recurrenceId', 'editToken', 'undoToken', 'clientKey']);
+/**
+ * Named like an id, or shaped like one, but not a resource of a user: an occurrence date, a token, a client key,
+ * the Content-ID a quoted inline image is sent under (its message is the `messageId` beside it).
+ */
+const NOT_A_RESOURCE = new Set(['recurrenceId', 'editToken', 'undoToken', 'clientKey', 'contentId']);
 
 /**
  * The id fields of a request schema, as paths (`accountId`, `ids[]`, `forwardedAttachments[].messageId`):

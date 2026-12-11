@@ -32,7 +32,7 @@ export function BottomBar({ app }: { app: AppId }) {
             label={t.profile}
             className={cx(s.profile, app === 'settings' && s.active)}
             avatarClass={s.avatar}
-            nameClass={s.name}
+            nameClass={s.profileName}
           />
         </div>
       <NotificationBell />
@@ -52,9 +52,15 @@ export function BottomBar({ app }: { app: AppId }) {
       </nav>
       </div>
       {name ? (
-        <a className={s.by} href={BY_URL} target="_blank" rel="noreferrer">
-          {t.profileBy}
-        </a>
+        <div className={s.sub}>
+          <span className={s.name} title={name}>
+            {name}
+          </span>
+          <span aria-hidden="true">·</span>
+          <a className={s.by} href={BY_URL} target="_blank" rel="noreferrer">
+            {t.profileBy}
+          </a>
+        </div>
       ) : null}
     </div>
   );

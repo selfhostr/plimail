@@ -424,6 +424,13 @@ describe('saved searches', () => {
 });
 
 describe('notification sound', () => {
+  it('keeps soundsEnabled as a boolean, and the contract knows it', () => {
+    expect(normalizePreferencesPatch({ soundsEnabled: false })).toEqual({ set: { soundsEnabled: false } });
+    expect(Preferences.safeParse(effectivePreferences({ soundsEnabled: false })).data).toMatchObject({
+      soundsEnabled: false,
+    });
+  });
+
   it('stores the sound and the volume as text, and the contract knows both', () => {
     expect(normalizePreferencesPatch({ notificationSound: 'marimba', notificationVolume: 40 })).toEqual({
       set: { notificationSound: 'marimba', notificationVolume: '40' },

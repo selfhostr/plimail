@@ -3,19 +3,18 @@
 // that follows a send ("Envoyé · Annuler" for the undo window).
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { Suspense, useEffect, useEffectEvent, useRef } from 'react';
-import { Button } from 'react-aria-components';
 import { ComposeWindow } from '../../app/lazy.ts';
-import { useLingering } from '../../motion/useLingering.ts';
 import { useCommand } from '../../palette/bus.ts';
 import { t } from '../../strings.ts';
-import s from './Compose.module.css';
-import { undoHeldSend } from './held.ts';
+import { closeSlot, showToast } from '../../toast/store.ts';
+import { sendHeldNow, undoHeldSend } from './held.ts';
 import { openMailto } from './mailto.ts';
 import { useCompose } from './store.ts';
 
 // The window and the editor behind it (Tiptap) load when the first message is opened, not with the page.
-/** How long a bar without undo stays. */
+/** How long a notice without undo stays. */
 const TOAST_MS = 5_000;
+const SLOT = 'compose';
 
 /** The palette's "Écrire", and `mailto:` links anywhere in the app or in the address (`?mailto=`). */
 function useComposeEntries() {
@@ -55,42 +54,33 @@ function useComposeEntries() {
   }, [mailtoParam, navigate]);
 }
 
+/**
+ * The notice after a send, scheduling or a failed undo, shown by the app's one notice (`toast/`). While the
+ * undo window runs it offers « Envoyer », which sends the held message at once, and the cross, which cancels
+ * the send and brings the message back. Renders nothing itself: it keeps the notice in step with the store.
+ */
 export function SendToast() {
   const live = useCompose((st) => st.toast);
   const dismiss = useCompose((st) => st.dismissToast);
-  // The bar plays its exit for a moment after the store let go of it; the timer follows the live one only.
-  const { value: toast, leaving } = useLingering(live);
   useEffect(() => {
-    if (!live) return;
-    const ms = live.undo ? Math.max(0, live.undo.until - Date.now()) : TOAST_MS;
-    const timer = setTimeout(() => dismiss(live.key), ms);
-    return () => clearTimeout(timer);
+    if (!live) {
+      closeSlot(SLOT);
+      return;
+    }
+    const undo = live.undo;
+    showToast({
+      slot: SLOT,
+      text: live.text,
+      ms: undo ? Math.max(0, undo.until - Date.now()) : TOAST_MS,
+      progress: undo !== undefined,
+      ...(undo ? { actions: [{ label: t.composer.send, run: () => void sendHeldNow(undo.pendingId) }] } : {}),
+      close: undo
+        ? { label: t.composer.cancelSend, run: () => void undoHeldSend(undo.pendingId, undo.draft) }
+        : { label: t.messages.dismiss },
+      onEnd: () => dismiss(live.key),
+    });
   }, [live, dismiss]);
-  return (
-    <div className={s.toastRegion} role="status">
-      {toast && (
-        <div className={s.toast} data-leaving={leaving || undefined}>
-          <span>{toast.text}</span>
-          {toast.undo && (
-            <>
-              <span aria-hidden="true" className={s.toastDot}>
-                ·
-              </span>
-              <Button
-                className={s.toastAction}
-                onPress={() => {
-                  const undo = toast.undo;
-                  if (undo) void undoHeldSend(undo.pendingId, undo.draft);
-                }}
-              >
-                {t.composer.undo}
-              </Button>
-            </>
-          )}
-        </div>
-      )}
-    </div>
-  );
+  return null;
 }
 
 export function ComposeLayer() {

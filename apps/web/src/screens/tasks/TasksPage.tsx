@@ -26,7 +26,6 @@ import {
 import { QuickAdd } from './QuickAdd.tsx';
 import { taskIdOf, useTaskShortcuts } from './shortcuts.ts';
 import s from './TasksPage.module.css';
-import { ToastHost } from './ToastHost.tsx';
 import { undoCurrentToast } from './toasts.ts';
 
 const smartTitle: Record<SmartView, string> = {
@@ -257,7 +256,6 @@ export function TasksPage({ now = new Date() }: { now?: Date }) {
           onClose={closeDetail}
         />
       )}
-      <ToastHost />
       <p id={MOVE_HINT_ID} className={s.srOnly}>
         {t.tasksScreen.moveHint}
       </p>

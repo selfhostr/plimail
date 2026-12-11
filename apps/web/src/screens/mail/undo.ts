@@ -9,6 +9,8 @@
 // The store lives outside React: an action held in one folder still commits after the screen moved to
 // another one, and its bar follows.
 import { useEffect, useSyncExternalStore } from 'react';
+import { t } from '../../strings.ts';
+import { closeSlot, showToast } from '../../toast/store.ts';
 
 export const UNDO_MS = 6000;
 
@@ -40,7 +42,36 @@ let nextId = 1;
 let hidden: ReadonlySet<string> = new Set();
 const listeners = new Set<() => void>();
 
+const UNDO_SLOT = 'undo';
+/** The offer the notice on screen was made for: the notice follows `slot`, whoever changed it. */
+let shown = 0;
+
+/** The undo notice is the view of `slot`: it shows its offer, with its clock, and goes when the slot does. */
+function syncNotice() {
+  const offer = slot?.offer;
+  if (!offer) {
+    shown = 0;
+    closeSlot(UNDO_SLOT);
+    return;
+  }
+  if (offer.id === shown) return;
+  shown = offer.id;
+  showToast({
+    slot: UNDO_SLOT,
+    text: offer.label,
+    ms: UNDO_MS,
+    progress: true,
+    actions: [{ label: t.messages.undo, run: () => void undoLast() }],
+    close: { label: t.messages.dismiss },
+    onEnd: (why) => {
+      // The bar ran out or was closed: a held action goes to the server. Undone, replaced or gone: already settled.
+      if ((why === 'expired' || why === 'closed') && slot?.offer.id === offer.id) dismissUndo();
+    },
+  });
+}
+
 function emit() {
+  syncNotice();
   for (const l of listeners) l();
 }
 
@@ -162,14 +193,6 @@ export function resetUndo() {
   slot = null;
   hidden = new Set();
   emit();
-}
-
-export function useUndoOffer(): UndoOffer | null {
-  return useSyncExternalStore(
-    subscribe,
-    () => slot?.offer ?? null,
-    () => null,
-  );
 }
 
 export function useHiddenIds(): ReadonlySet<string> {

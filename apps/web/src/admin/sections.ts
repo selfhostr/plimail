@@ -22,4 +22,3 @@ export function isAdminSectionId(value: string): value is AdminSectionId {
 }
 
 export const adminTitle = 'Administration';
-

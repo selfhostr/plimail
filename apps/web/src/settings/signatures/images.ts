@@ -81,6 +81,11 @@ export function uploadedImages(html: string): Array<{ src: string; alt: string }
 /** A `data:` picture of a kind a browser draws as an inert image (never SVG, which can carry script). */
 const DATA_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$/i;
 
+/** Whether `src` is a `data:` picture of a raster kind. */
+export function isRasterDataUrl(src: string): boolean {
+  return DATA_IMAGE.test(src.trim());
+}
+
 /**
  * What the preview may draw: this server's uploaded images, and the `data:` and `https:` ones a signature kept
  * from elsewhere (an import, a paste). The server lets all three through and sends them in the message; a

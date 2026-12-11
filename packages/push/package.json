@@ -11,6 +11,7 @@
     "test:db": "vitest run --config vitest.db.config.ts"
   },
   "dependencies": {
+    "@noble/post-quantum": "0.7.1",
     "@plimail/contract": "workspace:*",
     "@plimail/core": "workspace:*",
     "kysely": "^0.29.9",

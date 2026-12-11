@@ -292,6 +292,15 @@ private func signedInWithToken() async throws -> (PlimailClient, FixtureTranspor
         #expect(transport.requests.last?.method == .delete)
     }
 
+    @Test func theXWingKeyGoesWithTheWebPushKeysWhenThereIsOne() async throws {
+        let (client, transport, _) = try await signedInWithToken()
+        let xwing = String(repeating: "A", count: 1622)
+        _ = try await client.registerPushDevice(
+            endpoint: "https://push.example.org/push/abc", p256dh: "BKey", auth: "secret", xwing: xwing,
+            appVersion: "0.1.0", locale: "fr-CH", previews: false)
+        #expect((transport.lastBody?["keys"] as? [String: String]) == ["p256dh": "BKey", "auth": "secret", "xwing": xwing])
+    }
+
     @Test func anEndpointOffTheRelayIsRefused() async throws {
         let (client, _, _) = try await signedInWithToken()
         await #expect(throws: PlimailError.rejected("badRequest", message: "Push endpoint is not on this instance's relay.")) {

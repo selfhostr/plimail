@@ -71,8 +71,17 @@ async function write(pane: HTMLElement, to: string) {
 const sendButton = (pane: HTMLElement) => within(pane).getByRole('button', { name: 'Envoyer' });
 const more = (pane: HTMLElement) => within(pane).getByRole('button', { name: 'Autres façons d’envoyer' });
 
-/** The lock of the footer, which turns encryption on and off. */
-const lock = (pane: HTMLElement) => within(pane).getByRole('button', { name: 'Chiffrer avec PGP' });
+/** « Chiffrer avec PGP », in « … » of the foot once it is open. */
+const lock = () => screen.getByRole('button', { name: 'Chiffrer avec PGP' });
+
+/** Opens « … » of the foot, runs `fn` in it, and closes it (it covers the rest of the window while open). */
+async function inOptions(pane: HTMLElement, fn: () => Promise<void> | void) {
+  await userEvent.click(within(pane).getByRole('button', { name: 'Options du message' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Options du message' });
+  await fn();
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() => expect(dialog.isConnected).toBe(false));
+}
 
 /** What the lock says about itself beyond its name: why it cannot be turned on. */
 function lockReason(button: HTMLElement): string {
@@ -80,11 +89,14 @@ function lockReason(button: HTMLElement): string {
   return id ? (document.getElementById(id)?.textContent ?? '') : '';
 }
 
-/** Turns the lock on once every recipient has a key. */
+/** Turns encryption on once every recipient has a key; the foot then says so. */
 async function encryptOn(pane: HTMLElement) {
-  await waitFor(() => expect(lock(pane).getAttribute('aria-disabled')).toBeNull(), { timeout: 15_000 });
-  await userEvent.click(lock(pane));
-  expect(lock(pane).getAttribute('aria-pressed')).toBe('true');
+  await inOptions(pane, async () => {
+    await waitFor(() => expect(lock().getAttribute('aria-disabled')).toBeNull(), { timeout: 15_000 });
+    await userEvent.click(lock());
+    expect(lock().getAttribute('aria-pressed')).toBe('true');
+  });
+  expect(within(pane.querySelector('footer') as HTMLElement).getByText('Chiffré')).toBeTruthy();
 }
 
 async function signOption(pane: HTMLElement) {
@@ -94,17 +106,23 @@ async function signOption(pane: HTMLElement) {
 }
 
 describe('Signer and the encryption lock in Écrire', () => {
-  it('encrypts with the lock of the footer, left of the bin, not from the menu of Envoyer', async () => {
+  it('encrypts from « … » of the foot, between the bin and Envoyer, not from the menu of Envoyer', async () => {
     const { pane } = await openNew();
-    const button = lock(pane);
+    const dots = within(pane).getByRole('button', { name: 'Options du message' });
     const bin = within(pane).getByRole('button', { name: 'Supprimer le brouillon' });
-    expect(button.compareDocumentPosition(bin) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(button.getAttribute('aria-pressed')).toBe('false');
-    // no recipient yet: it cannot be turned on, and says why
-    expect(button.getAttribute('aria-disabled')).toBe('true');
-    expect(lockReason(button)).toContain('Ajoutez d’abord un destinataire');
-    await userEvent.click(button);
-    expect(button.getAttribute('aria-pressed')).toBe('false');
+    expect(bin.compareDocumentPosition(dots) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(dots.compareDocumentPosition(sendButton(pane)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await inOptions(pane, async () => {
+      const button = lock();
+      expect(button.getAttribute('aria-pressed')).toBe('false');
+      // no recipient yet: it cannot be turned on, and says why, in words on screen
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      expect(lockReason(button)).toContain('Ajoutez d’abord un destinataire');
+      expect(screen.getByText(/Ajoutez d’abord un destinataire/).hidden).toBe(false);
+      await userEvent.click(button);
+      expect(button.getAttribute('aria-pressed')).toBe('false');
+    });
+    expect(within(pane).queryByText('Chiffré')).toBeNull();
     await userEvent.click(more(pane));
     expect(await screen.findByRole('menuitem', { name: 'Envoyer plus tard' })).toBeTruthy();
     expect(screen.queryByRole('menuitem', { name: /chiffré/i })).toBeNull();
@@ -117,13 +135,18 @@ describe('Signer and the encryption lock in Écrire', () => {
     await fromGmail(pane);
     await userEvent.type(within(pane).getByRole('combobox', { name: 'À' }), 'ann@example.org{Enter}');
     await encryptOn(pane);
-    await userEvent.click(lock(pane));
-    expect(lock(pane).getAttribute('aria-pressed')).toBe('false');
-    await userEvent.type(within(pane).getByRole('combobox', { name: 'À' }), 'sans.cle@example.net{Enter}');
-    await waitFor(() => {
-      expect(lock(pane).getAttribute('aria-disabled')).toBe('true');
-      expect(lockReason(lock(pane))).toMatch(/Pas de clé publique pour sans.cle@example.net/);
+    await inOptions(pane, async () => {
+      await userEvent.click(lock());
+      expect(lock().getAttribute('aria-pressed')).toBe('false');
     });
+    expect(within(pane).queryByText('Chiffré')).toBeNull();
+    await userEvent.type(within(pane).getByRole('combobox', { name: 'À' }), 'sans.cle@example.net{Enter}');
+    await inOptions(pane, () =>
+      waitFor(() => {
+        expect(lock().getAttribute('aria-disabled')).toBe('true');
+        expect(lockReason(lock())).toMatch(/Pas de clé publique pour sans.cle@example.net/);
+      }),
+    );
     expect(composeState.sends).toHaveLength(0);
   }, 40_000);
 
@@ -133,8 +156,12 @@ describe('Signer and the encryption lock in Écrire', () => {
     await write(pane, 'ann@example.org');
     await encryptOn(pane);
     await userEvent.type(within(pane).getByRole('combobox', { name: 'À' }), 'sans.cle@example.net{Enter}');
-    await waitFor(() => expect(lockReason(lock(pane))).toMatch(/sans.cle@example.net/));
-    expect(lock(pane).getAttribute('aria-pressed')).toBe('true');
+    await inOptions(pane, async () => {
+      await waitFor(() => expect(lockReason(lock())).toMatch(/sans.cle@example.net/));
+      expect(lock().getAttribute('aria-pressed')).toBe('true');
+    });
+    // still said in the foot: nothing leaves in the clear
+    expect(within(pane.querySelector('footer') as HTMLElement).getByText('Chiffré')).toBeTruthy();
     await userEvent.click(sendButton(pane));
     expect((await within(pane).findByRole('alert')).textContent).toMatch(
       /Pas de clé publique pour sans.cle@example.net/,

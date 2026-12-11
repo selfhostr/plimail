@@ -6,7 +6,7 @@
 .dock {
   position: fixed;
   right: var(--space-12);
-  bottom: 0;
+  bottom: var(--space-6);
   z-index: 30;
   display: flex;
   align-items: flex-end;
@@ -22,7 +22,8 @@
   max-width: calc(100vw - 360px - 32px);
 }
 
-/* The sides and corners a window is resized by: thin bands along its border, over its content. */
+/* The sides and corners a window is resized by: thin bands along its border, over its content, shown only by the
+   pointer's resize cursor (a drawn grip read as a broken corner). */
 .edge {
   position: absolute;
   z-index: 3;
@@ -91,35 +92,4 @@
   right: 0;
   bottom: 0;
   cursor: nwse-resize;
-}
-
-/* The grip shown in the free corner: two short diagonal strokes, firmer under the pointer. */
-.edge[data-grip] {
-  color: var(--c-ink-3);
-  background: linear-gradient(
-    135deg,
-    transparent 0 14%,
-    currentColor 14% 22%,
-    transparent 22% 38%,
-    currentColor 38% 46%,
-    transparent 46%
-  );
-  opacity: 0.7;
-}
-
-.edge[data-edge="se"][data-grip] {
-  background: linear-gradient(
-    135deg,
-    transparent 0 54%,
-    currentColor 54% 62%,
-    transparent 62% 78%,
-    currentColor 78% 86%,
-    transparent 86%
-  );
-}
-
-.edge[data-grip]:hover,
-.edge[data-grip]:active {
-  color: var(--c-ink);
-  opacity: 1;
 }

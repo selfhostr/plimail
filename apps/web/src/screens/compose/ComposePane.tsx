@@ -37,8 +37,7 @@ import {
   undoDelayOf,
 } from './draft.ts';
 import { EditorBody, useComposeEditor } from './Editor.tsx';
-import { EncryptToggle } from './Encrypt.tsx';
-import { Toolbar } from './Formatting.tsx';
+import { EmojiButton, Tip, Toolbar } from './Formatting.tsx';
 import {
   base64Of,
   INLINE_MAX_BYTES,
@@ -51,6 +50,7 @@ import {
   safeFilename,
   TOTAL_MAX_BYTES,
 } from './files.ts';
+import { setFormatBar, useFormatBar } from './formatBar.ts';
 import { watchHeldSend } from './held.ts';
 import {
   IconChevronUp,
@@ -60,7 +60,7 @@ import {
   IconPopOut,
   IconRestore,
 } from './icons.tsx';
-import { OptionsButton } from './Options.tsx';
+import { EncryptedMark, OptionsButton } from './Options.tsx';
 import { Picker } from './Picker.tsx';
 import { offerDraft } from './popout.ts';
 import { QuoteFold } from './Quote.tsx';
@@ -74,7 +74,6 @@ import { pickSender } from './sender.ts';
 import { signatureOf } from './signature.ts';
 import { type ComposeSession, useCompose } from './store.ts';
 import { tc } from './strings.ts';
-import { TemplatesButton } from './Templates.tsx';
 
 /** How long typing pauses before the draft is saved. */
 export const AUTOSAVE_MS = 2_000;
@@ -377,7 +376,7 @@ export function ComposeForm(props: {
   /** Files just read: their check mark shows for a second, then the icon comes back. */
   const [justAdded, setJustAdded] = useState<ReadonlySet<string>>(new Set());
   const [dragging, setDragging] = useState(false);
-  /** The footer's lock: Envoyer sends the message encrypted with PGP. */
+  /** « Chiffrer avec PGP » of « … »: Envoyer sends the message encrypted. */
   const [encrypt, setEncrypt] = useState(false);
   const [confirm, setConfirm] = useState<{ warnings: Warning[]; at: Date | null; encrypt: boolean } | null>(
     null,
@@ -756,16 +755,16 @@ export function ComposeForm(props: {
   );
 
   const status =
-    error ??
-    (save.kind === 'saving'
+    save.kind === 'saving'
       ? t.composer.saving
       : save.kind === 'failed'
         ? t.composer.saveFailed
         : save.kind === 'saved'
           ? (save.withoutFiles ? t.composer.savedWithoutFiles : t.composer.savedAt)(clockLabel(save.at))
-          : '');
+          : '';
 
   const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes('Files');
+  const formatBar = useFormatBar();
 
   return (
     <section
@@ -941,31 +940,62 @@ export function ComposeForm(props: {
             />
           </div>
 
-          {editor ? (
-            <Toolbar editor={editor} onAttach={() => fileInput.current?.click()} />
-          ) : (
-            <div className={s.toolbar} />
-          )}
+          {/* An error is read whole, above the foot; the quiet state (saved, saving) fits in the foot. */}
+          {error ? (
+            <p className={s.statusError} role="alert">
+              {error}
+            </p>
+          ) : null}
+          {formatBar ? editor ? <Toolbar editor={editor} /> : <div className={s.toolbar} /> : null}
 
           <footer className={s.footer}>
+            <Tip label={t.composer.deleteDraft}>
+              <Button className={s.iconBtn} aria-label={t.composer.deleteDraft} onPress={askDelete}>
+                <IconTrash />
+              </Button>
+            </Tip>
+            <Tip label={tc.formatBar}>
+              <Button
+                className={`${s.iconBtn} ${s.aaBtn}`}
+                aria-label={tc.formatBar}
+                aria-pressed={formatBar}
+                onPress={() => setFormatBar(!formatBar)}
+              >
+                Aa
+              </Button>
+            </Tip>
+            <Tip label={t.composer.attach}>
+              <Button
+                className={s.iconBtn}
+                aria-label={t.composer.attach}
+                onPress={() => fileInput.current?.click()}
+              >
+                <IconPaperclip />
+              </Button>
+            </Tip>
+            {editor ? <EmojiButton editor={editor} className={s.iconBtn} /> : null}
             {/* The AI menu, its name written, where people look for it: the Assistant column first, then the rewrites. */}
             {assistant.menu}
-            <span className={error ? s.statusError : s.status} role={error ? 'alert' : 'status'}>
+            <span className={s.status} role="status">
               {status}
             </span>
-            <EncryptToggle on={encrypt} reason={pgpc.cannotEncrypt} onChange={setEncrypt} />
-            <Button className={s.iconBtn} aria-label={t.composer.deleteDraft} onPress={askDelete}>
-              <IconTrash />
-            </Button>
-            <TemplatesButton onInsert={(html) => editor?.chain().focus().insertContent(html).run()} />
+            {encrypt ? <EncryptedMark id={`${uid}-encrypted`} /> : null}
             <OptionsButton
               priority={draft.priority}
               readReceipt={draft.readReceipt}
               sign={pgpc.sign}
+              encrypt={encrypt}
+              cannotEncrypt={pgpc.cannotEncrypt}
               onChange={update}
               onSign={pgpc.setSign}
+              onEncrypt={setEncrypt}
+              onTemplate={(html) => editor?.chain().focus().insertContent(html).run()}
             />
-            <SendButton busy={busy} onSchedule={(at) => request(at)} />
+            <SendButton
+              busy={busy}
+              describedBy={encrypt ? `${uid}-encrypted` : undefined}
+              onSchedule={(at) => request(at)}
+            />
           </footer>
         </form>
       </div>

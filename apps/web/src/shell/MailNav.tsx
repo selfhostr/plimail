@@ -49,7 +49,6 @@ import {
   FolderNavItem,
   keepFocus,
   MailViewsNav,
-  NameIndent,
   type Reorder,
   useFolderActions,
 } from '../screens/mail/FolderNav.tsx';
@@ -685,17 +684,20 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
         {expandable ? (
           <AriaButton
             className={s.fold}
+            style={{ left: `calc(${depth} * var(--space-10) - var(--size-nav-item))` }}
             aria-expanded={!folded}
             aria-label={`${folded ? t.unfold : t.fold} ${folderLabel(f)}`}
             isDisabled={open.has(f.path)}
             onPress={() => toggle(key(f.path))}
           >
-            <span aria-hidden="true">{folded ? '▸' : '▾'}</span>
+            <IconChevronDown aria-hidden="true" className={cx(s.chevron, folded && s.chevronClosed)} />
           </AriaButton>
         ) : null}
         {f.no_select ? (
           <AriaButton
             className={s.noselect}
+            style={{ marginLeft: `calc(${depth} * var(--space-10))` }}
+            data-indent={depth > 0 ? depth : undefined}
             aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
             onPress={() => toggle(key(f.path))}
             onKeyDown={(e) => {
@@ -712,10 +714,7 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
             }}
           >
             <IconFolder />
-            <span className={s.noselectLabel}>
-              <NameIndent depth={depth} />
-              {folderLabel(f)}
-            </span>
+            <span className={s.noselectLabel}>{folderLabel(f)}</span>
           </AriaButton>
         ) : (
           <FolderNavItem

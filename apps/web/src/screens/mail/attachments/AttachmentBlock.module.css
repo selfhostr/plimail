@@ -45,49 +45,6 @@
   color: var(--c-ink-3);
 }
 
-.info {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-round);
-  background: transparent;
-  color: var(--c-ink-2);
-  cursor: help;
-}
-
-.info svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-}
-
-.info[data-hovered],
-.info[data-focus-visible] {
-  color: var(--c-ink);
-}
-
-.info[data-focus-visible] {
-  outline: 2px solid var(--c-ink);
-  outline-offset: 1px;
-}
-
-.tooltip {
-  max-width: 320px;
-  padding: var(--space-4) var(--space-6);
-  border: 1px solid var(--c-line-strong);
-  border-radius: var(--radius-item);
-  background: var(--c-surface-2);
-  box-shadow: var(--shadow-float);
-  color: var(--c-ink);
-  font-size: var(--fs-sm);
-  line-height: 1.45;
-}
-
 .all {
   display: inline-flex;
   align-items: center;

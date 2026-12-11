@@ -374,14 +374,6 @@
   font-size: var(--fs-sm);
 }
 
-.fileExt {
-  width: 22px;
-  color: var(--c-ink-2);
-  font-size: 9px;
-  font-weight: var(--fw-bold);
-  text-align: center;
-}
-
 .fileSize {
   color: var(--c-ink-3);
 }

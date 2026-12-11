@@ -9,6 +9,8 @@ export type FileKind =
   | 'video'
   | 'code'
   | 'calendar'
+  | 'contact'
+  | 'mail'
   | 'text'
   | 'other';
 
@@ -68,10 +70,14 @@ const byExtension: Record<string, FileKind> = {
   py: 'code',
   sh: 'code',
   ics: 'calendar',
+  ical: 'calendar',
+  vcf: 'contact',
+  vcard: 'contact',
+  eml: 'mail',
+  msg: 'mail',
   txt: 'text',
   md: 'text',
   log: 'text',
-  eml: 'text',
 };
 
 /** What kind of file an attachment is, from its extension first (types are often octet-stream), then its type. */
@@ -85,6 +91,8 @@ export function fileKind(filename: string, type: string): FileKind {
   if (t.startsWith('video/')) return 'video';
   if (t === 'application/pdf') return 'pdf';
   if (t === 'text/calendar') return 'calendar';
+  if (t === 'text/vcard' || t === 'text/x-vcard') return 'contact';
+  if (t === 'message/rfc822') return 'mail';
   if (t.startsWith('text/')) return 'text';
   if (/zip|compressed|tar|rar/.test(t)) return 'archive';
   if (/spreadsheet|excel/.test(t)) return 'sheet';

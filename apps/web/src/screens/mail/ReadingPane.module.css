@@ -320,6 +320,18 @@
   text-overflow: ellipsis;
 }
 
+.foldedEnd {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.foldedClip {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--c-ink-2);
+}
+
 .foldedDate {
   font-size: var(--fs-md);
   white-space: nowrap;

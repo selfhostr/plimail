@@ -36,27 +36,42 @@ async function axeBothThemes(page: Page, scope: Locator) {
   }
 }
 
-test('the files show under the header, above the body, and a pastille opens the viewer', async ({ page }) => {
+test('the files sit under the body of their own mail, and nowhere else', async ({ page }) => {
   const pane = await openMail(page);
-  const strip = pane.locator('[data-attachment-strip]');
-  await expect(strip).toBeVisible();
-  await expect(strip.getByText('3 pièces jointes')).toBeVisible();
-  await expect(strip.getByRole('link', { name: 'Tout télécharger' })).toHaveAttribute(
-    'href',
-    /\/attachments\.zip$/,
-  );
-  const frame = await pane.locator('iframe[title="Contenu du mail"]').boundingBox();
-  const box = await strip.boundingBox();
-  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual((frame?.y ?? 0) + 1);
-  await strip.getByRole('button', { name: /capture\.png/ }).click();
+  await expect(pane.locator('[data-attachment-strip]')).toHaveCount(0);
+  const block = pane.getByRole('region', { name: '3 pièces jointes' });
+  await expect(block).toHaveCount(1);
+  const frame = await pane.locator('iframe[title="Contenu du mail"]').first().boundingBox();
+  const box = await block.boundingBox();
+  expect(box?.y ?? 0).toBeGreaterThan((frame?.y ?? 0) + (frame?.height ?? 0) - 1);
+  await block.getByRole('button', { name: /^Aperçu de capture\.png/ }).click();
   await expect(page.getByRole('dialog', { name: 'capture.png' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'capture.png' })).toBeHidden();
-  await page.screenshot({ path: test.info().outputPath('header-strip.png') });
-  await pane
-    .locator('article')
-    .first()
-    .screenshot({ path: test.info().outputPath('header-strip-article.png') });
+});
+
+test('in a thread, an opened mail shows its own files under its own body; a folded one only a paperclip', async ({
+  page,
+}) => {
+  const pane = await openMail(page);
+  const others = pane.getByRole('region', { name: 'Autres messages du fil' });
+  // Folded: the paperclip, no block.
+  const folded = others.getByRole('button', { name: /Voici la PR du shadow run pour G3/ });
+  await expect(folded.getByRole('img', { name: 'Pièces jointes' })).toBeVisible();
+  await expect(others.getByRole('region', { name: '1 pièce jointe' })).toHaveCount(0);
+  await folded.click();
+  const mine = others.getByRole('region', { name: '1 pièce jointe' });
+  await expect(mine).toBeVisible();
+  await expect(mine.getByText('notes-pr.txt').first()).toBeVisible();
+  // Under the body of the opened mail, not after the whole thread.
+  const open = others.locator('[class*="unfolded"]').first();
+  const body = await open.locator('iframe').first().boundingBox();
+  const files = await mine.boundingBox();
+  expect(files?.y ?? 0).toBeGreaterThan((body?.y ?? 0) + (body?.height ?? 0) - 1);
+  // The first mail keeps its own three files, above the other mails of the thread.
+  const first = await pane.getByRole('region', { name: '3 pièces jointes' }).boundingBox();
+  expect(first?.y ?? 0).toBeLessThan((await others.boundingBox())?.y ?? 0);
+  await page.screenshot({ path: test.info().outputPath('thread-attachments.png') });
 });
 
 test('the header text selects, and a click on an address offers to copy it', async ({ page, context }) => {
@@ -85,8 +100,7 @@ test('the menu works from the keyboard', async ({ page }) => {
   await expect(sender).toBeFocused();
 });
 
-test('axe finds nothing on the header and the files line, dark and light', async ({ page }) => {
+test('axe finds nothing on the header, dark and light', async ({ page }) => {
   const pane = await openMail(page);
-  await axeBothThemes(page, pane.locator('[data-attachment-strip]'));
   await axeBothThemes(page, pane.locator('article').first());
 });

@@ -9,8 +9,5 @@ export const at: Shape<typeof fr> = {
   openApart: 'Separat öffnen',
   downloadName: (name: string) => `${name} herunterladen`,
   openApartName: (name: string) => `${name} in einem neuen Tab öffnen`,
-  more: (n: number) => `+ ${n} weitere`,
-  fewer: 'Weniger anzeigen',
-  strip: 'Kurzwahl zu den Dateien',
   preview: (name: string) => `Vorschau von ${name}`,
 };

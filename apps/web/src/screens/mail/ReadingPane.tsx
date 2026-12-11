@@ -14,6 +14,9 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, type ReactNode, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import {
+  Button as AriaButton,
+  Dialog,
+  DialogTrigger,
   Focusable,
   Menu,
   MenuItem,
@@ -47,8 +50,12 @@ import { AttachmentPreview } from './AttachmentPreviewLazy.tsx';
 import { type ExtraKey, extraItems, printItems, useExtra, useIsJunk } from './actions/ExtraHost.tsx';
 import { MenuIcon } from './actions/MenuIcon.tsx';
 import { targetOf } from './actions/target.ts';
+import ad from './address/AddressMenu.module.css';
+import { AddressMenu, type Person } from './address/AddressMenu.tsx';
+import { am } from './address/strings.ts';
 import { type Attachment, attachmentUrl } from './attachmentFiles.ts';
 import { AttachmentJump } from './attachments/AttachmentJump.tsx';
+import { AttachmentStrip } from './attachments/AttachmentStrip.tsx';
 import { useAutoRead } from './autoRead.ts';
 import { BodyFrame, type BodyTheme, openLink } from './BodyFrame.tsx';
 import type { Detail, ThreadMsg } from './cache.ts';
@@ -60,6 +67,7 @@ import {
   initial,
   readingDate,
   recipientList,
+  recipientPeople,
   senderLabel,
   threadTime,
 } from './format.ts';
@@ -71,6 +79,7 @@ import { useLabels } from './labels/labels.ts';
 import { MovePopover } from './MoveMenu.tsx';
 import { notify } from './Notices.tsx';
 import { OriginalDialog } from './Original.tsx';
+import pop from './Popover.module.css';
 import p from './Popover.module.css';
 import {
   type MailActions,
@@ -85,7 +94,7 @@ import {
 import s from './ReadingPane.module.css';
 import { ReadReceipt } from './Receipt.tsx';
 import { appBodyTheme, readReadingTheme, saveReadingTheme } from './readingTheme.ts';
-import { attachmentRisk, plainName, saveFile } from './safety/attachments.ts';
+import { attachmentRisk, plainName, type Risk, saveFile } from './safety/attachments.ts';
 import { IconShieldCheck } from './safety/icons.tsx';
 import type { LinkInfo } from './safety/links.ts';
 import {
@@ -550,9 +559,21 @@ function FoldedMessage(props: Props & { m: ThreadMsg }) {
 const NO_PGP: PgpPart = { signs: [], body: null };
 
 /** "à Alice +2": the first recipient, the rest counted; everyone shows on hover, on focus and on click. */
-export function Recipients({ to, count, plain }: { to: string[]; count: number; plain?: boolean }) {
+export function Recipients({
+  to,
+  count,
+  plain,
+  people,
+}: {
+  to: string[];
+  count: number;
+  plain?: boolean;
+  /** The same people with their addresses: each one then opens the copy / write menu. */
+  people?: Person[];
+}) {
   const [open, setOpen] = useState(false);
   const [first, ...rest] = to;
+  const who = people?.[0];
   return (
     <>
       {first && plain ? (
@@ -562,6 +583,36 @@ export function Recipients({ to, count, plain }: { to: string[]; count: number; 
           <span className={s.recipientsFirst}>{first}</span>
           {rest.length > 0 ? <span className={s.recipientsMore}>+{rest.length}</span> : null}
         </span>
+      ) : people && who ? (
+        <>
+          <span className={s.recipientsTo}>{t.messages.to}</span>
+          <AddressMenu email={who.email} label={who.label} className={s.recipientsFirst} data-recipient="" />
+          {people.length > 1 ? (
+            <DialogTrigger>
+              <AriaButton
+                className={`${s.recipients} ${s.recipientsMore}`}
+                title={to.join(', ')}
+                data-recipients
+              >
+                +{people.length - 1}
+              </AriaButton>
+              <Popover placement="bottom start" className={pop.popover}>
+                <Dialog aria-label={am.everyone} className={ad.dialog}>
+                  <ul className={ad.list}>
+                    {people.map((p, i) => (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: the same address can be both To and Cc.
+                      <li key={`${p.email}:${i}`}>
+                        <AddressMenu email={p.email} label={p.label} data-recipient="">
+                          {p.label === p.email ? p.email : `${p.label} <${p.email}>`}
+                        </AddressMenu>
+                      </li>
+                    ))}
+                  </ul>
+                </Dialog>
+              </Popover>
+            </DialogTrigger>
+          ) : null}
+        </>
       ) : first ? (
         <TooltipTrigger delay={300} closeDelay={0} isOpen={open} onOpenChange={setOpen}>
           <Focusable>
@@ -653,8 +704,10 @@ function MessageContent({
     return () => setScheme(null);
   }, [primary, theme, setScheme]);
   const from = senderLabel({ name: m.from_name, email: m.from_email }, ownAddresses);
-  const to = recipientList([m.to_addresses, m.cc_addresses], ownAddresses);
-  const meta = to.length > 0 || count > 1 ? <Recipients to={to} count={count} plain={!!onFold} /> : null;
+  const people = recipientPeople([m.to_addresses, m.cc_addresses], ownAddresses);
+  const to = people.map((p) => p.label);
+  const meta =
+    to.length > 0 || count > 1 ? <Recipients to={to} count={count} plain={!!onFold} people={people} /> : null;
   // An encrypted message lists its ciphertext as an attachment, a signed one its signature file: neither is a file.
   const attachments = (loaded?.attachments ?? []).filter(
     (a) =>
@@ -701,6 +754,17 @@ function MessageContent({
     }
   };
 
+  const askRisky = (f: { filename: string; part: string; risk: Risk | null }) => {
+    if (!f.risk) return;
+    setAskDownload({
+      kind: 'file',
+      filename: f.filename,
+      name: plainName(f.filename),
+      risk: f.risk,
+      href: attachmentUrl(m.id, f.part),
+    });
+  };
+
   let content: ReactNode;
   if (body.isError) {
     content = (
@@ -739,10 +803,14 @@ function MessageContent({
   // focus) away. Inside the fold button it is a title, since a focusable child of a button would nest two controls.
   const showAddress = prefs.data?.showSenderAddress !== false;
   const nameLabel = !address ? (
-    from
+    m.from_email && !onFold ? (
+      <AddressMenu email={m.from_email} label={from} data-sender-name="" />
+    ) : (
+      from
+    )
   ) : showAddress ? (
     <>
-      {from}
+      {onFold ? from : <AddressMenu email={address} label={from} data-sender-name="" />}
       <span className={s.senderAddress} data-sender-address title={address}>
         {address}
       </span>
@@ -750,21 +818,7 @@ function MessageContent({
   ) : onFold ? (
     <span title={address}>{from}</span>
   ) : (
-    <TooltipTrigger delay={300} closeDelay={0}>
-      <Focusable>
-        <span className={s.nameTip} data-sender-name>
-          {from}
-        </span>
-      </Focusable>
-      <Tooltip
-        placement="bottom start"
-        offset={6}
-        className={s.tooltip}
-        UNSTABLE_portalContainer={document.getElementById('main') ?? undefined}
-      >
-        <span data-sender-address>{address}</span>
-      </Tooltip>
-    </TooltipTrigger>
+    <AddressMenu email={address} label={from} data-sender-name="" />
   );
   const tools = (
     <>
@@ -819,7 +873,16 @@ function MessageContent({
       <div className={s.sender}>
         {onFold ? (
           <>
-            <button type="button" className={s.foldButton} aria-expanded onClick={onFold}>
+            <button
+              type="button"
+              className={s.foldButton}
+              aria-expanded
+              onClick={() => {
+                // A selection made in the header (to copy an address) is not a click to fold.
+                if (window.getSelection()?.toString()) return;
+                onFold();
+              }}
+            >
               {senderRow}
             </button>
             <SenderSigns signs={signs} authentication={safe.authentication} />
@@ -832,6 +895,22 @@ function MessageContent({
       </div>
       <SenderNotice notice={safe.notice} />
       <ReadReceipt messageId={m.id} />
+      {attachments.length > 0 ? (
+        <AttachmentStrip
+          messageId={m.id}
+          files={attachments.map((a) => ({
+            ...a,
+            risk: attachmentRisk(a, scans.get(a.part)),
+            scan: scans.get(a.part),
+          }))}
+          zipHref={zipHref}
+          onPreview={setPreview}
+          onRisky={askRisky}
+          onRiskyZip={
+            risky.length > 0 ? () => setAskDownload({ kind: 'zip', names: risky, href: zipHref }) : null
+          }
+        />
+      ) : null}
       {askImages ? (
         <section className={s.images} aria-label={t.images.region}>
           <span className={s.imagesText}>
@@ -871,17 +950,7 @@ function MessageContent({
                 : null
             }
             onPreview={setPreview}
-            onRisky={(f) => {
-              const name = plainName(f.filename);
-              if (f.risk)
-                setAskDownload({
-                  kind: 'file',
-                  filename: f.filename,
-                  name,
-                  risk: f.risk,
-                  href: attachmentUrl(m.id, f.part),
-                });
-            }}
+            onRisky={askRisky}
             onRiskyZip={
               risky.length > 0 ? () => setAskDownload({ kind: 'zip', names: risky, href: zipHref }) : null
             }

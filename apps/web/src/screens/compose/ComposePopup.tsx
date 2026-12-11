@@ -1,7 +1,9 @@
-// `/compose?k=…`: Écrire in a window of its own, opened from the floating window's menu. The draft comes from
+// `/compose?k=…`: Écrire in a window of its own, opened from the floating window's menu, with the Assistant column. The draft comes from
 // the window that opened it (popout.ts); sending or closing ends this window once the undo bar is gone.
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { AssistantDock } from '../../app/lazy.ts';
 import { t } from '../../strings.ts';
+import { useAssistantDock, useDockKeys } from '../ai/dock.ts';
 import s from './Compose.module.css';
 import { SendToast } from './ComposeLayer.tsx';
 import { ComposePane } from './ComposePane.tsx';
@@ -14,6 +16,9 @@ export function ComposePopup() {
   const asked = useRef<Promise<ComposeDraft | null> | null>(null);
   const session = useCompose((st) => st.session);
   const toast = useCompose((st) => st.toast);
+  // The window of its own has no shell: the Assistant column opens here, beside the draft.
+  useDockKeys();
+  const dockOpen = useAssistantDock((x) => x.open);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -43,7 +48,14 @@ export function ComposePopup() {
   return (
     <main className={s.popup}>
       {session ? (
-        <ComposePane />
+        <>
+          <ComposePane />
+          {dockOpen ? (
+            <Suspense fallback={null}>
+              <AssistantDock />
+            </Suspense>
+          ) : null}
+        </>
       ) : state === 'loading' ? null : (
         <p className={s.popupDone} role="status">
           {state === 'lost' ? t.composer.popupLost : t.composer.popupSent}

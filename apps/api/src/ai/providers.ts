@@ -23,6 +23,26 @@ export type Chat = {
   json: boolean;
 };
 
+/** A function the model may call (`ai.chat` in search mode): the parameters are a JSON Schema object. */
+export type ToolDef = { name: string; description: string; parameters: Record<string, unknown> };
+
+/** A call the model asked for; `id` is the provider's (made up for Ollama, which gives none). */
+export type ToolCall = { id: string; name: string; args: Record<string, unknown> };
+
+/**
+ * The tools of a request, and the rounds already played after the user turn, in the provider's own shape
+ * (an assistant message with its calls, then the results): opaque outside this file.
+ */
+export type ToolUse = {
+  tools: ToolDef[];
+  /** `none`: the model must answer in text now (the last round). */
+  choice: 'auto' | 'none';
+  exchange: unknown[];
+};
+
+/** One round of a conversation with tools: the text, the calls, and the assistant turn to send back. */
+export type ToolRound = { text: string; calls: ToolCall[]; assistant: unknown };
+
 export type Target = {
   provider: AiProviderConfig;
   baseUrl: string;
@@ -32,9 +52,14 @@ export type Target = {
 
 type Built = { url: string; headers: Record<string, string>; body: string };
 
-export function buildRequest(t: Target, chat: Chat, stream: boolean): Built {
-  const turns: Turn[] = [...(chat.history ?? []), { role: 'user', content: chat.user }];
+export function buildRequest(t: Target, chat: Chat, stream: boolean, use?: ToolUse): Built {
+  const turns: unknown[] = [...(chat.history ?? []), { role: 'user', content: chat.user }];
+  if (use) turns.push(...use.exchange);
   const messages = [{ role: 'system', content: chat.system }, ...turns];
+  const fns = use?.tools.map((x) => ({
+    type: 'function',
+    function: { name: x.name, description: x.description, parameters: x.parameters },
+  }));
   const headers: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json' };
   if (stream)
     headers.accept = t.provider.protocol === 'ollama' ? 'application/x-ndjson' : 'text/event-stream';
@@ -44,7 +69,14 @@ export function buildRequest(t: Target, chat: Chat, stream: boolean): Built {
       return {
         url: `${t.baseUrl}/api/chat`,
         headers,
-        body: JSON.stringify({ model: t.model, messages, stream, ...(chat.json ? { format: 'json' } : {}) }),
+        // No `tool_choice` on Ollama: the last round goes without the tools instead.
+        body: JSON.stringify({
+          model: t.model,
+          messages,
+          stream,
+          ...(chat.json ? { format: 'json' } : {}),
+          ...(use && use.choice === 'auto' ? { tools: fns } : {}),
+        }),
       };
     }
     case 'openai': {
@@ -55,7 +87,14 @@ export function buildRequest(t: Target, chat: Chat, stream: boolean): Built {
       return {
         url: `${t.baseUrl}/chat/completions`,
         headers,
-        body: JSON.stringify({ model: t.model, messages, stream, max_tokens: MAX_OUTPUT_TOKENS, ...format }),
+        body: JSON.stringify({
+          model: t.model,
+          messages,
+          stream,
+          max_tokens: MAX_OUTPUT_TOKENS,
+          ...format,
+          ...(use ? { tools: fns, tool_choice: use.choice } : {}),
+        }),
       };
     }
     case 'anthropic': {
@@ -70,6 +109,16 @@ export function buildRequest(t: Target, chat: Chat, stream: boolean): Built {
           system: chat.system,
           messages: turns,
           stream,
+          ...(use
+            ? {
+                tools: use.tools.map((x) => ({
+                  name: x.name,
+                  description: x.description,
+                  input_schema: x.parameters,
+                })),
+                tool_choice: { type: use.choice },
+              }
+            : {}),
         }),
       };
     }
@@ -84,7 +133,10 @@ export async function open(
   stream: boolean,
   signal?: AbortSignal,
 ): Promise<AiHttpResponse> {
-  const built = buildRequest(t, chat, stream);
+  return send(http, t, buildRequest(t, chat, stream), signal);
+}
+
+async function send(http: AiHttp, t: Target, built: Built, signal?: AbortSignal): Promise<AiHttpResponse> {
   let res: AiHttpResponse;
   try {
     res = await http({ ...built, trusted: t.provider.trusted, signal });
@@ -117,7 +169,10 @@ const obj = (v: unknown): Json => (v && typeof v === 'object' ? (v as Json) : {}
 /** The text of a whole (non-streamed) answer. */
 export async function complete(http: AiHttp, t: Target, chat: Chat, signal?: AbortSignal): Promise<string> {
   const res = await open(http, t, chat, false, signal);
-  const raw = await readAll(res);
+  return textOf(t, await readAll(res));
+}
+
+function textOf(t: Target, raw: string): string {
   let data: Json;
   try {
     data = obj(JSON.parse(raw));
@@ -149,6 +204,118 @@ export async function complete(http: AiHttp, t: Target, chat: Chat, signal?: Abo
   }
   if (typeof text !== 'string') throw unusableAnswer();
   return text;
+}
+
+const argsOf = (v: unknown): Record<string, unknown> => {
+  if (typeof v === 'string') {
+    try {
+      return obj(JSON.parse(v));
+    } catch {
+      return {};
+    }
+  }
+  return obj(v);
+};
+
+/** One non-streamed round with tools: the text (possibly empty) and the calls the model asks for. */
+export async function completeRound(
+  http: AiHttp,
+  t: Target,
+  chat: Chat,
+  use: ToolUse,
+  signal?: AbortSignal,
+): Promise<ToolRound> {
+  const raw = await readAll(await send(http, t, buildRequest(t, chat, false, use), signal));
+  let data: Json;
+  try {
+    data = obj(JSON.parse(raw));
+  } catch {
+    throw unusableAnswer();
+  }
+  const calls: ToolCall[] = [];
+  let assistant: unknown;
+  switch (t.provider.protocol) {
+    case 'ollama': {
+      if (data.error) throw new AiFailure(502, 'ai_provider_error', 'The AI provider answered with an error');
+      const message = obj(data.message);
+      const list = Array.isArray(message.tool_calls) ? (message.tool_calls as unknown[]) : [];
+      list.forEach((c, i) => {
+        const fn = obj(obj(c).function);
+        if (typeof fn.name === 'string')
+          calls.push({ id: `call_${i}`, name: fn.name, args: argsOf(fn.arguments) });
+      });
+      assistant = { role: 'assistant', content: message.content ?? '', tool_calls: list };
+      break;
+    }
+    case 'openai': {
+      const choice = obj((data.choices as unknown[] | undefined)?.[0]);
+      if (choice.finish_reason === 'content_filter') throw refused();
+      const message = obj(choice.message);
+      const list = Array.isArray(message.tool_calls) ? (message.tool_calls as unknown[]) : [];
+      for (const c of list) {
+        const call = obj(c);
+        const fn = obj(call.function);
+        if (typeof fn.name === 'string' && typeof call.id === 'string') {
+          calls.push({ id: call.id, name: fn.name, args: argsOf(fn.arguments) });
+        }
+      }
+      assistant = {
+        role: 'assistant',
+        content: typeof message.content === 'string' ? message.content : '',
+        ...(list.length ? { tool_calls: list } : {}),
+      };
+      break;
+    }
+    case 'anthropic': {
+      if (data.stop_reason === 'refusal') throw refused();
+      const blocks = Array.isArray(data.content) ? (data.content as unknown[]).map(obj) : [];
+      for (const b of blocks) {
+        if (b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string') {
+          calls.push({ id: b.id, name: b.name, args: obj(b.input) });
+        }
+      }
+      // Sent back as they came (thinking blocks included): the API checks them.
+      assistant = { role: 'assistant', content: blocks };
+      break;
+    }
+  }
+  const text = calls.length ? textOrEmpty(t, raw) : textOf(t, raw);
+  return { text, calls, assistant };
+}
+
+function textOrEmpty(t: Target, raw: string): string {
+  try {
+    return textOf(t, raw);
+  } catch {
+    return '';
+  }
+}
+
+/** The turns that give the results of `calls` back to the model, `results[i]` for `calls[i]`. */
+export function toolResults(t: Target, calls: ToolCall[], results: string[]): unknown[] {
+  switch (t.provider.protocol) {
+    case 'anthropic':
+      return [
+        {
+          role: 'user',
+          content: calls.map((c, i) => ({
+            type: 'tool_result',
+            tool_use_id: c.id,
+            content: results[i] ?? '',
+          })),
+        },
+      ];
+    case 'ollama':
+      return calls.map((c, i) => ({ role: 'tool', tool_name: c.name, content: results[i] ?? '' }));
+    case 'openai':
+      return calls.map((c, i) => ({
+        role: 'tool',
+        tool_call_id: c.id,
+        // Mistral wants the name back; OpenAI's own API does not take it.
+        ...(t.provider.id === 'mistral' ? { name: c.name } : {}),
+        content: results[i] ?? '',
+      }));
+  }
 }
 
 /** Lines of a byte stream, `\n` or `\r\n` separated; the last unterminated line too. */

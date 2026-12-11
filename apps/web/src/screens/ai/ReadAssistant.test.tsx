@@ -61,7 +61,7 @@ async function openMenu() {
 }
 
 describe('the assistant in the reading pane', () => {
-  it('opens the menu of the mockup: a question field, five actions, who gets the text', async () => {
+  it('opens the menu: a question field, the Assistant first, then five actions', async () => {
     const { dialog } = await openMenu();
     expect(
       screen.getByRole('button', { name: 'Assistant IA', hidden: true }).getAttribute('aria-expanded'),
@@ -70,6 +70,7 @@ describe('the assistant in the reading pane', () => {
     expect(field.getAttribute('placeholder')).toBe('Demander quelque chose sur ce mail…');
     const items = within(dialog).getAllByRole('menuitem');
     expect(items.map((i) => i.textContent)).toEqual([
+      '❝AssistantUne conversation dans la colonne de droite (Ctrl J)',
       '≡RésumerLes points clés du fil en 3 lignes',
       '↩Rédiger une réponseUn brouillon à relire avant envoi',
       'ATraduireDans la langue de votre choix',

@@ -2,6 +2,8 @@
 // `ai.chat`. Off unless the instance offers an account (its own, or providers for a user's own) and the user
 // turns it on; until then nothing leaves the server. No key and no mail text is logged or sent back.
 import {
+  AI_SEARCH_MAX_SEARCHES,
+  type AiChatMessage,
   type AiInstanceSettingsData,
   type AiProvider,
   type AiResult,
@@ -35,7 +37,8 @@ import {
   parseEvent,
   parseTasks,
 } from '../ai/prompts.ts';
-import { complete, deltas, open, type Target } from '../ai/providers.ts';
+import { complete, completeRound, deltas, open, type Target, toolResults } from '../ai/providers.ts';
+import { SEARCH_TOOLS, SearchSession } from '../ai/search.ts';
 import type { AiServices } from '../ai/services.ts';
 import { loadAiState, type StoredAiSettings, saveAiSettings, type UserAiState } from '../ai/store.ts';
 import { logAuthEvent } from '../auth/events.ts';
@@ -536,6 +539,77 @@ export function registerAiRoutes(api: Api): void {
     { onInvalid: invalidRequest },
   );
 
+  /** Model calls of one search message at most: the searches, `show_results`, then the answer. */
+  const SEARCH_ROUNDS = AI_SEARCH_MAX_SEARCHES + 2;
+
+  // Search mode (specs/api/ai.md#search-mode): rounds with tools, not streamed by the provider. The first one
+  // is played before the stream opens, so that its failures are JSON like those of a plain chat.
+  async function searchChat(
+    c: Context<AppEnv>,
+    userId: string,
+    target: Target,
+    services: AiServices,
+    run: Admitted,
+    messages: AiChatMessage[],
+  ): Promise<Response> {
+    let handedToStream = false;
+    const logFailure = logFailureOf(target, 'search', Date.now());
+    try {
+      const chat = buildChatConversation({ messages, draft: null, search: services.now() });
+      const session = new SearchSession({ db: deps.db, log: deps.log, userId });
+      const exchange: unknown[] = [];
+      const round = (last: boolean) =>
+        completeRound(
+          services.http,
+          target,
+          chat,
+          { tools: SEARCH_TOOLS, choice: last ? 'none' : 'auto', exchange },
+          run.signal,
+        );
+      const first = await round(false);
+      handedToStream = true;
+      return streamSSE(c, async (stream) => {
+        stream.onAbort(() => run.abort.abort());
+        try {
+          let res = first;
+          let played = 1;
+          while (res.calls.length > 0 && played < SEARCH_ROUNDS) {
+            exchange.push(res.assistant);
+            const results: string[] = [];
+            for (const call of res.calls) {
+              results.push(
+                await session.call(call, (query) =>
+                  stream.writeSSE({ event: 'search', data: JSON.stringify({ query }) }),
+                ),
+              );
+            }
+            exchange.push(...toolResults(target, res.calls, results));
+            played += 1;
+            res = await round(played >= SEARCH_ROUNDS);
+          }
+          const text = res.text.trim();
+          if (text) await stream.writeSSE({ event: 'delta', data: JSON.stringify({ text }) });
+          await stream.writeSSE({ event: 'found', data: JSON.stringify({ messages: session.found() }) });
+          await stream.writeSSE({ event: 'done', data: '{}' });
+        } catch (err) {
+          const f = streamFailure(err);
+          logFailure(f);
+          if (!stream.aborted) {
+            await stream.writeSSE({ event: 'error', data: JSON.stringify(f.body()) });
+          }
+        } finally {
+          run.done();
+        }
+      });
+    } catch (err) {
+      if (!(err instanceof AiFailure)) throw err;
+      logFailure(err);
+      return failure(c, err);
+    } finally {
+      if (!handedToStream) run.done();
+    }
+  }
+
   // A conversation about the mail being written or read (specs/api/ai.md#aichat): always a stream. The context
   // (the draft, the message answered or open) comes with every request and the server reads that message itself.
   api.route(
@@ -549,13 +623,16 @@ export function registerAiRoutes(api: Api): void {
         return bad(c, 'invalid_request', 'The last message must be a non-empty message of the user');
       }
       // One mail in context: the one answered while writing, or the one open while reading.
-      const { draft, replyTo, message } = body.context;
+      const { draft, replyTo, message, search } = body.context;
       if (draft ? message : replyTo) {
         return bad(
           c,
           'invalid_request',
           draft ? 'message goes without a draft, replyTo with one' : 'replyTo needs a draft',
         );
+      }
+      if (search && (draft || message)) {
+        return bad(c, 'invalid_request', 'search goes without a draft and without a message');
       }
       const mailRef = draft ? replyTo : (message ?? null);
       const target = targetFor(c, userId, r);
@@ -564,6 +641,7 @@ export function registerAiRoutes(api: Api): void {
 
       const run = admit(c, services, userId);
       if (run instanceof Response) return run;
+      if (search) return searchChat(c, userId, target, services, run, body.messages);
       let handedToStream = false;
       const logFailure = logFailureOf(target, 'chat', Date.now());
       try {

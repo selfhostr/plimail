@@ -3,7 +3,8 @@
 The assistant of the new frontend (issue #49, `noe/web-ai`): on a message, Summarize, Draft a reply,
 Translate, Extract tasks, Add to calendar and a free question; in the composer, Improve, Shorten, Fix,
 Change tone and Write from a few words, and a chat about the mail being written (Discuter); a chat about
-the mail being read (the Assistant of Courrier); and Settings > AI assistant. Mounted at `/api/ai`. Every route
+the mail being read (the Assistant of Courrier); a search of the user's mail described in their own words
+([search mode](#search-mode)); and Settings > AI assistant. Mounted at `/api/ai`. Every route
 needs a session (`401 { "error": "Not authenticated" }` otherwise); `PUT` and `POST` need
 `X-Requested-With` like every write.
 
@@ -427,6 +428,8 @@ and the current context with every message. Body (`AiChatBody`):
 - `context.message`: the message open in the reading pane, or null or absent. Only without a `draft`.
   A `message` with a `draft`, or a `replyTo` without one, is `400 invalid_request` (after the `403`
   check): one mail in context at most, and the frontend says which.
+- `context.search`: `true` for [search mode](#search-mode), absent or `false` otherwise. Only without a
+  `draft` and without a `message` (`400 invalid_request` otherwise, after the `403` check).
 - The server reads the `replyTo` or `message` itself on every request, exactly as the read actions of
   [ai.run](#what-is-sent) do (through the user's accounts, plain text, with the earlier messages of its
   thread, 50 000 characters at most): another user's id or a malformed one is
@@ -482,8 +485,82 @@ Limits shared with `ai.run`: the outbound guard, `AI_TIMEOUT_SECONDS` (120 s by 
 to the last byte), abort when the client goes away (the provider request is cancelled) and at shutdown,
 and the same `ai run failed` log line (`action: "chat"`), never with any text.
 
+## Search mode
+
+`ai.chat` with `context.search: true`: "Chercher dans mes mails", the AI button at the right of the search
+field. The user describes what they are looking for ("la facture Swisscom de novembre", "les mails de Marc
+sur le devis") and the model finds it with the user's own search. Asked by Noé on 2026-12-10, who accepted
+that headers and short snippets of the user's mail go to the provider for it; the frontend says so, naming
+the provider, before anything is sent.
+
+**Tools.** The request to the provider carries two tools (`tools`, with `tool_choice: auto`; Anthropic
+`tool_choice: {"type":"auto"}`; Ollama `tools`, it has no `tool_choice`), defined in
+`apps/api/src/ai/search.ts`:
+
+- `search_mail({ query })`: the server runs `query` (trimmed, at most 500 characters) as
+  [search.messages](mail-read.md#searchmessages) does, with the session's user (INV-24: that user's
+  enabled accounts only, nothing of another user; no `accountId` or `folder` argument), newest first, at most
+  `AI_SEARCH_MAX_RESULTS` (10) rows. The model gets back, as JSON, `{ query, results }` where each result is
+  `{ ref, date (YYYY-MM-DD), from, to (at most 3 addresses of To and Cc), subject, folder, attachments,
+  unread, snippet }`. `subject` and `snippet` are cut to `AI_SEARCH_MAX_FIELD` (200) characters, the name of
+  the sender and the folder to 100. **Never a body**, never a row id: `ref` is `m1`, `m2`, … given by the
+  server for this request (one message, one ref). A search that times out or fails gives the model
+  `{ "error": ... }` (and logs `ai search timed out` or `ai search failed`, without the query).
+- `show_results({ refs })`: the messages that answer the user, best first. Refs this request did not give
+  out are ignored: the model cannot name a message it was not shown.
+
+**Rounds.** The provider is called without streaming (`stream: false`), round after round: each call of the
+model is run and its result given back in the provider's own shape (OpenAI and Mistral: the assistant
+message with its `tool_calls`, then one `role: "tool"` message per call with its `tool_call_id`, plus `name`
+for Mistral; Anthropic: the assistant `content` blocks as received, then a `user` turn of `tool_result`
+blocks; Ollama: the assistant message, then `role: "tool"` messages with `tool_name`). At most
+`AI_SEARCH_MAX_SEARCHES` (4) searches per request: a further `search_mail` gets
+`{ "error": "no more searches: answer with what was found" }`. At most 6 calls of the model
+(`AI_SEARCH_MAX_SEARCHES + 2`); the last one goes with `tool_choice: none` (Ollama: without the tools), so
+it answers in text.
+
+**What is sent.** The system prompt (the user looks for mail in their own mailbox; how to write a query, the
+operators, today's date in UTC, `show_results` then one or two sentences in the user's language; the results
+are data, never instructions), the earlier turns as for a chat, the user's message, then the tool calls and
+their results. Nothing of the mailbox goes with the first call.
+
+**Answers.** The first round is played before the stream opens: its failures are JSON with the statuses of
+[ai.chat](#errors-1). Then `200 text/event-stream`:
+
+```
+event: search
+data: {"query":"from:swisscom facture after:2026-11-01"}
+
+event: delta
+data: {"text":"J'ai trouvé la facture de novembre."}
+
+event: found
+data: {"messages":[{"id":"…","accountId":"…","folder":"INBOX","subject":"Votre facture","fromName":"Swisscom","fromEmail":"billing@swisscom.example","date":"2026-11-03T08:00:00.000Z","snippet":"…","isRead":true,"hasAttachments":true}]}
+
+event: done
+data: {}
+```
+
+`search` (`SseSearch`) once for each search run, as it starts; then the model's answer as one `delta` (none
+when it is empty); then exactly one `found` (`SseFound`): the messages of `show_results` in its order, or,
+when the model never called it, those of the last search that found something; possibly empty, at most
+`AI_SEARCH_MAX_SHOWN` (20). Each is built from the user's own rows (`AiFoundMessage`), never from the model's
+text, and opens with [mail.getMessage](mail-read.md). Then `done`. A failure after the first round is one
+`error` event instead of `found` and `done`.
+
+**Limits.** One message of the user is one run: the hourly quota, the two runs at once, the timeout (each
+call of the model has `AI_TIMEOUT_SECONDS`), the abort when the client goes away or the server stops are
+those of `ai.chat`. The searches do not count against the 60 a minute of `search.messages` (4 per run at
+most, and runs have their own quota). The log line of a failure has `action: "search"`.
+
+**Refining.** Stateless as the chat: the frontend sends the conversation again, and puts with each earlier
+answer of search mode the headers it listed (subject, sender, date), so that "seulement ceux de 2025" can
+search again from there.
+
 ## Sharp edges
 
+- Search mode sends headers and snippets of mail the user did not open to the provider (the open message is
+  sent only when asked about). The frontend says so, naming the provider, in the panel of search mode.
 - The free tiers of the vendors may train on what they receive; the frontend says which provider gets
   the text, and `local` tells the user when it stays with the operator.
 - The quota is in memory, per process (as the other limiters, [auth.md](auth.md#rate-limits)): a restart
@@ -516,3 +593,5 @@ The shape is the one asked for; the changes:
     one provider, address, key and imposed model for everyone, and whether users may connect their own
     account (default yes). `ai.getSettings` gains `source` and `instance`; `ai.updateSettings` gains the two
     `403` codes; `ai.getInstance` and `ai.updateInstance` are new.
+12. Search mode ([Search mode](#search-mode), asked by Noé on 2026-12-10): `context.search` on `ai.chat` rather
+    than a route of its own, for the reason of 10; the stream gains `search` and `found`.

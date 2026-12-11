@@ -1,9 +1,19 @@
 // The sparkle button and its menu, as `aiOpen` draws it in docs/design/Main.dc.html: a field to ask
 // anything, then the actions with a hint each. Reading and Écrire share it with their own items.
 import { IconButton, Skeleton } from '@plimail/ui';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { Dialog, DialogTrigger, Link, Menu, MenuItem, Popover } from 'react-aria-components';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import {
+  Button as AriaButton,
+  Dialog,
+  DialogTrigger,
+  Link,
+  Menu,
+  MenuItem,
+  Popover,
+} from 'react-aria-components';
+import { shortcutLabel } from '../../shortcuts/platform.ts';
 import s from './Ai.module.css';
+import { noteOpener } from './dock.ts';
 import { IconSparkle } from './icons.tsx';
 import { isAvailable, isConfigured, providerOf, useAiSettings } from './queries.ts';
 import { ta } from './strings.ts';
@@ -17,6 +27,14 @@ export type AiMenuItem = {
   children?: readonly AiMenuItem[];
 };
 
+/** The menu's first entry, here and in Écrire: the conversation of the Assistant column. */
+export const assistantItem = (): AiMenuItem => ({
+  id: 'assistant',
+  glyph: '❝',
+  label: ta.assistantItem.label,
+  hint: `${ta.assistantItem.hint} (${shortcutLabel('J')})`,
+});
+
 type Props = {
   /** The trigger's name: "Assistant IA" in the reading pane, "Rédiger avec l'IA" in Écrire. */
   label: string;
@@ -29,19 +47,49 @@ type Props = {
   className?: string;
   /** Where the menu sits under its button: the reading pane's mockup puts it 18 px right of the button. */
   crossOffset?: number;
+  /** A button with its name written ("IA" at the foot of Écrire), the menu opening above it. */
+  shownLabel?: string;
 };
 
-export function AiMenu({ label, field, items, onAsk, onAction, className, crossOffset = 0 }: Props) {
+export function AiMenu({
+  label,
+  field,
+  items,
+  onAsk,
+  onAction,
+  className,
+  crossOffset = 0,
+  shownLabel,
+}: Props) {
   const [open, setOpen] = useState(false);
+  const triggerId = useId();
   return (
     <DialogTrigger isOpen={open} onOpenChange={setOpen}>
-      <IconButton
-        aria-label={label}
-        aria-expanded={open}
-        className={[s.trigger, className].filter(Boolean).join(' ')}
-        icon={<IconSparkle />}
-      />
-      <Popover placement="bottom end" offset={6} crossOffset={crossOffset} className={s.popover}>
+      {shownLabel ? (
+        <AriaButton
+          id={triggerId}
+          aria-label={label}
+          aria-expanded={open}
+          className={[s.labeledTrigger, className].filter(Boolean).join(' ')}
+        >
+          <IconSparkle size="sm" />
+          {shownLabel}
+        </AriaButton>
+      ) : (
+        <IconButton
+          id={triggerId}
+          aria-label={label}
+          aria-expanded={open}
+          className={[s.trigger, className].filter(Boolean).join(' ')}
+          icon={<IconSparkle />}
+        />
+      )}
+      <Popover
+        placement={shownLabel ? 'top start' : 'bottom end'}
+        offset={6}
+        crossOffset={crossOffset}
+        className={s.popover}
+      >
         <Dialog aria-label={ta.assistant} className={s.dialog}>
           <Content
             field={field}
@@ -52,6 +100,8 @@ export function AiMenu({ label, field, items, onAsk, onAction, className, crossO
             }}
             onAction={(id) => {
               setOpen(false);
+              // The Assistant column, if this opens it, gives the caret back to this button when it closes.
+              noteOpener(document.getElementById(triggerId));
               onAction(id);
             }}
             onLeave={() => setOpen(false)}

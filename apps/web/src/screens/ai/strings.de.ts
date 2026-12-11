@@ -8,6 +8,31 @@ export const ta: Shape<typeof fr> = {
   askPlaceholder: 'Etwas zu dieser E-Mail fragen…',
   draftLabel: 'Aus ein paar Worten schreiben',
   draftPlaceholder: 'Ein paar Worte dazu, was geschrieben werden soll…',
+  assistantItem: { label: 'Assistent', hint: 'Ein Gespräch in der rechten Spalte' },
+  aiButton: 'KI',
+  search: {
+    button: 'Mit KI suchen',
+    title: 'In meinen E-Mails suchen',
+    intro:
+      'Beschreiben Sie in eigenen Worten die E-Mail, die Sie suchen: Die KI durchsucht Ihr Postfach und listet auf, was sie findet.',
+    notice: (provider: string) =>
+      `Die KI-Suche sendet Ihre Anfrage, die Kopfzeilen und kurze Auszüge der gefundenen E-Mails an ${provider}. Nie den ganzen Text einer E-Mail.`,
+    noticeLocal: (provider: string) =>
+      `Die KI-Suche sendet Ihre Anfrage, die Kopfzeilen und kurze Auszüge der gefundenen E-Mails an das Modell dieses Servers (${provider}): Nichts verlässt den Server.`,
+    placeholder: 'Z. B. die Swisscom-Rechnung vom November',
+    suggestions: [
+      'Die Swisscom-Rechnung vom November',
+      'Die E-Mails von Marc zur Offerte',
+      'Meine Zugtickets',
+    ],
+    searching: 'Suche in Ihren E-Mails…',
+    searched: (query: string) => `Suche: ${query}`,
+    searchesLabel: 'Durchgeführte Suchen',
+    foundLabel: (n: number) => (n === 1 ? '1 E-Mail gefunden' : `${n} E-Mails gefunden`),
+    none: 'Keine E-Mail gefunden.',
+    noSender: '(unbekannter Absender)',
+    attachment: ', mit Anhang',
+  },
   read: {
     summarize: { label: 'Zusammenfassen', hint: 'Die wichtigsten Punkte der Unterhaltung in 3 Zeilen' },
     reply: { label: 'Antwort verfassen', hint: 'Ein Entwurf zur Durchsicht vor dem Senden' },
@@ -22,8 +47,6 @@ export const ta: Shape<typeof fr> = {
     tone: { label: 'Ton ändern', hint: 'Förmlicher, freundlicher oder direkter' },
   },
   chat: {
-    button: 'Assistent',
-    buttonHint: 'Mit dem Schreibassistenten chatten',
     title: 'Schreibassistent',
     context:
       'Der Assistent liest Ihren Entwurf (Betreff, Empfänger, Text) und die Nachricht, auf die Sie antworten. Ohne Ihren Klick ändert sich nichts im Entwurf.',
@@ -50,9 +73,9 @@ export const ta: Shape<typeof fr> = {
     ],
   },
   dock: {
-    button: 'Assistent',
     title: 'Assistent',
     about: (subject: string) => `Zu «${subject}»`,
+    composeAbout: (subject: string) => `Entwurf „${subject}“`,
     readContext:
       'Der Assistent liest die geöffnete Nachricht und die vorherigen Nachrichten des Verlaufs, wenn Sie ihm schreiben. Jede Nachricht hat ihre eigene Unterhaltung.',
     noMail:

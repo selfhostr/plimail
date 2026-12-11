@@ -727,9 +727,10 @@ describe('reading', () => {
 
     await user.click(within(files).getByRole('button', { name: /^Aperçu de rapport-shadow-run\.pdf/ }));
     dialog = await screen.findByRole('dialog', { name: 'rapport-shadow-run.pdf' });
-    expect(within(dialog).getByRole('link', { name: 'Télécharger' }).getAttribute('href')).toBe(
-      `/api/mail/messages/${thread}/attachments/2`,
-    );
+    // The header's link, and a second one in the body once jsdom fails to draw the PDF.
+    for (const link of within(dialog).getAllByRole('link', { name: 'Télécharger' })) {
+      expect(link.getAttribute('href')).toBe(`/api/mail/messages/${thread}/attachments/2`);
+    }
   });
 
   it('shows the original headers, with the .eml to download', async () => {

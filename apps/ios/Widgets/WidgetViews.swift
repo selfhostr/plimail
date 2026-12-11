@@ -552,7 +552,7 @@ struct TodoWidgetView: View {
     }
 
     /// The tasks shown in a family; the timeline asks for the same number.
-    static func limit(_ family: WidgetFamily) -> Int {
+    nonisolated static func limit(_ family: WidgetFamily) -> Int {
         switch family {
         case .systemLarge: 7
         case .systemMedium: 4

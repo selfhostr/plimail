@@ -13,7 +13,7 @@ import { liftFor, ToastRegion } from './ToastRegion.tsx';
 afterEach(() => {
   resetUndo();
   clearToasts();
-  useCompose.setState({ session: null, toast: null });
+  useCompose.setState({ sessions: [], toast: null });
 });
 
 const rect = (left: number, top: number, right: number, bottom: number) =>

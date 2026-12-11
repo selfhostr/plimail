@@ -1,5 +1,5 @@
-// The reading pane of docs/design/Main.dc.html: the open message, then the rest of its thread folded, the
-// toolbar's actions, the remote images bar, attachment previews and the original headers.
+// The reading pane of docs/design/Main.dc.html: the open message and its conversation (canvas « Fils de
+// discussion », C), the toolbar's actions, the remote images bar, attachment previews and the original headers.
 import { ApiError, buildPath, route } from '@plimail/client';
 import {
   Button,
@@ -36,6 +36,7 @@ import {
   ReadAssistantHost,
   ScanBadge,
 } from '../../app/lazy.ts';
+import { prefersReducedMotion } from '../../motion/reduced.ts';
 import type { PgpPart } from '../../pgp/PgpReader.tsx';
 import { useReactions } from '../../reactions/queries.ts';
 import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
@@ -485,14 +486,76 @@ async function unsubscribe(id: string) {
   }
 }
 
-/** The open message, then the other messages of its thread, newest first, folded until opened. */
+/** The id of a mail's place in the pane, where the conversation's timeline scrolls to. */
+const anchorOf = (id: string) => `mail-${id}`;
+
+/** Newest first; a mail without a date last. */
+function byNewest<T extends { date: string | null }>(list: T[]): T[] {
+  return [...list].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
+}
+
+/**
+ * The conversation, as in the canvas « Fils de discussion » (C, Frise): its subject, a timeline of its mails newest
+ * first, the open mail in a card, then the older ones folded to a line each. A mail of the conversation that was
+ * unread when it was opened is open from the start; a click on the timeline scrolls to a mail and opens it.
+ */
 function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: ReactNode }) {
-  const { detail, ai, aiMenu, threadId, unified } = props;
+  const { detail, ai, aiMenu, threadId, unified, now, ownAddresses, actions } = props;
   const thread = useThread(threadId, unified);
   const hidden = useHiddenIds();
-  const others = (thread.data?.messages ?? [])
-    .filter((m) => m.id !== detail.id && !hidden.has(m.id) && (unified || m.account_id === detail.account_id))
-    .reverse();
+  const others = (thread.data?.messages ?? []).filter(
+    (m) => m.id !== detail.id && !hidden.has(m.id) && (unified || m.account_id === detail.account_id),
+  );
+  const all = byNewest<Shown>([detail, ...others]);
+  const at = all.indexOf(detail);
+  // The list row is the newest mail of its folder; a reply filed elsewhere (Envoyés) can be newer still.
+  const newer = all.slice(0, at) as ThreadMsg[];
+  const older = all.slice(at + 1) as ThreadMsg[];
+
+  // Which mails were unread when the conversation came: they open by themselves, and stay open once read.
+  const [unreadAtOpen, setUnreadAtOpen] = useState<ReadonlySet<string> | null>(null);
+  if (unreadAtOpen === null && thread.data) {
+    setUnreadAtOpen(new Set(thread.data.messages.filter((m) => !m.is_read).map((m) => m.id)));
+  }
+  const [chosen, setChosen] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const isOpen = (id: string) => chosen.get(id) ?? unreadAtOpen?.has(id) ?? false;
+  const choose = (m: ThreadMsg, open: boolean) => {
+    setChosen((map) => new Map(map).set(m.id, open));
+    if (open && !m.is_read) actions.setRead([entryOfDetail(m)], true);
+  };
+
+  // The mail the timeline marks as shown: the open one, then the last one reached from the timeline or opened.
+  const [current, setCurrent] = useState(detail.id);
+  const [scrollTo, setScrollTo] = useState<{ id: string; n: number } | null>(null);
+  useEffect(() => {
+    if (!scrollTo) return;
+    const el = document.getElementById(anchorOf(scrollTo.id));
+    el?.scrollIntoView?.({ block: 'start', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+    el?.focus({ preventScroll: true });
+  }, [scrollTo]);
+  const go = (m: Shown) => {
+    setCurrent(m.id);
+    if (m.id !== detail.id) choose(m as ThreadMsg, true);
+    setScrollTo((last) => ({ id: m.id, n: (last?.n ?? 0) + 1 }));
+  };
+  const threadMessage = (m: ThreadMsg) => (
+    <ThreadMessage
+      key={m.id}
+      {...props}
+      m={m}
+      open={isOpen(m.id)}
+      onOpen={() => {
+        setCurrent(m.id);
+        choose(m, true);
+      }}
+      onFold={() => {
+        if (current === m.id) setCurrent(detail.id);
+        choose(m, false);
+      }}
+    />
+  );
+  const timeline = all.length > 1;
+
   return (
     <article className={`${s.article} ${s.swapIn}`}>
       <h2 className={s.subject}>
@@ -503,46 +566,99 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
           <LabelChips ids={detail.labels} max={20} large />
         </div>
       ) : null}
-      <MessageView
-        {...props}
-        m={detail}
-        primary
-        count={props.threadCount}
-        ai={ai}
-        toolbar={<Toolbar key={detail.id} {...props} detail={detail} ai={aiMenu} />}
-      />
-      {others.length > 0 ? (
-        <section aria-label={t.thread.others} className={s.others}>
-          {others.map((m) => (
-            <FoldedMessage key={m.id} m={m} {...props} />
-          ))}
+      {timeline ? (
+        <nav aria-label={t.thread.timeline} className={s.timeline}>
+          <p className={s.timelineCount}>{t.thread.contains(all.length)}</p>
+          <ol className={s.chips}>
+            {all.map((m) => {
+              const from = senderLabel({ name: m.from_name, email: m.from_email }, ownAddresses);
+              return (
+                <li key={m.id}>
+                  <button
+                    type="button"
+                    className={s.chip}
+                    aria-current={m.id === current ? 'true' : undefined}
+                    title={[m.from_name || m.from_email, fullDate(m.date)].filter(Boolean).join(', ')}
+                    onClick={() => go(m)}
+                  >
+                    <span aria-hidden="true" className={s.chipAvatar}>
+                      {initial(from)}
+                    </span>
+                    <span className={s.chipText}>
+                      <span className={s.chipName}>{firstName(from)}</span>
+                      <time className={s.chipDate} dateTime={m.date ?? undefined}>
+                        {threadTime(m.date, now)}
+                      </time>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
+      ) : null}
+      {thread.isError ? (
+        <div className={s.threadError}>
+          <p role="alert" className={s.error}>
+            {t.messages.threadError}
+          </p>
+          <Button onPress={() => void thread.refetch()}>{t.retry}</Button>
+        </div>
+      ) : null}
+      {newer.length > 0 ? (
+        <section aria-label={t.thread.newer(newer.length)} className={s.older}>
+          {newer.map(threadMessage)}
+        </section>
+      ) : null}
+      <div id={anchorOf(detail.id)} tabIndex={-1} className={s.card}>
+        <MessageView
+          {...props}
+          m={detail}
+          primary
+          count={timeline ? 1 : props.threadCount}
+          ai={ai}
+          toolbar={<Toolbar key={detail.id} {...props} detail={detail} ai={aiMenu} />}
+        />
+      </div>
+      {older.length > 0 ? (
+        <section aria-labelledby={`${anchorOf(detail.id)}-older`} className={s.older}>
+          <p className={s.separator}>
+            <span id={`${anchorOf(detail.id)}-older`}>{t.thread.older(older.length)}</span>
+          </p>
+          {older.map(threadMessage)}
         </section>
       ) : null}
     </article>
   );
 }
 
-function FoldedMessage(props: Props & { m: ThreadMsg }) {
-  const { m, ownAddresses, now, actions } = props;
-  const [open, setOpen] = useState(false);
+/** The first name of a label ("Claire" of "Claire Dubois"); an address stays whole. */
+function firstName(label: string): string {
+  if (label.includes('@')) return label;
+  return label.split(/\s+/)[0]?.replace(/,$/, '') || label;
+}
+
+/** Another mail of the conversation: one line until opened, then a card with its own files under its body. */
+function ThreadMessage(
+  props: Props & { m: ThreadMsg; open: boolean; onOpen: () => void; onFold: () => void },
+) {
+  const { m, open, onOpen, ownAddresses, now } = props;
   const from = senderLabel({ name: m.from_name, email: m.from_email }, ownAddresses);
   if (open) {
     return (
-      <div className={s.unfolded}>
-        <MessageView {...props} m={m} primary={false} count={1} onFold={() => setOpen(false)} />
+      <div id={anchorOf(m.id)} tabIndex={-1} className={s.card}>
+        <OpenedMessage {...props} />
       </div>
     );
   }
   return (
     <button
+      id={anchorOf(m.id)}
       type="button"
       className={s.folded}
       aria-expanded={false}
       data-unread={!m.is_read || undefined}
-      onClick={() => {
-        setOpen(true);
-        if (!m.is_read) actions.setRead([entryOfDetail(m)], true);
-      }}
+      onClick={onOpen}
     >
       <span aria-hidden="true" className={s.foldedAvatar}>
         {initial(from)}
@@ -561,6 +677,13 @@ function FoldedMessage(props: Props & { m: ThreadMsg }) {
       </span>
     </button>
   );
+}
+
+/** An opened mail of the conversation. One that opened by itself (it was unread) is marked read as the setting says. */
+function OpenedMessage(props: Props & { m: ThreadMsg; onFold: () => void }) {
+  const { m, actions } = props;
+  useAutoRead(m, () => actions.setRead([entryOfDetail(m)], true));
+  return <MessageView {...props} m={m} primary={false} count={1} onFold={props.onFold} />;
 }
 
 const NO_PGP: PgpPart = { signs: [], body: null };
@@ -868,7 +991,8 @@ function MessageContent({
         <span className={s.metaLine}>
           {meta ? <span className={s.meta}>{meta}</span> : null}
           {mark ? <AccountTag account={mark} /> : null}
-          <AttachmentJump messageId={m.id} count={attachments.length} />
+          {/* Inside the fold button a link would nest two controls: the files are under the body anyway. */}
+          {onFold ? null : <AttachmentJump messageId={m.id} count={attachments.length} />}
           <time className={s.date} dateTime={m.date ?? undefined} title={fullDate(m.date)}>
             {readingDate(m.date, now)}
           </time>
@@ -938,6 +1062,7 @@ function MessageContent({
               badge: (className: string) => <ScanBadge scan={scans.get(a.part)} className={className} />,
             }))}
             zipHref={zipHref}
+            owner={onFold ? `${from}, ${readingDate(m.date, now)}` : undefined}
             analysis={
               scan.data
                 ? { label: scanText.label, info: scanText.scanInfo, infoLabel: scanText.infoButton }

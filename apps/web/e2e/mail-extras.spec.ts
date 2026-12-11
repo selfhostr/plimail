@@ -107,7 +107,7 @@ test('folder menu and its dialogs', async ({ page }) => {
 test('the whole thread, one message unfolded', async ({ page }) => {
   await open(page, `/mail?m=${THREAD}`);
   const reading = page.getByRole('region', { name: 'Lecture' });
-  const others = reading.getByRole('region', { name: 'Autres messages du fil' });
+  const others = reading.getByRole('region', { name: '2 mails plus anciens de la conversation' });
   await expect(others.getByRole('button', { expanded: false })).toHaveCount(2);
   await axe(page);
   await others.getByRole('button', { name: /^Mathieu/ }).click();

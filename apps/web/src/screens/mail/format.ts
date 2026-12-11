@@ -127,6 +127,42 @@ export function rowLabel(
   return senderLabel(sender, ownAddresses);
 }
 
+/**
+ * The people of a conversation, for its list row: who opened it, who wrote last, and everyone that last mail went
+ * to ("Claire, moi, Marc"). First names when there are several, the user as "moi", at most `max` and then "+n".
+ * The row carries no more than these: the senders in between are only known once the conversation is opened.
+ */
+export function participants(
+  people: { opener: Sender; newest: Sender; recipients: ({ name: string; email: string }[] | null)[] },
+  own: ReadonlySet<string>,
+  max = 4,
+): string {
+  const seen = new Map<string, { name: string; email: string; me: boolean }>();
+  const add = (name: string | null, email: string | null) => {
+    const address = email?.trim().toLowerCase() ?? '';
+    const me = !!address && own.has(address);
+    const label = cleanName(name);
+    const key = me ? 'me' : address || label.toLowerCase();
+    if (!key || seen.has(key)) return;
+    seen.set(key, { name: label, email: email?.trim() ?? '', me });
+  };
+  add(people.opener.name, people.opener.email);
+  add(people.newest.name, people.newest.email);
+  for (const a of people.recipients.flatMap((l) => l ?? [])) add(a.name, a.email);
+  const all = [...seen.values()];
+  if (all.length === 0) return t.messages.noSender;
+  if (all.length === 1) {
+    const [only] = all;
+    return only?.me ? t.messages.me : only?.name || only?.email || t.messages.noSender;
+  }
+  const names = all.slice(0, max).map((p, i) => {
+    if (p.me) return i === 0 ? t.messages.me : t.messages.meInList;
+    return p.name ? (p.name.split(/\s+/)[0] ?? p.name).replace(/,$/, '') : p.email;
+  });
+  const more = all.length - names.length;
+  return more > 0 ? `${names.join(', ')} +${more}` : names.join(', ');
+}
+
 /** The letter of the reading pane's avatar. */
 export function initial(label: string): string {
   const letter = [...label.trim()][0];

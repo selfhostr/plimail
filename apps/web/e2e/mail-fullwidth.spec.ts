@@ -10,7 +10,6 @@ async function open(page: Page) {
   await page.clock.setFixedTime(NOW);
   await page.goto(`/mail?m=${THREAD}`);
   const list = page.getByRole('region', { name: 'Liste des mails' });
-  await list.getByRole('button', { name: 'Afficher les mails du fil' }).click();
   const body = page.frameLocator('iframe[title="Contenu du mail"]');
   await expect(body.getByText('On peut le lancer ce soir si tu valides de ton côté.')).toBeVisible();
   return list;
@@ -34,11 +33,11 @@ for (const width of [1280, 2560]) {
     const pane = frame.locator('xpath=ancestor::article[1]');
     const widthOf = async (l: ReturnType<Page['locator']>) => (await l.boundingBox())?.width ?? 0;
 
-    // No centered column: the frame takes the article's width, less only its side padding.
+    // No centered column: the frame takes the article's width, less only its side padding and the card's.
     const frameWidth = await widthOf(frame);
     expect(frameWidth).toBeGreaterThan(0);
     const paneWidth = await widthOf(pane);
-    expect(paneWidth - frameWidth).toBeLessThanOrEqual(100);
+    expect(paneWidth - frameWidth).toBeLessThanOrEqual(112);
 
     const handle = page.getByRole('separator', { name: 'Largeur de la liste des mails' });
     await expect.poll(async () => Math.round(await widthOf(list))).toBe(400);

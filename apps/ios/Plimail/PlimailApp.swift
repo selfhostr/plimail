@@ -1,10 +1,16 @@
 import PlimailKit
 import SwiftUI
+import UIKit
 
 @main
 struct PlimailApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = AppModel()
+
+    init() {
+        // The theme's accent for UIKit's own text buttons, alerts and bars: not the system blue.
+        UIView.appearance().tintColor = UIColor.token(.ink)
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -57,6 +63,7 @@ struct RootView: View {
             }
         }
         .preferredColorScheme(appearance.colorScheme)
+        .tint(Color.ink)
         // A tapped widget (plimail-widget://).
         .onOpenURL { url in WidgetRoute.shared.open(url) }
         .onChange(of: scenePhase) { _, phase in

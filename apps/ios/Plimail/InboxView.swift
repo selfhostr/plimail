@@ -151,7 +151,7 @@ struct InboxView: View {
                     onRemove: { message, removal in remove(message, removal) })
             }
         }
-        .tint(Color.info)
+        .tint(Color.ink)
         .task(id: LoadKey(scope: scope, revision: store.revision)) { await load() }
         .task(id: SearchKey(query: query, scope: scope)) { await search() }
         .task(id: PushCenter.shared.opening) { await openPushed() }

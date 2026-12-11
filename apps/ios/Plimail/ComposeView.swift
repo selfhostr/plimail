@@ -366,7 +366,7 @@ struct ComposeView: View {
         if let html = signatureHtml {
             if signatureOff {
                 Button { signatureOff = false } label: {
-                    Text("Ajouter la signature").plimailFont(14).foregroundStyle(Color.info)
+                    Text("Ajouter la signature").plimailFont(14).foregroundStyle(Color.ink)
                         .frame(minHeight: 44)
                 }
                 .accessibilityIdentifier("addSignatureButton")

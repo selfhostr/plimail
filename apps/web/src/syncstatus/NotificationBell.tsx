@@ -124,7 +124,7 @@ export function useNotices() {
 }
 
 /**
- * The bell of the bottom bar, between the profile and the apps: an icon, a red dot that pulses while something
+ * The bell of the bottom bar, between the profile and the apps, only while there is a notice: an icon, a red dot that pulses while something
  * is unread, and the list in a popover above it.
  */
 export function NotificationBell() {
@@ -132,6 +132,8 @@ export function NotificationBell() {
   const { notices, unread, markAllRead, clear, markRead } = useNotices();
   const now = useNow();
   const titleId = useId();
+  // No notification, no bell: it appears with the first one.
+  if (notices.length === 0) return null;
   return (
     <DialogTrigger isOpen={open} onOpenChange={setOpen}>
       <AriaButton

@@ -25,13 +25,14 @@ struct AgendaView: View {
     @State private var creatingAt: Date?
     @State private var detail: CalendarEvent?
     @State private var editing: CalendarEvent?
-    @AppStorage("agendaMode") private var mode = AgendaMode.week
+    @State private var searching = false
+    @AppStorage("agendaMode") private var mode = AgendaMode.day
 
     /// The days the events are loaded for: around the grid's days, around the month on screen, or a month from the
     /// chosen day for the list.
     private var range: (start: Date, end: Date) {
         switch mode {
-        case .week:
+        case .day, .week:
             return AgendaRange.days(around: selected)
         case .month:
             return AgendaRange.months(around: visibleMonth)
@@ -46,6 +47,15 @@ struct AgendaView: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             switch mode {
+            case .day:
+                AgendaDayView(
+                    events: events, day: $selected, scrollRequest: scrollRequest, canCreate: canCreate,
+                    tint: tint(of:), open: { detail = $0 },
+                    create: { start in
+                        creatingAt = start
+                        creating = true
+                    },
+                    refresh: { await sync() })
             case .week:
                 AgendaDayGrid(
                     events: events, firstDay: $selected, scrollRequest: scrollRequest, canCreate: canCreate,
@@ -60,7 +70,7 @@ struct AgendaView: View {
                     tint: tint(of:),
                     open: { day in
                         selected = Calendar.current.startOfDay(for: day)
-                        mode = .week
+                        mode = .day
                     })
             case .list:
                 list
@@ -81,13 +91,16 @@ struct AgendaView: View {
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            FloatingButton(symbol: "plus", title: nil, label: String(localized: "Nouvel événement")) {
-                creatingAt = nil
-                creating = true
+            if mode != .day {
+                FloatingButton(symbol: "plus", title: nil, label: String(localized: "Nouvel événement")) {
+                    creatingAt = nil
+                    creating = true
+                }
+                .disabled(!canCreate)
+                .accessibilityIdentifier("newEventButton")
             }
-            .disabled(!canCreate)
-            .accessibilityIdentifier("newEventButton")
         }
+        .onAppear { if mode == .list { mode = .day } }
         .task(id: LoadKey(start: range.start, end: range.end)) { await load() }
         .sheet(item: $detail) { event in
             EventDetailSheet(
@@ -110,6 +123,12 @@ struct AgendaView: View {
                 Task { await load() }
             }
         }
+        .sheet(isPresented: $searching) {
+            AgendaSearchSheet(events: events, tint: tint(of:)) { event in
+                searching = false
+                detail = event
+            }
+        }
         .sheet(isPresented: $creating) {
             NewEventSheet(calendars: calendars.filter { !$0.readOnly }, day: creatingAt ?? selected, start: creatingAt) {
                 Task { await load() }
@@ -126,7 +145,46 @@ struct AgendaView: View {
             : month.formatted(.dateTime.month(.wide).year())).capitalizedFirst
     }
 
+    /// "Vendredi 11" with the month in grey, and the search and new-event buttons: the header of the day view.
+    private var dayTitle: some View {
+        HStack(spacing: 4) {
+            Text(
+                "\(Text(selected.formatted(.dateTime.weekday(.wide).day()).capitalizedFirst).fontWeight(.semibold).foregroundStyle(Color.ink)) \(Text(selected.formatted(.dateTime.month(.wide))).foregroundStyle(Color.ink2))"
+            )
+                .font(.system(size: 22))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("agendaTitle")
+            Spacer(minLength: 0)
+            IconButton(symbol: "magnifyingglass", label: String(localized: "Rechercher"), size: 20) { searching = true }
+                .accessibilityIdentifier("agendaSearchButton")
+            IconButton(symbol: "plus", label: String(localized: "Nouvel événement"), size: 20) {
+                creatingAt = nil
+                creating = true
+            }
+            .disabled(!canCreate)
+            .accessibilityIdentifier("newEventButton")
+        }
+        .padding(.trailing, -8)
+    }
+
     private var header: some View {
+        VStack(alignment: .leading, spacing: mode == .day ? 12 : 14) {
+            if mode == .day { dayTitle } else { titleRow }
+            Picker("Vue", selection: $mode) {
+                ForEach(AgendaMode.allCases.filter { $0 != .list }) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("agendaModePicker")
+            if mode == .month { weekdayLetters }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, mode == .day ? 0 : 8)
+    }
+
+    private var titleRow: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 ScreenTitle(text: title, identifier: "agendaTitle")
@@ -148,16 +206,7 @@ struct AgendaView: View {
                 .disabled(syncing)
                 .padding(.trailing, -10)
             }
-            Picker("Vue", selection: $mode) {
-                ForEach(AgendaMode.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("agendaModePicker")
-            if mode == .month { weekdayLetters }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 8)
     }
 
     /// L M M J V S D over the columns of the month view, the weekend lighter.
@@ -321,16 +370,18 @@ struct AgendaView: View {
     }
 }
 
-/// The views of the agenda. `week` is the hour grid, "Jours" (the raw value stays for the stored choice).
+/// The views of the agenda. `day` is one day over the whole width, `week` the hour grid over several days
+/// (the raw value stays for the stored choice). `list` is no longer in the picker.
 enum AgendaMode: String, CaseIterable, Identifiable {
-    case month, week, list
+    case month, week, list, day
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .month: String(localized: "Mois")
-        case .week: String(localized: "Jours")
+        case .day: String(localized: "Jour")
+        case .week: String(localized: "Semaine")
         case .list: String(localized: "Liste")
         }
     }

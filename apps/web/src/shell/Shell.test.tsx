@@ -253,14 +253,6 @@ describe('bottom bar', () => {
     ]);
   });
 
-  it('says « par Plimail » under the name, as a link to the site', async () => {
-    await renderApp('/mail');
-    const by = await screen.findByRole('link', { name: 'par Plimail' });
-    expect(by.textContent).toBe('par Plimail');
-    expect(by.getAttribute('href')).toBe('https://plimail.kxn.ch');
-    expect(by.getAttribute('rel')).toContain('noreferrer');
-  });
-
   it('switches app: the left column follows', async () => {
     const user = userEvent.setup();
     const { router } = await renderApp('/mail');

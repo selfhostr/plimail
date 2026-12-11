@@ -455,8 +455,18 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .bell {
+    animation: bell-in 200ms ease-out;
+  }
+
   .bellDot {
     animation: bell-pulse 2.4s ease-in-out infinite;
+  }
+}
+
+@keyframes bell-in {
+  from {
+    opacity: 0;
   }
 }
 

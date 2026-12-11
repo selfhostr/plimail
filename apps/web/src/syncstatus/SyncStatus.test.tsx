@@ -149,11 +149,13 @@ describe('notification centre', () => {
     expect(screen.getByRole('button', { name: 'Notifications', hidden: true })).toBeTruthy();
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Vider' }));
-    expect(await within(dialog).findByText('Rien à signaler.')).toBeTruthy();
+    // Nothing left: the bell goes, and its list with it.
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Notifications' })).toBeNull());
+    expect(screen.queryByRole('button', { name: /^Notifications/ })).toBeNull();
 
-    // Cleared stays cleared: the bell stays in the bottom bar, without its dot.
+    // Cleared stays cleared: the bell does not come back.
     unmount();
-    await expectQuietBell();
+    await expectNoBell();
   });
 
   it('puts the bell in the bottom bar, between the profile and the apps, with a dot while something is unread', async () => {
@@ -173,16 +175,17 @@ describe('notification centre', () => {
     expect(bell.closest('[class*="hideCompact"]')).toBeNull();
   });
 
-  it('keeps the bell, without a dot, when there is nothing to report', async () => {
+  it('has no bell when there is nothing to report', async () => {
     setSyncScenario('calm');
-    await expectQuietBell();
+    await expectNoBell();
   });
 });
 
-async function expectQuietBell() {
+async function expectNoBell() {
   await renderApp('/mail');
   const nav = screen.getByRole('navigation', { name: 'Boîtes aux lettres' });
   await within(nav).findByRole('button', { name: /^Gmail/ });
-  const bell = await screen.findByRole('button', { name: 'Notifications' });
-  expect(bell.querySelector('[data-unread-dot]')).toBeNull();
+  // Give the notice queries time to answer: the bell must stay away after them, not only before.
+  await new Promise((r) => setTimeout(r, 150));
+  expect(screen.queryByRole('button', { name: /^Notifications/ })).toBeNull();
 }

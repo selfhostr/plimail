@@ -1,4 +1,4 @@
-// The foot of the left column: the bell with its dot and popover, « par Plimail » under the name, the profile
+// The foot of the left column: the bell with its dot and popover, the name beside the avatar, the profile
 // menu against the context menu of the mails, and the « À venir » setting. Dark and light, axe on each.
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -74,15 +74,13 @@ for (const theme of ['dark', 'light'] as const) {
       const mail = page
         .getByRole('navigation', { name: 'Applications' })
         .getByRole('link', { name: 'Courrier' });
-      const [pb, bb, mb] = await Promise.all([profile.boundingBox(), bell.boundingBox(), mail.boundingBox()]);
-      expect(pb && bb && mb).toBeTruthy();
       // The bar settles once the webfont is in: wait for it rather than read the boxes mid-layout.
-      await expect
-        .poll(
-          async () => ((await profile.boundingBox())?.x ?? 0) + ((await profile.boundingBox())?.width ?? 0),
-        )
-        .toBeLessThanOrEqual((await bell.boundingBox())?.x ?? 0);
-      expect((bb?.x ?? 0) + (bb?.width ?? 0)).toBeLessThanOrEqual(mb?.x ?? 0);
+      const gaps = async () => {
+        const [pb, bb, mb] = await Promise.all([profile.boundingBox(), bell.boundingBox(), mail.boundingBox()]);
+        if (!(pb && bb && mb)) return [Number.NaN, Number.NaN];
+        return [bb.x - (pb.x + pb.width), mb.x - (bb.x + bb.width)];
+      };
+      await expect.poll(async () => (await gaps()).map((g) => g >= 0)).toEqual([true, true]);
       await expect(bell.locator('[data-unread-dot]')).toBeVisible();
       // Nothing under the « À venir » tile any more.
       await expect(
@@ -101,22 +99,11 @@ for (const theme of ['dark', 'light'] as const) {
       expect(await violations(page)).toEqual([]);
     });
 
-    test('« par Plimail » is small, muted, and a link', async ({ page }) => {
+    test('the bar with a notification: the bell between the name and the apps', async ({ page }) => {
       await openMail(page, theme);
-      const by = page.getByRole('link', { name: 'par Plimail' });
-      await expect(by).toHaveText('par Plimail');
-      await expect(by).toHaveAttribute('href', 'https://plimail.kxn.ch');
-      expect((await style(by, ['font-size']))['font-size']).toBe('12px');
-      const barBox = await by.locator('xpath=..').boundingBox();
-      const name = page
-        .getByRole('button', { name: /^Noé ?Profil et réglages$/ })
-        .locator('span[aria-hidden]')
-        .nth(1);
-      const [nb, bb] = await Promise.all([name.boundingBox(), by.boundingBox()]);
-      expect(bb?.y ?? 0).toBeGreaterThanOrEqual((nb?.y ?? 0) + (nb?.height ?? 0) - 1);
-      expect(bb?.y ?? 0).toBeGreaterThanOrEqual(barBox?.y ?? 0);
-      expect((bb?.y ?? 0) + (bb?.height ?? 0)).toBeLessThanOrEqual((barBox?.y ?? 0) + (barBox?.height ?? 0));
-      expect(Math.abs((bb?.x ?? 0) - (nb?.x ?? 0))).toBeLessThanOrEqual(1);
+      await expect(page.getByRole('button', { name: /^Notifications ?, 4 non lues$/ })).toBeVisible();
+      // No room for the name beside the bell and the apps: the initial alone, not a cut-off sliver.
+      await expect(page.locator('[class*="_name_"]').first()).toBeHidden();
       await page.screenshot({
         path: join(outDir, `bar-${theme}.png`),
         clip: { x: 0, y: 800, width: 330, height: 100 },
@@ -170,14 +157,46 @@ test.describe('reduced motion', () => {
   });
 });
 
-test('no dot when nothing is unread', async ({ page }) => {
+for (const theme of ['dark', 'light'] as const) {
+  test(`no notification, no bell, ${theme}`, async ({ page }) => {
+    await page.addInitScript(() => {
+      (window as unknown as { __mockSync: string }).__mockSync = 'calm';
+    });
+    await page.goto('/mail');
+    if (theme === 'light') {
+      await page.goto('/settings/general');
+      await page.getByText('Clair', { exact: true }).click();
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+      await page.keyboard.press('Escape');
+      await page
+        .getByRole('navigation', { name: 'Applications' })
+        .getByRole('link', { name: 'Courrier' })
+        .click();
+    }
+    await expect(page.getByRole('button', { name: /^Noé ?Profil et réglages$/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Notifications/ })).toHaveCount(0);
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({
+      path: join(outDir, `bar-no-notification-${theme}.png`),
+      clip: { x: 0, y: 800, width: 330, height: 100 },
+    });
+  });
+}
+
+test('the name reads in full beside the avatar when there is no bell', async ({ page }) => {
   await page.addInitScript(() => {
     (window as unknown as { __mockSync: string }).__mockSync = 'calm';
   });
   await page.goto('/mail');
-  const bell = page.getByRole('button', { name: 'Notifications', exact: true });
-  await expect(bell).toBeVisible();
-  await expect(bell.locator('[data-unread-dot]')).toHaveCount(0);
+  const name = page.locator('[class*="_name_"]').first();
+  await expect(name).toHaveText('Noé');
+  expect(await name.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+});
+
+test('a notification brings the bell', async ({ page }) => {
+  await trouble(page);
+  await page.goto('/mail');
+  await expect(page.getByRole('button', { name: /^Notifications ?, 4 non lues$/ })).toBeVisible();
 });
 
 test('the « À venir » tile is on, and Réglages > Agenda turns it off', async ({ page }) => {

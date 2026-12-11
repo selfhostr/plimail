@@ -121,6 +121,15 @@ const groups: Record<GroupId, (h: ReturnType<typeof useGeneral>) => ReactNode> =
           />
         )}
       </Row>
+      <Row label={t.general.allInboxes} info={t.general.allInboxesHint}>
+        {(aria) => (
+          <Toggle
+            {...aria}
+            checked={h.general.allInboxes}
+            onChange={(showAllInboxes) => h.patch.mutate({ showAllInboxes })}
+          />
+        )}
+      </Row>
     </>
   ),
   reading: (h) => (

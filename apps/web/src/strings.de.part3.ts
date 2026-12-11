@@ -163,6 +163,9 @@ export const part3: Pick<
     sidebarColors: 'Kontofarben in der Seitenleiste anzeigen',
     sidebarColorsHint:
       'Ein Farbpunkt vor dem Namen jedes Postfachs in der linken Spalte. Die Listen behalten ihren.',
+    allInboxes: '„Alle Posteingänge“ anzeigen',
+    allInboxesHint:
+      'Die Schaltfläche unter „Schreiben“, die die Posteingänge aller Konten zusammenfasst. Ausgeblendet öffnet sich stattdessen der Posteingang des ersten Kontos.',
     senderAddress: 'Absenderadresse',
     senderAddressHint:
       'Wird neben dem Namen in der Liste und beim Lesen angezeigt, um Fälschungen zu erkennen.',

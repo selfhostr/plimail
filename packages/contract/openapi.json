@@ -40750,6 +40750,9 @@
           "sidebarAccountColors": {
             "type": "boolean"
           },
+          "showAllInboxes": {
+            "type": "boolean"
+          },
           "showSenderAddress": {
             "type": "boolean"
           }

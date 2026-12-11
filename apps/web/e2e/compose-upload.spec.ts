@@ -14,9 +14,12 @@ async function axeBothThemes(page: Page, files: Locator) {
       document.documentElement.dataset.theme = t;
     }, scheme);
     const found = await files.evaluate(async (el) => {
-      const axe = (window as unknown as { axe: { run: (c: object) => Promise<{ violations: { id: string }[] }> } })
+      const axe = (window as unknown as { axe: { run: (c: object) => Promise<{ violations: unknown }> } })
         .axe;
-      return (await axe.run({ include: [el] })).violations.map((v) => v.id);
+      const r = await axe.run({ include: [el] });
+      return (r.violations as unknown as { id: string; nodes: { target: string[] }[] }[]).flatMap((v) =>
+        v.nodes.map((n) => `${v.id} ${n.target.join(' ')}`),
+      );
     });
     expect(found, scheme).toEqual([]);
   }

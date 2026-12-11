@@ -35,7 +35,7 @@ import { useLatestFn } from './latestFn.ts';
 import { sortable } from './listSort.ts';
 import { useListWidth } from './listWidth.ts';
 import s from './MailScreen.module.css';
-import { MessageList } from './MessageList.tsx';
+import { MessageList, type PickMode } from './MessageList.tsx';
 import { MovePopover } from './MoveMenu.tsx';
 import { useMarkAllRead } from './markAllRead.ts';
 import { usePendingOverlay } from './pendingOverlay.ts';
@@ -53,7 +53,7 @@ import {
 } from './queries.ts';
 import { entryOfDetail, ReadingPane } from './ReadingPane.tsx';
 import { SortMenu } from './SortMenu.tsx';
-import { emptySelection, extend, prune, type Selection, toggle } from './selection.ts';
+import { emptySelection, extend, extendTo, only, prune, type Selection, toggle } from './selection.ts';
 import { useHiddenIds, useUndoKeys } from './undo.ts';
 
 /** How long the cursor rests on a row, moved with the arrows, before its message opens. */
@@ -205,6 +205,10 @@ export function MailScreen({
   const autoPicked = useRef(false);
   const selection = prune(rawSelection, orderIds);
   const selected = order.filter((e) => selection.ids.has(e.id));
+  // What left the list (another folder, a search) is forgotten, not kept to come back selected.
+  useEffect(() => {
+    if (selection !== rawSelection) setSelection(selection);
+  }, [selection, rawSelection]);
   /** Every row listed: the ones not loaded yet are not part of it. */
   const selectAll = () => setSelection({ ids: new Set(orderIds), anchor: orderIds[0] });
   const selectAllNow = useEffectEvent(selectAll);
@@ -264,6 +268,8 @@ export function MailScreen({
   useEffect(() => () => clearTimeout(openTimer.current), []);
   const openMessage = (id: string) => {
     clearTimeout(openTimer.current);
+    // Opening a message is a plain click: the selection is back to it alone, and it is the anchor of a Shift click.
+    setSelection(only(id));
     if (inDrafts) return openCompose({ mode: 'draft', messageId: id });
     setOpening(id === openId ? undefined : { id, pane: true });
     // The body is asked for with the message, not once the message has come back and the pane asks for it.
@@ -308,10 +314,25 @@ export function MailScreen({
     moveCursor(to);
     lastListKey.current = { id: to.id, at: Date.now() };
     clearTimeout(openTimer.current);
+    setSelection(only(to.id));
     if (inDrafts) return;
     // The row shows as open at once; its message follows once the key rests.
     setOpening(to.id === openId ? undefined : { id: to.id, pane: false });
     if (to.id !== openId) openTimer.current = setTimeout(() => openMessage(to.id), LIST_OPEN_MS);
+  };
+
+  /** Shift+↑ ↓: the selection grows or shrinks with the cursor; no message opens on the way. */
+  const onExtendKey = (key: string, from: string | undefined) => {
+    // A key that repeats faster than the focus lands on the last row it chose starts from that row.
+    const ahead = lastListKey.current;
+    const here = ahead && Date.now() - ahead.at < LIST_KEY_AHEAD_MS ? ahead.id : (from ?? cursorId ?? openId);
+    const index = here ? order.findIndex((e) => e.id === here) : -1;
+    const to = order[listTarget(key, index, order.length, 1) ?? -1];
+    if (!to || !here) return;
+    clearTimeout(openTimer.current);
+    lastListKey.current = { id: to.id, at: Date.now() };
+    moveCursor(to);
+    setSelection((sel) => extendTo(sel, orderIds, here, to.id));
   };
 
   /** Before messages leave the list: the cursor goes to the next one left, the pane closes if it was open. */
@@ -376,8 +397,14 @@ export function MailScreen({
     return one ? [one] : [];
   };
 
-  const pick = (entry: Entry, mode: 'toggle' | 'range') =>
-    setSelection((sel) => (mode === 'range' ? extend(sel, orderIds, entry.id) : toggle(sel, entry.id)));
+  const pick = (entry: Entry, mode: PickMode) =>
+    setSelection((sel) => {
+      // Nothing anchored yet (the list was never clicked): the open message is where a range starts.
+      const from = sel.anchor === undefined && openId ? { ...sel, anchor: openId } : sel;
+      return mode === 'toggle'
+        ? toggle(from, entry.id)
+        : extend(from, orderIds, entry.id, mode === 'rangeAdd');
+    });
 
   useDropHandler(({ path, label }) => {
     if (dragging) move(dragging, path, label);
@@ -570,6 +597,7 @@ export function MailScreen({
               hrefFor={hrefFor}
               onCursor={setCursorId}
               onListKey={onListKey}
+              onExtendKey={onExtendKey}
               onStar={(entry) => actions.setStar([entry], !entry.isStarred)}
               checked={selection.ids}
               onPick={pick}

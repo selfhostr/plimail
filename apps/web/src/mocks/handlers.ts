@@ -88,6 +88,11 @@ export const mailHandlers = [
     const m = mail.findMail(String(params.id));
     return m ? HttpResponse.json(mail.body(m)) : notFound();
   }),
+  http.get(path('mail.getAttachmentScan'), ({ params }) => {
+    if (perf.has(String(params.id))) return HttpResponse.json({ attachments: [] });
+    const m = mail.findMail(String(params.id));
+    return m ? HttpResponse.json(mail.attachmentScan(m)) : notFound();
+  }),
   http.get(`*${contractRoute('mail.renderBody').path}`, ({ params, request }) => {
     const q = new URL(request.url).searchParams;
     const theme = q.get('theme') === 'light' ? 'light' : 'dark';

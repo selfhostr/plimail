@@ -50,11 +50,11 @@ revoked one by one.
 
 ## Scopes
 
-| Scope           | Opens                                                                                                                                                                       |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mail:read`     | `accounts.list`, `mail.listFolders`, `mail.unreadCounts`, `mail.listMessages`, `mail.getThread`, `mail.getMessage`, `mail.getBody`, `mail.getAttachment`, `search.messages` |
-| `mail:organize` | `mail.bulkRead`, `mail.bulkStar`: flags only, nothing a token does moves or deletes a message                                                                               |
-| `mail:send`     | `mailSend.send`, `mailSend.sendStatus`, `mailSend.cancelSend`                                                                                                               |
+| Scope           | Opens                                                                                                                                                                                                 |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mail:read`     | `accounts.list`, `mail.listFolders`, `mail.unreadCounts`, `mail.listMessages`, `mail.getThread`, `mail.getMessage`, `mail.getBody`, `mail.getAttachment`, `mail.getAttachmentScan`, `search.messages` |
+| `mail:organize` | `mail.bulkRead`, `mail.bulkStar`: flags only, nothing a token does moves or deletes a message                                                                                                         |
+| `mail:send`     | `mailSend.send`, `mailSend.sendStatus`, `mailSend.cancelSend`                                                                                                                                         |
 
 Any valid token, whatever its scopes, may call `apiTokens.self` and `system.version`. Not `system.health`: an
 admin's token would read every account's health there; monitors have `HEALTH_TOKEN`.

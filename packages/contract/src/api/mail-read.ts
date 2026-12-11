@@ -267,6 +267,53 @@ export const AttachmentInfo = z.object({
   disposition: z.string().optional(),
 });
 
+/**
+ * Why the attachment scan (`mail.getAttachmentScan`) flags a file. The name checks always run; the others
+ * need the bytes (`scanned: true`).
+ */
+export const AttachmentScanReason = z.enum([
+  /** The last extension is a program or script (the BLOCK tier: exe, js, scr...). */
+  'dangerousExtension',
+  /** The last extension is a document that can carry macros or script (the WARN tier: html, svg, docm...). */
+  'riskyExtension',
+  /** A document or image extension right before a risky one (`facture.pdf.exe`), padding tolerated. */
+  'doubleExtension',
+  /** Direction controls (U+202E...) in the name: it is written to look like something else. */
+  'hiddenName',
+  /** The bytes are not what the extension says (a `.pdf` that is not `%PDF`, a `.docx` that is not a ZIP). */
+  'typeMismatch',
+  /** A Windows, Linux or macOS program under a name that is not one. */
+  'executableContent',
+  /** Office macros: a macro-enabled extension, a `vbaProject.bin` in the ZIP, a `_VBA_PROJECT` stream. */
+  'macros',
+  /** An encrypted ZIP entry, RAR or 7z: its content could not be checked. */
+  'encryptedArchive',
+  /** A password-protected Office file (an OOXML name over an encrypted OLE container). */
+  'encryptedDocument',
+  /** A ZIP holding a program or script (an entry with a BLOCK extension). */
+  'archiveExecutable',
+  /** A PDF with JavaScript or an automatic action (`/JavaScript`, `/JS`, `/OpenAction`, `/AA`, `/Launch`). */
+  'pdfScript',
+]);
+export type AttachmentScanReason = z.infer<typeof AttachmentScanReason>;
+
+/** `danger` for a program (by name, content or archive entry) or a disguised one; `warn` for any other reason. */
+export const AttachmentScanVerdict = z.enum(['ok', 'warn', 'danger']);
+export type AttachmentScanVerdict = z.infer<typeof AttachmentScanVerdict>;
+
+export const AttachmentScan = z.object({
+  /** The `part` of the attachment in the body's list. */
+  part: z.string(),
+  verdict: AttachmentScanVerdict,
+  reasons: z.array(AttachmentScanReason),
+  /** false when the bytes were not read (too large, fetch failed): only the name was checked. */
+  scanned: z.boolean(),
+});
+export type AttachmentScan = z.infer<typeof AttachmentScan>;
+
+/** One entry per attachment of the body's list, in its order. */
+export const AttachmentScanResponse = z.object({ attachments: z.array(AttachmentScan) });
+
 export const BodyQuery = z.object({
   remoteImages: z.literal('1').optional(),
   original: z.literal('1').optional(),
@@ -601,6 +648,21 @@ export const mailReadRoutes = defineRoutes([
       503: z.object({ 'Retry-After': z.int().meta({ description: 'Seconds to wait (5).' }) }),
     },
     spec: `${SPEC}#mailgetattachmentthumbnail`,
+  },
+  {
+    id: 'mail.getAttachmentScan',
+    method: 'GET',
+    path: '/api/mail/messages/:id/attachment-scan',
+    auth: 'session',
+    params: MessageIdParams,
+    responses: {
+      200: AttachmentScanResponse,
+      400: ErrorBody,
+      401: ErrorBody,
+      404: ErrorBody,
+      500: ErrorBody,
+    },
+    spec: `${SPEC}#mailgetattachmentscan`,
   },
   {
     id: 'mail.getAttachmentsZip',

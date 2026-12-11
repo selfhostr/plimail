@@ -20,6 +20,7 @@ export {
   QUIET_WINDOW_MS,
   recentUnreadWithoutBody,
 } from './prefetch.ts';
+export { BLOCK_EXTENSIONS, WARN_EXTENSIONS } from './riskyExtensions.ts';
 export {
   type AttachmentStream,
   BODY_FETCH_TIMEOUT_MS,

@@ -71,6 +71,7 @@ export default defineFixtures({
   'mailSend.replyDraftIndicators': {
     body: async (ctx) => ({ ids: [(await seeded(ctx, 'plain')).id], accountId: ctx.account.id }),
   },
+  'mailSend.getQuote': { params: id('plain') },
   'mailSend.getReplyDraft': { params: id('plain'), query: (ctx) => ({ accountId: ctx.account.id }) },
   'mailSend.saveDraft': {
     body: (ctx) => ({ ...message(ctx, 'draft'), to: `recipient.${ctx.runId}@contract.plimail.test` }),

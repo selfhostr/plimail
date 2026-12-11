@@ -33,6 +33,13 @@ describe.each([
   });
 });
 
+it('a body keeps a cid: image, the part of its own message a quoted original shows; a signature does not', () => {
+  expect(sanitizeComposeBody('<img src="cid:logo@example.test" alt="logo">')).toBe(
+    '<img src="cid:logo@example.test" alt="logo" />',
+  );
+  expect(sanitizeSignature('<img src="cid:logo@example.test">')).toBe('<img />');
+});
+
 it('a signature allows fewer tags than a body', () => {
   expect(sanitizeComposeBody('<blockquote>q</blockquote><h4>h</h4>')).toBe(
     '<blockquote>q</blockquote><h4>h</h4>',

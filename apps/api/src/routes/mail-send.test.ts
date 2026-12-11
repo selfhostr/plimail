@@ -683,6 +683,139 @@ describe('forward as attachment', () => {
   });
 });
 
+/** A mail as Apple Mail or Thunderbird write one: the HTML shows a logo by cid, a PDF goes beside it. */
+function mailWithFiles(): Buffer {
+  const b64 = (b: Buffer) => b.toString('base64').replace(/.{1,76}/g, '$&\r\n');
+  return Buffer.from(
+    [
+      'Message-ID: <orig@example.org>',
+      'Subject: Facture',
+      'From: Bob <bob@example.org>',
+      'To: ana@example.test',
+      'MIME-Version: 1.0',
+      'Content-Type: multipart/mixed; boundary="mix"',
+      '',
+      '--mix',
+      'Content-Type: multipart/related; boundary="rel"',
+      '',
+      '--rel',
+      'Content-Type: text/html; charset=utf-8',
+      '',
+      '<p>Bonjour,</p><p><img src="cid:logo@orig.example" alt="logo"></p><img src="cid:missing@orig.example">',
+      '--rel',
+      'Content-Type: image/png; name="logo.png"',
+      'Content-Transfer-Encoding: base64',
+      'Content-ID: <logo@orig.example>',
+      'Content-Disposition: inline; filename="logo.png"',
+      '',
+      b64(PNG_1x1),
+      '--rel--',
+      '--mix',
+      'Content-Type: application/pdf; name="facture.pdf"',
+      'Content-Transfer-Encoding: base64',
+      'Content-Disposition: attachment; filename="facture.pdf"',
+      '',
+      b64(Buffer.from('%PDF-1.4\n%facture\n')),
+      '--mix--',
+      '',
+    ].join('\r\n'),
+  );
+}
+
+describe('forward with the files and the inline images of the original', () => {
+  beforeEach(() => withPlannedCalls(deps));
+
+  const seedOriginal = async () => {
+    const raw = mailWithFiles();
+    const parsed = await parseMessage(raw);
+    const pdf = parsed.attachments.find((a) => a.contentType === 'application/pdf');
+    const logo = parsed.attachments.find((a) => a.contentId === 'logo@orig.example');
+    if (!pdf || !logo) throw new Error('fixture does not parse');
+    const uid = deps.engine.seed(accountId, 'INBOX', { messageId: '<orig@example.org>', raw });
+    const row = deps.sendTables.addMessage(accountId, {
+      uid,
+      message_id: '<orig@example.org>',
+      subject: 'Facture',
+      // The stored list, as the body route writes it: the logo the HTML shows is not in it.
+      attachments: [{ part: pdf.partId, filename: 'facture.pdf', size: 20 }],
+    });
+    const bytes: Record<string, { contentType: string; data: Buffer }> = {
+      [pdf.partId]: { contentType: 'application/pdf', data: Buffer.from('%PDF-1.4\n%facture\n') },
+      [logo.partId]: { contentType: 'image/png', data: PNG_1x1 },
+    };
+    Object.assign(deps.engine, {
+      fetchParts: async (_ref: MessageRef, ids: string[]) =>
+        ids.flatMap((partId) => {
+          const b = bytes[partId];
+          return b ? [{ partId, contentType: b.contentType, filename: null, data: b.data }] : [];
+        }),
+    });
+    return { row, pdf, logo };
+  };
+
+  it('mailSend.getQuote gives the HTML with its cid references and the inline images they name', async () => {
+    const { row, logo } = await seedOriginal();
+    const res = await call('GET', `/api/mail/messages/${row.id}/quote`);
+    expect(res.status).toBe(200);
+    const quote = await json(res);
+    expect(quote.html).toContain('src="cid:logo@orig.example"');
+    expect(quote.inline).toEqual([
+      { part: logo.partId, contentId: 'logo@orig.example', type: 'image/png', size: PNG_1x1.length },
+    ]);
+    expect((await call('GET', `/api/mail/messages/${randomUUID()}/quote`)).status).toBe(404);
+    expect(await json(call('GET', '/api/mail/messages/nope/quote'))).toEqual({ error: 'Invalid message ID' });
+  });
+
+  it('sends the PDF as a file and the logo inline under its own Content-ID; a draft keeps both', async () => {
+    const { row, pdf, logo } = await seedOriginal();
+    const quote = await json(call('GET', `/api/mail/messages/${row.id}/quote`));
+    const body = {
+      accountId,
+      to: ['carl@example.org'],
+      subject: 'Fwd: Facture',
+      body: '<p>Pour info</p>',
+      bodyIsHtml: true,
+      quotedBodyHtml: `<div>---------- Message transféré ----------</div>${quote.html}`,
+      forwardedAttachments: [
+        { messageId: row.id, part: logo.partId, contentId: 'logo@orig.example' },
+        { messageId: row.id, part: pdf.partId },
+      ],
+    };
+    expect((await call('POST', '/api/mail/send', body)).status).toBe(200);
+    const mail = (deps.smtp.sent[0] as (typeof deps.smtp.sent)[number]).mail;
+    expect(mail.attachments).toEqual([
+      expect.objectContaining({
+        contentType: 'image/png',
+        contentDisposition: 'inline',
+        cid: 'logo@orig.example',
+      }),
+      expect.objectContaining({ filename: 'facture.pdf', contentType: 'application/pdf' }),
+    ]);
+    expect(String(mail.html)).toContain('src="cid:logo@orig.example"');
+    // The reference to a part the original did not carry is not sent as a broken image.
+    expect(String(mail.html)).not.toContain('missing@orig.example');
+
+    const saved = await json(call('POST', '/api/mail/draft', { ...body, to: undefined }));
+    const parsed = await parseMessage(rawOf(saved.uid));
+    expect(parsed.attachments).toEqual([
+      expect.objectContaining({
+        contentType: 'image/png',
+        contentId: 'logo@orig.example',
+        disposition: 'inline',
+      }),
+      expect.objectContaining({
+        contentType: 'application/pdf',
+        filename: 'facture.pdf',
+        disposition: 'attachment',
+      }),
+    ]);
+    expect(parsed.html).toContain('cid:logo@orig.example');
+  });
+
+  const rawOf = (uid: number | null, folder = 'Drafts') =>
+    Buffer.from(deps.engine.messages(accountId, folder).find((m) => m.uid === uid)?.raw ?? []);
+});
+
 describe('mailSend.sendReaction', () => {
   beforeEach(() => withPlannedCalls(deps));
 

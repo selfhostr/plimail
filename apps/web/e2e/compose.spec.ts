@@ -130,10 +130,10 @@ test.describe('compose', () => {
     const pane = await writeMockupMessage(page);
     await page.keyboard.press('ControlOrMeta+Enter');
 
-    const bar = page.getByRole('status').filter({ hasText: 'Envoyé' });
-    await expect(bar).toContainText('Envoyé·Annuler');
+    const bar = page.locator('[data-toast]').filter({ hasText: 'Message envoyé' });
+    await expect(bar.getByRole('button', { name: 'Envoyer' })).toBeVisible();
     await expect(pane).toBeHidden();
-    await bar.getByRole('button', { name: 'Annuler' }).click();
+    await bar.getByRole('button', { name: "Annuler l'envoi" }).click();
 
     const back = page.getByRole('region', { name: 'Nouveau message' });
     await expect(back.getByRole('button', { name: 'Retirer Mathieu' })).toBeVisible();
@@ -144,7 +144,7 @@ test.describe('compose', () => {
     await expect(back.getByRole('list', { name: 'Pièces jointes' })).toContainText('checklist-G3.pdf');
 
     await back.getByRole('button', { name: /^Envoyer/ }).click();
-    await expect(bar).toContainText('Envoyé·Annuler');
+    await expect(bar.getByRole('button', { name: 'Envoyer' })).toBeVisible();
     // The undo window (10 s by default) closes and the message stays sent.
     await expect(bar).toBeHidden({ timeout: 15_000 });
     await page.waitForTimeout(3_500);

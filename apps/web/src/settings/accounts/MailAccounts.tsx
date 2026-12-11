@@ -110,7 +110,7 @@ export function MailAccounts() {
                   hint={
                     <>
                       {acc.email_address} · {server}
-                      {acc.verified === false && <span className={s.errLine}>{a.mail.unverified}</span>}
+                      {acc.verified === false && <span className={s.noteLine}>{a.mail.unverified}</span>}
                       {state?.error && acc.enabled !== false && (
                         <span
                           className={s.errLine}
@@ -119,6 +119,14 @@ export function MailAccounts() {
                     </>
                   }
                 >
+                  {acc.verified === false && (
+                    <TextButton
+                      aria-label={a.mail.verifyNowLabel(acc.email_address)}
+                      onPress={() => setVerifying(acc)}
+                    >
+                      {a.mail.verifyNow}
+                    </TextButton>
+                  )}
                   <StateOf account={acc} sync={state} />
                   <RowMenu
                     label={a.mail.more(acc.name)}

@@ -243,3 +243,23 @@
   color: var(--c-ink-2);
   font-size: var(--fs-md);
 }
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  align-self: flex-start;
+  margin: 0 0 var(--space-6);
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  text-decoration: none;
+}
+
+.back:hover {
+  color: var(--c-ink);
+}
+
+.back:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}

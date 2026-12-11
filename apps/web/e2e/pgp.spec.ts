@@ -30,6 +30,14 @@ async function openIn(page: Page, path: string, theme: 'dark' | 'light') {
   }, path);
 }
 
+/** Both key groups are folded by default. */
+async function unfoldKeys(page: Page) {
+  const own = page.getByRole('button', { name: /^Afficher : Mes clés/ });
+  await expect(own).toHaveAttribute('aria-expanded', 'false');
+  await own.click();
+  await page.getByRole('button', { name: /^Afficher : Clés de vos correspondants/ }).click();
+}
+
 const shot = (page: Page, name: string, theme: string) =>
   page.screenshot({ path: join(shots, `${name}-${theme}.png`) });
 
@@ -37,6 +45,8 @@ for (const theme of ['dark', 'light'] as const) {
   test.describe(theme, () => {
     test(`settings: keys and keyring ${theme}`, async ({ page }) => {
       await openIn(page, '/settings/security', theme);
+      await expect(page.getByRole('list', { name: 'Mes clés PGP' })).toHaveCount(0);
+      await unfoldKeys(page);
       const own = page.getByRole('list', { name: 'Mes clés PGP' });
       await expect(own).toContainText('noe@gmail.test');
       await expect(own).toContainText('Protégée par une phrase de passe');
@@ -58,6 +68,7 @@ for (const theme of ['dark', 'light'] as const) {
 
     test(`settings: generate a pair ${theme}`, async ({ page }) => {
       await openIn(page, '/settings/security', theme);
+      await unfoldKeys(page);
       await page.getByRole('button', { name: 'Ajouter une clé PGP' }).click();
       await page.getByRole('menuitem', { name: 'Générer une paire…' }).click();
       const dialog = page.getByRole('dialog', { name: 'Générer une paire de clés' });

@@ -144,15 +144,26 @@ export function recipients(
   return recipientList(lists, own).join(', ');
 }
 
+/** The same labels as `recipients`, one per person, with the address the label stands for. */
+export function recipientPeople(
+  lists: ({ name: string; email: string }[] | null)[],
+  own: ReadonlySet<string> = new Set(),
+): { label: string; email: string }[] {
+  return lists
+    .flatMap((l) => l ?? [])
+    .map((a) => ({
+      label: own.has(a.email.trim().toLowerCase()) ? a.email : cleanName(a.name) || a.email,
+      email: a.email.trim(),
+    }))
+    .filter((p) => p.label);
+}
+
 /** The same labels as `recipients`, one per person: the reading header shows the first and counts the rest. */
 export function recipientList(
   lists: ({ name: string; email: string }[] | null)[],
   own: ReadonlySet<string> = new Set(),
 ): string[] {
-  return lists
-    .flatMap((l) => l ?? [])
-    .map((a) => (own.has(a.email.trim().toLowerCase()) ? a.email : cleanName(a.name) || a.email))
-    .filter(Boolean);
+  return recipientPeople(lists, own).map((p) => p.label);
 }
 
 /** "240 Ko", "1,2 Mo": binary units under French names, as file managers print them. */

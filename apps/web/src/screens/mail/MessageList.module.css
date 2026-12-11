@@ -49,6 +49,8 @@
 
 .row {
   position: relative;
+  /* Shift click picks a range of rows: it must not also select the text between them. */
+  user-select: none;
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr);
   gap: var(--space-6);

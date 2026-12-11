@@ -55,11 +55,13 @@ export type ListProps = {
   onCursor: (id: string) => void;
   /** ↑ ↓ Début Fin Page↑ Page↓ in the list: `from` is the row the key was pressed on, `page` how many rows fit. */
   onListKey: (key: string, from: string | undefined, page: number) => void;
+  /** Shift+↑ ↓: grow or shrink the selection with the cursor. */
+  onExtendKey: (key: string, from: string | undefined) => void;
   onStar: (entry: Entry) => void;
   /** Messages picked for a bulk action. */
   checked: ReadonlySet<string>;
-  /** Ctrl/Cmd click or the square: `toggle`; Shift click: `range`. */
-  onPick: (entry: Entry, mode: 'toggle' | 'range') => void;
+  /** Ctrl/Cmd click or the square: `toggle`; Shift click: `range`; Ctrl+Shift click: `rangeAdd`. */
+  onPick: (entry: Entry, mode: PickMode) => void;
   onDragStart: (e: DragEvent, entry: Entry) => void;
   onDragEnd: () => void;
   /** The pointer rests on a row, or presses it: its message can be fetched ahead of the click. */
@@ -178,7 +180,20 @@ export function MessageList(props: ListProps) {
       ref={scrollRef}
       className={s.scroll}
       onKeyDown={(e) => {
-        if (e.defaultPrevented || !isListKey(e) || !(e.target instanceof HTMLElement)) return;
+        if (e.defaultPrevented || !(e.target instanceof HTMLElement)) return;
+        if (
+          (e.key === 'ArrowDown' || e.key === 'ArrowUp') &&
+          e.shiftKey &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.altKey
+        ) {
+          if (e.target.closest('input, textarea, select, [role="menu"], [role="listbox"]')) return;
+          e.preventDefault();
+          props.onExtendKey(e.key, e.target.closest<HTMLElement>('[data-row]')?.dataset.row);
+          return;
+        }
+        if (!isListKey(e)) return;
         // A menu or a field inside a row keeps its own arrows.
         if (e.target.closest('input, textarea, select, [role="menu"], [role="listbox"]')) return;
         e.preventDefault();
@@ -392,6 +407,12 @@ function msgSubject(msg: ThreadMsg): string {
   return msg.subject?.trim() || t.messages.noSubject;
 }
 
+export type PickMode = 'toggle' | 'range' | 'rangeAdd';
+
+function pickMode(e: Pick<MouseEvent, 'shiftKey' | 'ctrlKey' | 'metaKey'>): PickMode {
+  return e.shiftKey ? (e.ctrlKey || e.metaKey ? 'rangeAdd' : 'range') : 'toggle';
+}
+
 function isPlainClick(e: MouseEvent) {
   return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
 }
@@ -489,7 +510,7 @@ function MessageRow(
         className={s.pick}
         aria-label={t.bulk.pick(from)}
         aria-pressed={checked}
-        onClick={(e) => on.onPick(entry, e.shiftKey ? 'range' : 'toggle')}
+        onClick={(e) => on.onPick(entry, pickMode(e))}
       >
         {checked ? (
           <span className={s.checkSquare}>
@@ -516,7 +537,7 @@ function MessageRow(
                 if (e.button === 0 && (e.ctrlKey || e.metaKey || e.shiftKey) && !e.altKey) {
                   e.preventDefault();
                   on.onCursor(entry.id);
-                  on.onPick(entry, e.shiftKey ? 'range' : 'toggle');
+                  on.onPick(entry, pickMode(e));
                   return;
                 }
                 if (!isPlainClick(e)) return;

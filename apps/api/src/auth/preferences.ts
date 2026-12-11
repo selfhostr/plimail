@@ -87,6 +87,8 @@ export function isTimeZoneName(value: unknown): value is string {
 }
 export const REMOTE_IMAGE_MODES = ['ask', 'always', 'never'] as const;
 export const UNDO_SEND_DELAYS = [0, 5, 10, 30] as const;
+/** The delays of the automatic lock, in minutes, that Réglages offer on the web and in the apps (0: never). */
+const AUTO_LOCK_MINUTES = [0, 1, 5, 15, 20, 30, 60];
 /** The old frontend's fixed undo window when `undoSend` is on (its default). */
 const LEGACY_UNDO_SECONDS = 10;
 
@@ -390,7 +392,7 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
   put('readReceiptReply', oneOf(body.readReceiptReply, RECEIPT_REPLY_MODES));
   put('sidebarWidth', intIn(body.sidebarWidth, 160, 400));
   put('markReadDelay', intIn(body.markReadDelay, 1, 10));
-  if (body.autoLockMinutes != null && [0, 1, 5, 15, 30].includes(Number(body.autoLockMinutes))) {
+  if (body.autoLockMinutes != null && AUTO_LOCK_MINUTES.includes(Number(body.autoLockMinutes))) {
     put('autoLockMinutes', String(Number(body.autoLockMinutes)));
   }
   if (body.folderSyncInterval != null && [0, 900, 1800, 3600].includes(Number(body.folderSyncInterval))) {

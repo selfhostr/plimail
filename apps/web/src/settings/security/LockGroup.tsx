@@ -11,7 +11,7 @@ import { sec } from './strings.ts';
 
 const l = sec.lock;
 const PIN_RE = /^\d{4,6}$/;
-const MINUTES = [0, 1, 5, 15, 30] as const;
+const MINUTES = [0, 1, 5, 15, 20, 30, 60] as const;
 
 function pinError(err: unknown): string {
   const status = statusOf(err);

@@ -1309,7 +1309,7 @@ Normalized, silently dropped when invalid:
   `afterRemove`: `next`, `previous`, `list`. `conversationMode`: `off`, `list`, `pane`.
   `timeFormat`: `auto`, `12`, `24`.
 - `sidebarWidth`: integer 160-400, stored as string. `markReadDelay`: 1-10, string.
-  `autoLockMinutes`: 0, 1, 5, 15 or 30, string. `folderSyncInterval`: 0, 900, 1800 or 3600, string.
+  `autoLockMinutes`: 0, 1, 5, 15, 20, 30 or 60, string. `folderSyncInterval`: 0, 900, 1800 or 3600, string.
   `fontSize`: stored as string.
 - `hoverActionSet`: kept in the order `markRead, star, archive, snooze, delete, move`, unknown dropped.
 - `aiActions`: at most 30 `{ id (64), label (60), prompt (2000) }`, entries missing one dropped.

@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode, useSyncExternalStore } from 'react';
-import { currentLanguage, subscribeLanguage } from './core.ts';
+import { currentLanguage, currentTimeFormat, subscribeLanguage, subscribeTimeFormat } from './core.ts';
 import type { Language } from './languages.ts';
 
 /** The language in force, re-rendering the caller when it changes. */
@@ -12,5 +12,6 @@ export function useLanguage(): Language {
  * what they computed from them (memoised labels, the router's titles), so one new render is not enough.
  */
 export function LanguageRoot({ children }: { children: ReactNode }) {
-  return <Fragment key={useLanguage()}>{children}</Fragment>;
+  const clock = useSyncExternalStore(subscribeTimeFormat, currentTimeFormat, currentTimeFormat);
+  return <Fragment key={`${useLanguage()}:${clock}`}>{children}</Fragment>;
 }

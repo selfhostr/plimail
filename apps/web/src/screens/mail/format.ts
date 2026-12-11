@@ -1,6 +1,6 @@
 // What the list and the reading pane print: day groups, times, senders, recipients, attachment sizes.
 
-import { locale } from '../../i18n/core.ts';
+import { currentTimeFormat, locale, timeOptions } from '../../i18n/core.ts';
 import { dayDiff } from '../../shell/when.ts';
 import { t } from '../../strings.ts';
 
@@ -20,10 +20,10 @@ const made = new Map<string, Intl.DateTimeFormat>();
 
 function format(date: Date, kind: keyof typeof formats): string {
   const tag = locale();
-  const key = `${tag}:${kind}`;
+  const key = `${tag}:${currentTimeFormat()}:${kind}`;
   let f = made.get(key);
   if (!f) {
-    f = new Intl.DateTimeFormat(tag, formats[kind]);
+    f = new Intl.DateTimeFormat(tag, { ...formats[kind], ...timeOptions() });
     made.set(key, f);
   }
   return f.format(date);

@@ -221,6 +221,33 @@ export function formatNumber(n: number, options?: Intl.NumberFormatOptions): str
   return n.toLocaleString(locale(), options);
 }
 
+export type TimeFormat = 'auto' | '24' | '12';
+let timeFormat: TimeFormat = 'auto';
+const timeListeners = new Set<() => void>();
+
+export function currentTimeFormat(): TimeFormat {
+  return timeFormat;
+}
+
+export function setTimeFormat(next: TimeFormat): void {
+  if (next === timeFormat) return;
+  timeFormat = next;
+  for (const l of timeListeners) l();
+}
+
+export function subscribeTimeFormat(listener: () => void): () => void {
+  timeListeners.add(listener);
+  return () => timeListeners.delete(listener);
+}
+
+/** What the clock setting adds to the options of an `Intl.DateTimeFormat` that prints a time: nothing on Automatique. */
+export function timeOptions(): { hourCycle?: 'h23' | 'h12' } {
+  return timeFormat === 'auto' ? {} : { hourCycle: timeFormat === '24' ? 'h23' : 'h12' };
+}
+
+/** A date or time in the language in force, with the 12 h / 24 h clock the user chose. */
 export function formatDate(date: Date | number | string, options: Intl.DateTimeFormatOptions): string {
-  return new Intl.DateTimeFormat(locale(), options).format(typeof date === 'string' ? new Date(date) : date);
+  return new Intl.DateTimeFormat(locale(), { ...options, ...timeOptions() }).format(
+    typeof date === 'string' ? new Date(date) : date,
+  );
 }

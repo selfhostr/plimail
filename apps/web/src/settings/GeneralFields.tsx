@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { TimeFormat } from '../i18n/core.ts';
 import { LANGUAGES, type Language } from '../i18n/languages.ts';
 import { LoadError } from '../status/StateViews.tsx';
 import { t } from '../strings.ts';
@@ -48,6 +49,20 @@ const groups: Record<GroupId, (h: ReturnType<typeof useGeneral>) => ReactNode> =
               value: l.code,
               label: l.status === 'review' ? `${l.name} (${t.general.toReview})` : l.name,
             }))}
+          />
+        )}
+      </Row>
+      <Row label={t.general.timeFormat} hint={t.general.timeFormatHint}>
+        {() => (
+          <Segmented<TimeFormat>
+            legend={t.general.timeFormat}
+            value={h.general.timeFormat}
+            onChange={h.setTimeFormat}
+            options={[
+              { value: 'auto', label: t.general.timeAuto },
+              { value: '24', label: t.general.time24 },
+              { value: '12', label: t.general.time12 },
+            ]}
           />
         )}
       </Row>

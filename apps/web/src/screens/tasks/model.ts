@@ -1,6 +1,6 @@
 // What the Tasks screen shows, computed from the tasks the API returned: views, sections, counts, labels.
 
-import { locale } from '../../i18n/core.ts';
+import { formatDate, locale } from '../../i18n/core.ts';
 import { dayDiff, dayLabel } from '../../shell/when.ts';
 import { t } from '../../strings.ts';
 import type { Task } from './contract.ts';
@@ -117,9 +117,7 @@ export function sections(tasks: readonly Task[], view: ViewKey, now: Date): Sect
 /** "10:00" of a timed task, `null` for an all-day one. */
 export function timeLabel(task: Task): string | null {
   const d = dueDate(task);
-  return d && !task.due?.dateOnly
-    ? d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })
-    : null;
+  return d && !task.due?.dateOnly ? formatDate(d, { hour: '2-digit', minute: '2-digit' }) : null;
 }
 
 /** "Hier", "Jeudi", "12 déc." for a late or later task; `null` on the day itself. */

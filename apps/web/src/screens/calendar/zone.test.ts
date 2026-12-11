@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { formatDate, setTimeFormat } from '../../i18n/core.ts';
 import {
   addMonths,
+  hourLabel,
   instantAt,
   isoDay,
   mondayOf,
@@ -8,6 +10,7 @@ import {
   parseIsoDay,
   startOfMonth,
   startOfWeek,
+  timeLabel,
   timeRange,
   wall,
   weekdayNarrow,
@@ -15,6 +18,20 @@ import {
 } from './zone.ts';
 
 const day = (s: string) => parseIsoDay(s) as Date;
+
+describe('clock setting', () => {
+  const at = new Date('2026-12-01T13:05:00Z');
+  afterEach(() => setTimeFormat('auto'));
+  it('prints times on 24 h or 12 h as chosen, everywhere a time shows', () => {
+    setTimeFormat('24');
+    expect(timeLabel(at, 'UTC')).toBe('13:05');
+    expect(hourLabel(13)).toMatch(/13:00/);
+    setTimeFormat('12');
+    expect(timeLabel(at, 'UTC')).toMatch(/0?1:05\s?PM/i);
+    expect(hourLabel(13)).toMatch(/0?1:00\s?PM/i);
+    expect(formatDate(at, { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })).toMatch(/PM/i);
+  });
+});
 
 describe('zone', () => {
   it('reads the wall clock of an instant in a zone', () => {

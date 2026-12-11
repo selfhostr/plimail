@@ -1,5 +1,6 @@
 import { ApiError } from '@plimail/client';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { formatDate } from '../i18n/core.ts';
 import {
   Check,
   ConfirmDialog,
@@ -34,8 +35,7 @@ export function backupError(err: unknown): string {
   return k.saveError;
 }
 
-const clock = (iso: string) =>
-  new Date(iso).toLocaleTimeString('fr-CH', { hour: '2-digit', minute: '2-digit' });
+const clock = (iso: string) => formatDate(iso, { hour: '2-digit', minute: '2-digit' });
 
 // ── 1. Confirming who is asking ─────────────────────────────────────────────
 

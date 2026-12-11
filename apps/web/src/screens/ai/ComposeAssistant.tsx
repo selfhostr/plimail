@@ -7,7 +7,7 @@ import { Button } from '@plimail/ui';
 import { type ReactNode, useId, useLayoutEffect, useRef } from 'react';
 import { AiMenu, type AiMenuItem, assistantItem } from './AiMenu.tsx';
 import type { ChatContext } from './chat.ts';
-import { useAssistantDock, usePublishDockCompose } from './dock.ts';
+import { type DockCompose, useAssistantDock } from './dock.ts';
 import { useAiRun } from './queries.ts';
 import { ResultPanel } from './ResultPanel.tsx';
 import { ta } from './strings.ts';
@@ -135,4 +135,32 @@ export function useComposeAssistant(
   }
 
   return { menu, panel };
+}
+
+/** Écrire lends its draft to the column for as long as it is open. */
+function usePublishDockCompose(compose: DockCompose | null) {
+  const key = compose?.key ?? null;
+  const latest = useLatest(compose);
+  useEffect(() => {
+    if (key === null) return;
+    const read = () => latest.current;
+    useAssistantDock.getState().setCompose({
+      key,
+      subject: () => read()?.subject() ?? '',
+      chatContext: () => read()?.chatContext() ?? { draft: null, replyTo: null },
+      replace: (text) => read()?.replace(text),
+      insert: (text) => read()?.insert(text),
+    });
+    return () => {
+      if (useAssistantDock.getState().compose?.key === key) useAssistantDock.getState().setCompose(null);
+    };
+  }, [key, latest]);
+}
+
+function useLatest<T>(value: T) {
+  const ref = useRef(value);
+  useLayoutEffect(() => {
+    ref.current = value;
+  });
+  return ref;
 }

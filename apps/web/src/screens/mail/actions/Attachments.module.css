@@ -103,11 +103,6 @@
   justify-content: center;
   width: 36px;
   height: 28px;
-  border-radius: var(--radius-chip);
-  background: var(--c-surface-2);
-  color: var(--c-ink-2);
-  font-size: 9px;
-  font-weight: var(--fw-bold);
 }
 
 .text {

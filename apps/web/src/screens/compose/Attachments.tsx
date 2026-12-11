@@ -2,8 +2,9 @@
 // attached, and the original's files a forward carries. The line under them says how much of the 25 MB
 // the message uses, once that nears the limit.
 import { t } from '../../strings.ts';
+import { FileIcon } from '../mail/FileIcon.tsx';
 import s from './Compose.module.css';
-import { type Attachment, extLabel, type ForwardedFile, formatSize } from './draft.ts';
+import { type Attachment, type ForwardedFile, formatSize } from './draft.ts';
 import { TOTAL_MAX_BYTES } from './files.ts';
 import { IconChipClose } from './icons.tsx';
 import { tc } from './strings.ts';
@@ -31,9 +32,7 @@ export function Attachments(props: {
           const name = f.filename ?? f.part;
           return (
             <li key={`fwd-${f.part}`} className={s.file} title={tc.forwarded}>
-              <span aria-hidden="true" className={s.fileExt}>
-                {extLabel(name)}
-              </span>
+              <FileIcon filename={name} type="" size={20} />
               {name}
               {f.size ? <span className={s.fileSize}>{formatSize(f.size)}</span> : null}
               <button
@@ -49,9 +48,7 @@ export function Attachments(props: {
         })}
         {files.map((a) => (
           <li key={a.id} className={s.file}>
-            <span aria-hidden="true" className={s.fileExt}>
-              {extLabel(a.filename)}
-            </span>
+            <FileIcon filename={a.filename} type={a.contentType} size={20} />
             {a.filename}
             <span className={s.fileSize}>{formatSize(a.size)}</span>
             <button
@@ -68,9 +65,7 @@ export function Attachments(props: {
           const pct = Math.round(u.progress * 100);
           return (
             <li key={u.id} className={`${s.file} ${s.fileUploading}`}>
-              <span aria-hidden="true" className={s.fileExt}>
-                {extLabel(u.name)}
-              </span>
+              <FileIcon filename={u.name} type="" size={20} />
               {u.name}
               <span className={s.fileSize}>{formatSize(u.size)}</span>
               <span

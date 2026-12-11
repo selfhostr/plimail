@@ -15,8 +15,7 @@ const GLYPHS: Record<string, string[]> = {
   'screens/contacts/Detail.module.css': ['24px'],
   'screens/mail/ReadingPane.module.css': ['16px'],
   'reactions/Reactions.module.css': ['22px'],
-  'screens/compose/Compose.module.css': ['9px', '9px'],
-  'screens/mail/actions/Attachments.module.css': ['9px'],
+  'screens/compose/Compose.module.css': ['9px'],
   // Collapsed sidebar: the label of a button is hidden by a zero size.
   'shell/Shell.module.css': ['0'],
   // The printed sheet of a mail, measured in points like paper.

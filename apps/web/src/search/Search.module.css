@@ -304,8 +304,9 @@
   cursor: pointer;
 }
 
+/* Full ink, whatever the text around it: a read row's muted ink over the tint falls under 4.5:1. */
 .mark {
   border-radius: 3px;
   background: color-mix(in srgb, var(--c-advisory) 28%, transparent);
-  color: inherit;
+  color: var(--c-ink);
 }

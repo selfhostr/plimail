@@ -99,11 +99,9 @@ for (const theme of ['dark', 'light'] as const) {
       expect(await violations(page)).toEqual([]);
     });
 
-    test('the name reads in full beside the avatar, with the bell and the four apps in the bar', async ({ page }) => {
+    test('the bar with a notification: the bell between the name and the apps', async ({ page }) => {
       await openMail(page, theme);
-      const name = page.locator('[class*="_name_"]').first();
-      await expect(name).toHaveText('Noé');
-      expect(await name.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+      await expect(page.getByRole('button', { name: /^Notifications ?, 4 non lues$/ })).toBeVisible();
       await page.screenshot({
         path: join(outDir, `bar-${theme}.png`),
         clip: { x: 0, y: 800, width: 330, height: 100 },
@@ -182,6 +180,16 @@ for (const theme of ['dark', 'light'] as const) {
     });
   });
 }
+
+test('the name reads in full beside the avatar when there is no bell', async ({ page }) => {
+  await page.addInitScript(() => {
+    (window as unknown as { __mockSync: string }).__mockSync = 'calm';
+  });
+  await page.goto('/mail');
+  const name = page.locator('[class*="_name_"]').first();
+  await expect(name).toHaveText('Noé');
+  expect(await name.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+});
 
 test('a notification brings the bell', async ({ page }) => {
   await trouble(page);

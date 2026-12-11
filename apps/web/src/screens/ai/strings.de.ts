@@ -179,7 +179,8 @@ export const ta: Shape<typeof fr> = {
     chooseProvider: 'Auswählen…',
     instanceOption: (label: string) => `Konto der Instanz, ${label}`,
     instanceModel: 'Vom Administrator für alle Konten der Instanz gewählt.',
-    instanceOnly: 'Der Administrator lässt alle das Konto der Instanz verwenden: Sie können kein eigenes verbinden.',
+    instanceOnly:
+      'Der Administrator lässt alle das Konto der Instanz verwenden: Sie können kein eigenes verbinden.',
     instanceHint:
       'Das Konto der Instanz hat der Administrator für alle eingerichtet. Wählen Sie einen Anbieter, um Ihr eigenes Konto mit Ihrem Schlüssel und Modell zu verwenden.',
   },

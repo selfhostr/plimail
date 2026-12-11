@@ -32,6 +32,13 @@ async function open() {
   return user;
 }
 
+/** Sessions are folded by default; this opens them. */
+async function openSessions() {
+  const user = await open();
+  await user.click(await screen.findByRole('button', { name: /^Afficher : Sessions actives/ }));
+  return user;
+}
+
 const dialog = (name: string | RegExp) => screen.findByRole('dialog', { name });
 const alertDialog = (name: string | RegExp) => screen.findByRole('alertdialog', { name });
 
@@ -45,7 +52,7 @@ describe('security: overview', () => {
       "Clés d'accès",
       'Verrouillage',
       'Sessions actives',
-      'Applications mobiles',
+      'Connecter l’application mobile',
       'Journal de sécurité',
       "Jetons d'API",
     ]) {
@@ -146,8 +153,26 @@ describe('security: API tokens', () => {
 });
 
 describe('security: log', () => {
+  async function openLog() {
+    const user = await open();
+    await user.click(screen.getByRole('button', { name: 'Ouvrir le journal de sécurité' }));
+    return user;
+  }
+
+  it('does not list the events inline: a button opens them on a page of their own, with a way back', async () => {
+    const user = await open();
+    expect(screen.queryByRole('list', { name: 'Journal de sécurité' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Ouvrir le journal de sécurité' }));
+    expect(await screen.findByRole('list', { name: 'Journal de sécurité' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Journal de sécurité' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Mot de passe' })).toBeNull();
+    await user.click(screen.getByRole('link', { name: 'Retour à la sécurité' }));
+    expect(await screen.findByRole('heading', { name: 'Mot de passe' })).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Journal de sécurité' })).toBeNull();
+  });
+
   it('lists the own security events, newest first, and marks the failed ones', async () => {
-    await open();
+    await openLog();
     const list = await screen.findByRole('list', { name: 'Journal de sécurité' });
     const rows = within(list).getAllByRole('listitem');
     expect(rows.map((r) => r.textContent)).toEqual([
@@ -168,12 +193,29 @@ describe('security: log', () => {
       userAgent: null,
       success: true,
     }));
-    const user = await open();
+    const user = await openLog();
     const list = await screen.findByRole('list', { name: 'Journal de sécurité' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(20);
     await user.click(screen.getByRole('button', { name: 'Voir plus' }));
     await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(25));
     expect(screen.queryByRole('button', { name: 'Voir plus' })).toBeNull();
+  });
+});
+
+describe('security: layout', () => {
+  it('puts the mobile app block first, and folds sessions with their count', async () => {
+    const user = await open();
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    expect(headings[0]).toBe('Connecter l’application mobile');
+    const toggle = screen.getByRole('button', { name: /^Afficher : Sessions actives/ });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.textContent).toBe('Afficher (3)');
+    expect(screen.queryByRole('list', { name: 'Sessions actives' })).toBeNull();
+    await user.click(toggle);
+    expect(screen.getByRole('list', { name: 'Sessions actives' })).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: /^Masquer : Sessions actives/ }).getAttribute('aria-expanded'),
+    ).toBe('true');
   });
 });
 
@@ -475,7 +517,7 @@ describe('security: passkeys', () => {
 
 describe('security: sessions', () => {
   it('lists the sessions with a readable device, the current one first and without a menu', async () => {
-    await open();
+    await openSessions();
     const list = await screen.findByRole('list', { name: 'Sessions actives' });
     const rows = within(list).getAllByRole('listitem');
     expect(rows.map((r) => r.textContent)).toEqual([
@@ -488,7 +530,7 @@ describe('security: sessions', () => {
   });
 
   it('revokes one session after a confirmation', async () => {
-    const user = await open();
+    const user = await openSessions();
     await user.click(await screen.findByRole('button', { name: "Plus d'actions : Safari sur iOS" }));
     await user.click(await screen.findByRole('menuitem', { name: 'Déconnecter' }));
     const d = await alertDialog('Déconnecter « Safari sur iOS » ?');
@@ -504,7 +546,7 @@ describe('security: sessions', () => {
   });
 
   it('says the session is gone when the server does not know it any more', async () => {
-    const user = await open();
+    const user = await openSessions();
     await user.click(await screen.findByRole('button', { name: "Plus d'actions : Safari sur iOS" }));
     await user.click(await screen.findByRole('menuitem', { name: 'Déconnecter' }));
     const d = await alertDialog('Déconnecter « Safari sur iOS » ?');
@@ -514,7 +556,7 @@ describe('security: sessions', () => {
   });
 
   it('signs out all the other sessions after a confirmation', async () => {
-    const user = await open();
+    const user = await openSessions();
     await user.click(await screen.findByRole('button', { name: 'Déconnecter les autres' }));
     const d = await alertDialog('Déconnecter toutes les autres sessions ?');
     await user.click(within(d).getByRole('button', { name: 'Annuler' }));

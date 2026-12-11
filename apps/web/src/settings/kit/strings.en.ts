@@ -9,6 +9,11 @@ export const k: Shape<typeof frK> = {
   remove: 'Remove',
   rename: 'Rename',
   more: (what: string) => `More actions: ${what}`,
+  foldShow: (count?: number | null) => (count == null ? 'Show' : `Show (${count})`),
+  foldShowLabel: (what: string, count?: number | null) =>
+    count == null ? `Show: ${what}` : `Show: ${what} (${count})`,
+  foldHide: 'Hide',
+  foldHideLabel: (what: string) => `Hide: ${what}`,
   pending: 'One moment…',
   loading: 'Loading…',
   loadError: "Couldn't load this section. Try again in a moment.",

@@ -9,6 +9,11 @@ export const k: Shape<typeof frK> = {
   remove: 'Entfernen',
   rename: 'Umbenennen',
   more: (what: string) => `Weitere Aktionen: ${what}`,
+  foldShow: (count?: number | null) => (count == null ? 'Anzeigen' : `Anzeigen (${count})`),
+  foldShowLabel: (what: string, count?: number | null) =>
+    count == null ? `Anzeigen: ${what}` : `Anzeigen: ${what} (${count})`,
+  foldHide: 'Ausblenden',
+  foldHideLabel: (what: string) => `Ausblenden: ${what}`,
   pending: 'Einen Moment …',
   loading: 'Wird geladen …',
   loadError: 'Dieser Bereich konnte nicht geladen werden. Bitte gleich noch einmal versuchen.',

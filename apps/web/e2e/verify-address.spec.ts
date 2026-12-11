@@ -99,3 +99,11 @@ test('Modifier and Supprimer open their dialogs over the settings window', async
   await page.getByRole('menuitem', { name: 'Supprimer' }).click();
   await expectOnTop(page.getByRole('alertdialog', { name: 'Supprimer le compte Perso ?' }));
 });
+
+test('an unverified row explains itself and offers Vérifier without opening the menu', async ({ page }) => {
+  await openAccounts(page);
+  const gmail = row(page, 'noe@gmail.test');
+  await expect(gmail.getByText(/partage d'agendas avec cette adresse est désactivé/)).toBeVisible();
+  await gmail.getByRole('button', { name: "Vérifier l'adresse noe@gmail.test" }).click();
+  await expectOnTop(page.getByRole('dialog', { name: 'Vérifier noe@gmail.test' }));
+});

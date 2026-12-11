@@ -1,5 +1,5 @@
 import { IconClose } from '@plimail/ui';
-import { useRouter } from '@tanstack/react-router';
+import { Link, useRouter } from '@tanstack/react-router';
 import { Suspense, useEffect, useId, useRef, useState } from 'react';
 import { Dialog, Modal, ModalOverlay } from 'react-aria-components';
 import type { AdminSectionId } from '../admin/sections.ts';
@@ -13,6 +13,8 @@ import { k } from './kit/strings.ts';
 import { SettingsNav } from './SettingsNav.tsx';
 import s from './SettingsPage.module.css';
 import { type PartId, type SectionId, sectionName } from './sections.tsx';
+import { EventsGroup } from './security/EventsGroup.tsx';
+import { sec } from './security/strings.ts';
 
 /**
  * The settings as a window over the app (900 x 640, centred, the view they were opened from dimmed behind). The
@@ -26,10 +28,13 @@ export function SettingsPage({
   section,
   part,
   admin,
+  sub,
 }: {
   section: SectionId;
   part?: PartId | null;
   admin?: AdminSectionId;
+  /** A page below a tab, with its own title and a way back (`/settings/security/journal`). */
+  sub?: 'journal';
 }) {
   const content = sectionContent[section];
   const me = useMe().data?.user;
@@ -43,10 +48,16 @@ export function SettingsPage({
     if (!part) return;
     document.getElementById(`settings-${part}`)?.scrollIntoView?.({ block: 'start' });
   }, [part]);
-  const parts: Part[] | null = admin ? null : Array.isArray(content) ? content : null;
-  const Single = admin || Array.isArray(content) ? null : content;
+  const parts: Part[] | null = admin || sub ? null : Array.isArray(content) ? content : null;
+  const Single = admin || sub || Array.isArray(content) ? null : content;
   // A user who is not an admin never sees the name of an admin page, only « Accès réservé » under this title.
-  const title = admin ? (me && !me.isAdmin ? t.admin.title : t.admin.pages[admin]) : sectionName(section);
+  const title = admin
+    ? me && !me.isAdmin
+      ? t.admin.title
+      : t.admin.pages[admin]
+    : sub
+      ? sec.events.title
+      : sectionName(section);
   return (
     <ModalOverlay
       isOpen
@@ -77,11 +88,27 @@ export function SettingsPage({
                 </header>
                 <div className={s.scroll}>
                   {/* Keyed by the tab: another tab is another page, which fades in rather than swapping under the pointer. */}
-                  <div key={admin ? `admin/${admin}` : section} className={`${s.column} motion-fade-in`}>
+                  <div
+                    key={admin ? `admin/${admin}` : sub ? `${section}/${sub}` : section}
+                    className={`${s.column} motion-fade-in`}
+                  >
                     {admin && (
                       <Suspense fallback={<Loading />}>
                         <AdminPage section={admin} />
                       </Suspense>
+                    )}
+                    {sub && (
+                      <>
+                        <Link
+                          to="/settings/$section"
+                          params={{ section }}
+                          className={s.back}
+                          aria-label={sec.events.backLabel}
+                        >
+                          <span aria-hidden="true">‹</span> {sec.events.back}
+                        </Link>
+                        <EventsGroup />
+                      </>
                     )}
                     {Single && <Single />}
                     {parts?.map(({ id, Content }) => (

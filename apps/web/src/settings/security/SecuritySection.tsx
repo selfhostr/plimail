@@ -2,7 +2,7 @@ import { useMe } from '../../app/api.ts';
 import { ErrorText, Grid, Loading } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
 import { DevicesGroup } from './DevicesGroup.tsx';
-import { EventsGroup } from './EventsGroup.tsx';
+import { JournalGroup } from './JournalGroup.tsx';
 import { LockGroup } from './LockGroup.tsx';
 import { PasskeysGroup } from './PasskeysGroup.tsx';
 import { PasswordGroup } from './PasswordGroup.tsx';
@@ -20,16 +20,16 @@ export function SecuritySection() {
   const { hasPassword, totpEnabled, hasLockPin } = me.data.user;
   return (
     <Grid>
+      <PhonesGroup />
       <PasswordGroup hasPassword={hasPassword} />
       <TotpGroup enabled={totpEnabled} />
       <PasskeysGroup hasPassword={hasPassword} />
       <LockGroup hasPin={hasLockPin} />
       <TokensGroup />
       <PgpGroup />
-      <PhonesGroup />
       <SessionsGroup />
       <DevicesGroup />
-      <EventsGroup />
+      <JournalGroup />
     </Grid>
   );
 }

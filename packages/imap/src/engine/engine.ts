@@ -54,7 +54,7 @@ import {
   setFlags,
   setKeywords,
 } from '../actions/index.ts';
-import { type ActionLogger, fetchIdentities, groupBy, KeyedMutex } from '../actions/types.ts';
+import { type ActionLogger, fetchIdentities, groupBy, hasCapability, KeyedMutex } from '../actions/types.ts';
 import {
   type BodyService,
   BodyUidValidityError,
@@ -1136,6 +1136,16 @@ export class ImapMailEngine implements MailEngine {
     this.syncInBackground(accountId, folder);
     this.scheduler.scheduleCountRefresh(accountId, [folder]);
     return uid;
+  }
+
+  /**
+   * Whether the account's server expunges chosen UIDs only (UIDPLUS, RFC 4315). Without it an expunge is a plain
+   * EXPUNGE of every `\Deleted` message of the folder (guarded, but still the whole folder's), so a move to
+   * another account sends its source to Trash instead. Asked on a pool session, never the IDLE one. Not part of
+   * `MailEngine` (an extra the API probes).
+   */
+  async supportsUidExpunge(accountId: string): Promise<boolean> {
+    return this.withClient(accountId, async (client) => hasCapability(client, 'UIDPLUS'));
   }
 
   /**

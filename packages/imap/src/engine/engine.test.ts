@@ -654,6 +654,20 @@ describe('ImapMailEngine on-demand sync', () => {
   });
 });
 
+describe('ImapMailEngine supportsUidExpunge', () => {
+  it('answers from the capabilities of a pool session', async () => {
+    for (const [capabilities, expected] of [
+      [['IMAP4rev1', 'UIDPLUS'], true],
+      [['IMAP4rev1', 'MOVE'], false],
+    ] as const) {
+      const t = setup({ client: fakeClient({ folders: {}, capabilities: [...capabilities] }).client });
+      await t.engine.start('a');
+      await expect(t.engine.supportsUidExpunge('a')).resolves.toBe(expected);
+      await t.engine.shutdown();
+    }
+  });
+});
+
 describe('ImapMailEngine syncNow (the sync button)', () => {
   it('wakes the cycle of a connected account, and opens nothing for one that is not connected', async () => {
     const t = setup();

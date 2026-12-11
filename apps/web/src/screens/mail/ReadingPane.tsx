@@ -12,15 +12,7 @@ import {
   Skeleton,
 } from '@plimail/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import {
-  createContext,
-  type ReactNode,
-  Suspense,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
+import { createContext, type ReactNode, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import {
   Focusable,
   Menu,
@@ -882,9 +874,17 @@ function MessageContent({
             onRisky={(f) => {
               const name = plainName(f.filename);
               if (f.risk)
-                setAskDownload({ kind: 'file', filename: f.filename, name, risk: f.risk, href: attachmentUrl(m.id, f.part) });
+                setAskDownload({
+                  kind: 'file',
+                  filename: f.filename,
+                  name,
+                  risk: f.risk,
+                  href: attachmentUrl(m.id, f.part),
+                });
             }}
-            onRiskyZip={risky.length > 0 ? () => setAskDownload({ kind: 'zip', names: risky, href: zipHref }) : null}
+            onRiskyZip={
+              risky.length > 0 ? () => setAskDownload({ kind: 'zip', names: risky, href: zipHref }) : null
+            }
           />
         </Suspense>
       ) : null}

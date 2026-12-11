@@ -463,10 +463,19 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
 
     it('marks a thread as having attachments when any listed message of it has some', async () => {
       const t = 'thread-files';
-      await msg('INBOX', { thread_id: t, subject: 'Plan', has_attachments: true, date: new Date('2026-11-01T08:00:00Z') });
+      await msg('INBOX', {
+        thread_id: t,
+        subject: 'Plan',
+        has_attachments: true,
+        date: new Date('2026-11-01T08:00:00Z'),
+      });
       const reply = await msg('INBOX', { thread_id: t, subject: 'Re: Plan', has_attachments: false });
       await q(`UPDATE messages SET date = '2026-11-03T08:00:00Z' WHERE id = $1`, [reply.id]);
-      const lone = await msg('INBOX', { subject: 'Alone', has_attachments: false, date: new Date('2026-10-01T08:00:00Z') });
+      const lone = await msg('INBOX', {
+        subject: 'Alone',
+        has_attachments: false,
+        date: new Date('2026-10-01T08:00:00Z'),
+      });
       const { data } = await get(`/api/mail/messages?accountId=${acc}&threaded=true`);
       const byId = new Map(data.messages.map((m) => [m.id, m]));
       expect(byId.get(reply.id)).toMatchObject({ has_attachments: true });

@@ -236,32 +236,97 @@ describe('selection and bulk actions', () => {
     await user.keyboard('{/Control}');
     await user.click(within(list()).getByRole('button', { name: 'Déplacer vers un dossier' }));
     const field = await screen.findByRole('searchbox', { name: 'Chercher un dossier' });
-    await user.type(field, 'arch');
     const menu = screen.getByRole('menu', { name: 'Dossiers' });
+    // Every account, its own first, then the left column's order; where the message is now is not offered.
+    await waitFor(() => expect(within(menu).getAllByRole('group')).toHaveLength(accounts.length));
+    expect(
+      within(menu)
+        .getAllByRole('group')
+        .map((g) => g.querySelector('header')?.textContent),
+    ).toEqual(['Perso', 'selfhostr', 'Gmail', 'Proton', 'Association', 'Factures']);
+    const perso = within(menu).getByRole('group', { name: 'Perso' });
+    expect(within(perso).queryByRole('menuitem', { name: 'Réception' })).toBeNull();
+    expect(
+      within(within(menu).getByRole('group', { name: 'Gmail' })).getByRole('menuitem', {
+        name: 'Réception',
+      }),
+    ).toBeTruthy();
+    // The filter works across the groups.
+    await user.type(field, 'arch');
     expect(
       within(menu)
         .getAllByRole('menuitem')
         .map((m) => m.textContent),
-    ).toEqual(['Archives']);
-    await user.click(within(menu).getByRole('menuitem', { name: 'Archives' }));
+    ).toEqual(Array(accounts.length).fill('Archives'));
+    await user.click(
+      within(within(menu).getByRole('group', { name: 'Perso' })).getByRole('menuitem', { name: 'Archives' }),
+    );
     expect(await screen.findByText('Mail déplacé dans « Archives ».')).toBeTruthy();
     send();
     await waitFor(() => expect(calls).toContain('POST /api/mail/messages/bulk-move'));
     expect(bodyOf('POST /api/mail/messages/bulk-move')).toEqual({ ids: [bank], folder: 'Archive' });
   });
 
-  it('cannot move a selection that spans two accounts', async () => {
+  it('moves a selection of two accounts to a folder of one of them: a move there, a copy from the other', async () => {
     await renderApp('/mail');
     const user = userEvent.setup();
     await user.keyboard('{Control>}');
     await user.click(await link(bankRow));
     await user.click(await link(posteRow));
     await user.keyboard('{/Control}');
+    const button = within(list()).getByRole('button', { name: 'Déplacer vers un dossier' });
+    expect(button.hasAttribute('disabled')).toBe(false);
+    await user.click(button);
+    const menu = await screen.findByRole('menu', { name: 'Dossiers' });
+    const target = await within(menu).findByRole('group', { name: 'Perso' });
+    await user.click(within(target).getByRole('menuitem', { name: 'Archives' }));
+    // La Poste is Gmail's: it goes across at once, the count then the result in one notice.
+    expect(await screen.findByText('Mail déplacé vers Perso › Archives.')).toBeTruthy();
+    expect(bodyOf('POST /api/mail/messages/bulk-move-to-account')).toEqual({
+      ids: [poste],
+      accountId: perso,
+      folder: 'Archive',
+    });
+    expect(within(list()).queryByRole('link', { name: posteRow })).toBeNull();
+    // The bank message is Perso's: an IMAP move, held for the undo bar as before.
+    expect(calls).not.toContain('POST /api/mail/messages/bulk-move');
+    send();
+    await waitFor(() =>
+      expect(bodyOf('POST /api/mail/messages/bulk-move')).toEqual({ ids: [bank], folder: 'Archive' }),
+    );
+  });
+
+  it('puts back and names what did not move to the other account', async () => {
+    server.use(
+      http.post('/api/mail/messages/bulk-move-to-account', async ({ request }) => {
+        const { ids } = (await request.json()) as { ids: string[] };
+        return HttpResponse.json({
+          ok: true,
+          moved: [],
+          failed: ids.map((id) => ({ id, reason: 'source_kept' })),
+        });
+      }),
+    );
+    await renderApp('/mail');
+    const user = userEvent.setup();
+    await user.click(
+      within((await link(posteRow)).closest('[data-row]') as HTMLElement).getByRole('button', {
+        name: /^Sélectionner/,
+      }),
+    );
+    await user.click(within(list()).getByRole('button', { name: 'Déplacer vers un dossier' }));
+    const menu = await screen.findByRole('menu', { name: 'Dossiers' });
+    await user.click(
+      within(await within(menu).findByRole('group', { name: 'Perso' })).getByRole('menuitem', {
+        name: 'Archives',
+      }),
+    );
     expect(
-      within(list())
-        .getByRole('button', { name: /^Déplacer : choisissez des mails/ })
-        .hasAttribute('disabled'),
-    ).toBe(true);
+      await screen.findByText(
+        "1 mail est maintenant dans les deux comptes : la copie est arrivée, mais l'original n'a pas pu être retiré.",
+      ),
+    ).toBeTruthy();
+    expect(await link(posteRow)).toBeTruthy();
   });
 });
 
@@ -281,7 +346,7 @@ describe('drag and drop', () => {
     };
   }
 
-  it('moves a message dropped on a folder of its account, not on another account', async () => {
+  it('moves a message dropped on a folder of its account, and one of another account across', async () => {
     await renderApp('/mail');
     const row = (await link(bankRow)).closest('[data-row]') as HTMLElement;
     const archive = await within(nav()).findByRole('link', { name: 'Archives' });
@@ -309,11 +374,18 @@ describe('drag and drop', () => {
       expect(bodyOf('POST /api/mail/messages/bulk-move')).toEqual({ ids: [bank], folder: 'Archive' }),
     );
 
-    // La Poste is Gmail's: Perso's folders refuse it.
+    // La Poste is Gmail's: Perso's Archives takes it too, as a move across accounts.
     const other = (await link(posteRow)).closest('[data-row]') as HTMLElement;
     fireEvent.dragStart(other, { dataTransfer: dt });
-    expect(fireEvent.dragOver(target, { dataTransfer: dt })).toBe(true);
+    expect(fireEvent.dragOver(target, { dataTransfer: dt })).toBe(false);
+    fireEvent.drop(target, { dataTransfer: dt });
     fireEvent.dragEnd(other, { dataTransfer: dt });
+    expect(await screen.findByText('Mail déplacé vers Perso › Archives.')).toBeTruthy();
+    expect(bodyOf('POST /api/mail/messages/bulk-move-to-account')).toEqual({
+      ids: [poste],
+      accountId: perso,
+      folder: 'Archive',
+    });
     expect(calls.filter((c) => c === 'POST /api/mail/messages/bulk-move')).toHaveLength(1);
   });
 });

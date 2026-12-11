@@ -91,7 +91,8 @@ for (const theme of ['dark', 'light'] as const) {
       await link(list, 0).click({ modifiers: ['ControlOrMeta'] });
       await link(list, other).click({ modifiers: ['ControlOrMeta'] });
       await expect(list.getByText('2 sélectionnés')).toBeVisible();
-      await expect(list.getByRole('button', { name: /^Déplacer : choisissez/ })).toBeDisabled();
+      // A folder of either account takes them (crossMove): the move is not greyed any more.
+      await expect(list.getByRole('button', { name: 'Déplacer vers un dossier' })).toBeEnabled();
       await noViolations(page);
 
       await list.getByRole('button', { name: 'Archiver la sélection' }).click();
@@ -103,7 +104,7 @@ for (const theme of ['dark', 'light'] as const) {
 }
 
 test('dragging a selected mail moves the whole selection', async ({ page }) => {
-  // One account's Réception, so that its Archives folder takes the drop (a move never crosses accounts).
+  // One account's Réception and its own Archives: a move inside the account.
   const list = await open(page, 'dark', '/mail/00000000-0000-4000-8000-000000000101/INBOX');
   const ids = [await rowId(list, 0), await rowId(list, 1)];
   const bystander = await rowId(list, 2);

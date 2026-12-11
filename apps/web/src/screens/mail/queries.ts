@@ -8,12 +8,15 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { api } from '../../app/api.ts';
+import { type Account, api } from '../../app/api.ts';
 import { isPushUp, pushedStale } from '../../app/push.ts';
 import { flagQueue, isOffline } from '../../offline/offline.ts';
 import { ot } from '../../offline/strings.ts';
 import { t } from '../../strings.ts';
+import { showToast, TOAST_MS, updateToast } from '../../toast/store.ts';
 import { type Flags, keys, patchFlags, removeMessage } from './cache.ts';
+import { type MoveTarget, sendInChunks, summary } from './crossMove/crossMove.ts';
+import { cm } from './crossMove/strings.ts';
 import type { Entry } from './items.ts';
 import { defaultOrder, type ListOrder, orderOf, orderQuery } from './listSort.ts';
 import { notify } from './Notices.tsx';
@@ -271,6 +274,9 @@ async function track<T>(
 
 const accountsOf = (targets: Entry[]) => targets.map((e) => e.accountId);
 
+/** Numbers the progress notices, so two moves across accounts at once each keep their own. */
+let crossMoves = 0;
+
 /** The queries whose fetch `cancelFor` cut short, until the last action in flight has read them again. */
 const cancelled = new Set<Query>();
 
@@ -459,6 +465,41 @@ export function useMailActions() {
     });
   };
 
+  /**
+   * To a folder of another account: sent at once, not held for the undo bar (the copy is already in the other
+   * account when it would be undone). The messages leave the list now; a notice counts them as the server moves
+   * them, then says what moved and what did not, and those come back.
+   */
+  const moveAcross = (targets: Entry[], to: MoveTarget) => {
+    if (targets.length === 0 || !requireNetwork()) return;
+    const ids = targets.map((e) => e.id);
+    const name = qc.getQueryData<Account[]>(['accounts.list'])?.find((a) => a.id === to.accountId)?.name;
+    const where = name ? cm.where(name, to.label) : to.label;
+    const undos = new Map(ids.map((id) => [id, removeMessage(qc, id)]));
+    const notice = showToast({
+      slot: `cross-move:${++crossMoves}`,
+      text: cm.progress(0, ids.length, where),
+      ms: null,
+      close: { label: t.messages.dismiss },
+    });
+    const work = sendInChunks(
+      ids,
+      (chunk) =>
+        api.call(route('mail.bulkMoveToAccount'), {
+          body: { ids: chunk, accountId: to.accountId, folder: to.path },
+        }),
+      (done, total) => updateToast(notice, { text: cm.progress(done, total, where) }),
+    );
+    void track(qc, ids, work, { accounts: [...accountsOf(targets), to.accountId] }).then((result) => {
+      const moved = new Set(result.moved);
+      for (const id of ids) if (!moved.has(id)) undos.get(id)?.();
+      const end = summary(result, where);
+      const ms = end.tone === 'error' ? null : TOAST_MS;
+      if (!updateToast(notice, { text: end.text, tone: end.tone, ms }))
+        showToast({ text: end.text, tone: end.tone, ms, close: { label: t.messages.dismiss } });
+    });
+  };
+
   /** Deletes for good (Trash, Drafts): no hold, no undo. The caller has confirmed. */
   const removeForGood = (targets: Entry[]) => {
     if (targets.length === 0) return;
@@ -509,8 +550,15 @@ export function useMailActions() {
       setFlags(targets, { is_starred: starred }, opts),
     archive: (targets: Entry[]) => remove(targets, { kind: 'archive' }),
     trash: (targets: Entry[]) => remove(targets, { kind: 'delete' }),
-    move: (targets: Entry[], folder: string, label: string) =>
-      remove(targets, { kind: 'move', folder, label }),
+    /** Inside one account an IMAP MOVE, held for the undo bar; the messages of other accounts go across. */
+    move: (targets: Entry[], to: MoveTarget) => {
+      const same = targets.filter((e) => e.accountId === to.accountId);
+      if (same.length > 0) remove(same, { kind: 'move', folder: to.path, label: to.label });
+      moveAcross(
+        targets.filter((e) => e.accountId !== to.accountId),
+        to,
+      );
+    },
     removeForGood,
     snooze,
     unsnooze,

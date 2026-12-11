@@ -140,7 +140,6 @@ export const part2: Pick<
     archive: 'Archive selection',
     delete: 'Delete selection',
     move: 'Move to a folder',
-    moveOneAccount: 'Move: pick messages from a single account',
   },
   move: {
     action: 'Move to a folder…',

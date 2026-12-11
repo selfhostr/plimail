@@ -256,6 +256,8 @@ const state = {
   labels: new Map<string, string[]>(),
   /** The user's labels (`labels.list`), reset to the two the fixtures start with. */
   labelDefs: [] as MockLabel[],
+  /** Copies a move to another account made there: a new message with a new id, as the destination's sync files it. */
+  copies: [] as Mail[],
 };
 
 export type MockLabel = { id: string; name: string; color: string; keyword: string; created_at: string };
@@ -290,6 +292,7 @@ export function resetMailMock() {
   state.muted.clear();
   state.labels.clear();
   state.labelDefs = SEED_LABELS.map((l) => ({ ...l }));
+  state.copies = [];
 }
 
 export function folderOf(m: Mail): string {
@@ -297,7 +300,7 @@ export function folderOf(m: Mail): string {
 }
 
 function live(): Mail[] {
-  return mails.filter((m) => !state.gone.has(m.id));
+  return [...mails, ...state.copies].filter((m) => !state.gone.has(m.id));
 }
 
 export function findMail(messageId: string): Mail | undefined {
@@ -604,6 +607,22 @@ export function removeMail(messageId: string) {
 
 export function moveMail(messageId: string, folder: string) {
   state.folder.set(messageId, folder);
+}
+
+/**
+ * A move to another account (`mail.bulkMoveToAccount`): the message leaves its account and a copy with a new id
+ * lands in `folder` of `accountId`, read and starred as it was. The new id, or null for an unknown message or account.
+ */
+export function moveMailToAccount(messageId: string, accountId: string, folder: string): string | null {
+  const m = findMail(messageId);
+  const to = accounts.find((a) => a.id === accountId);
+  if (!m || !to) return null;
+  const copy: Mail = { ...m, id: id(90_000 + state.copies.length), account: to, folder };
+  state.read.set(copy.id, isRead(m));
+  state.starred.set(copy.id, isStarred(m));
+  state.copies.push(copy);
+  state.gone.add(messageId);
+  return copy.id;
 }
 
 /** A folder moved or renamed on the server: its mail, and its subfolders' mail, follow it. */

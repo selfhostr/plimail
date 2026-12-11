@@ -136,6 +136,25 @@ export const mailExtraHandlers = [
     for (const id of moved) mail.moveMail(id, folder);
     return HttpResponse.json({ ok: true, moved });
   }),
+  http.post(path('mail.bulkMoveToAccount'), async ({ request }) => {
+    const { ids, accountId, folder } = await json<{ ids: string[]; accountId: string; folder: string }>(
+      request,
+    );
+    if (!fx.accounts.some((a) => a.id === accountId))
+      return HttpResponse.json({ error: 'Account not found' }, { status: 404 });
+    if (!foldersOf(accountId).some((f) => f.path === folder))
+      return HttpResponse.json({ error: 'Invalid destination folder' }, { status: 400 });
+    const moved: string[] = [];
+    const failed: { id: string; reason: string }[] = [];
+    for (const id of ids) {
+      const m = mail.findMail(id);
+      if (!m) failed.push({ id, reason: 'not_found' });
+      else if (m.account.id === accountId) failed.push({ id, reason: 'same_account' });
+      else if (mail.moveMailToAccount(id, accountId, folder)) moved.push(id);
+      else failed.push({ id, reason: 'append_failed' });
+    }
+    return HttpResponse.json({ ok: true, moved, failed });
+  }),
   http.post(path('mail.snooze'), async ({ params, request }) => {
     const id = String(params.id);
     if (!mail.findMail(id)) return notFound();

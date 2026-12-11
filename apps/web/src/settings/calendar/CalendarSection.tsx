@@ -171,6 +171,7 @@ function Calendars() {
 function Display() {
   const prefs = useCalendarPrefs();
   const writable = (useCalendars().data ?? []).filter((cal) => !cal.readOnly && !cal.ignored);
+  const visible = (useCalendars().data ?? []).filter((cal) => !cal.ignored);
   const save = useSetCalendarPref();
   const zones = useMemo(() => {
     let list: string[] = [];
@@ -214,6 +215,21 @@ function Display() {
           />
         )}
       </ControlRow>
+      <ControlRow label={c.upcoming} info={c.upcomingHint}>
+        {(aria) => <Toggle {...aria} checked={prefs.upcomingEnabled} onChange={save.setUpcoming} />}
+      </ControlRow>
+      {prefs.upcomingEnabled && (
+        <ControlRow label={c.upcomingSource}>
+          {(aria) => (
+            <Select
+              {...aria}
+              value={visible.some((cal) => cal.id === prefs.upcomingCalendarId) ? prefs.upcomingCalendarId : ''}
+              onChange={save.setUpcomingCalendar}
+              options={[{ value: '', label: c.allCalendars }, ...visible.map((cal) => ({ value: cal.id, label: cal.name }))]}
+            />
+          )}
+        </ControlRow>
+      )}
       <ControlRow label={c.tasks}>
         {(aria) => <Toggle {...aria} checked={prefs.tasksEnabled} onChange={save.setTasks} />}
       </ControlRow>

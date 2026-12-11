@@ -14,6 +14,7 @@ export const part1: Pick<
   | 'today'
   | 'tomorrow'
   | 'profile'
+  | 'profileBy'
   | 'apps'
   | 'mail'
   | 'calendar'
@@ -46,11 +47,12 @@ export const part1: Pick<
   mailboxes: 'Caselle di posta',
   upcoming: 'In arrivo',
   upcomingEmpty: 'Niente questa settimana.',
-  upcomingFilter: { label: 'Calendari del riquadro «In arrivo»', all: 'Tutti i calendari' },
+  upcomingFilter: { label: 'Calendari del riquadro «In arrivo»', all: 'Tutti i calendari', hide: 'Nascondi' },
   upcomingUnavailable: 'Calendario non disponibile.',
   today: 'Oggi',
   tomorrow: 'Domani',
   profile: 'Profilo e impostazioni',
+  profileBy: 'di Plimail',
   apps: 'App',
   mail: 'Posta',
   calendar: 'Calendario',

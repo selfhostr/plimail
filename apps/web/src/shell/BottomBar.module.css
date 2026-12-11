@@ -9,6 +9,38 @@
   border-top: 1px solid var(--c-line);
 }
 
+.who {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+
+/* Under the name: the avatar's width and the profile button's padding and gap put it in line with the name. */
+.by {
+  padding-left: calc(var(--space-4) + var(--size-avatar) + var(--space-4));
+  color: var(--c-ink-3);
+  font-size: 11px;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  outline: none;
+}
+
+.by:hover {
+  color: var(--c-ink-2);
+  text-decoration: underline;
+}
+
+.by:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 1px;
+  border-radius: var(--radius-item);
+}
+
 .profile {
   display: flex;
   border: 0;
@@ -19,7 +51,7 @@
   align-items: center;
   gap: var(--space-4);
   min-width: 0;
-  height: var(--size-primary-button);
+  height: calc(var(--size-primary-button) - 4px);
   padding: 0 var(--space-4);
   border-radius: var(--radius-control);
   color: var(--c-ink);
@@ -64,7 +96,8 @@
 
 /* Very narrow: the initial alone. */
 @container (max-width: 200px) {
-  .name {
+  .name,
+  .by {
     display: none;
   }
 }
@@ -85,7 +118,8 @@
   gap: var(--space-2);
 }
 
-:global([data-compact]) .name {
+:global([data-compact]) .name,
+:global([data-compact]) .by {
   display: none;
 }
 

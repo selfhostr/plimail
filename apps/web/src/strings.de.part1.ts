@@ -14,6 +14,7 @@ export const part1: Pick<
   | 'today'
   | 'tomorrow'
   | 'profile'
+  | 'profileBy'
   | 'apps'
   | 'mail'
   | 'calendar'
@@ -46,11 +47,12 @@ export const part1: Pick<
   mailboxes: 'Postfächer',
   upcoming: 'Demnächst',
   upcomingEmpty: 'Diese Woche nichts.',
-  upcomingFilter: { label: 'Kalender der Kachel «Demnächst»', all: 'Alle Kalender' },
+  upcomingFilter: { label: 'Kalender der Kachel «Demnächst»', all: 'Alle Kalender', hide: 'Ausblenden' },
   upcomingUnavailable: 'Kalender nicht verfügbar.',
   today: 'Heute',
   tomorrow: 'Morgen',
   profile: 'Profil und Einstellungen',
+  profileBy: 'von Plimail',
   apps: 'Apps',
   mail: 'E-Mail',
   calendar: 'Kalender',

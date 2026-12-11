@@ -151,22 +151,38 @@ describe('notification centre', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Vider' }));
     expect(await within(dialog).findByText('Rien à signaler.')).toBeTruthy();
 
-    // Cleared stays cleared: with nothing left to list, the row takes no room.
+    // Cleared stays cleared: the bell stays in the bottom bar, without its dot.
     unmount();
-    await expectNoRow();
+    await expectQuietBell();
   });
 
-  it('takes no room when there is nothing to report', async () => {
+  it('puts the bell in the bottom bar, between the profile and the apps, with a dot while something is unread', async () => {
+    await renderApp('/mail');
+    const bell = await screen.findByRole('button', { name: /^Notifications ?, 4 non lues$/ });
+    expect(bell.querySelector('[data-unread-dot]')).not.toBeNull();
+    const profile = screen.getByRole('button', { name: /^Noé ?Profil et réglages$/ });
+    const apps = screen.getByRole('navigation', { name: 'Applications' });
+    expect(profile.compareDocumentPosition(bell) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(bell.compareDocumentPosition(apps) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Not under the « À venir » tile any more.
+    expect(
+      within(screen.getByRole('region', { name: 'À venir' })).queryByRole('button', {
+        name: /^Notifications/,
+      }),
+    ).toBeNull();
+    expect(bell.closest('[class*="hideCompact"]')).toBeNull();
+  });
+
+  it('keeps the bell, without a dot, when there is nothing to report', async () => {
     setSyncScenario('calm');
-    await expectNoRow();
+    await expectQuietBell();
   });
 });
 
-async function expectNoRow() {
+async function expectQuietBell() {
   await renderApp('/mail');
   const nav = screen.getByRole('navigation', { name: 'Boîtes aux lettres' });
   await within(nav).findByRole('button', { name: /^Gmail/ });
-  await expect(
-    waitFor(() => screen.getByRole('button', { name: /^Notifications/ }), { timeout: 600 }),
-  ).rejects.toThrow();
+  const bell = await screen.findByRole('button', { name: 'Notifications' });
+  expect(bell.querySelector('[data-unread-dot]')).toBeNull();
 }

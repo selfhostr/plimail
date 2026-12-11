@@ -8,6 +8,8 @@ export type CalendarPrefs = {
   weekStart: WeekStart;
   defaultCalendarId: string;
   tasksEnabled: boolean;
+  upcomingEnabled: boolean;
+  upcomingCalendarId: string;
 };
 
 export function browserTimezone(): string {
@@ -26,6 +28,8 @@ export function useCalendarPrefs(): CalendarPrefs {
     weekStart: p?.weekStart ?? 'monday',
     defaultCalendarId: p?.defaultCalendarId ?? '',
     tasksEnabled: p?.tasksEnabled === true,
+    upcomingEnabled: p?.upcomingEnabled !== false,
+    upcomingCalendarId: p?.upcomingCalendarId ?? '',
   };
 }
 
@@ -35,6 +39,8 @@ export function useSetCalendarPref() {
   return {
     error: patch.isError,
     setTimezone: (calendarTimezone: string) => patch.mutate({ calendarTimezone }),
+    setUpcoming: (upcomingEnabled: boolean) => patch.mutate({ upcomingEnabled }),
+    setUpcomingCalendar: (upcomingCalendarId: string) => patch.mutate({ upcomingCalendarId }),
     setTasks: (tasksEnabled: boolean) => patch.mutate({ tasksEnabled }),
     setWeekStart: (weekStart: WeekStart) => patch.mutate({ weekStart }),
     /** An empty id goes back to « the last calendar used ». */

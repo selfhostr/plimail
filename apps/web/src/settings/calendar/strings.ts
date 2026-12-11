@@ -21,5 +21,9 @@ export const c = defineStrings('settings.calendar.strings.c', {
   defaultCalendar: 'Agenda par défaut',
   defaultCalendarHint: "Celui d'un nouvel événement. Sinon, le dernier agenda utilisé.",
   tasks: 'Afficher les tâches',
+  upcoming: 'Afficher « À venir »',
+  upcomingHint: 'Dans la barre latérale de la messagerie, sous les dossiers.',
+  upcomingSource: 'Agenda de « À venir »',
+  allCalendars: 'Tous les agendas',
   lastUsed: 'Le dernier utilisé',
 });

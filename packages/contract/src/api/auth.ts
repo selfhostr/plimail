@@ -161,6 +161,8 @@ export const Preferences = z.object({
   defaultCalendarId: z.string().optional(),
   /** New key: the one calendar the « À venir » tile of the mail screen lists. Absent or empty: all the visible calendars. */
   upcomingCalendarId: z.string().optional(),
+  /** New key: whether the « À venir » tile of the mail sidebar is shown. Absent: on. */
+  upcomingEnabled: z.boolean().optional(),
   /** New key: whether the Tâches screen is on (nav, palette, shortcuts, `/tasks`). Absent: off. */
   tasksEnabled: z.boolean().optional(),
   /** New key: the user's saved searches ("smart folders"), replaced as a whole. Absent: none. */

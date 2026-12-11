@@ -5,6 +5,7 @@ import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../app/api.ts';
 import * as fx from '../mocks/fixtures.ts';
+import { resetPreferences } from '../mocks/handlers.ts';
 import { server } from '../mocks/server.ts';
 import { renderApp } from '../test/renderApp.tsx';
 import { appOf } from './Shell.tsx';
@@ -161,6 +162,8 @@ describe('mail sidebar', () => {
 });
 
 describe('upcoming', () => {
+  afterEach(() => resetPreferences());
+
   it('lists the next events with their day and time', async () => {
     await renderApp('/mail');
     const region = screen.getByRole('region', { name: 'À venir' });
@@ -182,7 +185,7 @@ describe('upcoming', () => {
       within(menu)
         .getAllByRole('menuitemradio')
         .map((i) => i.textContent),
-    ).toEqual(['Tous les agendas', 'Perso', 'selfhostr', 'Famille', 'Jours fériés']);
+    ).toEqual(['Tous les agendas', 'Perso', 'selfhostr', 'Famille', 'Jours fériés', 'Masquer']);
     await user.click(within(menu).getByRole('menuitemradio', { name: 'selfhostr' }));
     await waitFor(() =>
       expect(
@@ -193,6 +196,30 @@ describe('upcoming', () => {
     );
     const prefs = await api.call(route('auth.getPreferences'), {});
     expect(prefs.upcomingCalendarId).toBe(fx.calendars[1]?.id);
+  });
+
+  it('is on by default', async () => {
+    await renderApp('/mail');
+    expect(screen.getByRole('region', { name: 'À venir' })).toBeTruthy();
+  });
+
+  it('goes away when the preference says so', async () => {
+    await api.call(route('auth.patchPreferences'), { body: { upcomingEnabled: false } });
+    await renderApp('/mail');
+    await screen.findByRole('navigation', { name: 'Boîtes aux lettres' });
+    await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ });
+    expect(screen.queryByRole('region', { name: 'À venir' })).toBeNull();
+  });
+
+  it('hides itself from its own menu', async () => {
+    const user = userEvent.setup();
+    await renderApp('/mail');
+    const region = screen.getByRole('region', { name: 'À venir' });
+    await user.click(await within(region).findByRole('button', { name: 'Agendas de la tuile « À venir »' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Masquer' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'À venir' })).toBeNull());
+    const prefs = await api.call(route('auth.getPreferences'), {});
+    expect(prefs.upcomingEnabled).toBe(false);
   });
 
   it('collapses', async () => {
@@ -224,6 +251,14 @@ describe('bottom bar', () => {
       ['Contacts', null],
       ['Tâches', null],
     ]);
+  });
+
+  it('says « par Plimail » under the name, as a link to the site', async () => {
+    await renderApp('/mail');
+    const by = await screen.findByRole('link', { name: 'par Plimail' });
+    expect(by.textContent).toBe('par Plimail');
+    expect(by.getAttribute('href')).toBe('https://plimail.kxn.ch');
+    expect(by.getAttribute('rel')).toContain('noreferrer');
   });
 
   it('switches app: the left column follows', async () => {

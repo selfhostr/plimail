@@ -124,33 +124,26 @@ export function useNotices() {
 }
 
 /**
- * A row at the foot of the left column, above the profile, shown only while something is listed: a bell, the
- * word, and the unread count. Nothing to report takes no room.
+ * The bell of the bottom bar, between the profile and the apps: an icon, a red dot that pulses while something
+ * is unread, and the list in a popover above it.
  */
 export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const { notices, unread, markAllRead, clear, markRead } = useNotices();
   const now = useNow();
   const titleId = useId();
-  // Kept while open, so that clearing the list shows "Rien à signaler." instead of closing under the pointer.
-  if (notices.length === 0 && !open) return null;
   return (
     <DialogTrigger isOpen={open} onOpenChange={setOpen}>
-      <AriaButton className={s.bell}>
+      <AriaButton
+        className={s.bell}
+        aria-label={`${ts.notices.button}${unread > 0 ? ts.notices.unreadSuffix(unread) : ''}`}
+      >
         <IconBell />
-        <span className={s.bellLabel}>{ts.notices.button}</span>
-        {unread > 0 && (
-          <>
-            <span aria-hidden="true" className={s.bellCount}>
-              {unread}
-            </span>
-            <span className="sr-only">{ts.notices.unreadSuffix(unread)}</span>
-          </>
-        )}
+        {unread > 0 && <span aria-hidden="true" className={s.bellDot} data-unread-dot="" />}
       </AriaButton>
       {/* Inside `main`, as everything on the page must be (axe `region`). */}
       <Popover
-        placement="top start"
+        placement="top"
         offset={8}
         className={s.popover}
         UNSTABLE_portalContainer={document.getElementById('main') ?? undefined}

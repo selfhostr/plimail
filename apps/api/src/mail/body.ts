@@ -7,6 +7,7 @@ import {
   blockRemoteImages,
   detectInlinePgp,
   dropLocalImageRefs,
+  isStoredBody,
   keepBodySettled,
   needsCidRefetch,
   needsImageRefetch,
@@ -296,12 +297,11 @@ export function needsRepair(row: BodyRow): boolean {
 }
 
 /**
- * A body was fetched and stored: HTML, text, or only attachments (an S/MIME or PGP encrypted message
- * has no text part). The sync never writes `attachments`, so a non-empty list means a stored body,
- * as the engine's body service counts it.
+ * A body was fetched and stored, as the engine's body service counts it (`isStoredBody`). Not the attachment
+ * list alone: the old backend's sync wrote one before any body was fetched, and counting it hid the text of
+ * every such message behind its files. A body of attachments only is stored with an empty text instead.
  */
-export const hasStoredBody = (row: BodyRow) =>
-  row.body_html !== null || row.body_text !== null || attachmentsOf(row.attachments).length > 0;
+export const hasStoredBody = (row: BodyRow) => isStoredBody({ html: row.body_html, text: row.body_text });
 
 const CID_REF = /(["'(]\s*)cid:([^"'()\s>]+)/gi;
 
@@ -552,7 +552,8 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
     darkCss,
     lightOnly,
     inlineImagesFitted: false,
-    text: row.body_text,
+    // '' marks a body of attachments only as fetched (storeBody); there is no text to show.
+    text: row.body_text || null,
     attachments: attachmentsOf(row.attachments),
     pgp: pgpOf(row),
     hasBlockedRemoteImages: hasBlocked,

@@ -35,6 +35,15 @@ export default defineFixtures({
   'mail.bulkMove': {
     body: async (ctx) => ({ ids: [(await seeded(ctx, 'spare-move')).id], folder: 'Archive' }),
   },
+  // The run has one mail account: a message already in it is answered `same_account` and left alone.
+  'mail.bulkMoveToAccount': {
+    body: async (ctx) => ({
+      ids: [(await seeded(ctx, 'plain')).id],
+      accountId: ctx.account.id,
+      folder: 'Archive',
+    }),
+    legacySkip: 'new route: the old backend has none',
+  },
   'mail.bulkArchive': {
     body: async (ctx) => ({ ids: [(await seeded(ctx, 'spare-archive')).id] }),
   },

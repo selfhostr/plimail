@@ -72,6 +72,7 @@ const plain: Record<string, readonly Rejection[]> = {
   'mail.bulkStar': [empty()],
   'mail.bulkDelete': [empty()],
   'mail.bulkMove': [empty()],
+  'mail.bulkMoveToAccount': [empty(), noAccountBody({ ids: [NO], folder: 'INBOX' })],
   'mail.bulkArchive': [empty()],
   'mail.markAllRead': [empty(), noAccount()],
   'mail.createFolder': [empty()],

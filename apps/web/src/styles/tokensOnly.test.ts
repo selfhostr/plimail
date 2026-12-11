@@ -11,6 +11,8 @@ const root = join(import.meta.dirname, '..');
 const ALLOWED: Record<string, string[]> = {
   // The page behind a previewed PDF: the viewer draws white sheets, in either theme.
   'screens/mail/Preview.module.css': ['#ffffff'],
+  // The sheets of the attachment viewer: a document page is white in either theme, as on paper.
+  'screens/mail/preview/Viewer.module.css': ['#fff', '#fff'],
   // The theme cards of the first-run flow draw each theme as it is, whatever the theme in use.
   'onboarding/Onboarding.module.css': [
     '#fcfcfc',

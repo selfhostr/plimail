@@ -6,7 +6,14 @@ import { ApiError, NetworkError, route } from '@plimail/client';
 import { cx, IconButton, NavItem, type NavItemProps } from '@plimail/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { type KeyboardEvent, type ReactNode, type RefObject, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useRef,
+  useState,
+} from 'react';
 import { Menu, MenuItem, Popover } from 'react-aria-components';
 import { AccountDot } from '../../accounts/AccountDot.tsx';
 import { api, type Folder, useAccounts, useFolders, useUnreadCounts } from '../../app/api.ts';
@@ -303,16 +310,53 @@ function RenameField({
   );
 }
 
-/** One folder of an account in the left column. */
+/**
+ * A row moved by the keyboard is taken out of the page and put back by React, which drops the focus: it goes back
+ * to the row once the column has re-rendered, unless the user has gone somewhere else meanwhile.
+ */
+export function keepFocus(el: HTMLElement, tries = 10) {
+  setTimeout(() => {
+    if (!el.isConnected) return;
+    const at = document.activeElement;
+    if (at === null || at === document.body) el.focus();
+    if (tries > 1 && document.activeElement === el) keepFocus(el, tries - 1);
+  }, 30);
+}
+
+/** A subfolder's name steps in a little per level, before the name: its icon stays in the column of the others. */
+export function NameIndent({ depth }: { depth: number }) {
+  if (depth <= 0) return null;
+  return (
+    <span
+      aria-hidden="true"
+      data-indent={depth}
+      className={f.indent}
+      style={{ '--depth': depth } as CSSProperties}
+    />
+  );
+}
+
+/** "Monter" and "Descendre" of a row the user can reorder; null where the row cannot go further. */
+export type Reorder = { up: (() => void) | null; down: (() => void) | null };
+
+/**
+ * One folder of an account in the left column. `depth` indents the name only: the icons of every level stay in
+ * one column. `reorder` adds "Monter" and "Descendre" to the menu, and Alt + arrow up or down on the row.
+ */
 export function FolderNavItem({
   folder,
   accountName,
   accountColor,
+  depth = 0,
+  reorder,
   ...nav
-}: { folder: Folder; accountName?: string; accountColor?: string } & Omit<
-  Extract<NavItemProps, { variant?: 'item' }>,
-  'children'
->) {
+}: {
+  folder: Folder;
+  accountName?: string;
+  accountColor?: string | undefined;
+  depth?: number;
+  reorder?: Reorder | undefined;
+} & Omit<Extract<NavItemProps, { variant?: 'item' }>, 'children'>) {
   const label = folderLabel(folder);
   const role = folderRole(folder);
   const { isOver, dropProps } = useFolderDrop(folder.account_id, folder.path, label);
@@ -339,6 +383,12 @@ export function FolderNavItem({
       ? [
           { id: 'rename', text: a.rename, icon: 'rename' as const },
           { id: 'move', text: a.move, icon: 'move' as const },
+        ]
+      : []),
+    ...(reorder
+      ? [
+          { id: 'up', text: a.moveUp, icon: 'up' as const, disabled: !reorder.up },
+          { id: 'down', text: a.moveDown, icon: 'down' as const, disabled: !reorder.down },
         ]
       : []),
     { id: 'read', text: a.markAllRead, icon: 'read', disabled: folder.unread_count === 0 },
@@ -376,6 +426,16 @@ export function FolderNavItem({
         items={items}
         className={isOver ? f.dropping : undefined}
         onKey={(e) => {
+          if (reorder && e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+            e.preventDefault();
+            e.stopPropagation();
+            const move = e.key === 'ArrowUp' ? reorder.up : reorder.down;
+            if (move && e.target instanceof HTMLElement) {
+              move();
+              keepFocus(e.target);
+            }
+            return;
+          }
           if (e.key !== 'F2' || !own || renaming) return;
           e.preventDefault();
           setRenaming(true);
@@ -384,6 +444,8 @@ export function FolderNavItem({
           if (id === 'create') open({ kind: 'create', parentPath: folder.path, parentLabel: label });
           else if (id === 'rename') setRenaming(true);
           else if (id === 'move') setMoving(true);
+          else if (id === 'up') reorder?.up?.();
+          else if (id === 'down') reorder?.down?.();
           else if (id === 'read') void actions.markAllRead(folder);
           else if (id === 'delete') open({ kind: 'delete' });
           else if (id === 'empty') open({ kind: 'empty' });
@@ -414,7 +476,8 @@ export function FolderNavItem({
               }}
             />
           ) : (
-            <NavItem {...nav}>
+            <NavItem {...nav} aria-keyshortcuts={reorder ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}>
+              <NameIndent depth={depth} />
               {label}
               {accountName ? (
                 <span className={f.account}>

@@ -61,6 +61,8 @@ export type TreeRow<F> = {
   depth: number;
   /** Has at least one row below it. */
   expandable: boolean;
+  /** The path of the row it sits under, null at the top level: the rows that share it are its siblings. */
+  parent: string | null;
 };
 
 type TreeFolder = Pick<Folder, 'path' | 'special_use' | 'no_select' | 'delimiter'>;
@@ -80,12 +82,15 @@ function nearestParent(path: string, delimiter: string | null, known: Set<string
  * The sidebar as a tree: special folders stay at the top level in their fixed order; every other folder
  * goes under its nearest ancestor the server lists, by the delimiter the server reported. Parents that
  * cannot be opened (\Noselect) stay as rows to expand, but only when something selectable is under them.
- * `collapsed` holds the paths whose children are hidden. A row is returned with its depth, in display order.
+ * `collapsed` holds the paths whose children are hidden. `order` is the order the user gave by hand (the
+ * `folderOrder` preference): among siblings, the paths it lists come first, in its order, then the others as
+ * above. A row is returned with its depth and parent, in display order.
  */
 export function folderTree<F extends TreeFolder>(
   list: F[],
   collapsed: ReadonlySet<string>,
   alwaysOpen: ReadonlySet<string> = new Set(),
+  order: readonly string[] = [],
 ): TreeRow<F>[] {
   const flat = sidebarFolders(list);
   const topLevel = new Set(
@@ -121,15 +126,19 @@ export function folderTree<F extends TreeFolder>(
     return a.path.localeCompare(b.path);
   });
   for (const f of ordered) place(f);
+  // A stable sort: the folders the user never placed keep the order above, after the placed ones.
+  const userRank = new Map(order.map((p, i) => [p, i]));
+  const byUser = (a: F, b: F) =>
+    (userRank.get(a.path) ?? Number.MAX_SAFE_INTEGER) - (userRank.get(b.path) ?? Number.MAX_SAFE_INTEGER);
   const rows: TreeRow<F>[] = [];
-  const walk = (f: F, depth: number) => {
-    const kids = children.get(f.path) ?? [];
-    rows.push({ folder: f, depth, expandable: kids.length > 0 });
+  const walk = (f: F, depth: number, parent: string | null) => {
+    const kids = (children.get(f.path) ?? []).sort(byUser);
+    rows.push({ folder: f, depth, expandable: kids.length > 0, parent });
     if (kids.length > 0 && (!collapsed.has(f.path) || alwaysOpen.has(f.path))) {
-      for (const k of kids) walk(k, depth + 1);
+      for (const k of kids) walk(k, depth + 1, f.path);
     }
   };
-  for (const f of roots) walk(f, 0);
+  for (const f of roots.sort(byUser)) walk(f, 0, null);
   return rows;
 }
 

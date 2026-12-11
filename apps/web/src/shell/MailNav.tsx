@@ -714,9 +714,7 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
             }}
           >
             <IconFolder />
-            <span className={s.noselectLabel}>
-              {folderLabel(f)}
-            </span>
+            <span className={s.noselectLabel}>{folderLabel(f)}</span>
           </AriaButton>
         ) : (
           <FolderNavItem

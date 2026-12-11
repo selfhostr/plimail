@@ -8,6 +8,9 @@ const PIXEL =
 const pushEndpoint = (ctx: Ctx) => `https://push.invalid/contract/${ctx.runId}`;
 const totpUser = async (ctx: Ctx) => (await invitedUser(ctx, 'totp')).client;
 const credentials = (ctx: Ctx) => ({ username: ctx.admin.username, password: ctx.admin.password });
+/** A user who asks for their own deletion; it is cancelled at once (the real one would come after 7 days). */
+const deletionUser = async (ctx: Ctx) => (await invitedUser(ctx, 'deletion')).client;
+const NEW_ROUTE = 'new route: the old backend has none';
 
 /**
  * Fixtures of the auth, totp, passkeys and oidc routes, by route id. See e2e/README.md.
@@ -147,6 +150,34 @@ export default defineFixtures({
       },
     },
   ],
+  'auth.deletionStatus': { client: deletionUser, legacySkip: NEW_ROUTE },
+  'auth.scheduleDeletion': [
+    {
+      // The run's admin is the instance's only one.
+      name: 'last administrator',
+      body: (ctx) => ({ password: ctx.admin.password, confirmation: 'supprimer' }),
+      expectStatus: 409,
+      legacySkip: NEW_ROUTE,
+    },
+    {
+      name: 'wrong password',
+      client: deletionUser,
+      body: { password: 'not-the-password', confirmation: 'supprimer' },
+      expectStatus: 403,
+      legacySkip: NEW_ROUTE,
+    },
+    {
+      name: 'ok, then cancelled',
+      client: deletionUser,
+      body: { password: INVITED_PASSWORD, confirmation: 'supprimer' },
+      after: async (ctx) => {
+        const cancelled = await (await deletionUser(ctx)).request('DELETE', '/api/auth/account/deletion');
+        if (cancelled.status !== 200) throw new Error(`cancelling the deletion answered ${cancelled.status}`);
+      },
+      legacySkip: NEW_ROUTE,
+    },
+  ],
+  'auth.cancelDeletion': { client: deletionUser, legacySkip: NEW_ROUTE },
   'auth.forgotPassword': {
     anonymous: true,
     // No system email is configured at that point: nothing is sent.

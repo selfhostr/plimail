@@ -99,6 +99,11 @@ export const d: Shape<typeof fr> = {
   typeLabel: 'Digita “elimina” per confermare',
   deleteConfirm: 'Elimina il mio account',
   wrongPassword: 'Password errata.',
+  codeLabel: 'Codice dell’app o codice di recupero',
+  wrongCode: 'Questo codice non è corretto.',
+  noPassword: 'Il tuo account accede senza password: chiedi a un amministratore di eliminarlo.',
+  lastAdmin:
+    'Sei l’ultimo amministratore di questo server. Nomina un altro amministratore prima di eliminare il tuo account.',
   tooMany: 'Troppi tentativi. Riprova tra qualche minuto.',
   deleteError: 'Impossibile programmare l’eliminazione.',
   scheduled: (date: string) => `Eliminazione programmata per il ${date}`,

@@ -37,7 +37,8 @@ export async function emlMarkup(bytes: Uint8Array, labels: EmlLabels): Promise<s
   const PostalMime = (await import('postal-mime')).default;
   const mail = await PostalMime.parse(bytes);
   const rows: [string, string][] = [
-    [labels.subject, mail.subject ?? ''],
+    // A subject may come decomposed (e + U+0301): shown and searched as one letter.
+    [labels.subject, (mail.subject ?? '').normalize('NFC')],
     [labels.from, addresses(mail.from ? [mail.from as Addr] : [])],
     [labels.to, addresses(mail.to as Addr[] | undefined)],
     [labels.cc, addresses(mail.cc as Addr[] | undefined)],

@@ -323,25 +323,16 @@ export function keepFocus(el: HTMLElement, tries = 10) {
   }, 30);
 }
 
-/** A subfolder's name steps in a little per level, before the name: its icon stays in the column of the others. */
-export function NameIndent({ depth }: { depth: number }) {
-  if (depth <= 0) return null;
-  return (
-    <span
-      aria-hidden="true"
-      data-indent={depth}
-      className={f.indent}
-      style={{ '--depth': depth } as CSSProperties}
-    />
-  );
-}
+/** How far a subfolder steps in per level: icon, name and the arrow that opens it move together. */
+export const indent = (depth: number): CSSProperties => ({
+  paddingLeft: `calc(${Math.max(depth, 0)} * var(--space-10))`,
+});
 
 /** "Monter" and "Descendre" of a row the user can reorder; null where the row cannot go further. */
 export type Reorder = { up: (() => void) | null; down: (() => void) | null };
 
 /**
- * One folder of an account in the left column. `depth` indents the name only: the icons of every level stay in
- * one column. `reorder` adds "Monter" and "Descendre" to the menu, and Alt + arrow up or down on the row.
+ * One folder of an account in the left column. `depth` indents the whole row, icon and name together. `reorder` adds "Monter" and "Descendre" to the menu, and Alt + arrow up or down on the row.
  */
 export function FolderNavItem({
   folder,
@@ -465,7 +456,12 @@ export function FolderNavItem({
           ) : null
         }
       >
-        <div className={f.drop} {...dropProps}>
+        <div
+          className={f.drop}
+          style={indent(depth)}
+          data-indent={depth > 0 ? depth : undefined}
+          {...dropProps}
+        >
           {renaming ? (
             <RenameField
               folder={folder}
@@ -477,7 +473,6 @@ export function FolderNavItem({
             />
           ) : (
             <NavItem {...nav} aria-keyshortcuts={reorder ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}>
-              <NameIndent depth={depth} />
               {label}
               {accountName ? (
                 <span className={f.account}>

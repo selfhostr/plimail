@@ -1,4 +1,5 @@
 import PlimailKit
+import PlimailWidgetData
 import SwiftUI
 
 /// The "Mois" view, as Calendar draws it: the months one under the other, week by week, in a single scroll; the
@@ -38,6 +39,7 @@ struct AgendaMonthScroll: View {
     }
 
     private var calendar: Calendar { .current }
+    @Environment(\.timeFormat) private var timeFormat
 
     var body: some View {
         GeometryReader { geometry in
@@ -173,7 +175,7 @@ struct AgendaMonthScroll: View {
                 .plimailFont(11, weight: .semibold)
                 .foregroundStyle(tint.ink)
                 .lineLimit(2)
-            Text(agendaClock(event.start, calendar: calendar))
+            Text(agendaClock(event.start, calendar: calendar, format: timeFormat))
                 .plimailFont(11, digits: true)
                 .foregroundStyle(tint.ink.opacity(0.85))
                 .lineLimit(1)

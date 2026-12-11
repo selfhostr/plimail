@@ -62,7 +62,9 @@ private func snapshot(personalUnread: Int? = 3, workUnread: Int? = 1, hidesConte
     @Test func upcomingDropsWhatIsOverAndKeepsWhatIsUnderWay() {
         let shot = snapshot()
         #expect(shot.upcoming(at: base, limit: 5).map(\.id) == ["now", "later"])
-        #expect(shot.agendaChanges(after: base, limit: 5) == [base.addingTimeInterval(1800), base.addingTimeInterval(10_800)])
+        #expect(
+            shot.agendaChanges(after: base, limit: 5)
+                == [base.addingTimeInterval(1800), base.addingTimeInterval(7200), base.addingTimeInterval(10_800)])
     }
 
     @Test func hiddenContentKeepsSendersSubjectsEventsAndTasksOut() {

@@ -4,7 +4,7 @@
 import type { PreviewKind } from '../attachmentFiles.ts';
 import { decodeText } from './decode.ts';
 
-export type Thumbnail = { kind: 'image'; url: string } | { kind: 'text'; lines: string[] };
+export type Thumbnail = { kind: 'image'; url: string; blob: Blob } | { kind: 'text'; lines: string[] };
 
 const MAX_LINES = 6;
 const MAX_LINE = 48;
@@ -52,7 +52,7 @@ export async function firstPageThumbnail(
         await page.render({ canvas, viewport }).promise;
         const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'));
         if (!blob || aborted(signal)) return null;
-        return { kind: 'image', url: URL.createObjectURL(blob) };
+        return { kind: 'image', url: URL.createObjectURL(blob), blob };
       } finally {
         destroy();
       }

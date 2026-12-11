@@ -7,7 +7,6 @@ import {
   IconArchive,
   IconButton,
   IconChevronDown,
-  IconDownload,
   IconMail,
   IconTrash,
   Skeleton,
@@ -15,7 +14,6 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import {
   createContext,
-  type MouseEvent,
   type ReactNode,
   Suspense,
   useContext,
@@ -35,7 +33,7 @@ import {
 } from 'react-aria-components';
 import { AccountTag, accountMarks } from '../../accounts/AccountDot.tsx';
 import { api, useAccounts } from '../../app/api.ts';
-import { IcsAttachmentButton, InvitationCard, load, PgpHost, ReadAssistantHost } from '../../app/lazy.ts';
+import { InvitationCard, load, PgpHost, ReadAssistantHost } from '../../app/lazy.ts';
 import type { PgpPart } from '../../pgp/PgpReader.tsx';
 import { useReactions } from '../../reactions/queries.ts';
 import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
@@ -44,15 +42,14 @@ import { type NotifyMenuKey, useNotifyMenu } from '../../settings/notifications/
 import { usePatchPreferences } from '../../settings/prefs.ts';
 import { t } from '../../strings.ts';
 import { usePublishDockMail } from '../ai/dock.ts';
-import { isIcsAttachment } from '../calendar/isIcs.ts';
 import { textToParagraphs } from '../compose/mailto.ts';
 import { openCompose } from '../compose/store.ts';
 import { AttachmentPreview } from './AttachmentPreviewLazy.tsx';
-import { AttachmentTile } from './AttachmentTile.tsx';
 import { type ExtraKey, extraItems, printItems, useExtra, useIsJunk } from './actions/ExtraHost.tsx';
 import { MenuIcon } from './actions/MenuIcon.tsx';
 import { targetOf } from './actions/target.ts';
-import { type Attachment, attachmentUrl, inlineUrl, previewKind } from './attachmentFiles.ts';
+import { type Attachment, attachmentUrl } from './attachmentFiles.ts';
+import { AttachmentBlock, AttachmentJump } from './attachments/AttachmentBlock.tsx';
 import { useAutoRead } from './autoRead.ts';
 import { BodyFrame, type BodyTheme, openLink } from './BodyFrame.tsx';
 import type { Detail, ThreadMsg } from './cache.ts';
@@ -90,9 +87,8 @@ import s from './ReadingPane.module.css';
 import { ReadReceipt } from './Receipt.tsx';
 import { appBodyTheme, readReadingTheme, saveReadingTheme } from './readingTheme.ts';
 import { attachmentRisk, plainName, saveFile } from './safety/attachments.ts';
-import { IconAlert, IconShieldCheck } from './safety/icons.tsx';
+import { IconShieldCheck } from './safety/icons.tsx';
 import type { LinkInfo } from './safety/links.ts';
-import safety from './safety/Safety.module.css';
 import {
   type DownloadAsk,
   DownloadDialog,
@@ -105,6 +101,7 @@ import {
 } from './safety/Safety.tsx';
 import { ScanBadge } from './safety/ScanBadge.tsx';
 import { scansByPart, useAttachmentScan } from './safety/scan.ts';
+import { scanText } from './safety/strings.ts';
 import { SnoozePopover } from './snooze.tsx';
 import { useHiddenIds } from './undo.ts';
 
@@ -809,6 +806,7 @@ function MessageContent({
         <span className={s.metaLine}>
           {meta ? <span className={s.meta}>{meta}</span> : null}
           {mark ? <AccountTag account={mark} /> : null}
+          <AttachmentJump messageId={m.id} count={attachments.length} />
           <time className={s.date} dateTime={m.date ?? undefined} title={fullDate(m.date)}>
             {readingDate(m.date, now)}
           </time>
@@ -854,99 +852,32 @@ function MessageContent({
           </span>
         </section>
       ) : null}
-      {attachments.length > 0 ? (
-        <ul className={s.attachments} aria-label={t.messages.attachments}>
-          {attachments.map((a) => {
-            const risk = attachmentRisk(a, scans.get(a.part));
-            const badge = <ScanBadge scan={scans.get(a.part)} />;
-            if (risk) {
-              // A button, not a link: no middle click or "save link as" around the question.
-              const name = plainName(a.filename);
-              const href = attachmentUrl(m.id, a.part);
-              return (
-                <li key={a.part} className={s.attachment} style={{ position: 'relative' }}>
-                  <button
-                    type="button"
-                    className={`${s.chip} ${safety.riskyChip}`}
-                    data-risk={risk.level}
-                    aria-haspopup="dialog"
-                    onClick={() => setAskDownload({ kind: 'file', filename: a.filename, name, risk, href })}
-                  >
-                    <AttachmentTile filename={name} type={a.type} />
-                    <span className={s.chipText}>
-                      <span className={s.chipName}>{name}</span>
-                      {a.size > 0 ? <span className={s.size}>{fileSize(a.size)}</span> : null}
-                    </span>
-                    <IconAlert />
-                    <span className={safety.srOnly}>{t.safety.risky}</span>
-                  </button>
-                  {badge}
-                </li>
-              );
-            }
-            const kind = previewKind(a);
-            return (
-              <li key={a.part} className={s.attachment} style={{ position: 'relative' }}>
-                <a
-                  className={s.chip}
-                  href={attachmentUrl(m.id, a.part)}
-                  download={a.filename}
-                  aria-haspopup={kind ? 'dialog' : undefined}
-                  title={kind ? t.preview.open : undefined}
-                  onClick={(e: MouseEvent) => {
-                    if (!kind || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-                    e.preventDefault();
-                    setPreview(a);
-                  }}
-                >
-                  <AttachmentTile
-                    filename={a.filename}
-                    type={a.type}
-                    thumb={kind === 'image' ? inlineUrl(m.id, a.part) : null}
-                  />
-                  <span className={s.chipText}>
-                    <span className={s.chipName}>{a.filename}</span>
-                    {a.size > 0 ? <span className={s.size}>{fileSize(a.size)}</span> : null}
-                  </span>
-                </a>
-                {badge}
-                {isIcsAttachment(a) && (
-                  <Suspense fallback={null}>
-                    <IcsAttachmentButton
-                      messageId={m.id}
-                      filename={a.filename}
-                      href={attachmentUrl(m.id, a.part)}
-                    />
-                  </Suspense>
-                )}
-              </li>
-            );
-          })}
-          <li className={s.attachment}>
-            {risky.length > 0 ? (
-              <button
-                type="button"
-                className={`${s.downloadAll} ${safety.riskyChip}`}
-                style={{ background: 'transparent' }}
-                aria-haspopup="dialog"
-                aria-label={t.messages.downloadAll}
-                onClick={() => setAskDownload({ kind: 'zip', names: risky, href: zipHref })}
-              >
-                <IconDownload size="sm" />
-              </button>
-            ) : (
-              <a className={s.downloadAll} href={zipHref} download aria-label={t.messages.downloadAll}>
-                <IconDownload size="sm" />
-              </a>
-            )}
-          </li>
-        </ul>
-      ) : null}
       {ai}
       <Suspense fallback={null}>
         <InvitationCard messageId={m.id} />
       </Suspense>
       {content}
+      <AttachmentBlock
+        messageId={m.id}
+        files={attachments.map((a) => ({
+          ...a,
+          risk: attachmentRisk(a, scans.get(a.part)),
+          badge: (className: string) => <ScanBadge scan={scans.get(a.part)} className={className} />,
+        }))}
+        zipHref={zipHref}
+        analysis={
+          scan.data
+            ? { label: scanText.label, info: scanText.scanInfo, infoLabel: scanText.infoButton }
+            : null
+        }
+        onPreview={setPreview}
+        onRisky={(f) => {
+          const name = plainName(f.filename);
+          if (f.risk)
+            setAskDownload({ kind: 'file', filename: f.filename, name, risk: f.risk, href: attachmentUrl(m.id, f.part) });
+        }}
+        onRiskyZip={risky.length > 0 ? () => setAskDownload({ kind: 'zip', names: risky, href: zipHref }) : null}
+      />
       <ReactionList state={reactions} own={ownAddresses} />
       <AttachmentPreview messageId={m.id} attachment={preview} onClose={() => setPreview(null)} />
       <LinkStatus link={hovered} />

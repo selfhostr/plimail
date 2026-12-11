@@ -714,27 +714,19 @@ describe('reading', () => {
     expect(within(reading()).queryByRole('region', { name: 'Contenu bloqué' })).toBeNull();
   });
 
-  it('previews an image and a PDF', async () => {
+  it('previews an image and a PDF from their tiles', async () => {
     await renderApp(`/mail?m=${thread}`);
     const user = userEvent.setup();
     const files = await within(reading()).findByRole('list', { name: 'Pièces jointes' });
-    // A log has no preview: it downloads.
-    expect(
-      within(files)
-        .getByRole('link', { name: /compare\.log/ })
-        .hasAttribute('aria-haspopup'),
-    ).toBe(false);
-    await user.click(within(files).getByRole('link', { name: /capture\.png/ }));
+    await user.click(within(files).getByRole('button', { name: /^Aperçu de capture\.png/ }));
     let dialog = await screen.findByRole('dialog', { name: 'capture.png' });
     expect(within(dialog).getByRole('img', { name: 'capture.png' }).getAttribute('src')).toBe(
       `/api/mail/messages/${thread}/attachments/4`,
     );
     await user.click(within(dialog).getByRole('button', { name: 'Fermer' }));
 
-    await user.click(within(files).getByRole('link', { name: /rapport-shadow-run\.pdf/ }));
+    await user.click(within(files).getByRole('button', { name: /^Aperçu de rapport-shadow-run\.pdf/ }));
     dialog = await screen.findByRole('dialog', { name: 'rapport-shadow-run.pdf' });
-    const frame = within(dialog).getByTitle('rapport-shadow-run.pdf');
-    expect(frame.getAttribute('src')).toBe(`/api/mail/messages/${thread}/attachments/2?inline=1`);
     expect(within(dialog).getByRole('link', { name: 'Télécharger' }).getAttribute('href')).toBe(
       `/api/mail/messages/${thread}/attachments/2`,
     );

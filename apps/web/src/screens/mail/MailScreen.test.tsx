@@ -157,20 +157,17 @@ describe('message list', () => {
     ).toBeGreaterThan(0);
   });
 
-  it('shows the display name alone, and the address on hover and on keyboard focus, when the setting is off', async () => {
+  it('shows the display name alone when the setting is off; its title is the address and a click offers to copy it', async () => {
     await api.call(route('auth.patchPreferences'), { body: { showSenderAddress: false } });
     try {
       await renderApp(`/mail?m=${thread}`);
       const name = await within(reading()).findByText('Mathieu', { selector: '[data-sender-name]' });
       expect(name.closest('[class*="name"]')?.textContent).not.toMatch(/@/);
       expect(document.querySelector('[data-sender-address]')).toBeNull();
-      await userEvent.hover(name);
-      expect((await screen.findByRole('tooltip')).textContent).toMatch(/^\S+@\S+$/);
-      await userEvent.unhover(name);
-      await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
-      await userEvent.tab();
-      name.focus();
-      expect((await screen.findByRole('tooltip')).textContent).toMatch(/^\S+@\S+$/);
+      expect(name.getAttribute('title') ?? '').toMatch(/^\S+@\S+$/);
+      await userEvent.click(name);
+      expect(await screen.findByRole('menuitem', { name: "Copier l'adresse" })).toBeTruthy();
+      expect(screen.getByRole('menuitem', { name: 'Écrire à…' })).toBeTruthy();
     } finally {
       await api.call(route('auth.patchPreferences'), { body: { showSenderAddress: true } });
     }

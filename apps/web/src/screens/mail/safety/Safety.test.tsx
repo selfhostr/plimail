@@ -279,7 +279,9 @@ describe('attachments', () => {
     await open(PHISHING);
     const files = await within(reading()).findByRole('list', { name: 'Pièces jointes' });
     expect(files).toBeTruthy();
-    await userEvent.click(within(reading()).getByRole('button', { name: 'Tout télécharger' }));
+    await userEvent.click(
+      within(reading()).getAllByRole('button', { name: 'Tout télécharger' })[0] as HTMLElement,
+    );
     const dialog = await screen.findByRole('alertdialog', {
       name: 'Télécharger toutes les pièces jointes ?',
     });

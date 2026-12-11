@@ -1,0 +1,128 @@
+/* The files of a mail under its header: one quiet line (count, « Tout télécharger »), then pastilles that wrap
+   over two rows at most. The tiles with a look at the first page stay at the foot of the mail. */
+.strip {
+  --chip-h: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: var(--space-4) 0;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+}
+
+.dot {
+  color: var(--c-ink-3);
+}
+
+.all,
+.more {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--c-ink);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.all[data-focus-visible],
+.all:focus-visible,
+.more:focus-visible {
+  border-radius: var(--radius-item);
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chips[data-collapsed] {
+  max-height: calc(var(--chip-h) * 2 + var(--space-4));
+  overflow: hidden;
+}
+
+.chips li[data-clipped] {
+  visibility: hidden;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  max-width: 280px;
+  height: var(--chip-h);
+  padding: 0 var(--space-6);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-round);
+  background: var(--c-surface-raised);
+  color: var(--c-ink);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.chip:hover {
+  border-color: var(--c-ink-3);
+}
+
+.chip:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.chip svg {
+  flex-shrink: 0;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.size {
+  flex-shrink: 0;
+  color: var(--c-ink-2);
+}
+
+.state {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--c-advisory);
+  border-radius: 50%;
+  background: var(--c-advisory);
+}
+
+.state[data-scan="ok"][data-scanned="true"] {
+  border-color: var(--c-ink-3);
+  background: var(--c-ink-3);
+}
+
+.state[data-scan="danger"] {
+  border-color: var(--c-warning-ink);
+  background: var(--c-warning-ink);
+  border-radius: 1px;
+}
+
+.state[data-scanned="false"] {
+  background: transparent;
+}

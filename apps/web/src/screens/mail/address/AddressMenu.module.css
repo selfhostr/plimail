@@ -1,0 +1,48 @@
+/* A name or an address of the header: text first, so it selects and copies like text; a click opens the menu.
+   The global rule that makes buttons unselectable is overridden here on purpose. */
+.trigger {
+  display: inline;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-item);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  user-select: text;
+  -webkit-user-select: text;
+  outline: none;
+}
+
+.trigger:hover {
+  text-decoration: underline dotted var(--c-ink-3);
+  text-underline-offset: 3px;
+}
+
+.trigger:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-4);
+  list-style: none;
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
+}
+
+.dialog {
+  outline: none;
+}
+
+.label {
+  margin: 0 0 var(--space-2);
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}

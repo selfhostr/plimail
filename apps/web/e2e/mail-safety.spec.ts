@@ -116,6 +116,7 @@ for (const theme of ['dark', 'light'] as const) {
     expect(await popup).toBeNull();
 
     await reading(page)
+      .getByRole('list', { name: 'Pièces jointes' })
       .getByRole('button', { name: /Facture_2026\.pdf\.exe/ })
       .click();
     await expect(

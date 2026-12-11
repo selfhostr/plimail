@@ -10,7 +10,14 @@ export const MAX_ATTACHMENT_BYTES = 26_214_400;
 export type Priority = 'high' | 'normal' | 'low';
 export type ComposeFont = { family?: string; size?: string; color?: string };
 export type Upload = { filename: string; content: string; contentType?: string };
-export type ForwardedPartRef = { messageId: string; part: string };
+/**
+ * A part of a message the user owns. `contentId`: an inline image of the quoted original, sent in
+ * `multipart/related` with that Content-ID (no angle brackets) so the quote's `cid:` reference shows it.
+ */
+export type ForwardedPartRef = { messageId: string; part: string; contentId?: string };
+
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
+const CONTENT_ID_RE = /^[^\s<>"\\\x00-\x1f\x7f]{1,250}$/;
 
 export type PgpPayload =
   | { kind: 'encrypted'; armored: string }
@@ -173,7 +180,11 @@ export function forwardedParts(value: unknown): ForwardedPartRef[] {
     if (typeof f.part !== 'string' || !f.part.trim()) {
       throw new SendError(400, `forwardedAttachments[${i}].part is required`);
     }
-    return { messageId: f.messageId, part: f.part };
+    if (f.contentId === undefined) return { messageId: f.messageId, part: f.part };
+    if (typeof f.contentId !== 'string' || !CONTENT_ID_RE.test(f.contentId) || f.part === 'rfc822') {
+      throw new SendError(400, `forwardedAttachments[${i}].contentId is invalid`);
+    }
+    return { messageId: f.messageId, part: f.part, contentId: f.contentId };
   });
 }
 

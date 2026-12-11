@@ -47,6 +47,7 @@ import { autocryptHeaderFor } from '../pgp/autocrypt.ts';
 import { sanitizeSignatureHtml } from '../signatureHtml.ts';
 import type { EngineRef, SendMailbox } from './engineMailbox.ts';
 import { htmlTools, remoteOnly } from './html.ts';
+import { sniffImage } from './images.ts';
 import { PgIdempotencyKeys } from './pgIdempotency.ts';
 import { renderPgpMime } from './pgpMime.ts';
 import type { AccountRow, MessageRow, SendStore } from './store.ts';
@@ -320,9 +321,11 @@ export async function resolveForwarded(
       const row = await svc.store.message(userId, f.messageId);
       if (!row) throw new SendError(404, 'Forwarded message not found');
       const meta = row.attachments.find((a) => (a.partId ?? a.part) === f.part);
-      if (!meta) throw new SendError(404, 'Attachment not found in message');
-      total += Number(meta.size) || 0;
-      return { row, part: f.part, filename: meta.filename || 'attachment' };
+      // An inline image the original shows is not in its attachment list: its bytes count once fetched.
+      if (!meta && !f.contentId) throw new SendError(404, 'Attachment not found in message');
+      total += Number(meta?.size) || 0;
+      const filename = meta?.filename || (f.contentId ? 'image' : 'attachment');
+      return { row, part: f.part, filename, contentId: f.contentId };
     }),
   );
   // The same message asked twice is attached once.
@@ -346,11 +349,17 @@ export async function resolveForwarded(
   const partAttachments = parts.map(({ w, got }): OutgoingAttachment => {
     total += got.data.length;
     if (total > MAX_ATTACHMENT_BYTES) throw tooBig();
-    return {
+    const out: OutgoingAttachment = {
       filename: w.filename,
       content: Buffer.from(got.data),
       contentType: got.contentType || 'application/octet-stream',
     };
+    // Only a picture the reader can show goes inline under its Content-ID; anything else is a plain file,
+    // and the quote's reference to it is dropped when the message is built.
+    const image = w.contentId ? sniffImage(got.data) : null;
+    if (!image || !w.contentId) return out;
+    const filename = w.filename === 'image' ? `image.${image.slice('image/'.length)}` : w.filename;
+    return { ...out, filename, contentType: image, contentDisposition: 'inline', cid: w.contentId };
   });
 
   const messages: OutgoingAttachment[] = [];
@@ -599,7 +608,12 @@ export async function prepareDelivery(
     built: delivered,
     send,
     serverAutoSaves: serverAutoSavesSent(resolved.account, googleImap(resolved.account)),
-    sentMeta: sentRowMeta(built, text, input.attachments.length + extra.length > 0),
+    // Inline images of the quote are not attachments, as for a received message.
+    sentMeta: sentRowMeta(
+      built,
+      text,
+      input.attachments.length > 0 || extra.some((a) => !(a.cid && a.contentDisposition === 'inline')),
+    ),
   };
 }
 

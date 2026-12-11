@@ -120,6 +120,7 @@ export const ID_ERRORS: Record<string, IdErrorSetup> = {
   'mailSend.sendHeldNow': { only: 'malformed' },
   'mailSend.getReadReceipt': {},
   'mailSend.answerReadReceipt': { only: 'malformed' },
+  'mailSend.getQuote': {},
   'mailSend.getReplyDraft': {},
   'mailSend.getScheduled': { only: 'unknown' },
   'mailSend.holdScheduled': { only: 'unknown' },

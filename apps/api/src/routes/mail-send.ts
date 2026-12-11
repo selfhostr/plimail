@@ -26,6 +26,7 @@ import { attachmentSafetyHeaders, imageProxyPath, servedAttachmentType } from '.
 import { imageSigner } from '../mail/imageProxy.ts';
 import type { Api } from '../route.ts';
 import { imageSize, MAX_STORED_BYTES, MAX_UPLOAD_BYTES, sniffImage, stripMetadata } from '../send/images.ts';
+import { quoteOf } from '../send/quote.ts';
 import * as scheduled from '../send/scheduled.ts';
 import {
   draftDeps,
@@ -499,6 +500,16 @@ export function registerMailSendRoutes(api: Api): void {
     if (!h.size) return {};
     return { priority: draftPriority(h), readReceipt: Boolean(h.get('disposition-notification-to')?.trim()) };
   }
+
+  api.route(byId['mailSend.getQuote'], async (c) => {
+    const id = c.req.param('id') ?? '';
+    if (!UUID_RE.test(id)) return answer(c, 400, { error: 'Invalid message ID' });
+    try {
+      return answer(c, 200, await quoteOf(svcOf(c), c.get('userId'), id));
+    } catch (err) {
+      return sendError(c, err);
+    }
+  });
 
   api.route(byId['mailSend.getReplyDraft'], async (c, { query }) => {
     const svc = svcOf(c);

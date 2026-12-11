@@ -39897,6 +39897,14 @@
           "language": {
             "type": "string"
           },
+          "timeFormat": {
+            "type": "string",
+            "enum": [
+              "12",
+              "24",
+              "auto"
+            ]
+          },
           "pageSize": {
             "type": [
               "string",

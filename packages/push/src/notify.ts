@@ -12,7 +12,7 @@ export type NotifierDeps = {
    * keeps the important-sender override out of Junk and Trash.
    */
   store: Pick<PushStore, 'list' | 'removeIds' | 'accountState' | 'unreadCount'> &
-    Partial<Pick<PushStore, 'notifyRules' | 'threadIds' | 'folderSpecialUse'>>;
+    Partial<Pick<PushStore, 'notifyRules' | 'threadIds' | 'folderSpecialUse' | 'snippet'>>;
   send: PushSender;
   log: Pick<Logger, 'warn' | 'error'>;
   /**
@@ -210,6 +210,14 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
         log.warn({ err, userId }, 'push: unread count unavailable, sending without badge');
       }
       const body = JSON.stringify(payload);
+      // The start of the text, for the apps that show previews; the push goes out without it on an error.
+      const snippet =
+        devices && store.snippet
+          ? await store.snippet(list[list.length - 1]?.id ?? '').catch((err) => {
+              log.warn({ err, userId }, 'push: snippet unavailable, sending without the start of the text');
+              return null;
+            })
+          : null;
 
       const stale: number[] = [];
       const browsers = Promise.allSettled(
@@ -226,7 +234,7 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
       const apps = devices
         ? fanOutToDevices({ devices, send, log, ...(deps.retry ? { retry: deps.retry } : {}) }, userId, (d) =>
             JSON.stringify(
-              mobileNewMailPayload(accountId, folder, list, count, d.previews, payload.unreadCount),
+              mobileNewMailPayload(accountId, folder, list, count, d.previews, payload.unreadCount, snippet),
             ),
           )
         : Promise.resolve();

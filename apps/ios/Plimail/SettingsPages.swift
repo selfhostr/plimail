@@ -1,4 +1,5 @@
 import PlimailKit
+import PlimailPush
 import SwiftUI
 import UIKit
 
@@ -253,24 +254,28 @@ struct NotificationsView: View {
     @State private var hours = QuietHours()
     @State private var loaded = false
     @State private var failure: String?
-    @State private var previews = PushCenter.shared.previews
+    @State private var preview = PushCenter.shared.preview
 
     var body: some View {
         SettingsPage(title: String(localized: "Notifications")) {
             Card {
                 HStack {
-                    Text("Afficher l'expéditeur et l'objet").plimailFont(16).foregroundStyle(Color.ink)
+                    Text("Aperçu des notifications").plimailFont(16).foregroundStyle(Color.ink)
                     Spacer()
-                    Toggle("Afficher l'expéditeur et l'objet", isOn: $previews).labelsHidden().tint(Color.info)
-                        .accessibilityIdentifier("pushPreviewsToggle")
+                    Picker("Aperçu des notifications", selection: $preview) {
+                        ForEach(NotificationPreview.allCases, id: \.self) { Text(Self.label($0)).tag($0) }
+                    }
+                    .labelsHidden()
+                    .tint(Color.ink2)
+                    .accessibilityIdentifier("notificationPreviewPicker")
                 }
                 .padding(.horizontal, 14)
                 .frame(minHeight: 50)
             }
-            .onChange(of: previews) { _, on in
-                Task { await PushCenter.shared.setPreviews(on) }
+            .onChange(of: preview) { _, choice in
+                Task { await PushCenter.shared.setPreview(choice) }
             }
-            Footnote(text: String(localized: "Sinon, les notifications de ce téléphone disent seulement « Nouveau message »."))
+            Footnote(text: Self.explanation(preview))
             Card {
                 HStack {
                     Text("Heures calmes").plimailFont(16).foregroundStyle(Color.ink)
@@ -291,6 +296,25 @@ struct NotificationsView: View {
             if let failure { ErrorText(message: failure) }
         }
         .task { await load() }
+    }
+
+    static func label(_ preview: NotificationPreview) -> String {
+        switch preview {
+        case .full: String(localized: "Complet")
+        case .sender: String(localized: "Expéditeur seulement")
+        case .hidden: String(localized: "Aucun")
+        }
+    }
+
+    static func explanation(_ preview: NotificationPreview) -> String {
+        let shown = switch preview {
+        case .full: String(localized: "Les notifications montrent l'expéditeur, l'objet et le début du message.")
+        case .sender: String(localized: "Les notifications montrent seulement l'expéditeur.")
+        case .hidden: String(localized: "Les notifications disent seulement « Nouveau message ».")
+        }
+        let system = String(
+            localized: "Pour les masquer quand l'iPhone est verrouillé : Réglages de l'iPhone › Notifications › Afficher les aperçus.")
+        return "\(shown) \(system)"
     }
 
     private func timeRow(_ title: String, _ keyPath: WritableKeyPath<QuietHours, String>) -> some View {
@@ -429,8 +453,26 @@ struct LockSettingsView: View {
             .accessibilityIdentifier("removePinButton")
             if let done { Footnote(text: done) }
             if let failure { ErrorText(message: failure) }
+            SectionLabel(text: String(localized: "Widgets"), top: 8).padding(.horizontal, -12)
+            Card {
+                HStack {
+                    Text("Masquer le contenu des widgets").plimailFont(16).foregroundStyle(Color.ink)
+                    Spacer()
+                    Toggle("Masquer le contenu des widgets", isOn: widgetContentHidden).labelsHidden().tint(Color.info)
+                        .accessibilityIdentifier("hideWidgetContentToggle")
+                }
+                .padding(.horizontal, 14)
+                .frame(minHeight: 50)
+            }
+            Footnote(
+                text: String(
+                    localized: "Les widgets n'affichent alors que le nombre de messages non lus, sans expéditeur, événement ni tâche. Pour que l'écran verrouillé n'affiche aucun widget tant que l'iPhone est verrouillé : Réglages de l'iPhone › Face ID et code › Widgets de l'écran verrouillé."))
         }
         .task { await load() }
+    }
+
+    private var widgetContentHidden: Binding<Bool> {
+        Binding(get: { model.widgetsHideContent }, set: { model.setWidgetsHideContent($0) })
     }
 
     private var delay: Binding<Int> {

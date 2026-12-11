@@ -19,7 +19,7 @@ export type PushPayload = {
 };
 
 /** aes128gcm record: 86-byte header (salt, record size, key id length, 65-byte key id), 16-byte tag, 1 padding delimiter. */
-const AES128GCM_OVERHEAD = 86 + 16 + 1;
+export const AES128GCM_OVERHEAD = 86 + 16 + 1;
 /** The native relay (apps/push-relay) refuses a ciphertext above this; Web Push allows 4096 per record. */
 export const MAX_CIPHERTEXT_BYTES = 3000;
 /** Largest JSON body that still encrypts to at most MAX_CIPHERTEXT_BYTES. */

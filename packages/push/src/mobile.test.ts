@@ -1,9 +1,19 @@
 import { describe, expect, it } from 'vitest';
+import { encrypt } from 'web-push';
 import type { PushDeviceTarget } from './devices.ts';
-import { fanOutToDevices, isTransient, mobileNewMailPayload, sendWithRetry } from './mobile.ts';
+import {
+  deviceBody,
+  fanOutToDevices,
+  isTransient,
+  MAX_XWING_PAYLOAD_JSON_BYTES,
+  mobileNewMailPayload,
+  payloadBudget,
+  sendWithRetry,
+} from './mobile.ts';
 import { createNewMailNotifier } from './notify.ts';
-import { MAX_PAYLOAD_JSON_BYTES } from './payload.ts';
+import { MAX_CIPHERTEXT_BYTES, MAX_PAYLOAD_JSON_BYTES } from './payload.ts';
 import type { PushTarget } from './sender.ts';
+import { openXWing, xwingKeyPair } from './xwing.ts';
 
 const msg = (id: string, subject = 'Quarterly numbers', fromName: string | null = 'Ann') => ({
   id,
@@ -234,7 +244,7 @@ describe('notifyNewMail with native app installs', () => {
         removeIds: async () => {},
         touch: async () => {},
       },
-      send: async (t, body) => void sent.push({ endpoint: t.endpoint, body: JSON.parse(body) }),
+      send: async (t, body) => void sent.push({ endpoint: t.endpoint, body: JSON.parse(String(body)) }),
       log: { warn: () => {}, error: () => {} },
     });
     return { notifier, sent };
@@ -323,5 +333,129 @@ describe('notifyNewMail for a user with no browser and no app', () => {
     });
     await notifier.notifyNewMail('u1', 'acc', [msg('m1')], 1);
     expect([unreadReads, targetReads]).toEqual([0, 0]);
+  });
+});
+
+describe('the X-Wing layer of native pushes', () => {
+  const pair = xwingKeyPair(Buffer.alloc(32, 5));
+  const xwing = Buffer.from(pair.publicKey).toString('base64url');
+  const pqDevice = (id: string, previews = false, key = xwing): PushDeviceTarget => ({
+    ...device(id, previews),
+    xwing: key,
+  });
+  const open = (body: string | Buffer) => {
+    expect(Buffer.isBuffer(body)).toBe(true);
+    return JSON.parse(openXWing(pair.seed, body as Buffer).toString('utf8'));
+  };
+  const quietLog = () => {
+    const warns: Array<{ o: Record<string, unknown>; m: string }> = [];
+    const warn = (o: unknown, m?: unknown) =>
+      void warns.push({ o: o as Record<string, unknown>, m: String(m) });
+    return { warns, log: { warn } };
+  };
+
+  it('seals the JSON for an install with a key, leaves it as is for one without', () => {
+    const { warns, log } = quietLog();
+    expect(deviceBody(device('plain'), '{"v":1}', log, 'u1')).toBe('{"v":1}');
+    expect(open(deviceBody(pqDevice('pq'), '{"v":1}', log, 'u1'))).toEqual({ v: 1 });
+    expect(warns).toEqual([]);
+  });
+
+  it('falls back to RFC 8291 alone, with a warning, when the seal fails or the JSON is too long', () => {
+    const { warns, log } = quietLog();
+    const broken = Buffer.alloc(1216, 0xff).toString('base64url');
+    expect(deviceBody(pqDevice('bad', false, broken), '{"v":1}', log, 'u1')).toBe('{"v":1}');
+    expect(deviceBody(pqDevice('short', false, 'AAAA'), '{"v":1}', log, 'u1')).toBe('{"v":1}');
+    const long = JSON.stringify({ folder: 'x'.repeat(MAX_XWING_PAYLOAD_JSON_BYTES) });
+    expect(deviceBody(pqDevice('long'), long, log, 'u1')).toBe(long);
+    expect(warns.map((w) => [w.o.device, w.m])).toEqual([
+      ['bad', 'push: X-Wing encryption failed, sent with RFC 8291 only'],
+      ['short', 'push: X-Wing encryption failed, sent with RFC 8291 only'],
+      ['long', 'push: X-Wing encryption failed, sent with RFC 8291 only'],
+    ]);
+    expect(JSON.stringify(warns.map((w) => w.o))).not.toContain(xwing.slice(0, 40));
+  });
+
+  it('a payload at the X-Wing budget still fits the relay cap once both layers are on', () => {
+    expect(payloadBudget(pqDevice('pq'))).toBe(MAX_XWING_PAYLOAD_JSON_BYTES);
+    expect(payloadBudget(device('plain'))).toBe(MAX_PAYLOAD_JSON_BYTES);
+    const p = mobileNewMailPayload(
+      'acc',
+      'INBOX',
+      [msg('0190f3c2-9a1b-7c3d-8e4f-5a6b7c8d9e0f', '日'.repeat(3000), 'É'.repeat(3000))],
+      Number.MAX_SAFE_INTEGER,
+      true,
+      Number.MAX_SAFE_INTEGER,
+      'Le texte du message '.repeat(100),
+      MAX_XWING_PAYLOAD_JSON_BYTES,
+    );
+    const json = JSON.stringify(p);
+    expect(bytes(json)).toBeLessThanOrEqual(MAX_XWING_PAYLOAD_JSON_BYTES);
+    expect(bytes(json)).toBeGreaterThan(MAX_XWING_PAYLOAD_JSON_BYTES - 32);
+    const { log } = quietLog();
+    const frame = deviceBody(pqDevice('pq'), json, log, 'u1') as Buffer;
+    // A real RFC 8291 encryption with web-push, the one sendNotification does: what the relay counts.
+    const { cipherText } = encrypt(
+      'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4',
+      Buffer.alloc(16, 1).toString('base64url'),
+      frame,
+      'aes128gcm',
+    );
+    expect(cipherText.length).toBeLessThanOrEqual(MAX_CIPHERTEXT_BYTES);
+    expect(open(frame)).toEqual(p);
+  });
+
+  it('fanOutToDevices sends each install its own body, and a broken key still delivers', async () => {
+    const bodies: Record<string, string | Buffer> = {};
+    const { warns, log } = quietLog();
+    await fanOutToDevices(
+      {
+        devices: {
+          any: async () => true,
+          targets: async () => [device('plain'), pqDevice('pq'), pqDevice('bad', false, 'AAAA')],
+          removeIds: async () => {},
+          touch: async () => {},
+        },
+        send: async (t: PushTarget, body) => {
+          bodies[t.endpoint.split('/').pop() as string] = body;
+        },
+        log: { ...log, error: () => {} },
+        retry: { delays: [], sleep: async () => {} },
+      },
+      'u1',
+      () => '{"v":1}',
+    );
+    expect(bodies.plain).toBe('{"v":1}');
+    expect(open(bodies.pq as Buffer)).toEqual({ v: 1 });
+    expect(bodies.bad).toBe('{"v":1}');
+    expect(warns).toHaveLength(1);
+  });
+
+  it('the notifier trims previews to the X-Wing budget and seals for those installs', async () => {
+    const sent: Record<string, string | Buffer> = {};
+    const notifier = createNewMailNotifier({
+      store: {
+        list: async () => [],
+        removeIds: async () => {},
+        accountState: async () => ({ userId: 'u1', muted: false, enabled: true, folders: ['INBOX'] }),
+        unreadCount: async () => 4,
+      },
+      devices: {
+        any: async () => true,
+        targets: async () => [device('plain', true), pqDevice('pq', true)],
+        removeIds: async () => {},
+        touch: async () => {},
+      },
+      send: async (t, body) => {
+        sent[t.endpoint.split('/').pop() as string] = body;
+      },
+      log: { warn: () => {}, error: () => {} },
+    });
+    await notifier.notifyNewMail('u1', 'acc', [msg('m1', 'é'.repeat(4000), 'Ann')], 1);
+    const plain = JSON.parse(String(sent.plain));
+    const pq = open(sent.pq as Buffer);
+    expect(pq).toMatchObject({ v: 1, type: 'new_mail', messageId: 'm1', from: 'Ann', unreadCount: 4 });
+    expect(bytes(JSON.stringify(pq))).toBeLessThanOrEqual(MAX_XWING_PAYLOAD_JSON_BYTES);
+    expect(plain.subject.length).toBeGreaterThan(pq.subject.length);
   });
 });

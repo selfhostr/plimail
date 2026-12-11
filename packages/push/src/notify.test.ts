@@ -55,7 +55,7 @@ function setup(
     send: async (target, body) => {
       const f = failures.get(target.endpoint);
       if (f) throw f;
-      sent.push({ target, body: JSON.parse(body) });
+      sent.push({ target, body: JSON.parse(String(body)) });
     },
     log: {
       warn: (o: unknown) => void logs.push(`warn ${(o as { err?: Error }).err?.message ?? ''}`),
@@ -279,7 +279,7 @@ describe('INV-23: mute is read fresh', () => {
         accountState: async () => ({ userId: 'u1', muted: state.muted, enabled: true, folders: ['INBOX'] }),
         unreadCount: async () => 1,
       },
-      send: async (_t, body) => void sent.push(JSON.parse(body)),
+      send: async (_t, body) => void sent.push(JSON.parse(String(body))),
       log: { warn: () => {}, error: () => {} },
       now: () => 1_000,
     });
@@ -350,8 +350,8 @@ describe('notification rules (notifyVips, mutedThreads, quietHours)', () => {
         touch: async () => {},
       },
       send: async (target, body) => {
-        if (target.endpoint.startsWith('https://relay.test')) appBodies.push(JSON.parse(body));
-        else sent.push(JSON.parse(body).messageId ?? `count:${JSON.parse(body).count}`);
+        if (target.endpoint.startsWith('https://relay.test')) appBodies.push(JSON.parse(String(body)));
+        else sent.push(JSON.parse(String(body)).messageId ?? `count:${JSON.parse(String(body)).count}`);
       },
       log: { warn: (_o: unknown, m?: string) => void logs.push(m ?? ''), error: () => {} },
       now: () => opts.at ?? UTC_NOON,

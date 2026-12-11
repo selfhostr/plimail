@@ -14,7 +14,6 @@ export const part1: Pick<
   | 'today'
   | 'tomorrow'
   | 'profile'
-  | 'profileBy'
   | 'apps'
   | 'mail'
   | 'calendar'
@@ -52,7 +51,6 @@ export const part1: Pick<
   today: 'Heute',
   tomorrow: 'Morgen',
   profile: 'Profil und Einstellungen',
-  profileBy: 'von Plimail',
   apps: 'Apps',
   mail: 'E-Mail',
   calendar: 'Kalender',

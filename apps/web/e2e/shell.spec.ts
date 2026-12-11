@@ -15,10 +15,10 @@ const mockup = renderMockup(
 const outDir = join(import.meta.dirname, '..', 'test-results', 'visual');
 
 /**
- * 0.016 since the bottom bar gained the bell and the « par Plimail » line (measured 1.41 %).
- * Largest share of differing pixels accepted between the app's left column and the mockup's. 0.012 since the
- * changes asked after the mockup (measured 0.987 %): the split Écrire button (63), the chevron in place of the
- * triangle and the account rows moved 5 px (60), the name next to the initial (58). Everything else is within 0.1 %.
+ * Largest share of differing pixels accepted between the app's left column and the mockup's. The mockup draws
+ * the changes asked after it: 8 px from an icon to its name, the account rows' chevron, the calendar choice of
+ * « À venir » (measured 0.09 %, the bottom bar and the split Écrire button). 0.016 was set while the mockup still
+ * lacked them; it stays, as headroom for the bottom bar's changes, and is not to be raised.
  */
 const MAX_DIFF_RATIO = Number(process.env.SHELL_MAX_DIFF_RATIO ?? 0.016);
 const NOW = new Date('2026-11-30T09:00:00+01:00'); // a Monday: tomorrow is Tuesday, Thursday is three days on

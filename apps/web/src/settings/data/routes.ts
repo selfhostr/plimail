@@ -1,7 +1,7 @@
 // Routes that Réglages > Données needs and the contract does not have yet (asked on issue #49). Proposed
 // shapes, same `ErrorBody` / `OkBody` and session auth as the rest. The UI says « Pas encore disponible »
 // when the server answers 404. The downloads (`GET …/export`) are plain files, not JSON: see download.ts.
-import { defineRoutes, ErrorBody, OkBody } from '@plimail/contract';
+import { defineRoutes, ErrorBody } from '@plimail/contract';
 import { z } from 'zod';
 
 const Id = z.object({ id: z.string() });
@@ -11,8 +11,6 @@ export const ImportResult = z.object({
   skipped: z.number().int(),
   failed: z.array(z.object({ uid: z.string().nullable(), error: z.string() })),
 });
-
-export const Deletion = z.object({ scheduledFor: z.string().nullable() });
 
 export const dataRoutes = defineRoutes([
   {
@@ -34,38 +32,6 @@ export const dataRoutes = defineRoutes([
     body: z.object({ vcf: z.string() }),
     responses: { 200: ImportResult, 400: ErrorBody, 401: ErrorBody, 404: ErrorBody },
     spec: 'specs/api/address-books.md#addressbooksimport',
-  },
-  {
-    id: 'auth.deletionStatus',
-    method: 'GET',
-    path: '/api/auth/account/deletion',
-    auth: 'session',
-    responses: { 200: Deletion, 401: ErrorBody, 404: ErrorBody },
-    spec: 'specs/api/auth.md#authdeletionstatus',
-  },
-  {
-    id: 'auth.scheduleDeletion',
-    method: 'POST',
-    path: '/api/auth/account/deletion',
-    auth: 'session',
-    body: z.object({ password: z.string(), confirmation: z.literal('supprimer') }),
-    responses: {
-      200: Deletion,
-      400: ErrorBody,
-      401: ErrorBody,
-      403: ErrorBody,
-      404: ErrorBody,
-      429: ErrorBody,
-    },
-    spec: 'specs/api/auth.md#authscheduledeletion',
-  },
-  {
-    id: 'auth.cancelDeletion',
-    method: 'DELETE',
-    path: '/api/auth/account/deletion',
-    auth: 'session',
-    responses: { 200: OkBody, 401: ErrorBody, 404: ErrorBody },
-    spec: 'specs/api/auth.md#authcanceldeletion',
   },
 ]);
 

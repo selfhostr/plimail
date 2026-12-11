@@ -87,9 +87,9 @@ The old backend kept them in Redis; the new one keeps them in memory or in Postg
 | Name               | Key                              | Limit                                                                   | Used by                                                                                                                                      |
 | ------------------ | -------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | sign-in budget     | client address (IPv6 on its /64) | `auth_max_attempts` (default 10) per `auth_window_minutes` (default 15) | register, login, 2FA challenge and email code routes, forgot and reset password, passkey sign-in verify, password confirmations for passkeys |
-| login per account  | username + address               | 10 per 15 min                                                           | login, change password, recovery email change with a password, passkey sign-in                                                               |
+| login per account  | username + address               | 10 per 15 min                                                           | login, change password, recovery email change with a password, passkey sign-in, account deletion                                             |
 | login per account  | username                         | 30 per hour                                                             | same                                                                                                                                         |
-| second factor      | pending user id                  | 5 per 15 min                                                            | 2FA challenge (TOTP and recovery codes alike), verify email code, enrollment enable                                                          |
+| second factor      | pending user id                  | 5 per 15 min                                                            | 2FA challenge (TOTP and recovery codes alike), verify email code, enrollment enable, account deletion                                        |
 | email code sending | pending user id                  | 3 per 5 min                                                             | send email code                                                                                                                              |
 | passkey options    | client address                   | 60 per 15 min                                                           | passkey sign-in options                                                                                                                      |
 | TOTP settings      | user id                          | 5 per 15 min, in memory                                                 | `/api/totp/enable`, `/api/totp/disable`, `POST /api/totp/recovery-codes` (new)                                                               |
@@ -130,7 +130,9 @@ fails the request). Rows older than 90 days are deleted every hour. Event types 
 `password_change_fail`, `passkey_added`, `passkey_removed`, `identity_unlinked`.
 (Source: `backend/src/services/authEvents.js`)
 New: `recovery_codes_generated`, `recovery_code_used`, `recovery_code_fail` (see
-[totp.recoveryCodes](#totprecoverycodes)).
+[totp.recoveryCodes](#totprecoverycodes)). New: `account_deletion_scheduled`,
+`account_deletion_cancelled`, `account_deletion_fail`, `account_deleted` (see
+[Account deletion](#account-deletion)).
 
 ## Session
 
@@ -1528,6 +1530,98 @@ Body: `{ token: string, password: string }`.
 `200 { "ok": true }`. The user is not signed in by this; the frontend shows the login form.
 
 Source: `backend/src/routes/auth.js:1282-1334`
+
+## Account deletion
+
+New (no route in the old backend). A user deletes their own Plimail account in two steps: a request
+confirmed by the password and the second factor, then, after a **grace period of 7 days**
+(`ACCOUNT_DELETION_GRACE_MS`, `apps/api/src/auth/accountDeletion.ts`), the deletion itself, done by a
+background tick. During the grace period the account works as before and the user can cancel.
+
+Table (new, `apps/api` migration 0068, dropped with its user):
+
+```sql
+account_deletions (user_id UUID PRIMARY KEY -> users ON DELETE CASCADE,
+  scheduled_for TIMESTAMPTZ NOT NULL, requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW())
+```
+
+**What goes.** The user row, and with it, by the `ON DELETE CASCADE` of every table that names the user
+or one of their mail accounts: the mail accounts as Plimail knows them (settings, encrypted credentials,
+aliases), the cached folders, messages and bodies, sessions, trusted devices, device tokens, push
+subscriptions, passkeys, two-factor secrets and recovery codes, contacts, address books and calendars with
+their cached events, CalDAV/CardDAV account settings, rules, block list, signatures, scheduled sends,
+notifications, PGP keys, preferences. `auth_events` keep their rows with `user_id` set to `NULL` (the
+security log of the instance, pruned after 90 days). This is the same deletion as
+[admin.deleteUser](admin.md): one function, `deleteUserAccount`.
+
+**What does not.** Nothing is ever sent to the user's servers: no IMAP `EXPUNGE`, `MOVE`, `STORE \Deleted`
+or folder deletion, no CalDAV or CardDAV `DELETE`, no mail. The mail, events and contacts stay on the
+provider. Before the row goes, the user's mail accounts are stopped on the engine (IMAP connections
+closed); after, their sessions are ended and their WebSocket connections closed. Google grants given to
+Plimail are revoked, as the admin deletion does ([oauth.md](oauth.md)).
+
+**The last administrator** of the instance cannot delete their account: `409` when asked, and at the due
+date the tick checks again (an admin may have been demoted or deleted meanwhile). An admin whose own
+deletion is pending does not count as another admin. When the check fails at the due date the deletion
+is cancelled, logged at `warn` and in `auth_events` (`account_deletion_cancelled`, actor `system`), and
+the account stays.
+
+**The tick** runs every 10 minutes (`main.ts`): it deletes, one after the other, the accounts whose
+`scheduled_for` has passed (at most 20 a run). Each deletion re-reads its row under a lock, so a
+cancellation that commits first wins. A failure is logged at `error` and retried at the next tick.
+
+Auth events: `account_deletion_scheduled`, `account_deletion_cancelled`, `account_deletion_fail` (wrong
+password or code; `success = false`) and `account_deleted` (written after the delete, `user_id` `NULL`).
+
+An account without a local password (single sign-on only, V1.1) cannot confirm the request: `400
+no_password`. An administrator deletes it ([admin.deleteUser](admin.md)).
+
+## auth.deletionStatus
+
+`GET /api/auth/account/deletion`. Auth: session.
+
+`200 { "scheduledFor": string | null }`: the due date (ISO 8601) of the pending deletion, `null` when
+none.
+
+## auth.scheduleDeletion
+
+`POST /api/auth/account/deletion`. Auth: session.
+
+Body: `{ password: string, confirmation: "supprimer", code?: string }`. `code` is a current authenticator
+code or an unused recovery code (used up by this call), required when two-factor is on.
+
+In this order:
+
+- `password` missing, empty, not a string or over 1024 characters:
+  `400 { "error": "password is required", "code": "password_required" }`.
+- `confirmation` other than `supprimer`:
+  `400 { "error": "Type \"supprimer\" to confirm", "code": "confirmation_required" }`.
+- The user is the last administrator (no other admin without a pending deletion):
+  `409 { "error": "...", "code": "last_admin" }`. Nothing is counted.
+- Account without password: `400 { "error": "This account signs in without a password", "code": "no_password" }`.
+- Login per account limit (the sign-in form's, keyed by username and address):
+  `429 { "error": "Too many attempts. Try again later.", "code": "rate_limited" }` with `Retry-After`.
+- Wrong password: `account_deletion_fail`,
+  `403 { "error": "The current password is wrong", "code": "wrong_password" }` (403, not 401: the
+  frontend would sign out on 401). A recent sign-in does **not** stand in for the password here.
+- Two-factor on and no `code`: `400 { "error": "Code required", "code": "code_required" }`.
+- Second factor budget (the sign-in's, keyed by user id, 5 per 15 minutes):
+  `429 { "error": "Too many attempts. Try again later.", "code": "rate_limited" }` with `Retry-After`.
+- Wrong code: `account_deletion_fail`, `403 { "error": "Invalid code", "code": "wrong_code" }`.
+- Two-factor on but its secret cannot be read (wrong `ENCRYPTION_KEY`): `500`; nothing is scheduled.
+
+Then the deletion is stored for now + 7 days, unless one is already pending: that date is kept (a second
+request never moves it). `account_deletion_scheduled` event, and, when the user has a recovery email and
+the system email is configured, a notice is mailed there (a failure to send is logged, never answered).
+
+`200 { "scheduledFor": string }`.
+
+## auth.cancelDeletion
+
+`DELETE /api/auth/account/deletion`. Auth: session.
+
+Removes the pending deletion; `account_deletion_cancelled` event when there was one. Nothing pending
+answers the same. `200 { "ok": true }`.
 
 ## auth.pushVapidKey
 

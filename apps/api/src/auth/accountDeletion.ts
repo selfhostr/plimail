@@ -1,0 +1,151 @@
+// Deleting a user and everything Plimail holds for them (specs/api/auth.md#account-deletion). The admin's deletion
+// and the user's own one, which a background tick runs once its grace period is over, are the same function.
+// Nothing here talks to the user's mail or DAV servers: their mail stays where it is.
+import type { DB } from '@plimail/core';
+import { type Kysely, sql } from 'kysely';
+import type { AppDeps } from '../env.ts';
+import { logAuthEvent } from './events.ts';
+
+/** How long a user's own deletion waits, during which the account works and the deletion can be cancelled. */
+export const ACCOUNT_DELETION_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
+/** How often main.ts looks for deletions that are due. */
+export const ACCOUNT_DELETION_TICK_MS = 10 * 60 * 1000;
+/** Deletions run by one tick, one after the other; the rest wait for the next. */
+const PER_TICK = 20;
+
+export type DeletionDeps = Pick<AppDeps, 'db' | 'log' | 'auth' | 'sessions' | 'hub' | 'oauth'>;
+
+/**
+ * Whether an administrator other than `userId` stays: one whose own deletion is not pending. Without one, the
+ * instance would be left with nobody to run it.
+ */
+export async function otherAdminRemains(db: Kysely<DB>, userId: string): Promise<boolean> {
+  const { rows } = await sql<{ id: string }>`
+    SELECT u.id FROM users u
+     WHERE u.is_admin AND u.id <> ${userId}::uuid
+       AND NOT EXISTS (SELECT 1 FROM account_deletions d WHERE d.user_id = u.id)
+     LIMIT 1`.execute(db);
+  return rows.length > 0;
+}
+
+export type DeleteOutcome =
+  | { outcome: 'deleted'; username: string }
+  | { outcome: 'gone' }
+  /** Only with `due`: the user is the last administrator, nothing was deleted. */
+  | { outcome: 'last_admin'; username: string }
+  /** Only with `due`: the deletion was cancelled, or is not due yet. */
+  | { outcome: 'not_due' };
+
+/**
+ * Deletes the user. Their mail accounts are stopped first (stopping looks them up), then the user row goes in one
+ * transaction and the `ON DELETE CASCADE` of every table takes the rest; then their sessions are ended and their
+ * sockets closed, and their Google grants revoked.
+ *
+ * `due` is the tick's: the user's pending deletion must still be there and due at that time (it is locked, so a
+ * cancellation that commits first wins), and the user must not be the last administrator.
+ */
+export async function deleteUserAccount(
+  deps: DeletionDeps,
+  userId: string,
+  opts: { due?: Date } = {},
+): Promise<DeleteOutcome> {
+  const { db, log } = deps;
+  const user = await db
+    .selectFrom('users')
+    .select(['username', 'is_admin'])
+    .where('id', '=', userId)
+    .executeTakeFirst();
+  if (!user) return { outcome: 'gone' };
+  const { username } = user;
+  if (opts.due && user.is_admin && !(await otherAdminRemains(db, userId))) {
+    return { outcome: 'last_admin', username };
+  }
+  // The Google grants are read before the cascade removes the accounts, and revoked after (oauth/service.ts).
+  const revoke = await deps.oauth?.prepareRevokeUser(userId).catch((err) => {
+    log.warn({ err, userId }, 'OAuth grants not read before the user delete');
+    return null;
+  });
+  await deps.auth.mail.disconnectUser(userId);
+  const done = await deleteUserRow(db, userId, opts.due).catch((err: unknown) => {
+    // The account stays: its mail accounts must not stay stopped behind a failed delete.
+    deps.auth.mail.connectUser(userId);
+    throw err;
+  });
+  if (done !== 'deleted') {
+    // The account stays: its mail accounts run again.
+    if (done !== 'gone') deps.auth.mail.connectUser(userId);
+    return done === 'last_admin' ? { outcome: done, username } : { outcome: done };
+  }
+  await deps.sessions.destroyUser(userId);
+  deps.hub.closeUser(userId);
+  if (revoke) void revoke();
+  return { outcome: 'deleted', username };
+}
+
+/** The user row, under the checks of `due` (see deleteUserAccount), in one transaction. */
+function deleteUserRow(db: Kysely<DB>, userId: string, due: Date | undefined) {
+  return db.transaction().execute(async (trx) => {
+    if (due) {
+      const pending = await sql`
+        SELECT user_id FROM account_deletions
+         WHERE user_id = ${userId}::uuid AND scheduled_for <= ${due}
+         FOR UPDATE`.execute(trx);
+      if (pending.rows.length === 0) return 'not_due' as const;
+      // Every admin row locked: two admins due at once are not both deleted.
+      const admins = await trx
+        .selectFrom('users')
+        .select('id')
+        .where('is_admin', '=', true)
+        .forUpdate()
+        .execute();
+      if (admins.some((a) => a.id === userId) && !(await otherAdminRemains(trx, userId))) {
+        return 'last_admin' as const;
+      }
+    }
+    const gone = await trx.deleteFrom('users').where('id', '=', userId).returning('id').execute();
+    return gone.length > 0 ? ('deleted' as const) : ('gone' as const);
+  });
+}
+
+/**
+ * The tick: deletes the accounts whose grace period is over, oldest first. A failure is logged and the deletion
+ * tried again at the next tick; the last administrator's is cancelled instead (logged and in `auth_events`).
+ */
+export async function runDueAccountDeletions(deps: DeletionDeps): Promise<number> {
+  const due = new Date(deps.auth.now());
+  const { rows } = await sql<{ user_id: string }>`
+    SELECT user_id FROM account_deletions WHERE scheduled_for <= ${due}
+     ORDER BY scheduled_for LIMIT ${PER_TICK}`.execute(deps.db);
+  let deleted = 0;
+  for (const { user_id: userId } of rows) {
+    try {
+      const r = await deleteUserAccount(deps, userId, { due });
+      if (r.outcome === 'deleted') {
+        deleted++;
+        deps.log.info({ userId }, 'account deleted at the request of its user');
+        // The row is gone: the event names the user, like the admin's deletion.
+        void logAuthEvent(deps.db, deps.log, 'account_deleted', {
+          username: r.username,
+          userId: null,
+          actorUsername: r.username,
+          success: true,
+        });
+      } else if (r.outcome === 'last_admin') {
+        await sql`DELETE FROM account_deletions WHERE user_id = ${userId}::uuid`.execute(deps.db);
+        deps.log.warn(
+          { userId },
+          'scheduled account deletion cancelled: the user is the last administrator of the instance',
+        );
+        void logAuthEvent(deps.db, deps.log, 'account_deletion_cancelled', {
+          username: r.username,
+          userId,
+          actorUsername: 'system',
+          success: true,
+        });
+      }
+    } catch (err) {
+      deps.log.error({ err, userId }, 'scheduled account deletion failed, tried again at the next tick');
+    }
+  }
+  return deleted;
+}

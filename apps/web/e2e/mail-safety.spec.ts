@@ -156,6 +156,8 @@ for (const theme of ['dark', 'light'] as const) {
     await axe(page);
     await shot(page, `${theme}-scan`);
 
+    // The tooltip opens on a keyboard focus: in light, the last input was the click on « Clair ».
+    await page.keyboard.press('Tab');
     await warn.focus();
     await expect(page.getByRole('tooltip')).toContainText(
       "Archive chiffrée : son contenu n'a pas pu être analysé",

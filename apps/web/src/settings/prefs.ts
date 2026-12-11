@@ -6,7 +6,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import type { z } from 'zod';
 import { api } from '../app/api.ts';
-import { currentLanguage, rememberLanguage, setLanguage } from '../i18n/core.ts';
+import {
+  currentLanguage,
+  rememberLanguage,
+  setLanguage,
+  setTimeFormat,
+  type TimeFormat,
+} from '../i18n/core.ts';
 import { type Language, toLanguage } from '../i18n/languages.ts';
 import { setUndoNotices } from '../screens/mail/undo.ts';
 import { setCustomKeys } from '../shortcuts/custom.ts';
@@ -59,6 +65,9 @@ export function usePreferencesQuery() {
       void setLanguage(language);
     }
   }, [language]);
+  // The clock is read synchronously by every formatter, so the query feeds it like the language.
+  const clock = query.data?.timeFormat;
+  useEffect(() => setTimeFormat(clock ?? 'auto'), [clock]);
   const undoNotices = query.data?.undoNotices;
   useEffect(() => {
     if (undoNotices !== undefined) setUndoNotices(undoNotices);
@@ -112,6 +121,7 @@ export type General = {
   receipts: ReceiptMode;
   textSize: TextSize;
   density: Density;
+  timeFormat: TimeFormat;
 };
 
 /** The effective value of `remoteImages` (or the old `blockRemoteImages` when only that is stored) and `remoteImagesKnown`. */
@@ -157,6 +167,7 @@ export function useGeneral() {
     receipts: p?.readReceiptReply ?? 'ask',
     textSize: textSizeOf(p?.fontSize),
     density: densityOf(p?.layout),
+    timeFormat: p?.timeFormat ?? 'auto',
   };
   return {
     query,
@@ -169,6 +180,7 @@ export function useGeneral() {
       patch.mutate({ language });
     },
     setTextSize: (size: TextSize) => patch.mutate({ fontSize: size }),
+    setTimeFormat: (timeFormat: TimeFormat) => patch.mutate({ timeFormat }),
     setDensity: (d: Density) => patch.mutate({ layout: layoutValue[d] }),
     setTheme: (theme: Theme) => patch.mutate({ theme: storedTheme[theme] }),
     setMarkRead: (mode: MarkRead) =>

@@ -1,3 +1,4 @@
+import { asInvited } from './helpers.ts';
 import { defineFixtures } from './types.ts';
 
 const CHAT = 'the old /api/ai/chat had another shape and its own provider: ai.md#aichat';
@@ -15,6 +16,39 @@ export default defineFixtures({
       name: 'cannot be turned on where nothing is offered',
       body: { enabled: true },
       expectStatus: 400,
+      legacySkip: NEW,
+    },
+    {
+      // On the instance's account (no provider of one's own), its model is the admin's.
+      name: "the instance's model is not the user's to set",
+      body: { model: 'contract-model' },
+      expectStatus: 403,
+      legacySkip: NEW,
+    },
+  ],
+  'ai.getInstance': [
+    { name: 'admin', legacySkip: NEW },
+    { name: 'not an admin', client: asInvited('ai'), expectStatus: 403, legacySkip: NEW },
+  ],
+  'ai.updateInstance': [
+    {
+      name: 'unknown provider',
+      body: { provider: 'not-a-provider' },
+      expectStatus: 400,
+      legacySkip: NEW,
+    },
+    {
+      name: 'not an admin',
+      body: { allowPersonal: false },
+      client: asInvited('ai'),
+      expectStatus: 403,
+      legacySkip: NEW,
+    },
+    {
+      // Last, and closing personal accounts: whatever the run left, nothing becomes offered by this save.
+      name: 'no personal accounts',
+      body: { allowPersonal: false },
+      phase: 'last',
       legacySkip: NEW,
     },
   ],

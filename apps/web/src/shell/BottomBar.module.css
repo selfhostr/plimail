@@ -70,6 +70,11 @@
   white-space: nowrap;
 }
 
+/* The bell and the four apps leave the name no room worth showing: the initial alone while the bell is there. */
+.who:has(+ [data-bell]) .name {
+  display: none;
+}
+
 /* Very narrow: the initial alone. */
 @container (max-width: 200px) {
   .name {

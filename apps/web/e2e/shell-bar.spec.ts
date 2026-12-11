@@ -102,6 +102,8 @@ for (const theme of ['dark', 'light'] as const) {
     test('the bar with a notification: the bell between the name and the apps', async ({ page }) => {
       await openMail(page, theme);
       await expect(page.getByRole('button', { name: /^Notifications ?, 4 non lues$/ })).toBeVisible();
+      // No room for the name beside the bell and the apps: the initial alone, not a cut-off sliver.
+      await expect(page.locator('[class*="_name_"]').first()).toBeHidden();
       await page.screenshot({
         path: join(outDir, `bar-${theme}.png`),
         clip: { x: 0, y: 800, width: 330, height: 100 },

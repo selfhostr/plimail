@@ -31,11 +31,18 @@ public struct MailAccount: Sendable, Hashable, Codable, Identifiable {
     public var aliases: [SenderAlias]
     /// The signature the account writes with (`signature_id`).
     public var signatureId: String?
+    /// The HTML of that signature (`signature`), nil for none.
+    public var signatureHtml: String?
+    /// False when the account's signature is turned off (`signature_enabled`); nil, from an older copy, counts as on.
+    public var signatureEnabled: Bool?
 
     public init(
         id: String, name: String, email: String, color: String, hasError: Bool = false, senderName: String? = nil,
-        aliases: [SenderAlias] = [], signatureId: String? = nil
+        aliases: [SenderAlias] = [], signatureId: String? = nil, signatureHtml: String? = nil,
+        signatureEnabled: Bool? = nil
     ) {
+        self.signatureHtml = signatureHtml
+        self.signatureEnabled = signatureEnabled
         self.signatureId = signatureId
         self.id = id
         self.name = name
@@ -44,6 +51,16 @@ public struct MailAccount: Sendable, Hashable, Codable, Identifiable {
         self.hasError = hasError
         self.senderName = senderName
         self.aliases = aliases
+    }
+
+    /// The signature a message from this account (or one of its aliases) goes out with, as the server adds it:
+    /// the alias's own, else the account's; nil when there is none or the account turned it off.
+    public func signature(aliasId: String?) -> String? {
+        if signatureEnabled == false { return nil }
+        var html = signatureHtml
+        if let aliasId, let own = aliases.first(where: { $0.id == aliasId })?.signature { html = own }
+        guard let html, !html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return html
     }
 
     /// Two letters for the account's chip: the start of the address (`hello@…` → `HE`).

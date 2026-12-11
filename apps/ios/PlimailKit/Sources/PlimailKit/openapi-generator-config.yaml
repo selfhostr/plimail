@@ -23,6 +23,7 @@ filter:
     - auth_qrLoginApprove
     - auth_qrLoginDeny
     - accounts_list
+    - accounts_update
     - mail_listFolders
     - mail_listMessages
     - mail_syncNow

@@ -291,6 +291,51 @@ describe('files', () => {
     expect(within(pane).queryByRole('list', { name: 'Pièces jointes' })).toBeNull();
   });
 
+  it('shows a check on a file once read, for a second, then its icon again', async () => {
+    const { pane } = await openNew();
+    const input = pane.querySelector('input[type="file"]') as HTMLInputElement;
+    await userEvent.upload(input, new File(['ok'], 'plan.pdf', { type: 'application/pdf' }));
+    const mark = await within(pane).findByRole('img', { name: 'plan.pdf est joint' });
+    expect(mark.closest('li')?.querySelector('[data-file-icon]')).not.toBeNull();
+    await waitFor(() => expect(within(pane).queryByRole('img', { name: 'plan.pdf est joint' })).toBeNull(), {
+      timeout: 2500,
+    });
+    expect(within(pane).getByRole('list', { name: 'Pièces jointes' }).textContent).toContain('plan.pdf');
+  });
+
+  it('keeps a file that could not be read, failed, and reads it again on « Réessayer »', async () => {
+    let fail = true;
+    vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader) {
+      if (fail) {
+        this.onerror?.(new ProgressEvent('error') as ProgressEvent<FileReader>);
+        return;
+      }
+      Object.defineProperty(this, 'result', { value: 'data:video/quicktime;base64,eA==' });
+      this.onload?.(new ProgressEvent('load') as ProgressEvent<FileReader>);
+    });
+    const { pane } = await openNew();
+    const input = pane.querySelector('input[type="file"]') as HTMLInputElement;
+    await userEvent.upload(input, new File(['x'], 'visite.mov', { type: 'video/quicktime' }));
+    expect(await within(pane).findByRole('img', { name: "visite.mov n'a pas pu être lu" })).toBeTruthy();
+    expect(within(pane).queryByRole('progressbar')).toBeNull();
+    fail = false;
+    await userEvent.click(within(pane).getByRole('button', { name: "Réessayer d'ajouter visite.mov" }));
+    expect(await within(pane).findByRole('img', { name: 'visite.mov est joint' })).toBeTruthy();
+    expect(within(pane).queryByRole('button', { name: /^Réessayer/ })).toBeNull();
+  });
+
+  it('removes a failed file on its cross', async () => {
+    vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader) {
+      this.onerror?.(new ProgressEvent('error') as ProgressEvent<FileReader>);
+    });
+    const { pane } = await openNew();
+    const input = pane.querySelector('input[type="file"]') as HTMLInputElement;
+    await userEvent.upload(input, new File(['x'], 'scan.png', { type: 'image/png' }));
+    await within(pane).findByRole('img', { name: "scan.png n'a pas pu être lu" });
+    await userEvent.click(within(pane).getByRole('button', { name: 'Retirer scan.png' }));
+    expect(within(pane).queryByRole('list', { name: 'Pièces jointes' })).toBeNull();
+  });
+
   it('refuses a file over what is left of the 25 MB, and says how much is used', async () => {
     const { pane } = await openNew();
     const input = pane.querySelector('input[type="file"]') as HTMLInputElement;

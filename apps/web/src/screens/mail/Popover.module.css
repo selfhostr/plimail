@@ -23,6 +23,33 @@
   scrollbar-color: var(--c-line-strong) transparent;
 }
 
+/* A popover whose whole content scrolls (a long menu under a filter field that stays on top). */
+.scrolls {
+  max-height: min(70vh, 560px);
+  padding-top: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--c-line-strong) transparent;
+}
+
+.stickyFilter {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: var(--space-2) 0;
+  background: var(--c-surface-2);
+}
+
+.stickyFilter .filter {
+  margin-bottom: 0;
+}
+
+/* Its menu grows with its items: the popover around it scrolls. */
+.menu.unbounded {
+  max-height: none;
+  overflow: visible;
+}
+
 .item {
   display: flex;
   align-items: center;

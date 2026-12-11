@@ -75,6 +75,7 @@ import {
   proxyWidth,
 } from '../mail/imageProxy.ts';
 import { categoryCounts, cursorPageable, decodeCursor, listMessages, pageOf } from '../mail/lists.ts';
+import { moveToAccount } from '../mail/moveToAccount.ts';
 import { type Outbound, systemOutbound } from '../mail/outbound.ts';
 import { PartSizes } from '../mail/partStream.ts';
 import { setMessagePinned, setThreadMuted } from '../mail/pinMute.ts';
@@ -1004,6 +1005,24 @@ function registerActions(api: Api, ctx: MailContext) {
         if (field === 'ids' && issue.path.length > 1) return 'Invalid message id format';
         if (field === 'ids' && issue.code === 'too_big') return 'Too many ids — maximum 500 per request';
         return 'ids array and folder required';
+      }),
+    },
+  );
+
+  api.route(
+    actionRoute('mail.bulkMoveToAccount'),
+    async (c, { body }) => {
+      const res = await moveToAccount(ctx, c.get('userId'), body.ids, body.accountId, body.folder);
+      return 'status' in res ? fail(c, res.status, res.error) : c.json({ ok: true as const, ...res });
+    },
+    {
+      onInvalid: invalidWith((_p, field, issue) => {
+        if (field === 'ids' && issue.path.length > 1) return 'Invalid message id format';
+        if (issue.code === 'invalid_type') return 'ids, accountId and folder required';
+        if (field === 'ids' && issue.code === 'too_big') return 'Too many ids — maximum 50 per request';
+        if (field === 'folder') return 'Invalid destination folder';
+        if (field === 'accountId') return 'Invalid account id';
+        return 'ids, accountId and folder required';
       }),
     },
   );

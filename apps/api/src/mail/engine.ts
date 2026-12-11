@@ -65,6 +65,8 @@ export type EngineExtras = {
    * without `\\*`), nothing was stored on those. Same checks as `setFlags` (UIDVALIDITY, Message-ID).
    */
   setKeywords?(refs: MessageRef[], keywords: string[], mode: 'add' | 'remove'): Promise<KeywordReport>;
+  /** Whether the server expunges chosen UIDs only (UIDPLUS); a plain EXPUNGE takes the whole folder's `\Deleted`. */
+  supportsUidExpunge?(accountId: string): Promise<boolean>;
   /** The "sync now" button: wakes the account's own sync cycle, never opens a connection of its own. */
   syncNow?(accountId: string): Promise<void>;
   /** Reads again which folders the account does not sync (`folder_sync_exclusions`). */
@@ -294,6 +296,43 @@ export class MailOps {
       }
     }
     return report;
+  }
+
+  /**
+   * APPEND once, never retried (a retry could store the message twice). The new UID: from APPENDUID, else from
+   * the one message of the folder carrying the Message-ID; null when the server did not say. Throws on failure.
+   */
+  append(accountId: string, folder: string, raw: Uint8Array, flags: Flag[], internalDate?: Date) {
+    return this.engine.append(accountId, folder, raw, flags, internalDate);
+  }
+
+  /**
+   * Whether the message at `ref` is the one its Message-ID names, read back from the server (a header FETCH under
+   * the engine's identity check). False on any doubt: no message there, another one, no Message-ID, a failure.
+   */
+  async holds(ref: MessageRef): Promise<boolean> {
+    if (!hasIdentity(ref)) return false;
+    try {
+      await this.engine.fetchHeaders(ref);
+      return true;
+    } catch (err) {
+      this.logFailure('fetchHeaders', [ref], err);
+      return false;
+    }
+  }
+
+  /**
+   * UIDPLUS on the account's server, so an expunge takes only the chosen UIDs. False when the engine cannot say
+   * or asking failed: the caller then takes the path that never expunges.
+   */
+  async supportsUidExpunge(accountId: string): Promise<boolean> {
+    if (!this.engine.supportsUidExpunge) return false;
+    try {
+      return await this.engine.supportsUidExpunge(accountId);
+    } catch (err) {
+      this.log?.warn({ err, accountId }, 'could not read the server capabilities; assuming no UIDPLUS');
+      return false;
+    }
   }
 
   /** COPY to `target`; the new UID, or null when the server did not say. Throws on failure. */

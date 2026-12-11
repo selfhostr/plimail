@@ -414,7 +414,8 @@ Source: `backend/src/routes/mail.js:1066-1087,1106-1133,1395-1435,1472-1499`,
 
 Who: the API, after a route moved, copied, deleted, archived, snoozed or spam-labelled messages. The
 folder is usually the destination (bulk-move, bulk-archive, copy, spam label), the source for single
-delete, snooze and a refused stale expunge.
+delete, snooze and a refused stale expunge. A move to another account (`bulk-move-to-account`, new in
+Plimail) sends one for each source folder that lost mail and one for the destination folder.
 
 Frontend: if the account is on screen (or in the unified inbox), `mailflow:refresh` and
 `mailflow:sync_done`; always `GET /api/mail/unread-counts`. It does not look at `folder`.

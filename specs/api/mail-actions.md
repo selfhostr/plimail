@@ -345,9 +345,9 @@ and only then the source removed: an expunge is permanent, so any doubt keeps th
   `fetch_failed`, `append_failed`. Reasons where a copy may be in both accounts: `not_verified` (the APPEND
   was answered but the copy was not found at the destination; the source is kept) and `source_kept` (the
   copy is confirmed, the source could not be removed).
-- 400 `ids, accountId and folder required`, `Too many ids — maximum 50 per request`,
-  `Invalid message id format`, `Invalid destination folder` (also: not a folder of that account, or
-  `\Noselect`). 404 `Account not found` (not the user's, or disabled). 500 `Internal server error`.
+- 400 `ids, accountId and folder required`, `Too many ids \u2014 maximum 50 per request`,
+  `Invalid message id format`, `Invalid account id`, `Invalid destination folder` (also: not a folder of
+  that account, or `\Noselect`). 404 `Account not found` (not the user's, or disabled). 500 `Internal server error`.
 - Effects, one message at a time (one raw message in memory), every connection from the accounts' pools,
   never the IDLE session:
   1. The source row is guarded (I6) until its row is updated.
@@ -365,8 +365,8 @@ and only then the source removed: an expunge is permanent, so any doubt keeps th
      I4); with no Trash, or a source already in Trash, it is kept (`source_kept`).
   6. Source row deleted (or relocated to Trash, I7), counts adjusted. The destination row comes from the
      destination sync the APPEND starts, with a new id.
-  After the batch: `folder_updated { folder, accountId }` for each source folder that lost mail and for the
-  destination folder; count refresh.
+     After the batch: `folder_updated { folder, accountId }` for each source folder that lost mail and for the
+     destination folder; count refresh.
 - Sharp edges: a message with no Message-ID is refused, even with UIDPLUS on both sides: the delete of
   the source could not be proved to hit the same message. Moving it twice (two tabs) is refused by `busy`
   while the first runs. Plimail-only state of the row (category, pin, thread, snooze) does not follow the

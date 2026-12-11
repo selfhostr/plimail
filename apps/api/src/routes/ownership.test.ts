@@ -670,6 +670,16 @@ const CASES: Record<string, Case> = {
     ...bulk((b) => expect(b).toEqual({ ok: true, moved: [] })),
     req: (v) => post('/api/mail/messages/bulk-move', { ids: [v.messageId], folder: 'Projects' }),
   },
+  // A foreign message to one's own account is `not_found` per id (mail/moveToAccount.test.ts).
+  'mail.bulkMoveToAccount': {
+    error: ACCOUNT,
+    req: (v) =>
+      post('/api/mail/messages/bulk-move-to-account', {
+        ids: [v.messageId],
+        accountId: v.accountId,
+        folder: 'INBOX',
+      }),
+  },
   'mail.bulkArchive': {
     ...bulk((b) => expect(b).toMatchObject({ archived: [] })),
     req: (v) => post('/api/mail/messages/bulk-archive', { ids: [v.messageId] }),

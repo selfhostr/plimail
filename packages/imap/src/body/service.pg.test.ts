@@ -334,6 +334,65 @@ describe.skipIf(!url)('body service (postgres)', () => {
     expect((await row(ref.id)).body_html).toBeNull();
   });
 
+  // Outlook with a winmail.dat: the text is in part 1, the TNEF in part 2 (an anonymized copy of a reported
+  // message's BODYSTRUCTURE). The old backend's sync stored the attachment list before any body was fetched.
+  const TNEF_TEXT =
+    'Bonjour,\n\nVoici le résumé de la séance de jeudi.\n\nMeilleures salutations\nA. Exemple\n';
+  const tnefMail: StructNode = {
+    type: 'multipart/mixed',
+    parameters: { boundary: 'b' },
+    childNodes: [
+      { part: '1', type: 'text/plain', parameters: { charset: 'utf-8' }, encoding: '8bit', size: 1302 },
+      {
+        part: '2',
+        type: 'application/ms-tnef',
+        parameters: { name: 'winmail.dat' },
+        encoding: 'base64',
+        size: 84142,
+        disposition: 'attachment',
+        dispositionParameters: { filename: 'winmail.dat' },
+      },
+    ],
+  };
+  const tnefListed = {
+    part: '2',
+    size: 84142,
+    type: 'application/ms-tnef',
+    encoding: 'base64',
+    filename: 'winmail.dat',
+    disposition: 'attachment',
+  };
+
+  it('fetches the text of a row the old sync left with only its attachment list, then serves it stored', async () => {
+    const ref = await insert({ attachments: JSON.stringify([tnefListed]) });
+    const fake = fakeBodyClient(tnefMail, { '1': Buffer.from(TNEF_TEXT) }, { charsets: { '1': 'utf-8' } });
+    const { svc } = serviceOver(fake);
+    const body = await svc.fetchBody(ref);
+    expect(body.text).toBe(TNEF_TEXT);
+    expect(body.attachments).toEqual([tnefListed]);
+    expect((await row(ref.id)).body_text).toBe(TNEF_TEXT);
+    expect((await svc.fetchBody(ref)).text).toBe(TNEF_TEXT);
+    expect(fake.calls.filter((c) => c === 'fetchOne')).toHaveLength(1);
+  });
+
+  it('fetches a body of attachments only once, and serves it without a text', async () => {
+    const ref = await insert();
+    const fileOnly: StructNode = {
+      part: '1',
+      type: 'application/pdf',
+      parameters: { name: 'scan.pdf' },
+      encoding: 'base64',
+      size: 900,
+      disposition: 'attachment',
+      dispositionParameters: { filename: 'scan.pdf' },
+    };
+    const fake = fakeBodyClient(fileOnly, {});
+    const { svc } = serviceOver(fake);
+    expect(await svc.fetchBody(ref)).toMatchObject({ html: null, text: null, attachments: [{ part: '1' }] });
+    expect(await svc.fetchBody(ref)).toMatchObject({ html: null, text: null, attachments: [{ part: '1' }] });
+    expect(fake.calls.filter((c) => c === 'fetchOne')).toHaveLength(1);
+  });
+
   it('prefetches recent unread mail without a body and skips read mail', async () => {
     const unread = await insert({ is_read: false, date: '2026-12-01T10:00:00Z' });
     const read = await insert({ is_read: true, date: '2026-12-01T11:00:00Z' });

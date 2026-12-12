@@ -230,12 +230,17 @@ extension PlimailClient {
         }
     }
 
+    static func forwardedParts(_ message: OutgoingMessage) -> [Components.Schemas.ForwardedAttachment] {
+        message.forwarded.map { .init(messageId: $0.messageId, part: $0.part, contentId: $0.contentId) }
+    }
+
     public func send(_ message: OutgoingMessage) async throws -> SendOutcome {
         let files = message.files.map {
             Components.Schemas.UploadedAttachment(
                 filename: $0.filename, content: $0.data.base64EncodedString(), contentType: $0.contentType,
                 encoding: "base64")
         }
+        let forwarded = Self.forwardedParts(message)
         let body = Components.Schemas.SendBody(
             accountId: message.from.accountId,
             aliasId: message.from.aliasId,
@@ -246,12 +251,14 @@ extension PlimailClient {
             body: message.body,
             bodyIsHtml: false,
             quotedBody: message.quotedBody,
+            quotedBodyHtml: message.quotedBodyHtml,
             editedSignature: message.bodyHasSignature ? "" : nil,
             inReplyTo: message.inReplyTo,
             references: message.references,
             priority: message.priority == .normal ? nil : .init(rawValue: message.priority.rawValue),
             readReceipt: message.readReceipt ? true : nil,
             attachments: files.isEmpty ? nil : files,
+            forwardedAttachments: forwarded.isEmpty ? nil : forwarded,
             undoSeconds: message.undoSeconds.map(Double.init),
             draft: message.draft.map { .init(uid: Double($0.uid), folder: $0.folder, accountId: $0.accountId) }
         )
@@ -286,6 +293,7 @@ extension PlimailClient {
                 filename: $0.filename, content: $0.data.base64EncodedString(), contentType: $0.contentType,
                 encoding: "base64")
         }
+        let forwarded = Self.forwardedParts(message)
         let body = Components.Schemas.CreateScheduledBody(
             accountId: message.from.accountId,
             aliasId: message.from.aliasId,
@@ -296,12 +304,14 @@ extension PlimailClient {
             body: message.body,
             bodyIsHtml: false,
             quotedBody: message.quotedBody,
+            quotedBodyHtml: message.quotedBodyHtml,
             editedSignature: message.bodyHasSignature ? "" : nil,
             inReplyTo: message.inReplyTo,
             references: message.references,
             priority: message.priority == .normal ? nil : .init(rawValue: message.priority.rawValue),
             readReceipt: message.readReceipt ? true : nil,
             attachments: files.isEmpty ? nil : files,
+            forwardedAttachments: forwarded.isEmpty ? nil : forwarded,
             sendAt: .init(date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))),
             timeZone: timeZone,
             clientKey: clientKey,

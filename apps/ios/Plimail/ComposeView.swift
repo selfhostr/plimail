@@ -33,6 +33,14 @@ struct ComposeView: View {
     @State private var subject: String
     @State private var text: String
     @State private var files: [OutgoingMessage.File]
+    /// Files of the original a forward carries (the server attaches them), shown as chips that can be removed,
+    /// and the inline images of the quote, which have no chip.
+    @State private var forwarded: [ForwardedPart]
+    /// The original as HTML, nil while it is not fetched or when the original has no HTML.
+    @State private var quoteHtml: String?
+    @State private var quoteResolved: Bool
+    @State private var resolvingQuote = false
+    @State private var templates: [MailTemplate] = []
     @State private var highPriority = false
     @State private var readReceipt = false
     @State private var sending = false
@@ -60,6 +68,9 @@ struct ComposeView: View {
         _subject = State(initialValue: draft.subject)
         _text = State(initialValue: draft.body)
         _files = State(initialValue: files)
+        _forwarded = State(initialValue: draft.forwarded)
+        _quoteHtml = State(initialValue: draft.quotedBodyHtml)
+        _quoteResolved = State(initialValue: draft.quoteResolved || draft.sourceId == nil || draft.kind == .new)
         _saved = State(initialValue: draft.saved)
     }
 
@@ -85,6 +96,8 @@ struct ComposeView: View {
         .onAppear(perform: chooseSender)
         .task(id: suggestionQuery) { await suggest() }
         .task(id: content) { await autosave() }
+        .task { await resolveQuote() }
+        .task { await loadTemplates() }
         .onChange(of: focus) { previous, _ in
             // Leaving a recipient field turns what was typed into chips.
             if let previous { commit(previous) }
@@ -136,7 +149,7 @@ struct ComposeView: View {
                 suggestionList
             }
             subjectRow
-            if !files.isEmpty { fileList }
+            if !files.isEmpty || !forwardedChips.isEmpty { fileList }
             TextField("", text: $text, prompt: Text("Votre message").foregroundStyle(Color.ink3), axis: .vertical)
                 .plimailFont(16)
                 .lineSpacing(5)
@@ -290,6 +303,28 @@ struct ComposeView: View {
     private var fileList: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                ForEach(forwardedChips) { part in
+                    HStack(spacing: 6) {
+                        Image(systemName: "doc").plimailFont(13)
+                        Text(part.filename ?? String(localized: "Pièce jointe")).plimailFont(13).lineLimit(1)
+                        if let size = part.size {
+                            Text(Int64(size).formatted(.byteCount(style: .file)))
+                                .plimailFont(12).foregroundStyle(Color.ink2)
+                        }
+                        Button {
+                            forwarded.removeAll { $0.id == part.id }
+                        } label: {
+                            Image(systemName: "xmark").plimailFont(11, weight: .semibold)
+                                .frame(width: 32, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Retirer \(part.filename ?? String(localized: "Pièce jointe"))")
+                    }
+                    .foregroundStyle(Color.ink)
+                    .padding(.leading, 10)
+                    .frame(height: 32)
+                    .background(Color.selected, in: Capsule())
+                }
                 ForEach(files) { file in
                     HStack(spacing: 6) {
                         Image(systemName: "doc").plimailFont(13)
@@ -315,6 +350,9 @@ struct ComposeView: View {
         }
     }
 
+    /// The files of the original that go with the message: those that have a chip (an inline image does not).
+    private var forwardedChips: [ForwardedPart] { forwarded.filter { $0.contentId == nil } }
+
     private var toolbar: some View {
         HStack(spacing: 2) {
             ToolButton(symbol: "paperclip", label: String(localized: "Joindre un fichier")) { importing = true }
@@ -331,6 +369,17 @@ struct ComposeView: View {
                 Toggle("Demander un accusé de lecture", isOn: $readReceipt)
                 Button("Envoyer plus tard") { choosingTime = true }
                     .disabled(sending || !hasRecipient)
+                Menu {
+                    if templates.isEmpty {
+                        Text("Aucun modèle")
+                    } else {
+                        ForEach(templates) { template in
+                            Button(template.name) { insert(template) }
+                        }
+                    }
+                } label: {
+                    Label("Modèles", systemImage: "doc.text")
+                }
             } label: {
                 Image(systemName: "ellipsis").plimailFont(19)
                     .foregroundStyle(Color.inkSoft)
@@ -524,6 +573,58 @@ struct ComposeView: View {
         photos = []
     }
 
+    /// Puts the template's text under what is written (the field has no caret to insert at).
+    private func insert(_ template: MailTemplate) {
+        let addition = template.text
+        guard !addition.isEmpty else { return }
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? addition : text + "\n\n" + addition
+        focus = .body
+    }
+
+    private func loadTemplates() async {
+        guard store.sample == nil else { return }
+        // Without templates the menu says there are none: nothing is lost by a failed read.
+        templates = (try? await store.client.replyTemplates()) ?? []
+    }
+
+    /// The original of a reply or a forward as HTML with its inline images and, for a forward, its files, as the
+    /// web does with `mailSend.getQuote`. Until it is here the message cannot go: it would leave without them.
+    private func resolveQuote() async {
+        guard !quoteResolved, let id = draft.sourceId, let kind = draft.kind, store.sample == nil else { return }
+        let store = self.store
+        resolvingQuote = true
+        defer { resolvingQuote = false }
+        do {
+            let quote = try await store.client.quote(messageId: id)
+            var parts: [ForwardedPart] = []
+            if let html = quote.html {
+                parts = quote.inline.map {
+                    ForwardedPart(messageId: id, part: $0.part, size: $0.size, contentId: $0.contentId)
+                }
+                quoteHtml = Draft.quoteHtml(header: draft.quoteHeader, original: html, forward: kind == .forward)
+            }
+            if kind == .forward {
+                // Every file the reader lists, but the inline ones the quote shows.
+                let shown = Set(parts.map(\.part))
+                let body = try await store.client.body(messageId: id)
+                parts += body.attachments.filter { !shown.contains($0.part) }.map {
+                    ForwardedPart(messageId: id, part: $0.part, filename: $0.filename, size: $0.size)
+                }
+            }
+            forwarded = parts
+            quoteResolved = true
+        } catch {
+            quoteHtml = nil
+            forwarded = []
+            // A forward that lost its files must say so; a reply only falls back to the text quote.
+            if kind == .forward {
+                failure = String(localized: "Les pièces jointes du message d'origine n'ont pas pu être chargées. Fermez et rouvrez pour réessayer.")
+            } else {
+                quoteResolved = true
+            }
+        }
+    }
+
     private func attach(_ file: OutgoingMessage.File) {
         let total = files.reduce(0) { $0 + $1.data.count } + file.data.count
         guard total <= Self.maxAttachmentBytes else {
@@ -545,6 +646,9 @@ struct ComposeView: View {
         next.accountId = sender?.accountId
         next.aliasId = sender?.aliasId
         next.saved = saved
+        next.forwarded = forwarded
+        next.quotedBodyHtml = quoteHtml
+        next.quoteResolved = quoteResolved
         return next
     }
 
@@ -557,7 +661,7 @@ struct ComposeView: View {
     }
 
     private func autosave() async {
-        guard hasContent, files.isEmpty, savedContent != content, store.sample == nil else { return }
+        guard hasContent, files.isEmpty, forwardedChips.isEmpty, savedContent != content, store.sample == nil else { return }
         do {
             try await Task.sleep(for: .seconds(Self.autosaveDelay))
         } catch {
@@ -592,7 +696,7 @@ struct ComposeView: View {
     private func saveAndClose() async {
         let store = self.store
         if store.sample == nil {
-            guard files.isEmpty else {
+            guard files.isEmpty, forwardedChips.isEmpty else {
                 failure = String(localized: "Un brouillon ne garde pas les pièces jointes : retirez-les ou envoyez.")
                 return
             }
@@ -639,10 +743,21 @@ struct ComposeView: View {
             failure = String(localized: "Aucun compte ne peut envoyer ce message.")
             return nil
         }
-        return OutgoingMessage(
+        guard !resolvingQuote else {
+            failure = String(localized: "Le message d'origine se charge, réessayez dans un instant.")
+            return nil
+        }
+        guard quoteResolved || store.sample != nil else {
+            failure = String(localized: "Les pièces jointes du message d'origine ne sont pas chargées : fermez et rouvrez le message.")
+            return nil
+        }
+        var message = OutgoingMessage(
             from: sender, to: to, cc: cc, bcc: bcc, subject: subject, body: text, quotedBody: draft.quotedBody,
             inReplyTo: draft.inReplyTo, references: draft.references, priority: highPriority ? .high : .normal, readReceipt: readReceipt,
             files: files)
+        message.quotedBodyHtml = quoteHtml
+        message.forwarded = forwarded
+        return message
     }
 
     private func send() async {

@@ -434,6 +434,61 @@ describe('0068_account_deletions', () => {
   });
 });
 
+describe('0071_jmap', () => {
+  let t: TestDb;
+  afterEach(() => t.close());
+
+  it('adds the JMAP tables, runs again without error, keeps a UID per Email and goes with its account', async () => {
+    t = await createTestDb();
+    const m = MIGRATIONS.find((x) => x.name === '0071_jmap');
+    expect(m).toBeDefined();
+    for (let run = 0; run < 2; run++)
+      for (const statement of m?.statements ?? []) await t.pool.query(statement);
+    const { rows: users } = await t.pool.query(
+      "INSERT INTO users (username, password_hash) VALUES ('jo', 'x') RETURNING id",
+    );
+    const { rows: accounts } = await t.pool.query(
+      "INSERT INTO email_accounts (user_id, name, email_address, protocol) VALUES ($1, 'j', 'j@x.test', 'jmap') RETURNING id",
+      [users[0].id],
+    );
+    const account = accounts[0].id;
+    const { rows: folders } = await t.pool.query(
+      "INSERT INTO folders (account_id, path, name) VALUES ($1, 'INBOX', 'INBOX') RETURNING id",
+      [account],
+    );
+    await t.pool.query(
+      "INSERT INTO jmap_accounts (account_id, session_url) VALUES ($1, 'https://x.test/jmap/session')",
+      [account],
+    );
+    expect((await t.pool.query('SELECT epoch, next_uid FROM jmap_accounts')).rows).toEqual([
+      { epoch: 1, next_uid: '1' },
+    ]);
+    await t.pool.query("INSERT INTO jmap_emails (account_id, email_id, uid) VALUES ($1, 'M1', 1)", [account]);
+    // one UID per Email: a second Email cannot take it, nor can the same Email be mapped twice
+    await expect(
+      t.pool.query("INSERT INTO jmap_emails (account_id, email_id, uid) VALUES ($1, 'M2', 1)", [account]),
+    ).rejects.toThrow(/duplicate key/);
+    await expect(
+      t.pool.query("INSERT INTO jmap_emails (account_id, email_id, uid) VALUES ($1, 'M1', 2)", [account]),
+    ).rejects.toThrow(/duplicate key/);
+    await t.pool.query(
+      "INSERT INTO jmap_mailboxes (account_id, mailbox_id, folder_id) VALUES ($1, 'a', $2)",
+      [account, folders[0].id],
+    );
+    await expect(
+      t.pool.query("INSERT INTO jmap_mailboxes (account_id, mailbox_id, folder_id) VALUES ($1, 'b', $2)", [
+        account,
+        folders[0].id,
+      ]),
+    ).rejects.toThrow(/duplicate key/);
+    // the old backend deletes accounts with a plain DELETE: every JMAP row goes with it
+    await t.pool.query('DELETE FROM email_accounts WHERE id = $1', [account]);
+    for (const table of ['jmap_accounts', 'jmap_emails', 'jmap_mailboxes']) {
+      expect((await t.pool.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n, table).toBe(0);
+    }
+  });
+});
+
 describe('pending_flag_pushes', () => {
   let t: TestDb;
   afterEach(() => t.close());
@@ -627,6 +682,9 @@ describe('applying to a database in each state', () => {
       'email_account_verifications',
       'folder_sync_exclusions',
       'instance_keys',
+      'jmap_accounts',
+      'jmap_emails',
+      'jmap_mailboxes',
       'mail_attachment_uploads',
       'mail_autoreply_log',
       'mail_autoreply_settings',

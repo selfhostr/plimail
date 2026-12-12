@@ -798,6 +798,47 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    // docs/JMAP-PLAN.md §3: what a JMAP account (RFC 8620, 8621) keeps beside the read model. New tables only,
+    // each going with its account (ON DELETE CASCADE): the old backend's tables keep their shape and the old
+    // backend ignores these after a rollback. `jmap_accounts` holds the session URL and the sync states;
+    // `jmap_emails` is the only map between an Email id and the synthetic UID its `messages` rows carry (one
+    // UID per Email for its life, never reused: UNIQUE per account); `jmap_mailboxes` ties a Mailbox id to its
+    // `folders` row, so a rename keeps the mapping. A changed JMAP account or a rebuilt map raises `epoch`, the
+    // UIDVALIDITY of every folder of the account.
+    name: '0071_jmap',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS jmap_accounts (
+        account_id          UUID PRIMARY KEY REFERENCES email_accounts(id) ON DELETE CASCADE,
+        session_url         TEXT,
+        jmap_account_id     TEXT,
+        epoch               INTEGER NOT NULL DEFAULT 1,
+        next_uid            BIGINT NOT NULL DEFAULT 1,
+        mailbox_state       TEXT,
+        email_state         TEXT,
+        submission_state    TEXT,
+        last_push_at        TIMESTAMPTZ,
+        last_full_check_at  TIMESTAMPTZ,
+        created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      `CREATE TABLE IF NOT EXISTS jmap_emails (
+        account_id  UUID NOT NULL REFERENCES email_accounts(id) ON DELETE CASCADE,
+        email_id    TEXT NOT NULL,
+        uid         BIGINT NOT NULL,
+        blob_id     TEXT,
+        thread_id   TEXT,
+        PRIMARY KEY (account_id, email_id),
+        UNIQUE (account_id, uid)
+      )`,
+      `CREATE TABLE IF NOT EXISTS jmap_mailboxes (
+        account_id  UUID NOT NULL REFERENCES email_accounts(id) ON DELETE CASCADE,
+        mailbox_id  TEXT NOT NULL,
+        folder_id   UUID NOT NULL UNIQUE REFERENCES folders(id) ON DELETE CASCADE,
+        PRIMARY KEY (account_id, mailbox_id)
+      )`,
+    ],
+  },
 ];
 
 /**

@@ -147,8 +147,11 @@ public final class PlimailClient: Sendable {
         async throws -> MessagePage
     {
         try await signedIn {
+            // A label's list names no folder and no account: the server spans every folder but Trash and Junk.
+            let label = MessageFeed.Source(accountId: accountId, path: mailboxPath).labelId
             let query = Operations.MailListMessages.Input.Query(
-                accountId: accountId, folder: mailboxPath, limit: limit, cursor: cursor)
+                accountId: label == nil ? accountId : nil, folder: label == nil ? mailboxPath : nil, limit: limit,
+                label: label, cursor: cursor)
             switch try await client.mailListMessages(query: query) {
             case .ok(let ok):
                 let list = try ok.body.json
@@ -252,14 +255,14 @@ extension MessageSummary {
         self.init(
             id: row.id, accountId: row.accountId, subject: row.subject, fromName: row.fromName, fromEmail: row.fromEmail, date: row.date,
             snippet: row.snippet, isRead: row.isRead, isStarred: row.isStarred, hasAttachments: row.hasAttachments,
-            to: Self.addresses(row.toAddresses))
+            to: Self.addresses(row.toAddresses), labels: row.labels)
     }
 
     init(_ row: Components.Schemas.ThreadListItem) {
         self.init(
             id: row.id, accountId: row.accountId, subject: row.subject, fromName: row.fromName, fromEmail: row.fromEmail, date: row.date,
             snippet: row.snippet, isRead: row.isRead, isStarred: row.isStarred, hasAttachments: row.hasAttachments,
-            to: Self.addresses(row.toAddresses))
+            to: Self.addresses(row.toAddresses), labels: row.labels)
     }
 
     static func addresses(_ list: [Components.Schemas.MailAddress]?) -> [MailAddress] {

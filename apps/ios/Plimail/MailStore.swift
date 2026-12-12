@@ -67,6 +67,19 @@ final class MailStore {
 
     func account(_ id: String) -> MailAccount? { accounts.first { $0.id == id } }
 
+    /// The user's labels; empty until the server has answered.
+    private(set) var labels: [MailLabel] = []
+
+    func loadLabels() async {
+        guard sample == nil, let list = try? await client.labels() else { return }
+        labels = list
+    }
+
+    /// The labels of `ids`, in the order of the message; an unknown id is left out.
+    func labels(of ids: [String]?) -> [MailLabel] {
+        (ids ?? []).compactMap { id in labels.first { $0.id == id } }
+    }
+
     /// Réglages › Apparence › Format de l'heure: shown at once, written to the server, back as it was if it fails.
     func setTimeFormat(_ format: TimeFormat) async throws {
         let previous = preferences.timeFormat

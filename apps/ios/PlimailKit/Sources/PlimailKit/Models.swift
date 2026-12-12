@@ -118,12 +118,16 @@ public struct MessageSummary: Sendable, Hashable, Codable, Identifiable {
     public var hasAttachments: Bool
     /// Who it was sent to; nil in a list this phone kept before it knew them.
     public var to: [MailAddress]?
+    /// The ids of its labels; nil in a list this phone kept before labels existed.
+    public var labels: [String]?
 
     public init(
         id: String, accountId: String, subject: String?, fromName: String?, fromEmail: String?, date: Date?,
-        snippet: String?, isRead: Bool, isStarred: Bool = false, hasAttachments: Bool = false, to: [MailAddress]? = nil
+        snippet: String?, isRead: Bool, isStarred: Bool = false, hasAttachments: Bool = false, to: [MailAddress]? = nil,
+        labels: [String]? = nil
     ) {
         self.to = to
+        self.labels = labels
         self.id = id
         self.accountId = accountId
         self.subject = subject

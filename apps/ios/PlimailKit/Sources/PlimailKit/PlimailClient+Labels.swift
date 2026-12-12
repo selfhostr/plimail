@@ -8,6 +8,7 @@ extension PlimailClient {
             case .ok(let ok):
                 return try ok.body.json.labels.map { MailLabel(id: $0.id, name: $0.name, color: $0.color) }
             case .unauthorized: throw PlimailError.unauthorized(nil)
+            case let other: throw Self.rejection(other)
             }
         }
     }

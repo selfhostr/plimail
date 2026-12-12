@@ -113,19 +113,19 @@ optimisé ; `copy` dans un même compte (en JMAP, ajouter une mailbox, pas un du
 
 ## 5. Lots livrables, dans l'ordre
 
-| # | Lot | Coût |
-|---|-----|------|
-| 1 | Lab : JMAP de Stalwart exposé (`lab/compat`), amorçage par `Email/import`, `lab/src/jmap.ts` | S |
-| 2 | `packages/jmap/client` : découverte, session, Basic/Bearer, appels groupés, upload/download, erreurs typées, client sortant gardé ; tests contre Stalwart et un faux serveur | M |
-| 3 | Migration `0071_jmap` (branche à part) | S |
-| 4 | `ProtocolEngine` + `protocol: 'jmap'` dans comptes, boot, `connectUser`, probe ; testé avec `fakeEngine` | M |
-| 5 | Synchro en lecture seule : Mailbox/Email, changes, resynchro complète, contrôle d'appartenance, compteurs, fil, catégories, règles, `new_messages`, health ; écritures refusées | L |
-| 6 | Corps et pièces jointes par blob, extraits, prefetch | M |
-| 7 | Push EventSource, poll de secours, contrôle de santé du push | M |
-| 8 | Actions : flags/étiquettes, move, remove selon mailboxIds, emptyFolder, markAllRead, append, findUid, findDrafts, Mailbox/set, journal en attente | L |
-| 9 | Envoi par EmailSubmission, Identity, idempotence | M |
-| 10 | Recherche serveur, déplacement entre comptes, export : validation de bout en bout | S |
-| 11 | Différé : JMAP Sieve, VacationResponse, OAuth Fastmail, WebSocket JMAP | M chacun |
+| #   | Lot                                                                                                                                                                             | Coût     |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| 1   | Lab : JMAP de Stalwart exposé (`lab/compat`), amorçage par `Email/import`, `lab/src/jmap.ts`                                                                                    | S        |
+| 2   | `packages/jmap/client` : découverte, session, Basic/Bearer, appels groupés, upload/download, erreurs typées, client sortant gardé ; tests contre Stalwart et un faux serveur    | M        |
+| 3   | Migration `0071_jmap` (branche à part)                                                                                                                                          | S        |
+| 4   | `ProtocolEngine` + `protocol: 'jmap'` dans comptes, boot, `connectUser`, probe ; testé avec `fakeEngine`                                                                        | M        |
+| 5   | Synchro en lecture seule : Mailbox/Email, changes, resynchro complète, contrôle d'appartenance, compteurs, fil, catégories, règles, `new_messages`, health ; écritures refusées | L        |
+| 6   | Corps et pièces jointes par blob, extraits, prefetch                                                                                                                            | M        |
+| 7   | Push EventSource, poll de secours, contrôle de santé du push                                                                                                                    | M        |
+| 8   | Actions : flags/étiquettes, move, remove selon mailboxIds, emptyFolder, markAllRead, append, findUid, findDrafts, Mailbox/set, journal en attente                               | L        |
+| 9   | Envoi par EmailSubmission, Identity, idempotence                                                                                                                                | M        |
+| 10  | Recherche serveur, déplacement entre comptes, export : validation de bout en bout                                                                                               | S        |
+| 11  | Différé : JMAP Sieve, VacationResponse, OAuth Fastmail, WebSocket JMAP                                                                                                          | M chacun |
 
 **Risques.** Après les lots 5 et 6, les comptes JMAP sont lisibles sans aucun risque d'écriture.
 Perte de `jmap_emails` → l'époque augmente et on refuse d'agir plutôt que de viser un autre message.

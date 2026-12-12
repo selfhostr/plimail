@@ -290,7 +290,10 @@ Responses:
 - `400` `Name and email required`, `icon must be a single emoji` / `icon must be a string`,
   `signature_enabled must be a boolean`, `Name and email address cannot contain control characters`,
   `Sender name cannot contain control characters`, `IMAP: <host or port error>`, `SMTP: <...>`,
-  `Too many accounts (max 50)` (the user already has 50 accounts; new, the old backend had no cap).
+  `Too many accounts (max 50)` (the user already has 50 accounts; new, the old backend had no cap),
+  `JMAP accounts are not supported yet` (`protocol` `jmap`, until the JMAP engine exists) and
+  `Unknown protocol: only imap accounts can be added` (any other `protocol`; new, the old backend stored any
+  string, and such an account never synced).
 - `429` `Too many accounts added, try again in a minute` with `Retry-After` (seconds): more than 10 creates
   a minute per user, checked first (before the body checks). New.
 - `500` `Failed to add account` (database or encryption failure, e.g. missing `ENCRYPTION_KEY`).
@@ -505,6 +508,8 @@ Checks, in order, all before any connection:
   minute (each one opens two connections to a host the user chose).
 - `accountId` not one of the session user's accounts: `404 Account not found` (INV-24).
 - An OAuth account: `400 This account signs in with OAuth: use Reconnect to test it`.
+- A saved account whose `protocol` is not `imap`: `400 JMAP accounts are not supported yet` (or
+  `Unknown protocol: only imap accounts can be added`); it is never tested as IMAP.
 - No IMAP host: `400 IMAP host required`.
 - With `accountId`, a host that differs from the saved one while its password is not typed again:
   `400 { error, code: "password_required_for_host" }`, the rule of `accounts.update` ("Password and

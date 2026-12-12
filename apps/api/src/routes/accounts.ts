@@ -46,6 +46,7 @@ import { SystemEmailNotConfigured } from '../auth/mailer.ts';
 import { syncShareBindings } from '../calendar/shares.ts';
 import type { AppEnv } from '../env.ts';
 import type { EngineExtras } from '../mail/engine.ts';
+import { protocolRefusal } from '../mail/protocolEngine.ts';
 import type { InputPart, RouteModule } from '../route.ts';
 import { sanitizeSignatureHtml } from '../signatureHtml.ts';
 
@@ -268,6 +269,8 @@ export const registerAccountRoutes: RouteModule = (api) => {
       if (body.sender_name && hasHeaderInjectionChars(body.sender_name)) {
         return c.json({ error: 'Sender name cannot contain control characters' }, 400);
       }
+      const refused = protocolRefusal(body.protocol ?? 'imap');
+      if (refused) return c.json({ error: refused }, 400);
       const settings = await policy.get();
       const imapError = await checkServer(
         'IMAP',
@@ -804,6 +807,9 @@ export const registerAccountRoutes: RouteModule = (api) => {
         if (stored.oauth_provider) {
           return c.json({ error: 'This account signs in with OAuth: use Reconnect to test it' }, 400);
         }
+        // An account of another protocol is never tested as IMAP (its imap_host, if any, is not its server).
+        const refused = protocolRefusal(stored.protocol);
+        if (refused) return c.json({ error: refused }, 400);
       }
       const has = (k: keyof typeof body) => Object.hasOwn(body, k);
       const imapHost = (has('imap_host') ? body.imap_host : stored?.imap_host)?.trim() || null;

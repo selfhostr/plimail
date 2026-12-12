@@ -774,6 +774,30 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    // specs/api/ai.md#conversations: the chat history of the assistant, per user. New tables only, dropped with the
+    // user (ON DELETE CASCADE) and with their conversation; the old backend never reads them.
+    name: '0070_ai_conversations',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS ai_conversations (
+        id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        title       TEXT NOT NULL,
+        created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      'CREATE INDEX IF NOT EXISTS ai_conversations_user_idx ON ai_conversations (user_id, updated_at DESC)',
+      `CREATE TABLE IF NOT EXISTS ai_conversation_messages (
+        conversation_id  UUID NOT NULL REFERENCES ai_conversations(id) ON DELETE CASCADE,
+        position         INTEGER NOT NULL,
+        role             TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+        content          TEXT NOT NULL,
+        found            JSONB,
+        searches         JSONB,
+        PRIMARY KEY (conversation_id, position)
+      )`,
+    ],
+  },
 ];
 
 /**

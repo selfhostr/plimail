@@ -66,6 +66,18 @@ export const ta = defineStrings('screens.ai.strings.ta', {
     thinking: 'L’assistant écrit…',
     log: 'Conversation avec l’assistant',
     reset: 'Nouvelle conversation',
+    history: {
+      open: 'Historique',
+      title: 'Conversations précédentes',
+      empty: 'Aucune conversation enregistrée.',
+      delete: 'Supprimer',
+      deleteOne: 'Supprimer la conversation',
+      deleteAll: 'Supprimer toutes les conversations',
+      back: 'Retour à la conversation',
+      deleted: 'Conversation supprimée.',
+      allDeleted: 'Toutes les conversations sont supprimées.',
+      failed: 'Impossible de charger les conversations.',
+    },
     suggestions: [
       'Rends-le plus poli',
       'Raccourcis-le',

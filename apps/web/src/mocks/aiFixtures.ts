@@ -2,7 +2,14 @@
 // streamed word by word as the server would. Questions stand in for failures: "quota" answers 429
 // `ai_quota` (retryAfter 90), "panne" 502 `ai_unreachable`, "refus" 502 `ai_provider_error`.
 import { route } from '@plimail/client';
-import { type AiInstanceSettingsData, type AiResult, type AiSettingsData, ai } from '@plimail/contract';
+import {
+  type AiConversation,
+  type AiInstanceSettingsData,
+  type AiResult,
+  type AiSettingsData,
+  type AiStoredMessage,
+  ai,
+} from '@plimail/contract';
 import { HttpResponse, http } from 'msw';
 
 const providers: AiSettingsData['providers'] = [
@@ -103,10 +110,19 @@ export function resetAiMock(
   instance = { ...initialInstance, ...instanceOverrides };
   pace = paceMs;
   createdEvents.length = 0;
+  savedConversations.clear();
 }
 
 /** Bodies of `calendar.createEvent` the event proposal sent, newest last. */
 export const createdEvents: unknown[] = [];
+
+/** The saved chat conversations (ai.listConversations and the others), in memory, newest updated last. */
+export const savedConversations = new Map<string, AiConversation>();
+const titleOf = (messages: AiStoredMessage[]) => {
+  const t = (messages.find((m) => m.role === 'user')?.content ?? '').replace(/\s+/g, ' ').trim();
+  return [...t].length > 60 ? `${[...t].slice(0, 59).join('').trimEnd()}…` : t || '…';
+};
+const notFound = () => HttpResponse.json({ error: 'Conversation not found' }, { status: 404 });
 
 export function aiSettings(): AiSettingsData {
   return settings;
@@ -241,6 +257,45 @@ function stream(result: AiResult): Response {
 }
 
 export const aiHandlers = [
+  http.get(`*${ai.listConversations.path}`, () =>
+    HttpResponse.json({
+      conversations: [...savedConversations.values()]
+        .reverse()
+        .map(({ id, title, updatedAt }) => ({ id, title, updatedAt })),
+    }),
+  ),
+  http.post(`*${ai.createConversation.path}`, async ({ request }) => {
+    const { messages } = (await request.json()) as { messages: AiStoredMessage[] };
+    const c: AiConversation = {
+      id: crypto.randomUUID(),
+      title: titleOf(messages),
+      updatedAt: new Date().toISOString(),
+      messages,
+    };
+    savedConversations.set(c.id, c);
+    return HttpResponse.json(c);
+  }),
+  http.delete(`*${ai.deleteConversations.path}`, () => {
+    const deleted = savedConversations.size;
+    savedConversations.clear();
+    return HttpResponse.json({ deleted });
+  }),
+  http.get(`*${ai.getConversation.path}`, ({ params }) => {
+    const c = savedConversations.get(String(params.id));
+    return c ? HttpResponse.json(c) : notFound();
+  }),
+  http.put(`*${ai.updateConversation.path}`, async ({ params, request }) => {
+    const c = savedConversations.get(String(params.id));
+    if (!c) return notFound();
+    const { messages } = (await request.json()) as { messages: AiStoredMessage[] };
+    savedConversations.delete(c.id);
+    const next = { ...c, messages, updatedAt: new Date().toISOString() };
+    savedConversations.set(c.id, next);
+    return HttpResponse.json(next);
+  }),
+  http.delete(`*${ai.deleteConversation.path}`, ({ params }) =>
+    savedConversations.delete(String(params.id)) ? HttpResponse.json({ ok: true }) : notFound(),
+  ),
   http.post(`*${route('calendar.createEvent').path}`, async ({ request }) => {
     createdEvents.push(await request.json());
     return HttpResponse.json({ ok: true, eventId: crypto.randomUUID() });

@@ -27,6 +27,24 @@ struct SettingsView: View {
                         }
                         .accessibilityIdentifier("accountsRow")
                         NavigationLink {
+                            RulesView()
+                        } label: {
+                            SettingsRow(symbol: "line.3.horizontal.decrease", title: String(localized: "Règles de tri"), value: nil)
+                        }
+                        .accessibilityIdentifier("rulesRow")
+                        NavigationLink {
+                            LabelsView()
+                        } label: {
+                            SettingsRow(symbol: "tag", title: String(localized: "Étiquettes"), value: nil)
+                        }
+                        .accessibilityIdentifier("labelsRow")
+                        NavigationLink {
+                            AutoReplyView()
+                        } label: {
+                            SettingsRow(symbol: "moon.zzz", title: String(localized: "Répondeur d'absence"), value: nil)
+                        }
+                        .accessibilityIdentifier("autoReplyRow")
+                        NavigationLink {
                             SignaturesView()
                         } label: {
                             SettingsRow(symbol: "signature", title: String(localized: "Signatures"), value: nil)
@@ -186,46 +204,6 @@ struct SettingsRow: View {
         .contentShape(Rectangle())
         .overlay(alignment: .bottom) { RowDivider() }
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// The mail accounts, with the error of the last sync when it failed.
-private struct AccountsView: View {
-    @Environment(MailStore.self) private var store
-
-    var body: some View {
-        ScrollView {
-            Card {
-                ForEach(store.accounts) { account in
-                    HStack(spacing: 12) {
-                        AccountChip(account: account, size: 32)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(account.name).plimailFont(16).foregroundStyle(Color.ink)
-                            Text(account.email).plimailFont(13).foregroundStyle(Color.ink2)
-                            if account.hasError {
-                                Text("La dernière synchronisation a échoué.")
-                                    .plimailFont(13)
-                                    .foregroundStyle(Color.warningInk)
-                            }
-                        }
-                        Spacer()
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .overlay(alignment: .bottom) { RowDivider() }
-                    .accessibilityElement(children: .combine)
-                }
-            }
-            .padding(16)
-            Text("Ajoutez ou modifiez un compte dans Plimail sur ordinateur.")
-                .plimailFont(13)
-                .foregroundStyle(Color.ink2)
-                .padding(.horizontal, 20)
-        }
-        .background(Color.canvas.ignoresSafeArea())
-        .navigationTitle("Comptes mail")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Color.canvas, for: .navigationBar)
     }
 }
 

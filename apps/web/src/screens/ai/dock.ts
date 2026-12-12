@@ -74,6 +74,8 @@ export const DOCK_MAX_CONVERSATIONS = 20;
 // or in the browser's storage, a reload forgets them. Keyed by the user too, so that a switch of user on this
 // page never shows one user's conversation to another.
 const conversations = new Map<string, ChatMessage[]>();
+/** The id of the saved (server side) conversation each one is, so that coming back goes on with it. */
+const savedIds = new Map<string, string>();
 
 const keyOf = (mailId: string | null) => `${expectedUser() ?? ''}\u0000${mailId ?? ''}`;
 
@@ -84,18 +86,32 @@ export function loadConversation(mailId: string | null): ChatMessage[] {
 export function saveConversation(mailId: string | null, messages: ChatMessage[]): void {
   const key = keyOf(mailId);
   conversations.delete(key);
-  if (messages.length === 0) return;
+  if (messages.length === 0) {
+    savedIds.delete(key);
+    return;
+  }
   conversations.set(key, messages);
   while (conversations.size > DOCK_MAX_CONVERSATIONS) {
     const oldest = conversations.keys().next().value;
     if (oldest === undefined) break;
     conversations.delete(oldest);
+    savedIds.delete(oldest);
   }
+}
+
+export function loadConversationId(mailId: string | null): string | null {
+  return savedIds.get(keyOf(mailId)) ?? null;
+}
+
+export function saveConversationId(mailId: string | null, id: string | null): void {
+  if (id) savedIds.set(keyOf(mailId), id);
+  else savedIds.delete(keyOf(mailId));
 }
 
 /** For the tests. */
 export function resetDock(): void {
   conversations.clear();
+  savedIds.clear();
   opener = null;
   useAssistantDock.setState({ open: false, mode: 'read', mail: null, compose: null });
 }

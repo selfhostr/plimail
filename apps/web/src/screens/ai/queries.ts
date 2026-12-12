@@ -136,3 +136,30 @@ export function useAiRun() {
 
   return { state, run, stop, reset };
 }
+
+const conversationsKey = [ai.listConversations.id] as const;
+
+/** The saved conversations of the user, newest first. */
+export function useConversations(enabled = true) {
+  return useQuery({
+    queryKey: conversationsKey,
+    queryFn: ({ signal }) => api.call(ai.listConversations, {}, { signal }),
+    enabled,
+  });
+}
+
+export function useDeleteConversation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.call(ai.deleteConversation, { params: { id } }),
+    onSettled: () => qc.invalidateQueries({ queryKey: conversationsKey }),
+  });
+}
+
+export function useDeleteConversations() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.call(ai.deleteConversations, {}),
+    onSettled: () => qc.invalidateQueries({ queryKey: conversationsKey }),
+  });
+}

@@ -4,7 +4,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { chatRequests, setChatPace } from '../../mocks/aiChat.ts';
-import { resetAiMock } from '../../mocks/aiFixtures.ts';
+import { resetAiMock, savedConversations } from '../../mocks/aiFixtures.ts';
 import { id } from '../../mocks/fixtures.ts';
 import * as mail from '../../mocks/mailFixtures.ts';
 import { renderApp } from '../../test/renderApp.tsx';
@@ -177,5 +177,61 @@ describe('the memory of the conversations', () => {
     expect(loadConversation(`m${DOCK_MAX_CONVERSATIONS}`)).toHaveLength(1);
     saveConversation('m1', []);
     expect(loadConversation('m1')).toEqual([]);
+  });
+});
+
+describe('the history of the conversations', () => {
+  const history = (panel: HTMLElement) => within(panel).getByRole('button', { name: 'Historique' });
+
+  it('saves a conversation once answered, lists it, and reopens it after a reload', async () => {
+    const { panel } = await openOn(`/mail?m=${thread}`);
+    await userEvent.type(field(panel), 'Résume ce fil{Enter}');
+    await within(panel).findByText(/Je lis le message ouvert et son fil/);
+    await waitFor(() => expect(savedConversations.size).toBe(1));
+    const saved = [...savedConversations.values()][0];
+    expect(saved?.title).toBe('Résume ce fil');
+    expect(saved?.messages.map((m) => m.role)).toEqual(['user', 'assistant']);
+
+    // The next message replaces the messages of the same conversation: nothing is duplicated.
+    await userEvent.type(field(panel), 'Et pour moi ?{Enter}');
+    await waitFor(() => expect(saved && savedConversations.get(saved.id)?.messages).toHaveLength(4));
+    expect(savedConversations.size).toBe(1);
+
+    // Starting over forgets the conversation of the tab, not the history: the list reopens it.
+    await userEvent.click(within(panel).getByRole('button', { name: 'Nouvelle conversation' }));
+    await userEvent.click(history(panel));
+    await userEvent.click(await within(panel).findByRole('button', { name: /^Résume ce fil/ }));
+    await within(panel).findAllByText(/Je lis le message ouvert et son fil/);
+    expect(within(panel).getAllByText('Vous')).toHaveLength(2);
+    // It goes on: the next request carries what was said, and replaces the same saved conversation.
+    await userEvent.type(field(panel), 'Merci{Enter}');
+    await waitFor(() => expect(chatRequests.at(-1)?.messages).toHaveLength(5));
+    await waitFor(() => expect(saved && savedConversations.get(saved.id)?.messages).toHaveLength(6));
+    expect(savedConversations.size).toBe(1);
+  });
+
+  it('starts a new conversation, and deletes one or all of them', async () => {
+    const { panel } = await openOn(`/mail?m=${thread}`);
+    await userEvent.type(field(panel), 'Première question{Enter}');
+    await within(panel).findByText(/Je lis le message ouvert et son fil/);
+    await waitFor(() => expect(savedConversations.size).toBe(1));
+
+    await userEvent.click(history(panel));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Nouvelle conversation' }));
+    expect(within(panel).queryByText('Vous')).toBeNull();
+    await userEvent.type(field(panel), 'Deuxième question{Enter}');
+    await waitFor(() => expect(savedConversations.size).toBe(2));
+    expect(chatRequests.at(-1)?.messages).toHaveLength(1);
+
+    await userEvent.click(history(panel));
+    const list = await within(panel).findByRole('list', { name: 'Conversations précédentes' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+    await userEvent.click(within(list).getByRole('button', { name: /Supprimer la conversation : Première/ }));
+    await waitFor(() => expect(savedConversations.size).toBe(1));
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(1));
+
+    await userEvent.click(within(panel).getByRole('button', { name: 'Supprimer toutes les conversations' }));
+    await within(panel).findByText('Aucune conversation enregistrée.');
+    expect(savedConversations.size).toBe(0);
   });
 });

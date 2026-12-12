@@ -1,5 +1,21 @@
-import { asInvited } from './helpers.ts';
-import { defineFixtures } from './types.ts';
+import { asInvited, invitedUser, NO_ID } from './helpers.ts';
+import { type Ctx, defineFixtures } from './types.ts';
+
+const NEWCONV = 'new route: the old backend keeps no chat history (ai.md#conversations)';
+/** A conversation of the admin made for the case itself, so that the order of the cases does not matter. */
+const saved = async (ctx: Ctx) => {
+  const res = await ctx.http.post('/api/ai/conversations', {
+    messages: [{ role: 'user', content: 'Contract tests' }],
+  });
+  if (res.status !== 200) throw new Error(`saving a conversation answered ${res.status}`);
+  ctx.store.set('ai:conversation', (res.body as { id: string }).id);
+};
+const savedId = (ctx: Ctx) => ({ id: String(ctx.store.get('ai:conversation')) });
+const assistantOff = async (ctx: Ctx) => {
+  const user = await invitedUser(ctx, 'aihistory');
+  const res = await ctx.http.patch(`/api/admin/users/${user.id}`, { aiEnabled: false });
+  if (res.status !== 200) throw new Error(`turning the assistant off answered ${res.status}`);
+};
 
 const CHAT = 'the old /api/ai/chat had another shape and its own provider: ai.md#aichat';
 const NEW = 'new route: the old backend has no per-user AI settings (its AI routes are V1.1-empty, ai.md)';
@@ -68,6 +84,86 @@ export default defineFixtures({
       legacySkip: NEW,
     },
   ],
+  'ai.listConversations': { legacySkip: NEWCONV },
+  'ai.createConversation': [
+    {
+      name: 'saved',
+      body: {
+        messages: [
+          { role: 'user', content: 'Contract tests' },
+          { role: 'assistant', content: 'Fine' },
+        ],
+      },
+      legacySkip: NEWCONV,
+    },
+    {
+      name: 'no message',
+      body: { messages: [] },
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: NEWCONV,
+    },
+    {
+      name: 'assistant turned off for the user by an admin',
+      body: { messages: [{ role: 'user', content: 'Contract tests' }] },
+      client: asInvited('aihistory'),
+      before: assistantOff,
+      expectStatus: 403,
+      legacySkip: NEWCONV,
+    },
+  ],
+  'ai.getConversation': [
+    {
+      name: 'saved one',
+      params: savedId,
+      before: saved,
+      legacySkip: NEWCONV,
+    },
+    { name: 'unknown', params: { id: NO_ID }, expectStatus: 404, legacySkip: NEWCONV },
+  ],
+  'ai.updateConversation': [
+    {
+      name: 'saved one',
+      params: savedId,
+      before: saved,
+      body: { messages: [{ role: 'user', content: 'Contract tests, again' }] },
+      legacySkip: NEWCONV,
+    },
+    {
+      name: 'no message',
+      params: { id: NO_ID },
+      body: { messages: [] },
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: NEWCONV,
+    },
+    {
+      name: 'assistant turned off for the user by an admin',
+      params: { id: NO_ID },
+      body: { messages: [{ role: 'user', content: 'Contract tests' }] },
+      client: asInvited('aihistory'),
+      before: assistantOff,
+      expectStatus: 403,
+      legacySkip: NEWCONV,
+    },
+    {
+      name: 'unknown',
+      params: { id: NO_ID },
+      body: { messages: [{ role: 'user', content: 'Contract tests' }] },
+      expectStatus: 404,
+      legacySkip: NEWCONV,
+    },
+  ],
+  'ai.deleteConversation': [
+    { name: 'unknown', params: { id: NO_ID }, expectStatus: 404, legacySkip: NEWCONV },
+    {
+      name: 'saved one',
+      params: savedId,
+      before: saved,
+      legacySkip: NEWCONV,
+    },
+  ],
+  'ai.deleteConversations': { phase: 'last', legacySkip: NEWCONV },
   'ai.chat': [
     {
       name: 'off: nothing is sent',

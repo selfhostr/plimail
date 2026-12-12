@@ -305,6 +305,45 @@ export const SseChatError = SseError.extend({ retryAfter: z.number().int().nulla
  */
 export const AiChatStream = z.string();
 
+// ── Conversations: the chat history, per user (specs/api/ai.md#conversations) ──
+
+/** Conversations a user keeps at most: saving a new one past it drops the least recently updated. */
+export const AI_CONVERSATIONS_MAX = 100;
+/** Messages of one stored conversation at most. */
+export const AI_CONVERSATION_MAX_MESSAGES = 200;
+/** Characters of a title: the start of the first message. */
+export const AI_CONVERSATION_TITLE_MAX = 60;
+
+/** A message as stored: what the chat sent, with the searches and the messages found in search mode. */
+export const AiStoredMessage = z.object({
+  role: AiChatRole,
+  content: z.string().max(AI_CHAT_MAX_CONTENT),
+  searches: z
+    .array(z.string().max(AI_SEARCH_MAX_FIELD * 5))
+    .max(AI_SEARCH_MAX_SEARCHES)
+    .optional(),
+  found: z.array(AiFoundMessage).max(AI_SEARCH_MAX_SHOWN).optional(),
+});
+export type AiStoredMessage = z.infer<typeof AiStoredMessage>;
+
+export const AiConversationBody = z.object({
+  messages: z.array(AiStoredMessage).min(1).max(AI_CONVERSATION_MAX_MESSAGES),
+});
+
+export const AiConversationSummary = z.object({
+  id: z.string(),
+  /** The first 60 characters of the first message of the user. */
+  title: z.string(),
+  updatedAt: z.string(),
+});
+export type AiConversationSummary = z.infer<typeof AiConversationSummary>;
+
+export const AiConversation = AiConversationSummary.extend({ messages: z.array(AiStoredMessage) });
+export type AiConversation = z.infer<typeof AiConversation>;
+
+const AiConversationParams = z.object({ id: z.string() });
+const AiConversationNotFound = ErrorBody;
+
 export const aiRoutes = defineRoutes([
   {
     id: 'ai.getSettings',
@@ -381,8 +420,93 @@ export const aiRoutes = defineRoutes([
     },
     spec: 'specs/api/ai.md#aichat',
   },
+  {
+    id: 'ai.listConversations',
+    method: 'GET',
+    path: '/api/ai/conversations',
+    auth: 'session',
+    responses: { 200: z.object({ conversations: z.array(AiConversationSummary) }), 401: ErrorBody },
+    spec: 'specs/api/ai.md#ailistconversations',
+  },
+  {
+    id: 'ai.getConversation',
+    method: 'GET',
+    path: '/api/ai/conversations/:id',
+    auth: 'session',
+    params: AiConversationParams,
+    responses: { 200: AiConversation, 401: ErrorBody, 404: AiConversationNotFound },
+    spec: 'specs/api/ai.md#aigetconversation',
+  },
+  {
+    id: 'ai.createConversation',
+    method: 'POST',
+    path: '/api/ai/conversations',
+    auth: 'session',
+    body: AiConversationBody,
+    responses: { 200: AiConversation, 400: AiError, 401: ErrorBody, 403: AiDisabledError },
+    spec: 'specs/api/ai.md#aicreateconversation',
+  },
+  {
+    id: 'ai.updateConversation',
+    method: 'PUT',
+    path: '/api/ai/conversations/:id',
+    auth: 'session',
+    params: AiConversationParams,
+    body: AiConversationBody,
+    responses: {
+      200: AiConversation,
+      400: AiError,
+      401: ErrorBody,
+      403: AiDisabledError,
+      404: AiConversationNotFound,
+    },
+    spec: 'specs/api/ai.md#aiupdateconversation',
+  },
+  {
+    id: 'ai.deleteConversation',
+    method: 'DELETE',
+    path: '/api/ai/conversations/:id',
+    auth: 'session',
+    params: AiConversationParams,
+    responses: { 200: z.object({ ok: z.literal(true) }), 401: ErrorBody, 404: AiConversationNotFound },
+    spec: 'specs/api/ai.md#aideleteconversation',
+  },
+  {
+    id: 'ai.deleteConversations',
+    method: 'DELETE',
+    path: '/api/ai/conversations',
+    auth: 'session',
+    responses: { 200: z.object({ deleted: z.number().int().nonnegative() }), 401: ErrorBody },
+    spec: 'specs/api/ai.md#aideleteconversations',
+  },
 ] as const);
 
-const [getSettings, updateSettings, getInstance, updateInstance, run, chat] = aiRoutes;
+const [
+  getSettings,
+  updateSettings,
+  getInstance,
+  updateInstance,
+  run,
+  chat,
+  listConversations,
+  getConversation,
+  createConversation,
+  updateConversation,
+  deleteConversation,
+  deleteConversations,
+] = aiRoutes;
 /** The routes by name, as the frontend imports them. */
-export const ai = { getSettings, updateSettings, getInstance, updateInstance, run, chat } as const;
+export const ai = {
+  getSettings,
+  updateSettings,
+  getInstance,
+  updateInstance,
+  run,
+  chat,
+  listConversations,
+  getConversation,
+  createConversation,
+  updateConversation,
+  deleteConversation,
+  deleteConversations,
+} as const;

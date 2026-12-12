@@ -14,7 +14,9 @@ import {
   type DockCompose,
   type DockMail,
   loadConversation,
+  loadConversationId,
   saveConversation,
+  saveConversationId,
   useAssistantDock,
 } from './dock.ts';
 import { providerOf, useAiSettings } from './queries.ts';
@@ -64,6 +66,8 @@ function useKeptChat(key: string | null, context: () => ChatContext) {
     () => ({
       load: () => loadConversation(key),
       save: (messages: Parameters<typeof saveConversation>[1]) => saveConversation(key, messages),
+      loadId: () => loadConversationId(key),
+      saveId: (id: string | null) => saveConversationId(key, id),
     }),
     [key],
   );

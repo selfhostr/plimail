@@ -1,9 +1,11 @@
 // The state of one conversation with the assistant. In Écrire it lives as long as the message being written:
 // closing the panel keeps it, closing Écrire drops it. In Courrier it is kept in `memory` (one conversation per
 // message), so that coming back to a message finds what was said about it.
+import { ApiError } from '@plimail/client';
 import { ai } from '@plimail/contract';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { api } from '../../app/api.ts';
 import { type ChatContext, type ChatMessage, streamChat } from './chat.ts';
 import { AiRunError } from './run.ts';
 
@@ -15,7 +17,21 @@ export type ChatState = {
 };
 
 /** Where a conversation is kept between two mounts: read once on mount, written when it settles. */
-export type ChatMemory = { load: () => ChatMessage[]; save: (messages: ChatMessage[]) => void };
+export type ChatMemory = {
+  load: () => ChatMessage[];
+  save: (messages: ChatMessage[]) => void;
+  /** The saved conversation (server side) these messages belong to, so that a return goes on with it. */
+  loadId?: () => string | null;
+  saveId?: (id: string | null) => void;
+};
+
+/** What the server keeps of a message: its text, and the searches and messages found in search mode. */
+const stored = (m: ChatMessage) => ({
+  role: m.role,
+  content: m.content,
+  ...(m.searches?.length ? { searches: m.searches } : {}),
+  ...(m.found ? { found: m.found } : {}),
+});
 
 /** Without its empty answer: what a conversation cut short keeps. */
 const settled = (list: ChatMessage[]) => {
@@ -38,6 +54,50 @@ export function useChat(context: () => ChatContext, memory?: ChatMemory) {
   const kept = useRef(memory);
   kept.current = memory;
   const qc = useQueryClient();
+  // The saved conversation this one is: set by the first save, by opening one from the history.
+  const [savedId, setSavedId] = useState<string | null>(() => memory?.loadId?.() ?? null);
+  const saved = useRef(savedId);
+  // Bumped when the conversation is replaced (new, opened): a save still under way must not claim the new one.
+  const generation = useRef(0);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+
+  const adopt = useCallback((id: string | null) => {
+    saved.current = id;
+    setSavedId(id);
+    kept.current?.saveId?.(id);
+  }, []);
+
+  /** Saves a settled conversation, one save at a time: the first creates it, the next ones replace its messages. */
+  const persist = useCallback(
+    (list: ChatMessage[]) => {
+      if (list.length === 0) return;
+      const gen = generation.current;
+      const body = { messages: list.map(stored) };
+      queue.current = queue.current.then(async () => {
+        if (gen !== generation.current) return;
+        try {
+          let id = saved.current;
+          if (id) {
+            try {
+              await api.call(ai.updateConversation, { params: { id }, body });
+            } catch (err) {
+              // Deleted meanwhile (another tab): the conversation is saved again as a new one.
+              if (!(err instanceof ApiError && err.status === 404)) throw err;
+              id = null;
+            }
+          }
+          if (!id) {
+            const created = await api.call(ai.createConversation, { body });
+            if (gen === generation.current) adopt(created.id);
+          }
+          void qc.invalidateQueries({ queryKey: [ai.listConversations.id] });
+        } catch {
+          // The history is a convenience: a failed save never breaks the conversation.
+        }
+      });
+    },
+    [adopt, qc],
+  );
 
   // Leaving (another message, the panel closed) stops the answer; what it had written so far is kept.
   useEffect(
@@ -75,6 +135,7 @@ export function useChat(context: () => ChatContext, memory?: ChatMemory) {
         if (answer.found) done.found = answer.found;
         messages.current = [...history, done];
         kept.current?.save(messages.current);
+        persist(messages.current);
         setState({ messages: messages.current, running: false, error: null });
       } catch (error) {
         if (ctrl.current !== c || c.signal.aborted) return;
@@ -94,7 +155,7 @@ export function useChat(context: () => ChatContext, memory?: ChatMemory) {
         });
       }
     },
-    [qc],
+    [qc, persist],
   );
 
   const send = useCallback(
@@ -129,8 +190,26 @@ export function useChat(context: () => ChatContext, memory?: ChatMemory) {
     ctrl.current = null;
     messages.current = [];
     kept.current?.save([]);
+    generation.current++;
+    adopt(null);
     setState({ messages: [], running: false, error: null });
-  }, []);
+  }, [adopt]);
 
-  return { state, send, stop, retry, reset };
+  /** Reopens a saved conversation: it goes on from there. */
+  const open = useCallback(
+    async (id: string) => {
+      const conversation = await api.call(ai.getConversation, { params: { id } });
+      ctrl.current?.abort();
+      ctrl.current = null;
+      generation.current++;
+      const list: ChatMessage[] = conversation.messages.map((m) => ({ ...m }));
+      messages.current = list;
+      kept.current?.save(list);
+      adopt(conversation.id);
+      setState({ messages: list, running: false, error: null });
+    },
+    [adopt],
+  );
+
+  return { state, send, stop, retry, reset, open, savedId };
 }

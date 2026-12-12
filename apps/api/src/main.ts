@@ -36,6 +36,7 @@ import { createEngineWithHooks, createWsHub, engineHostPolicy } from './engineWi
 import type { AppDeps } from './env.ts';
 import { createApiLogger } from './logging.ts';
 import { BACKGROUND_CLOSE_MS } from './mail/context.ts';
+import { ProtocolEngine, pgProtocolDirectory } from './mail/protocolEngine.ts';
 import { startSnoozeWaker } from './mail/snoozeWaker.ts';
 import { mappingsOf, roleFolder } from './mail/store.ts';
 import {
@@ -196,7 +197,7 @@ const mailAccounts = createAccountsDeps({
 // would deliver every event twice. IMAP_READ_ONLY and the other IMAP_* settings come from process.env.
 // The rule forwarder and the invitation recorder need the engine themselves: bound below, once deps exist.
 // The TLS and private-host policy comes from the admin settings, cached with the account routes.
-const { engine, bindHooks } = createEngineWithHooks(createMailEngine, {
+const { engine: imapEngine, bindHooks } = createEngineWithHooks(createMailEngine, {
   db,
   config,
   log,
@@ -204,6 +205,15 @@ const { engine, bindHooks } = createEngineWithHooks(createMailEngine, {
   tokens,
   policy: engineHostPolicy(mailAccounts.policy, process.env),
 });
+// Everything below talks to the engine through the protocol router (mail/protocolEngine.ts): IMAP accounts
+// reach the IMAP engine as before, an account of any other protocol is refused loudly, never run as IMAP.
+const engine = new ProtocolEngine(imapEngine, pgProtocolDirectory(db), log);
+try {
+  await engine.load();
+} catch (err) {
+  log.fatal({ err }, 'could not read the protocols of the mail accounts');
+  process.exit(1);
+}
 for (const line of boot.shadowGuards) log.warn(line);
 logPostQuantumTls(log);
 const sessions = new PgSessionStore(db);
@@ -467,7 +477,7 @@ shutdown = createShutdown({
     // bounded: a reply stuck in an SMTP retry must not eat the engine's shutdown budget
     if (!(await autoreply.stop(AUTOREPLY_STOP_MS).catch(() => false)))
       log.warn('autoreply responder still sending at shutdown, left behind');
-    await engine.shutdown().catch((err) => log.error({ err }, 'mail engine did not shut down cleanly'));
+    await imapEngine.shutdown().catch((err) => log.error({ err }, 'mail engine did not shut down cleanly'));
     // the engine is down: what still runs fails now, and must settle before the pool closes under it
     if (!(await mailRuntime.close(BACKGROUND_CLOSE_MS)))
       log.error({ pending: mailRuntime.pendingCount }, 'mail background work abandoned at shutdown');

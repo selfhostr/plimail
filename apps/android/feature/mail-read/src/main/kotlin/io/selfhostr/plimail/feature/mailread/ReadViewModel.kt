@@ -13,7 +13,6 @@ import io.selfhostr.plimail.api.models.MailBulkMoveRequest
 import io.selfhostr.plimail.api.models.MailSetReadRequest
 import io.selfhostr.plimail.api.models.MailSetStarRequest
 import io.selfhostr.plimail.api.models.MailThreadInFolder
-import io.selfhostr.plimail.api.models.MailTrashThreadsRequest
 import io.selfhostr.plimail.api.models.MessageBody
 import io.selfhostr.plimail.api.models.MessageDetail
 import io.selfhostr.plimail.core.database.MailCache
@@ -233,7 +232,7 @@ class ReadViewModel @Inject constructor(
         val conversation = conversationInFolder()
         if (conversation != null) {
             return@hold try {
-                val result = mail.mailTrashThreads(MailTrashThreadsRequest(listOf(conversation))).bodyOrThrow()
+                val result = mail.mailTrashThreads(MailArchiveThreadsRequest(listOf(conversation))).bodyOrThrow()
                 if (result.threads.firstOrNull()?.let { it.moved.size >= it.ids.size } == true) null else R.string.read_notice_failed
             } catch (e: ApiException) {
                 if (e.status != 422) throw e

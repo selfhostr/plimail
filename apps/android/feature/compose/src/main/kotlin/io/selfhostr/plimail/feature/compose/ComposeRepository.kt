@@ -7,6 +7,7 @@ import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.endpoints.MailApi
 import io.selfhostr.plimail.api.endpoints.MailSendApi
 import io.selfhostr.plimail.api.models.AccountWithAliases
+import io.selfhostr.plimail.api.models.AiSettings
 import io.selfhostr.plimail.api.models.CancelSendResult
 import io.selfhostr.plimail.api.models.CreateScheduledBody
 import io.selfhostr.plimail.api.models.ScheduledAccepted
@@ -101,11 +102,13 @@ class ComposeRepository @Inject constructor(
     }
 
     /**
-     * Whether the assistant can answer (`ai.getSettings`): turned on, with a provider the operator offers and what
-     * that provider needs (a stored key, an address, a model). Anything else hides "Assistant IA".
+     * Whether the assistant can answer (`ai.getSettings`): turned on, and either the instance's own account is
+     * offered (`source` instance, `instance` set only when it is ready) or the user's provider has what it needs
+     * (a stored key, an address, a model). Anything else hides "Assistant IA".
      */
     suspend fun aiReady(): Boolean {
         val s = ai.aiGetSettings().bodyOrThrow()
+        if (s.source == AiSettings.Source.INSTANCE) return s.enabled && s.instance != null
         val provider = s.providers.firstOrNull { it.id == s.provider } ?: return false
         return s.enabled &&
             (!provider.needsKey || s.hasKey) &&

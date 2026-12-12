@@ -40,6 +40,9 @@ filter:
     - mail_getThread
     - mail_archiveThreads
     - mail_trashThreads
+    - mail_markSpam
+    - mail_markHam
+    - mail_unsubscribe
     - mail_unsnooze
     - mail_snooze
     - mail_deleteFolder
@@ -51,7 +54,10 @@ filter:
     - mailSend_cancelSend
     - mailSend_saveDraft
     - mailSend_deleteDraft
+    - mailSend_getQuote
     - search_messages
+    - labels_list
+    - labels_apply
     - push_config
     - push_registerDevice
     - push_unregisterDevice

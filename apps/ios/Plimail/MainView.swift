@@ -7,11 +7,15 @@ import UIKit
 /// screen can open, and the toast.
 struct MainView: View {
     enum Tab: String, Hashable {
-        case mail, agenda, contacts, settings
+        case mail, agenda, tasks, contacts, settings
     }
 
     @State private var store: MailStore
-    @State private var tab = Tab(rawValue: UserDefaults.standard.string(forKey: "startTab") ?? "") ?? Tab.mail
+    @State private var tab = Self.startTab()
+    /// Réglages › Tâches on the web (`tasksEnabled`, off by default); the last answer is kept so the tab does not
+    /// jump in when the server answers.
+    @State private var tasksOn = UserDefaults.standard.bool(forKey: "tasksEnabled")
+    @Environment(\.scenePhase) private var scenePhase
 
     init(client: PlimailClient, user: User, sample: SampleData? = nil) {
         _store = State(initialValue: MailStore(client: client, user: user, sample: sample))
@@ -26,6 +30,11 @@ struct MainView: View {
             AgendaView()
                 .tabItem { Label("Agenda", systemImage: "calendar") }
                 .tag(Tab.agenda)
+            if tasksOn {
+                TasksView(store: store)
+                    .tabItem { Label("Tâches", systemImage: "checklist") }
+                    .tag(Tab.tasks)
+            }
             ContactsView()
                 .tabItem { Label("Contacts", systemImage: "person.2") }
                 .tag(Tab.contacts)
@@ -34,6 +43,7 @@ struct MainView: View {
                 .tag(Tab.settings)
         }
         .tint(Color.ink)
+        .task(id: scenePhase) { await refreshTasksOn() }
         .onChange(of: tab) { _, next in UserDefaults.standard.set(next.rawValue, forKey: "startTab") }
         .environment(store)
         .environment(\.timeFormat, store.preferences.timeFormat)
@@ -77,6 +87,20 @@ struct MainView: View {
             do { try await Task.sleep(for: .seconds(1)) } catch { return }
             BodyWebViews.warmUp()
         }
+    }
+
+    /// The tab the app was left on; the tasks tab only while tasks are on.
+    private static func startTab() -> Tab {
+        let tab = Tab(rawValue: UserDefaults.standard.string(forKey: "startTab") ?? "") ?? Tab.mail
+        return tab == .tasks && !UserDefaults.standard.bool(forKey: "tasksEnabled") ? .mail : tab
+    }
+
+    /// Whether the user turned tasks on: asked again whenever the app comes back to the front.
+    private func refreshTasksOn() async {
+        guard scenePhase == .active, store.sample == nil, let enabled = try? await store.client.tasksEnabled() else { return }
+        UserDefaults.standard.set(enabled, forKey: "tasksEnabled")
+        tasksOn = enabled
+        if !enabled, tab == .tasks { tab = .mail }
     }
 
     private struct ToastFeel: Equatable {

@@ -24,6 +24,8 @@ struct ReadView: View {
     @State private var failure: String?
     @State private var showingImages = false
     @State private var moving = false
+    @State private var labelling = false
+    @State private var confirmingUnsubscribe = false
     @State private var snoozing = false
     @State private var moveTarget: Mailbox?
     @State private var confirmingDelete = false
@@ -63,6 +65,7 @@ struct ReadView: View {
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("readSubject")
                 sender
+                LabelChips(labels: store.labels(of: detail?.labels ?? current.labels))
                 if let pgp {
                     PGPBanner(reader: pgp) {
                         let client = store.client
@@ -144,6 +147,18 @@ struct ReadView: View {
         }
         .quickLookPreview($preview)
         .sheet(item: $shared) { file in ActivitySheet(url: file.url).presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $labelling) {
+            LabelPickerSheet(current: [detail?.labels ?? current.labels ?? []]) { add, remove in
+                Task { await applyLabels(add: add, remove: remove) }
+            }
+        }
+        .confirmationDialog(
+            "Se désabonner de cette liste ?", isPresented: $confirmingUnsubscribe, titleVisibility: .visible
+        ) {
+            Button("Se désabonner") { Task { await unsubscribe() } }
+        } message: {
+            Text("L'expéditeur sera prévenu que vous ne souhaitez plus recevoir ses mails.")
+        }
         .sheet(isPresented: $snoozing) {
             SnoozeSheet { date in remove(.snooze(date)) }
         }
@@ -337,10 +352,23 @@ struct ReadView: View {
                     Button { assisting = true } label: { Label("Assistant IA", systemImage: "sparkles") }
                         .accessibilityIdentifier("aiButton")
                 }
-                Button { Task { await markJunk() } } label: {
-                    Label("Indésirable", systemImage: "xmark.bin")
+                Button { if store.requireOnline() { labelling = true } } label: {
+                    Label("Étiquettes…", systemImage: "tag")
+                }
+                .accessibilityIdentifier("labelsButton")
+                Button { remove(inJunk ? .notSpam : .spam) } label: {
+                    Label(inJunk ? "Pas un spam" : "Indésirable", systemImage: inJunk ? "tray.and.arrow.down" : "xmark.bin")
                 }
                 .accessibilityIdentifier("junkButton")
+                if detail?.listUnsubscribe?.isEmpty == false {
+                    Button { confirmingUnsubscribe = true } label: {
+                        Label(
+                            detail?.unsubscribed == true ? "Désabonné" : "Se désabonner",
+                            systemImage: "envelope.badge.shield.half.filled")
+                    }
+                    .disabled(detail?.unsubscribed == true)
+                    .accessibilityIdentifier("unsubscribeButton")
+                }
             } label: {
                 ActionLabel(symbol: "ellipsis", title: String(localized: "Plus"))
             }
@@ -505,13 +533,59 @@ struct ReadView: View {
         }
     }
 
-    private func markJunk() async {
-        guard store.requireOnline(), let detail else { return }
-        guard let junk = await store.junkMailbox(accountId: detail.accountId) else {
-            store.show(String(localized: "Ce compte n'a pas de dossier Indésirables."), isError: true)
+    /// The message sits in a Junk folder: « Pas un spam » puts it back.
+    private var inJunk: Bool {
+        if case .mailbox(let mailbox) = scope, mailbox.role == .junk { return true }
+        let folder = detail?.folder.lowercased() ?? ""
+        return folder == "junk" || folder == "spam" || folder.hasSuffix(".junk") || folder.hasSuffix("/junk")
+    }
+
+    /// Puts and takes labels on the open message; the lists read their rows again once the server has answered.
+    private func applyLabels(add: [String], remove: [String]) async {
+        guard store.requireOnline(), let id = detail?.id else { return }
+        let before = detail?.labels ?? current.labels
+        let after = LabelEdit.apply(before, add: add, remove: remove)
+        detail?.labels = after
+        current.labels = after
+        guard store.sample == nil else { return }
+        do {
+            let failed = try await store.client.applyLabels(messageIds: [id], add: add, remove: remove)
+            if failed.isEmpty { return }
+            detail?.labels = before
+            current.labels = before
+            store.show(String(localized: "Ce message n'a pas pu être étiqueté."), isError: true)
+        } catch {
+            detail?.labels = before
+            current.labels = before
+            if let text = model.failure(error) { store.show(text, isError: true) }
             return
         }
-        remove(.move(junk))
+        store.mailChanged()
+    }
+
+    /// One click when the sender offers it; otherwise the sender's page opens, or its address is given.
+    private func unsubscribe() async {
+        guard store.requireOnline(), let id = detail?.id else { return }
+        do {
+            let outcome = try await store.client.unsubscribe(messageId: id)
+            switch outcome {
+            case .oneClick:
+                detail?.unsubscribed = true
+                store.show(String(localized: "Désabonnement demandé à l'expéditeur."))
+            case .page(let url):
+                detail?.unsubscribed = true
+                store.show(String(localized: "Page de désabonnement ouverte."))
+                _ = await UIApplication.shared.open(url)
+            case .mailto(let address):
+                let shown = address.replacingOccurrences(of: "mailto:", with: "", options: .caseInsensitive)
+                    .split(separator: "?").first.map(String.init) ?? address
+                store.show(String(localized: "Pour vous désabonner, écrivez à \(shown)."))
+            case .unavailable:
+                store.show(String(localized: "Ce message n'a pas de lien de désabonnement."), isError: true)
+            }
+        } catch {
+            if let text = model.failure(error) { store.show(text, isError: true) }
+        }
     }
 
     private func remove(_ removal: Removal) {

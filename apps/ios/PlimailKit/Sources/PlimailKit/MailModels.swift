@@ -58,6 +58,32 @@ public struct SenderIdentity: Sendable, Hashable, Identifiable {
     }
 }
 
+/// A label of the user (`MailLabel`): put on messages, kept by the server as an IMAP keyword.
+public struct MailLabel: Sendable, Hashable, Codable, Identifiable {
+    public var id: String
+    public var name: String
+    /// `#rrggbb`.
+    public var color: String
+
+    public init(id: String, name: String, color: String) {
+        self.id = id
+        self.name = name
+        self.color = color
+    }
+}
+
+/// What `mail.unsubscribe` did.
+public enum UnsubscribeOutcome: Sendable, Equatable {
+    /// The server unsubscribed on its own (RFC 8058).
+    case oneClick
+    /// The sender wants the user to open this page.
+    case page(URL)
+    /// The sender wants a mail to this address.
+    case mailto(String)
+    /// The mail has nothing to unsubscribe with.
+    case unavailable
+}
+
 /// The headers of one message (`MessageDetail`).
 public struct MessageDetail: Sendable, Hashable, Codable, Identifiable {
     public var id: String
@@ -80,12 +106,22 @@ public struct MessageDetail: Sendable, Hashable, Codable, Identifiable {
     public var date: Date?
     public var isRead: Bool
     public var isStarred: Bool
+    /// The ids of its labels.
+    public var labels: [String]?
+    /// The sender's `List-Unsubscribe` header: set when the mail can be unsubscribed from.
+    public var listUnsubscribe: String?
+    /// The user already unsubscribed from this mail's list.
+    public var unsubscribed: Bool?
 
     public init(
         id: String, accountId: String, accountEmail: String, folder: String, uid: String = "", messageId: String? = nil,
         inReplyTo: String? = nil, references: String? = nil, subject: String?, from: MailAddress?, to: [MailAddress],
-        cc: [MailAddress] = [], replyTo: [MailAddress] = [], date: Date?, isRead: Bool, isStarred: Bool = false
+        cc: [MailAddress] = [], replyTo: [MailAddress] = [], date: Date?, isRead: Bool, isStarred: Bool = false,
+        labels: [String]? = nil, listUnsubscribe: String? = nil, unsubscribed: Bool? = nil
     ) {
+        self.labels = labels
+        self.listUnsubscribe = listUnsubscribe
+        self.unsubscribed = unsubscribed
         self.id = id
         self.accountId = accountId
         self.accountEmail = accountEmail

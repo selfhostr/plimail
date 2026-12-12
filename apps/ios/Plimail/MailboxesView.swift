@@ -58,6 +58,21 @@ struct MailboxesSheet: View {
                     ForEach(store.accounts) { account in
                         accountSection(account)
                     }
+                    if !store.labels.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Étiquettes").plimailFont(13, weight: .medium).foregroundStyle(Color.ink2)
+                                .padding(.horizontal, 4)
+                                .accessibilityAddTraits(.isHeader)
+                            Card {
+                                ForEach(store.labels) { label in
+                                    MailboxRow(
+                                        title: label.name, symbol: "tag", count: nil, selected: scope == .label(label),
+                                        identifier: "label-\(label.name)"
+                                    ) { choose(.label(label)) }
+                                }
+                            }
+                        }
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
@@ -67,6 +82,7 @@ struct MailboxesSheet: View {
         .foregroundStyle(Color.ink)
         .presentationBackground(Color.canvas)
         .task { await load() }
+        .task { await store.loadLabels() }
         .safeAreaInset(edge: .bottom) { noticeBar }
         .alert(
             nameTitle, isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })

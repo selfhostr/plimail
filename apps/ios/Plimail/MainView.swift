@@ -7,10 +7,11 @@ import UIKit
 /// screen can open, and the toast.
 struct MainView: View {
     enum Tab: String, Hashable {
-        case mail, agenda, contacts, settings
+        case mail, agenda, contacts, assistant, settings
     }
 
     @State private var store: MailStore
+    @State private var assistant = AIAvailability.shared
     @State private var tab = Tab(rawValue: UserDefaults.standard.string(forKey: "startTab") ?? "") ?? Tab.mail
 
     init(client: PlimailClient, user: User, sample: SampleData? = nil) {
@@ -29,6 +30,11 @@ struct MainView: View {
             ContactsView()
                 .tabItem { Label("Contacts", systemImage: "person.2") }
                 .tag(Tab.contacts)
+            if assistant.ready {
+                AIView()
+                    .tabItem { Label("Assistant", systemImage: "sparkles") }
+                    .tag(Tab.assistant)
+            }
             SettingsView()
                 .tabItem { Label("Réglages", systemImage: "gearshape") }
                 .tag(Tab.settings)
@@ -73,6 +79,7 @@ struct MainView: View {
             WidgetRoute.shared.tab = nil
         }
         // Once the list has drawn: the first message opened then does not wait for WebKit to start.
+        .task { await assistant.refresh(client: store.client) }
         .task {
             do { try await Task.sleep(for: .seconds(1)) } catch { return }
             BodyWebViews.warmUp()

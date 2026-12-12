@@ -47,6 +47,30 @@ describe('accounts', () => {
     expect(res.status).toBe(401);
   });
 
+  it('refuses an account of another protocol than imap: JMAP has no engine yet, nothing is saved or started', async () => {
+    const { deps, call, add, tick } = await setup();
+    const body = {
+      name: 'J',
+      email_address: 'me@example.org',
+      imap_host: 'imap.example.org',
+      auth_pass: 'secret',
+    };
+    const refused: Array<[string, string]> = [
+      ['jmap', 'JMAP accounts are not supported yet'],
+      ['IMAP', 'Unknown protocol: only imap accounts can be added'],
+      ['pop3', 'Unknown protocol: only imap accounts can be added'],
+    ];
+    for (const [protocol, error] of refused) {
+      const r = await call('POST', '/api/accounts', { ...body, protocol });
+      expect(r.status, protocol).toBe(400);
+      expect(r.json).toEqual({ error });
+    }
+    expect(deps.mailAccounts.store.accounts.size).toBe(0);
+    await tick();
+    expect(deps.engine.calls).toEqual([]);
+    expect((await add({ protocol: 'imap' })).protocol).toBe('imap');
+  });
+
   it('creates an account: encrypted password, derived TLS, last in the sidebar, engine started', async () => {
     const { deps, call, add, tick } = await setup();
     const first = await add();
@@ -1116,6 +1140,17 @@ describe('accounts.test', () => {
     expect(await err({ imap_host: '' })).toBe('IMAP host required');
     expect(await err({ auth_pass: '' })).toBe('Password required');
     expect(await err({ auth_pass: 5 })).toMatch(/^Invalid body/);
+    expect(seen).toEqual([]);
+  });
+
+  it('never tests a saved account of another protocol as IMAP', async () => {
+    const { deps, call, add, seen } = await withProber();
+    const acct = await add();
+    // a row the old backend stored without checking its protocol
+    (deps.mailAccounts.store.accounts.get(acct.id) as { protocol: string }).protocol = 'jmap';
+    const r = await call('POST', '/api/accounts/test', { accountId: acct.id });
+    expect(r.status).toBe(400);
+    expect(r.json).toEqual({ error: 'JMAP accounts are not supported yet' });
     expect(seen).toEqual([]);
   });
 

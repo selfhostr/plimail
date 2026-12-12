@@ -481,7 +481,7 @@ class ComposeViewModelTest {
         assertEquals("18", body["draft"]!!.jsonObject["uid"]!!.jsonPrimitive.content)
     }
 
-    private val aiSettings = """{"enabled":true,"provider":"mistral","model":null,"baseUrl":null,"hasKey":true,"translateTo":"fr",
+    private val aiSettings = """{"enabled":true,"source":"personal","instance":null,"provider":"mistral","model":null,"baseUrl":null,"hasKey":true,"translateTo":"fr",
         "providers":[{"id":"mistral","label":"Mistral","local":false,"needsKey":true,"needsBaseUrl":false,"defaultModel":"mistral-small"}]}"""
 
     @Test
@@ -533,6 +533,18 @@ class ComposeViewModelTest {
         // What came before the error stays in view, but a cut answer is not offered for insertion.
         assertEquals("Bon", vm.state.value.ai!!.turns.last().text)
         assertNull(vm.state.value.ai!!.lastAnswer)
+    }
+
+    @Test
+    fun `the instance's own assistant is ready without a personal key`() {
+        baseRoutes()
+        on(
+            "GET /api/ai/settings", 200,
+            """{"enabled":true,"source":"instance","instance":{"provider":"mistral","label":"Mistral","model":"mistral-small","local":false},
+            "provider":null,"model":null,"baseUrl":null,"hasKey":false,"translateTo":"fr","providers":[]}""",
+        )
+        vm.start(ComposeMode.New, null)
+        until("ai ready") { !it.loading && it.aiReady }
     }
 
     @Test

@@ -36,6 +36,8 @@ struct ReadView: View {
     @State private var pgpTask: Task<Void, Never>?
     /// The sender's address shown with a tap on the name, when the user turned it off beside the name.
     @State private var revealsAddress = false
+    @State private var assisting = false
+    @State private var aiReply: String?
 
     init(
         summary: MessageSummary, neighbours: [MessageSummary], scope: MailScope,
@@ -144,6 +146,21 @@ struct ReadView: View {
         .sheet(item: $shared) { file in ActivitySheet(url: file.url).presentationDetents([.medium, .large]) }
         .sheet(isPresented: $snoozing) {
             SnoozeSheet { date in remove(.snooze(date)) }
+        }
+        .sheet(
+            isPresented: $assisting,
+            onDismiss: {
+                // The composer opens once the assistant's sheet is gone.
+                if let text = aiReply {
+                    aiReply = nil
+                    answerWithAI(text)
+                }
+            }
+        ) {
+            AIMailSheet(client: store.client, messageId: current.id) { text in
+                aiReply = text
+                assisting = false
+            }
         }
         .sheet(isPresented: unlocking) {
             if let pgp { PGPUnlockSheet(reader: pgp, client: store.client) }
@@ -315,6 +332,10 @@ struct ReadView: View {
                 } else {
                     Button { snoozing = true } label: { Label("Plus tard…", systemImage: "clock") }
                         .accessibilityIdentifier("snoozeButton")
+                }
+                if AIAvailability.shared.ready {
+                    Button { assisting = true } label: { Label("Assistant IA", systemImage: "sparkles") }
+                        .accessibilityIdentifier("aiButton")
                 }
                 Button { Task { await markJunk() } } label: {
                     Label("Indésirable", systemImage: "xmark.bin")
@@ -503,6 +524,13 @@ struct ReadView: View {
         guard let detail else { return }
         store.write(
             Draft.answering(kind, to: detail, bodyText: content?.plainText, ownAddresses: store.ownAddresses))
+    }
+
+    private func answerWithAI(_ text: String) {
+        guard let detail else { return }
+        var draft = Draft.answering(.reply, to: detail, bodyText: content?.plainText, ownAddresses: store.ownAddresses)
+        draft.body = text
+        store.write(draft)
     }
 
     private func open(_ attachment: Attachment) async {

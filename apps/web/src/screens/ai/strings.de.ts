@@ -65,6 +65,18 @@ export const ta: Shape<typeof fr> = {
     thinking: 'Der Assistent schreibt…',
     log: 'Unterhaltung mit dem Assistenten',
     reset: 'Neue Unterhaltung',
+    history: {
+      open: 'Verlauf',
+      title: 'Frühere Unterhaltungen',
+      empty: 'Keine gespeicherte Unterhaltung.',
+      delete: 'Löschen',
+      deleteOne: 'Unterhaltung löschen',
+      deleteAll: 'Alle Unterhaltungen löschen',
+      back: 'Zurück zur Unterhaltung',
+      deleted: 'Unterhaltung gelöscht.',
+      allDeleted: 'Alle Unterhaltungen gelöscht.',
+      failed: 'Die Unterhaltungen konnten nicht geladen werden.',
+    },
     suggestions: [
       'Höflicher formulieren',
       'Kürzer fassen',

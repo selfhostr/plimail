@@ -398,6 +398,46 @@ refused for concurrency or a 404 does not.
 One `warn` line per failed run: `{ provider, action, status, code, ms }`, message `ai run failed`. Never
 the text of a mail, a draft, a prompt, an answer, a key or a provider error body.
 
+## Conversations
+
+The chat history, kept per user so that a reload or another device finds it. `ai.chat` itself stays stateless and
+writes nothing: the frontend saves a conversation once an answer has settled. Tables `ai_conversations` (`id`,
+`user_id` cascading with the user, `title`, `created_at`, `updated_at`) and `ai_conversation_messages`
+(`conversation_id` cascading with its conversation, `position`, `role`, `content`, `found`, `searches`), migration
+`0070_ai_conversations`, additive. Not in backups (private history).
+
+- Every query is scoped by the session's user: a conversation of someone else is a 404 for reading, saving and
+  deleting, the same answer as an id that does not exist. Nothing is sent to a provider.
+- `title` is the first 60 characters of the first message of the user (whitespace folded, `…` when cut), set at
+  creation and kept by later saves. A user keeps at most 100 conversations: creating one past it drops the least
+  recently updated. A conversation holds 1 to 200 messages.
+
+## ai.listConversations
+
+`GET /api/ai/conversations`: `{ conversations: [{ id, title, updatedAt }] }`, newest first.
+
+## ai.getConversation
+
+`GET /api/ai/conversations/:id`: `{ id, title, updatedAt, messages }`; 404 when not the user's.
+
+## ai.createConversation
+
+`POST /api/ai/conversations`, `{ messages }`: the saved conversation. 400 on an empty or
+oversized list. 403 `ai_disabled` when an administrator turned the assistant off for this user.
+
+## ai.updateConversation
+
+`PUT /api/ai/conversations/:id`, `{ messages }`: replaces the messages; 400, 403 as above,
+404 when not the user's.
+
+## ai.deleteConversation
+
+`DELETE /api/ai/conversations/:id`: `{ ok: true }`; 404 when not the user's.
+
+## ai.deleteConversations
+
+`DELETE /api/ai/conversations`: `{ deleted }`, only the user's.
+
 ## ai.chat
 
 `POST /api/ai/chat`, `Accept: text/event-stream`. The chat of "Discuter" in the composer, and the

@@ -787,6 +787,8 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   calendar_subscription_events: 'copy of the subscribed feeds: fetched again from their address',
   secure_messages: 'removed feature',
   secure_message_replies: 'removed feature',
+  ai_conversations: 'chat history of the assistant: private to each user, not part of a backup',
+  ai_conversation_messages: 'chat history of the assistant: private to each user, not part of a backup',
   ai_codex_credentials: AI_REMOVED,
   ai_codex_device_flows: AI_REMOVED,
   user_ai_settings: AI_REMOVED,

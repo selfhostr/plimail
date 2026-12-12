@@ -10,7 +10,8 @@ import { locale } from '../../i18n/core.ts';
 import { folderHref } from '../../shell/MailNav.tsx';
 import s from './Ai.module.css';
 import { aiBlocker } from './AiMenu.tsx';
-import { IconSparkle } from './icons.tsx';
+import { History } from './History.tsx';
+import { IconHistory, IconSparkle } from './icons.tsx';
 import { providerOf, useAiSettings } from './queries.ts';
 import { RunFailure } from './ResultPanel.tsx';
 import { AiRunError } from './run.ts';
@@ -69,6 +70,7 @@ export function ChatPanel({
   const { state, send, stop, retry, reset } = chat;
   const [text, setText] = useState('');
   const [applied, setApplied] = useState<Applied | null>(null);
+  const [history, setHistory] = useState(false);
   const log = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const blocked = aiBlocker(settings);
@@ -122,13 +124,23 @@ export function ChatPanel({
           {title}
           {about ? <span className={s.chatAbout}>{about}</span> : null}
         </h3>
-        {state.messages.length > 0 ? (
+        {!blocked ? (
+          <IconButton
+            size="sm"
+            aria-label={c.history.open}
+            aria-pressed={history}
+            icon={<IconHistory size="sm" />}
+            onPress={() => setHistory((v) => !v)}
+          />
+        ) : null}
+        {state.messages.length > 0 && !history ? (
           <IconButton
             size="sm"
             aria-label={c.reset}
             icon={<IconPlus size="sm" />}
             onPress={() => {
               setApplied(null);
+              setHistory(false);
               reset();
               input.current?.focus();
             }}
@@ -138,6 +150,15 @@ export function ChatPanel({
       </div>
       {blocked ? (
         <div className={s.chatOff}>{blocked}</div>
+      ) : history ? (
+        <History
+          chat={chat}
+          onDone={() => {
+            setApplied(null);
+            setHistory(false);
+            input.current?.focus();
+          }}
+        />
       ) : (
         <>
           {notice ? <p className={s.chatNotice}>{notice}</p> : null}

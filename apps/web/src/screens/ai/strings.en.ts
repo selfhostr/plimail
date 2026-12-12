@@ -61,6 +61,18 @@ export const ta: Shape<typeof fr> = {
     thinking: 'The assistant is writing…',
     log: 'Conversation with the assistant',
     reset: 'New conversation',
+    history: {
+      open: 'History',
+      title: 'Previous conversations',
+      empty: 'No saved conversation.',
+      delete: 'Delete',
+      deleteOne: 'Delete the conversation',
+      deleteAll: 'Delete all conversations',
+      back: 'Back to the conversation',
+      deleted: 'Conversation deleted.',
+      allDeleted: 'All conversations deleted.',
+      failed: 'The conversations could not be loaded.',
+    },
     suggestions: [
       'Make it more polite',
       'Make it shorter',

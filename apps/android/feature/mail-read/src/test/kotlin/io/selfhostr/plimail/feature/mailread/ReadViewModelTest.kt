@@ -2,6 +2,7 @@ package io.selfhostr.plimail.feature.mailread
 
 import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
+import io.selfhostr.plimail.api.endpoints.AccountsApi
 import io.selfhostr.plimail.api.endpoints.MailApi
 import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
@@ -53,11 +54,12 @@ class ReadViewModelTest {
         mock.close()
     }
 
-    private fun vm(threadId: String? = null): ReadViewModel {
+    private fun vm(threadId: String? = null, unified: Boolean = false): ReadViewModel {
         val client = PlimailHttp.client(mock.current)
         return ReadViewModel(
-            SavedStateHandle(mapOf("messageId" to MESSAGE, "threadId" to threadId)),
+            SavedStateHandle(mapOf("messageId" to MESSAGE, "threadId" to threadId, "unified" to unified)),
             mock.api<MailApi>(),
+            mock.api<AccountsApi>(),
             AttachmentDownloader(client, tmp),
             ThumbnailDecoder { null },
             BodyResources(client),
@@ -135,11 +137,12 @@ class ReadViewModelTest {
     @Test
     fun `a thread lists the other messages folded, and opening one loads its body`() = runTest {
         basics()
-        routes["GET /api/mail/thread"] = json(200, """{"messages":[${threadItemJson(EARLIER)},${threadItemJson(MESSAGE, read = false)}]}""")
+        routes["GET /api/mail/thread"] = json(200, """{"messages":[${threadItemJson(EARLIER, date = "2026-12-01T09:00:00.000Z")},${threadItemJson(MESSAGE, read = false)}]}""")
         routes["GET /api/mail/messages/$EARLIER/body"] = json(200, bodyJson(blocked = false, attachments = "[]"))
         val vm = vm(threadId = "<t1@exemple.ch>")
         val s = vm.ready()
-        assertEquals(listOf(EARLIER, MESSAGE), s.thread.map { it.id })
+        // The newest on top, whatever the order the server answered in.
+        assertEquals(listOf(MESSAGE, EARLIER), s.thread.map { it.id })
         assertEquals(setOf(MESSAGE), s.expanded)
         assertEquals("/api/mail/thread?id=%3Ct1%40exemple.ch%3E", routes.calls("GET /api/mail/thread").single().path)
 
@@ -253,6 +256,131 @@ class ReadViewModelTest {
             until { routes.calls("POST /api/mail/messages/bulk-move").isNotEmpty() }
             assertEquals("""{"ids":["$MESSAGE"],"folder":"Projets/Salle"}""", routes.calls("POST /api/mail/messages/bulk-move").single().body.readUtf8())
         }
+    }
+
+    private fun conversation(vararg moved: String, all: Int = moved.size) =
+        """{"ok":true,"threads":[{"threadId":"t1","folder":"INBOX","accountId":"$ACCOUNT","ids":[${(1..all).joinToString(",") { "\"m$it\"" }}],"moved":[${moved.joinToString(",") { "\"$it\"" }}]}],"noArchiveFolder":[]}"""
+
+    @Test
+    fun `the thread of the unified inbox is read across accounts`() = runTest {
+        basics()
+        routes["GET /api/mail/thread"] = json(200, """{"messages":[${threadItemJson(MESSAGE, read = false)}]}""")
+        vm(threadId = "t1", unified = true).ready()
+        assertEquals("/api/mail/thread?id=t1&unified=true", routes.calls("GET /api/mail/thread").single().path)
+    }
+
+    @Test
+    fun `archiving a conversation archives it whole, in its folder`() = runTest {
+        basics()
+        routes["GET /api/mail/thread"] = json(200, """{"messages":[${threadItemJson(EARLIER, date = "2026-12-01T09:00:00.000Z")},${threadItemJson(MESSAGE)}]}""")
+        val vm = vm(threadId = "t1")
+        vm.ready()
+        vm.events.test {
+            routes["POST /api/mail/threads/archive"] = json(200, conversation("m1", "m2"))
+            vm.archive()
+            assertEquals(ReadEvent.Close, awaitItem())
+            until { routes.calls("POST /api/mail/threads/archive").isNotEmpty() }
+            assertEquals(
+                """{"threads":[{"threadId":"t1","folder":"INBOX","accountId":"$ACCOUNT"}]}""",
+                routes.calls("POST /api/mail/threads/archive").single().body.readUtf8(),
+            )
+            assertTrue(routes.calls("POST /api/mail/messages/bulk-archive").isEmpty())
+        }
+    }
+
+    @Test
+    fun `deleting a conversation trashes it whole, never a permanent delete, and Annuler sends nothing`() = runTest {
+        basics()
+        routes["GET /api/mail/thread"] = json(200, """{"messages":[${threadItemJson(EARLIER, date = "2026-12-01T09:00:00.000Z")},${threadItemJson(MESSAGE)}]}""")
+        val vm = vm(threadId = "t1")
+        vm.ready()
+        vm.events.test {
+            routes["POST /api/mail/threads/trash"] = json(200, conversation("m1", "m2"))
+            vm.delete()
+            assertEquals(ReadEvent.Close, awaitItem())
+            assertTrue(undo.undo())
+            withContext(Dispatchers.Default) { delay(500) }
+            assertTrue(routes.calls("POST /api/mail/threads/trash").isEmpty())
+            assertTrue(routes.calls("DELETE /api/mail/messages/$MESSAGE").isEmpty())
+        }
+    }
+
+    @Test
+    fun `a conversation that did not move whole is a toast`() = runTest {
+        basics()
+        routes["GET /api/mail/thread"] = json(200, """{"messages":[${threadItemJson(EARLIER, date = "2026-12-01T09:00:00.000Z")},${threadItemJson(MESSAGE)}]}""")
+        routes["POST /api/mail/threads/trash"] = json(200, conversation("m1", all = 2))
+        val vm = vm(threadId = "t1")
+        vm.ready()
+        vm.events.test {
+            vm.delete()
+            assertEquals(ReadEvent.Close, awaitItem())
+            until { undo.toast.value?.undoable == false }
+            assertEquals(ToastText(R.string.read_notice_failed), undo.toast.value!!.text)
+        }
+    }
+
+    @Test
+    fun `the move sheet adds the other accounts, and a folder there moves the mail across`() = runTest {
+        basics()
+        routes["GET /api/accounts/$ACCOUNT/folders"] = json(200, "[${folderJson("INBOX")},${folderJson("Archives")}]")
+        routes["GET /api/accounts"] = json(
+            200,
+            "[${accountJson(ACCOUNT, "Travail", "moi@exemple.ch")},${accountJson(OTHER_ACCOUNT, "Perso", "perso@exemple.ch")}]",
+        )
+        routes["GET /api/accounts/$OTHER_ACCOUNT/folders"] = json(200, "[${folderJson("INBOX")},${folderJson("Famille")}]")
+        val vm = vm()
+        vm.ready()
+        vm.openMove()
+        until { vm.state.value.move?.others?.isNotEmpty() == true }
+        val sheet = vm.state.value.move!!
+        assertEquals(listOf(FolderChoice("Archives", "Archives")), sheet.folders)
+        assertEquals(
+            listOf(AccountFolders(OTHER_ACCOUNT, "Perso · perso@exemple.ch", listOf(FolderChoice("INBOX", "INBOX"), FolderChoice("Famille", "Famille")))),
+            sheet.others,
+        )
+        vm.events.test {
+            routes["POST /api/mail/messages/bulk-move-to-account"] = json(200, """{"ok":true,"moved":["$MESSAGE"],"failed":[]}""")
+            vm.moveToAccount(OTHER_ACCOUNT, "Famille")
+            assertEquals(ReadEvent.Close, awaitItem())
+            until { routes.calls("POST /api/mail/messages/bulk-move-to-account").isNotEmpty() }
+            assertEquals(
+                """{"ids":["$MESSAGE"],"accountId":"$OTHER_ACCOUNT","folder":"Famille"}""",
+                routes.calls("POST /api/mail/messages/bulk-move-to-account").single().body.readUtf8(),
+            )
+            assertTrue(routes.calls("POST /api/mail/messages/bulk-move").isEmpty())
+        }
+    }
+
+    @Test
+    fun `a copy kept in both accounts is told, not hidden`() = runTest {
+        basics()
+        routes["POST /api/mail/messages/bulk-move-to-account"] = json(200, """{"ok":true,"moved":[],"failed":[{"id":"$MESSAGE","reason":"source_kept"}]}""")
+        val vm = vm()
+        vm.ready()
+        vm.events.test {
+            vm.moveToAccount(OTHER_ACCOUNT, "Famille")
+            assertEquals(ReadEvent.Close, awaitItem())
+            until { undo.toast.value?.undoable == false }
+            assertEquals(ToastText(R.string.read_notice_move_copied), undo.toast.value!!.text)
+        }
+    }
+
+    @Test
+    fun `a move between accounts goes five mails at a time and stops at the first request that fails`() = runTest {
+        val ids = (1..12).map { "id$it" }
+        var calls = 0
+        routes.routes["POST /api/mail/messages/bulk-move-to-account"] = {
+            calls++
+            if (calls == 3) json(500, """{"error":"boom"}""")
+            else json(200, """{"ok":true,"moved":[${(if (calls == 1) ids.take(5) else ids.drop(5).take(5)).joinToString(",") { "\"$it\"" }}],"failed":[]}""")
+        }
+        val outcome = mock.api<MailApi>().moveToAccount(ids, OTHER_ACCOUNT, "Famille")
+        assertEquals(3, calls)
+        assertEquals(ids.take(10), outcome.moved)
+        assertEquals(listOf("id11", "id12"), outcome.stopped)
+        val first = routes.calls("POST /api/mail/messages/bulk-move-to-account").first().body.readUtf8()
+        assertEquals("""{"ids":["id1","id2","id3","id4","id5"],"accountId":"$OTHER_ACCOUNT","folder":"Famille"}""", first)
     }
 
     @Test

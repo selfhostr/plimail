@@ -46,6 +46,7 @@ fun ReadRoute(onBack: () -> Unit, onCompose: (ComposeMode, String) -> Unit, view
             override fun openMove() = viewModel.openMove()
             override fun closeMove() = viewModel.closeMove()
             override fun moveTo(path: String) = viewModel.moveTo(path)
+            override fun moveToAccount(accountId: String, path: String) = viewModel.moveToAccount(accountId, path)
             override fun compose(mode: ComposeMode) = viewModel.compose(mode)
             override fun toggleFlag() = viewModel.toggleFlag()
             override fun markUnread() = viewModel.markUnread()

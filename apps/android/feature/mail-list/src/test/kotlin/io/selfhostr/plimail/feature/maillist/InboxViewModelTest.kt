@@ -109,7 +109,7 @@ class InboxViewModelTest {
         routes.on("GET /api/mail/messages", 200, list(today, yesterday))
         routes.on("POST /api/mail/messages/bulk-archive", 200, """{"ok":true,"archived":[],"noArchiveFolder":["$ACCOUNT_A"]}""")
         val vm = vm()
-        val id = vm.state.await { it.rows.size == 2 }.rows[0].id
+        val id = vm.state.await { it.rows.size == 2 }.rows[1].id
         vm.archive(id)
         routes.take("POST /api/mail/messages/bulk-archive")
         val s = vm.state.await { it.notice is Notice.Failed }
@@ -192,6 +192,85 @@ class InboxViewModelTest {
         repo.hidden.await { it.isEmpty() }
         undo.hidden.await { it.isEmpty() }
         assertEquals(listOf(a), vm.state.value.rows.map { it.id })
+    }
+
+    private val todayId = "11111111-0000-4000-8000-000000000001"
+    private val yesterdayId = "22222222-0000-4000-8000-000000000002"
+
+    private fun threadMoved(id: String, ids: List<String>, moved: List<String>) =
+        """{"threadId":"t-$id","folder":"INBOX","accountId":"$ACCOUNT_A","ids":${ids.json()},"moved":${moved.json()}}"""
+
+    private fun List<String>.json() = joinToString(",", "[", "]") { "\"$it\"" }
+
+    @Test
+    fun `a conversation is archived whole through archiveThreads, not as one mail`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        routes.on("POST /api/mail/threads/archive", 200, """{"ok":true,"threads":[${threadMoved(todayId, listOf("a", "b", "c"), listOf("a", "b", "c"))}],"noArchiveFolder":[]}""")
+        val vm = vm()
+        vm.state.await { it.rows.size == 2 }
+        vm.archive(todayId)
+        assertEquals(
+            """{"threads":[{"threadId":"t-$todayId","folder":"INBOX","accountId":"$ACCOUNT_A"}]}""",
+            routes.take("POST /api/mail/threads/archive").body.readUtf8(),
+        )
+        repo.hidden.await { it.isEmpty() }
+        undo.hidden.await { it.isEmpty() }
+        assertEquals(listOf(yesterdayId), vm.state.value.rows.map { it.id })
+        assertEquals(0, routes.count("POST /api/mail/messages/bulk-archive"))
+    }
+
+    @Test
+    fun `a conversation that did not move whole comes back and says so`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        routes.on("POST /api/mail/threads/archive", 200, """{"ok":true,"threads":[${threadMoved(todayId, listOf("a", "b", "c"), listOf("a"))}],"noArchiveFolder":[]}""")
+        val vm = vm()
+        vm.state.await { it.rows.size == 2 }
+        vm.archive(todayId)
+        routes.take("POST /api/mail/threads/archive")
+        val s = vm.state.await { it.notice is Notice.Failed }
+        assertEquals(MailAction.Archive, (s.notice as Notice.Failed).failure.action)
+        assertEquals(listOf(todayId, yesterdayId), vm.state.await { it.rows.size == 2 }.rows.map { it.id })
+    }
+
+    @Test
+    fun `a conversation goes to the trash whole through trashThreads, never a permanent delete, and Annuler sends nothing`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        routes.on("POST /api/mail/threads/trash", 200, """{"ok":true,"threads":[${threadMoved(todayId, listOf("a", "b", "c"), listOf("a", "b", "c"))}]}""")
+        routes.on("POST /api/mail/messages/bulk-delete", 200, """{"ok":true,"deleted":["$yesterdayId"],"failed":[]}""")
+        val vm = vm()
+        vm.state.await { it.rows.size == 2 }
+
+        vm.trash(todayId)
+        vm.state.await { it.rows.size == 1 }
+        vm.undo()
+        assertEquals(listOf(todayId, yesterdayId), vm.state.await { it.rows.size == 2 }.rows.map { it.id })
+        Thread.sleep(500)
+        assertEquals(0, routes.count("POST /api/mail/threads/trash"))
+
+        // A conversation and a single mail together: each takes its own route.
+        vm.select(todayId)
+        vm.select(yesterdayId)
+        vm.trashSelection()
+        assertTrue(routes.take("POST /api/mail/threads/trash").body.readUtf8().contains("t-$todayId"))
+        assertEquals("""{"ids":["$yesterdayId"]}""", routes.take("POST /api/mail/messages/bulk-delete").body.readUtf8())
+        repo.hidden.await { it.isEmpty() }
+        undo.hidden.await { it.isEmpty() }
+        assertTrue(vm.state.value.rows.isEmpty())
+    }
+
+    @Test
+    fun `the Trash and Drafts list one row per mail, the other folders one per conversation`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(yesterday))
+        routes.on(
+            "GET /api/accounts/$ACCOUNT_A/folders", 200,
+            "[${folder(ACCOUNT_A, "INBOX", "INBOX")},${folder(ACCOUNT_A, "Trash", "Trash", special = "Trash")},${folder(ACCOUNT_A, "Drafts", "Drafts", special = "Drafts")}]",
+        )
+        vm()
+        routes.take("GET /api/mail/messages")
+        for ((path, threaded) in listOf("Trash" to null, "Drafts" to null, "INBOX" to "true")) {
+            repo.loadFirst(Mailbox.Folder(ACCOUNT_A, path))
+            assertEquals(path, threaded, routes.take("GET /api/mail/messages").requestUrl!!.queryParameter("threaded"))
+        }
     }
 
     @Test

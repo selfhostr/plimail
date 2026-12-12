@@ -19,7 +19,6 @@ enum MailScope: Hashable {
     }
 }
 
-/// How a message leaves the list.
 /// The view the user left, kept between launches without a setting.
 enum StartScope {
     private static let kindKey = "startScopeKind"
@@ -68,6 +67,7 @@ enum StartScope {
     }
 }
 
+/// How a message leaves the list.
 enum Removal: Equatable {
     case archive
     case trash

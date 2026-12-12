@@ -174,13 +174,6 @@ public struct SortRule: Sendable, Hashable, Identifiable, Codable {
     }
 }
 
-/// A label (`GET /api/labels`).
-public struct MailLabel: Sendable, Hashable, Identifiable, Decodable {
-    public var id: String
-    public var name: String
-    public var color: String
-}
-
 /// The out-of-office reply of an account.
 public struct AutoReply: Sendable, Hashable {
     public var enabled: Bool = false
@@ -339,10 +332,7 @@ extension PlimailClient {
 
     // MARK: Labels
 
-    public func labels() async throws -> [MailLabel] {
-        struct Reply: Decodable { var labels: [MailLabel] }
-        return try JSONDecoder().decode(Reply.self, from: try await manageCall("GET", ["labels"])).labels
-    }
+    // `labels()` is in PlimailClient+Labels.swift.
 
     public func createLabel(name: String, color: String) async throws {
         struct Body: Encodable, Sendable {

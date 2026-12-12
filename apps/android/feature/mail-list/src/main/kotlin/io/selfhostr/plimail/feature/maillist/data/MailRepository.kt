@@ -13,7 +13,6 @@ import io.selfhostr.plimail.api.models.MailFolder
 import io.selfhostr.plimail.api.models.MailSyncFolderRequest
 import io.selfhostr.plimail.api.models.MailSyncNowRequest
 import io.selfhostr.plimail.api.models.MailThreadInFolder
-import io.selfhostr.plimail.api.models.MailTrashThreadsRequest
 import io.selfhostr.plimail.core.database.MailCache
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.NetworkMonitor
@@ -369,7 +368,7 @@ class MailRepository @Inject constructor(
                     noFolder = noFolder || res.noArchiveFolder.isNotEmpty()
                     res.threads
                 } else {
-                    mail.mailTrashThreads(MailTrashThreadsRequest(threads)).bodyOrThrow().threads
+                    mail.mailTrashThreads(MailArchiveThreadsRequest(threads)).bodyOrThrow().threads
                 }
                 chunk.forEachIndexed { n, row ->
                     val answer = moved.getOrNull(n) ?: return@forEachIndexed

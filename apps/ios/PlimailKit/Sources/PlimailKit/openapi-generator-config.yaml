@@ -36,6 +36,10 @@ filter:
     - mail_deleteMessage
     - mail_bulkArchive
     - mail_bulkMove
+    - mail_bulkMoveToAccount
+    - mail_getThread
+    - mail_archiveThreads
+    - mail_trashThreads
     - mail_unsnooze
     - mail_snooze
     - mail_deleteFolder

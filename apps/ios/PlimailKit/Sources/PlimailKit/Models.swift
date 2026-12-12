@@ -120,14 +120,22 @@ public struct MessageSummary: Sendable, Hashable, Codable, Identifiable {
     public var to: [MailAddress]?
     /// The ids of its labels; nil in a list this phone kept before labels existed.
     public var labels: [String]?
+    /// The conversation the message belongs to, and how many mails it holds (a list read with `threaded`).
+    public var threadId: String?
+    public var messageCount: Int?
+    /// The IMAP path of the folder the row was read in; known for conversation rows, which archive by it.
+    public var folder: String?
 
     public init(
         id: String, accountId: String, subject: String?, fromName: String?, fromEmail: String?, date: Date?,
         snippet: String?, isRead: Bool, isStarred: Bool = false, hasAttachments: Bool = false, to: [MailAddress]? = nil,
-        labels: [String]? = nil
+        labels: [String]? = nil, threadId: String? = nil, messageCount: Int? = nil, folder: String? = nil
     ) {
         self.to = to
         self.labels = labels
+        self.threadId = threadId
+        self.messageCount = messageCount
+        self.folder = folder
         self.id = id
         self.accountId = accountId
         self.subject = subject
@@ -141,6 +149,9 @@ public struct MessageSummary: Sendable, Hashable, Codable, Identifiable {
     }
 
     public var sender: String { fromName?.nilIfEmpty ?? fromEmail ?? "" }
+
+    /// A row that stands for several mails of one conversation: archiving or deleting it takes them all.
+    public var isConversation: Bool { threadId != nil && folder != nil && (messageCount ?? 1) > 1 }
 
     /// The name a list row shows: the sender, or for mail the user sent, who it went to ("Mathieu, Sophie"), as
     /// the web's list does: in Envoyés every row would otherwise read the user's own name. Mail sent only to the

@@ -71,6 +71,13 @@ const ok: Record<string, { status: number; body: unknown }> = {
       threads: [{ threadId: '<root@x>', folder: 'INBOX', accountId: null, ids: [A], moved: [] }],
     },
   },
+  'mail.moveThreads': {
+    status: 200,
+    body: {
+      ok: true,
+      threads: [{ threadId: '<root@x>', folder: 'INBOX', accountId: ACCOUNT, ids: [A, B], moved: [A, B] }],
+    },
+  },
   'mail.copyMessage': { status: 200, body: { ok: true, uid: null } },
   'mail.markSpam': { status: 200, body: { ok: true, folder: 'Junk', newUid: 4812 } },
   'mail.markHam': { status: 200, body: { ok: true, alreadyInFolder: true, folder: 'INBOX' } },
@@ -169,16 +176,17 @@ describe('mail action bodies', () => {
   });
 
   it('names a conversation by its thread key and folder, 1..100 of them, the account optional', () => {
-    for (const id of ['mail.archiveThreads', 'mail.trashThreads']) {
-      const body = route(id).body;
+    for (const id of ['mail.archiveThreads', 'mail.trashThreads', 'mail.moveThreads']) {
+      const parse = (threads: unknown) =>
+        route(id).body?.safeParse({ threads, ...(id === 'mail.moveThreads' ? { folder: 'Archive' } : {}) });
       const one = { threadId: '<root@x>', folder: 'INBOX' };
-      expect(body?.safeParse({ threads: [one] }).success).toBe(true);
-      expect(body?.safeParse({ threads: [{ ...one, accountId: ACCOUNT }] }).success).toBe(true);
-      expect(body?.safeParse({ threads: [] }).success).toBe(false);
-      expect(body?.safeParse({ threads: Array(101).fill(one) }).success).toBe(false);
-      expect(body?.safeParse({ threads: [{ ...one, threadId: '' }] }).success).toBe(false);
-      expect(body?.safeParse({ threads: [{ threadId: '<root@x>' }] }).success).toBe(false);
-      expect(body?.safeParse({ threads: [{ ...one, accountId: 'nope' }] }).success).toBe(false);
+      expect(parse([one])?.success).toBe(true);
+      expect(parse([{ ...one, accountId: ACCOUNT }])?.success).toBe(true);
+      expect(parse([])?.success).toBe(false);
+      expect(parse(Array(101).fill(one))?.success).toBe(false);
+      expect(parse([{ ...one, threadId: '' }])?.success).toBe(false);
+      expect(parse([{ threadId: '<root@x>' }])?.success).toBe(false);
+      expect(parse([{ ...one, accountId: 'nope' }])?.success).toBe(false);
     }
   });
 

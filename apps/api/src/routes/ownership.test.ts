@@ -699,6 +699,14 @@ const CASES: Record<string, Case> = {
         threads: [{ threadId: v.threadKey, folder: 'INBOX', accountId: v.accountId }],
       }),
   },
+  'mail.moveThreads': {
+    ...bulk((b) => expect(b).toMatchObject({ threads: [{ ids: [], moved: [] }] })),
+    req: (v) =>
+      post('/api/mail/threads/move', {
+        threads: [{ threadId: v.threadKey, folder: 'INBOX', accountId: v.accountId }],
+        folder: 'Projects',
+      }),
+  },
   'mail.copyMessage': {
     error: MESSAGE,
     req: (v) => post(`/api/mail/messages/${v.messageId}/copy`, { folder: 'Projects' }),

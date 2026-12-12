@@ -177,6 +177,15 @@ export const mailHandlers = [
       );
     }),
   ),
+  http.post(path('mail.moveThreads'), async ({ request }) => {
+    const { threads, folder } = (await request.json()) as { threads: mail.ThreadInFolder[]; folder: string };
+    const done = threads.map((t) => {
+      const ids = mail.threadInFolder(t);
+      for (const id of ids) mail.moveMail(id, folder);
+      return { threadId: t.threadId, folder: t.folder, accountId: t.accountId ?? null, ids, moved: ids };
+    });
+    return HttpResponse.json({ ok: true, threads: done });
+  }),
   http.delete(path('mail.deleteMessage'), ({ params }) => {
     const id = String(params.id);
     if (!mail.findMail(id)) return notFound();

@@ -339,25 +339,23 @@ export type ThreadTargets = ReadonlyMap<string, ThreadTarget>;
 const THREADS_PER_REQUEST = 100;
 
 /**
- * Archive or trash of conversation rows: the server moves every mail of each in its folder, never expunges. A row
+ * Archive, trash or move of conversation rows: the server moves every mail of each in its folder, never expunges. A row
  * fails when one of its mails did not move.
  */
-async function sendThreads(
-  rows: string[],
-  kind: 'archive' | 'delete',
-  threads: ThreadTargets,
-): Promise<void> {
+async function sendThreads(rows: string[], removal: Removal, threads: ThreadTargets): Promise<void> {
   const failed: string[] = [];
   let noArchive = false;
   for (let i = 0; i < rows.length; i += THREADS_PER_REQUEST) {
     const chunk = rows.slice(i, i + THREADS_PER_REQUEST);
     const body = { threads: chunk.map((id) => threads.get(id) as ThreadTarget) };
     let res: { threads: { ids: string[]; moved: string[] }[] };
-    if (kind === 'archive') {
+    if (removal.kind === 'archive') {
       const archived = await api.call(route('mail.archiveThreads'), { body });
       if (archived.noArchiveFolder.length > 0) noArchive = true;
       res = archived;
-    } else res = await api.call(route('mail.trashThreads'), { body });
+    } else if (removal.kind === 'move')
+      res = await api.call(route('mail.moveThreads'), { body: { ...body, folder: removal.folder } });
+    else res = await api.call(route('mail.trashThreads'), { body });
     chunk.forEach((id, n) => {
       const done = res.threads[n];
       if (!done || done.moved.length < done.ids.length) failed.push(id);
@@ -373,13 +371,13 @@ async function sendThreads(
  * their thread and folder, the other rows by their id.
  */
 async function sendRemoval(ids: string[], removal: Removal, threads?: ThreadTargets): Promise<void> {
-  if (!threads || removal.kind === 'move') return sendMessages(ids, removal);
+  if (!threads) return sendMessages(ids, removal);
   const rows = ids.filter((id) => threads.has(id));
   if (rows.length === 0) return sendMessages(ids, removal);
   const plain = ids.filter((id) => !threads.has(id));
   const parts = [
     { ids: plain, sent: plain.length > 0 ? sendMessages(plain, removal) : Promise.resolve() },
-    { ids: rows, sent: sendThreads(rows, removal.kind, threads) },
+    { ids: rows, sent: sendThreads(rows, removal, threads) },
   ];
   const settled = await Promise.allSettled(parts.map((p) => p.sent));
   const failed: string[] = [];
@@ -618,9 +616,9 @@ export function useMailActions() {
     archive: (targets: Entry[], threads?: ThreadTargets) => remove(targets, { kind: 'archive' }, threads),
     trash: (targets: Entry[], threads?: ThreadTargets) => remove(targets, { kind: 'delete' }, threads),
     /** Inside one account an IMAP MOVE, held for the undo bar; the messages of other accounts go across. */
-    move: (targets: Entry[], to: MoveTarget) => {
+    move: (targets: Entry[], to: MoveTarget, threads?: ThreadTargets) => {
       const same = targets.filter((e) => e.accountId === to.accountId);
-      if (same.length > 0) remove(same, { kind: 'move', folder: to.path, label: to.label });
+      if (same.length > 0) remove(same, { kind: 'move', folder: to.path, label: to.label }, threads);
       moveAcross(
         targets.filter((e) => e.accountId !== to.accountId),
         to,

@@ -3,6 +3,7 @@ package io.selfhostr.plimail.feature.maillist
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.selfhostr.plimail.core.designsystem.LabelOption
 import io.selfhostr.plimail.feature.maillist.data.FolderKind
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import io.selfhostr.plimail.feature.maillist.data.Mailbox
@@ -50,12 +51,17 @@ data class MailboxesUiState(
     val current: Mailbox = Mailbox.Unified,
     val loading: Boolean = true,
     val failed: Boolean = false,
+    /** The user's labels: each opens the messages that hold it, in every account. */
+    val labels: List<LabelOption> = emptyList(),
 )
 
 interface MailboxesActions {
     fun done() {}
     fun showUnified() {}
     fun showFolder(accountId: String, path: String) {}
+    fun showLabel(id: String, name: String) {}
+    fun showLabel(id: String, name: String) = repo.select(Mailbox.Label(id, name))
+
     fun toggleHidden(accountId: String) {}
     fun retry() {}
 }
@@ -71,9 +77,9 @@ class MailboxesViewModel @Inject constructor(private val repo: MailRepository) :
         repo.accounts,
         repo.folders,
         repo.unreadTotal,
-        combine(repo.current, expanded, ::Pair),
+        combine(repo.current, expanded, repo.labels, ::Triple),
         status,
-    ) { accounts, folders, unread, (current, open), st ->
+    ) { accounts, folders, unread, (current, open, labels), st ->
         MailboxesUiState(
             unreadTotal = unread,
             sections = accounts.orEmpty().map { a ->
@@ -95,6 +101,7 @@ class MailboxesViewModel @Inject constructor(private val repo: MailRepository) :
             current = current,
             loading = st.loading && accounts == null,
             failed = st.failed && accounts == null,
+            labels = labels.map { it.toOption() },
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, MailboxesUiState())
 
@@ -107,6 +114,7 @@ class MailboxesViewModel @Inject constructor(private val repo: MailRepository) :
             status.value = Status(loading = true)
             try {
                 launch { runCatching { repo.refreshUnread() } }
+                launch { runCatching { repo.refreshLabels() } }
                 repo.refreshAccounts()
                 repo.accounts.value.orEmpty().map { a -> async { runCatching { repo.refreshFolders(a.id) } } }.awaitAll()
                 status.value = Status(loading = false)

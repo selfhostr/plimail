@@ -5,6 +5,9 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.api.models.AccountWithAliases
 import io.selfhostr.plimail.api.models.MailFolder
+import io.selfhostr.plimail.api.models.MailLabel
+import io.selfhostr.plimail.core.designsystem.LabelOption
+import io.selfhostr.plimail.core.designsystem.parseLabelColor
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.ui.ToastText
 import io.selfhostr.plimail.core.ui.UndoCenter
@@ -41,6 +44,9 @@ fun interface MailClock {
 sealed interface InboxTitle {
     data object Unified : InboxTitle
     data class Folder(val kind: FolderKind) : InboxTitle
+
+    /** The messages of one label, in every account. */
+    data class Label(val name: String) : InboxTitle
 }
 
 /** An account pill of the header (Inbox.dc.html): its two letters on its colour. */
@@ -62,6 +68,10 @@ data class MessageItem(
     val count: Int,
     /** The account's colour, in the unified list only (where rows of several accounts mix). */
     val accountColor: Long?,
+    /** The ids of the labels the message holds. */
+    val labelIds: List<String> = emptyList(),
+    /** Those of them the user still has, to draw as chips. */
+    val labels: List<LabelOption> = emptyList(),
 ) {
     val initial: String get() = sender.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
 }
@@ -91,6 +101,12 @@ data class InboxUiState(
     val endReached: Boolean = true,
     val selection: Set<String> = emptySet(),
     val notice: Notice? = null,
+    /** The user's labels, for the picker. */
+    val allLabels: List<LabelOption> = emptyList(),
+    /** The labels picker is open: the label ids of each selected message. */
+    val labelPicker: List<List<String>>? = null,
+    /** The folder shown is a junk folder: the selection bar offers « Pas un spam » instead of « Indésirable ». */
+    val inJunk: Boolean = false,
 ) {
     val selecting: Boolean get() = selection.isNotEmpty()
 
@@ -119,6 +135,10 @@ interface InboxActions {
     fun archiveSelection() {}
     fun trashSelection() {}
     fun junkSelection() {}
+    fun notSpamSelection() {}
+    fun labelSelection() {}
+    fun applyLabels(add: List<String>, remove: List<String>) {}
+    fun closeLabels() {}
     fun undo() {}
     fun dismissNotice() {}
     fun compose() {}
@@ -131,6 +151,7 @@ private data class Local(
     val loadingMore: Boolean = false,
     val selection: Set<String> = emptySet(),
     val notice: Notice? = null,
+    val labelPicker: Boolean = false,
 )
 
 @HiltViewModel
@@ -146,11 +167,12 @@ class InboxViewModel @Inject constructor(
         repo.current,
         repo.pages,
         combine(repo.hidden, undoCenter.hidden) { a, b -> a + b },
-        combine(repo.accounts, repo.folders, ::Pair),
+        combine(repo.accounts, repo.folders, repo.labels, ::Triple),
         local,
-    ) { mailbox, pages, hidden, (accounts, folders), l ->
+    ) { mailbox, pages, hidden, (accounts, folders, labels), l ->
         val page = pages[mailbox]
-        val rows = page?.rows.orEmpty().filter { it.id !in hidden }.map { it.toItem(mailbox == Mailbox.Unified) }
+        val byId = labels.associate { it.id to it.toOption() }
+        val rows = page?.rows.orEmpty().filter { it.id !in hidden }.map { it.toItem(clock.now(), mailbox !is Mailbox.Folder, byId) }
         val ids = rows.mapTo(HashSet()) { it.id }
         InboxUiState(
             title = titleOf(mailbox, folders),
@@ -163,6 +185,9 @@ class InboxViewModel @Inject constructor(
             endReached = page?.endReached ?: true,
             selection = l.selection.filterTo(HashSet()) { it in ids },
             notice = l.notice,
+            allLabels = labels.map { it.toOption() },
+            labelPicker = if (l.labelPicker) rows.filter { it.id in l.selection }.map { it.labelIds } else null,
+            inJunk = (mailbox as? Mailbox.Folder)?.let { f -> folders[f.accountId]?.find { it.path == f.path }?.kind() == FolderKind.Junk } == true,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, InboxUiState())
 
@@ -176,12 +201,14 @@ class InboxViewModel @Inject constructor(
         }
         viewModelScope.launch { repo.failures.collect { show(Notice.Failed(it)) } }
         viewModelScope.launch { quietly { repo.refreshAccounts() } }
+        viewModelScope.launch { quietly { repo.refreshLabels() } }
         // The network is back: the list shown (maybe the one kept on the phone) is read again from the server.
         viewModelScope.launch {
             repo.online.drop(1).filter { it }.collect {
                 val mailbox = repo.current.value
                 load { repo.loadFirst(mailbox) }
                 quietly { repo.refreshAccounts() }
+                quietly { repo.refreshLabels() }
             }
         }
     }
@@ -261,7 +288,7 @@ class InboxViewModel @Inject constructor(
         it.copy(selection = if (id in it.selection) it.selection - id else it.selection + id)
     }
 
-    fun clearSelection() = local.update { it.copy(selection = emptySet()) }
+    fun clearSelection() = local.update { it.copy(selection = emptySet(), labelPicker = false) }
 
     fun readSelection() {
         val ids = takeSelection() ?: return
@@ -292,6 +319,28 @@ class InboxViewModel @Inject constructor(
 
     fun junkSelection() {
         junk(takeSelection() ?: return)
+    }
+
+    /** « Pas un spam », in a junk folder: the messages go back to their inbox. */
+    fun notSpamSelection() {
+        val ids = takeSelection() ?: return
+        if (refusedOffline(MailAction.NotSpam, ids.size)) return
+        undoCenter.hold(ToastText(R.string.mail_done_not_spam_one, R.string.mail_done_not_spam_many, ids.size), ids) { repo.notSpam(ids) }
+    }
+
+    /** « Étiquettes »: the picker opens on the selection, which stays until it is closed. */
+    fun labelSelection() {
+        if (local.value.selection.isEmpty() || refusedOffline(MailAction.Label, local.value.selection.size)) return
+        viewModelScope.launch { quietly { repo.refreshLabels() } }
+        local.update { it.copy(labelPicker = true) }
+    }
+
+    fun closeLabels() = local.update { it.copy(labelPicker = false) }
+
+    fun applyLabels(add: List<String>, remove: List<String>) {
+        val ids = takeSelection() ?: return
+        if (add.isEmpty() && remove.isEmpty()) return
+        viewModelScope.launch { repo.applyLabels(ids, add, remove) }
     }
 
     /** « Annuler »: the held archive or trash does not happen, a flag change is sent back. */
@@ -367,8 +416,6 @@ class InboxViewModel @Inject constructor(
         }
     }
 
-    private fun MailRow.toItem(unified: Boolean): MessageItem = toItem(clock.now(), unified)
-
     private companion object {
         const val NOTICE_MS = 4_000L
     }
@@ -376,6 +423,7 @@ class InboxViewModel @Inject constructor(
 
 private fun titleOf(mailbox: Mailbox, folders: Map<String, List<MailFolder>>): InboxTitle = when (mailbox) {
     Mailbox.Unified -> InboxTitle.Unified
+    is Mailbox.Label -> InboxTitle.Label(mailbox.name)
     is Mailbox.Folder -> InboxTitle.Folder(
         folders[mailbox.accountId]?.find { it.path == mailbox.path }?.kind()
             ?: if (mailbox.path.equals("INBOX", ignoreCase = true)) FolderKind.Inbox else FolderKind.Other(mailbox.path),
@@ -392,16 +440,14 @@ internal fun initialsOf(label: String): String {
 }
 
 /** `#7da9ff` as an opaque ARGB value; null when it is not a colour. */
-internal fun parseColor(hex: String?): Long? {
-    val digits = hex?.trim()?.removePrefix("#") ?: return null
-    if (digits.length != 6) return null
-    return digits.toLongOrNull(16)?.let { 0xFF000000L or it }
-}
+internal fun parseColor(hex: String?): Long? = parseLabelColor(hex)
+
+internal fun MailLabel.toOption() = LabelOption(id, name, parseLabelColor(color))
 
 private const val DEFAULT_COLOR = 0xFF7DA9FFL
 
 /** A row ready to draw, at [now]; [unified] adds the account's colour (rows of several accounts mix). */
-internal fun MailRow.toItem(now: ZonedDateTime, unified: Boolean): MessageItem {
+internal fun MailRow.toItem(now: ZonedDateTime, unified: Boolean, labelsById: Map<String, LabelOption> = emptyMap()): MessageItem {
     val date = parseDate(date, now.zone)
     return MessageItem(
         id = id,
@@ -416,5 +462,7 @@ internal fun MailRow.toItem(now: ZonedDateTime, unified: Boolean): MessageItem {
         attachments = hasAttachments,
         count = count,
         accountColor = if (unified) parseColor(accountColor) else null,
+        labelIds = labels,
+        labels = labels.mapNotNull { labelsById[it] },
     )
 }

@@ -1249,6 +1249,14 @@ const VARIANTS: Record<string, Case> = {
 
 /** Routes that take an id but are not about something a user owns, or are guarded another way. */
 const EXEMPT: Record<string, string> = {
+  'ai.getConversation':
+    'scoped by user_id in SQL; another user’s conversation answers 404 (aiConversations.test.ts, "one user never sees the conversations of another")',
+  'ai.createConversation':
+    'the `found[]` ids of a message are stored as sent and given back to the same user only: nothing reads, resolves or fetches them, and the engine, SMTP and CalDAV are never reached; the write is scoped to the session user (aiConversations.test.ts)',
+  'ai.updateConversation':
+    'scoped by user_id in SQL; another user’s conversation answers 404 and is left unchanged (aiConversations.test.ts)',
+  'ai.deleteConversation':
+    'scoped by user_id in SQL; another user’s conversation answers 404 and is kept (aiConversations.test.ts)',
   'oauth.googleStart':
     'a browser navigation answering 302: another user’s accountId redirects with oauth_error=account_not_found and stores no flow (routes/oauth.test.ts, "refuses to repair an account that is not the user’s"); no engine, SMTP or CalDAV',
   'oauth.microsoftStart':

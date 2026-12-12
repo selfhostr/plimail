@@ -15,6 +15,14 @@ import type { Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { validateHostLiteral } from '../accounts/hosts.ts';
 import { AI_OFF, type AiConfig, type AiProviderConfig } from '../ai/config.ts';
+import {
+  createConversation,
+  deleteConversation,
+  deleteConversations,
+  getConversation,
+  listConversations,
+  updateConversation,
+} from '../ai/conversations.ts';
 import { AiFailure } from '../ai/errors.ts';
 import {
   type EffectiveInstance,
@@ -688,5 +696,58 @@ export function registerAiRoutes(api: Api): void {
       }
     },
     { onInvalid: invalidRequest },
+  );
+
+  // The chat history (specs/api/ai.md#conversations): the user's own, never another's (a conversation of someone
+  // else is a 404). Nothing here reaches a provider, so reading and deleting work with the assistant off; saving
+  // is refused to a user whose administrator turned the assistant off.
+  const conversationGone = (c: Context<AppEnv>) => c.json({ error: 'Conversation not found' }, 404);
+  const saveAllowed = async (c: Context<AppEnv>, userId: string): Promise<Response | null> =>
+    (await loadAiState(deps.db, userId)).allowed
+      ? null
+      : forbidden(c, 'ai_disabled', 'The assistant is turned off for this account');
+
+  api.route(ai.listConversations, async (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.json({ conversations: await listConversations(deps.db, c.get('userId')) }, 200);
+  });
+
+  api.route(ai.getConversation, async (c, { params }) => {
+    c.header('Cache-Control', 'no-store');
+    const conversation = await getConversation(deps.db, c.get('userId'), params.id);
+    return conversation ? c.json(conversation, 200) : conversationGone(c);
+  });
+
+  api.route(
+    ai.createConversation,
+    async (c, { body }) => {
+      const userId = c.get('userId');
+      const refused = await saveAllowed(c, userId);
+      if (refused) return refused;
+      return c.json(await createConversation(deps.db, userId, body.messages), 200);
+    },
+    { onInvalid: invalidRequest },
+  );
+
+  api.route(
+    ai.updateConversation,
+    async (c, { params, body }) => {
+      const userId = c.get('userId');
+      const refused = await saveAllowed(c, userId);
+      if (refused) return refused;
+      const conversation = await updateConversation(deps.db, userId, params.id, body.messages);
+      return conversation ? c.json(conversation, 200) : conversationGone(c);
+    },
+    { onInvalid: invalidRequest },
+  );
+
+  api.route(ai.deleteConversation, async (c, { params }) =>
+    (await deleteConversation(deps.db, c.get('userId'), params.id))
+      ? c.json({ ok: true as const }, 200)
+      : conversationGone(c),
+  );
+
+  api.route(ai.deleteConversations, async (c) =>
+    c.json({ deleted: await deleteConversations(deps.db, c.get('userId')) }, 200),
   );
 }

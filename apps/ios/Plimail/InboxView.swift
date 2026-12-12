@@ -494,6 +494,7 @@ struct InboxView: View {
         selection = nil
         guard !chosen.isEmpty else { return }
         let ids = Set(chosen.map(\.id))
+        let rows = chosen
         let before = messages
         let resultsBefore = results
         for id in ids { drop(id) }
@@ -535,7 +536,7 @@ struct InboxView: View {
                 do {
                     switch removal {
                     case .archive:
-                        let done = Set(try await store.client.archive(messageIds: Array(ids)))
+                        let done = Set(try await store.client.archive(rows: rows))
                         if done != ids {
                             putBack(ids.subtracting(done))
                             store.show(String(localized: "Certains messages n'ont pas pu être archivés."), isError: true)
@@ -543,7 +544,18 @@ struct InboxView: View {
                     case .trash:
                         var failed = Set<String>()
                         var lastError: (any Error)?
-                        for id in ids {
+                        // A conversation goes to the Trash with all its mails; never deleted for good.
+                        let conversations = rows.filter(\.isConversation)
+                        if !conversations.isEmpty {
+                            do {
+                                let done = Set(try await store.client.trash(conversations: conversations))
+                                failed.formUnion(Set(conversations.map(\.id)).subtracting(done))
+                            } catch {
+                                failed.formUnion(conversations.map(\.id))
+                                lastError = error
+                            }
+                        }
+                        for id in ids.subtracting(conversations.map(\.id)) {
                             do { try await store.client.delete(messageId: id) } catch {
                                 failed.insert(id)
                                 lastError = error
@@ -554,7 +566,7 @@ struct InboxView: View {
                             if let lastError, let text = model.failure(lastError) { store.show(text, isError: true) }
                         }
                     case .move(let mailbox):
-                        let moved = Set(try await store.client.move(messageIds: Array(ids), to: mailbox.path))
+                        let moved = Set(try await store.client.move(rows: rows, to: mailbox))
                         if moved != ids {
                             putBack(ids.subtracting(moved))
                             store.show(String(localized: "Certains messages n'ont pas été déplacés."), isError: true)
@@ -655,12 +667,13 @@ struct InboxView: View {
             let sources = self.sources
             let client = store.client
             let size = Self.pageSize
+            let threaded = self.threaded
             var next = MessageFeed(sources: sources)
             try await withThrowingTaskGroup(of: (MessageFeed.Source, MessagePage).self) { group in
                 for source in sources {
                     group.addTask {
                         (source, try await client.messagePage(
-                            accountId: source.accountId, mailboxPath: source.path, limit: size))
+                            accountId: source.accountId, mailboxPath: source.path, limit: size, threaded: threaded))
                     }
                 }
                 for try await (source, page) in group { next.add(page, from: source) }
@@ -689,6 +702,10 @@ struct InboxView: View {
         return true
     }
 
+    /// One row per conversation, as on the web; not in the Trash and Drafts, where a delete is permanent and
+    /// acts on one message at a time.
+    private var threaded: Bool { !scope.deletesPermanently }
+
     /// The mailboxes the list reads.
     private var sources: [MessageFeed.Source] {
         switch scope {
@@ -706,12 +723,14 @@ struct InboxView: View {
         guard !wanted.isEmpty, store.sample == nil else { return }
         let client = store.client
         let size = Self.pageSize
+        let threaded = self.threaded
         do {
             try await withThrowingTaskGroup(of: (MessageFeed.Source, String, MessagePage).self) { group in
                 for (source, cursor) in wanted {
                     group.addTask {
                         (source, cursor, try await client.messagePage(
-                            accountId: source.accountId, mailboxPath: source.path, limit: size, cursor: cursor))
+                            accountId: source.accountId, mailboxPath: source.path, limit: size, cursor: cursor,
+                            threaded: threaded))
                     }
                 }
                 for try await (source, cursor, page) in group {
@@ -887,9 +906,13 @@ struct InboxView: View {
         let permanent = removal == .trash && scope.deletesPermanently
         let text: String =
             switch removal {
-            case .archive: String(localized: "Message archivé")
+            case .archive: message.isConversation ? String(localized: "Conversation archivée") : String(localized: "Message archivé")
             case .trash:
-                permanent ? String(localized: "Message supprimé définitivement") : String(localized: "Message placé dans la corbeille")
+                permanent
+                    ? String(localized: "Message supprimé définitivement")
+                    : message.isConversation
+                        ? String(localized: "Conversation placée dans la corbeille")
+                        : String(localized: "Message placé dans la corbeille")
             case .move(let mailbox): String(localized: "Déplacé vers \(mailbox.title)")
             case .snooze: String(localized: "Message mis de côté")
             case .wake: String(localized: "Message remis dans la boîte")
@@ -917,14 +940,21 @@ struct InboxView: View {
                 do {
                     switch removal {
                     case .archive:
-                        if try await store.client.archive(messageIds: [message.id]).isEmpty {
+                        if try await store.client.archive(rows: [message]).isEmpty {
                             putBack()
                             store.show(String(localized: "Ce compte n'a pas de dossier Archives."), isError: true)
                         }
                     case .trash:
-                        try await store.client.delete(messageId: message.id)
+                        if message.isConversation {
+                            if try await store.client.trash(conversations: [message]).isEmpty {
+                                putBack()
+                                store.show(String(localized: "La conversation n'a pas pu être placée dans la corbeille."), isError: true)
+                            }
+                        } else {
+                            try await store.client.delete(messageId: message.id)
+                        }
                     case .move(let mailbox):
-                        let moved = try await store.client.move(messageIds: [message.id], to: mailbox.path)
+                        let moved = try await store.client.move(rows: [message], to: mailbox)
                         if !moved.contains(message.id) {
                             putBack()
                             store.show(String(localized: "Le message n'a pas été déplacé."), isError: true)
@@ -1043,6 +1073,16 @@ struct MessageRow: View {
                         .foregroundStyle(Color.ink)
                         .lineLimit(lines)
                         .layoutPriority(1)
+                    if let count = message.messageCount, count > 1 {
+                        Text("\(count)")
+                            .plimailFont(11, weight: .medium)
+                            .foregroundStyle(Color.ink2)
+                            .padding(.horizontal, 6)
+                            .frame(minWidth: 20, minHeight: 18)
+                            .background(Color.surface2, in: Capsule())
+                            .accessibilityLabel("\(count) mails dans la conversation")
+                            .accessibilityIdentifier("rowThreadCount")
+                    }
                     if let address, !typeSize.isAccessibilitySize {
                         Text(address)
                             .plimailFont(13)

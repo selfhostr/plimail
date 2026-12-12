@@ -18,6 +18,10 @@ struct ReadView: View {
     let onStar: @MainActor (String, Bool) -> Void
     let onRemove: @MainActor (MessageSummary, Removal) -> Void
     @State private var current: MessageSummary
+    /// The row of the list the reader was opened on or stepped to: `current` may be another mail of its conversation.
+    @State private var row: MessageSummary
+    /// The mails of the conversation, newest first; empty for a single mail.
+    @State private var thread: [MessageSummary] = []
     @State private var detail: MessageDetail?
     @State private var content: MessageBody?
     @State private var bodyHeight: CGFloat = 1
@@ -43,6 +47,7 @@ struct ReadView: View {
         onRemove: @escaping @MainActor (MessageSummary, Removal) -> Void
     ) {
         _current = State(initialValue: summary)
+        _row = State(initialValue: summary)
         self.neighbours = neighbours
         self.scope = scope
         self.onRead = onRead
@@ -60,6 +65,9 @@ struct ReadView: View {
                     .textSelection(.enabled)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("readSubject")
+                if thread.count > 1 {
+                    ThreadStrip(messages: thread, selected: current.id, ownAddresses: store.ownAddresses) { current = $0 }
+                }
                 sender
                 if let pgp {
                     PGPBanner(reader: pgp) {
@@ -118,6 +126,7 @@ struct ReadView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
         .task(id: current.id) { await load() }
+        .task(id: current.threadId) { await loadThread() }
         .onDisappear { pgpTask?.cancel() }
         // The reader closes once the sheet is gone: popping it while the sheet still animates out can be ignored.
         .sheet(
@@ -335,13 +344,25 @@ struct ReadView: View {
     // MARK: Actions
 
     private func neighbour(_ offset: Int) -> MessageSummary? {
-        guard let index = neighbours.firstIndex(where: { $0.id == current.id }) else { return nil }
+        guard let index = neighbours.firstIndex(where: { $0.id == row.id }) else { return nil }
         let next = index + offset
         return neighbours.indices.contains(next) ? neighbours[next] : nil
     }
 
     private func step(_ offset: Int) {
-        if let next = neighbour(offset) { current = next }
+        if let next = neighbour(offset) {
+            row = next
+            current = next
+        }
+    }
+
+    /// The conversation's mails, for a row that holds several; a failure leaves the single mail.
+    private func loadThread() async {
+        thread = []
+        guard let id = current.threadId, (row.messageCount ?? 0) > 1, store.sample == nil else { return }
+        let found = try? await store.client.thread(id: id, unified: scope == .all)
+        guard !Task.isCancelled, current.threadId == id, let found else { return }
+        thread = found
     }
 
     private func load() async {
@@ -495,7 +516,8 @@ struct ReadView: View {
 
     private func remove(_ removal: Removal) {
         guard store.requireOnline() else { return }
-        onRemove(current, removal)
+        // Archiving or deleting acts on the whole conversation: through its row, not the mail shown.
+        onRemove(removal == .archive || removal == .trash ? row : current, removal)
         dismiss()
     }
 
@@ -646,37 +668,66 @@ struct MoveSheet: View {
     let currentPath: String
     let choose: (Mailbox) -> Void
     @State private var mailboxes: [Mailbox]?
+    /// The folders of the user's other accounts, to move the message there.
+    @State private var others: [OtherAccount] = []
     /// Why the list is empty: the app's toast is behind this sheet.
     @State private var failure: String?
 
+    private struct OtherAccount: Identifiable {
+        let account: MailAccount
+        let mailboxes: [Mailbox]
+        var id: String { account.id }
+    }
+
     private var targets: [Mailbox] { (mailboxes ?? []).filter { $0.path != currentPath } }
+
+    private func choice(_ mailbox: Mailbox) -> some View {
+        Button {
+            dismiss()
+            choose(mailbox)
+        } label: {
+            HStack {
+                Text(mailbox.title).plimailFont(16).foregroundStyle(Color.ink)
+                Spacer()
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .bottom) { RowDivider() }
+        .accessibilityIdentifier("moveTo-\(mailbox.path)")
+    }
+
+    private func header(_ account: MailAccount) -> some View {
+        Text(account.name.isEmpty ? account.email : "\(account.name) · \(account.email)")
+            .plimailFont(13, weight: .semibold)
+            .foregroundStyle(Color.ink2)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 4)
+            .accessibilityAddTraits(.isHeader)
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 if mailboxes == nil {
                     ProgressView().tint(Color.ink2).frame(maxWidth: .infinity).padding(32)
-                } else if targets.isEmpty {
+                } else if targets.isEmpty && others.isEmpty {
                     EmptyState(text: failure ?? String(localized: "Aucun autre dossier."))
                         .frame(maxWidth: .infinity)
                 } else {
-                    Card {
-                        ForEach(targets) { mailbox in
-                            Button {
-                                dismiss()
-                                choose(mailbox)
-                            } label: {
-                                HStack {
-                                    Text(mailbox.title).plimailFont(16).foregroundStyle(Color.ink)
-                                    Spacer()
-                                }
-                                .padding(.horizontal, 14)
-                                .frame(minHeight: 48)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .overlay(alignment: .bottom) { RowDivider() }
-                            .accessibilityIdentifier("moveTo-\(mailbox.path)")
+                    VStack(alignment: .leading, spacing: 12) {
+                        if !others.isEmpty, let own = store.account(accountId) { header(own) }
+                        if !targets.isEmpty {
+                            Card { ForEach(targets) { choice($0) } }
+                        }
+                        // A folder of another account: the server copies the message there, checks the copy, then
+                        // removes the original.
+                        ForEach(others) { other in
+                            header(other.account).padding(.top, 8)
+                            Card { ForEach(other.mailboxes) { choice($0) } }
                         }
                     }
                     .padding(16)
@@ -708,6 +759,12 @@ struct MoveSheet: View {
         } catch {
             failure = model.failure(error) ?? String(localized: "Impossible de charger les dossiers.")
             mailboxes = []
+        }
+        // The other accounts' folders; one that cannot be read is left out rather than hold up the sheet.
+        for account in store.accounts where account.id != accountId {
+            guard let boxes = try? await store.mailboxes(accountId: account.id) else { continue }
+            let shown = boxes.filter { !$0.isHidden }.sortedForDisplay()
+            if !shown.isEmpty { others.append(OtherAccount(account: account, mailboxes: shown)) }
         }
     }
 }

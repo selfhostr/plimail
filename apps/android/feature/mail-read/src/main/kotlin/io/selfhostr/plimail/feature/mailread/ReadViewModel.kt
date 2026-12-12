@@ -5,11 +5,15 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.selfhostr.plimail.api.endpoints.AccountsApi
 import io.selfhostr.plimail.api.endpoints.MailApi
+import io.selfhostr.plimail.api.models.MailArchiveThreadsRequest
 import io.selfhostr.plimail.api.models.MailBulkDeleteRequest
 import io.selfhostr.plimail.api.models.MailBulkMoveRequest
 import io.selfhostr.plimail.api.models.MailSetReadRequest
 import io.selfhostr.plimail.api.models.MailSetStarRequest
+import io.selfhostr.plimail.api.models.MailThreadInFolder
+import io.selfhostr.plimail.api.models.MailTrashThreadsRequest
 import io.selfhostr.plimail.api.models.MessageBody
 import io.selfhostr.plimail.api.models.MessageDetail
 import io.selfhostr.plimail.core.database.MailCache
@@ -32,12 +36,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.time.Instant
 import javax.inject.Inject
 
 @HiltViewModel
 class ReadViewModel @Inject constructor(
     savedState: SavedStateHandle,
     private val mail: MailApi,
+    private val accountsApi: AccountsApi,
     private val downloader: AttachmentDownloader,
     private val thumbnails: ThumbnailDecoder,
     /** The loads a body may make (its image proxy), for the WebView. */
@@ -50,6 +56,7 @@ class ReadViewModel @Inject constructor(
     // The fields of ReadDestination, as navigation stores them.
     private val messageId: String = checkNotNull(savedState.get<String>("messageId")) { "messageId is required" }
     private val threadId: String? = savedState.get<String>("threadId")
+    private val unified: Boolean = savedState.get<Boolean>("unified") ?: false
 
     private val _state = MutableStateFlow(ReadUiState(messageId = messageId))
     val state: StateFlow<ReadUiState> = _state.asStateFlow()
@@ -70,9 +77,11 @@ class ReadViewModel @Inject constructor(
                 val detail = fetchMessage(messageId).toReader()
                 // The thread is a bonus: when it fails or lost the message, the message alone is shown.
                 val thread = threadId?.let { id ->
-                    runCatchingApi { mail.mailGetThread(id).bodyOrThrow().messages.map { it.toReader() } }
+                    runCatchingApi { mail.mailGetThread(id, unified = if (unified) "true" else null).bodyOrThrow().messages.map { it.toReader() } }
                 }?.takeIf { list -> list.any { it.id == messageId } }
                     ?.map { if (it.id == messageId) detail.copy(isDraft = it.isDraft) else it }
+                    // The newest mail on top, as the web lists a conversation.
+                    ?.sortedWith(compareByDescending { it.date ?: Instant.MIN })
                     ?: listOf(detail)
                 _state.update { it.copy(loading = false, thread = thread, expanded = setOf(messageId)) }
                 loadBody(messageId)
@@ -201,6 +210,16 @@ class ReadViewModel @Inject constructor(
      * a refusal comes back as a toast, the reader being gone by then.
      */
     fun archive() = hold(ToastText(R.string.read_done_archived)) {
+        // A conversation goes whole (every mail of it in this folder), not just the mail shown.
+        val conversation = conversationInFolder()
+        if (conversation != null) {
+            val result = mail.mailArchiveThreads(MailArchiveThreadsRequest(listOf(conversation))).bodyOrThrow()
+            return@hold when {
+                result.threads.firstOrNull()?.let { it.moved.size >= it.ids.size } == true -> null
+                result.noArchiveFolder.isNotEmpty() -> R.string.read_notice_no_archive
+                else -> R.string.read_notice_failed
+            }
+        }
         val result = mail.mailBulkArchive(MailBulkDeleteRequest(ids = listOf(messageId))).bodyOrThrow()
         when {
             messageId in result.archived -> null
@@ -210,6 +229,17 @@ class ReadViewModel @Inject constructor(
     }
 
     fun delete() = hold(ToastText(R.string.read_done_trashed)) {
+        // A conversation goes to the trash with all its mails: a move, never a permanent delete.
+        val conversation = conversationInFolder()
+        if (conversation != null) {
+            return@hold try {
+                val result = mail.mailTrashThreads(MailTrashThreadsRequest(listOf(conversation))).bodyOrThrow()
+                if (result.threads.firstOrNull()?.let { it.moved.size >= it.ids.size } == true) null else R.string.read_notice_failed
+            } catch (e: ApiException) {
+                if (e.status != 422) throw e
+                R.string.read_notice_no_trash
+            }
+        }
         try {
             mail.mailDeleteMessage(messageId).bodyOrThrow()
             null
@@ -217,6 +247,12 @@ class ReadViewModel @Inject constructor(
             if (e.status != 422) throw e
             R.string.read_notice_no_trash
         }
+    }
+
+    /** The conversation of the opened mail, in the folder it was opened from; null for a single mail. */
+    private fun conversationInFolder(): MailThreadInFolder? {
+        val message = _state.value.message ?: return null
+        return threadId?.let { MailThreadInFolder(threadId = it, folder = message.folder, accountId = message.accountId) }
     }
 
     /** « Indésirable »: the server moves the message to the account's junk folder, after the undo window. */
@@ -230,7 +266,7 @@ class ReadViewModel @Inject constructor(
         }
     }
 
-    /** "Déplacer": the folders of the message's account, but its own. */
+    /** "Déplacer": the folders of the message's account, but its own, then those of the user's other accounts. */
     fun openMove() {
         val message = _state.value.message ?: return
         if (refusedOffline()) return
@@ -242,6 +278,15 @@ class ReadViewModel @Inject constructor(
                 if (folders == null) s.copy(move = MoveSheet(failed = true))
                 else s.copy(move = MoveSheet(folders.filter { !it.noSelect && it.path != message.folder }.map { FolderChoice(it.path, it.name) }))
             }
+            if (folders == null) return@launch
+            // An account whose folders cannot be read is left out rather than hold up the sheet.
+            val accounts = runCatchingApi { accountsApi.accountsList().bodyOrThrow() }.orEmpty()
+            for (account in accounts.filter { it.enabled != false && it.id != message.accountId }) {
+                val others = runCatchingApi { mail.mailListFolders(account.id).bodyOrThrow() }
+                    ?.filter { !it.noSelect }?.map { FolderChoice(it.path, it.name) }?.takeIf { it.isNotEmpty() } ?: continue
+                val entry = AccountFolders(account.id, "${account.name.ifBlank { account.emailAddress }} · ${account.emailAddress}", others)
+                _state.update { s -> s.move?.let { s.copy(move = it.copy(others = it.others + entry)) } ?: s }
+            }
         }
     }
 
@@ -252,6 +297,19 @@ class ReadViewModel @Inject constructor(
         hold(ToastText(R.string.read_done_moved), failure = R.string.read_notice_move_failed) {
             val result = mail.mailBulkMove(MailBulkMoveRequest(ids = listOf(messageId), folder = path)).bodyOrThrow()
             if (messageId in result.moved) null else R.string.read_notice_move_failed
+        }
+    }
+
+    /** A folder of another account: five mails a request at most, the server copies, checks, then removes. */
+    fun moveToAccount(accountId: String, path: String) {
+        _state.update { it.copy(move = null) }
+        hold(ToastText(R.string.read_done_moved), failure = R.string.read_notice_move_failed) {
+            val outcome = mail.moveToAccount(listOf(messageId), accountId, path)
+            when {
+                messageId in outcome.moved -> null
+                outcome.failed[messageId] in setOf("source_kept", "not_verified") -> R.string.read_notice_move_copied
+                else -> R.string.read_notice_move_failed
+            }
         }
     }
 

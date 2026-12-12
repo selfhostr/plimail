@@ -87,7 +87,7 @@ fun PlimailNavHost(app: AppViewModel = hiltViewModel()) {
         composeGraph(navController)
         mailListGraph(
             navController,
-            onOpenMessage = { navController.navigateToRead(it.id, it.threadId) },
+            onOpenMessage = { navController.navigateToRead(it.id, it.threadId, it.unified) },
             onCompose = { navController.navigateToCompose() },
             onTab = onTab,
         )

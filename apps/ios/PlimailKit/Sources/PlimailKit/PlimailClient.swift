@@ -143,7 +143,9 @@ public final class PlimailClient: Sendable {
     }
 
     /// One page of a mailbox, newest first: the first one, or the one after `cursor`.
-    public func messagePage(accountId: String, mailboxPath: String, limit: Int = 50, cursor: String? = nil)
+    public func messagePage(
+        accountId: String, mailboxPath: String, limit: Int = 50, cursor: String? = nil, threaded: Bool = false
+    )
         async throws -> MessagePage
     {
         try await signedIn {
@@ -151,7 +153,7 @@ public final class PlimailClient: Sendable {
             let label = MessageFeed.Source(accountId: accountId, path: mailboxPath).labelId
             let query = Operations.MailListMessages.Input.Query(
                 accountId: label == nil ? accountId : nil, folder: label == nil ? mailboxPath : nil, limit: limit,
-                label: label, cursor: cursor)
+                threaded: threaded ? "true" : nil, label: label, cursor: cursor)
             switch try await client.mailListMessages(query: query) {
             case .ok(let ok):
                 let list = try ok.body.json
@@ -262,7 +264,8 @@ extension MessageSummary {
         self.init(
             id: row.id, accountId: row.accountId, subject: row.subject, fromName: row.fromName, fromEmail: row.fromEmail, date: row.date,
             snippet: row.snippet, isRead: row.isRead, isStarred: row.isStarred, hasAttachments: row.hasAttachments,
-            to: Self.addresses(row.toAddresses), labels: row.labels)
+            to: Self.addresses(row.toAddresses), labels: row.labels, threadId: row.threadId,
+            messageCount: row.messageCount, folder: row.folder)
     }
 
     static func addresses(_ list: [Components.Schemas.MailAddress]?) -> [MailAddress] {

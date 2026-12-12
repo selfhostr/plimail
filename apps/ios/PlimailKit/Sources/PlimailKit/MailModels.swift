@@ -222,6 +222,10 @@ public struct OutgoingMessage: Sendable, Hashable {
     public var bodyHasSignature: Bool
     /// Seconds the server holds the message before it leaves, so that "Annuler" can stop it (nil: none).
     public var undoSeconds: Int?
+    /// The original of a reply or a forward as HTML, its `cid:` images going with `forwarded` (nil: the text quote).
+    public var quotedBodyHtml: String?
+    /// Parts of the original the server attaches itself: the files of a forward, the inline images of the quote.
+    public var forwarded: [ForwardedPart] = []
 
     public init(
         from: SenderIdentity, to: [String], cc: [String] = [], bcc: [String] = [], subject: String, body: String,
@@ -267,6 +271,26 @@ public enum SendOutcome: Sendable, Equatable {
     case held(pendingId: String, sendAt: Date?)
 }
 
+/// A part of another message that the server attaches to the one sent (`forwardedAttachments`): a file of a
+/// forward, or an inline image of the quote when `contentId` is set (no chip: it cannot be removed alone).
+public struct ForwardedPart: Sendable, Hashable, Identifiable {
+    public var messageId: String
+    public var part: String
+    public var filename: String?
+    public var size: Int?
+    public var contentId: String?
+
+    public var id: String { "\(messageId)/\(part)" }
+
+    public init(messageId: String, part: String, filename: String? = nil, size: Int? = nil, contentId: String? = nil) {
+        self.messageId = messageId
+        self.part = part
+        self.filename = filename
+        self.size = size
+        self.contentId = contentId
+    }
+}
+
 /// What a reply or a forward starts with.
 public struct Draft: Sendable, Hashable {
     public enum Kind: Sendable, Hashable {
@@ -289,6 +313,15 @@ public struct Draft: Sendable, Hashable {
     public var saved: DraftPointer?
     /// The body already holds the signature (a draft opened again).
     public var bodyHasSignature = false
+    /// What this draft answers: its kind and the original's id, to fetch the quote and the files of the original.
+    public var kind: Kind?
+    public var sourceId: String?
+    /// The lines that open the quote (who and when, or the forward header), to build its HTML.
+    public var quoteHeader: [String] = []
+    /// The HTML quote and the original's parts have been fetched (they are in `quotedBodyHtml` and `forwarded`).
+    public var quoteResolved = false
+    public var quotedBodyHtml: String?
+    public var forwarded: [ForwardedPart] = []
 
     public init(
         to: [String] = [], cc: [String] = [], bcc: [String] = [], subject: String = "", body: String = "",
@@ -347,6 +380,10 @@ public struct Draft: Sendable, Hashable {
         var draft = Draft(accountId: message.accountId)
         let subject = message.subject ?? ""
         let own = Set(ownAddresses.map { $0.lowercased() })
+        if kind != .new {
+            draft.kind = kind
+            draft.sourceId = message.id
+        }
         switch kind {
         case .new:
             return draft
@@ -367,10 +404,18 @@ public struct Draft: Sendable, Hashable {
         if let bodyText = bodyText?.nilIfEmpty {
             draft.quotedBody = quote(bodyText, of: message, forward: kind == .forward)
         }
+        draft.quoteHeader = quoteHeader(of: message, forward: kind == .forward)
         return draft
     }
 
     static func quote(_ text: String, of message: MessageDetail, forward: Bool) -> String {
+        let header = quoteHeader(of: message, forward: forward)
+        if forward { return (header + ["", text]).joined(separator: "\n") }
+        let quoted = text.split(separator: "\n", omittingEmptySubsequences: false).map { "> \($0)" }
+        return (header + quoted).joined(separator: "\n")
+    }
+
+    static func quoteHeader(of message: MessageDetail, forward: Bool) -> [String] {
         let sender = message.from.map { $0.name.isEmpty ? $0.email : "\($0.name) <\($0.email)>" } ?? ""
         let date = message.date.map { $0.formatted(date: .long, time: .shortened) } ?? ""
         if forward {
@@ -381,11 +426,23 @@ public struct Draft: Sendable, Hashable {
                 "Objet : \(message.subject ?? "")",
                 "À : \(message.to.map(\.email).joined(separator: ", "))",
             ].compactMap { $0 }
-            return (header + ["", text]).joined(separator: "\n")
+            return header
         }
-        let intro = date.isEmpty ? "\(sender) a écrit :" : "Le \(date), \(sender) a écrit :"
-        let quoted = text.split(separator: "\n", omittingEmptySubsequences: false).map { "> \($0)" }
-        return ([intro] + quoted).joined(separator: "\n")
+        return [date.isEmpty ? "\(sender) a écrit :" : "Le \(date), \(sender) a écrit :"]
+    }
+
+    /// The HTML of the quote, as the web builds it: the header, then the sanitized original (a reply puts it in a
+    /// blockquote). `original` is the server's HTML, whose `cid:` images leave as `forwarded` parts.
+    public static func quoteHtml(header: [String], original: String, forward: Bool) -> String {
+        func escaped(_ text: String) -> String {
+            text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;")
+        }
+        if forward {
+            return "<br><div>\(header.map(escaped).joined(separator: "<br>"))</div><br><div>\(original)</div>"
+        }
+        let head = escaped(header.joined(separator: " "))
+        return "<br><div>\(head)</div><blockquote style=\"margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex\">\(original)</blockquote>"
     }
 }
 

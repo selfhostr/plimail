@@ -75,6 +75,17 @@ final class WidgetFeed {
         refresh(client: source.client, hidesContent: source.hidesContent, force: true)
     }
 
+    /// A task was ticked, added, edited or deleted in the app: the widgets read the tasks again now, rather than
+    /// after their own interval.
+    func tasksChanged() {
+        guard let source else { return }
+        if var snapshot = store.load(), snapshot.todosReadAt != nil {
+            snapshot.todosReadAt = nil
+            try? store.save(snapshot)
+        }
+        refresh(client: source.client, hidesContent: source.hidesContent, force: true)
+    }
+
     /// On sign-out: the widgets forget the account at once.
     func clear() {
         source = nil

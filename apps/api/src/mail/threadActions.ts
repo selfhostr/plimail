@@ -2,7 +2,7 @@
 // finds the messages from the thread key and the folder itself, then hands them to the bulk actions.
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
-import { bulkArchive, bulkDelete } from './actions.ts';
+import { bulkArchive, bulkDelete, bulkMove } from './actions.ts';
 import type { MailContext } from './context.ts';
 import { enabledAccounts, NOT_PLACEHOLDER, unifiedIds } from './store.ts';
 
@@ -75,4 +75,17 @@ export async function trashThreads(ctx: MailContext, userId: string, threads: re
   const all = union(found);
   const res = all.length > 0 ? await bulkDelete(ctx, userId, all, { expunge: false }) : { deleted: [] };
   return { threads: perThread(threads, found, new Set(res.deleted)) };
+}
+
+/** Every mail of each conversation, in its folder, to `folder`: a move, never an expunge (`bulkMove`). */
+export async function moveThreads(
+  ctx: MailContext,
+  userId: string,
+  threads: readonly ThreadInFolder[],
+  folder: string,
+) {
+  const found = await threadMessageIds(ctx.db, userId, threads);
+  const all = union(found);
+  const moved = all.length > 0 ? await bulkMove(ctx, userId, all, folder) : [];
+  return { threads: perThread(threads, found, new Set(moved)) };
 }

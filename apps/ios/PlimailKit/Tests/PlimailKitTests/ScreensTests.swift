@@ -185,6 +185,29 @@ private var utc: Calendar {
         #expect(draft.quotedBody?.hasSuffix("\n\nTexte") == true)
     }
 
+    @Test func anAnswerRemembersItsOriginalToFetchItsQuote() {
+        let draft = Draft.answering(.forward, to: detail, bodyText: "Texte", ownAddresses: [])
+        #expect(draft.kind == .forward)
+        #expect(draft.sourceId == detail.id)
+        #expect(draft.quoteHeader.first == "---------- Message transféré ----------")
+        #expect(draft.quoteResolved == false)
+    }
+
+    @Test func theHTMLQuoteEscapesItsHeaderAndKeepsTheOriginal() {
+        let reply = Draft.quoteHtml(header: ["A <a@b.c> a écrit :"], original: "<p>Salut</p>", forward: false)
+        #expect(reply.contains("A &lt;a@b.c&gt; a écrit :"))
+        #expect(reply.contains("<blockquote"))
+        #expect(reply.hasSuffix("<p>Salut</p></blockquote>"))
+        let forward = Draft.quoteHtml(header: ["De : x", "Objet : y"], original: "<p>Salut</p>", forward: true)
+        #expect(forward.contains("De : x<br>Objet : y"))
+        #expect(!forward.contains("<blockquote"))
+    }
+
+    @Test func aTemplateBecomesPlainText() {
+        let template = MailTemplate(id: "1", name: "Merci", html: "<p>Bonjour,</p><p>Merci&nbsp;!</p>")
+        #expect(template.text == "Bonjour,\nMerci !")
+    }
+
     @Test func quotedTextComesFromTheHTMLWhenThereIsNoText() {
         let body = MessageBody(
             html: "<style>\np{color:red}\n</style><p>Bonjour&nbsp;Alex,</p><p>A &lt; B &amp; C<br>fin</p>\n\n\n<div></div>",

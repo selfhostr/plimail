@@ -611,6 +611,8 @@ describe('applying to a database in each state', () => {
       'account_deletions',
       'account_notification_folders',
       'address_verification_sends',
+      'ai_conversation_messages',
+      'ai_conversations',
       'calendar_public_links',
       'calendar_share_recipients',
       'calendar_share_recipients_backfill',

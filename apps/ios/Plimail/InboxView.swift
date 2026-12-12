@@ -9,6 +9,8 @@ enum MailScope: Hashable {
     case all
     case account(String)
     case mailbox(Mailbox)
+    /// Every message that holds the label, in every account.
+    case label(MailLabel)
 
     /// Where a delete is permanent: the Trash and the Drafts.
     var deletesPermanently: Bool {
@@ -32,6 +34,8 @@ enum StartScope {
         case .account(let id):
             defaults.set("account", forKey: kindKey)
             defaults.set(id, forKey: accountKey)
+        case .label:
+            defaults.set("all", forKey: kindKey)
         case .mailbox(let mailbox):
             defaults.set("mailbox", forKey: kindKey)
             defaults.set(mailbox.accountId, forKey: accountKey)
@@ -72,6 +76,10 @@ enum Removal: Equatable {
     case snooze(Date)
     /// Brought back from the Snoozed folder now (`mail.unsnooze`).
     case wake
+    /// Reported as spam (`mail.markSpam`): the server moves it to Junk.
+    case spam
+    /// "Pas un spam" (`mail.markHam`): the server moves it back to the inbox.
+    case notSpam
 }
 
 /// docs/design/mobile/Inbox.dc.html: the account chips, the search over the loaded list, the messages split
@@ -99,6 +107,7 @@ struct InboxView: View {
     /// The long-press selection: nil when not selecting.
     @State private var selection: Set<String>?
     @State private var movingSelection = false
+    @State private var labellingSelection = false
     @State private var moveTarget: Mailbox?
 
     /// Messages per page; the UI test passes `-pageSize 3` to read several pages from its fixtures.
@@ -154,6 +163,13 @@ struct InboxView: View {
         .tint(Color.ink)
         .task(id: LoadKey(scope: scope, revision: store.revision)) { await load() }
         .task(id: SearchKey(query: query, scope: scope)) { await search() }
+        .task(id: store.revision) { await store.loadLabels() }
+        .sheet(isPresented: $labellingSelection) {
+            let targets = selectedMessages
+            LabelPickerSheet(current: targets.map { $0.labels ?? [] }) { add, remove in
+                applyLabels(targets, add: add, remove: remove)
+            }
+        }
         .task(id: PushCenter.shared.opening) { await openPushed() }
         .onChange(of: feed.messages) { store.remember(feed) }
         .onChange(of: scope) { _, next in if startApplied { StartScope.save(next) } }
@@ -331,7 +347,7 @@ struct InboxView: View {
         let address: String? = showsAddress ? from : nil
         return MessageRow(
             message: message, index: index, showsPreview: showsPreview, name: name, address: address,
-            chosen: chosen, client: store.client,
+            chosen: chosen, client: store.client, labels: store.labels(of: message.labels),
             onAvatarTap: { if selection == nil { selection = [message.id] } else { toggle(message.id) } }
         )
             .contentShape(Rectangle())
@@ -370,21 +386,18 @@ struct InboxView: View {
                     Label("Archiver", systemImage: "archivebox")
                 }
                 .tint(Color.connector)
-                Button { Task { await markJunk(message) } } label: {
-                    Label("Indésirable", systemImage: "xmark.bin")
+                Button { remove(message, inJunk ? .notSpam : .spam) } label: {
+                    Label(inJunk ? "Pas un spam" : "Indésirable", systemImage: inJunk ? "tray.and.arrow.down" : "xmark.bin")
                 }
                 .tint(Color.ink3)
                 }
             }
     }
 
-    private func markJunk(_ message: MessageSummary) async {
-        guard store.requireOnline() else { return }
-        guard let junk = await store.junkMailbox(accountId: message.accountId) else {
-            store.show(String(localized: "Ce compte n'a pas de dossier Indésirables."), isError: true)
-            return
-        }
-        remove(message, .move(junk))
+    /// The list is a Junk folder: its mail can be put back with « Pas un spam ».
+    private var inJunk: Bool {
+        if case .mailbox(let mailbox) = scope { return mailbox.role == .junk }
+        return false
     }
 
     // MARK: Selection
@@ -432,11 +445,12 @@ struct InboxView: View {
                     Label(allStarred ? "Ne plus suivre" : "Suivre", systemImage: allStarred ? "star.slash" : "star")
                 }
                 .accessibilityIdentifier("selectionStar")
-                Button { Task { await junkSelection() } } label: {
-                    Label("Indésirable", systemImage: "xmark.bin")
+                Button { removeSelection(inJunk ? .notSpam : .spam) } label: {
+                    Label(inJunk ? "Pas un spam" : "Indésirable", systemImage: inJunk ? "tray.and.arrow.down" : "xmark.bin")
                 }
-                .disabled(!oneAccount)
                 .accessibilityIdentifier("selectionJunk")
+                Button { labellingSelection = true } label: { Label("Étiquettes…", systemImage: "tag") }
+                    .accessibilityIdentifier("selectionLabels")
             } label: {
                 SelectionLabel(symbol: "ellipsis", title: String(localized: "Plus"))
             }
@@ -469,14 +483,32 @@ struct InboxView: View {
         }
     }
 
-    private func junkSelection() async {
-        guard store.requireOnline() else { return }
-        guard let first = selectedMessages.first else { return }
-        guard let junk = await store.junkMailbox(accountId: first.accountId) else {
-            store.show(String(localized: "Ce compte n'a pas de dossier Indésirables."), isError: true)
-            return
+    /// Puts and takes labels on `targets`: the rows follow at once, and those the server did not label get theirs back.
+    private func applyLabels(_ targets: [MessageSummary], add: [String], remove: [String]) {
+        guard store.requireOnline(), !targets.isEmpty else { return }
+        let ids = targets.map(\.id)
+        let before = Dictionary(targets.map { ($0.id, $0.labels) }, uniquingKeysWith: { first, _ in first })
+        selection = nil
+        for id in ids { update(id) { $0.labels = LabelEdit.apply($0.labels, add: add, remove: remove) } }
+        guard store.sample == nil else { return }
+        let store = self.store
+        let model = self.model
+        Task {
+            do {
+                let failed = try await store.client.applyLabels(messageIds: ids, add: add, remove: remove)
+                for id in failed { update(id) { $0.labels = before[id] ?? nil } }
+                if !failed.isEmpty {
+                    store.show(String(localized: "Certains messages n'ont pas pu être étiquetés."), isError: true)
+                }
+                // In a label's list, a message that lost the label leaves it.
+                if case .label(let shown) = scope, remove.contains(shown.id) {
+                    for id in ids where !failed.contains(id) { drop(id) }
+                }
+            } catch {
+                for id in ids { update(id) { $0.labels = before[id] ?? nil } }
+                if let text = model.failure(error) { store.show(text, isError: true) }
+            }
         }
-        removeSelection(.move(junk))
     }
 
     private func markSelection(read: Bool) {
@@ -509,6 +541,8 @@ struct InboxView: View {
             case .move(let mailbox): String(localized: "\(count) messages déplacés vers \(mailbox.title)")
             case .snooze: String(localized: "\(count) messages mis de côté")
             case .wake: String(localized: "\(count) messages remis dans la boîte")
+            case .spam: String(localized: "\(count) messages signalés comme spam")
+            case .notSpam: String(localized: "\(count) messages remis dans la boîte")
             }
         let store = self.store
         let model = self.model
@@ -558,6 +592,25 @@ struct InboxView: View {
                         if moved != ids {
                             putBack(ids.subtracting(moved))
                             store.show(String(localized: "Certains messages n'ont pas été déplacés."), isError: true)
+                        }
+                    case .spam, .notSpam:
+                        var failed = Set<String>()
+                        var lastError: (any Error)?
+                        for id in ids {
+                            do {
+                                if removal == .spam {
+                                    try await store.client.markSpam(messageId: id)
+                                } else {
+                                    try await store.client.markNotSpam(messageId: id)
+                                }
+                            } catch {
+                                failed.insert(id)
+                                lastError = error
+                            }
+                        }
+                        if !failed.isEmpty {
+                            putBack(failed)
+                            if let lastError, let text = model.failure(lastError) { store.show(text, isError: true) }
                         }
                     case .snooze, .wake:
                         var failed = Set<String>()
@@ -610,6 +663,7 @@ struct InboxView: View {
         case .all: String(localized: "Toutes les boîtes")
         case .account(let id): store.account(id)?.name ?? ""
         case .mailbox(let mailbox): mailbox.title
+        case .label(let label): label.name
         }
     }
 
@@ -695,6 +749,7 @@ struct InboxView: View {
         case .all: store.accounts.map { MessageFeed.Source(accountId: $0.id, path: "INBOX") }
         case .account(let id): [MessageFeed.Source(accountId: id, path: "INBOX")]
         case .mailbox(let mailbox): [MessageFeed.Source(accountId: mailbox.accountId, path: mailbox.path)]
+        case .label(let label): [MessageFeed.Source.label(label.id)]
         }
     }
 
@@ -740,7 +795,7 @@ struct InboxView: View {
             try await Task.sleep(for: .milliseconds(350))
             let found: [MessageSummary] =
                 switch scope {
-                case .all: try await store.client.search(text)
+                case .all, .label: try await store.client.search(text)
                 case .account(let id): try await store.client.search(text, accountId: id)
                 case .mailbox(let mailbox):
                     try await store.client.search(text, accountId: mailbox.accountId, mailboxPath: mailbox.path)
@@ -815,7 +870,7 @@ struct InboxView: View {
         guard store.sample == nil else { return }
         do {
             switch scope {
-            case .all: try await store.client.syncNow()
+            case .all, .label: try await store.client.syncNow()
             case .account(let id): try await store.client.syncNow(accountId: id)
             case .mailbox(let mailbox): try await store.client.syncNow(accountId: mailbox.accountId)
             }
@@ -893,6 +948,8 @@ struct InboxView: View {
             case .move(let mailbox): String(localized: "Déplacé vers \(mailbox.title)")
             case .snooze: String(localized: "Message mis de côté")
             case .wake: String(localized: "Message remis dans la boîte")
+            case .spam: String(localized: "Message signalé comme spam")
+            case .notSpam: String(localized: "Message remis dans la boîte")
             }
         // The commit runs after the toast, maybe once this view is gone: it holds the store and the model, not
         // the environment. A failure puts the message back in the list.
@@ -933,6 +990,10 @@ struct InboxView: View {
                         try await store.client.snooze(messageId: message.id, until: date)
                     case .wake:
                         try await store.client.unsnooze(messageId: message.id)
+                    case .spam:
+                        try await store.client.markSpam(messageId: message.id)
+                    case .notSpam:
+                        try await store.client.markNotSpam(messageId: message.id)
                     }
                 } catch PlimailError.rejected("badRequest", let reason?) where reason.contains("Message-ID") {
                     putBack()
@@ -1013,6 +1074,8 @@ struct MessageRow: View {
     var chosen = false
     /// Where the sender's icon is fetched from; nil shows the initial only (previews, tests).
     var client: PlimailClient?
+    /// The message's labels, under its subject.
+    var labels: [MailLabel] = []
     /// A tap on the avatar: selects the row, as on the web.
     var onAvatarTap: (() -> Void)?
     /// At the accessibility text sizes a row takes several lines instead of cutting its text at one.
@@ -1082,6 +1145,7 @@ struct MessageRow: View {
                         .foregroundStyle(Color.ink2)
                         .lineLimit(lines)
                 }
+                LabelChips(labels: labels).padding(.top, labels.isEmpty ? 0 : 2)
             }
         }
         .padding(.horizontal, 16)

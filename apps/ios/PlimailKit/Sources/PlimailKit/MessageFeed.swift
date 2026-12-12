@@ -29,6 +29,7 @@ public struct MessageFeed: Sendable {
     }
 
     public let sources: [Source]
+
     /// Every message loaded, newest first. The list may change it (read, removed, put back).
     public var messages: [MessageSummary] = []
     private var cursors: [Source: String] = [:]
@@ -78,5 +79,19 @@ public struct MessageFeed: Sendable {
     public var sourcesToLoad: [Source] {
         guard let frontier else { return [] }
         return sources.filter { cursors[$0] != nil && (reached[$0] ?? .distantFuture) >= frontier }
+    }
+}
+
+extension MessageFeed.Source {
+    private static let labelPrefix = "label:"
+
+    /// The source of a label's list: every folder of every account that holds the label.
+    public static func label(_ id: String) -> MessageFeed.Source {
+        MessageFeed.Source(accountId: "", path: labelPrefix + id)
+    }
+
+    /// The label this source lists; nil for a mailbox.
+    public var labelId: String? {
+        accountId.isEmpty && path.hasPrefix(Self.labelPrefix) ? String(path.dropFirst(Self.labelPrefix.count)) : nil
     }
 }

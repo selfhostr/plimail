@@ -177,6 +177,28 @@ describe('selection and bulk actions', () => {
       expect(within(list()).queryByRole('link', { name: g3Row })).toBeNull();
     });
 
+    it('moves every mail of it to the folder picked, never for good, found by its thread and folder', async () => {
+      await renderApp('/mail');
+      const user = userEvent.setup();
+      const row = await link(/^Mathieu, moi, Re: shadow run G3/);
+      await user.click(
+        within(row.closest('[data-row]') as HTMLElement).getByRole('button', { name: /^Sélectionner/ }),
+      );
+      await user.click(within(list()).getByRole('button', { name: 'Déplacer vers un dossier' }));
+      const menu = await screen.findByRole('menu', { name: 'Dossiers' });
+      const group = await within(menu).findByRole('group', { name: 'selfhostr' });
+      await user.click(within(group).getByRole('menuitem', { name: /Archive/ }));
+      await waitFor(() => expect(within(list()).queryByRole('link', { name: g3Row })).toBeNull());
+      send();
+      await waitFor(() => expect(calls).toContain('POST /api/mail/threads/move'));
+      expect(bodyOf('POST /api/mail/threads/move')).toEqual({
+        threads: [{ threadId: G3, folder: 'INBOX' }],
+        folder: 'Archive',
+      });
+      expect(calls).not.toContain('POST /api/mail/messages/bulk-move');
+      expect([folderOf(7001), folderOf(7003), folderOf(7002)]).toEqual(['Archive', 'Archive', 'Sent']);
+    });
+
     it('goes whole to the trash, never for good, and Annuler first brings it back unsent', async () => {
       await renderApp(`/mail/${selfhostr}/INBOX?m=${thread}`);
       const user = userEvent.setup();

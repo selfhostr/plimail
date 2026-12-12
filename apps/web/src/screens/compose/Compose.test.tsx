@@ -790,6 +790,17 @@ describe('reply and forward', () => {
       ]);
     });
 
+    it('Répondre à tous keeps the inline logo of the quote too', async () => {
+      const pane = await openWith('replyAll', 'Réponse');
+      await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
+      await waitFor(() => expect(composeState.sends).toHaveLength(1));
+      const sent = composeState.sends[0] as Sent;
+      expect(sent.quotedBodyHtml).toContain('<img src="cid:logo@orig.test">');
+      expect(sent.forwardedAttachments).toEqual([
+        { messageId: message.id, part: '1.2', contentId: 'logo@orig.test' },
+      ]);
+    });
+
     it('a forward saved as a draft keeps the files and the logo', async () => {
       const pane = await openWith('forward', 'Transfert');
       await userEvent.type(within(pane).getByRole('textbox', { name: 'Objet' }), ' (copie)');

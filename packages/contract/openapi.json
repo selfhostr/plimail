@@ -20120,6 +20120,82 @@
         }
       }
     },
+    "/api/mail/threads/move": {
+      "post": {
+        "operationId": "mail_moveThreads",
+        "tags": [
+          "mail"
+        ],
+        "description": "specs/api/mail-actions.md#mailmovethreads",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "threads": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/MailThreadInFolder"
+                    }
+                  },
+                  "folder": {
+                    "$ref": "#/components/schemas/MailFolderName"
+                  }
+                },
+                "required": [
+                  "threads",
+                  "folder"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailMoveThreadsResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/mail/messages/{id}/copy": {
       "post": {
         "operationId": "mail_copyMessage",
@@ -38866,6 +38942,25 @@
             "$ref": "#/components/schemas/MailLabelColor"
           }
         }
+      },
+      "MailMoveThreadsResult": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Always `true`."
+          },
+          "threads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MailThreadMoved"
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "threads"
+        ]
       },
       "MailMoveToAccountFailReason": {
         "type": "string",

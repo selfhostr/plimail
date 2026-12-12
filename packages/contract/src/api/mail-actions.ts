@@ -112,6 +112,8 @@ export const MailArchiveThreadsResult = z.object({
 
 export const MailTrashThreadsResult = z.object({ ok: z.literal(true), threads: z.array(MailThreadMoved) });
 
+export const MailMoveThreadsResult = z.object({ ok: z.literal(true), threads: z.array(MailThreadMoved) });
+
 /** Spam and ham: moved (`newUid`), or already there (`alreadyInFolder`). */
 export const MailSpamMoveResult = z.union([
   z.object({ ok: z.literal(true), folder: z.string(), newUid: z.number().int().nullable() }),
@@ -248,6 +250,15 @@ export const mailActionsRoutes = defineRoutes([
     body: z.object({ threads: ThreadTargets }),
     responses: { 200: MailTrashThreadsResult, ...E400 },
     spec: `${SPEC}#mailtrashthreads`,
+  },
+  {
+    id: 'mail.moveThreads',
+    method: 'POST',
+    path: '/api/mail/threads/move',
+    auth: 'session',
+    body: z.object({ threads: ThreadTargets, folder: MailFolderName }),
+    responses: { 200: MailMoveThreadsResult, ...E400 },
+    spec: `${SPEC}#mailmovethreads`,
   },
   {
     id: 'mail.copyMessage',

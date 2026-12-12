@@ -649,7 +649,8 @@ extension MessageDetail {
             messageId: row.messageId, inReplyTo: row.inReplyTo, references: row.threadReferences, subject: row.subject,
             from: row.fromEmail.map { MailAddress(name: row.fromName ?? "", email: $0) },
             to: addresses(row.toAddresses), cc: addresses(row.ccAddresses), replyTo: addresses(row.replyTo),
-            date: row.date, isRead: row.isRead, isStarred: row.isStarred)
+            date: row.date, isRead: row.isRead, isStarred: row.isStarred, labels: row.labels,
+            listUnsubscribe: row.listUnsubscribe, unsubscribed: row.unsubscribedAt != nil)
     }
 }
 
@@ -715,6 +716,6 @@ extension MessageSummary {
         self.init(
             id: row.id, accountId: row.accountId, subject: row.subject, fromName: row.fromName, fromEmail: row.fromEmail,
             date: row.date, snippet: row.snippet, isRead: row.isRead, isStarred: row.isStarred,
-            hasAttachments: row.hasAttachments, to: Self.addresses(row.toAddresses))
+            hasAttachments: row.hasAttachments, to: Self.addresses(row.toAddresses), labels: row.labels)
     }
 }

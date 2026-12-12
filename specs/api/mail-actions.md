@@ -412,6 +412,19 @@ and only then the source removed: an expunge is permanent, so any doubt keeps th
 - Why: a conversation is one row of the threaded list. Archiving only the row's newest message left the
   older ones in the folder, and the row came back with the previous one.
 
+## mail.moveThreads
+
+`POST /api/mail/threads/move`, session. Move whole conversations of a folder to another folder.
+
+- Body: `{ "threads": [...], "folder": string }`; the threads as `mail.archiveThreads`, `folder` the destination
+  (a folder of each message's own account).
+- 200 `{ "ok": true, "threads": [{ "threadId", "folder", "accountId": string | null, "ids": string[],
+  "moved": string[] }] }`: `moved` are the ids now in `folder`.
+- 400 `Invalid threads`.
+- Effects: the resolved ids go through `mail.bulkMove` (guard I6, IMAP MOVE I3-I5, relocation I7). It is a
+  move: nothing is ever expunged. Dragging a conversation row onto a folder takes every mail of it, not the
+  newest alone.
+
 ## mail.trashThreads
 
 `POST /api/mail/threads/trash`, session. Move whole conversations of a folder to the Trash. New.

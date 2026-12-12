@@ -366,7 +366,7 @@ export function MailScreen({
   const move = (targets: Entry[], to: MoveTarget) => {
     if (targets.length === 0 || !requireNetwork()) return;
     leave(targets);
-    actions.move(targets, to);
+    actions.move(targets, to, threadsOf(targets));
   };
 
   /**

@@ -145,6 +145,8 @@
   color: var(--c-ink-2);
   font-size: var(--fs-sm);
   line-height: 1.45;
+  /* A server's address has no space to break at: it breaks anywhere rather than run past the row. */
+  overflow-wrap: anywhere;
 }
 
 .mono {

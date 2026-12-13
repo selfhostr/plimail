@@ -10,6 +10,13 @@
   scrollbar-width: none;
 }
 
+/* A narrow window gives the list the room. */
+@media (max-width: 1099px) {
+  .aside {
+    width: 320px;
+  }
+}
+
 .top {
   display: flex;
   align-items: center;

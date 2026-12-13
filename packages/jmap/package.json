@@ -13,7 +13,11 @@
     "test:lab": "vitest run --config vitest.lab.config.ts"
   },
   "dependencies": {
-    "@plimail/core": "workspace:*"
+    "@plimail/contract": "workspace:*",
+    "@plimail/core": "workspace:*",
+    "@plimail/imap": "workspace:*",
+    "@plimail/mime": "workspace:*",
+    "kysely": "^0.29.9"
   },
   "devDependencies": {
     "@plimail/lab": "workspace:*",

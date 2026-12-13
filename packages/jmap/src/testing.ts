@@ -151,3 +151,237 @@ export function reply(r: FakeReply): JmapHttpResponse {
     },
   };
 }
+
+// ---- a mail store behind the fake server (RFC 8621 read methods), for the engine's tests
+
+type FakeEmail = {
+  id: string;
+  raw: Uint8Array;
+  blobId: string;
+  mailboxIds: Record<string, boolean>;
+  keywords: Record<string, boolean>;
+  receivedAt: string;
+};
+
+type FakeMailboxRow = { id: string; name: string; parentId: string | null; role: string | null };
+
+/** Header fields of a raw message as JMAP's `headers` gives them (raw value after the colon). */
+function rawHeaders(raw: Uint8Array): Array<{ name: string; value: string }> {
+  const text = new TextDecoder().decode(raw);
+  const end = text.search(/\r?\n\r?\n/);
+  const block = end < 0 ? text : text.slice(0, end);
+  const out: Array<{ name: string; value: string }> = [];
+  for (const line of block.split(/\r?\n/)) {
+    const last = out.at(-1);
+    if (/^[ \t]/.test(line) && last) last.value += `\r\n${line}`;
+    else {
+      const i = line.indexOf(':');
+      if (i > 0) out.push({ name: line.slice(0, i), value: line.slice(i + 1) });
+    }
+  }
+  return out;
+}
+
+/**
+ * A JMAP mail account in memory: mailboxes, emails, and a change log the `/changes` methods answer from.
+ * `forgetBefore` drops the log (the next `Email/changes` from an older state is `cannotCalculateChanges`);
+ * `queryCap` makes `Email/query` answer at most that many ids per mailbox while still counting them all.
+ */
+export class FakeMailStore {
+  readonly mailboxes = new Map<string, FakeMailboxRow>();
+  readonly emails = new Map<string, FakeEmail>();
+  private emailLog: Array<{ state: number; id: string; kind: 'created' | 'updated' | 'destroyed' }> = [];
+  private emailState = 1;
+  private mailboxState = 1;
+  private oldestState = 1;
+  private seq = 0;
+  queryCap: number | null = null;
+  /** Every method name the server ran, in order. */
+  readonly ran: string[] = [];
+
+  readonly server: FakeJmapServer;
+
+  constructor(server: FakeJmapServer) {
+    this.server = server;
+    const m = server.methods;
+    const wrap = (name: string, fn: (a: Record<string, unknown>) => Record<string, unknown> | FakeError) =>
+      m.set(name, (args) => {
+        this.ran.push(name);
+        return fn(args);
+      });
+    wrap('Mailbox/get', () => ({
+      accountId: 'A1',
+      state: `m${this.mailboxState}`,
+      list: [...this.mailboxes.values()].map((b) => ({
+        ...b,
+        totalEmails: [...this.emails.values()].filter((e) => e.mailboxIds[b.id]).length,
+        unreadEmails: [...this.emails.values()].filter((e) => e.mailboxIds[b.id] && !e.keywords.$seen).length,
+      })),
+      notFound: [],
+    }));
+    wrap('Email/get', (a) => this.get(a));
+    wrap('Email/changes', (a) => this.changes(a));
+    wrap('Email/query', (a) => this.query(a));
+    this.addMailbox('inbox', 'Inbox', 'inbox');
+  }
+
+  addMailbox(id: string, name: string, role: string | null = null, parentId: string | null = null): string {
+    this.mailboxes.set(id, { id, name, parentId, role });
+    this.mailboxState++;
+    return id;
+  }
+
+  renameMailbox(id: string, name: string): void {
+    const b = this.mailboxes.get(id);
+    if (b) b.name = name;
+    this.mailboxState++;
+  }
+
+  destroyMailbox(id: string): void {
+    this.mailboxes.delete(id);
+    for (const e of this.emails.values()) {
+      if (e.mailboxIds[id]) {
+        delete e.mailboxIds[id];
+        this.log(e.id, 'updated');
+      }
+    }
+    this.mailboxState++;
+  }
+
+  private log(id: string, kind: 'created' | 'updated' | 'destroyed'): void {
+    this.emailState++;
+    this.emailLog.push({ state: this.emailState, id, kind });
+  }
+
+  /** Adds a message; returns its Email id. */
+  add(raw: string, mailboxes: string[] = ['inbox'], keywords: string[] = [], receivedAt?: string): string {
+    const id = `E${++this.seq}`;
+    const bytes = new TextEncoder().encode(raw.replace(/\r?\n/g, '\r\n'));
+    const blobId = `blob-${id}`;
+    this.server.blobs.set(blobId, bytes);
+    this.emails.set(id, {
+      id,
+      raw: bytes,
+      blobId,
+      mailboxIds: Object.fromEntries(mailboxes.map((m) => [m, true])),
+      keywords: Object.fromEntries(keywords.map((k) => [k, true])),
+      receivedAt: receivedAt ?? new Date(Date.UTC(2026, 11, 1, 10, 0, this.seq)).toISOString(),
+    });
+    this.log(id, 'created');
+    return id;
+  }
+
+  setKeywords(id: string, keywords: string[]): void {
+    const e = this.emails.get(id);
+    if (!e) return;
+    e.keywords = Object.fromEntries(keywords.map((k) => [k, true]));
+    this.log(id, 'updated');
+  }
+
+  setMailboxes(id: string, mailboxes: string[]): void {
+    const e = this.emails.get(id);
+    if (!e) return;
+    e.mailboxIds = Object.fromEntries(mailboxes.map((m) => [m, true]));
+    this.log(id, 'updated');
+  }
+
+  destroy(id: string): void {
+    this.emails.delete(id);
+    this.log(id, 'destroyed');
+  }
+
+  /** The change log is gone: a client at an older state must resync. */
+  forgetChanges(): void {
+    this.oldestState = this.emailState;
+    this.emailLog = [];
+  }
+
+  /** Changes `id` without logging it, as a server whose changes lost an entry. */
+  silently(fn: () => void): void {
+    const before = this.emailLog.length;
+    fn();
+    this.emailLog = this.emailLog.slice(0, before);
+  }
+
+  private get(a: Record<string, unknown>): Record<string, unknown> {
+    const ids = (a.ids as string[] | null) ?? [...this.emails.keys()];
+    const props = (a.properties as string[] | undefined) ?? null;
+    const list: Record<string, unknown>[] = [];
+    const notFound: string[] = [];
+    for (const id of ids) {
+      const e = this.emails.get(id);
+      if (!e) {
+        notFound.push(id);
+        continue;
+      }
+      const full: Record<string, unknown> = {
+        id,
+        blobId: e.blobId,
+        threadId: `T${id}`,
+        mailboxIds: { ...e.mailboxIds },
+        keywords: { ...e.keywords },
+        size: e.raw.byteLength,
+        receivedAt: e.receivedAt,
+        hasAttachment: false,
+        preview:
+          new TextDecoder()
+            .decode(e.raw)
+            .split(/\r?\n\r?\n/)[1]
+            ?.slice(0, 60) ?? '',
+        headers: rawHeaders(e.raw),
+        sender: null,
+      };
+      list.push(props ? Object.fromEntries(['id', ...props].map((p) => [p, full[p]])) : full);
+    }
+    return { accountId: 'A1', state: `e${this.emailState}`, list, notFound };
+  }
+
+  private changes(a: Record<string, unknown>): Record<string, unknown> | FakeError {
+    const since = Number(String(a.sinceState).replace(/^e/, ''));
+    if (!Number.isFinite(since) || since < this.oldestState) return { error: 'cannotCalculateChanges' };
+    const max = Number(a.maxChanges ?? 1000);
+    const pending = this.emailLog.filter((l) => l.state > since);
+    const page = pending.slice(0, max);
+    const newState = page.length ? (page.at(-1)?.state ?? since) : this.emailState;
+    const created = new Set<string>();
+    const updated = new Set<string>();
+    const destroyed = new Set<string>();
+    for (const l of page) {
+      if (l.kind === 'created') created.add(l.id);
+      else if (l.kind === 'updated' && !created.has(l.id)) updated.add(l.id);
+      else if (l.kind === 'destroyed') {
+        if (created.delete(l.id)) continue;
+        updated.delete(l.id);
+        destroyed.add(l.id);
+      }
+    }
+    return {
+      accountId: 'A1',
+      oldState: `e${since}`,
+      newState: `e${newState}`,
+      hasMoreChanges: pending.length > page.length,
+      created: [...created],
+      updated: [...updated],
+      destroyed: [...destroyed],
+    };
+  }
+
+  private query(a: Record<string, unknown>): Record<string, unknown> {
+    const inMailbox = (a.filter as { inMailbox?: string } | undefined)?.inMailbox;
+    const all = [...this.emails.values()]
+      .filter((e) => !inMailbox || e.mailboxIds[inMailbox])
+      .sort((x, y) => y.receivedAt.localeCompare(x.receivedAt))
+      .map((e) => e.id);
+    const visible = this.queryCap === null ? all : all.slice(0, this.queryCap);
+    const position = Number(a.position ?? 0);
+    const limit = Number(a.limit ?? 100);
+    return {
+      accountId: 'A1',
+      queryState: `q${this.emailState}`,
+      canCalculateChanges: false,
+      position,
+      ids: visible.slice(position, position + limit),
+      ...(a.calculateTotal ? { total: all.length } : {}),
+    };
+  }
+}

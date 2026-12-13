@@ -138,7 +138,8 @@ data class ReadUiState(
 sealed interface ReadEvent {
     /** The message left this folder (archived, deleted, moved, marked unread): back to the list. */
     data object Close : ReadEvent
-    data class Compose(val mode: ComposeMode, val messageId: String) : ReadEvent
+    /** [text]: a reply the assistant wrote, for the composer to open with. */
+    data class Compose(val mode: ComposeMode, val messageId: String, val text: String? = null) : ReadEvent
     data class OpenLink(val url: String) : ReadEvent
     data class OpenFile(val file: File, val type: String, val share: Boolean = false) : ReadEvent
 }

@@ -50,6 +50,7 @@
     <string name="read_unsubscribed">Désabonné</string>
     <string name="read_unsubscribe_title">Se désabonner de cette liste ?</string>
     <string name="read_unsubscribe_text">L\'expéditeur sera prévenu que vous ne souhaitez plus recevoir ses messages.</string>
+    <string name="read_action_assistant">Assistant</string>
     <string name="read_action_unread">Marquer comme non lu</string>
     <string name="read_move_title">Déplacer vers</string>
     <string name="read_move_empty">Aucun autre dossier dans ce compte.</string>

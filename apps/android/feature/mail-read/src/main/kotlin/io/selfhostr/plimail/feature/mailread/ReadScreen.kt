@@ -71,7 +71,9 @@ import io.selfhostr.plimail.core.designsystem.Symbols
 import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.PlimailIcons
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
+import io.selfhostr.plimail.core.designsystem.LocalAssistantAvailable
 import io.selfhostr.plimail.core.designsystem.PrimaryButton
+import io.selfhostr.plimail.feature.assistant.MailAssistantSheet
 import io.selfhostr.plimail.core.designsystem.Radius
 import io.selfhostr.plimail.core.designsystem.Space
 
@@ -92,6 +94,9 @@ interface ReadActions {
     fun moveTo(path: String) {}
     fun moveToAccount(accountId: String, path: String) {}
     fun compose(mode: ComposeMode) {}
+
+    /** The assistant wrote a reply: the composer opens on it. */
+    fun replyWith(text: String) {}
     fun toggleFlag() {}
     fun markUnread() {}
     fun markSpam() {}
@@ -126,6 +131,7 @@ fun ReadScreen(state: ReadUiState, actions: ReadActions, renderBody: BodyRendere
     val colors = PlimailTheme.colors
     val snackbar = remember { SnackbarHostState() }
     var moreOpen by rememberSaveable { mutableStateOf(false) }
+    var assistantOpen by rememberSaveable { mutableStateOf(false) }
     val noticeText = state.notice?.let { stringResource(it.text()) }
     LaunchedEffect(state.notice) {
         if (noticeText != null) {
@@ -169,7 +175,14 @@ fun ReadScreen(state: ReadUiState, actions: ReadActions, renderBody: BodyRendere
     }
 
     if (moreOpen && message != null) {
-        MoreSheet(message, onDismiss = { moreOpen = false }, actions = actions)
+        MoreSheet(message, onDismiss = { moreOpen = false }, onAssistant = { moreOpen = false; assistantOpen = true }, actions = actions)
+    }
+    if (assistantOpen && message != null) {
+        MailAssistantSheet(
+            messageId = message.id,
+            onReply = { assistantOpen = false; actions.replyWith(it) },
+            onDismiss = { assistantOpen = false },
+        )
     }
     state.move?.let { MoveSheetView(it, actions) }
     if (state.labelSheet && message != null) {
@@ -571,7 +584,7 @@ private fun RowScope.BarAction(icon: ImageVector, label: String, enabled: Boolea
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MoreSheet(message: ReaderMessage, onDismiss: () -> Unit, actions: ReadActions) {
+private fun MoreSheet(message: ReaderMessage, onDismiss: () -> Unit, onAssistant: () -> Unit, actions: ReadActions) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = PlimailTheme.colors.surfaceRaised) {
         Column(modifier = Modifier.navigationBarsPadding().padding(bottom = Space.s8)) {
             SheetItem(ReadIcons.Flag, stringResource(if (message.isStarred) R.string.read_action_unflag else R.string.read_action_flag)) { onDismiss(); actions.toggleFlag() }
@@ -587,6 +600,7 @@ private fun MoreSheet(message: ReaderMessage, onDismiss: () -> Unit, actions: Re
                     onDismiss(); actions.askUnsubscribe()
                 }
             }
+            if (LocalAssistantAvailable.current) SheetItem(ReadIcons.Assistant, stringResource(R.string.read_action_assistant), onAssistant)
         }
     }
 }

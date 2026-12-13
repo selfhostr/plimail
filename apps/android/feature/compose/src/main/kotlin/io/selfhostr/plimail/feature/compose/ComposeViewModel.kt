@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.compose
 
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -66,6 +67,9 @@ class ComposeViewModel @Inject constructor(
 
     private var mode = ComposeMode.New
     private var sourceId: String? = null
+
+    /** Text the composer opens with (the assistant's reply), put in the body. */
+    private var initialText: String? = null
     private var started = false
     private var undoSeconds = ComposeRepository.DEFAULT_UNDO_SECONDS
     private var noSubjectConfirmed = false
@@ -89,9 +93,10 @@ class ComposeViewModel @Inject constructor(
     private val scheduleKey: String = UUID.randomUUID().toString()
 
     /** Opens the composer once for its destination; later calls (recomposition, rotation) do nothing. */
-    fun start(mode: ComposeMode, sourceId: String?) {
+    fun start(mode: ComposeMode, sourceId: String?, initialText: String? = null) {
         if (started) return
         started = true
+        this.initialText = initialText?.takeIf { it.isNotBlank() }
         this.mode = mode
         this.sourceId = sourceId?.takeIf { mode != ComposeMode.New }
         _state.update { it.copy(mode = mode) }
@@ -141,6 +146,7 @@ class ComposeViewModel @Inject constructor(
                         cc = start.cc,
                         showCcBcc = start.cc.isNotEmpty(),
                         subject = start.subject,
+                        body = initialText?.let { text -> TextFieldValue(text, TextRange(text.length)) } ?: it.body,
                         quote = start.quote,
                         attachments = start.forwarded.map { f -> ComposeAttachment.Forwarded("f${keys.incrementAndGet()}", f) },
                         error = if (identities.isEmpty()) ComposeError.NoAccount else null,
@@ -216,7 +222,8 @@ class ComposeViewModel @Inject constructor(
                 bcc = d.bcc,
                 showCcBcc = d.cc.isNotEmpty() || d.bcc.isNotEmpty(),
                 subject = d.subject,
-                body = TextFieldValue(d.body),
+                // A reply written by the assistant goes under what was already typed, never over it.
+                body = TextFieldValue(initialText?.let { text -> d.body.trimEnd().let { if (it.isEmpty()) text else "$it\n\n$text" } } ?: d.body),
                 // Only the reply headers: the quote is already in the text.
                 quote = Quote(text = "", html = "", inReplyTo = d.inReplyTo, references = d.references),
                 signatureInText = true,

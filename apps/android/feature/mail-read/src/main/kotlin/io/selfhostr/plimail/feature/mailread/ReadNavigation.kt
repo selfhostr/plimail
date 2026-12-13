@@ -22,8 +22,8 @@ fun NavController.navigateToRead(messageId: String, threadId: String? = null, un
 
 /**
  * [onBack] leaves the reader (back, or once the message was archived, deleted or moved); [onCompose] opens
- * the composer on the message.
+ * the composer on the message, with a text to start from when the assistant wrote the reply.
  */
-fun NavGraphBuilder.mailReadGraph(onBack: () -> Unit, onCompose: (ComposeMode, String) -> Unit) {
+fun NavGraphBuilder.mailReadGraph(onBack: () -> Unit, onCompose: (ComposeMode, String, String?) -> Unit) {
     composable<ReadDestination> { ReadRoute(onBack = onBack, onCompose = onCompose) }
 }

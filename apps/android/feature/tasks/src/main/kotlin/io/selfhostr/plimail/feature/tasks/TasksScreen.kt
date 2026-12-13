@@ -422,7 +422,7 @@ private fun TaskEditorScreen(state: TasksUiState, editor: TaskEditor, actions: T
                             )
                         }
                         if (editor.due != null && !readOnly) {
-                            RoundIconButton(Symbols.Close, stringResource(R.string.tasks_field_due_clear)) { actions.updateEditor { it.copy(due = null) } }
+                            RoundIconButton(Symbols.Close, stringResource(R.string.tasks_field_due_clear), onClick = { actions.updateEditor { it.copy(due = null) } })
                         }
                     }
                 }

@@ -4,6 +4,7 @@ import io.selfhostr.plimail.api.endpoints.TasksApi
 import io.selfhostr.plimail.api.models.TaskInputBody
 import io.selfhostr.plimail.api.models.TaskItem
 import io.selfhostr.plimail.api.models.TaskStatus
+import io.selfhostr.plimail.api.models.TaskInputBodyStart
 import io.selfhostr.plimail.api.models.TasksCompleteTask200ResponseStart
 import io.selfhostr.plimail.api.models.TasksCompleteTaskRequest
 import io.selfhostr.plimail.api.models.TasksUpdateTaskRequest
@@ -28,7 +29,7 @@ class TasksRepository @Inject constructor(private val api: TasksApi) {
     suspend fun tasks(listId: String): List<TaskEntry> = api.tasksListTasks(listId).bodyOrThrow().tasks.map { it.toEntry() }
 
     suspend fun create(listId: String, title: String, due: TaskDue?, notes: String?): TaskEntry =
-        api.tasksCreateTask(listId, TaskInputBody(summary = title, due = due?.let(::wire), description = notes)).bodyOrThrow().toEntry()
+        api.tasksCreateTask(listId, TaskInputBody(summary = title, due = due?.let(::wireCreate), description = notes)).bodyOrThrow().toEntry()
 
     /** Only what [patch] holds is sent; `null` for the notes or the due date clears them. */
     suspend fun update(task: TaskEntry, patch: TaskPatch): TaskEntry =
@@ -55,6 +56,7 @@ class TasksRepository @Inject constructor(private val api: TasksApi) {
     }
 
     private fun wire(due: TaskDue) = TasksUpdateTaskRequestStart(due.value, due.dateOnly, due.tzid)
+    private fun wireCreate(due: TaskDue) = TaskInputBodyStart(due.value, due.dateOnly, due.tzid)
 
     private fun TaskItem.toEntry() = entry(id, listId, etag, uid, summary, description, due, status, parentUid, rrule)
 

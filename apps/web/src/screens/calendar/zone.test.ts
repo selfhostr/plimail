@@ -73,6 +73,7 @@ describe('zone', () => {
 
   it('writes titles in French', () => {
     expect(weekTitle(day('2026-11-30'))).toBe('30 nov. – 6 déc. 2026');
+    expect(weekTitle(day('2026-12-07'))).toBe('7–13 déc. 2026');
     expect(weekTitle(day('2026-12-28'))).toBe('28 déc. 2026 – 3 janv. 2027');
     expect(monthTitle(startOfMonth(day('2026-12-15')))).toBe('Décembre 2026');
     expect(isoDay(addMonths(startOfMonth(day('2026-12-15')), 1))).toBe('2027-01-01');

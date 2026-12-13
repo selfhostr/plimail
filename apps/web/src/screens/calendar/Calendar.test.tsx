@@ -58,7 +58,7 @@ describe('agenda, week view', () => {
     const { router } = await renderApp(week);
     await user.click(screen.getByRole('button', { name: 'Semaine suivante' }));
     expect(router.state.location.search).toEqual({ week: '2026-12-07' });
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('7 déc. – 13 déc. 2026');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('7–13 déc. 2026');
     await user.click(screen.getByRole('button', { name: 'Semaine précédente' }));
     await user.click(screen.getByRole('button', { name: 'Semaine précédente' }));
     expect(router.state.location.search).toEqual({ week: '2026-11-23' });
@@ -151,7 +151,7 @@ describe('agenda, left column', () => {
     ).toBe('date');
     await user.click(within(month).getByRole('button', { name: 'jeudi 17 décembre 2026' }));
     expect(router.state.location.search).toEqual({ week: '2026-12-17' });
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('14 déc. – 20 déc. 2026');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('14–20 déc. 2026');
   });
 
   it("puts the focus on today when « Aujourd'hui » is pressed on this month", async () => {

@@ -151,6 +151,6 @@ internal fun LoadingOrError(loading: Boolean, error: SettingsError?, retry: () -
 }
 
 @Composable
-internal fun ErrorLine(error: SettingsError?) {
-    if (error != null) Text(stringResource(error.message), style = TextStyle(fontSize = FontSize.md), color = PlimailTheme.colors.warningInk)
+internal fun ErrorLine(error: SettingsError?, detail: String? = null) {
+    if (error != null) Text(detail ?: stringResource(error.message), style = TextStyle(fontSize = FontSize.md), color = PlimailTheme.colors.warningInk)
 }

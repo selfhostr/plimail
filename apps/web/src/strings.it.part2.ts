@@ -29,6 +29,7 @@ export const part2: Pick<
 > = {
   sidebar: {
     resize: 'Larghezza della colonna sinistra',
+    menu: 'Navigazione',
   },
   messages: {
     list: 'Elenco dei messaggi',

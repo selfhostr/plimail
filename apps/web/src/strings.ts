@@ -375,6 +375,7 @@ export const t = defineStrings('shell', {
   },
   sidebar: {
     resize: 'Largeur de la colonne de gauche',
+    menu: 'Navigation',
   },
   messages: {
     list: 'Liste des mails',

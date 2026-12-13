@@ -29,6 +29,7 @@ export const part2: Pick<
 > = {
   sidebar: {
     resize: 'Breite der linken Spalte',
+    menu: 'Navigation',
   },
   messages: {
     list: 'Nachrichtenliste',

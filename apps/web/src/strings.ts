@@ -1063,6 +1063,7 @@ export const t = defineStrings('shell', {
       users: 'Utilisateurs',
       signup: 'Inscriptions',
       email: 'E-mail système',
+      oauth: 'Google et Microsoft',
       backup: 'Sauvegarde',
       ai: 'Assistant IA',
       health: 'Santé',

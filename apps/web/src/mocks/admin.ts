@@ -266,7 +266,44 @@ export const adminMock = {
   /** What `testSystemEmail` answers: null for success, else the error text. No SMTP is ever contacted. */
   systemEmailTestError: null as string | null,
   systemEmailTests: 0,
+  /** The OAuth clients as the server holds them (the secret stays here: the answers only say it is set). */
+  oauth: { google: null, microsoft: null } as Record<'google' | 'microsoft', MockOAuthClient | null>,
+  /** The bodies `integrations.save` received, to check what leaves the browser. */
+  oauthBodies: [] as { provider: string; body: Record<string, unknown> }[],
 };
+
+type MockOAuthClient = { clientId: string; secret: string | null; tenantId: string };
+
+const OAUTH_SCOPES = {
+  google: ['https://mail.google.com/', 'openid', 'email', 'profile'],
+  microsoft: [
+    'openid',
+    'email',
+    'profile',
+    'https://outlook.office.com/IMAP.AccessAsUser.All',
+    'https://outlook.office.com/SMTP.Send',
+    'offline_access',
+  ],
+};
+
+/** `integrations.list` as the server answers it, on the mock's origin. */
+export function oauthView() {
+  const one = (p: 'google' | 'microsoft') => {
+    const c = adminMock.oauth[p];
+    return {
+      clientId: c?.clientId ?? null,
+      secretSet: Boolean(c?.secret),
+      source: c ? ('settings' as const) : ('none' as const),
+      configured: Boolean(c && (p === 'microsoft' || c.secret)),
+      redirectUri: `https://mail.example.org/oauth/${p}/callback`,
+      scopes: OAUTH_SCOPES[p],
+    };
+  };
+  return {
+    google: one('google'),
+    microsoft: { ...one('microsoft'), tenantId: adminMock.oauth.microsoft?.tenantId ?? 'common' },
+  };
+}
 
 const PLAN_HASH = 'a'.repeat(64);
 const BACKUP_ID = '0b6f0f6e-6d9b-4c3f-9a53-5b1f2f6a0c11';
@@ -302,6 +339,8 @@ export function resetAdminMocks() {
   adminMock.systemEmailBodies = [];
   adminMock.systemEmailTestError = null;
   adminMock.systemEmailTests = 0;
+  adminMock.oauth = { google: null, microsoft: null };
+  adminMock.oauthBodies = [];
   adminMock.reauth = 'password';
   adminMock.confirmedUntil = null;
   adminMock.prepareBodies = [];
@@ -464,6 +503,28 @@ export const adminHandlers: RequestHandler[] = [
   mockRoute(route('admin.deleteSystemEmail'), () => {
     adminMock.systemEmail = null;
     return { ok: true };
+  }),
+  mockRoute(route('integrations.list'), () => oauthView()),
+  mockRoute(route('integrations.save'), async ({ request, params }) => {
+    const provider = String(params.provider) as 'google' | 'microsoft';
+    const b = await body<{ clientId?: string; clientSecret?: string | null; tenantId?: string }>(request);
+    adminMock.oauthBodies.push({ provider, body: b });
+    if (!b.clientId?.trim()) return fail(400, 'A client ID is required', { code: 'client_id' });
+    const secret =
+      b.clientSecret === null ? null : b.clientSecret || adminMock.oauth[provider]?.secret || null;
+    if (provider === 'google' && !secret) {
+      return fail(400, 'Google needs the client secret of its OAuth client', { code: 'secret_required' });
+    }
+    adminMock.oauth[provider] = {
+      clientId: b.clientId.trim(),
+      secret,
+      tenantId: b.tenantId?.trim() || 'common',
+    };
+    return oauthView();
+  }),
+  mockRoute(route('integrations.delete'), ({ params }) => {
+    adminMock.oauth[String(params.provider) as 'google' | 'microsoft'] = null;
+    return oauthView();
   }),
   mockRoute(route('admin.backupReauth'), () => ({
     reauth: adminMock.reauth,

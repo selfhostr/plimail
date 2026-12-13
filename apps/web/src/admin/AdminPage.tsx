@@ -10,6 +10,7 @@ import { AuditSection } from './AuditSection.tsx';
 import { BackupSection } from './BackupSection.tsx';
 import { EmailSection } from './EmailSection.tsx';
 import { HealthSection } from './HealthSection.tsx';
+import { OAuthSection } from './OAuthSection.tsx';
 import { SignupSection } from './SignupSection.tsx';
 import { type AdminSectionId, ad } from './strings.ts';
 import { UsersSection } from './UsersSection.tsx';
@@ -20,6 +21,7 @@ const content: Record<AdminSectionId, ComponentType<{ onForbidden: () => void }>
   ai: AiSection,
   signup: SignupSection,
   email: EmailSection,
+  oauth: OAuthSection,
   health: HealthSection,
   audit: AuditSection,
 };

@@ -44,6 +44,11 @@
     <!-- One and many apart (not plurals): the single case has no number, which lint refuses in a plural. -->
     <string name="mail_done_trashed_one">Mail mis à la corbeille.</string>
     <string name="mail_done_trashed_many">%1$d mails mis à la corbeille.</string>
+    <string name="mail_more">Plus d\'actions</string>
+    <string name="mail_labels">Étiquettes</string>
+    <string name="mail_not_spam">Pas un spam</string>
+    <string name="mail_done_not_spam_one">Mail remis dans la boîte de réception.</string>
+    <string name="mail_done_not_spam_many">%1$d mails remis dans la boîte de réception.</string>
     <string name="mail_done_junk_one">Mail signalé comme indésirable.</string>
     <string name="mail_done_junk_many">%1$d mails signalés comme indésirables.</string>
     <string name="mail_done_archived_one">Mail archivé.</string>
@@ -63,6 +68,8 @@
     <string name="mail_error_archive">Le mail n\'a pas pu être archivé.</string>
     <string name="mail_error_delete">Le mail n\'a pas pu être supprimé.</string>
     <string name="mail_error_junk">Le mail n\'a pas pu être signalé comme indésirable.</string>
+    <string name="mail_error_not_spam">Le mail n\'a pas pu être retiré des indésirables.</string>
+    <string name="mail_error_label">Les étiquettes n\'ont pas pu être modifiées.</string>
     <string name="mail_error_no_junk">Ce compte n\'a pas de dossier d\'indésirables : le mail n\'a pas été déplacé.</string>
     <string name="mail_error_no_archive_folder">Ce compte n\'a pas de dossier d\'archives : le mail n\'a pas été archivé.</string>
     <string name="mail_error_no_trash">Ce compte n\'a pas de corbeille : le mail n\'a pas été supprimé.</string>
@@ -75,6 +82,7 @@
 
     <!-- Mailboxes.dc.html -->
     <string name="mailboxes_title">Boîtes</string>
+    <string name="mailboxes_labels">Étiquettes</string>
     <string name="mailboxes_done">Terminé</string>
     <string name="mailboxes_error">Erreur de connexion</string>
     <string name="mailboxes_hidden">Dossiers masqués (%1$d)</string>

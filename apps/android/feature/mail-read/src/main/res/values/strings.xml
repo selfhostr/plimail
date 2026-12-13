@@ -44,6 +44,13 @@
     <string name="read_action_flag">Suivre</string>
     <string name="read_action_unflag">Ne plus suivre</string>
     <string name="read_action_spam">Signaler comme indésirable</string>
+    <string name="read_action_labels">Étiquettes…</string>
+    <string name="read_action_not_spam">Pas un spam</string>
+    <string name="read_action_unsubscribe">Se désabonner</string>
+    <string name="read_unsubscribed">Désabonné</string>
+    <string name="read_unsubscribe_title">Se désabonner de cette liste ?</string>
+    <string name="read_unsubscribe_text">L\'expéditeur sera prévenu que vous ne souhaitez plus recevoir ses messages.</string>
+    <string name="read_action_assistant">Assistant</string>
     <string name="read_action_unread">Marquer comme non lu</string>
     <string name="read_move_title">Déplacer vers</string>
     <string name="read_move_empty">Aucun autre dossier dans ce compte.</string>
@@ -60,7 +67,13 @@
     <string name="read_notice_no_archive">Ce compte n\'a pas de dossier d\'archives.</string>
     <string name="read_notice_no_trash">Ce compte n\'a pas de corbeille.</string>
     <string name="read_notice_no_junk">Ce compte n\'a pas de dossier d\'indésirables.</string>
+    <string name="read_notice_unsubscribed">Désabonnement demandé à l\'expéditeur.</string>
+    <string name="read_notice_unsubscribe_page">Page de désabonnement ouverte.</string>
+    <string name="read_notice_unsubscribe_mail">Un mail de désabonnement est prêt à partir.</string>
+    <string name="read_notice_unsubscribe_none">Ce message n\'a pas de lien de désabonnement.</string>
+    <string name="read_notice_labels_failed">Ce message n\'a pas pu être étiqueté.</string>
     <string name="read_notice_failed">L\'action a échoué. Réessayez.</string>
+    <string name="read_notice_move_copied">Le mail a peut-être été copié sans être retiré de son compte d\'origine.</string>
     <string name="read_notice_move_failed">Le message n\'a pas pu être déplacé.</string>
     <string name="read_notice_download_failed">Le téléchargement a échoué. Réessayez.</string>
     <string name="read_notice_no_app">Aucune application ne peut ouvrir ce fichier.</string>
@@ -68,6 +81,7 @@
     <string name="read_loading">Chargement du message</string>
     <string name="read_done_archived">Mail archivé.</string>
     <string name="read_done_trashed">Mail mis à la corbeille.</string>
+    <string name="read_done_not_spam">Mail remis dans la boîte de réception.</string>
     <string name="read_done_spam">Mail signalé comme indésirable.</string>
     <string name="read_done_moved">Mail déplacé.</string>
     <string name="read_done_unread">Mail marqué comme non lu.</string>

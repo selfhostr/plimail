@@ -27,6 +27,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -38,7 +40,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +65,8 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.core.designsystem.FontSize
+import io.selfhostr.plimail.core.designsystem.LabelChips
+import io.selfhostr.plimail.core.designsystem.LabelPickerSheet
 import io.selfhostr.plimail.core.designsystem.MainTab
 import io.selfhostr.plimail.core.designsystem.PlimailIcons
 import io.selfhostr.plimail.core.designsystem.MainTabBar
@@ -68,11 +74,12 @@ import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Radius
 import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.Space
+import io.selfhostr.plimail.core.designsystem.Symbols
 import io.selfhostr.plimail.feature.maillist.data.FailReason
 import io.selfhostr.plimail.feature.maillist.data.MailAction
 
 /** A message the list opens: the reader takes the row's id, and its thread when it has several messages. */
-data class OpenMessage(val id: String, val threadId: String?)
+data class OpenMessage(val id: String, val threadId: String?, val unified: Boolean = false)
 
 @Composable
 fun InboxRoute(
@@ -94,7 +101,7 @@ fun InboxRoute(
         override fun open(item: MessageItem) {
             viewModel.opened(item.id)
             // The reader lists the conversation only when there is one, as the web does.
-            onOpenMessage(OpenMessage(item.id, item.threadId.takeIf { item.count > 1 }))
+            onOpenMessage(OpenMessage(item.id, item.threadId.takeIf { item.count > 1 }, unified = viewModel.state.value.selectedAccount == null))
         }
         override fun toggleRead(id: String) = viewModel.toggleRead(id)
         override fun archive(id: String) = viewModel.archive(id)
@@ -106,6 +113,10 @@ fun InboxRoute(
         override fun archiveSelection() = viewModel.archiveSelection()
         override fun trashSelection() = viewModel.trashSelection()
         override fun junkSelection() = viewModel.junkSelection()
+        override fun notSpamSelection() = viewModel.notSpamSelection()
+        override fun labelSelection() = viewModel.labelSelection()
+        override fun applyLabels(add: List<String>, remove: List<String>) = viewModel.applyLabels(add, remove)
+        override fun closeLabels() = viewModel.closeLabels()
         override fun undo() = viewModel.undo()
         override fun dismissNotice() = viewModel.dismissNotice()
         override fun compose() = onCompose()
@@ -120,6 +131,9 @@ fun InboxRoute(
 fun InboxScreen(state: InboxUiState, actions: InboxActions, onTab: (MainTab) -> Unit = {}) {
     val colors = PlimailTheme.colors
     BackHandler(enabled = state.selecting) { actions.clearSelection() }
+    state.labelPicker?.let { current ->
+        LabelPickerSheet(state.allLabels, current, onApply = actions::applyLabels, onDismiss = actions::closeLabels)
+    }
     Column(Modifier.fillMaxSize().background(colors.canvas)) {
         Column(Modifier.statusBarsPadding()) {
             if (state.selecting) SelectionBar(state, actions) else Header(state, actions)
@@ -167,6 +181,7 @@ private fun Header(state: InboxUiState, actions: InboxActions) {
             val title = when (val t = state.title) {
                 InboxTitle.Unified -> stringResource(R.string.mail_unified)
                 is InboxTitle.Folder -> folderLabel(t.kind)
+                is InboxTitle.Label -> t.name
             }
             Text(
                 title,
@@ -266,10 +281,32 @@ private fun SelectionBar(state: InboxUiState, actions: InboxActions) {
             actions::starSelection,
         )
         BarAction(PlimailIcons.Archive, stringResource(R.string.mail_archive), actions::archiveSelection)
-        BarAction(PlimailIcons.Warning, stringResource(R.string.mail_junk), actions::junkSelection)
+        var more by remember { mutableStateOf(false) }
+        Box {
+            BarAction(Symbols.MoreHoriz, stringResource(R.string.mail_more)) { more = true }
+            DropdownMenu(expanded = more, onDismissRequest = { more = false }, containerColor = colors.surfaceRaised) {
+                MoreItem(Symbols.Notes, stringResource(R.string.mail_labels)) { more = false; actions.labelSelection() }
+                if (state.inJunk) {
+                    MoreItem(Symbols.Inbox, stringResource(R.string.mail_not_spam)) { more = false; actions.notSpamSelection() }
+                } else {
+                    MoreItem(PlimailIcons.Warning, stringResource(R.string.mail_junk)) { more = false; actions.junkSelection() }
+                }
+            }
+        }
         BarAction(PlimailIcons.Trash, stringResource(R.string.mail_trash), actions::trashSelection)
     }
     HorizontalDivider(color = colors.line)
+}
+
+@Composable
+private fun MoreItem(icon: ImageVector, label: String, onClick: () -> Unit) {
+    val colors = PlimailTheme.colors
+    DropdownMenuItem(
+        text = { Text(label, style = TextStyle(fontSize = FontSize.input), color = colors.ink) },
+        leadingIcon = { Icon(icon, contentDescription = null, tint = colors.ink, modifier = Modifier.size(22.dp)) },
+        onClick = onClick,
+        modifier = Modifier.heightIn(min = Size.touch),
+    )
 }
 
 @Composable
@@ -426,6 +463,7 @@ internal fun MessageRow(row: MessageItem, selected: Boolean, onClick: () -> Unit
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                LabelChips(row.labels, Modifier.padding(top = Space.s1))
             }
         }
         HorizontalDivider(color = colors.line)
@@ -520,6 +558,8 @@ private fun noticeText(notice: Notice): String = when (notice) {
                 MailAction.Archive -> R.string.mail_error_archive
                 MailAction.Delete -> R.string.mail_error_delete
                 MailAction.Junk -> R.string.mail_error_junk
+                MailAction.NotSpam -> R.string.mail_error_not_spam
+                MailAction.Label -> R.string.mail_error_label
             }
         },
     )

@@ -10,12 +10,15 @@ import io.selfhostr.plimail.api.endpoints.AddressBooksApi
 import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.endpoints.CalendarApi
 import io.selfhostr.plimail.api.endpoints.ContactsApi
+import io.selfhostr.plimail.api.endpoints.LabelsApi
 import io.selfhostr.plimail.api.endpoints.MailApi
 import io.selfhostr.plimail.api.endpoints.MailSendApi
 import io.selfhostr.plimail.api.endpoints.NotificationsApi
 import io.selfhostr.plimail.api.endpoints.PushApi
 import io.selfhostr.plimail.api.endpoints.SearchApi
 import io.selfhostr.plimail.api.endpoints.SenderFaviconsApi
+import io.selfhostr.plimail.api.endpoints.AutoreplyApi
+import io.selfhostr.plimail.api.endpoints.RulesApi
 import io.selfhostr.plimail.api.endpoints.SignaturesApi
 import io.selfhostr.plimail.api.endpoints.SyncApi
 import io.selfhostr.plimail.api.endpoints.SystemApi
@@ -70,6 +73,10 @@ object NetworkModule {
 
     @Provides
     @Singleton
+    fun labelsApi(retrofit: Retrofit): LabelsApi = retrofit.create(LabelsApi::class.java)
+
+    @Provides
+    @Singleton
     fun notificationsApi(retrofit: Retrofit): NotificationsApi = retrofit.create(NotificationsApi::class.java)
 
     @Provides
@@ -79,6 +86,14 @@ object NetworkModule {
     @Provides
     @Singleton
     fun senderFaviconsApi(retrofit: Retrofit): SenderFaviconsApi = retrofit.create(SenderFaviconsApi::class.java)
+
+    @Provides
+    @Singleton
+    fun rulesApi(retrofit: Retrofit): RulesApi = retrofit.create(RulesApi::class.java)
+
+    @Provides
+    @Singleton
+    fun autoreplyApi(retrofit: Retrofit): AutoreplyApi = retrofit.create(AutoreplyApi::class.java)
 
     @Provides
     @Singleton

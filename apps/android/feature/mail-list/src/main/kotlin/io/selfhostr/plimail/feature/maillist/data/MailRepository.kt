@@ -2,16 +2,22 @@ package io.selfhostr.plimail.feature.maillist.data
 
 import android.util.Log
 import io.selfhostr.plimail.api.endpoints.AccountsApi
+import io.selfhostr.plimail.api.endpoints.LabelsApi
 import io.selfhostr.plimail.api.endpoints.MailApi
 import io.selfhostr.plimail.api.models.AccountWithAliases
+import io.selfhostr.plimail.api.models.MailArchiveThreadsRequest
 import io.selfhostr.plimail.api.models.MailBulkDeleteRequest
 import io.selfhostr.plimail.api.models.MailBulkMoveRequest
 import io.selfhostr.plimail.api.models.MailBulkReadRequest
 import io.selfhostr.plimail.api.models.MailBulkStarRequest
 import io.selfhostr.plimail.api.models.MailFolder
+import io.selfhostr.plimail.api.models.MailLabel
+import io.selfhostr.plimail.api.models.MailLabelApplyBody
 import io.selfhostr.plimail.api.models.MailSyncFolderRequest
 import io.selfhostr.plimail.api.models.MailSyncNowRequest
+import io.selfhostr.plimail.api.models.MailThreadInFolder
 import io.selfhostr.plimail.core.database.MailCache
+import io.selfhostr.plimail.core.designsystem.withLabels
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.NetworkMonitor
 import io.selfhostr.plimail.core.network.PlimailHttp
@@ -36,7 +42,7 @@ data class MailPage(val rows: List<MailRow>, val nextCursor: String?, val total:
     val endReached: Boolean get() = nextCursor == null
 }
 
-enum class MailAction { Read, Unread, Star, Unstar, Archive, Delete, Junk }
+enum class MailAction { Read, Unread, Star, Unstar, Archive, Delete, Junk, NotSpam, Label }
 
 /**
  * Why an action did not happen, worded by the screen (the web's `actionError`). [Offline]: the phone has no
@@ -58,6 +64,7 @@ data class MailFailure(val action: MailAction, val reason: FailReason, val count
 class MailRepository @Inject constructor(
     private val mail: MailApi,
     private val accountsApi: AccountsApi,
+    private val labelsApi: LabelsApi,
     private val cache: MailCache,
     network: NetworkMonitor,
 ) {
@@ -78,6 +85,11 @@ class MailRepository @Inject constructor(
 
     private val _folders = MutableStateFlow<Map<String, List<MailFolder>>>(emptyMap())
     val folders: StateFlow<Map<String, List<MailFolder>>> = _folders.asStateFlow()
+
+    private val _labels = MutableStateFlow<List<MailLabel>>(emptyList())
+
+    /** The user's labels (`labels.list`); empty until the server answered. */
+    val labels: StateFlow<List<MailLabel>> = _labels.asStateFlow()
 
     private val _unreadTotal = MutableStateFlow<Int?>(null)
     val unreadTotal: StateFlow<Int?> = _unreadTotal.asStateFlow()
@@ -108,6 +120,7 @@ class MailRepository @Inject constructor(
         _hidden.value = emptySet()
         _accounts.value = null
         _folders.value = emptyMap()
+        _labels.value = emptyList()
         _unreadTotal.value = null
         caching.withLock {
             generation++
@@ -150,6 +163,10 @@ class MailRepository @Inject constructor(
         keep(gen) { cache.putValue(foldersKey(accountId), accountId, PlimailHttp.json.encodeToString(ListSerializer(MailFolder.serializer()), list)) }
     }
 
+    suspend fun refreshLabels() {
+        _labels.value = labelsApi.labelsList().bodyOrThrow().labels
+    }
+
     suspend fun refreshUnread() {
         _unreadTotal.value = mail.mailUnreadCounts().bodyOrThrow().total
     }
@@ -185,13 +202,34 @@ class MailRepository @Inject constructor(
         }
     }
 
+    /**
+     * Trash and Drafts list one row per message, as on the web: a delete there is permanent and acts on one
+     * message at a time, so a conversation row would hide what it deletes. The folder kinds are read first when
+     * the account's folders are not known yet.
+     */
+    private suspend fun flat(folder: Mailbox.Folder?): Boolean {
+        if (folder == null) return false
+        if (_folders.value[folder.accountId] == null) {
+            try {
+                refreshFolders(folder.accountId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return false
+            }
+        }
+        val kind = _folders.value[folder.accountId]?.firstOrNull { it.path == folder.path }?.kind()
+        return kind == FolderKind.Trash || kind == FolderKind.Drafts
+    }
+
     private suspend fun fetch(mailbox: Mailbox, cursor: String?): MailPage {
         val folder = mailbox as? Mailbox.Folder
         val res = mail.mailListMessages(
             accountId = folder?.accountId,
             folder = folder?.path,
+            label = (mailbox as? Mailbox.Label)?.id,
             limit = PAGE_SIZE,
-            threaded = "true",
+            threaded = if (flat(folder)) null else "true",
             cursor = cursor,
         ).bodyOrThrow()
         return MailPage(res.rows(), res.nextCursor, res.total)
@@ -200,7 +238,7 @@ class MailRepository @Inject constructor(
     /** Asks the server to sync now (`mail.syncNow` or `mail.syncFolder`); 429 past 20 a minute, as the web. */
     suspend fun sync(mailbox: Mailbox) {
         when (mailbox) {
-            Mailbox.Unified -> mail.mailSyncNow(MailSyncNowRequest()).bodyOrThrow()
+            Mailbox.Unified, is Mailbox.Label -> mail.mailSyncNow(MailSyncNowRequest()).bodyOrThrow()
             is Mailbox.Folder -> mail.mailSyncFolder(MailSyncFolderRequest(mailbox.accountId, mailbox.path)).bodyOrThrow()
         }
     }
@@ -236,16 +274,39 @@ class MailRepository @Inject constructor(
     /** The reader marks a message read on the server when it opens it: the list shows it read meanwhile. */
     fun markReadLocally(id: String) = editRows(listOf(id)) { it.withRead(true) }
 
-    /** Archives now: the rows leave the list, and come back if the server refused. */
+    /**
+     * Archives now: the rows leave the list, and come back if the server refused. A conversation row takes
+     * every mail of the conversation in its folder (`mail.archiveThreads`), a plain row its message.
+     */
     suspend fun archive(ids: List<String>) {
         _hidden.update { it + ids }
         try {
-            val res = mail.mailBulkArchive(MailBulkDeleteRequest(ids)).bodyOrThrow()
-            dropRows(res.archived)
-            val failed = ids - res.archived.toSet()
-            if (failed.isNotEmpty()) {
-                val reason = if (res.noArchiveFolder.isNotEmpty()) FailReason.NoArchiveFolder else FailReason.Other
-                _failures.emit(MailFailure(MailAction.Archive, reason, failed.size))
+            val rows = snapshot(ids)
+            val conversations = ids.filter { rows[it]?.isConversation == true }
+            val plain = ids - conversations.toSet()
+            val done = HashSet<String>()
+            var noFolder = false
+            var error: Exception? = null
+            if (plain.isNotEmpty()) {
+                try {
+                    val res = mail.mailBulkArchive(MailBulkDeleteRequest(plain)).bodyOrThrow()
+                    done += res.archived
+                    noFolder = res.noArchiveFolder.isNotEmpty()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    error = e
+                }
+            }
+            val threads = moveThreads(conversations.map { rows.getValue(it) }, archive = true)
+            done += threads.done
+            noFolder = noFolder || threads.noArchiveFolder
+            error = error ?: threads.error
+            dropRows(done)
+            val failed = ids.size - done.size
+            if (failed > 0) {
+                if (error != null) fail(MailAction.Archive, error, failed)
+                else _failures.emit(MailFailure(MailAction.Archive, if (noFolder) FailReason.NoArchiveFolder else FailReason.Other, failed))
             }
         } catch (e: CancellationException) {
             throw e
@@ -256,20 +317,45 @@ class MailRepository @Inject constructor(
         }
     }
 
-    /** Sends to the trash now; the rows stay hidden until the server answered. */
+    /**
+     * Sends to the trash now; the rows stay hidden until the server answered. A conversation row goes with all
+     * its mails (`mail.trashThreads`): a move, never an expunge.
+     */
     suspend fun trash(ids: List<String>) {
         _hidden.update { it + ids }
         try {
-            val res = mail.mailBulkDelete(MailBulkDeleteRequest(ids)).bodyOrThrow()
-            dropRows(res.deleted)
-            if (res.failed.isNotEmpty()) {
-                val reason = when (res.failed.first().reason.value) {
-                    "no_trash" -> FailReason.NoTrash
-                    "changed" -> FailReason.Changed
-                    "not_found" -> FailReason.NotFound
-                    else -> FailReason.Other
+            val rows = snapshot(ids)
+            val conversations = ids.filter { rows[it]?.isConversation == true }
+            val plain = ids - conversations.toSet()
+            val done = HashSet<String>()
+            var reason: FailReason? = null
+            var error: Exception? = null
+            if (plain.isNotEmpty()) {
+                try {
+                    val res = mail.mailBulkDelete(MailBulkDeleteRequest(plain)).bodyOrThrow()
+                    done += res.deleted
+                    if (res.failed.isNotEmpty()) {
+                        reason = when (res.failed.first().reason.value) {
+                            "no_trash" -> FailReason.NoTrash
+                            "changed" -> FailReason.Changed
+                            "not_found" -> FailReason.NotFound
+                            else -> FailReason.Other
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    error = e
                 }
-                _failures.emit(MailFailure(MailAction.Delete, reason, res.failed.size))
+            }
+            val threads = moveThreads(conversations.map { rows.getValue(it) }, archive = false)
+            done += threads.done
+            error = error ?: threads.error
+            dropRows(done)
+            val failed = ids.size - done.size
+            if (failed > 0) {
+                if (error != null) fail(MailAction.Delete, error, failed)
+                else _failures.emit(MailFailure(MailAction.Delete, reason ?: FailReason.Other, failed))
             }
         } catch (e: CancellationException) {
             throw e
@@ -280,37 +366,103 @@ class MailRepository @Inject constructor(
         }
     }
 
+    private class ThreadsOutcome(val done: Set<String>, val noArchiveFolder: Boolean, val error: Exception?)
+
     /**
-     * Moves the rows to the junk folder of their account (`mail.bulkMove`, one call per account: a folder is
-     * an account's). Like archive, the rows stay hidden until the server answered; an account without a junk
-     * folder leaves its rows where they were and says so.
+     * Archives or trashes conversation rows, 100 a request (the server's cap). A row is done when every mail
+     * of its conversation moved; the answers come in the order of the request.
      */
-    suspend fun junk(ids: List<String>) {
+    private suspend fun moveThreads(rows: List<MailRow>, archive: Boolean): ThreadsOutcome {
+        val done = HashSet<String>()
+        var noFolder = false
+        var error: Exception? = null
+        for (chunk in rows.chunked(THREADS_PER_REQUEST)) {
+            val threads = chunk.map { MailThreadInFolder(threadId = it.threadId.orEmpty(), folder = it.folder, accountId = it.accountId) }
+            try {
+                val moved = if (archive) {
+                    val res = mail.mailArchiveThreads(MailArchiveThreadsRequest(threads)).bodyOrThrow()
+                    noFolder = noFolder || res.noArchiveFolder.isNotEmpty()
+                    res.threads
+                } else {
+                    mail.mailTrashThreads(MailArchiveThreadsRequest(threads)).bodyOrThrow().threads
+                }
+                chunk.forEachIndexed { n, row ->
+                    val answer = moved.getOrNull(n) ?: return@forEachIndexed
+                    if (answer.moved.size >= answer.ids.size) done += row.id
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = e
+            }
+        }
+        return ThreadsOutcome(done, noFolder, error)
+    }
+
+    /**
+     * « Indésirable » (`mail.markSpam`, one call per message: the server picks the junk folder of the message's
+     * account). Like archive, the rows stay hidden until the server answered; an account without a junk folder
+     * (422) leaves its rows where they were and says so.
+     */
+    suspend fun junk(ids: List<String>) = moveToSpamState(ids, MailAction.Junk) { mail.mailMarkSpam(it).bodyOrThrow() }
+
+    /** « Pas un spam » (`mail.markHam`): the server puts the messages back in the inbox of their account. */
+    suspend fun notSpam(ids: List<String>) = moveToSpamState(ids, MailAction.NotSpam) { mail.mailMarkHam(it).bodyOrThrow() }
+
+    private suspend fun moveToSpamState(ids: List<String>, action: MailAction, send: suspend (String) -> Unit) {
         _hidden.update { it + ids }
         try {
-            val byAccount = snapshot(ids).values.groupBy { it.accountId }
-            val moved = HashSet<String>()
+            val moved = ArrayList<String>()
             var noFolder = 0
-            for ((account, rows) in byAccount) {
-                if (_folders.value[account] == null) refreshFolders(account)
-                val junk = _folders.value[account]?.firstOrNull { it.kind() == FolderKind.Junk }
-                if (junk == null) {
-                    noFolder += rows.size
-                    continue
+            var other: Exception? = null
+            for (id in ids) {
+                try {
+                    send(id)
+                    moved += id
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: ApiException) {
+                    if (e.status == 422) noFolder++ else {
+                        other = e
+                        break
+                    }
+                } catch (e: Exception) {
+                    other = e
+                    break
                 }
-                moved += mail.mailBulkMove(MailBulkMoveRequest(ids = rows.map { it.id }, folder = junk.path)).bodyOrThrow().moved
             }
             dropRows(moved)
             val failed = ids.size - moved.size
-            if (failed > 0) {
-                _failures.emit(MailFailure(MailAction.Junk, if (noFolder > 0) FailReason.NoJunkFolder else FailReason.Other, failed))
+            when {
+                other != null -> fail(action, other, failed)
+                failed > 0 -> _failures.emit(MailFailure(action, FailReason.NoJunkFolder, failed))
             }
+        } finally {
+            _hidden.update { it - ids.toSet() }
+        }
+    }
+
+    /**
+     * Puts and takes labels (`labels.apply`): the rows change at once, the ones the server refused (or all of them
+     * on a failed call) go back. A list of one label is read again, as a message that lost the label leaves it.
+     */
+    suspend fun applyLabels(ids: List<String>, add: List<String>, remove: List<String>) {
+        if (add.isEmpty() && remove.isEmpty()) return
+        val before = snapshot(ids)
+        editRows(ids) { it.copy(labels = withLabels(it.labels, add, remove)) }
+        try {
+            val res = labelsApi.labelsApply(MailLabelApplyBody(ids = ids, add = add.ifEmpty { null }, remove = remove.ifEmpty { null })).bodyOrThrow()
+            val failed = res.failed.map { it.id }
+            if (failed.isNotEmpty()) {
+                restore(before.filterKeys { it in failed })
+                _failures.emit(MailFailure(MailAction.Label, FailReason.Other, failed.size))
+            }
+            (current.value as? Mailbox.Label)?.let { runCatching { loadFirst(it) } }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            fail(MailAction.Junk, e, ids.size)
-        } finally {
-            _hidden.update { it - ids.toSet() }
+            restore(before)
+            fail(MailAction.Label, e, ids.size)
         }
     }
 
@@ -385,6 +537,9 @@ class MailRepository @Inject constructor(
 
     companion object {
         const val PAGE_SIZE = 50
+
+        /** The server's cap on conversations per request. */
+        private const val THREADS_PER_REQUEST = 100
         private const val TAG = "MailRepository"
         private const val ACCOUNTS = "accounts"
 
@@ -397,6 +552,7 @@ internal val Mailbox.key: String
     get() = when (this) {
         Mailbox.Unified -> "unified"
         is Mailbox.Folder -> "folder:$accountId:$path"
+        is Mailbox.Label -> "label:$id"
     }
 
 /** The account a list belongs to; null for the unified inbox, which mixes them. */

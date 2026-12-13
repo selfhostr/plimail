@@ -7,20 +7,23 @@ import kotlinx.serialization.Serializable
 
 /**
  * The reader of one message (docs/design/mobile/Read.dc.html). [threadId] is the thread key of the threaded
- * list (`thread_id`): when set, the other messages of the conversation are listed with it, folded.
+ * list (`thread_id`): when set, the other messages of the conversation are listed with it, folded, and archiving
+ * or deleting acts on the whole conversation. [unified]: opened from the unified inbox, whose conversations
+ * span every account.
  */
 @Serializable
-data class ReadDestination(val messageId: String, val threadId: String? = null)
+data class ReadDestination(val messageId: String, val threadId: String? = null, val unified: Boolean = false)
 
 /** What the composer is opened for, from the reader's actions. */
 enum class ComposeMode { Reply, ReplyAll, Forward }
 
-fun NavController.navigateToRead(messageId: String, threadId: String? = null) = navigate(ReadDestination(messageId, threadId))
+fun NavController.navigateToRead(messageId: String, threadId: String? = null, unified: Boolean = false) =
+    navigate(ReadDestination(messageId, threadId, unified))
 
 /**
  * [onBack] leaves the reader (back, or once the message was archived, deleted or moved); [onCompose] opens
- * the composer on the message.
+ * the composer on the message, with a text to start from when the assistant wrote the reply.
  */
-fun NavGraphBuilder.mailReadGraph(onBack: () -> Unit, onCompose: (ComposeMode, String) -> Unit) {
+fun NavGraphBuilder.mailReadGraph(onBack: () -> Unit, onCompose: (ComposeMode, String, String?) -> Unit) {
     composable<ReadDestination> { ReadRoute(onBack = onBack, onCompose = onCompose) }
 }

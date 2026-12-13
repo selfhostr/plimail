@@ -8,8 +8,8 @@ android {
     namespace = "io.selfhostr.plimail"
     defaultConfig {
         applicationId = "io.selfhostr.plimail"
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
     buildFeatures {
         // BuildConfig.VERSION_NAME for Réglages > À propos.
@@ -32,9 +32,11 @@ dependencies {
     implementation(project(":feature:agenda"))
     implementation(project(":feature:mail-list"))
     implementation(project(":feature:contacts"))
+    implementation(project(":feature:tasks"))
     implementation(project(":feature:settings"))
     implementation(project(":feature:mail-read"))
     implementation(project(":feature:compose"))
+    implementation(project(":feature:assistant"))
     implementation(project(":feature:lock"))
     implementation(project(":core:push"))
     implementation(project(":core:database"))

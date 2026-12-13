@@ -16,7 +16,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
 
 @Composable
-fun ReadRoute(onBack: () -> Unit, onCompose: (ComposeMode, String) -> Unit, viewModel: ReadViewModel = hiltViewModel()) {
+fun ReadRoute(onBack: () -> Unit, onCompose: (ComposeMode, String, String?) -> Unit, viewModel: ReadViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val back by rememberUpdatedState(onBack)
@@ -25,7 +25,7 @@ fun ReadRoute(onBack: () -> Unit, onCompose: (ComposeMode, String) -> Unit, view
         viewModel.events.collect { event ->
             when (event) {
                 ReadEvent.Close -> back()
-                is ReadEvent.Compose -> compose(event.mode, event.messageId)
+                is ReadEvent.Compose -> compose(event.mode, event.messageId, event.text)
                 is ReadEvent.OpenLink -> if (!context.openLink(event.url)) viewModel.noApp()
                 is ReadEvent.OpenFile -> if (!context.openFile(event.file, event.type, event.share)) viewModel.noApp()
             }
@@ -46,10 +46,19 @@ fun ReadRoute(onBack: () -> Unit, onCompose: (ComposeMode, String) -> Unit, view
             override fun openMove() = viewModel.openMove()
             override fun closeMove() = viewModel.closeMove()
             override fun moveTo(path: String) = viewModel.moveTo(path)
+            override fun moveToAccount(accountId: String, path: String) = viewModel.moveToAccount(accountId, path)
             override fun compose(mode: ComposeMode) = viewModel.compose(mode)
+            override fun replyWith(text: String) = viewModel.replyWith(text)
             override fun toggleFlag() = viewModel.toggleFlag()
             override fun markUnread() = viewModel.markUnread()
             override fun markSpam() = viewModel.markSpam()
+            override fun markHam() = viewModel.markHam()
+            override fun openLabels() = viewModel.openLabels()
+            override fun closeLabels() = viewModel.closeLabels()
+            override fun applyLabels(add: List<String>, remove: List<String>) = viewModel.applyLabels(add, remove)
+            override fun askUnsubscribe() = viewModel.askUnsubscribe()
+            override fun confirmUnsubscribe() = viewModel.confirmUnsubscribe()
+            override fun dismissUnsubscribe() = viewModel.dismissUnsubscribe()
             override fun confirmLink() = viewModel.confirmLink()
             override fun dismissLink() = viewModel.dismissLink()
             override fun dismissNotice() = viewModel.dismissNotice()

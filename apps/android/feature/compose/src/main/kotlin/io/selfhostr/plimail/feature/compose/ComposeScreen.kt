@@ -109,6 +109,7 @@ interface ComposeActions {
     fun toggleSignature() {}
     fun toggleHighPriority() {}
     fun toggleReadReceipt() {}
+    fun insertTemplate(template: MailTemplate) {}
     fun openSchedule() {}
     fun schedule(at: java.time.Instant, zone: java.time.ZoneId) {}
     fun attachFiles() {}
@@ -128,8 +129,8 @@ interface ComposeActions {
 }
 
 @Composable
-fun ComposeRoute(mode: ComposeMode, sourceId: String?, onClose: () -> Unit, viewModel: ComposeViewModel = hiltViewModel()) {
-    LaunchedEffect(mode, sourceId) { viewModel.start(mode, sourceId) }
+fun ComposeRoute(mode: ComposeMode, sourceId: String?, onClose: () -> Unit, initialText: String? = null, viewModel: ComposeViewModel = hiltViewModel()) {
+    LaunchedEffect(mode, sourceId) { viewModel.start(mode, sourceId, initialText) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.closed) { if (state.closed) onClose() }
     val context = LocalContext.current
@@ -161,6 +162,7 @@ fun ComposeRoute(mode: ComposeMode, sourceId: String?, onClose: () -> Unit, view
             override fun toggleQuote() = viewModel.toggleQuote()
             override fun toggleSignature() = viewModel.toggleSignature()
             override fun toggleHighPriority() = viewModel.toggleHighPriority()
+            override fun insertTemplate(template: MailTemplate) = viewModel.insertTemplate(template)
             override fun toggleReadReceipt() = viewModel.toggleReadReceipt()
             override fun openSchedule() = viewModel.openSchedule()
             override fun schedule(at: java.time.Instant, zone: java.time.ZoneId) = viewModel.schedule(at, zone)
@@ -614,10 +616,10 @@ private fun SmallAction(text: String, onClick: () -> Unit) {
 
 @Composable
 private fun Attachments(state: ComposeUiState, actions: ComposeActions) {
-    if (state.attachments.isEmpty()) return
+    if (state.chips.isEmpty()) return
     val colors = PlimailTheme.colors
     Column(modifier = Modifier.padding(horizontal = Space.s8).padding(bottom = Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-        state.attachments.forEach { a ->
+        state.chips.forEach { a ->
             val remove = stringResource(R.string.compose_remove, a.name)
             Row(
                 modifier = Modifier.fillMaxWidth().background(colors.surface2, RoundedCornerShape(Radius.field))
@@ -770,9 +772,24 @@ private fun EmojiButton(enabled: Boolean, actions: ComposeActions) {
 @Composable
 private fun OptionsButton(state: ComposeUiState, actions: ComposeActions) {
     var open by remember { mutableStateOf(false) }
+    var templates by remember { mutableStateOf(false) }
     val colors = PlimailTheme.colors
     Box {
         ToolButton(ComposeIcons.Options, stringResource(R.string.compose_options), { open = true }, state.editable)
+        DropdownMenu(expanded = templates, onDismissRequest = { templates = false }) {
+            if (state.templates.isEmpty()) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.compose_no_templates), color = colors.ink2) }, enabled = false, onClick = {})
+            }
+            state.templates.forEach { template ->
+                DropdownMenuItem(
+                    text = { Text(template.name) },
+                    onClick = {
+                        templates = false
+                        actions.insertTemplate(template)
+                    },
+                )
+            }
+        }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.compose_high_priority)) },
@@ -788,6 +805,13 @@ private fun OptionsButton(state: ComposeUiState, actions: ComposeActions) {
                 onClick = {
                     open = false
                     actions.toggleReadReceipt()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.compose_templates)) },
+                onClick = {
+                    open = false
+                    templates = true
                 },
             )
             DropdownMenuItem(

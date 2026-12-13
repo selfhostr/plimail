@@ -2,11 +2,14 @@ package io.selfhostr.plimail.feature.maillist.data
 
 import io.selfhostr.plimail.api.models.MailFolder
 
-/** What the list shows: the unified INBOX of every account, or one folder of one account. */
+/** What the list shows: the unified INBOX of every account, one folder of one account, or one label. */
 sealed interface Mailbox {
     data object Unified : Mailbox
 
     data class Folder(val accountId: String, val path: String) : Mailbox
+
+    /** Every message that holds the label, in every account (`mail.listMessages` with `label`). */
+    data class Label(val id: String, val name: String) : Mailbox
 
     companion object {
         fun inbox(accountId: String) = Folder(accountId, "INBOX")

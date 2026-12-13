@@ -32,10 +32,12 @@ class InboxViewModelTest {
     private val routes = Routes(mock)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val network = TestNetwork()
-    private val repo = MailRepository(mock.api(), mock.api(), MemoryMailCache(), network)
+    private val repo = MailRepository(mock.api(), mock.api(), mock.api(), MemoryMailCache(), network)
     private val undo = UndoCenter(scope, windowMs = 300)
 
     private val today = row("11111111-0000-4000-8000-000000000001", "2026-12-03T09:42:00.000Z", count = 3, unread = 2, attachments = true)
+    private fun String.id() = Regex("\"id\":\"([^\"]+)\"").find(this)!!.groupValues[1]
+
     private val yesterday = row("22222222-0000-4000-8000-000000000002", "2026-12-02T08:00:00.000Z", from = "GitHub", read = true)
 
     init {
@@ -109,7 +111,7 @@ class InboxViewModelTest {
         routes.on("GET /api/mail/messages", 200, list(today, yesterday))
         routes.on("POST /api/mail/messages/bulk-archive", 200, """{"ok":true,"archived":[],"noArchiveFolder":["$ACCOUNT_A"]}""")
         val vm = vm()
-        val id = vm.state.await { it.rows.size == 2 }.rows[0].id
+        val id = vm.state.await { it.rows.size == 2 }.rows[1].id
         vm.archive(id)
         routes.take("POST /api/mail/messages/bulk-archive")
         val s = vm.state.await { it.notice is Notice.Failed }
@@ -132,32 +134,104 @@ class InboxViewModelTest {
     }
 
     @Test
-    fun `junk moves the selection to each account's junk folder after the undo window`() = runBlocking<Unit> {
+    fun `junk calls mail markSpam for each selected message after the undo window`() = runBlocking<Unit> {
         routes.on("GET /api/mail/messages", 200, list(today, yesterday))
-        routes.on("GET /api/accounts/$ACCOUNT_A/folders", 200, "[${folder(ACCOUNT_A, "INBOX", "INBOX")},${folder(ACCOUNT_A, "Junk", "Junk", special = "Junk")}]")
-        routes.on("POST /api/mail/messages/bulk-move", 200, """{"ok":true,"moved":["11111111-0000-4000-8000-000000000001"]}""")
+        routes.on("POST /api/mail/messages/${today.id()}/spam", 200, """{"ok":true,"folder":"Junk","newUid":5}""")
         val vm = vm()
         val s = vm.state.await { it.rows.size == 2 }
         vm.select(s.rows[0].id)
         vm.junkSelection()
-        val request = routes.take("POST /api/mail/messages/bulk-move").body.readUtf8()
-        assertTrue(request.contains("\"folder\":\"Junk\""))
-        assertTrue(request.contains(s.rows[0].id))
+        routes.take("POST /api/mail/messages/${s.rows[0].id}/spam")
         assertEquals(listOf(s.rows[1].id), vm.state.await { it.rows.size == 1 }.rows.map { it.id })
+        assertEquals(0, routes.count("POST /api/mail/messages/bulk-move"))
     }
 
     @Test
     fun `an account without a junk folder keeps the mail and says why`() = runBlocking<Unit> {
         routes.on("GET /api/mail/messages", 200, list(today, yesterday))
-        routes.on("GET /api/accounts/$ACCOUNT_A/folders", 200, "[${folder(ACCOUNT_A, "INBOX", "INBOX")}]")
+        routes.on("POST /api/mail/messages/${today.id()}/spam", 422, """{"error":"No Junk folder configured for this account"}""")
         val vm = vm()
         val s = vm.state.await { it.rows.size == 2 }
         vm.select(s.rows[0].id)
         vm.junkSelection()
         val failed = vm.state.await { it.notice is Notice.Failed }
         assertEquals(FailReason.NoJunkFolder, (failed.notice as Notice.Failed).failure.reason)
-        assertEquals(0, routes.count("POST /api/mail/messages/bulk-move"))
         assertEquals(2, vm.state.await { it.rows.size == 2 }.rows.size)
+    }
+
+    @Test
+    fun `in a junk folder the selection is put back with mail markHam`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        routes.on("GET /api/accounts/$ACCOUNT_A/folders", 200, "[${folder(ACCOUNT_A, "INBOX", "INBOX")},${folder(ACCOUNT_A, "Junk", "Junk", special = "Junk")}]")
+        routes.on("POST /api/mail/messages/${today.id()}/ham", 200, """{"ok":true,"folder":"INBOX","newUid":5}""")
+        repo.refreshAccounts()
+        repo.refreshFolders(ACCOUNT_A)
+        repo.select(Mailbox.Folder(ACCOUNT_A, "Junk"))
+        val vm = vm()
+        val s = vm.state.await { it.rows.size == 2 && it.inJunk }
+        vm.select(s.rows[0].id)
+        vm.notSpamSelection()
+        routes.take("POST /api/mail/messages/${s.rows[0].id}/ham")
+        assertEquals(listOf(s.rows[1].id), vm.state.await { it.rows.size == 1 }.rows.map { it.id })
+        assertEquals(0, routes.count("POST /api/mail/messages/${s.rows[0].id}/spam"))
+    }
+
+    @Test
+    fun `rows draw the labels the user has as chips`() = runBlocking<Unit> {
+        routes.on("GET /api/labels", 200, labels())
+        routes.on("GET /api/mail/messages", 200, list(row(today.id(), "2026-12-03T09:42:00.000Z", labels = listOf(LABEL_WORK, "gone"))))
+        val vm = vm()
+        val s = vm.state.await { it.rows.size == 1 && it.allLabels.size == 2 }
+        assertEquals(listOf("Travail"), s.rows[0].labels.map { it.name })
+        assertEquals(listOf(LABEL_WORK, "gone"), s.rows[0].labelIds)
+        assertEquals(0xFF3366FFL, s.rows[0].labels[0].color)
+    }
+
+    @Test
+    fun `a label filters the list with the label query and shows its name`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(today))
+        val vm = vm()
+        vm.state.await { it.rows.size == 1 }
+        repo.select(Mailbox.Label(LABEL_BILLS, "Factures"))
+        val s = vm.state.await { it.title == InboxTitle.Label("Factures") }
+        assertNull(s.selectedAccount)
+        var request = routes.take("GET /api/mail/messages")
+        while (request.requestUrl!!.queryParameter("label") == null) request = routes.take("GET /api/mail/messages")
+        assertEquals(LABEL_BILLS, request.requestUrl!!.queryParameter("label"))
+    }
+
+    @Test
+    fun `the label picker adds and removes labels on the whole selection`() = runBlocking<Unit> {
+        routes.on("GET /api/labels", 200, labels())
+        routes.on("GET /api/mail/messages", 200, list(row(today.id(), "2026-12-03T09:42:00.000Z", labels = listOf(LABEL_WORK)), yesterday))
+        routes.on("POST /api/labels/apply", 200, """{"ok":true,"updated":["${today.id()}","${yesterday.id()}"],"failed":[]}""")
+        val vm = vm()
+        val s = vm.state.await { it.rows.size == 2 && it.allLabels.size == 2 }
+        vm.select(s.rows[0].id)
+        vm.select(s.rows[1].id)
+        vm.labelSelection()
+        // The picker sees what each selected message holds.
+        assertEquals(listOf(listOf(LABEL_WORK), emptyList<String>()), vm.state.await { it.labelPicker != null }.labelPicker)
+        vm.applyLabels(add = listOf(LABEL_BILLS), remove = listOf(LABEL_WORK))
+        val body = routes.take("POST /api/labels/apply").body.readUtf8()
+        assertTrue(body.contains("\"add\":[\"$LABEL_BILLS\"]") && body.contains("\"remove\":[\"$LABEL_WORK\"]"), body)
+        val after = vm.state.await { st -> st.rows.all { it.labelIds == listOf(LABEL_BILLS) } }
+        assertFalse(after.selecting)
+        assertNull(after.labelPicker)
+    }
+
+    @Test
+    fun `labels the server refused go back on the row and say so`() = runBlocking<Unit> {
+        routes.on("GET /api/labels", 200, labels())
+        routes.on("GET /api/mail/messages", 200, list(today))
+        routes.on("POST /api/labels/apply", 200, """{"ok":true,"updated":[],"failed":[{"id":"${today.id()}","reason":"not_found"}]}""")
+        val vm = vm()
+        val s = vm.state.await { it.rows.size == 1 }
+        vm.select(s.rows[0].id)
+        vm.applyLabels(add = listOf(LABEL_BILLS), remove = emptyList())
+        val failed = vm.state.await { it.notice is Notice.Failed }
+        assertEquals(MailAction.Label, (failed.notice as Notice.Failed).failure.action)
+        assertEquals(emptyList<String>(), vm.state.value.rows[0].labelIds)
     }
 
     @Test
@@ -192,6 +266,85 @@ class InboxViewModelTest {
         repo.hidden.await { it.isEmpty() }
         undo.hidden.await { it.isEmpty() }
         assertEquals(listOf(a), vm.state.value.rows.map { it.id })
+    }
+
+    private val todayId = "11111111-0000-4000-8000-000000000001"
+    private val yesterdayId = "22222222-0000-4000-8000-000000000002"
+
+    private fun threadMoved(id: String, ids: List<String>, moved: List<String>) =
+        """{"threadId":"t-$id","folder":"INBOX","accountId":"$ACCOUNT_A","ids":${ids.json()},"moved":${moved.json()}}"""
+
+    private fun List<String>.json() = joinToString(",", "[", "]") { "\"$it\"" }
+
+    @Test
+    fun `a conversation is archived whole through archiveThreads, not as one mail`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        routes.on("POST /api/mail/threads/archive", 200, """{"ok":true,"threads":[${threadMoved(todayId, listOf("a", "b", "c"), listOf("a", "b", "c"))}],"noArchiveFolder":[]}""")
+        val vm = vm()
+        vm.state.await { it.rows.size == 2 }
+        vm.archive(todayId)
+        assertEquals(
+            """{"threads":[{"threadId":"t-$todayId","folder":"INBOX","accountId":"$ACCOUNT_A"}]}""",
+            routes.take("POST /api/mail/threads/archive").body.readUtf8(),
+        )
+        repo.hidden.await { it.isEmpty() }
+        undo.hidden.await { it.isEmpty() }
+        assertEquals(listOf(yesterdayId), vm.state.value.rows.map { it.id })
+        assertEquals(0, routes.count("POST /api/mail/messages/bulk-archive"))
+    }
+
+    @Test
+    fun `a conversation that did not move whole comes back and says so`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        routes.on("POST /api/mail/threads/archive", 200, """{"ok":true,"threads":[${threadMoved(todayId, listOf("a", "b", "c"), listOf("a"))}],"noArchiveFolder":[]}""")
+        val vm = vm()
+        vm.state.await { it.rows.size == 2 }
+        vm.archive(todayId)
+        routes.take("POST /api/mail/threads/archive")
+        val s = vm.state.await { it.notice is Notice.Failed }
+        assertEquals(MailAction.Archive, (s.notice as Notice.Failed).failure.action)
+        assertEquals(listOf(todayId, yesterdayId), vm.state.await { it.rows.size == 2 }.rows.map { it.id })
+    }
+
+    @Test
+    fun `a conversation goes to the trash whole through trashThreads, never a permanent delete, and Annuler sends nothing`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        routes.on("POST /api/mail/threads/trash", 200, """{"ok":true,"threads":[${threadMoved(todayId, listOf("a", "b", "c"), listOf("a", "b", "c"))}]}""")
+        routes.on("POST /api/mail/messages/bulk-delete", 200, """{"ok":true,"deleted":["$yesterdayId"],"failed":[]}""")
+        val vm = vm()
+        vm.state.await { it.rows.size == 2 }
+
+        vm.trash(todayId)
+        vm.state.await { it.rows.size == 1 }
+        vm.undo()
+        assertEquals(listOf(todayId, yesterdayId), vm.state.await { it.rows.size == 2 }.rows.map { it.id })
+        Thread.sleep(500)
+        assertEquals(0, routes.count("POST /api/mail/threads/trash"))
+
+        // A conversation and a single mail together: each takes its own route.
+        vm.select(todayId)
+        vm.select(yesterdayId)
+        vm.trashSelection()
+        assertEquals("""{"ids":["$yesterdayId"]}""", routes.take("POST /api/mail/messages/bulk-delete").body.readUtf8())
+        assertTrue(routes.take("POST /api/mail/threads/trash").body.readUtf8().contains("t-$todayId"))
+        repo.hidden.await { it.isEmpty() }
+        undo.hidden.await { it.isEmpty() }
+        assertTrue(vm.state.value.rows.isEmpty())
+    }
+
+    @Test
+    fun `the Trash and Drafts list one row per mail, the other folders one per conversation`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(yesterday))
+        routes.on(
+            "GET /api/accounts/$ACCOUNT_A/folders", 200,
+            "[${folder(ACCOUNT_A, "INBOX", "INBOX")},${folder(ACCOUNT_A, "Trash", "Trash", special = "Trash")},${folder(ACCOUNT_A, "Drafts", "Drafts", special = "Drafts")}]",
+        )
+        vm()
+        routes.take("GET /api/mail/messages")
+        for ((path, threaded) in listOf("Trash" to null, "Drafts" to null, "INBOX" to "true")) {
+            repo.loadFirst(Mailbox.Folder(ACCOUNT_A, path))
+            assertEquals(threaded, routes.take("GET /api/mail/messages").requestUrl!!.queryParameter("threaded"), path)
+        }
     }
 
     @Test
@@ -249,10 +402,10 @@ class InboxViewModelTest {
         val cache = MemoryMailCache()
         routes.on("GET /api/mail/messages", 200, list(today, yesterday, next = "c1"))
         routes.on("GET /api/mail/messages", 503, """{"error":"down"}""")
-        MailRepository(mock.api(), mock.api(), cache, network).loadFirst(Mailbox.Unified)
+        MailRepository(mock.api(), mock.api(), mock.api(), cache, network).loadFirst(Mailbox.Unified)
 
         // The next start: a new repository (nothing in memory) on what the phone kept.
-        val restarted = MailRepository(mock.api(), mock.api(), cache, network)
+        val restarted = MailRepository(mock.api(), mock.api(), mock.api(), cache, network)
         val vm = InboxViewModel(restarted, { NOON }, undo)
         val s = vm.state.await { it.rows.size == 2 && it.notice != null }
         assertEquals(listOf("11111111-0000-4000-8000-000000000001", "22222222-0000-4000-8000-000000000002"), s.rows.map { it.id })

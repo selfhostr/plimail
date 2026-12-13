@@ -50,6 +50,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -63,11 +64,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.selfhostr.plimail.core.designsystem.LabelChips
+import io.selfhostr.plimail.core.designsystem.LabelPickerSheet
 import io.selfhostr.plimail.core.designsystem.Size
+import io.selfhostr.plimail.core.designsystem.Symbols
 import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.PlimailIcons
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
+import io.selfhostr.plimail.core.designsystem.LocalAssistantAvailable
 import io.selfhostr.plimail.core.designsystem.PrimaryButton
+import io.selfhostr.plimail.feature.assistant.MailAssistantSheet
 import io.selfhostr.plimail.core.designsystem.Radius
 import io.selfhostr.plimail.core.designsystem.Space
 
@@ -86,10 +92,21 @@ interface ReadActions {
     fun openMove() {}
     fun closeMove() {}
     fun moveTo(path: String) {}
+    fun moveToAccount(accountId: String, path: String) {}
     fun compose(mode: ComposeMode) {}
+
+    /** The assistant wrote a reply: the composer opens on it. */
+    fun replyWith(text: String) {}
     fun toggleFlag() {}
     fun markUnread() {}
     fun markSpam() {}
+    fun markHam() {}
+    fun openLabels() {}
+    fun closeLabels() {}
+    fun applyLabels(add: List<String>, remove: List<String>) {}
+    fun askUnsubscribe() {}
+    fun confirmUnsubscribe() {}
+    fun dismissUnsubscribe() {}
     fun confirmLink() {}
     fun dismissLink() {}
     fun dismissNotice() {}
@@ -114,6 +131,7 @@ fun ReadScreen(state: ReadUiState, actions: ReadActions, renderBody: BodyRendere
     val colors = PlimailTheme.colors
     val snackbar = remember { SnackbarHostState() }
     var moreOpen by rememberSaveable { mutableStateOf(false) }
+    var assistantOpen by rememberSaveable { mutableStateOf(false) }
     val noticeText = state.notice?.let { stringResource(it.text()) }
     LaunchedEffect(state.notice) {
         if (noticeText != null) {
@@ -142,6 +160,7 @@ fun ReadScreen(state: ReadUiState, actions: ReadActions, renderBody: BodyRendere
                         style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold, lineHeight = 27.5.sp),
                         color = colors.ink,
                     )
+                    LabelChips(state.messageLabels)
                     state.thread.forEachIndexed { index, item ->
                         if (index > 0) HorizontalDivider(color = colors.line)
                         if (item.id in state.expanded) {
@@ -156,9 +175,28 @@ fun ReadScreen(state: ReadUiState, actions: ReadActions, renderBody: BodyRendere
     }
 
     if (moreOpen && message != null) {
-        MoreSheet(message, onDismiss = { moreOpen = false }, actions = actions)
+        MoreSheet(message, onDismiss = { moreOpen = false }, onAssistant = { moreOpen = false; assistantOpen = true }, actions = actions)
+    }
+    if (assistantOpen && message != null) {
+        MailAssistantSheet(
+            messageId = message.id,
+            onReply = { assistantOpen = false; actions.replyWith(it) },
+            onDismiss = { assistantOpen = false },
+        )
     }
     state.move?.let { MoveSheetView(it, actions) }
+    if (state.labelSheet && message != null) {
+        LabelPickerSheet(state.labels, listOf(message.labelIds), onApply = actions::applyLabels, onDismiss = actions::closeLabels)
+    }
+    if (state.confirmUnsubscribe) {
+        AlertDialog(
+            onDismissRequest = actions::dismissUnsubscribe,
+            title = { Text(stringResource(R.string.read_unsubscribe_title)) },
+            text = { Text(stringResource(R.string.read_unsubscribe_text)) },
+            confirmButton = { TextButton(onClick = actions::confirmUnsubscribe) { Text(stringResource(R.string.read_action_unsubscribe)) } },
+            dismissButton = { TextButton(onClick = actions::dismissUnsubscribe) { Text(stringResource(R.string.read_cancel)) } },
+        )
+    }
     state.pendingLink?.let { url ->
         AlertDialog(
             onDismissRequest = actions::dismissLink,
@@ -175,6 +213,11 @@ private fun ReadNotice.text() = when (this) {
     ReadNotice.DownloadFailed -> R.string.read_notice_download_failed
     ReadNotice.NoApp -> R.string.read_notice_no_app
     ReadNotice.Offline -> R.string.read_notice_offline
+    ReadNotice.Unsubscribed -> R.string.read_notice_unsubscribed
+    ReadNotice.UnsubscribePage -> R.string.read_notice_unsubscribe_page
+    ReadNotice.UnsubscribeMail -> R.string.read_notice_unsubscribe_mail
+    ReadNotice.UnsubscribeNone -> R.string.read_notice_unsubscribe_none
+    ReadNotice.LabelsFailed -> R.string.read_notice_labels_failed
 }
 
 private fun ReadError.text() = when (this) {
@@ -541,12 +584,23 @@ private fun RowScope.BarAction(icon: ImageVector, label: String, enabled: Boolea
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MoreSheet(message: ReaderMessage, onDismiss: () -> Unit, actions: ReadActions) {
+private fun MoreSheet(message: ReaderMessage, onDismiss: () -> Unit, onAssistant: () -> Unit, actions: ReadActions) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = PlimailTheme.colors.surfaceRaised) {
         Column(modifier = Modifier.navigationBarsPadding().padding(bottom = Space.s8)) {
             SheetItem(ReadIcons.Flag, stringResource(if (message.isStarred) R.string.read_action_unflag else R.string.read_action_flag)) { onDismiss(); actions.toggleFlag() }
             SheetItem(ReadIcons.Unread, stringResource(R.string.read_action_unread)) { onDismiss(); actions.markUnread() }
-            SheetItem(ReadIcons.Junk, stringResource(R.string.read_action_spam)) { onDismiss(); actions.markSpam() }
+            SheetItem(Symbols.Notes, stringResource(R.string.read_action_labels)) { onDismiss(); actions.openLabels() }
+            if (message.inJunk) {
+                SheetItem(Symbols.Inbox, stringResource(R.string.read_action_not_spam)) { onDismiss(); actions.markHam() }
+            } else {
+                SheetItem(ReadIcons.Junk, stringResource(R.string.read_action_spam)) { onDismiss(); actions.markSpam() }
+            }
+            if (message.canUnsubscribe) {
+                SheetItem(Symbols.Close, stringResource(if (message.unsubscribed) R.string.read_unsubscribed else R.string.read_action_unsubscribe), enabled = !message.unsubscribed) {
+                    onDismiss(); actions.askUnsubscribe()
+                }
+            }
+            if (LocalAssistantAvailable.current) SheetItem(ReadIcons.Assistant, stringResource(R.string.read_action_assistant), onClick = onAssistant)
         }
     }
 }
@@ -566,9 +620,23 @@ private fun MoveSheetView(sheet: MoveSheet, actions: ReadActions) {
             when {
                 sheet.failed -> SheetNote(stringResource(R.string.read_move_failed))
                 folders == null -> Box(Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) { Loading(Modifier) }
-                folders.isEmpty() -> SheetNote(stringResource(R.string.read_move_empty))
+                folders.isEmpty() && sheet.others.isEmpty() -> SheetNote(stringResource(R.string.read_move_empty))
                 else -> Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     folders.forEach { folder -> SheetItem(ReadIcons.Folder, folder.name) { actions.moveTo(folder.path) } }
+                    // A folder of another account: the server copies the mail there, checks the copy, then removes the original.
+                    sheet.others.forEach { other ->
+                        Text(
+                            other.label,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = Space.s8, vertical = Space.s4).semantics { heading() },
+                            style = TextStyle(fontSize = FontSize.base, fontWeight = FontWeight.SemiBold),
+                            color = colors.ink2,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        other.folders.forEach { folder ->
+                            SheetItem(ReadIcons.Folder, folder.name) { actions.moveToAccount(other.accountId, folder.path) }
+                        }
+                    }
                 }
             }
         }
@@ -581,9 +649,9 @@ private fun SheetNote(text: String) {
 }
 
 @Composable
-private fun SheetItem(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun SheetItem(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = Space.s8),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = Space.s8).alpha(if (enabled) 1f else 0.5f),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s7),
     ) {

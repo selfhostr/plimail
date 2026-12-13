@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
+    <string name="assistant_title">Assistant</string>
+    <string name="assistant_intro">Posez une question, ou décrivez un mail à retrouver : l\'assistant cherche dans votre boîte.</string>
+    <string name="assistant_search_toggle">Chercher dans mes mails</string>
+    <string name="assistant_input">Votre demande</string>
+    <string name="assistant_send">Envoyer</string>
+    <string name="assistant_stop">Arrêter</string>
+    <string name="assistant_new">Nouvelle conversation</string>
+    <string name="assistant_history">Historique</string>
+    <string name="assistant_searched">Recherche : %1$s</string>
+    <string name="assistant_found_one">1 mail trouvé</string>
+    <string name="assistant_found_many">%1$d mails trouvés</string>
+    <string name="assistant_unknown_sender">(expéditeur inconnu)</string>
+    <string name="assistant_no_subject">(sans objet)</string>
+    <string name="assistant_thinking">L\'assistant écrit…</string>
+    <string name="assistant_not_configured">L\'assistant n\'est pas configuré. Réglez-le sur ordinateur.</string>
+    <string name="assistant_quota">Le quota de l\'assistant est atteint. Réessayez plus tard.</string>
+    <string name="assistant_unreachable">L\'assistant n\'a pas répondu. Vérifiez la connexion et réessayez.</string>
+    <string name="assistant_failed">L\'assistant n\'a pas pu répondre.</string>
+    <string name="assistant_history_title">Conversations précédentes</string>
+    <string name="assistant_history_back">Retour à la conversation</string>
+    <string name="assistant_history_empty">Aucune conversation enregistrée.</string>
+    <string name="assistant_history_failed">Impossible de charger les conversations.</string>
+    <string name="assistant_history_open_failed">Impossible d\'ouvrir cette conversation.</string>
+    <string name="assistant_history_delete_one">Supprimer la conversation : %1$s</string>
+    <string name="assistant_history_delete_all">Supprimer toutes les conversations</string>
+    <string name="assistant_history_delete_all_title">Supprimer toutes les conversations ?</string>
+    <string name="assistant_history_delete_all_text">Les conversations enregistrées seront supprimées définitivement.</string>
+    <string name="assistant_history_delete_confirm">Supprimer</string>
+    <string name="assistant_cancel">Annuler</string>
+    <string name="assistant_mail_title">Assistant</string>
+    <string name="assistant_mail_summarize">Résumer</string>
+    <string name="assistant_mail_reply">Rédiger une réponse</string>
+    <string name="assistant_mail_translate">Traduire</string>
+    <string name="assistant_mail_ask_title">Poser une question sur ce mail</string>
+    <string name="assistant_mail_question">Votre question</string>
+    <string name="assistant_mail_ask">Demander</string>
+    <string name="assistant_mail_open_compose">Ouvrir dans l\'éditeur</string>
+    <string name="assistant_mail_copy">Copier</string>
+    <string name="assistant_mail_retry">Recommencer</string>
+</resources>

@@ -17,6 +17,23 @@ data object SettingsDestination
 @Serializable
 data object AccountsDestination
 
+/** [id] null: a new account. */
+@Serializable
+data class AccountEditDestination(val id: String? = null)
+
+@Serializable
+data object RulesDestination
+
+/** [id] null: a new rule. */
+@Serializable
+data class RuleEditDestination(val id: String? = null)
+
+@Serializable
+data object LabelsDestination
+
+@Serializable
+data object AutoReplyDestination
+
 @Serializable
 data object SignaturesDestination
 
@@ -69,6 +86,9 @@ fun NavGraphBuilder.settingsGraph(
                     val destination: Any? = when (entry) {
                         SettingsEntry.Accounts -> AccountsDestination
                         SettingsEntry.Signatures -> SignaturesDestination
+                        SettingsEntry.Rules -> RulesDestination
+                        SettingsEntry.Labels -> LabelsDestination
+                        SettingsEntry.AutoReply -> AutoReplyDestination
                         SettingsEntry.Notifications -> NotificationsDestination
                         SettingsEntry.Appearance -> AppearanceDestination
                         SettingsEntry.Lock -> LockSettingsDestination
@@ -82,7 +102,12 @@ fun NavGraphBuilder.settingsGraph(
                 onTab = onTab,
             )
         }
-        composable<AccountsDestination> { AccountsRoute(onBack = back) }
+        composable<AccountsDestination> { AccountsRoute(onBack = back, onOpen = { navController.navigate(AccountEditDestination(it)) }) }
+        composable<AccountEditDestination> { AccountFormRoute(onDone = back) }
+        composable<RulesDestination> { RulesRoute(onBack = back, onOpen = { navController.navigate(RuleEditDestination(it)) }) }
+        composable<RuleEditDestination> { RuleEditRoute(onDone = back) }
+        composable<LabelsDestination> { LabelsRoute(onBack = back) }
+        composable<AutoReplyDestination> { AutoReplyRoute(onBack = back) }
         composable<SignaturesDestination> { SignaturesRoute(onBack = back, onOpen = { navController.navigate(SignatureEditDestination(it)) }) }
         composable<SignatureEditDestination> { SignatureEditRoute(onDone = back) }
         composable<NotificationsDestination> { NotificationsRoute(onBack = back) }

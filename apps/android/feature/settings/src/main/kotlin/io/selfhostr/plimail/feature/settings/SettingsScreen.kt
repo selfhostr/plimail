@@ -51,7 +51,7 @@ import java.util.Locale
 
 /** The rows of Réglages that open a screen. */
 /** [ScanQr]: the QR scan of the sign-in module, to approve a browser that shows a sign-in code (flow B). */
-enum class SettingsEntry { Accounts, Signatures, Notifications, Appearance, Lock, Devices, ScanQr, About, Pgp }
+enum class SettingsEntry { Accounts, Signatures, Rules, Labels, AutoReply, Notifications, Appearance, Lock, Devices, ScanQr, About, Pgp }
 
 interface SettingsActions {
     fun open(entry: SettingsEntry) {}
@@ -104,6 +104,12 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onTab: (Mai
                     )
                     GroupDivider()
                     SettingsRow(stringResource(R.string.settings_signatures), icon = SettingsIcons.Signatures, chevron = true, onClick = { actions.open(SettingsEntry.Signatures) })
+                    GroupDivider()
+                    SettingsRow(stringResource(R.string.settings_rules), icon = SettingsIcons.Rules, chevron = true, onClick = { actions.open(SettingsEntry.Rules) })
+                    GroupDivider()
+                    SettingsRow(stringResource(R.string.settings_labels), icon = SettingsIcons.Labels, chevron = true, onClick = { actions.open(SettingsEntry.Labels) })
+                    GroupDivider()
+                    SettingsRow(stringResource(R.string.settings_autoreply), icon = SettingsIcons.AutoReply, chevron = true, onClick = { actions.open(SettingsEntry.AutoReply) })
                     GroupDivider()
                     SettingsRow(stringResource(R.string.settings_pgp), icon = SettingsIcons.Key, chevron = true, onClick = { actions.open(SettingsEntry.Pgp) })
                     GroupDivider()

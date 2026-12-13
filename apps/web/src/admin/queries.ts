@@ -255,6 +255,51 @@ export function useDeleteSystemEmail() {
   });
 }
 
+// ── Google and Microsoft sign-in (OAuth clients) ──────────────────────────────
+
+export type OAuthProvider = 'google' | 'microsoft';
+
+export function useOAuthClients() {
+  return useQuery({
+    queryKey: ['integrations.list'],
+    queryFn: ({ signal }) => api.call(route('integrations.list'), {}, { signal }),
+  });
+}
+
+export type OAuthClientForm = {
+  clientId: string;
+  /** Empty keeps the stored secret. */
+  clientSecret: string;
+  tenantId?: string;
+};
+
+/** The answer is the new list; the account dialogs read `integrations.status` again for their buttons. */
+export function useSaveOAuthClient(provider: OAuthProvider) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (f: OAuthClientForm) =>
+      api.call(route('integrations.save'), {
+        params: { provider },
+        body: {
+          clientId: f.clientId,
+          ...(f.clientSecret ? { clientSecret: f.clientSecret } : {}),
+          ...(f.tenantId !== undefined ? { tenantId: f.tenantId } : {}),
+        },
+      }),
+    onSuccess: (data) => qc.setQueryData(['integrations.list'], data),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['integrations.status'] }),
+  });
+}
+
+export function useDeleteOAuthClient(provider: OAuthProvider) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.call(route('integrations.delete'), { params: { provider } }),
+    onSuccess: (data) => qc.setQueryData(['integrations.list'], data),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['integrations.status'] }),
+  });
+}
+
 // ── Backup and restore ─────────────────────────────────────────────────────
 
 export function useBackupReauth() {

@@ -11,6 +11,7 @@ import type { CategoryListDeps } from './categories/sources.ts';
 import type { DavDiscoveryServices } from './davDiscovery/services.ts';
 import type { Outbound } from './mail/outbound.ts';
 import type { OAuthSignIn } from './oauth/service.ts';
+import type { OAuthSettings } from './oauth/settings.ts';
 import type { PasswordVerifier, PgpDirectory } from './pgpDirectory.ts';
 import type { RulesRunner } from './rules/runner.ts';
 import type { SendServices } from './send/sending.ts';
@@ -105,6 +106,11 @@ export type AppDeps = {
    * `config`: that sign-in is not offered (`integrations.status` says so, the start routes refuse).
    */
   oauth?: OAuthSignIn;
+  /**
+   * The OAuth clients in use and what an admin sets in Réglages (`integrations.list`, `.save`, `.delete`):
+   * main.ts shares `clients` with the token refresh and `signIn()` with `oauth`.
+   */
+  oauthSettings: OAuthSettings;
   /** The AI assistant (routes/ai.ts). Absent: off, as with an empty `AI_PROVIDERS`. */
   ai?: AiServices;
   /** ManageSieve port, deadline and extra CA for the server filters routes (tests). Default: port 4190. */

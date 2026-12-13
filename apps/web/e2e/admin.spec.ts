@@ -15,6 +15,7 @@ const sections = [
   ['signup', 'Inscriptions'],
   ['backup', 'Sauvegarde'],
   ['email', 'E-mail système'],
+  ['oauth', 'Google et Microsoft'],
   ['ai', 'Assistant IA'],
   ['health', 'Santé'],
   ['audit', "Journal d'audit"],
@@ -94,11 +95,31 @@ for (const theme of themes) {
     expect(await violations(page)).toEqual([]);
   });
 
+  test(`${theme} admin oauth: save a Google client, the secret is never shown again, the guide`, async ({
+    page,
+  }) => {
+    mkdirSync(outDir, { recursive: true });
+    await open(page, 'oauth', 'Google et Microsoft', theme);
+    const google = page.getByRole('form', { name: 'Google' });
+    await expect(google.getByText('https://mail.example.org/oauth/google/callback')).toBeVisible();
+    await google.getByLabel('ID client').fill('demo.apps.googleusercontent.com');
+    await google.getByLabel('Code secret du client').fill('GOCSPX-demo-secret');
+    await google.getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(google.getByText('Code secret enregistré')).toBeVisible();
+    await expect(google.getByLabel('Code secret du client')).toHaveCount(0);
+    await expect(page.getByText('Configuré', { exact: true })).toBeVisible();
+    await expect(page.locator('body')).not.toContainText('GOCSPX-demo-secret');
+    await page.getByRole('button', { name: /Créer l'app chez Google/ }).click();
+    await expect(page.getByText('https://mail.google.com/ openid email profile')).toBeVisible();
+    await page.screenshot({ path: join(outDir, `oauth-saved-${theme}.png`), fullPage: true });
+    expect(await violations(page)).toEqual([]);
+  });
+
   test(`${theme} admin: a group of Réglages, and the old address leads to it`, async ({ page }) => {
     mkdirSync(outDir, { recursive: true });
     await open(page, 'users', 'Utilisateurs', theme);
     await expect(page.getByRole('dialog', { name: 'Utilisateurs' })).toBeVisible();
-    await expect(adminNav(page).getByRole('link')).toHaveCount(7);
+    await expect(adminNav(page).getByRole('link')).toHaveCount(8);
     await page.screenshot({ path: join(outDir, `settings-group-${theme}.png`) });
     await page.goto('/admin/audit');
     await expect(page).toHaveURL(/\/settings\/admin\/audit$/);

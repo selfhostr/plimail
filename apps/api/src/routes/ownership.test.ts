@@ -1269,6 +1269,10 @@ const EXEMPT: Record<string, string> = {
     'a browser navigation answering 302: another user’s accountId redirects with oauth_error=account_not_found and stores no flow (routes/oauth.test.ts, "refuses to repair an account that is not the user’s"); no engine, SMTP or CalDAV',
   'oauth.microsoftStart':
     'a browser navigation answering 302: another user’s accountId redirects with oauth_error=account_not_found and stores no flow (routes/oauth.test.ts, "refuses to repair an account that is not the user’s"); no engine, SMTP or CalDAV',
+  'integrations.save':
+    'admin only, and `:provider` is google or microsoft, not something a user owns: the instance’s OAuth client (oauthSettings.test.ts)',
+  'integrations.delete':
+    'admin only, and `:provider` is google or microsoft, not something a user owns: the instance’s OAuth client (oauthSettings.test.ts)',
   'apiTokens.revoke':
     'the delete is scoped to the session user in SQL; another user’s token answers 404 and stays usable (apiTokens.test.ts, "deletes the own token only"); no engine, SMTP or CalDAV',
   'mailSend.sendStatus':

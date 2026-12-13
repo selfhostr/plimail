@@ -251,8 +251,8 @@ class InboxViewModelTest {
         vm.select(todayId)
         vm.select(yesterdayId)
         vm.trashSelection()
-        assertTrue(routes.take("POST /api/mail/threads/trash").body.readUtf8().contains("t-$todayId"))
         assertEquals("""{"ids":["$yesterdayId"]}""", routes.take("POST /api/mail/messages/bulk-delete").body.readUtf8())
+        assertTrue(routes.take("POST /api/mail/threads/trash").body.readUtf8().contains("t-$todayId"))
         repo.hidden.await { it.isEmpty() }
         undo.hidden.await { it.isEmpty() }
         assertTrue(vm.state.value.rows.isEmpty())
@@ -269,7 +269,7 @@ class InboxViewModelTest {
         routes.take("GET /api/mail/messages")
         for ((path, threaded) in listOf("Trash" to null, "Drafts" to null, "INBOX" to "true")) {
             repo.loadFirst(Mailbox.Folder(ACCOUNT_A, path))
-            assertEquals(path, threaded, routes.take("GET /api/mail/messages").requestUrl!!.queryParameter("threaded"))
+            assertEquals(threaded, routes.take("GET /api/mail/messages").requestUrl!!.queryParameter("threaded"), path)
         }
     }
 

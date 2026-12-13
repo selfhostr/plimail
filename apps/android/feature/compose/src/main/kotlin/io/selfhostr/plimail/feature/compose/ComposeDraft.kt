@@ -54,10 +54,18 @@ data class Quote(
     val html: String,
     val inReplyTo: String? = null,
     val references: String? = null,
+    /** The lines above the original (the "a écrit" line, or the forward header), to rebuild the HTML around it. */
+    val header: List<String> = emptyList(),
 )
 
-/** A file of the original message a forward carries (`forwardedAttachments`). */
-data class ForwardedFile(val messageId: String, val part: String, val name: String, val size: Long)
+/**
+ * A file of the original message the new one carries (`forwardedAttachments`). With a [contentId] it is an inline image
+ * of the quote (`cid:` in its HTML): it has no chip, and travels with the message so the image still shows.
+ */
+data class ForwardedFile(val messageId: String, val part: String, val name: String, val size: Long, val contentId: String? = null)
+
+/** A reply template of the user's preferences (`replyTemplates`): [text] is what "Modèles" puts in the message. */
+data class MailTemplate(val id: String, val name: String, val text: String)
 
 /** What a reply, reply to all or forward starts from. */
 data class StartingDraft(
@@ -117,6 +125,21 @@ fun formatSize(bytes: Long): String = when {
     else -> String.format(Locale.FRANCE, "%.1f Mo", bytes / (1024.0 * 1024.0)).replace(",0 ", " ")
 }
 
+/**
+ * The quote as HTML, the way the web builds it from `mailSend.getQuote`: the header, then the sanitized original (in a
+ * blockquote for a reply). [original] keeps its `cid:` images, which leave as forwarded parts.
+ */
+fun quoteWithOriginal(plain: Quote, original: String, forward: Boolean): Quote {
+    val lines = plain.header
+    val html = if (forward) {
+        "<br><div>${lines.joinToString("<br>") { escapeHtml(it) }}</div><br><div>$original</div>"
+    } else {
+        "<br><div>${escapeHtml(lines.joinToString(" "))}</div><blockquote style=\"margin:0 0 0 .8ex;border-left:1px solid #ccc;" +
+            "padding-left:1ex\">$original</blockquote>"
+    }
+    return plain.copy(html = html)
+}
+
 /** The identities of `accounts.list`: each account, then its aliases. The signature follows the web rule. */
 fun identitiesOf(accounts: List<AccountWithAliases>): List<Identity> = accounts.flatMap { account ->
     val accountSignature = account.signature?.takeIf { account.signatureEnabled && it.isNotBlank() }
@@ -168,6 +191,7 @@ fun quoteOf(m: MessageDetail, body: MessageBody?, forward: Boolean, zone: ZoneId
                 "padding-left:1ex\">${escapeHtml(text).replace("\n", "<br>")}</blockquote>",
             inReplyTo = m.messageId,
             references = references.ifEmpty { null },
+            header = listOf(head),
         )
     }
     val to = m.toAddresses.orEmpty().joinToString(", ") { if (it.name.isNotBlank()) "${it.name} <${it.email}>" else it.email }
@@ -181,6 +205,7 @@ fun quoteOf(m: MessageDetail, body: MessageBody?, forward: Boolean, zone: ZoneId
     return Quote(
         text = "\n\n${lines.joinToString("\n")}\n\n$text",
         html = "<br><div>${lines.joinToString("<br>") { escapeHtml(it) }}</div><br><div>${escapeHtml(text).replace("\n", "<br>")}</div>",
+        header = lines,
     )
 }
 

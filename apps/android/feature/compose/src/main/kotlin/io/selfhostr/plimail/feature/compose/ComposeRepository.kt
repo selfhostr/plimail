@@ -51,6 +51,13 @@ class ComposeRepository @Inject constructor(
         return (prefs.undoSendDelay?.value ?: DEFAULT_UNDO_SECONDS).coerceIn(0, 30)
     }
 
+    /** The reply templates of the preferences (`replyTemplates`), as text; none when unset. */
+    suspend fun templates(): List<MailTemplate> =
+        auth.authGetPreferences().bodyOrThrow().replyTemplates.orEmpty().map { MailTemplate(it.id, it.name, signatureText(it.html)) }
+
+    /** The original as sanitized HTML with its inline images (`mailSend.getQuote`). */
+    suspend fun quote(id: String): io.selfhostr.plimail.api.models.Quote = send.mailSendGetQuote(id).bodyOrThrow()
+
     suspend fun message(id: String): MessageDetail = mail.mailGetMessage(id).bodyOrThrow()
 
     suspend fun body(id: String): MessageBody = mail.mailGetBody(id).bodyOrThrow()

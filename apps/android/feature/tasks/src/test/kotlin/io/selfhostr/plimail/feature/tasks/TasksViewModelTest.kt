@@ -159,13 +159,13 @@ class TasksViewModelTest {
 
     @Test
     fun `a new task goes to the list shown, with its due day and notes`() = runTest {
-        routes["POST /api/tasks/lists/home/tasks"] = 201 to Fixtures.task("t9", "home", "Pain", due = "2027-03-12", etag = "n1")
+        routes["POST /api/tasks/lists/work/tasks"] = 201 to Fixtures.task("t9", "work", "Pain", due = "2027-03-12", etag = "n1")
         until { it.loaded }
-        vm.filter("home")
+        vm.filter("work")
         vm.newTask()
         vm.updateEditor { it.copy(title = "  Pain ", notes = "Complet", due = LocalDate.of(2027, 3, 12)) }
         vm.save()
-        val sent = body(awaitRequest("POST", "/api/tasks/lists/home/tasks"))
+        val sent = body(awaitRequest("POST", "/api/tasks/lists/work/tasks"))
         assertEquals("Pain", sent["summary"]!!.jsonPrimitive.content)
         assertEquals("Complet", sent["description"]!!.jsonPrimitive.content)
         assertEquals("2027-03-12", sent["due"]!!.jsonObject["value"]!!.jsonPrimitive.content)

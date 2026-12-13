@@ -111,16 +111,12 @@ describe('every route of v11EmptyRoutes', () => {
     expect(oidc.headers.get('location')).toBe('/login?oidc_error=Single%20sign-on%20is%20not%20available');
   });
 
-  it('keeps integrations.list for admins', async () => {
+  it('keeps its admin routes for admins', async () => {
     const deps = createTestDeps();
     deps.users.add('u2');
     const { app } = createTestApp(deps, { routes: [registerV11EmptyRoutes] });
     const cookie = await loginCookie(deps, { userId: 'u2' });
-    const res = await app.request('/api/integrations', { headers: { cookie } });
-    expect(res.status).toBe(403);
-    // The other routes that were admin only.
     for (const [method, path] of [
-      ['POST', '/api/integrations/google'],
       ['PUT', '/api/integrations/microsoft/builtin-app'],
       ['GET', '/api/admin/ai'],
       ['POST', '/api/admin/ai/codex/device'],

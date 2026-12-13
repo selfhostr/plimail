@@ -48,7 +48,8 @@ export const TOKEN_TIMEOUT_MS = 10 * 1000;
 /** The most a token server's answer may hold; a real one is well under 10 KB. */
 export const MAX_TOKEN_ANSWER_BYTES = 64 * 1024;
 const DEFAULT_LIFETIME_S = 3600;
-const TENANT_RE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,127}$/;
+/** A Microsoft tenant as it may stand in a URL path: a GUID, a domain, `common`, `organizations`... */
+export const TENANT_RE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,127}$/;
 
 // ── Shadow run switch ─────────────────────────────────────────────────────────────────────────────
 
@@ -64,7 +65,7 @@ export function oauthRefreshDisabled(env: NodeJS.ProcessEnv = process.env): bool
   return envFlag(env.OAUTH_REFRESH_DISABLED, 'failClosed');
 }
 
-// ── OAuth clients (environment, then the old Settings page) ───────────────────────────────────────
+// ── OAuth clients (the Settings page, else the environment) ───────────────────────────────────────
 
 /**
  * A value counts as set when it is not blank and not the placeholder the old `.env.example` shipped
@@ -93,10 +94,61 @@ export function oauthClientsFromEnv(env: Record<string, string | undefined>): OA
   };
 }
 
+export type SavedOAuthClient = { clientId: string; clientSecret?: string; tenantId?: string };
+export type SavedOAuthClients = Partial<Record<'google' | 'microsoft', SavedOAuthClient>>;
+
 /**
- * The clients the old backend would use: what an admin saved on its Settings page
- * (`integration_config`, secret encrypted) wins field by field over the environment, as it did there.
- * Read once at start; a database error leaves the environment's values.
+ * What an admin saved on the Settings page (`integration_config`, the old backend's table): one row per
+ * provider, the secret encrypted. A row without a usable client id counts as not saved. A secret that does not
+ * decrypt (another ENCRYPTION_KEY) is logged by `decrypt` and left out: that provider then shows as needing it.
+ * Throws when the table cannot be read.
+ */
+export async function readSavedOAuthClients(
+  db: Database,
+  encryptionKey: string,
+  log?: Pick<Logger, 'warn' | 'error'>,
+): Promise<SavedOAuthClients> {
+  const rows = await db
+    .selectFrom('integration_config')
+    .select(['provider', 'config'])
+    .where('provider', 'in', ['google', 'microsoft'])
+    .execute();
+  const out: SavedOAuthClients = {};
+  for (const row of rows) {
+    const c = (row.config ?? {}) as Record<string, unknown>;
+    const clientId = setting(c.clientId);
+    if (!clientId || (row.provider !== 'google' && row.provider !== 'microsoft')) continue;
+    const secret =
+      typeof c.clientSecret === 'string' ? setting(decrypt(c.clientSecret, encryptionKey, log)) : undefined;
+    const tenantId = setting(c.tenantId);
+    out[row.provider] = {
+      clientId,
+      ...(secret ? { clientSecret: secret } : {}),
+      ...(row.provider === 'microsoft' && tenantId ? { tenantId } : {}),
+    };
+  }
+  return out;
+}
+
+/**
+ * A provider saved in the database is taken whole from there (client id, secret, Microsoft tenant, default
+ * `common`): never a saved client id with the environment's secret, which belongs to another client. A
+ * provider not saved keeps the environment's values.
+ */
+export function mergeOAuthClients(env: OAuthClients, saved: SavedOAuthClients): OAuthClients {
+  const g = saved.google;
+  const m = saved.microsoft;
+  return {
+    google: g ? { clientId: g.clientId, clientSecret: g.clientSecret } : { ...env.google },
+    microsoft: m
+      ? { clientId: m.clientId, clientSecret: m.clientSecret, tenantId: m.tenantId ?? 'common' }
+      : { ...env.microsoft },
+  };
+}
+
+/**
+ * The clients at start: the database's (Settings > Administration), else the environment's. A database error
+ * leaves the environment's values, logged.
  */
 export async function loadOAuthClients(
   db: Database,
@@ -106,32 +158,11 @@ export async function loadOAuthClients(
 ): Promise<OAuthClients> {
   const clients = oauthClientsFromEnv(env);
   try {
-    const rows = await db
-      .selectFrom('integration_config')
-      .select(['provider', 'config'])
-      .where('provider', 'in', ['google', 'microsoft'])
-      .execute();
-    for (const row of rows) {
-      const c = (row.config ?? {}) as Record<string, unknown>;
-      const secret =
-        typeof c.clientSecret === 'string' ? decrypt(c.clientSecret, encryptionKey, log) : undefined;
-      if (row.provider === 'google') {
-        clients.google = {
-          clientId: setting(c.clientId) ?? clients.google.clientId,
-          clientSecret: setting(secret) ?? clients.google.clientSecret,
-        };
-      } else {
-        clients.microsoft = {
-          clientId: setting(c.clientId) ?? clients.microsoft.clientId,
-          clientSecret: setting(secret) ?? clients.microsoft.clientSecret,
-          tenantId: setting(c.tenantId) ?? clients.microsoft.tenantId,
-        };
-      }
-    }
+    return mergeOAuthClients(clients, await readSavedOAuthClients(db, encryptionKey, log));
   } catch (err) {
     log?.warn({ err }, 'OAuth settings saved in the database not read: using the environment only');
+    return clients;
   }
-  return clients;
 }
 
 // ── Storage ───────────────────────────────────────────────────────────────────────────────────────
@@ -543,7 +574,7 @@ export function createTokenProvider(deps: TokenProviderDeps): TokenProvider {
   };
 }
 
-/** Everything main.ts needs: the clients from the environment and the old Settings page, on Postgres. */
+/** Everything main.ts needs: the clients from the Settings page, else the environment, on Postgres. */
 export async function createOAuthTokens(opts: {
   db: Database;
   env: Record<string, string | undefined>;

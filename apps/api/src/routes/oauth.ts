@@ -11,7 +11,7 @@ import type { AppEnv } from '../env.ts';
 import { sessionUser } from '../guards.ts';
 import type { LinkResult } from '../oauth/service.ts';
 import { authorizeUrl, newFlowSecrets, type Provider, SignInError } from '../oauth/signin.ts';
-import type { Api } from '../route.ts';
+import type { Api, RouteOptions } from '../route.ts';
 import type { Session } from '../session.ts';
 import { MAX_ACCOUNTS_PER_USER } from './accounts.ts';
 
@@ -114,6 +114,27 @@ export function registerOAuthRoutes(api: Api): void {
       200,
     );
   });
+
+  // ── The clients, set by an admin (Réglages > Administration > Google et Microsoft) ──
+  const ADMIN: RouteOptions = { guard: 'admin' };
+
+  api.route(pick('integrations.list'), (c) => c.json(deps.oauthSettings.view(), 200), ADMIN);
+
+  api.route(
+    pick('integrations.save'),
+    async (c, { params, body }) => {
+      const out = await deps.oauthSettings.save(params.provider, body);
+      if ('error' in out) return c.json(out, 400);
+      return c.json(out, 200);
+    },
+    ADMIN,
+  );
+
+  api.route(
+    pick('integrations.delete'),
+    async (c, { params }) => c.json(await deps.oauthSettings.remove(params.provider), 200),
+    ADMIN,
+  );
 
   api.route(result, (c) => {
     const session = c.get('session');

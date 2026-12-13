@@ -22,6 +22,7 @@ import {
   MICROSOFT_SCOPE,
   microsoftTokenUrl,
   type OAuthClients,
+  TENANT_RE,
   TOKEN_TIMEOUT_MS,
 } from './tokens.ts';
 
@@ -42,7 +43,6 @@ const MS_ISSUER_RE = /^https:\/\/login\.microsoftonline\.com\/([0-9a-f-]{36})\/v
 const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The tenant of personal Microsoft accounts (outlook.com, hotmail.com...). */
 export const MS_CONSUMERS_TENANT = '9188040d-6c67-4c5b-b112-36a304b66dad';
-const TENANT_RE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,127}$/;
 const EMAIL_RE = /^[^\s@<>()",;]+@[^\s@<>()",;]+\.[^\s@<>()",;]+$/;
 /** Clock skew tolerated on `exp` and `iat`. */
 const SKEW_S = 300;

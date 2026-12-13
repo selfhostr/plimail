@@ -37,6 +37,9 @@ data class MailRow(
     /** Messages behind the row: the thread's count, 1 for a flat row. */
     val count: Int get() = messageCount ?: 1
 
+    /** A row that stands for several mails: archiving or trashing it takes them all. */
+    val isConversation: Boolean get() = threadId != null && count > 1
+
     /** The row with its own read flag changed; a thread row's unread count follows, as on the web. */
     fun withRead(read: Boolean): MailRow {
         if (read == isRead) return this

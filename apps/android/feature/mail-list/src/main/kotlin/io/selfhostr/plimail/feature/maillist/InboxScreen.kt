@@ -72,7 +72,7 @@ import io.selfhostr.plimail.feature.maillist.data.FailReason
 import io.selfhostr.plimail.feature.maillist.data.MailAction
 
 /** A message the list opens: the reader takes the row's id, and its thread when it has several messages. */
-data class OpenMessage(val id: String, val threadId: String?)
+data class OpenMessage(val id: String, val threadId: String?, val unified: Boolean = false)
 
 @Composable
 fun InboxRoute(
@@ -94,7 +94,7 @@ fun InboxRoute(
         override fun open(item: MessageItem) {
             viewModel.opened(item.id)
             // The reader lists the conversation only when there is one, as the web does.
-            onOpenMessage(OpenMessage(item.id, item.threadId.takeIf { item.count > 1 }))
+            onOpenMessage(OpenMessage(item.id, item.threadId.takeIf { item.count > 1 }, unified = viewModel.state.value.selectedAccount == null))
         }
         override fun toggleRead(id: String) = viewModel.toggleRead(id)
         override fun archive(id: String) = viewModel.archive(id)

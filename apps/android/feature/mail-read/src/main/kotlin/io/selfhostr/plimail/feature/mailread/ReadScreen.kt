@@ -86,6 +86,7 @@ interface ReadActions {
     fun openMove() {}
     fun closeMove() {}
     fun moveTo(path: String) {}
+    fun moveToAccount(accountId: String, path: String) {}
     fun compose(mode: ComposeMode) {}
     fun toggleFlag() {}
     fun markUnread() {}
@@ -566,9 +567,23 @@ private fun MoveSheetView(sheet: MoveSheet, actions: ReadActions) {
             when {
                 sheet.failed -> SheetNote(stringResource(R.string.read_move_failed))
                 folders == null -> Box(Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) { Loading(Modifier) }
-                folders.isEmpty() -> SheetNote(stringResource(R.string.read_move_empty))
+                folders.isEmpty() && sheet.others.isEmpty() -> SheetNote(stringResource(R.string.read_move_empty))
                 else -> Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     folders.forEach { folder -> SheetItem(ReadIcons.Folder, folder.name) { actions.moveTo(folder.path) } }
+                    // A folder of another account: the server copies the mail there, checks the copy, then removes the original.
+                    sheet.others.forEach { other ->
+                        Text(
+                            other.label,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = Space.s8, vertical = Space.s4).semantics { heading() },
+                            style = TextStyle(fontSize = FontSize.base, fontWeight = FontWeight.SemiBold),
+                            color = colors.ink2,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        other.folders.forEach { folder ->
+                            SheetItem(ReadIcons.Folder, folder.name) { actions.moveToAccount(other.accountId, folder.path) }
+                        }
+                    }
                 }
             }
         }

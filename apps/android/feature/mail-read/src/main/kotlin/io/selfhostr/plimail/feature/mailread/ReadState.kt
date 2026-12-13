@@ -83,14 +83,21 @@ enum class ReadNotice { ActionFailed, DownloadFailed, NoApp, Offline }
 
 data class FolderChoice(val path: String, val name: String)
 
-/** The "Déplacer" sheet: [folders] null while they load. */
-data class MoveSheet(val folders: List<FolderChoice>? = null, val failed: Boolean = false)
+/** The folders of another account of the user, where the message can be moved too. */
+data class AccountFolders(val accountId: String, val label: String, val folders: List<FolderChoice>)
+
+/** The "Déplacer" sheet: [folders] null while they load; [others] are the user's other accounts, as they load. */
+data class MoveSheet(
+    val folders: List<FolderChoice>? = null,
+    val failed: Boolean = false,
+    val others: List<AccountFolders> = emptyList(),
+)
 
 data class ReadUiState(
     val messageId: String,
     val loading: Boolean = true,
     val error: ReadError? = null,
-    /** The thread, oldest first; just the message when it has no thread. */
+    /** The thread, newest first; just the message when it has no thread. */
     val thread: List<ReaderMessage> = emptyList(),
     val expanded: Set<String> = emptySet(),
     val detailsOpen: Set<String> = emptySet(),

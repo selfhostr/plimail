@@ -304,6 +304,78 @@ class ComposeViewModelTest {
         assertEquals(ComposeError.SendFailed("Mailbox unavailable"), vm.state.value.error)
     }
 
+    private val quoteRoute = "GET /api/mail/messages/11111111-1111-4111-8111-111111111111/quote"
+    private val quoteJson = """{"html":"<p>Voir <img src=\"cid:logo\"></p>","inline":[{"part":"3","contentId":"logo","type":"image/png","size":2048}]}"""
+
+    @Test
+    fun `a reply quotes the original as html and carries its inline images, without a chip`() {
+        baseRoutes()
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111", 200, MESSAGE)
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/body", 200, BODY)
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/reply-draft", 200, """{"draft":null}""")
+        on(quoteRoute, 200, quoteJson)
+        on("POST /api/mail/send", 200, """{"ok":true}""")
+        vm.start(ComposeMode.Reply, "11111111-1111-4111-8111-111111111111")
+        until("message") { !it.loading }
+        assertTrue(vm.state.value.chips.isEmpty())
+        vm.onRecipientInput(RecipientField.To, "luc@exemple.ch ")
+        vm.send()
+        until("sent") { it.closed }
+        val body = json(sent("POST /api/mail/send").single())
+        val html = body["quotedBodyHtml"]!!.jsonPrimitive.content
+        assertTrue(html.contains("<blockquote") && html.contains("cid:logo"), html)
+        val inline = body["forwardedAttachments"]!!.jsonArray.single().jsonObject
+        assertEquals("3", inline["part"]!!.jsonPrimitive.content)
+        assertEquals("logo", inline["contentId"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `a forward keeps removable file chips and sends the quote and the kept files when scheduled`() {
+        baseRoutes()
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111", 200, MESSAGE)
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/body", 200, BODY)
+        on(quoteRoute, 200, quoteJson)
+        on("POST /api/mail/scheduled", 201, """{"id":"44444444-4444-4444-8444-444444444444","sendAt":"2026-12-20T09:00:00.000Z","status":"scheduled"}""")
+        vm.start(ComposeMode.Forward, "11111111-1111-4111-8111-111111111111")
+        until("message") { !it.loading }
+        assertEquals(listOf("ordre-du-jour.pdf"), vm.state.value.chips.map { it.name })
+        vm.onRecipientInput(RecipientField.To, "luc@exemple.ch ")
+        vm.schedule(Instant.parse("2026-12-20T09:00:00Z"), ZoneId.of("Europe/Zurich"))
+        until("scheduled") { it.phase is SendPhase.Scheduled }
+        val body = json(sent("POST /api/mail/scheduled").single())
+        assertTrue(body["quotedBodyHtml"]!!.jsonPrimitive.content.contains("cid:logo"))
+        val parts = body["forwardedAttachments"]!!.jsonArray.map { it.jsonObject["part"]!!.jsonPrimitive.content }
+        assertEquals(listOf("2", "3"), parts)
+    }
+
+    @Test
+    fun `a removed forwarded file is not sent, the inline image stays`() {
+        baseRoutes()
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111", 200, MESSAGE)
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/body", 200, BODY)
+        on(quoteRoute, 200, quoteJson)
+        on("POST /api/mail/send", 200, """{"ok":true}""")
+        vm.start(ComposeMode.Forward, "11111111-1111-4111-8111-111111111111")
+        until("message") { !it.loading }
+        vm.removeAttachment(vm.state.value.chips.single().key)
+        vm.onRecipientInput(RecipientField.To, "luc@exemple.ch ")
+        vm.send()
+        until("sent") { it.closed }
+        val parts = json(sent("POST /api/mail/send").single())["forwardedAttachments"]!!.jsonArray.map { it.jsonObject["part"]!!.jsonPrimitive.content }
+        assertEquals(listOf("3"), parts)
+    }
+
+    @Test
+    fun `reply templates come from the preferences and are inserted at the cursor`() {
+        baseRoutes("""{"undoSend":false,"replyTemplates":[{"id":"t1","name":"Merci","html":"<p>Merci,<br>bonne journée</p>"}]}""")
+        vm.start(ComposeMode.New, null)
+        until("templates") { !it.loading && it.templates.isNotEmpty() }
+        assertEquals(listOf("Merci"), vm.state.value.templates.map { it.name })
+        vm.onBody(TextFieldValue("Bonjour,", TextRange(8)))
+        vm.insertTemplate(vm.state.value.templates.single())
+        assertEquals("Bonjour,Merci,\nbonne journée", vm.state.value.body.text)
+    }
+
     @Test
     fun `files upload with progress, can be removed, and a refused one says why`() {
         baseRoutes()
@@ -479,6 +551,39 @@ class ComposeViewModelTest {
         assertEquals("", body["editedSignature"]!!.jsonPrimitive.content)
         assertEquals("high", body["priority"]!!.jsonPrimitive.content)
         assertEquals("18", body["draft"]!!.jsonObject["uid"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `a reply opened with the assistant's text starts with it in the body`() {
+        baseRoutes()
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111", 200, MESSAGE)
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/body", 200, BODY)
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/reply-draft", 200, """{"draft":null}""")
+        vm.start(ComposeMode.Reply, "11111111-1111-4111-8111-111111111111", "Bonjour Camille,\nJeudi me convient.")
+        until("message") { !it.loading }
+        val s = vm.state.value
+        assertEquals("Bonjour Camille,\nJeudi me convient.", s.body.text)
+        assertEquals("Re: Réunion de jeudi", s.subject)
+        assertEquals(listOf("camille@exemple.ch"), s.to.map { it.email })
+    }
+
+    @Test
+    fun `a saved reply draft keeps what was typed and gets the assistant's text under it`() {
+        baseRoutes()
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111", 200, MESSAGE)
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/body", 200, BODY)
+        on(
+            "GET /api/mail/messages/11111111-1111-4111-8111-111111111111/reply-draft",
+            200,
+            """{"draft":{"id":"44444444-4444-4444-8444-444444444444","account_id":"a1","folder":"Drafts","uid":17,
+            "uid_validity":3,"message_id":"<d@exemple.ch>","subject":"Re: Réunion de jeudi","from_email":"support@exemple.ch",
+            "to_addresses":[{"name":"Camille Rochat","email":"camille@exemple.ch"}],"cc_addresses":[],"bcc_addresses":[],
+            "in_reply_to":"<m2@exemple.ch>","thread_references":"<m2@exemple.ch>","thread_id":null,"has_attachments":false,
+            "attachments_complete":true},"body":{"html":null,"text":"Déjà écrit.\n","attachments":[]}}""",
+        )
+        vm.start(ComposeMode.Reply, "11111111-1111-4111-8111-111111111111", "Texte de l'assistant")
+        until("draft") { !it.loading }
+        assertEquals("Déjà écrit.\n\nTexte de l'assistant", vm.state.value.body.text)
     }
 
     private val aiSettings = """{"enabled":true,"source":"personal","instance":null,"provider":"mistral","model":null,"baseUrl":null,"hasKey":true,"translateTo":"fr",

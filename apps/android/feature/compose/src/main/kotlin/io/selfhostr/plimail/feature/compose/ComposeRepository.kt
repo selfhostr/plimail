@@ -7,7 +7,6 @@ import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.endpoints.MailApi
 import io.selfhostr.plimail.api.endpoints.MailSendApi
 import io.selfhostr.plimail.api.models.AccountWithAliases
-import io.selfhostr.plimail.api.models.AiSettings
 import io.selfhostr.plimail.api.models.CancelSendResult
 import io.selfhostr.plimail.api.models.CreateScheduledBody
 import io.selfhostr.plimail.api.models.ScheduledAccepted
@@ -21,6 +20,7 @@ import io.selfhostr.plimail.api.models.SendBody
 import io.selfhostr.plimail.api.models.SendOutcome
 import io.selfhostr.plimail.core.network.ServerUrlInterceptor
 import io.selfhostr.plimail.core.network.bodyOrThrow
+import io.selfhostr.plimail.core.network.isReady
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
@@ -50,6 +50,13 @@ class ComposeRepository @Inject constructor(
         if (prefs.undoSend == false) return 0
         return (prefs.undoSendDelay?.value ?: DEFAULT_UNDO_SECONDS).coerceIn(0, 30)
     }
+
+    /** The reply templates of the preferences (`replyTemplates`), as text; none when unset. */
+    suspend fun templates(): List<MailTemplate> =
+        auth.authGetPreferences().bodyOrThrow().replyTemplates.orEmpty().map { MailTemplate(it.id, it.name, signatureText(it.html)) }
+
+    /** The original as sanitized HTML with its inline images (`mailSend.getQuote`). */
+    suspend fun quote(id: String): io.selfhostr.plimail.api.models.Quote = send.mailSendGetQuote(id).bodyOrThrow()
 
     suspend fun message(id: String): MessageDetail = mail.mailGetMessage(id).bodyOrThrow()
 
@@ -106,15 +113,7 @@ class ComposeRepository @Inject constructor(
      * offered (`source` instance, `instance` set only when it is ready) or the user's provider has what it needs
      * (a stored key, an address, a model). Anything else hides "Assistant IA".
      */
-    suspend fun aiReady(): Boolean {
-        val s = ai.aiGetSettings().bodyOrThrow()
-        if (s.source == AiSettings.Source.INSTANCE) return s.enabled && s.instance != null
-        val provider = s.providers.firstOrNull { it.id == s.provider } ?: return false
-        return s.enabled &&
-            (!provider.needsKey || s.hasKey) &&
-            (!provider.needsBaseUrl || !s.baseUrl.isNullOrBlank()) &&
-            (provider.defaultModel != null || !s.model.isNullOrBlank())
-    }
+    suspend fun aiReady(): Boolean = ai.aiGetSettings().bodyOrThrow().isReady()
 
     suspend fun status(pendingId: String): HeldSendStatus = send.mailSendSendStatus(pendingId).bodyOrThrow()
 

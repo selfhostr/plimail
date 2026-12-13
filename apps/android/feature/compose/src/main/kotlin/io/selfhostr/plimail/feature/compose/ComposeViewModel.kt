@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.compose
 
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -66,6 +67,9 @@ class ComposeViewModel @Inject constructor(
 
     private var mode = ComposeMode.New
     private var sourceId: String? = null
+
+    /** Text the composer opens with (the assistant's reply), put in the body. */
+    private var initialText: String? = null
     private var started = false
     private var undoSeconds = ComposeRepository.DEFAULT_UNDO_SECONDS
     private var noSubjectConfirmed = false
@@ -89,14 +93,16 @@ class ComposeViewModel @Inject constructor(
     private val scheduleKey: String = UUID.randomUUID().toString()
 
     /** Opens the composer once for its destination; later calls (recomposition, rotation) do nothing. */
-    fun start(mode: ComposeMode, sourceId: String?) {
+    fun start(mode: ComposeMode, sourceId: String?, initialText: String? = null) {
         if (started) return
         started = true
+        this.initialText = initialText?.takeIf { it.isNotBlank() }
         this.mode = mode
         this.sourceId = sourceId?.takeIf { mode != ComposeMode.New }
         _state.update { it.copy(mode = mode) }
         load()
         checkAi()
+        loadTemplates()
     }
 
     fun retry() = load()
@@ -124,7 +130,7 @@ class ComposeViewModel @Inject constructor(
                     } catch (_: Exception) {
                         null // The snippet is quoted instead.
                     }
-                    startingDraft(mode, message, body, identities.map { it.email.lowercase() }.toSet(), identities)
+                    withServerQuote(startingDraft(mode, message, body, identities.map { it.email.lowercase() }.toSet(), identities), id)
                 } else {
                     StartingDraft()
                 }
@@ -140,6 +146,7 @@ class ComposeViewModel @Inject constructor(
                         cc = start.cc,
                         showCcBcc = start.cc.isNotEmpty(),
                         subject = start.subject,
+                        body = initialText?.let { text -> TextFieldValue(text, TextRange(text.length)) } ?: it.body,
                         quote = start.quote,
                         attachments = start.forwarded.map { f -> ComposeAttachment.Forwarded("f${keys.incrementAndGet()}", f) },
                         error = if (identities.isEmpty()) ComposeError.NoAccount else null,
@@ -151,6 +158,46 @@ class ComposeViewModel @Inject constructor(
                 _state.update { it.copy(loading = false, loadError = if (e is IOException) ComposeError.Network else ComposeError.LoadFailed) }
             }
         }
+    }
+
+    /**
+     * The original as HTML with its inline images, from `mailSend.getQuote`: the images leave as forwarded parts (with
+     * their `contentId`, no chip), and the files of a forward stay the chips of [start]. A failed call keeps the text quote.
+     */
+    private suspend fun withServerQuote(start: StartingDraft, id: String): StartingDraft {
+        val plain = start.quote ?: return start
+        val q = try {
+            repo.quote(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return start
+        }
+        val html = q.html?.takeIf { it.isNotBlank() } ?: return start
+        val inline = q.inline.map { ForwardedFile(id, it.part, it.contentId, it.propertySize.toLong(), it.contentId) }
+        val shown = inline.map { it.part }.toSet()
+        return start.copy(
+            quote = quoteWithOriginal(plain, html, forward = mode == ComposeMode.Forward),
+            forwarded = start.forwarded.filter { it.part !in shown } + inline,
+        )
+    }
+
+    private fun loadTemplates() {
+        viewModelScope.launch {
+            val found = try {
+                repo.templates()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList() // "Aucun modèle": nothing is lost by a failed read.
+            }
+            _state.update { it.copy(templates = found) }
+        }
+    }
+
+    /** "Modèles": the template's text goes into the message at the cursor. */
+    fun insertTemplate(template: MailTemplate) {
+        if (template.text.isNotBlank()) insert(template.text)
     }
 
     /** The reply draft saved earlier for message [id], or null (none, or the lookup failed: a fresh reply then). */
@@ -175,7 +222,8 @@ class ComposeViewModel @Inject constructor(
                 bcc = d.bcc,
                 showCcBcc = d.cc.isNotEmpty() || d.bcc.isNotEmpty(),
                 subject = d.subject,
-                body = TextFieldValue(d.body),
+                // A reply written by the assistant goes under what was already typed, never over it.
+                body = TextFieldValue(initialText?.let { text -> d.body.trimEnd().let { if (it.isEmpty()) text else "$it\n\n$text" } } ?: d.body),
                 // Only the reply headers: the quote is already in the text.
                 quote = Quote(text = "", html = "", inReplyTo = d.inReplyTo, references = d.references),
                 signatureInText = true,
@@ -723,7 +771,7 @@ class ComposeViewModel @Inject constructor(
     private fun ComposeUiState.uploadIds() = attachments.mapNotNull { (it as? ComposeAttachment.Upload)?.serverId }
 
     private fun ComposeUiState.forwardedParts() =
-        attachments.mapNotNull { (it as? ComposeAttachment.Forwarded)?.file?.let { f -> ForwardedAttachment(f.messageId, f.part) } }
+        attachments.mapNotNull { (it as? ComposeAttachment.Forwarded)?.file?.let { f -> ForwardedAttachment(f.messageId, f.part, f.contentId) } }
 
     private fun ComposeUiState.sendBody(undo: Int): SendBody {
         val identity = requireNotNull(from)

@@ -11,6 +11,8 @@ enum class SettingsError(@StringRes val message: Int) {
     Delete(R.string.settings_error_delete),
     NameRequired(R.string.settings_error_name_required),
     NotFound(R.string.settings_error_not_found),
+    Discover(R.string.settings_error_discover),
+    Test(R.string.settings_error_test),
 }
 
 internal fun Throwable.toSettingsError(fallback: SettingsError): SettingsError = when {
@@ -25,9 +27,12 @@ internal suspend fun <T> attempt(fallback: SettingsError, block: suspend () -> T
 } catch (e: kotlinx.coroutines.CancellationException) {
     throw e
 } catch (e: Exception) {
-    Result.failure(SettingsFailure(e.toSettingsError(fallback)))
+    Result.failure(SettingsFailure(e.toSettingsError(fallback), (e as? ApiException)?.payload?.error?.takeIf { it.isNotBlank() }))
 }
 
-internal class SettingsFailure(val error: SettingsError) : Exception(error.name)
+/** [detail] is the server's own sentence (a refused address, a failed login) when it gave one. */
+internal class SettingsFailure(val error: SettingsError, val detail: String? = null) : Exception(error.name)
+
+internal val Throwable.settingsDetail: String? get() = (this as? SettingsFailure)?.detail
 
 internal val Throwable.settingsError: SettingsError get() = (this as? SettingsFailure)?.error ?: SettingsError.Load

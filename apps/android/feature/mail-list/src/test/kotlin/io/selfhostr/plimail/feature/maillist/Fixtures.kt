@@ -66,6 +66,7 @@ fun row(
     account: String = ACCOUNT_A,
     count: Int = 1,
     unread: Int = if (read) 0 else 1,
+    labels: List<String> = emptyList(),
 ) = """{"id":"$id","uid":"1","folder":"INBOX","message_id":"<$id@x>","subject":"$subject","from_name":"$from",
   "from_email":"c@exemple.ch","to_addresses":[],"cc_addresses":null,"reply_to":null,"in_reply_to":null,
   "thread_references":null,"date":"$date","snippet":"Bonjour, je vous propose de décaler à 14 h.","is_read":$read,
@@ -73,7 +74,7 @@ fun row(
   "account_email":"noe@exemple.ch","account_color":"#7da9ff","delivery_addresses":null,"thread_id":"t-$id",
   "reply_from_name":null,"reply_from_email":null,"reply_subject":null,"category":null,"list_unsubscribe":null,
   "list_unsubscribe_post":null,"is_bulk":null,"reaction_emoji":null,"has_contact_photo":false,
-  "message_count":$count,"unread_count":$unread,"others_starred":false}"""
+  "message_count":$count,"unread_count":$unread,"others_starred":false,"labels":[${labels.joinToString(",") { "\"$it\"" }}]}"""
 
 fun list(vararg rows: String, next: String? = null) =
     """{"messages":[${rows.joinToString(",")}],"total":${rows.size},"threaded":true,"nextCursor":${next?.let { "\"$it\"" } ?: "null"}}"""
@@ -96,3 +97,10 @@ fun folder(account: String, path: String, name: String, special: String? = null,
  */
 suspend fun <T> kotlinx.coroutines.flow.Flow<T>.await(predicate: (T) -> Boolean): T =
     kotlinx.coroutines.withTimeout(5_000) { first(predicate) }
+
+const val LABEL_BILLS = "55555555-5555-4555-8555-555555555555"
+const val LABEL_WORK = "66666666-6666-4666-8666-666666666666"
+
+fun labels() = """{"labels":[
+  {"id":"$LABEL_BILLS","name":"Factures","color":"#ff8800","keyword":"k1","created_at":"2026-12-01T00:00:00.000Z"},
+  {"id":"$LABEL_WORK","name":"Travail","color":"#3366ff","keyword":"k2","created_at":"2026-12-01T00:00:00.000Z"}]}"""

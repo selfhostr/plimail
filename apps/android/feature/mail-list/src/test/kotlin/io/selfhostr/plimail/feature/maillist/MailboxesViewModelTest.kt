@@ -23,7 +23,7 @@ class MailboxesViewModelTest {
     private val mock = MockServer(token = "plmd_test")
     private val routes = Routes(mock)
     private val network = TestNetwork()
-    private val repo = MailRepository(mock.api(), mock.api(), MemoryMailCache(), network)
+    private val repo = MailRepository(mock.api(), mock.api(), mock.api(), MemoryMailCache(), network)
 
     @AfterEach
     fun close() = mock.close()
@@ -72,5 +72,17 @@ class MailboxesViewModelTest {
         routes.on("GET /api/accounts", 503, """{"error":"down"}""")
         val s = MailboxesViewModel(repo).state.await { it.failed }
         assertTrue(s.sections.isEmpty())
+    }
+
+    @Test
+    fun `the labels are listed and one opens the messages that hold it`() = runBlocking<Unit> {
+        routes.on("GET /api/accounts", 200, "[${account(ACCOUNT_A, "Noé", "noe@exemple.ch", "#7da9ff")}]")
+        routes.on("GET /api/accounts/$ACCOUNT_A/folders", 200, "[${folder(ACCOUNT_A, "INBOX", "INBOX")}]")
+        routes.on("GET /api/labels", 200, labels())
+        val vm = MailboxesViewModel(repo)
+        val s = vm.state.await { it.labels.size == 2 }
+        assertEquals(listOf("Factures", "Travail"), s.labels.map { it.name })
+        vm.showLabel(LABEL_WORK, "Travail")
+        assertEquals(Mailbox.Label(LABEL_WORK, "Travail"), repo.current.value)
     }
 }

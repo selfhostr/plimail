@@ -17,6 +17,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -27,16 +28,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /**
- * The sections of the bottom bar (Inbox.dc.html): Courrier, Agenda, Contacts, Réglages, and the Assistant when the
- * assistant is offered ([LocalAssistantAvailable]).
+ * The sections of the bottom bar (Inbox.dc.html): Courrier, Agenda, Tâches (only when the user turned tasks on),
+ * Contacts, Réglages, and the Assistant when the assistant is offered ([LocalAssistantAvailable]).
  */
-enum class MainTab { Mail, Agenda, Contacts, Assistant, Settings }
+enum class MainTab { Mail, Agenda, Tasks, Contacts, Assistant, Settings }
 
 /**
  * Whether the assistant is turned on and configured for this user (`ai.getSettings`): the app provides it above
  * the NavHost. False hides its tab and its entry in the reader, so nothing of it shows until it can answer.
  */
 val LocalAssistantAvailable = staticCompositionLocalOf { false }
+
+/**
+ * Whether the bottom bar shows « Tâches » (`tasksEnabled` of the preferences, off by default). The app provides
+ * it above the NavHost, so no screen has to pass it to [MainTabBar].
+ */
+val LocalTasksTab = compositionLocalOf { false }
 
 /** One entry of [PlimailTabBar]: its label comes from the calling module's strings; [selectedIcon] when current. */
 data class TabItem(val tab: MainTab, val label: String, val icon: ImageVector, val selectedIcon: ImageVector = icon)
@@ -74,15 +81,17 @@ fun PlimailTabBar(items: List<TabItem>, selected: MainTab, onSelect: (MainTab) -
 }
 
 /**
- * The bottom bar of the four top-level screens (Courrier, Agenda, Contacts, Réglages), the same on each: a
+ * The bottom bar of the top-level screens (Courrier, Agenda, Tâches, Contacts, Réglages), the same on each: a
  * screen only says which tab it is.
  */
 @Composable
 fun MainTabBar(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifier = Modifier) {
     val assistant = LocalAssistantAvailable.current
+    val tasks = LocalTasksTab.current
     val items = listOfNotNull(
         TabItem(MainTab.Mail, stringResource(R.string.tab_mail), Symbols.Mail, Symbols.MailFilled),
         TabItem(MainTab.Agenda, stringResource(R.string.tab_agenda), Symbols.CalendarMonth, Symbols.CalendarMonthFilled),
+        if (tasks) TabItem(MainTab.Tasks, stringResource(R.string.tab_tasks), PlimailIcons.TaskCircle, PlimailIcons.TaskCircleFilled) else null,
         TabItem(MainTab.Contacts, stringResource(R.string.tab_contacts), Symbols.Person, Symbols.PersonFilled),
         if (assistant) TabItem(MainTab.Assistant, stringResource(R.string.tab_assistant), Symbols.Assistant) else null,
         TabItem(MainTab.Settings, stringResource(R.string.tab_settings), Symbols.Settings, Symbols.SettingsFilled),

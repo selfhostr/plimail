@@ -600,7 +600,7 @@ private fun MoreSheet(message: ReaderMessage, onDismiss: () -> Unit, onAssistant
                     onDismiss(); actions.askUnsubscribe()
                 }
             }
-            if (LocalAssistantAvailable.current) SheetItem(ReadIcons.Assistant, stringResource(R.string.read_action_assistant), onAssistant)
+            if (LocalAssistantAvailable.current) SheetItem(ReadIcons.Assistant, stringResource(R.string.read_action_assistant), onClick = onAssistant)
         }
     }
 }

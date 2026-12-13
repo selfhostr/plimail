@@ -60,7 +60,6 @@ interface MailboxesActions {
     fun showUnified() {}
     fun showFolder(accountId: String, path: String) {}
     fun showLabel(id: String, name: String) {}
-    fun showLabel(id: String, name: String) = repo.select(Mailbox.Label(id, name))
 
     fun toggleHidden(accountId: String) {}
     fun retry() {}
@@ -129,6 +128,8 @@ class MailboxesViewModel @Inject constructor(private val repo: MailRepository) :
     fun showUnified() = repo.select(Mailbox.Unified)
 
     fun showFolder(accountId: String, path: String) = repo.select(Mailbox.Folder(accountId, path))
+
+    fun showLabel(id: String, name: String) = repo.select(Mailbox.Label(id, name))
 
     fun toggleHidden(accountId: String) = expanded.update { if (accountId in it) it - accountId else it + accountId }
 }

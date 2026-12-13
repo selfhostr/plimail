@@ -102,6 +102,106 @@ describe('delete an account', () => {
   });
 });
 
+describe('JMAP accounts', () => {
+  it('marks a JMAP account read-only with its explanation', async () => {
+    server.use(
+      http.get('*/api/accounts', () =>
+        HttpResponse.json(
+          fx.accounts.map((acc, i) => ({ ...acc, aliases: [], ...(i === 0 && { protocol: 'jmap' }) })),
+        ),
+      ),
+    );
+    const { list } = await open();
+    const first = fx.accounts[0];
+    const row = rowOf(list, first?.name ?? '');
+    const badge = within(row).getByText('Lecture seule');
+    expect(badge.getAttribute('title')).toMatch(/Compte JMAP : la lecture fonctionne/);
+    expect(within(rowOf(list, fx.accounts[1]?.name ?? '')).queryByText('Lecture seule')).toBeNull();
+  });
+
+  async function openJmap(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole('button', { name: 'Ajouter un compte' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ajouter un compte mail' });
+    await user.click(within(dialog).getByRole('radio', { name: 'JMAP' }));
+    return dialog;
+  }
+
+  it('tests and creates a JMAP account with no IMAP or SMTP field', async () => {
+    const { user, list } = await open();
+    const dialog = await openJmap(user);
+    expect(within(dialog).queryByRole('button', { name: 'Détecter les réglages' })).toBeNull();
+    expect(within(dialog).queryByRole('textbox', { name: 'Serveur IMAP' })).toBeNull();
+    expect(within(dialog).getByText(/Laisser vide pour la découverte automatique/)).toBeTruthy();
+    await user.type(within(dialog).getByRole('textbox', { name: 'Adresse e-mail' }), 'lea@jmap.test');
+    await user.type(within(dialog).getByRole('textbox', { name: 'Nom du compte' }), 'Lea JMAP');
+    await user.type(within(dialog).getByLabelText('Mot de passe'), 'secret');
+    await user.click(within(dialog).getByRole('button', { name: 'Tester la connexion' }));
+    const result = await within(dialog).findByRole('list', { name: 'Test de connexion' });
+    expect(within(result).getByText(/Compte JMAP : Connecté/)).toBeTruthy();
+    expect(within(result).getByText(/Session trouvée : https:\/\/jmap\.test\/jmap\/session/)).toBeTruthy();
+    const sent = calls('accounts.test')[0]?.body as Record<string, unknown>;
+    expect(sent).toMatchObject({
+      protocol: 'jmap',
+      email_address: 'lea@jmap.test',
+      auth_user: 'lea@jmap.test',
+      auth_pass: 'secret',
+    });
+    for (const k of ['imap_host', 'imap_port', 'smtp_host', 'jmap_token', 'jmap_session_url'])
+      expect(sent).not.toHaveProperty(k);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+    await waitFor(() => expect(nestedDialog()).toBeNull());
+    const made = calls('accounts.create')[0]?.body as Record<string, unknown>;
+    expect(made).toMatchObject({ protocol: 'jmap', name: 'Lea JMAP', auth_pass: 'secret' });
+    expect(made).not.toHaveProperty('imap_host');
+    expect(made).not.toHaveProperty('smtp_host');
+    expect(calls('dav.discover')).toHaveLength(0);
+    expect(await within(list).findByText('Lecture seule', { selector: 'span' })).toBeTruthy();
+  });
+
+  it('signs in with an API token and a session URL instead of a password', async () => {
+    const { user } = await open();
+    const dialog = await openJmap(user);
+    await user.type(within(dialog).getByRole('textbox', { name: 'Adresse e-mail' }), 'lea@jmap.test');
+    await user.type(within(dialog).getByRole('textbox', { name: 'Nom du compte' }), 'Lea');
+    await user.type(
+      within(dialog).getByRole('textbox', { name: /URL de session JMAP/ }),
+      'https://mail.jmap.test',
+    );
+    await user.click(within(dialog).getByRole('radio', { name: "Jeton d'API" }));
+    expect(within(dialog).queryByLabelText('Mot de passe')).toBeNull();
+    await user.type(
+      within(dialog).getByLabelText("Jeton d'API", { selector: 'input[type=password]' }),
+      'tok123',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Tester la connexion' }));
+    await within(dialog).findByRole('list', { name: 'Test de connexion' });
+    const sent = calls('accounts.test')[0]?.body as Record<string, unknown>;
+    expect(sent).toMatchObject({
+      protocol: 'jmap',
+      jmap_session_url: 'https://mail.jmap.test',
+      jmap_token: 'tok123',
+    });
+    expect(sent).not.toHaveProperty('auth_pass');
+    expect(sent).not.toHaveProperty('auth_user');
+  });
+
+  it('shows the server error when the account cannot be created', async () => {
+    const { user } = await open();
+    const dialog = await openJmap(user);
+    await user.type(within(dialog).getByRole('textbox', { name: 'Adresse e-mail' }), 'lea@jmap.test');
+    await user.type(within(dialog).getByRole('textbox', { name: 'Nom du compte' }), 'Lea');
+    await user.type(
+      within(dialog).getByRole('textbox', { name: /URL de session JMAP/ }),
+      'https://introuvable.test',
+    );
+    await user.type(within(dialog).getByLabelText('Mot de passe'), 'secret');
+    // The test finds no session but signs in: pass it, then creation is refused.
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
+    expect(await within(dialog).findByText(/JMAP: no session found/)).toBeTruthy();
+  });
+});
+
 describe('add an account', () => {
   async function fillAndDetect(user: ReturnType<typeof userEvent.setup>, email: string) {
     await user.click(screen.getByRole('button', { name: 'Ajouter un compte' }));

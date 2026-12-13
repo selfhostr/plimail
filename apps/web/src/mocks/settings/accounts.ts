@@ -100,8 +100,12 @@ export const accountsHandlers: RequestHandler[] = [
     accountCalls.push({ route: 'accounts.create', body: b });
     const tpl = fx.accounts[0];
     if (!tpl) throw new Error('no fixture account');
+    if (b.protocol === 'jmap' && String(b.jmap_session_url ?? '').includes('introuvable'))
+      return fail(400, 'JMAP: no session found for this server');
+    const isJmap = b.protocol === 'jmap';
     const acc: MailAccount = {
       ...tpl,
+      protocol: isJmap ? 'jmap' : 'imap',
       id: uid(next++),
       name: String(b.name),
       email_address: String(b.email_address),
@@ -117,6 +121,7 @@ export const accountsHandlers: RequestHandler[] = [
       sort_order: mail.length,
       aliases: [],
     };
+    if (isJmap) Object.assign(acc, { imap_host: null, smtp_host: null });
     passwords[acc.id] = String(b.auth_pass ?? '');
     created.add(acc.id);
     mail = [...mail, acc];
@@ -171,6 +176,18 @@ export const accountsHandlers: RequestHandler[] = [
   mockRoute(route('accounts.test'), async ({ request }) => {
     const b = await body<Body>(request);
     accountCalls.push({ route: 'accounts.test', body: b });
+    if (b.protocol === 'jmap') {
+      const url = String(b.jmap_session_url ?? '');
+      const bad = b.auth_pass === 'wrong' || b.jmap_token === 'wrong';
+      return {
+        ok: true,
+        protocol: 'jmap',
+        jmap: bad ? { ok: false, code: 'auth_failed', error: 'Unauthorized' } : { ok: true },
+        session_url: url.includes('introuvable')
+          ? null
+          : url || `https://${String(b.email_address).split('@')[1]}/jmap/session`,
+      };
+    }
     const saved = typeof b.accountId === 'string' ? find(b.accountId) : undefined;
     if (typeof b.accountId === 'string' && !saved) return fail(404, 'Account not found');
     const pass = typeof b.auth_pass === 'string' ? b.auth_pass : saved ? passwords[saved.id] : '';

@@ -18,7 +18,6 @@ import io.selfhostr.plimail.api.endpoints.PushApi
 import io.selfhostr.plimail.api.endpoints.SearchApi
 import io.selfhostr.plimail.api.endpoints.SenderFaviconsApi
 import io.selfhostr.plimail.api.endpoints.AutoreplyApi
-import io.selfhostr.plimail.api.endpoints.LabelsApi
 import io.selfhostr.plimail.api.endpoints.RulesApi
 import io.selfhostr.plimail.api.endpoints.SignaturesApi
 import io.selfhostr.plimail.api.endpoints.SyncApi
@@ -91,10 +90,6 @@ object NetworkModule {
     @Provides
     @Singleton
     fun rulesApi(retrofit: Retrofit): RulesApi = retrofit.create(RulesApi::class.java)
-
-    @Provides
-    @Singleton
-    fun labelsApi(retrofit: Retrofit): LabelsApi = retrofit.create(LabelsApi::class.java)
 
     @Provides
     @Singleton

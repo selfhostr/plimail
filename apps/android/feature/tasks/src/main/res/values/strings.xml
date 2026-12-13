@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
+    <!-- Tâches (as the web and the iOS Tâches screen) -->
+    <string name="tasks_title">Tâches</string>
+    <string name="tasks_new">Nouvelle tâche</string>
+    <string name="tasks_edit">Modifier la tâche</string>
+    <string name="tasks_filter_all">Toutes</string>
+    <string name="tasks_filter_done">Terminées</string>
+    <string name="tasks_empty">Aucune tâche.</string>
+    <string name="tasks_unreadable">Impossible de lire : %1$s</string>
+    <string name="tasks_today">Aujourd\'hui</string>
+    <string name="tasks_tomorrow">Demain</string>
+    <string name="tasks_complete">Terminer</string>
+    <string name="tasks_reopen">Rouvrir</string>
+    <string name="tasks_read_only">Lecture seule</string>
+    <string name="tasks_toast_done">Tâche terminée</string>
+    <string name="tasks_toast_deleted">Tâche supprimée</string>
+    <string name="tasks_error_load">Impossible de charger les tâches.</string>
+    <string name="tasks_error_network">Le serveur ne répond pas. Vérifiez votre connexion.</string>
+    <string name="tasks_error_save">L\'enregistrement a échoué.</string>
+    <string name="tasks_error_read_only">Cette liste est en lecture seule.</string>
+    <string name="tasks_error_conflict">Cette tâche a changé sur le serveur : la liste est rechargée.</string>
+    <string name="tasks_retry">Réessayer</string>
+    <string name="tasks_cancel">Annuler</string>
+    <string name="tasks_close">Fermer</string>
+    <string name="tasks_save">Enregistrer</string>
+    <string name="tasks_add">Ajouter</string>
+    <string name="tasks_delete">Supprimer</string>
+    <string name="tasks_delete_task">Supprimer la tâche</string>
+    <string name="tasks_field_title">Titre</string>
+    <string name="tasks_field_title_placeholder">Que faut-il faire ?</string>
+    <string name="tasks_field_notes">Notes</string>
+    <string name="tasks_field_due">Échéance</string>
+    <string name="tasks_field_due_none">Aucune</string>
+    <string name="tasks_field_due_clear">Retirer l\'échéance</string>
+    <string name="tasks_field_list">Liste</string>
+    <string name="tasks_date_ok">OK</string>
+</resources>

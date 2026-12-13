@@ -21,7 +21,8 @@ import org.gradle.api.tasks.TaskAction
  *    `toString()` (`StringValue(value=a)`), while a list is sent as one `name=value` per item.
  * 3. An optional nullable property of a PATCH request body gets `x-plimail-patch: true`, which
  *    `core/network/openapi-templates/data_class_opt_var.mustache` types as `Patch<T>` (absent, `null` or a
- *    value) instead of `T? = null`, which cannot send the `null` that clears a field.
+ *    value) instead of `T? = null`, which cannot send the `null` that clears a field. The same goes for the PUT
+ *    routes of [PARTIAL_PUTS], which are partial updates too (a field left out keeps its value, `null` clears it).
  */
 @CacheableTask
 abstract class PrepareOpenApiSpec : DefaultTask() {
@@ -59,7 +60,10 @@ internal class OpenApiPrep(private val spec: MutableMap<String, Any?>, private v
             if (ops.keys.any { it in METHODS }) keptPaths[path] = ops.mapValues { (method, op) -> if (method in METHODS) withListParams(op as Map<String, Any?>) else op }
         }
         spec["paths"] = keptPaths
-        keptPaths.values.forEach { item -> ((item as Map<String, Any?>)["patch"] as? Map<String, Any?>)?.let(::markPatchBody) }
+        keptPaths.values.forEach { item ->
+            ((item as Map<String, Any?>)["patch"] as? Map<String, Any?>)?.let(::markPatchBody)
+            (item["put"] as? Map<String, Any?>)?.takeIf { it["operationId"] in PARTIAL_PUTS }?.let(::markPatchBody)
+        }
         val reached = linkedSetOf<String>()
         collectRefs(keptPaths, reached)
         (spec["components"] as MutableMap<String, Any?>)["schemas"] = schemas.filterKeys { it in reached }.toSortedMap()
@@ -118,6 +122,9 @@ internal class OpenApiPrep(private val spec: MutableMap<String, Any?>, private v
     private companion object {
         const val REF = "#/components/schemas/"
         const val PATCH_MARK = "x-plimail-patch"
+
+        /** PUT operations that update only what the body holds, by `operationId`. Add one here, not every PUT. */
+        val PARTIAL_PUTS = setOf("tasks_updateTask")
         val METHODS = setOf("get", "post", "put", "patch", "delete")
     }
 }

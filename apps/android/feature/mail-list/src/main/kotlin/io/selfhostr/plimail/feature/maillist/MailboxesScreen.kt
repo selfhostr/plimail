@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -46,6 +47,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.FontSize
+import io.selfhostr.plimail.core.designsystem.LabelOption
 import io.selfhostr.plimail.core.designsystem.PlimailIcons
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.SecondaryButton
@@ -63,6 +65,10 @@ fun MailboxesRoute(onDone: () -> Unit, viewModel: MailboxesViewModel = hiltViewM
         }
         override fun showFolder(accountId: String, path: String) {
             viewModel.showFolder(accountId, path)
+            onDone()
+        }
+        override fun showLabel(id: String, name: String) {
+            viewModel.showLabel(id, name)
             onDone()
         }
         override fun toggleHidden(accountId: String) = viewModel.toggleHidden(accountId)
@@ -120,6 +126,7 @@ fun MailboxesScreen(state: MailboxesUiState, actions: MailboxesActions) {
                 }
                 else -> items(state.sections, key = { it.chip.id }) { section -> AccountBlock(section, state.current, actions) }
             }
+            if (state.labels.isNotEmpty()) item(key = "labels") { LabelsBlock(state.labels, state.current, actions) }
         }
         Spacer(Modifier.navigationBarsPadding())
     }
@@ -172,6 +179,33 @@ private fun AccountBlock(section: AccountSection, current: Mailbox, actions: Mai
                         FolderRow(f, accountId, current, last = i == section.hidden.lastIndex, actions)
                     }
                 }
+            }
+        }
+    }
+}
+
+/** « Étiquettes »: each one opens the messages that hold it, in every account. */
+@Composable
+private fun LabelsBlock(labels: List<LabelOption>, current: Mailbox, actions: MailboxesActions) {
+    val colors = PlimailTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s3)) {
+        Text(
+            stringResource(R.string.mailboxes_labels),
+            style = TextStyle(fontSize = FontSize.md, fontWeight = FontWeight.Medium),
+            color = colors.ink2,
+            modifier = Modifier.padding(horizontal = Space.s2).semantics { heading() },
+        )
+        Card {
+            labels.forEachIndexed { i, label ->
+                CardRow(
+                    label = label.name,
+                    count = 0,
+                    selected = (current as? Mailbox.Label)?.id == label.id,
+                    height = 48,
+                    last = i == labels.lastIndex,
+                    onClick = { actions.showLabel(label.id, label.name) },
+                    icon = { Box(Modifier.size(10.dp).clip(CircleShape).background(label.color?.let(::Color) ?: colors.ink3)) },
+                )
             }
         }
     }

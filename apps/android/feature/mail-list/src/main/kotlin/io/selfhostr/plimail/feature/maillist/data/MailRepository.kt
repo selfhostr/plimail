@@ -2,6 +2,7 @@ package io.selfhostr.plimail.feature.maillist.data
 
 import android.util.Log
 import io.selfhostr.plimail.api.endpoints.AccountsApi
+import io.selfhostr.plimail.api.endpoints.LabelsApi
 import io.selfhostr.plimail.api.endpoints.MailApi
 import io.selfhostr.plimail.api.models.AccountWithAliases
 import io.selfhostr.plimail.api.models.MailArchiveThreadsRequest
@@ -10,10 +11,13 @@ import io.selfhostr.plimail.api.models.MailBulkMoveRequest
 import io.selfhostr.plimail.api.models.MailBulkReadRequest
 import io.selfhostr.plimail.api.models.MailBulkStarRequest
 import io.selfhostr.plimail.api.models.MailFolder
+import io.selfhostr.plimail.api.models.MailLabel
+import io.selfhostr.plimail.api.models.MailLabelApplyBody
 import io.selfhostr.plimail.api.models.MailSyncFolderRequest
 import io.selfhostr.plimail.api.models.MailSyncNowRequest
 import io.selfhostr.plimail.api.models.MailThreadInFolder
 import io.selfhostr.plimail.core.database.MailCache
+import io.selfhostr.plimail.core.designsystem.withLabels
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.NetworkMonitor
 import io.selfhostr.plimail.core.network.PlimailHttp
@@ -38,7 +42,7 @@ data class MailPage(val rows: List<MailRow>, val nextCursor: String?, val total:
     val endReached: Boolean get() = nextCursor == null
 }
 
-enum class MailAction { Read, Unread, Star, Unstar, Archive, Delete, Junk }
+enum class MailAction { Read, Unread, Star, Unstar, Archive, Delete, Junk, NotSpam, Label }
 
 /**
  * Why an action did not happen, worded by the screen (the web's `actionError`). [Offline]: the phone has no
@@ -60,6 +64,7 @@ data class MailFailure(val action: MailAction, val reason: FailReason, val count
 class MailRepository @Inject constructor(
     private val mail: MailApi,
     private val accountsApi: AccountsApi,
+    private val labelsApi: LabelsApi,
     private val cache: MailCache,
     network: NetworkMonitor,
 ) {
@@ -80,6 +85,11 @@ class MailRepository @Inject constructor(
 
     private val _folders = MutableStateFlow<Map<String, List<MailFolder>>>(emptyMap())
     val folders: StateFlow<Map<String, List<MailFolder>>> = _folders.asStateFlow()
+
+    private val _labels = MutableStateFlow<List<MailLabel>>(emptyList())
+
+    /** The user's labels (`labels.list`); empty until the server answered. */
+    val labels: StateFlow<List<MailLabel>> = _labels.asStateFlow()
 
     private val _unreadTotal = MutableStateFlow<Int?>(null)
     val unreadTotal: StateFlow<Int?> = _unreadTotal.asStateFlow()
@@ -110,6 +120,7 @@ class MailRepository @Inject constructor(
         _hidden.value = emptySet()
         _accounts.value = null
         _folders.value = emptyMap()
+        _labels.value = emptyList()
         _unreadTotal.value = null
         caching.withLock {
             generation++
@@ -150,6 +161,10 @@ class MailRepository @Inject constructor(
         val list = mail.mailListFolders(accountId).bodyOrThrow()
         _folders.update { it + (accountId to list) }
         keep(gen) { cache.putValue(foldersKey(accountId), accountId, PlimailHttp.json.encodeToString(ListSerializer(MailFolder.serializer()), list)) }
+    }
+
+    suspend fun refreshLabels() {
+        _labels.value = labelsApi.labelsList().bodyOrThrow().labels
     }
 
     suspend fun refreshUnread() {
@@ -212,6 +227,7 @@ class MailRepository @Inject constructor(
         val res = mail.mailListMessages(
             accountId = folder?.accountId,
             folder = folder?.path,
+            label = (mailbox as? Mailbox.Label)?.id,
             limit = PAGE_SIZE,
             threaded = if (flat(folder)) null else "true",
             cursor = cursor,
@@ -222,7 +238,7 @@ class MailRepository @Inject constructor(
     /** Asks the server to sync now (`mail.syncNow` or `mail.syncFolder`); 429 past 20 a minute, as the web. */
     suspend fun sync(mailbox: Mailbox) {
         when (mailbox) {
-            Mailbox.Unified -> mail.mailSyncNow(MailSyncNowRequest()).bodyOrThrow()
+            Mailbox.Unified, is Mailbox.Label -> mail.mailSyncNow(MailSyncNowRequest()).bodyOrThrow()
             is Mailbox.Folder -> mail.mailSyncFolder(MailSyncFolderRequest(mailbox.accountId, mailbox.path)).bodyOrThrow()
         }
     }
@@ -384,36 +400,69 @@ class MailRepository @Inject constructor(
     }
 
     /**
-     * Moves the rows to the junk folder of their account (`mail.bulkMove`, one call per account: a folder is
-     * an account's). Like archive, the rows stay hidden until the server answered; an account without a junk
-     * folder leaves its rows where they were and says so.
+     * « Indésirable » (`mail.markSpam`, one call per message: the server picks the junk folder of the message's
+     * account). Like archive, the rows stay hidden until the server answered; an account without a junk folder
+     * (422) leaves its rows where they were and says so.
      */
-    suspend fun junk(ids: List<String>) {
+    suspend fun junk(ids: List<String>) = moveToSpamState(ids, MailAction.Junk) { mail.mailMarkSpam(it).bodyOrThrow() }
+
+    /** « Pas un spam » (`mail.markHam`): the server puts the messages back in the inbox of their account. */
+    suspend fun notSpam(ids: List<String>) = moveToSpamState(ids, MailAction.NotSpam) { mail.mailMarkHam(it).bodyOrThrow() }
+
+    private suspend fun moveToSpamState(ids: List<String>, action: MailAction, send: suspend (String) -> Unit) {
         _hidden.update { it + ids }
         try {
-            val byAccount = snapshot(ids).values.groupBy { it.accountId }
-            val moved = HashSet<String>()
+            val moved = ArrayList<String>()
             var noFolder = 0
-            for ((account, rows) in byAccount) {
-                if (_folders.value[account] == null) refreshFolders(account)
-                val junk = _folders.value[account]?.firstOrNull { it.kind() == FolderKind.Junk }
-                if (junk == null) {
-                    noFolder += rows.size
-                    continue
+            var other: Exception? = null
+            for (id in ids) {
+                try {
+                    send(id)
+                    moved += id
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: ApiException) {
+                    if (e.status == 422) noFolder++ else {
+                        other = e
+                        break
+                    }
+                } catch (e: Exception) {
+                    other = e
+                    break
                 }
-                moved += mail.mailBulkMove(MailBulkMoveRequest(ids = rows.map { it.id }, folder = junk.path)).bodyOrThrow().moved
             }
             dropRows(moved)
             val failed = ids.size - moved.size
-            if (failed > 0) {
-                _failures.emit(MailFailure(MailAction.Junk, if (noFolder > 0) FailReason.NoJunkFolder else FailReason.Other, failed))
+            when {
+                other != null -> fail(action, other, failed)
+                failed > 0 -> _failures.emit(MailFailure(action, FailReason.NoJunkFolder, failed))
             }
+        } finally {
+            _hidden.update { it - ids.toSet() }
+        }
+    }
+
+    /**
+     * Puts and takes labels (`labels.apply`): the rows change at once, the ones the server refused (or all of them
+     * on a failed call) go back. A list of one label is read again, as a message that lost the label leaves it.
+     */
+    suspend fun applyLabels(ids: List<String>, add: List<String>, remove: List<String>) {
+        if (add.isEmpty() && remove.isEmpty()) return
+        val before = snapshot(ids)
+        editRows(ids) { it.copy(labels = withLabels(it.labels, add, remove)) }
+        try {
+            val res = labelsApi.labelsApply(MailLabelApplyBody(ids = ids, add = add.ifEmpty { null }, remove = remove.ifEmpty { null })).bodyOrThrow()
+            val failed = res.failed.map { it.id }
+            if (failed.isNotEmpty()) {
+                restore(before.filterKeys { it in failed })
+                _failures.emit(MailFailure(MailAction.Label, FailReason.Other, failed.size))
+            }
+            (current.value as? Mailbox.Label)?.let { runCatching { loadFirst(it) } }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            fail(MailAction.Junk, e, ids.size)
-        } finally {
-            _hidden.update { it - ids.toSet() }
+            restore(before)
+            fail(MailAction.Label, e, ids.size)
         }
     }
 
@@ -503,6 +552,7 @@ internal val Mailbox.key: String
     get() = when (this) {
         Mailbox.Unified -> "unified"
         is Mailbox.Folder -> "folder:$accountId:$path"
+        is Mailbox.Label -> "label:$id"
     }
 
 /** The account a list belongs to; null for the unified inbox, which mixes them. */

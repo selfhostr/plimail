@@ -30,6 +30,8 @@ data class MailRow(
     val unreadCount: Int? = null,
     /** Threaded rows only: another listed row of the thread is starred. */
     val othersStarred: Boolean? = null,
+    /** Ids of the labels the message holds (`labels.list`); not kept on the phone. */
+    val labels: List<String> = emptyList(),
 ) {
     /** Unread as the web draws it: a thread row while any listed message of it is, a flat row by its flag. */
     val unread: Boolean get() = unreadCount?.let { it > 0 } ?: !isRead
@@ -72,13 +74,13 @@ private fun ThreadListItem.toRow() = MailRow(
     id = id, folder = folder, accountId = accountId, accountColor = accountColor, subject = subject,
     fromName = fromName, fromEmail = fromEmail, date = date, snippet = snippet, isRead = isRead,
     isStarred = isStarred, hasAttachments = hasAttachments, threadId = threadId, messageCount = messageCount,
-    unreadCount = unreadCount, othersStarred = othersStarred,
+    unreadCount = unreadCount, othersStarred = othersStarred, labels = labels.orEmpty(),
 )
 
 private fun MessageListItem.toRow() = MailRow(
     id = id, folder = folder, accountId = accountId, accountColor = accountColor, subject = subject,
     fromName = fromName, fromEmail = fromEmail, date = date, snippet = snippet, isRead = isRead,
-    isStarred = isStarred, hasAttachments = hasAttachments,
+    isStarred = isStarred, hasAttachments = hasAttachments, labels = labels.orEmpty(),
 )
 
 internal fun MailRow.toCached() = CachedRow(

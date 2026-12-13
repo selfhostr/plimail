@@ -3,9 +3,11 @@ package io.selfhostr.plimail.feature.mailread
 import androidx.compose.ui.graphics.ImageBitmap
 import io.selfhostr.plimail.api.models.AttachmentInfo
 import io.selfhostr.plimail.api.models.MailAddress
+import io.selfhostr.plimail.api.models.MailUnsubscribeResult
 import io.selfhostr.plimail.api.models.MessageBody
 import io.selfhostr.plimail.api.models.MessageDetail
 import io.selfhostr.plimail.api.models.ThreadMessage
+import io.selfhostr.plimail.core.designsystem.LabelOption
 import java.io.File
 import java.time.Instant
 
@@ -31,7 +33,17 @@ data class ReaderMessage(
     val isRead: Boolean,
     val isStarred: Boolean,
     val isDraft: Boolean = false,
+    /** Ids of the labels the message holds; only the opened message (from `mail.getMessage`) carries them. */
+    val labelIds: List<String> = emptyList(),
+    /** The message has a `List-Unsubscribe` header: « Se désabonner » is offered. */
+    val canUnsubscribe: Boolean = false,
+    /** The user already unsubscribed (`unsubscribed_at`). */
+    val unsubscribed: Boolean = false,
 ) {
+    /** The message sits in a junk folder: « Pas un spam » puts it back. */
+    val inJunk: Boolean
+        get() = folder.lowercase().let { it == "junk" || it == "spam" || it.endsWith(".junk") || it.endsWith("/junk") }
+
     /** The account's own address is among the recipients ("À moi"). */
     val toMe: Boolean get() = (to + cc).any { it.email.equals(accountEmail, ignoreCase = true) }
     val senderLabel: String get() = fromName?.takeIf { it.isNotBlank() } ?: fromEmail.orEmpty()
@@ -79,7 +91,7 @@ sealed interface DownloadState {
 enum class ReadError { NotFound, Network, ServerBusy, Unknown }
 
 /** A short message in the snackbar. [Offline]: an action refused because the phone has no network. */
-enum class ReadNotice { ActionFailed, DownloadFailed, NoApp, Offline }
+enum class ReadNotice { ActionFailed, DownloadFailed, NoApp, Offline, Unsubscribed, UnsubscribePage, UnsubscribeMail, UnsubscribeNone, LabelsFailed }
 
 data class FolderChoice(val path: String, val name: String)
 
@@ -110,8 +122,17 @@ data class ReadUiState(
     /** An action on the message is running: the action bar waits. */
     val busy: Boolean = false,
     val notice: ReadNotice? = null,
+    /** The user's labels (`labels.list`), to draw the chips and fill the picker. */
+    val labels: List<LabelOption> = emptyList(),
+    val labelSheet: Boolean = false,
+    /** « Se désabonner » waits for the confirmation. */
+    val confirmUnsubscribe: Boolean = false,
 ) {
     val message: ReaderMessage? get() = thread.firstOrNull { it.id == messageId }
+
+    /** The chips of the opened message: its labels the user still has. */
+    val messageLabels: List<LabelOption>
+        get() = message?.labelIds.orEmpty().mapNotNull { id -> labels.firstOrNull { it.id == id } }
 }
 
 sealed interface ReadEvent {
@@ -130,6 +151,7 @@ internal fun MessageDetail.toReader() = ReaderMessage(
     id = id, accountId = accountId, accountEmail = accountEmail, folder = folder, subject = subject,
     fromName = fromName, fromEmail = fromEmail, to = toAddresses.addresses(), cc = ccAddresses.addresses(),
     replyTo = replyTo.addresses(), date = date.instant(), snippet = snippet, isRead = isRead, isStarred = isStarred,
+    labelIds = labels.orEmpty(), canUnsubscribe = !listUnsubscribe.isNullOrBlank(), unsubscribed = unsubscribedAt != null,
 )
 
 internal fun ThreadMessage.toReader() = ReaderMessage(
@@ -147,3 +169,24 @@ internal fun MessageBody.toReader(remoteImagesRequested: Boolean) = ReaderBody(
     imagesHidden = hasBlockedRemoteImages,
     remoteImagesRequested = remoteImagesRequested,
 )
+
+/** What `mail.unsubscribe` did: nothing to do (one click), a page to open, a mail to send, or nothing to go on. */
+internal sealed interface UnsubscribeOutcome {
+    data object OneClick : UnsubscribeOutcome
+    data class Page(val url: String) : UnsubscribeOutcome
+    data class Mail(val address: String) : UnsubscribeOutcome
+    data object None : UnsubscribeOutcome
+}
+
+internal fun MailUnsubscribeResult.toOutcome(): UnsubscribeOutcome = when (this) {
+    is MailUnsubscribeResult.MailUnsubscribeResultAnyOf1Value -> UnsubscribeOutcome.OneClick
+    is MailUnsubscribeResult.MailUnsubscribeResultAnyOfValue -> {
+        val page = value.url?.takeIf { it.isNotBlank() }
+        val mail = value.mailto?.takeIf { it.isNotBlank() }
+        when {
+            page != null -> UnsubscribeOutcome.Page(page)
+            mail != null -> UnsubscribeOutcome.Mail(if (mail.startsWith("mailto:", ignoreCase = true)) mail else "mailto:$mail")
+            else -> UnsubscribeOutcome.None
+        }
+    }
+}

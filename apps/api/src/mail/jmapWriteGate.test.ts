@@ -98,6 +98,22 @@ describe('writes to a JMAP account', () => {
     expect((await q('SELECT count(*)::int AS n FROM messages'))[0].n).toBe(2);
   });
 
+  it('judges a conversation by its own account: an IMAP one sharing a thread id with JMAP mail goes through', async () => {
+    const shared = '<shared@x>';
+    await q('UPDATE messages SET thread_id = $1', [shared]);
+    const imapThread = { threadId: shared, folder: 'INBOX', accountId: imap.id };
+    const ok = await call('POST', '/api/mail/threads/archive', { threads: [imapThread] });
+    expect(ok.status).not.toBe(400);
+    const jmapThread = { threadId: shared, folder: 'INBOX', accountId: jmap.id };
+    const refused = await call('POST', '/api/mail/threads/archive', { threads: [imapThread, jmapThread] });
+    expect(refused.status).toBe(400);
+    // the unified inbox names no account: the conversation is everywhere, the JMAP copy refuses it
+    const unified = await call('POST', '/api/mail/threads/archive', {
+      threads: [{ threadId: shared, folder: 'INBOX' }],
+    });
+    expect(unified.status).toBe(400);
+  });
+
   it('lets database-only actions through (category)', async () => {
     const res = await call('PATCH', `/api/mail/messages/${jmap.message}/category`, {
       category: 'newsletter',

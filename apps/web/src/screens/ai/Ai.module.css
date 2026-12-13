@@ -501,6 +501,18 @@
   border-left: 1px solid var(--c-line);
 }
 
+/* A narrow window has no room for a third column: the Assistant lies over the right of the page, as a panel. */
+@media (max-width: 1099px) {
+  .dock {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 22;
+    box-shadow: var(--shadow-panel);
+  }
+}
+
 .chatAbout {
   display: block;
   overflow: hidden;

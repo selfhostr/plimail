@@ -7,11 +7,20 @@
 }
 
 .listPane {
+  container: maillist / inline-size;
   max-width: 60%;
   display: flex;
   flex-shrink: 0;
   flex-direction: column;
   min-height: 0;
+}
+
+/* A narrow window: the list gives the reading pane the larger share, whatever width it was dragged to. */
+@media (max-width: 1099px) {
+  .listPane {
+    min-width: 260px;
+    max-width: 44%;
+  }
 }
 
 /* A 1 px line with a wider grab area; it takes no layout width of its own. */
@@ -100,6 +109,18 @@
 
 .searchKey {
   font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+/* A narrow list: the field keeps its room for the words typed; the shortcut is in the help. */
+@container maillist (max-width: 360px) {
+  .searchKey {
+    display: none;
+  }
+
+  .searchRow {
+    gap: var(--space-2);
+  }
 }
 
 .searchClear {

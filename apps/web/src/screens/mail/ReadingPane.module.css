@@ -1,6 +1,7 @@
 /* The reading pane of docs/design/Main.dc.html. */
 
 .pane {
+  container: reading / inline-size;
   position: relative;
   display: flex;
   flex: 1;
@@ -607,4 +608,21 @@
   min-width: 64px;
   color: var(--c-ink-3);
   font-size: var(--fs-sm);
+}
+
+/* A narrow pane: tighter margins and a smaller avatar, so the subject and the sender keep their lines. */
+@container reading (max-width: 480px) {
+  .article {
+    gap: var(--space-8);
+    padding: var(--space-8) var(--space-10);
+  }
+
+  .avatar {
+    width: 32px;
+    height: 32px;
+  }
+
+  .sender {
+    gap: var(--space-2) var(--space-4);
+  }
 }

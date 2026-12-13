@@ -263,3 +263,14 @@
   outline: 2px solid var(--c-ink);
   outline-offset: 2px;
 }
+
+/* A narrow window: the window takes nearly all of it and its column of sections gives the page more room. */
+@media (max-width: 1099px) {
+  .modal {
+    width: min(900px, calc(100vw - 48px));
+  }
+
+  .navCol {
+    width: 200px;
+  }
+}

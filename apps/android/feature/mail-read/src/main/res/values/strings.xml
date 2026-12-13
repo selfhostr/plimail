@@ -61,6 +61,7 @@
     <string name="read_notice_no_trash">Ce compte n\'a pas de corbeille.</string>
     <string name="read_notice_no_junk">Ce compte n\'a pas de dossier d\'indésirables.</string>
     <string name="read_notice_failed">L\'action a échoué. Réessayez.</string>
+    <string name="read_notice_move_copied">Le mail a peut-être été copié sans être retiré de son compte d\'origine.</string>
     <string name="read_notice_move_failed">Le message n\'a pas pu être déplacé.</string>
     <string name="read_notice_download_failed">Le téléchargement a échoué. Réessayez.</string>
     <string name="read_notice_no_app">Aucune application ne peut ouvrir ce fichier.</string>

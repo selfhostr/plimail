@@ -102,15 +102,11 @@ export function monthTitle(month: Date): string {
   );
 }
 
-/** "30 nov. – 6 déc. 2026". */
+/** "7–13 déc. 2026", "30 nov. – 6 déc. 2026": a month or a year shared by both ends is written once. */
 export function weekTitle(monday: Date): string {
-  const sunday = addDays(monday, 6);
-  const dm = new Intl.DateTimeFormat(locale(), { ...utc, day: 'numeric', month: 'short' });
-  const y = new Intl.DateTimeFormat(locale(), { ...utc, year: 'numeric' });
-  const startYear = y.format(monday);
-  const endYear = y.format(sunday);
-  const start = startYear === endYear ? dm.format(monday) : `${dm.format(monday)} ${startYear}`;
-  return `${start} – ${dm.format(sunday)} ${endYear}`;
+  const f = new Intl.DateTimeFormat(locale(), { ...utc, day: 'numeric', month: 'short', year: 'numeric' });
+  // ICU sets the dash between thin spaces; the rest of the interface uses plain ones.
+  return f.formatRange(monday, addDays(monday, 6)).replaceAll('\u2009', ' ');
 }
 
 export function weekdayShort(day: Date): string {

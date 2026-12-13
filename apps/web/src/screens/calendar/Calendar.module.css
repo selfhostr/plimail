@@ -1,6 +1,8 @@
 .page {
+  container: agenda / inline-size;
   display: flex;
   flex: 1;
+  min-width: 0;
   min-height: 0;
   flex-direction: column;
 }
@@ -16,9 +18,15 @@
 }
 
 .title {
+  flex-shrink: 1;
+  min-width: 0;
   margin: 0 var(--space-4) 0 0;
+  overflow: hidden;
   font-size: var(--fs-xl);
   font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .icon {
@@ -76,6 +84,7 @@
 
 .views {
   display: flex;
+  flex-shrink: 0;
   min-width: 0;
   margin: 0;
   border: 0;
@@ -110,7 +119,9 @@
 }
 
 .search {
+  flex: 0 1 240px;
   width: 240px;
+  min-width: 120px;
   height: var(--size-control);
   padding: 0 var(--space-6);
   border: 1px solid var(--c-line-strong);
@@ -142,8 +153,65 @@
   outline-offset: 2px;
 }
 
+/* The view switcher as a menu, shown in place of the segmented buttons when the page is narrow. */
+.viewMenu {
+  display: none;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--size-control);
+  padding: 0 var(--space-4) 0 var(--space-6);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fw-medium) var(--fs-md) var(--font-ui);
+  cursor: pointer;
+  outline: none;
+}
+
+.viewMenu[data-hovered],
+.viewMenu[data-pressed] {
+  background: var(--c-line);
+}
+
+.viewMenu[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.viewItem[data-selected] {
+  font-weight: var(--fw-semibold);
+}
+
+/* Under 760 px of page the header keeps one line: a smaller title, the views in a menu, no print button (the
+   browser's own print does the same). */
+@container agenda (max-width: 760px) {
+  .header {
+    gap: var(--space-2);
+    padding: 0 var(--space-6) 0 var(--space-8);
+  }
+
+  .title {
+    font-size: var(--fs-lg);
+  }
+
+  .views,
+  .print {
+    display: none;
+  }
+
+  .viewMenu {
+    display: flex;
+  }
+
+  .today {
+    padding: 0 var(--space-4);
+  }
+}
+
 /* The wrapper of the view being shown: the same column as the view's own page, so that it changes nothing. */
-.view {
+.viewPane {
   display: flex;
   flex: 1;
   min-height: 0;

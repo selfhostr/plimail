@@ -1,6 +1,7 @@
+import { IconChevronDown } from '@plimail/ui';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
-import { Button as AriaButton } from 'react-aria-components';
+import { Button as AriaButton, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { type Occurrence, useCalendars } from '../../app/api.ts';
 import { useCommand } from '../../palette/bus.ts';
 import {
@@ -11,6 +12,7 @@ import {
 } from '../../settings/calendar/calendarPrefs.ts';
 import { LoadError } from '../../status/StateViews.tsx';
 import { t } from '../../strings.ts';
+import p from '../mail/Popover.module.css';
 import { type Actions, ActionsContext, type Answer } from './actions.ts';
 import s from './Calendar.module.css';
 import {
@@ -520,7 +522,48 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
               </AriaButton>
             ))}
           </fieldset>
-          <AriaButton className={s.icon} data-noprint aria-label={tc.print} onPress={() => window.print()}>
+          {/* A narrow page: the same choice as a menu that names the view shown (Calendar.module.css swaps them). */}
+          <MenuTrigger>
+            <AriaButton
+              className={s.viewMenu}
+              aria-label={`${t.agenda.view} : ${VIEWS.find((v) => v.view === view)?.label}`}
+            >
+              {VIEWS.find((v) => v.view === view)?.label}
+              <IconChevronDown size="sm" />
+            </AriaButton>
+            <Popover placement="bottom end" className={p.popover}>
+              <Menu
+                className={p.menu}
+                aria-label={t.agenda.view}
+                selectionMode="single"
+                disallowEmptySelection
+                selectedKeys={[view]}
+                onSelectionChange={(keys) => {
+                  const picked = [...keys][0] as View | undefined;
+                  if (!picked) return;
+                  setSearching(false);
+                  switchTo(picked);
+                }}
+              >
+                {VIEWS.map((v) => (
+                  <MenuItem
+                    key={v.view}
+                    id={v.view}
+                    className={`${p.item} ${s.viewItem}`}
+                    textValue={v.label}
+                  >
+                    {v.label}
+                  </MenuItem>
+                ))}
+              </Menu>
+            </Popover>
+          </MenuTrigger>
+          <AriaButton
+            className={`${s.icon} ${s.print}`}
+            data-noprint
+            aria-label={tc.print}
+            onPress={() => window.print()}
+          >
             <Printer />
           </AriaButton>
           <AriaButton
@@ -559,7 +602,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
           />
         ) : (
           // Another view (day, week, month, list) fades in; moving along the same one does not.
-          <div key={view} className={`${s.view} motion-fade-in`}>
+          <div key={view} className={`${s.viewPane} motion-fade-in`}>
             {view === 'list' ? (
               <ListView days={days} now={now} zone={zone} events={visible} calendars={calendars} />
             ) : view === 'month' ? (

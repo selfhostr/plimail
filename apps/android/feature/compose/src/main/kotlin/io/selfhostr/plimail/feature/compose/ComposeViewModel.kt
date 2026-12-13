@@ -97,6 +97,7 @@ class ComposeViewModel @Inject constructor(
         _state.update { it.copy(mode = mode) }
         load()
         checkAi()
+        loadTemplates()
     }
 
     fun retry() = load()
@@ -124,7 +125,7 @@ class ComposeViewModel @Inject constructor(
                     } catch (_: Exception) {
                         null // The snippet is quoted instead.
                     }
-                    startingDraft(mode, message, body, identities.map { it.email.lowercase() }.toSet(), identities)
+                    withServerQuote(startingDraft(mode, message, body, identities.map { it.email.lowercase() }.toSet(), identities), id)
                 } else {
                     StartingDraft()
                 }
@@ -151,6 +152,46 @@ class ComposeViewModel @Inject constructor(
                 _state.update { it.copy(loading = false, loadError = if (e is IOException) ComposeError.Network else ComposeError.LoadFailed) }
             }
         }
+    }
+
+    /**
+     * The original as HTML with its inline images, from `mailSend.getQuote`: the images leave as forwarded parts (with
+     * their `contentId`, no chip), and the files of a forward stay the chips of [start]. A failed call keeps the text quote.
+     */
+    private suspend fun withServerQuote(start: StartingDraft, id: String): StartingDraft {
+        val plain = start.quote ?: return start
+        val q = try {
+            repo.quote(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return start
+        }
+        val html = q.html?.takeIf { it.isNotBlank() } ?: return start
+        val inline = q.inline.map { ForwardedFile(id, it.part, it.contentId, it.propertySize.toLong(), it.contentId) }
+        val shown = inline.map { it.part }.toSet()
+        return start.copy(
+            quote = quoteWithOriginal(plain, html, forward = mode == ComposeMode.Forward),
+            forwarded = start.forwarded.filter { it.part !in shown } + inline,
+        )
+    }
+
+    private fun loadTemplates() {
+        viewModelScope.launch {
+            val found = try {
+                repo.templates()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList() // "Aucun modèle": nothing is lost by a failed read.
+            }
+            _state.update { it.copy(templates = found) }
+        }
+    }
+
+    /** "Modèles": the template's text goes into the message at the cursor. */
+    fun insertTemplate(template: MailTemplate) {
+        if (template.text.isNotBlank()) insert(template.text)
     }
 
     /** The reply draft saved earlier for message [id], or null (none, or the lookup failed: a fresh reply then). */
@@ -723,7 +764,7 @@ class ComposeViewModel @Inject constructor(
     private fun ComposeUiState.uploadIds() = attachments.mapNotNull { (it as? ComposeAttachment.Upload)?.serverId }
 
     private fun ComposeUiState.forwardedParts() =
-        attachments.mapNotNull { (it as? ComposeAttachment.Forwarded)?.file?.let { f -> ForwardedAttachment(f.messageId, f.part) } }
+        attachments.mapNotNull { (it as? ComposeAttachment.Forwarded)?.file?.let { f -> ForwardedAttachment(f.messageId, f.part, f.contentId) } }
 
     private fun ComposeUiState.sendBody(undo: Int): SendBody {
         val identity = requireNotNull(from)

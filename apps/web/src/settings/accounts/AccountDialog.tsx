@@ -3,7 +3,7 @@ import { route } from '@plimail/client';
 import { useEffect, useState } from 'react';
 import { ColorPicker } from '../../accounts/ColorPicker.tsx';
 import { ProviderHelp } from '../../onboarding/ProviderHelp.tsx';
-import { Select } from '../Controls.tsx';
+import { Segmented, Select } from '../Controls.tsx';
 import { Check, Field, FormDialog, kit, Status, TextButton } from '../kit/Kit.tsx';
 import s from './Accounts.module.css';
 import { AliasList } from './aliases.tsx';
@@ -23,6 +23,15 @@ import {
 const securityOptions = [
   { value: 'SSL' as const, label: a.form.ssl },
   { value: 'STARTTLS' as const, label: a.form.starttls },
+];
+
+const protocolOptions = [
+  { value: 'imap' as const, label: 'IMAP' },
+  { value: 'jmap' as const, label: 'JMAP' },
+];
+const jmapAuthOptions = [
+  { value: 'password' as const, label: a.form.jmapPassword },
+  { value: 'token' as const, label: a.form.jmapToken },
 ];
 
 export function AccountDialog({ account, onClose }: { account: Account | null; onClose: () => void }) {
@@ -73,10 +82,22 @@ function MailAccountDialog({
   onCreated: (id: string) => void;
 }) {
   const f = useAccountForm(account, (saved) => {
-    if (account === null && !saved.oauth_provider) onCreated(saved.id);
+    if (account === null && !saved.oauth_provider && saved.protocol !== 'jmap') onCreated(saved.id);
     else onClose();
   });
-  const { adding, oauth, draft, set, test, showServer, setShowServer, discovered, detect, detectError } = f;
+  const {
+    adding,
+    jmap,
+    oauth,
+    draft,
+    set,
+    test,
+    showServer,
+    setShowServer,
+    discovered,
+    detect,
+    detectError,
+  } = f;
   const { error, passwordError, setPasswordError, save, base, testRunning, failedTest, submit, runTest } = f;
   const { integrations } = f;
   const oauthKind = discovered?.oauth ?? null;
@@ -106,7 +127,15 @@ function MailAccountDialog({
       >
         {test && <TestResult test={test} />}
         <>
-          {adding ? (
+          {adding && (
+            <Segmented
+              legend={a.form.protocol}
+              value={draft.protocol}
+              options={protocolOptions}
+              onChange={(v) => set('protocol', v)}
+            />
+          )}
+          {adding && !jmap ? (
             <div className={s.inline}>
               <Field
                 label={a.form.email}
@@ -124,17 +153,36 @@ function MailAccountDialog({
                 {detect.isPending ? a.form.detecting : a.form.detect}
               </TextButton>
             </div>
+          ) : adding ? (
+            <Field
+              label={a.form.email}
+              type="email"
+              value={draft.email}
+              onChange={(v) => set('email', v)}
+              autoComplete="off"
+              autoFocus
+            />
           ) : (
             <Field label={a.form.email} value={draft.email} onChange={() => {}} isDisabled />
           )}
-          {discovered && (
+          {adding && jmap && (
+            <Field
+              label={a.form.jmapUrl}
+              type="url"
+              value={draft.jmapUrl}
+              onChange={(v) => set('jmapUrl', v)}
+              hint={a.form.jmapUrlHint}
+              autoComplete="off"
+            />
+          )}
+          {discovered && !jmap && (
             <p role="status" className={s.hintBox}>
               {a.form.detected(a.form.sources[discovered.source] ?? discovered.source, discovered.domain)}
             </p>
           )}
-          {adding && <ProviderHelp email={draft.email} />}
-          {adding && !oauthKind && <OAuthButtons from="settings" />}
-          {oauthKind && (
+          {adding && !jmap && <ProviderHelp email={draft.email} />}
+          {adding && !jmap && !oauthKind && <OAuthButtons from="settings" />}
+          {oauthKind && !jmap && (
             <OauthChoice
               kind={oauthKind}
               name={oauthName}
@@ -157,7 +205,34 @@ function MailAccountDialog({
               hint={a.form.senderHint}
             />
           </div>
-          {!oauth && (
+          {adding && jmap && (
+            <Segmented
+              legend={a.form.jmapAuth}
+              value={draft.useToken ? 'token' : 'password'}
+              options={jmapAuthOptions}
+              onChange={(v) => set('useToken', v === 'token')}
+            />
+          )}
+          {jmap && adding && !draft.useToken && (
+            <Field
+              label={a.form.user}
+              value={draft.user}
+              onChange={(v) => set('user', v)}
+              autoComplete="off"
+              placeholder={draft.email}
+            />
+          )}
+          {jmap && draft.useToken && (
+            <Field
+              label={a.form.jmapToken}
+              type="password"
+              value={draft.jmapToken}
+              onChange={(v) => set('jmapToken', v)}
+              hint={a.form.jmapTokenHint}
+              autoComplete="off"
+            />
+          )}
+          {!oauth && !(jmap && draft.useToken) && (
             <Field
               label={a.form.password}
               type="password"
@@ -178,10 +253,16 @@ function MailAccountDialog({
           {!adding && (
             <Check label={a.form.unified} checked={draft.unified} onChange={(v) => set('unified', v)} />
           )}
-          <TextButton className={s.start} onPress={() => setShowServer((v) => !v)} aria-expanded={showServer}>
-            {showServer ? a.form.serverHide : a.form.serverShow}
-          </TextButton>
-          {showServer && <ServerFields draft={draft} set={set} locked={oauth !== null} />}
+          {!jmap && (
+            <TextButton
+              className={s.start}
+              onPress={() => setShowServer((v) => !v)}
+              aria-expanded={showServer}
+            >
+              {showServer ? a.form.serverHide : a.form.serverShow}
+            </TextButton>
+          )}
+          {!jmap && showServer && <ServerFields draft={draft} set={set} locked={oauth !== null} />}
           {!adding && account && <AliasList accountId={account.id} />}
         </>
       </FormDialog>
@@ -189,11 +270,15 @@ function MailAccountDialog({
   );
 }
 
-function probeLine(label: string, probe: Probe) {
+function probeLine(label: string, probe: Probe, okText?: string) {
   return (
     <li key={label} className={s.probe}>
       <Status tone={probe.ok ? 'ok' : 'bad'}>
-        {probe.ok ? a.test.ok(label) : a.test.failed(label, probe.code, codeText(probe.code))}
+        {probe.ok
+          ? okText
+            ? `${label} : ${okText}`
+            : a.test.ok(label)
+          : a.test.failed(label, probe.code, codeText(probe.code))}
       </Status>
       {!probe.ok && probe.error && <p className={s.hintBox}>{probe.error}</p>}
     </li>
@@ -201,6 +286,14 @@ function probeLine(label: string, probe: Probe) {
 }
 
 function TestResult({ test }: { test: Test }) {
+  if (test.state === 'jmap') {
+    return (
+      <ul className={s.probes} aria-label={a.test.title}>
+        {probeLine(a.test.jmap, test.probe, a.test.jmapOk)}
+        {test.sessionUrl && <li className={s.hintBox}>{a.test.jmapSession(test.sessionUrl)}</li>}
+      </ul>
+    );
+  }
   if (test.state === 'done') {
     return (
       <ul className={s.probes} aria-label={a.test.title}>

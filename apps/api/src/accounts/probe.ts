@@ -4,11 +4,23 @@
 // address is checked against core's blocked ranges, and the client connects to a checked address (the
 // name only as TLS servername), so a DNS answer that changes between the check and the connection is never
 // followed. The SMTP side goes through @plimail/smtp (createSmtpTransport, SMTP_DISABLED honoured).
-import { lookup } from 'node:dns/promises';
+import { lookup, resolveSrv as systemResolveSrv } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import type { AccountErrorCode } from '@plimail/contract';
 import { isBlockedAddress } from '@plimail/core';
 import { type ImapProbeClient, type ImapProbeOptions, probeImapLogin } from '@plimail/imap';
+import {
+  discoverSession,
+  guardedTransport,
+  type JmapAuth,
+  JmapAuthError,
+  JmapCapabilityError,
+  JmapClient,
+  type JmapTransport,
+  MAIL,
+  primaryAccountId,
+  type ResolveSrv,
+} from '@plimail/jmap';
 import {
   accountTransportOptions,
   createSmtpTransport,
@@ -43,12 +55,23 @@ export type SmtpProbeTarget = {
   email: string;
 };
 
+/** A JMAP account: the URL typed (session URL, host or origin; null: the address's domain) and its credentials. */
+export type JmapProbeTarget = { url: string | null; email: string; auth: JmapAuth };
+
+/** The session found (null when discovery found none) and, signed in, the mail account it names. */
+export type JmapProbeResult = { probe: ProbeResult; sessionUrl: string | null; jmapAccountId: string | null };
+
 export type AccountProber = {
   imap(target: ImapProbeTarget, policy: ConnectionSettings, timeoutMs: number): Promise<ProbeResult>;
   smtp(target: SmtpProbeTarget, policy: ConnectionSettings, timeoutMs: number): Promise<ProbeResult>;
+  /** Discovery without credentials, then the session with them: requires the mail capability. */
+  jmap(target: JmapProbeTarget, policy: ConnectionSettings, timeoutMs: number): Promise<JmapProbeResult>;
 };
 
 export type ProberOptions = {
+  /** The JMAP transport (tests: a fake server); the guarded one under the policy by default. */
+  jmapTransport?: (policy: ConnectionSettings) => JmapTransport;
+  resolveSrv?: ResolveSrv;
   lookup?: (host: string) => Promise<string[]>;
   createImapClient?: (options: ImapProbeOptions) => ImapProbeClient;
   createSmtpTransport?: (options: SMTPTransport.Options) => Pick<SmtpTransport, 'verify' | 'close'>;
@@ -102,6 +125,12 @@ async function checkedAddresses(
     return `${label}: Host resolves to a private or reserved IP address`;
   }
   return addresses;
+}
+
+/** A JMAP error as the user reads it: `JMAP: <what>`, the library's own prefix not repeated. */
+function jmapText(err: unknown): string {
+  const m = err instanceof Error ? err.message : String(err);
+  return /^JMAP\b/.test(m) ? m : `JMAP: ${m}`;
 }
 
 const failed = (email: string, error: string, authFailure: boolean): ProbeResult => ({
@@ -198,6 +227,57 @@ export function createAccountProber(opts: ProberOptions = {}): AccountProber {
         return failed(t.email, scrubbedError(text, [t.pass]), auth);
       } finally {
         transport.close();
+      }
+    },
+
+    async jmap(t, policy, timeoutMs) {
+      const transport =
+        opts.jmapTransport?.(policy) ??
+        guardedTransport({
+          policy: { allowInsecureTls: policy.allowInsecureTls, allowPrivateHosts: policy.allowPrivateHosts },
+        });
+      const secret = t.auth.type === 'basic' ? t.auth.password : t.auth.token;
+      let sessionUrl: string | null = null;
+      try {
+        const found = await within(
+          discoverSession(
+            { email: t.email, ...(t.url ? { url: t.url } : {}) },
+            { transport, resolveSrv: opts.resolveSrv ?? systemResolveSrv, timeoutMs },
+          ),
+          timeoutMs,
+          'JMAP',
+          () => {},
+        );
+        sessionUrl = found.sessionUrl;
+        const client = new JmapClient({
+          sessionUrl,
+          auth: t.auth,
+          transport,
+          headersTimeoutMs: timeoutMs,
+          timeoutMs,
+        });
+        const session = await client.session();
+        const jmapAccountId = primaryAccountId(session, MAIL);
+        return { probe: { ok: true }, sessionUrl, jmapAccountId };
+      } catch (err) {
+        if (err instanceof JmapAuthError) {
+          return {
+            probe: failed(t.email, 'JMAP: authentication failed', true),
+            sessionUrl,
+            jmapAccountId: null,
+          };
+        }
+        const text =
+          err instanceof JmapCapabilityError
+            ? 'JMAP: the server offers no mail account for these credentials'
+            : err instanceof ProbeTimeout
+              ? err.message
+              : jmapText(err);
+        return {
+          probe: failed(t.email, scrubbedError(text, [secret]), false),
+          sessionUrl,
+          jmapAccountId: null,
+        };
       }
     },
   };

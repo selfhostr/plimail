@@ -158,6 +158,9 @@ export type VerificationSendCounts = {
   instanceHour: number;
 };
 
+/** What a JMAP account keeps beside its row: the session URL found at its creation and its mail account. */
+export type JmapSettings = { sessionUrl: string; jmapAccountId: string | null };
+
 export interface AccountStore {
   /** The user's accounts, by `sort_order` then `created_at`. */
   list(userId: string): Promise<AccountRow[]>;
@@ -170,7 +173,13 @@ export interface AccountStore {
    * are atomic per user (concurrent inserts never pass it together) and a user already at `max` accounts gets
    * an `AccountLimitError`, nothing inserted.
    */
-  insert(userId: string, values: NewAccount, opts?: { max?: number }): Promise<AccountRow>;
+  insert(
+    userId: string,
+    values: NewAccount,
+    opts?: { max?: number; jmap?: JmapSettings },
+  ): Promise<AccountRow>;
+  /** A JMAP account's session, as stored with it (`jmap_accounts`); null for any other account. */
+  jmapSettings(accountId: string): Promise<JmapSettings | null>;
   update(userId: string, id: string, patch: AccountPatch): Promise<AccountRow | null>;
   /** Deletes the row; messages, folders, aliases and scheduled sends go with it. False when not found. */
   delete(userId: string, id: string): Promise<boolean>;

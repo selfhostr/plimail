@@ -32,5 +32,5 @@ export {
   isTransientImapError,
 } from './service.ts';
 export { snippetFromBody } from './snippet.ts';
-export type { AttachmentEntry } from './structure.ts';
+export { type AttachmentEntry, sniffImageType } from './structure.ts';
 export { WARM_MAX_NEW_MESSAGES, type WarmDeps, warmNewBodies } from './warm.ts';

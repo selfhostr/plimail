@@ -29,6 +29,7 @@ import {
   type AccountPatch,
   type AccountRow,
   type AliasRow,
+  type JmapSettings,
   type NewAccount,
 } from '../accounts/store.ts';
 import { createKeyedSerializer, ReconnectQueue } from '../accounts/support.ts';
@@ -164,6 +165,16 @@ async function portMessage(c: Context<AppEnv>, error: z.ZodError): Promise<strin
   return `${key === 'imap_port' ? 'IMAP' : 'SMTP'}: Port ${sent} is not a valid port number`;
 }
 
+/** The host of a URL, a bare host or an origin as typed; null when it reads as none. */
+function hostOf(url: string | null): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url.includes('://') ? url : `https://${url}`).host.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const badId = (c: Context<AppEnv>, _part: InputPart, error: z.ZodError) =>
@@ -235,6 +246,62 @@ export const registerAccountRoutes: RouteModule = (api) => {
     return publicAccount(row, provesAddress(proof, row.email_address));
   }
 
+  /**
+   * Finds and signs in to the session of a JMAP account (`accounts.create`, `accounts.test`): an API token
+   * goes as Bearer, else the user name (default: the address) and password as Basic.
+   */
+  async function probeJmap(
+    body: {
+      email_address?: string;
+      auth_user?: string | null;
+      auth_pass?: string | null;
+      jmap_token?: string;
+    },
+    where: { url: string | null; stored?: { user: string | null; secret: string } },
+  ): Promise<
+    | { error: string; code?: 'password_required_for_host' }
+    | {
+        probe: ProbeResult;
+        sessionUrl: string;
+        jmapAccountId: string | null;
+        user: string | null;
+        secret: string;
+      }
+    | { probe: ProbeResult; sessionUrl: null; jmapAccountId: null; user: string | null; secret: string }
+  > {
+    const email = (body.email_address ?? '').trim();
+    if (!email.includes('@')) return { error: BAD_ADDRESS };
+    if (body.jmap_token && body.auth_pass) return { error: 'Give a password or an API token, not both' };
+    let user: string | null;
+    let secret: string;
+    if (body.jmap_token) {
+      user = null;
+      secret = body.jmap_token;
+    } else if (body.auth_pass) {
+      user = body.auth_user?.trim() || email;
+      secret = body.auth_pass;
+    } else if (where.stored) {
+      ({ user, secret } = where.stored);
+    } else return { error: 'Password or API token required' };
+    if ([email, user ?? ''].some((v) => hasHeaderInjectionChars(v))) {
+      return { error: 'Name and email address cannot contain control characters' };
+    }
+    const settings = await policy.get();
+    const r = await acc.prober.jmap(
+      {
+        url: where.url,
+        email,
+        auth:
+          user === null
+            ? { type: 'bearer', token: secret }
+            : { type: 'basic', username: user, password: secret },
+      },
+      settings,
+      acc.testTimeoutMs,
+    );
+    return { ...r, user, secret } as never;
+  }
+
   api.route(list, async (c) => {
     const rows = await store.list(ownerId(c));
     const aliases = await store.aliasesOf(rows.map((r) => r.id));
@@ -269,28 +336,47 @@ export const registerAccountRoutes: RouteModule = (api) => {
       if (body.sender_name && hasHeaderInjectionChars(body.sender_name)) {
         return c.json({ error: 'Sender name cannot contain control characters' }, 400);
       }
-      const refused = protocolRefusal(body.protocol ?? 'imap');
+      const protocol = body.protocol ?? 'imap';
+      const refused = protocolRefusal(protocol);
       if (refused) return c.json({ error: refused }, 400);
       const settings = await policy.get();
-      const imapError = await checkServer(
-        'IMAP',
-        body.imap_host,
-        body.imap_host ? (body.imap_port ?? 993) : undefined,
-        settings,
-      );
-      if (imapError) return c.json({ error: imapError }, 400);
-      const smtpError = await checkServer(
-        'SMTP',
-        body.smtp_host,
-        body.smtp_host ? (body.smtp_port ?? 587) : undefined,
-        settings,
-      );
-      if (smtpError) return c.json({ error: smtpError }, 400);
-      if (body.imap_skip_tls_verify === true && !settings.allowInsecureTls) {
-        return c.json({ error: INSECURE_TLS_REFUSED }, 400);
+      // JMAP: the session is found and signed in to before anything is saved (its URL and mail account are
+      // stored with the row); the IMAP and SMTP fields do not apply.
+      let jmap: { settings: JmapSettings; user: string | null; secret: string } | null = null;
+      if (protocol === 'jmap') {
+        const found = await probeJmap(
+          { ...body, email_address: body.email_address.trim() },
+          { url: body.jmap_session_url?.trim() || null },
+        );
+        if ('error' in found) return c.json({ error: found.error }, 400);
+        if (!found.probe.ok) return c.json({ error: found.probe.error }, 400);
+        if (!found.sessionUrl || !found.jmapAccountId)
+          return c.json({ error: 'JMAP: no mail account in the session' }, 400);
+        jmap = {
+          settings: { sessionUrl: found.sessionUrl, jmapAccountId: found.jmapAccountId },
+          user: found.user,
+          secret: found.secret,
+        };
+      } else {
+        const imapError = await checkServer(
+          'IMAP',
+          body.imap_host,
+          body.imap_host ? (body.imap_port ?? 993) : undefined,
+          settings,
+        );
+        if (imapError) return c.json({ error: imapError }, 400);
+        const smtpError = await checkServer(
+          'SMTP',
+          body.smtp_host,
+          body.smtp_host ? (body.smtp_port ?? 587) : undefined,
+          settings,
+        );
+        if (smtpError) return c.json({ error: smtpError }, 400);
+        if (body.imap_skip_tls_verify === true && !settings.allowInsecureTls) {
+          return c.json({ error: INSECURE_TLS_REFUSED }, 400);
+        }
       }
 
-      const protocol = body.protocol ?? 'imap';
       const imapPort = body.imap_port ?? 993;
       let account: AccountRow;
       try {
@@ -301,22 +387,25 @@ export const registerAccountRoutes: RouteModule = (api) => {
           color: body.color ?? '#6366f1',
           icon: icon.value,
           protocol,
-          imap_host: body.imap_host ?? null,
+          imap_host: jmap ? null : (body.imap_host ?? null),
           imap_port: imapPort,
           imap_tls: imapPort % 1000 === 993,
-          imap_skip_tls_verify: !!body.imap_skip_tls_verify,
-          smtp_host: body.smtp_host ?? null,
+          imap_skip_tls_verify: jmap ? false : !!body.imap_skip_tls_verify,
+          smtp_host: jmap ? null : (body.smtp_host ?? null),
           smtp_port: body.smtp_port ?? 587,
           smtp_tls: body.smtp_tls ?? 'STARTTLS',
-          auth_user: body.auth_user ?? null,
-          auth_pass: seal(body.auth_pass) ?? null,
-          smtp_auth_user: body.smtp_auth_user || null,
-          smtp_auth_pass: seal(body.smtp_auth_pass) || null,
+          auth_user: jmap ? jmap.user : (body.auth_user ?? null),
+          auth_pass: seal(jmap ? jmap.secret : body.auth_pass) ?? null,
+          smtp_auth_user: jmap ? null : body.smtp_auth_user || null,
+          smtp_auth_pass: jmap ? null : seal(body.smtp_auth_pass) || null,
           signature: clean(body.signature),
           signature_enabled: body.signature_enabled ?? true,
         };
         try {
-          account = await store.insert(userId, values, { max: MAX_ACCOUNTS_PER_USER });
+          account = await store.insert(userId, values, {
+            max: MAX_ACCOUNTS_PER_USER,
+            ...(jmap ? { jmap: jmap.settings } : {}),
+          });
         } catch (err) {
           // A concurrent create took the last slot after the early check above.
           if (err instanceof AccountLimitError)
@@ -343,7 +432,9 @@ export const registerAccountRoutes: RouteModule = (api) => {
         return c.json({ error: 'Failed to add account' }, 500);
       }
       // The connection is not tested before saving: a wrong password shows up as sync_error on the account.
-      if (protocol === 'imap') connect(account).catch(() => {});
+      if (jmap)
+        (engine as typeof engine & { register?(id: string, p: string): void }).register?.(account.id, 'jmap');
+      connect(account).catch(() => {});
       return c.json(publicAccount(account), 200);
     },
     {
@@ -439,6 +530,25 @@ export const registerAccountRoutes: RouteModule = (api) => {
           delete updates[f];
         }
         if ('auth_user' in updates && !String(updates.auth_user ?? '').trim()) delete updates.auth_user;
+      }
+      if (owned.protocol === 'jmap') {
+        // A JMAP account has its session URL, no IMAP or SMTP server: a form that sends those back changes
+        // nothing. A user name present means Basic, absent an API token: it is never removed here.
+        for (const f of [
+          'imap_host',
+          'imap_port',
+          'imap_tls',
+          'imap_skip_tls_verify',
+          'smtp_host',
+          'smtp_port',
+          'smtp_tls',
+          'smtp_auth_user',
+          'smtp_auth_pass',
+        ]) {
+          delete updates[f];
+        }
+        if ('auth_user' in updates && (!owned.auth_user || !String(updates.auth_user ?? '').trim()))
+          delete updates.auth_user;
       }
       const missing = passwordMissingForNewHost(owned, updates);
       if (missing) {
@@ -541,7 +651,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
       const reconnects =
         !disabling &&
         RECONNECT_ON.some((k) => k in updates) &&
-        updated.protocol === 'imap' &&
+        (updated.protocol === 'imap' || updated.protocol === 'jmap') &&
         updated.enabled;
       if (disabling) {
         serialized(updated.id, () => engine.stop(updated.id)).catch((err) =>
@@ -553,7 +663,8 @@ export const registerAccountRoutes: RouteModule = (api) => {
           const fresh = await store.find(userId, updated.id);
           // `reconnect` also clears the connect backoff: a corrected password is tried now, not when an
           // auth failure's backoff ends.
-          if (fresh?.enabled && fresh.protocol === 'imap') await connect(fresh, 'reconnect');
+          if (fresh?.enabled && (fresh.protocol === 'imap' || fresh.protocol === 'jmap'))
+            await connect(fresh, 'reconnect');
         }).catch((err) => log.warn({ err, accountId: updated.id }, 'reconnect after update failed'));
       }
       return c.json(await shown(updated), 200);
@@ -752,7 +863,8 @@ export const registerAccountRoutes: RouteModule = (api) => {
     async (c, { params }) => {
       try {
         const account = await store.find(ownerId(c), params.id);
-        if (!account?.enabled || account.protocol !== 'imap') return notFound(c);
+        if (!account?.enabled || (account.protocol !== 'imap' && account.protocol !== 'jmap'))
+          return notFound(c);
         // The engine also starts a reindex by itself, for a new account (#122): that one counts too.
         const alreadyRunning = reindexing.has(account.id) || engine.reindexRunning(account.id);
         if (!alreadyRunning) {
@@ -810,6 +922,37 @@ export const registerAccountRoutes: RouteModule = (api) => {
         // An account of another protocol is never tested as IMAP (its imap_host, if any, is not its server).
         const refused = protocolRefusal(stored.protocol);
         if (refused) return c.json({ error: refused }, 400);
+      }
+      const protocol = stored ? stored.protocol : (body.protocol ?? 'imap');
+      if (protocol === 'jmap') {
+        const saved = stored ? await store.jmapSettings(stored.id) : null;
+        const typed = body.jmap_session_url?.trim() || null;
+        const url = typed ?? saved?.sessionUrl ?? null;
+        let kept: { user: string | null; secret: string } | undefined;
+        if (stored && !body.auth_pass && !body.jmap_token) {
+          // The stored secret only goes to the host the account already uses (as for IMAP).
+          if (typed && hostOf(typed) !== hostOf(saved?.sessionUrl ?? null)) {
+            return c.json(
+              {
+                error:
+                  'Type the password again to test another server: the stored one is not sent to a new host',
+                code: 'password_required_for_host' as const,
+              },
+              400,
+            );
+          }
+          const secret = stored.auth_pass ? decrypt(stored.auth_pass, acc.encryptionKey) : null;
+          if (secret) kept = { user: stored.auth_user, secret };
+        }
+        const found = await probeJmap(
+          { ...body, email_address: body.email_address ?? stored?.email_address ?? '' },
+          { url, ...(kept ? { stored: kept } : {}) },
+        );
+        if ('error' in found) return c.json({ error: found.error }, 400);
+        return c.json(
+          { ok: true as const, protocol: 'jmap' as const, jmap: found.probe, session_url: found.sessionUrl },
+          200,
+        );
       }
       const has = (k: keyof typeof body) => Object.hasOwn(body, k);
       const imapHost = (has('imap_host') ? body.imap_host : stored?.imap_host)?.trim() || null;

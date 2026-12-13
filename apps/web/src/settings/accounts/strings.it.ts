@@ -34,6 +34,9 @@ export const a: Shape<typeof fr> = {
     },
   },
   mail: {
+    readOnly: 'Sola lettura',
+    readOnlyHint:
+      'Account JMAP: la lettura funziona, le azioni (invia, sposta, contrassegna…) arriveranno presto.',
     title: 'Account di posta',
     list: 'Account di posta',
     add: 'Aggiungi un account',
@@ -107,6 +110,13 @@ export const a: Shape<typeof fr> = {
     connection: 'Impossibile raggiungere il server. Controlla host, porta e cifratura.',
   },
   form: {
+    protocol: 'Protocollo',
+    jmapUrl: 'URL di sessione JMAP (facoltativo)',
+    jmapUrlHint: "Lascia vuoto per la scoperta automatica a partire dall'indirizzo.",
+    jmapAuth: 'Accesso',
+    jmapPassword: 'Nome utente e password',
+    jmapToken: 'Token API',
+    jmapTokenHint: "Inviato così com'è al server, al posto di una password.",
     addTitle: 'Aggiungi un account di posta',
     editTitle: (name: string) => `Modifica ${name}`,
     email: 'Indirizzo email',
@@ -166,6 +176,9 @@ export const a: Shape<typeof fr> = {
     passwordNeeded: 'Inserisci la password.',
   },
   test: {
+    jmap: 'Account JMAP',
+    jmapOk: "Connesso, il server ha accettato l'accesso.",
+    jmapSession: (u: string) => `Sessione trovata: ${u}`,
     title: 'Prova di connessione',
     running: 'Prova della connessione in corso…',
     imap: 'Ricezione (IMAP)',

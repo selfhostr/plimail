@@ -110,6 +110,7 @@ export function MailAccounts() {
                   hint={
                     <>
                       {acc.email_address} · {server}
+                      {acc.protocol === 'jmap' && <span className={s.noteLine}>{a.mail.readOnlyHint}</span>}
                       {acc.verified === false && <span className={s.noteLine}>{a.mail.unverified}</span>}
                       {state?.error && acc.enabled !== false && (
                         <span
@@ -126,6 +127,11 @@ export function MailAccounts() {
                     >
                       {a.mail.verifyNow}
                     </TextButton>
+                  )}
+                  {acc.protocol === 'jmap' && (
+                    <span className={s.readOnly} title={a.mail.readOnlyHint}>
+                      {a.mail.readOnly}
+                    </span>
                   )}
                   <StateOf account={acc} sync={state} />
                   <RowMenu

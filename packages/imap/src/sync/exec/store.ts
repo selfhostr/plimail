@@ -257,93 +257,105 @@ export async function upsertMessages(
   rows: readonly MessageRow[],
 ): Promise<InsertedRow[]> {
   if (rows.length === 0) return [];
-  return db.transaction().execute(async (tx) => {
-    const { threadIds, merges } = await assignThreadIds(tx, accountId, rows);
-    // Rows that waited for one of these messages, and threads one of them links, join first.
-    await applyThreadMerges(tx, accountId, merges);
+  return db.transaction().execute((tx) => upsertMessagesIn(tx, accountId, folder, rows));
+}
 
-    const values = rows.map((r, i) => ({
-      account_id: accountId,
-      uid: r.uid,
-      folder,
-      message_id: r.messageId,
-      subject: r.subject,
-      from_name: r.fromName,
-      from_email: r.fromEmail,
-      to_addresses: JSON.stringify(r.to),
-      cc_addresses: JSON.stringify(r.cc),
-      reply_to: JSON.stringify(r.replyTo),
-      in_reply_to: r.inReplyTo,
-      date: r.date,
-      is_read: r.isRead,
-      is_starred: r.isStarred,
-      has_attachments: r.hasAttachments,
-      flags: JSON.stringify(r.flags),
-      thread_references: r.references,
-      thread_id: threadIds[i] ?? null,
-      is_bulk: r.isBulk,
-      list_unsubscribe: r.listUnsubscribe,
-      list_unsubscribe_post: r.listUnsubscribePost,
-      provider_msgid: r.providerMsgid,
-      sender_name: r.senderName,
-      sender_email: r.senderEmail,
-      delivery_addresses: JSON.stringify(r.deliveryAddresses),
-      category: r.category ?? null,
-      synced_at: sql<Date>`now()`,
-    }));
+/**
+ * `upsertMessages` inside the caller's transaction: the JMAP engine writes its sync state in the same
+ * transaction as the rows it covers.
+ */
+export async function upsertMessagesIn(
+  tx: Database,
+  accountId: string,
+  folder: string,
+  rows: readonly MessageRow[],
+): Promise<InsertedRow[]> {
+  if (rows.length === 0) return [];
+  const { threadIds, merges } = await assignThreadIds(tx, accountId, rows);
+  // Rows that waited for one of these messages, and threads one of them links, join first.
+  await applyThreadMerges(tx, accountId, merges);
 
-    const window = sql`make_interval(secs => ${LOCAL_WINS_SECONDS})`;
-    const result = await tx
-      .insertInto('messages')
-      .values(values)
-      .onConflict((oc) =>
-        oc.columns(['account_id', 'uid', 'folder']).doUpdateSet({
-          provider_msgid: sql`COALESCE(excluded.provider_msgid, messages.provider_msgid)`,
-          subject: sql`CASE WHEN excluded.subject IS NOT NULL AND excluded.subject <> ''
-                                 AND excluded.subject <> '(no subject)'
-                            THEN excluded.subject ELSE messages.subject END`,
-          from_name: sql`COALESCE(NULLIF(excluded.from_name, ''), messages.from_name)`,
-          from_email: sql`COALESCE(NULLIF(excluded.from_email, ''), messages.from_email)`,
-          to_addresses: sql`CASE WHEN excluded.to_addresses IS NOT NULL AND excluded.to_addresses <> '[]'::jsonb
-                                 THEN excluded.to_addresses ELSE messages.to_addresses END`,
-          cc_addresses: sql`CASE WHEN excluded.cc_addresses IS NOT NULL AND excluded.cc_addresses <> '[]'::jsonb
-                                 THEN excluded.cc_addresses ELSE messages.cc_addresses END`,
-          reply_to: sql`COALESCE(NULLIF(messages.reply_to, '[]'::jsonb), excluded.reply_to)`,
-          in_reply_to: sql`COALESCE(messages.in_reply_to, excluded.in_reply_to)`,
-          is_read: sql`CASE WHEN messages.read_changed_at > now() - ${window}
-                            THEN messages.is_read ELSE excluded.is_read END`,
-          is_starred: sql`CASE WHEN messages.star_changed_at > now() - ${window}
-                               THEN messages.is_starred ELSE excluded.is_starred END`,
-          flags: sql`excluded.flags`,
-          thread_references: sql`COALESCE(messages.thread_references, excluded.thread_references)`,
-          // A row an older upsert rooted on itself adopts the real root once it is known.
-          thread_id: sql`CASE WHEN messages.thread_id = messages.message_id
-                                   AND excluded.thread_id IS NOT NULL
-                                   AND excluded.thread_id <> messages.message_id
-                              THEN excluded.thread_id
-                              ELSE COALESCE(messages.thread_id, excluded.thread_id) END`,
-          is_bulk: sql`COALESCE(messages.is_bulk, excluded.is_bulk)`,
-          category: sql`COALESCE(messages.category, excluded.category)`,
-          list_unsubscribe: sql`COALESCE(messages.list_unsubscribe, excluded.list_unsubscribe)`,
-          list_unsubscribe_post: sql`COALESCE(messages.list_unsubscribe_post, excluded.list_unsubscribe_post)`,
-          delivery_addresses: sql`COALESCE(messages.delivery_addresses, excluded.delivery_addresses)`,
-          sender_name: sql`COALESCE(excluded.sender_name, messages.sender_name)`,
-          sender_email: sql`COALESCE(excluded.sender_email, messages.sender_email)`,
-          synced_at: sql`now()`,
-        }),
-      )
-      .returning(['id', 'uid', sql<boolean>`(xmax = 0)`.as('is_new')])
-      .execute();
+  const values = rows.map((r, i) => ({
+    account_id: accountId,
+    uid: r.uid,
+    folder,
+    message_id: r.messageId,
+    subject: r.subject,
+    from_name: r.fromName,
+    from_email: r.fromEmail,
+    to_addresses: JSON.stringify(r.to),
+    cc_addresses: JSON.stringify(r.cc),
+    reply_to: JSON.stringify(r.replyTo),
+    in_reply_to: r.inReplyTo,
+    date: r.date,
+    is_read: r.isRead,
+    is_starred: r.isStarred,
+    has_attachments: r.hasAttachments,
+    flags: JSON.stringify(r.flags),
+    thread_references: r.references,
+    thread_id: threadIds[i] ?? null,
+    is_bulk: r.isBulk,
+    list_unsubscribe: r.listUnsubscribe,
+    list_unsubscribe_post: r.listUnsubscribePost,
+    provider_msgid: r.providerMsgid,
+    sender_name: r.senderName,
+    sender_email: r.senderEmail,
+    delivery_addresses: JSON.stringify(r.deliveryAddresses),
+    category: r.category ?? null,
+    synced_at: sql<Date>`now()`,
+  }));
 
-    await tx
-      .deleteFrom('unfetchable_uids')
-      .where('account_id', '=', accountId)
-      .where('folder', '=', folder)
-      .where('uid', '=', sql<string>`ANY(${rows.map((r) => String(r.uid))}::bigint[])`)
-      .execute();
+  const window = sql`make_interval(secs => ${LOCAL_WINS_SECONDS})`;
+  const result = await tx
+    .insertInto('messages')
+    .values(values)
+    .onConflict((oc) =>
+      oc.columns(['account_id', 'uid', 'folder']).doUpdateSet({
+        provider_msgid: sql`COALESCE(excluded.provider_msgid, messages.provider_msgid)`,
+        subject: sql`CASE WHEN excluded.subject IS NOT NULL AND excluded.subject <> ''
+                               AND excluded.subject <> '(no subject)'
+                          THEN excluded.subject ELSE messages.subject END`,
+        from_name: sql`COALESCE(NULLIF(excluded.from_name, ''), messages.from_name)`,
+        from_email: sql`COALESCE(NULLIF(excluded.from_email, ''), messages.from_email)`,
+        to_addresses: sql`CASE WHEN excluded.to_addresses IS NOT NULL AND excluded.to_addresses <> '[]'::jsonb
+                               THEN excluded.to_addresses ELSE messages.to_addresses END`,
+        cc_addresses: sql`CASE WHEN excluded.cc_addresses IS NOT NULL AND excluded.cc_addresses <> '[]'::jsonb
+                               THEN excluded.cc_addresses ELSE messages.cc_addresses END`,
+        reply_to: sql`COALESCE(NULLIF(messages.reply_to, '[]'::jsonb), excluded.reply_to)`,
+        in_reply_to: sql`COALESCE(messages.in_reply_to, excluded.in_reply_to)`,
+        is_read: sql`CASE WHEN messages.read_changed_at > now() - ${window}
+                          THEN messages.is_read ELSE excluded.is_read END`,
+        is_starred: sql`CASE WHEN messages.star_changed_at > now() - ${window}
+                             THEN messages.is_starred ELSE excluded.is_starred END`,
+        flags: sql`excluded.flags`,
+        thread_references: sql`COALESCE(messages.thread_references, excluded.thread_references)`,
+        // A row an older upsert rooted on itself adopts the real root once it is known.
+        thread_id: sql`CASE WHEN messages.thread_id = messages.message_id
+                                 AND excluded.thread_id IS NOT NULL
+                                 AND excluded.thread_id <> messages.message_id
+                            THEN excluded.thread_id
+                            ELSE COALESCE(messages.thread_id, excluded.thread_id) END`,
+        is_bulk: sql`COALESCE(messages.is_bulk, excluded.is_bulk)`,
+        category: sql`COALESCE(messages.category, excluded.category)`,
+        list_unsubscribe: sql`COALESCE(messages.list_unsubscribe, excluded.list_unsubscribe)`,
+        list_unsubscribe_post: sql`COALESCE(messages.list_unsubscribe_post, excluded.list_unsubscribe_post)`,
+        delivery_addresses: sql`COALESCE(messages.delivery_addresses, excluded.delivery_addresses)`,
+        sender_name: sql`COALESCE(excluded.sender_name, messages.sender_name)`,
+        sender_email: sql`COALESCE(excluded.sender_email, messages.sender_email)`,
+        synced_at: sql`now()`,
+      }),
+    )
+    .returning(['id', 'uid', sql<boolean>`(xmax = 0)`.as('is_new')])
+    .execute();
 
-    return result.map((r) => ({ id: r.id, uid: Number(r.uid), isNew: r.is_new }));
-  });
+  await tx
+    .deleteFrom('unfetchable_uids')
+    .where('account_id', '=', accountId)
+    .where('folder', '=', folder)
+    .where('uid', '=', sql<string>`ANY(${rows.map((r) => String(r.uid))}::bigint[])`)
+    .execute();
+
+  return result.map((r) => ({ id: r.id, uid: Number(r.uid), isNew: r.is_new }));
 }
 
 /**

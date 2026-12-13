@@ -263,22 +263,36 @@ Source: `backend/src/routes/accounts.js` l. 74-151.
 
 `POST /api/accounts`. Session. Body JSON:
 
-| Field                              | Type           | Required | Default / limits                |
-| ---------------------------------- | -------------- | -------- | ------------------------------- |
-| `name`                             | string         | yes      | non-empty, no control chars     |
-| `email_address`                    | string         | yes      | no control chars                |
-| `sender_name`                      | string or null | no       | null                            |
-| `color`                            | string         | no       | `#6366f1`                       |
-| `icon`                             | string or null | no       | null, see Icon                  |
-| `protocol`                         | string         | no       | `imap`                          |
-| `imap_host`, `smtp_host`           | string         | no       | validated when present          |
-| `imap_port`, `smtp_port`           | integer        | no       | 993, 587                        |
-| `imap_skip_tls_verify`             | boolean        | no       | false                           |
-| `smtp_tls`                         | string         | no       | `STARTTLS`                      |
-| `auth_user`, `auth_pass`           | string         | no       | password stored encrypted       |
-| `smtp_auth_user`, `smtp_auth_pass` | string or null | no       | null; empty string becomes null |
-| `signature`                        | string or null | no       | sanitized, see below            |
-| `signature_enabled`                | boolean        | no       | true; a non-boolean is refused  |
+| Field                              | Type           | Required | Default / limits                 |
+| ---------------------------------- | -------------- | -------- | -------------------------------- |
+| `name`                             | string         | yes      | non-empty, no control chars      |
+| `email_address`                    | string         | yes      | no control chars                 |
+| `sender_name`                      | string or null | no       | null                             |
+| `color`                            | string         | no       | `#6366f1`                        |
+| `icon`                             | string or null | no       | null, see Icon                   |
+| `protocol`                         | `imap`, `jmap` | no       | `imap`                           |
+| `imap_host`, `smtp_host`           | string         | no       | validated when present           |
+| `imap_port`, `smtp_port`           | integer        | no       | 993, 587                         |
+| `imap_skip_tls_verify`             | boolean        | no       | false                            |
+| `smtp_tls`                         | string         | no       | `STARTTLS`                       |
+| `auth_user`, `auth_pass`           | string         | no       | password stored encrypted        |
+| `smtp_auth_user`, `smtp_auth_pass` | string or null | no       | null; empty string becomes null  |
+| `signature`                        | string or null | no       | sanitized, see below             |
+| `signature_enabled`                | boolean        | no       | true; a non-boolean is refused   |
+| `jmap_session_url`                 | string         | no       | JMAP only, at most 2048 chars    |
+| `jmap_token`                       | string         | no       | JMAP only, instead of a password |
+
+**JMAP accounts** (`protocol: "jmap"`, RFC 8620 and 8621; docs/JMAP-PLAN.md). New, read-only for now:
+mail is synced and read, every write is refused (see "JMAP accounts are read-only" below). The IMAP and
+SMTP fields are ignored (stored null). The session is found and signed in to before anything is saved:
+`jmap_session_url` is the session URL, or a host or origin whose `/.well-known/jmap` leads to it; without it,
+the domain of `email_address` is looked up (SRV `_jmap._tcp.<domain>`, then
+`https://<domain>/.well-known/jmap`). Discovery sends no credentials and follows at most 5 redirects; every
+request goes through the guarded transport (https only and public hosts only, unless the admin allows
+insecure servers or private hosts). Credentials: `jmap_token` (an API token, sent as Bearer; stored in
+`auth_pass`, `auth_user` null) or `auth_pass` with `auth_user` (default: the address) as Basic. The session
+must offer `urn:ietf:params:jmap:mail`. The session URL and the JMAP account id are stored in
+`jmap_accounts` with the row, in the same transaction, and the account starts syncing.
 
 OAuth fields (`oauth_provider`, tokens, client) are ignored in this body: Microsoft and Google accounts are
 created only by the sign-in flow (`specs/api/oauth.md`), so a crafted request makes a plain password account.
@@ -291,9 +305,11 @@ Responses:
   `signature_enabled must be a boolean`, `Name and email address cannot contain control characters`,
   `Sender name cannot contain control characters`, `IMAP: <host or port error>`, `SMTP: <...>`,
   `Too many accounts (max 50)` (the user already has 50 accounts; new, the old backend had no cap),
-  `JMAP accounts are not supported yet` (`protocol` `jmap`, until the JMAP engine exists) and
-  `Unknown protocol: only imap accounts can be added` (any other `protocol`; new, the old backend stored any
-  string, and such an account never synced).
+  `Invalid body: ...` for a `protocol` other than `imap` and `jmap` (new, the old backend stored any
+  string, and such an account never synced); for JMAP, `Password or API token required`,
+  `Give a password or an API token, not both`, `A valid email address is required` and the probe's error
+  (`JMAP: authentication failed`, `JMAP discovery: ...`, `JMAP: the server offers no mail account for these
+  credentials`, ...); nothing is saved then.
 - `429` `Too many accounts added, try again in a minute` with `Retry-After` (seconds): more than 10 creates
   a minute per user, checked first (before the body checks). New.
 - `500` `Failed to add account` (database or encryption failure, e.g. missing `ENCRYPTION_KEY`).
@@ -377,6 +393,23 @@ same "valid email address" error. The front treats any error as "discovery faile
 is.
 
 Source: `backend/src/routes/accounts.js` l. 252-276; `services/accountAutodiscover.js`.
+
+## JMAP accounts are read-only
+
+Until the JMAP actions exist (docs/JMAP-PLAN.md, lot 8), a request that would write to the mailbox of a
+JMAP account answers `400 { "error": "JMAP accounts are read-only for now: this action is not supported yet" }`
+before its handler runs, so nothing is written, in the database or on any server: flags (`mail.setRead`,
+`mail.setStar`, the bulk forms, `mail.markAllRead`), moves, deletes, archive, spam, copy, snooze, folders
+(create, rename, move, delete, empty), labels, unsubscribe, sending and drafts (`mailSend.send`,
+`sendReaction`, `answerReadReceipt`, `saveDraft`, `deleteDraft`, `createScheduled`), `mailTransfer.import`,
+and `mail.bulkMoveToAccount` (from or to a JMAP account). `rules.run` runs in the background: the engine
+refuses the rules of a JMAP account there, the other accounts' run goes on. A request naming
+several accounts is refused whole when one of them is JMAP. The list is `JMAP_WRITE_ROUTES` in
+`apps/api/src/mail/jmapWriteGate.ts`; the engine refuses the same writes again (`JmapReadOnlyError`), and
+inbox rules and the block list do not run on JMAP mail. Reading, search in the synced rows, categories,
+pins and mutes work as for IMAP. `accounts.update` on a JMAP account ignores the IMAP and SMTP fields and
+never removes its user name (present: Basic, absent: an API token in `auth_pass`); a new password
+reconnects it.
 
 ## accounts.update
 
@@ -508,8 +541,13 @@ Checks, in order, all before any connection:
   minute (each one opens two connections to a host the user chose).
 - `accountId` not one of the session user's accounts: `404 Account not found` (INV-24).
 - An OAuth account: `400 This account signs in with OAuth: use Reconnect to test it`.
-- A saved account whose `protocol` is not `imap`: `400 JMAP accounts are not supported yet` (or
-  `Unknown protocol: only imap accounts can be added`); it is never tested as IMAP.
+- A saved account whose `protocol` is neither `imap` nor `jmap`: `400 Unknown protocol: only imap and jmap
+  accounts can be added`; it is never tested as IMAP.
+- A JMAP account (`protocol: "jmap"`, or a saved JMAP account): the JMAP probe of `create` (discovery,
+  then the session with the credentials), nothing saved. A saved account is tested at its stored session
+  URL with its stored secret unless a new one is typed; a typed `jmap_session_url` on another host without
+  a new secret is `400 { error, code: "password_required_for_host" }`. Answers
+  `200 { "ok": true, "protocol": "jmap", "jmap": <result>, "session_url": <url found> | null }`.
 - No IMAP host: `400 IMAP host required`.
 - With `accountId`, a host that differs from the saved one while its password is not typed again:
   `400 { error, code: "password_required_for_host" }`, the rule of `accounts.update` ("Password and

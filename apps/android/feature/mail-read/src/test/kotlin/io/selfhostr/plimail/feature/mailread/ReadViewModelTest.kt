@@ -297,6 +297,9 @@ class ReadViewModelTest {
             assertNull(vm.state.value.pendingLink)
             vm.compose(ComposeMode.ReplyAll)
             assertEquals(ReadEvent.Compose(ComposeMode.ReplyAll, MESSAGE), awaitItem())
+            // The assistant's reply opens the composer on a reply to this message, with its text.
+            vm.replyWith("Bonjour, jeudi me convient.")
+            assertEquals(ReadEvent.Compose(ComposeMode.Reply, MESSAGE, "Bonjour, jeudi me convient."), awaitItem())
         }
     }
 

@@ -35,6 +35,7 @@ dependencies {
     implementation(project(":feature:settings"))
     implementation(project(":feature:mail-read"))
     implementation(project(":feature:compose"))
+    implementation(project(":feature:assistant"))
     implementation(project(":feature:lock"))
     implementation(project(":core:push"))
     implementation(project(":core:database"))

@@ -481,6 +481,39 @@ class ComposeViewModelTest {
         assertEquals("18", body["draft"]!!.jsonObject["uid"]!!.jsonPrimitive.content)
     }
 
+    @Test
+    fun `a reply opened with the assistant's text starts with it in the body`() {
+        baseRoutes()
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111", 200, MESSAGE)
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/body", 200, BODY)
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/reply-draft", 200, """{"draft":null}""")
+        vm.start(ComposeMode.Reply, "11111111-1111-4111-8111-111111111111", "Bonjour Camille,\nJeudi me convient.")
+        until("message") { !it.loading }
+        val s = vm.state.value
+        assertEquals("Bonjour Camille,\nJeudi me convient.", s.body.text)
+        assertEquals("Re: Réunion de jeudi", s.subject)
+        assertEquals(listOf("camille@exemple.ch"), s.to.map { it.email })
+    }
+
+    @Test
+    fun `a saved reply draft keeps what was typed and gets the assistant's text under it`() {
+        baseRoutes()
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111", 200, MESSAGE)
+        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/body", 200, BODY)
+        on(
+            "GET /api/mail/messages/11111111-1111-4111-8111-111111111111/reply-draft",
+            200,
+            """{"draft":{"id":"44444444-4444-4444-8444-444444444444","account_id":"a1","folder":"Drafts","uid":17,
+            "uid_validity":3,"message_id":"<d@exemple.ch>","subject":"Re: Réunion de jeudi","from_email":"support@exemple.ch",
+            "to_addresses":[{"name":"Camille Rochat","email":"camille@exemple.ch"}],"cc_addresses":[],"bcc_addresses":[],
+            "in_reply_to":"<m2@exemple.ch>","thread_references":"<m2@exemple.ch>","thread_id":null,"has_attachments":false,
+            "attachments_complete":true},"body":{"html":null,"text":"Déjà écrit.\n","attachments":[]}}""",
+        )
+        vm.start(ComposeMode.Reply, "11111111-1111-4111-8111-111111111111", "Texte de l'assistant")
+        until("draft") { !it.loading }
+        assertEquals("Déjà écrit.\n\nTexte de l'assistant", vm.state.value.body.text)
+    }
+
     private val aiSettings = """{"enabled":true,"source":"personal","instance":null,"provider":"mistral","model":null,"baseUrl":null,"hasKey":true,"translateTo":"fr",
         "providers":[{"id":"mistral","label":"Mistral","local":false,"needsKey":true,"needsBaseUrl":false,"defaultModel":"mistral-small"}]}"""
 

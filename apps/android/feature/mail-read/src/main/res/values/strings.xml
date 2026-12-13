@@ -44,6 +44,7 @@
     <string name="read_action_flag">Suivre</string>
     <string name="read_action_unflag">Ne plus suivre</string>
     <string name="read_action_spam">Signaler comme indésirable</string>
+    <string name="read_action_assistant">Assistant</string>
     <string name="read_action_unread">Marquer comme non lu</string>
     <string name="read_move_title">Déplacer vers</string>
     <string name="read_move_empty">Aucun autre dossier dans ce compte.</string>

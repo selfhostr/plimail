@@ -276,6 +276,11 @@ class ReadViewModel @Inject constructor(
         _events.trySend(ReadEvent.Compose(mode, messageId))
     }
 
+    /** "Ouvrir dans l'éditeur" of the assistant: a reply to this message that opens with [text]. */
+    fun replyWith(text: String) {
+        _events.trySend(ReadEvent.Compose(ComposeMode.Reply, messageId, text))
+    }
+
     /** A link touched in a body: only web, mail and phone links, and only after the user confirms. */
     fun onLink(url: String) {
         val scheme = url.substringBefore(':', "").lowercase()

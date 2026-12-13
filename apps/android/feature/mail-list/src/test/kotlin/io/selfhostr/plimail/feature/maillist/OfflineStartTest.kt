@@ -35,7 +35,7 @@ class OfflineStartTest {
     private fun start(): MailRepository {
         closeCache()
         val cache = RoomMailCache.open(context, NAME).also { opened += it }
-        return MailRepository(mock.api(), mock.api(), cache, network)
+        return MailRepository(mock.api(), mock.api(), mock.api(), cache, network)
     }
 
     private fun closeCache() {

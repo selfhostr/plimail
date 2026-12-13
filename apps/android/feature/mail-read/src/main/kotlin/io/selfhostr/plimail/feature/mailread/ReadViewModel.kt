@@ -6,16 +6,21 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.api.endpoints.AccountsApi
+import io.selfhostr.plimail.api.endpoints.LabelsApi
 import io.selfhostr.plimail.api.endpoints.MailApi
 import io.selfhostr.plimail.api.models.MailArchiveThreadsRequest
 import io.selfhostr.plimail.api.models.MailBulkDeleteRequest
 import io.selfhostr.plimail.api.models.MailBulkMoveRequest
+import io.selfhostr.plimail.api.models.MailLabelApplyBody
 import io.selfhostr.plimail.api.models.MailSetReadRequest
 import io.selfhostr.plimail.api.models.MailSetStarRequest
 import io.selfhostr.plimail.api.models.MailThreadInFolder
 import io.selfhostr.plimail.api.models.MessageBody
 import io.selfhostr.plimail.api.models.MessageDetail
 import io.selfhostr.plimail.core.database.MailCache
+import io.selfhostr.plimail.core.designsystem.LabelOption
+import io.selfhostr.plimail.core.designsystem.parseLabelColor
+import io.selfhostr.plimail.core.designsystem.withLabels
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.NetworkMonitor
 import io.selfhostr.plimail.core.network.PlimailHttp
@@ -43,6 +48,7 @@ class ReadViewModel @Inject constructor(
     savedState: SavedStateHandle,
     private val mail: MailApi,
     private val accountsApi: AccountsApi,
+    private val labelsApi: LabelsApi,
     private val downloader: AttachmentDownloader,
     private val thumbnails: ThumbnailDecoder,
     /** The loads a body may make (its image proxy), for the WebView. */
@@ -67,6 +73,15 @@ class ReadViewModel @Inject constructor(
 
     init {
         load()
+        loadLabels()
+    }
+
+    /** The user's labels, for the chips and the picker; without them the chips are just left out. */
+    private fun loadLabels() {
+        viewModelScope.launch {
+            val list = runCatchingApi { labelsApi.labelsList().bodyOrThrow().labels } ?: return@launch
+            _state.update { s -> s.copy(labels = list.map { LabelOption(it.id, it.name, parseLabelColor(it.color)) }) }
+        }
     }
 
     fun load() {
@@ -262,6 +277,76 @@ class ReadViewModel @Inject constructor(
         } catch (e: ApiException) {
             if (e.status != 422) throw e
             R.string.read_notice_no_junk
+        }
+    }
+
+    /** « Pas un spam »: the server puts the message back in the inbox of its account, after the undo window. */
+    fun markHam() = hold(ToastText(R.string.read_done_not_spam)) {
+        mail.mailMarkHam(messageId).bodyOrThrow()
+        null
+    }
+
+    fun openLabels() {
+        if (_state.value.message == null || refusedOffline()) return
+        loadLabels()
+        _state.update { it.copy(labelSheet = true) }
+    }
+
+    fun closeLabels() = _state.update { it.copy(labelSheet = false) }
+
+    /** The chips change at once; the message goes back to what it had when the server refuses. */
+    fun applyLabels(add: List<String>, remove: List<String>) {
+        _state.update { it.copy(labelSheet = false) }
+        val before = _state.value.message?.labelIds ?: return
+        if ((add.isEmpty() && remove.isEmpty()) || refusedOffline()) return
+        updateMessage(messageId) { it.copy(labelIds = withLabels(it.labelIds, add, remove)) }
+        viewModelScope.launch {
+            val result = runCatchingApi {
+                labelsApi.labelsApply(MailLabelApplyBody(ids = listOf(messageId), add = add.ifEmpty { null }, remove = remove.ifEmpty { null })).bodyOrThrow()
+            }
+            if (result == null || result.failed.isNotEmpty()) {
+                updateMessage(messageId) { it.copy(labelIds = before) }
+                notice(ReadNotice.LabelsFailed)
+            }
+        }
+    }
+
+    fun askUnsubscribe() {
+        if (_state.value.message?.canUnsubscribe != true || refusedOffline()) return
+        _state.update { it.copy(confirmUnsubscribe = true) }
+    }
+
+    fun dismissUnsubscribe() = _state.update { it.copy(confirmUnsubscribe = false) }
+
+    /** One click when the sender offers it; else the sender's page (or a prepared mail) opens in the phone's app. */
+    fun confirmUnsubscribe() {
+        _state.update { it.copy(confirmUnsubscribe = false) }
+        if (refusedOffline()) return
+        viewModelScope.launch {
+            val outcome = try {
+                mail.mailUnsubscribe(messageId).bodyOrThrow().toOutcome()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                notice(ReadNotice.ActionFailed)
+                return@launch
+            }
+            when (outcome) {
+                is UnsubscribeOutcome.OneClick -> notice(ReadNotice.Unsubscribed)
+                is UnsubscribeOutcome.Page -> {
+                    notice(ReadNotice.UnsubscribePage)
+                    _events.trySend(ReadEvent.OpenLink(outcome.url))
+                }
+                is UnsubscribeOutcome.Mail -> {
+                    notice(ReadNotice.UnsubscribeMail)
+                    _events.trySend(ReadEvent.OpenLink(outcome.address))
+                }
+                UnsubscribeOutcome.None -> {
+                    notice(ReadNotice.UnsubscribeNone)
+                    return@launch
+                }
+            }
+            updateMessage(messageId) { it.copy(unsubscribed = true) }
         }
     }
 

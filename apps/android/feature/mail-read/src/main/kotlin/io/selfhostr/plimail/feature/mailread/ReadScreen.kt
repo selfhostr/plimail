@@ -50,6 +50,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -63,7 +64,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.selfhostr.plimail.core.designsystem.LabelChips
+import io.selfhostr.plimail.core.designsystem.LabelPickerSheet
 import io.selfhostr.plimail.core.designsystem.Size
+import io.selfhostr.plimail.core.designsystem.Symbols
 import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.PlimailIcons
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
@@ -91,6 +95,13 @@ interface ReadActions {
     fun toggleFlag() {}
     fun markUnread() {}
     fun markSpam() {}
+    fun markHam() {}
+    fun openLabels() {}
+    fun closeLabels() {}
+    fun applyLabels(add: List<String>, remove: List<String>) {}
+    fun askUnsubscribe() {}
+    fun confirmUnsubscribe() {}
+    fun dismissUnsubscribe() {}
     fun confirmLink() {}
     fun dismissLink() {}
     fun dismissNotice() {}
@@ -143,6 +154,7 @@ fun ReadScreen(state: ReadUiState, actions: ReadActions, renderBody: BodyRendere
                         style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold, lineHeight = 27.5.sp),
                         color = colors.ink,
                     )
+                    LabelChips(state.messageLabels)
                     state.thread.forEachIndexed { index, item ->
                         if (index > 0) HorizontalDivider(color = colors.line)
                         if (item.id in state.expanded) {
@@ -160,6 +172,18 @@ fun ReadScreen(state: ReadUiState, actions: ReadActions, renderBody: BodyRendere
         MoreSheet(message, onDismiss = { moreOpen = false }, actions = actions)
     }
     state.move?.let { MoveSheetView(it, actions) }
+    if (state.labelSheet && message != null) {
+        LabelPickerSheet(state.labels, listOf(message.labelIds), onApply = actions::applyLabels, onDismiss = actions::closeLabels)
+    }
+    if (state.confirmUnsubscribe) {
+        AlertDialog(
+            onDismissRequest = actions::dismissUnsubscribe,
+            title = { Text(stringResource(R.string.read_unsubscribe_title)) },
+            text = { Text(stringResource(R.string.read_unsubscribe_text)) },
+            confirmButton = { TextButton(onClick = actions::confirmUnsubscribe) { Text(stringResource(R.string.read_action_unsubscribe)) } },
+            dismissButton = { TextButton(onClick = actions::dismissUnsubscribe) { Text(stringResource(R.string.read_cancel)) } },
+        )
+    }
     state.pendingLink?.let { url ->
         AlertDialog(
             onDismissRequest = actions::dismissLink,
@@ -176,6 +200,11 @@ private fun ReadNotice.text() = when (this) {
     ReadNotice.DownloadFailed -> R.string.read_notice_download_failed
     ReadNotice.NoApp -> R.string.read_notice_no_app
     ReadNotice.Offline -> R.string.read_notice_offline
+    ReadNotice.Unsubscribed -> R.string.read_notice_unsubscribed
+    ReadNotice.UnsubscribePage -> R.string.read_notice_unsubscribe_page
+    ReadNotice.UnsubscribeMail -> R.string.read_notice_unsubscribe_mail
+    ReadNotice.UnsubscribeNone -> R.string.read_notice_unsubscribe_none
+    ReadNotice.LabelsFailed -> R.string.read_notice_labels_failed
 }
 
 private fun ReadError.text() = when (this) {
@@ -547,7 +576,17 @@ private fun MoreSheet(message: ReaderMessage, onDismiss: () -> Unit, actions: Re
         Column(modifier = Modifier.navigationBarsPadding().padding(bottom = Space.s8)) {
             SheetItem(ReadIcons.Flag, stringResource(if (message.isStarred) R.string.read_action_unflag else R.string.read_action_flag)) { onDismiss(); actions.toggleFlag() }
             SheetItem(ReadIcons.Unread, stringResource(R.string.read_action_unread)) { onDismiss(); actions.markUnread() }
-            SheetItem(ReadIcons.Junk, stringResource(R.string.read_action_spam)) { onDismiss(); actions.markSpam() }
+            SheetItem(Symbols.Notes, stringResource(R.string.read_action_labels)) { onDismiss(); actions.openLabels() }
+            if (message.inJunk) {
+                SheetItem(Symbols.Inbox, stringResource(R.string.read_action_not_spam)) { onDismiss(); actions.markHam() }
+            } else {
+                SheetItem(ReadIcons.Junk, stringResource(R.string.read_action_spam)) { onDismiss(); actions.markSpam() }
+            }
+            if (message.canUnsubscribe) {
+                SheetItem(Symbols.Close, stringResource(if (message.unsubscribed) R.string.read_unsubscribed else R.string.read_action_unsubscribe), enabled = !message.unsubscribed) {
+                    onDismiss(); actions.askUnsubscribe()
+                }
+            }
         }
     }
 }
@@ -596,9 +635,9 @@ private fun SheetNote(text: String) {
 }
 
 @Composable
-private fun SheetItem(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun SheetItem(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = Space.s8),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = Space.s8).alpha(if (enabled) 1f else 0.5f),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s7),
     ) {

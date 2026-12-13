@@ -5,4 +5,10 @@
     <string name="tab_agenda">Agenda</string>
     <string name="tab_contacts">Contacts</string>
     <string name="tab_settings">Réglages</string>
+    <!-- The labels picker, shared by the list and the reader. -->
+    <string name="labels_title">Étiquettes</string>
+    <string name="labels_cancel">Annuler</string>
+    <string name="labels_done">Terminé</string>
+    <string name="labels_none">Aucune étiquette. Créez-en depuis le web.</string>
+    <string name="labels_on">Posée</string>
 </resources>

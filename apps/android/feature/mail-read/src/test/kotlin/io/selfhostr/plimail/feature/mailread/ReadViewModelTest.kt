@@ -3,6 +3,7 @@ package io.selfhostr.plimail.feature.mailread
 import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
 import io.selfhostr.plimail.api.endpoints.AccountsApi
+import io.selfhostr.plimail.api.endpoints.LabelsApi
 import io.selfhostr.plimail.api.endpoints.MailApi
 import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
@@ -60,6 +61,7 @@ class ReadViewModelTest {
             SavedStateHandle(mapOf("messageId" to MESSAGE, "threadId" to threadId, "unified" to unified)),
             mock.api<MailApi>(),
             mock.api<AccountsApi>(),
+            mock.api<LabelsApi>(),
             AttachmentDownloader(client, tmp),
             ThumbnailDecoder { null },
             BodyResources(client),
@@ -234,6 +236,116 @@ class ReadViewModelTest {
             until { undo.toast.value?.undoable == false }
             assertEquals(ToastText(R.string.read_notice_no_junk), undo.toast.value!!.text)
         }
+    }
+
+    private val inboxLabel = "55555555-5555-4555-8555-555555555555"
+    private val workLabel = "66666666-6666-4666-8666-666666666666"
+
+    private fun labelsJson() = """{"labels":[
+        {"id":"$inboxLabel","name":"Factures","color":"#ff8800","keyword":"k1","created_at":"2026-12-01T00:00:00.000Z"},
+        {"id":"$workLabel","name":"Travail","color":"#3366ff","keyword":"k2","created_at":"2026-12-01T00:00:00.000Z"}]}"""
+
+    private fun withUnsubscribe() = messageJson().replace("\"list_unsubscribe\":null", "\"list_unsubscribe\":\"<https://exemple.ch/stop>\"")
+
+    @Test
+    fun `the labels of the message are drawn as chips`() = runTest {
+        basics()
+        routes["GET /api/labels"] = json(200, labelsJson())
+        routes["GET /api/mail/messages/$MESSAGE"] = json(200, messageJson(extra = ",\"labels\":[\"$workLabel\",\"gone\"]"))
+        val vm = vm()
+        vm.ready()
+        until { vm.state.value.labels.size == 2 }
+        // An id the user no longer has is left out.
+        assertEquals(listOf("Travail"), vm.state.value.messageLabels.map { it.name })
+        assertEquals(0xFF3366FFL, vm.state.value.messageLabels.single().color)
+    }
+
+    @Test
+    fun `putting and taking labels posts them and updates the chips at once`() = runTest {
+        basics()
+        routes["GET /api/labels"] = json(200, labelsJson())
+        routes["POST /api/labels/apply"] = json(200, """{"ok":true,"updated":["$MESSAGE"],"failed":[]}""")
+        val vm = vm()
+        vm.ready()
+        vm.applyLabels(add = listOf(inboxLabel), remove = emptyList())
+        assertEquals(listOf(inboxLabel), vm.state.value.message!!.labelIds)
+        until { routes.calls("POST /api/labels/apply").isNotEmpty() }
+        val body = routes.calls("POST /api/labels/apply").single().body.readUtf8()
+        assertTrue(body.contains("\"ids\":[\"$MESSAGE\"]") && body.contains("\"add\":[\"$inboxLabel\"]"), body)
+        assertFalse(body.contains("remove"), body)
+        vm.applyLabels(add = emptyList(), remove = listOf(inboxLabel))
+        assertEquals(emptyList<String>(), vm.state.value.message!!.labelIds)
+    }
+
+    @Test
+    fun `a label the server refused goes back and says so`() = runTest {
+        basics()
+        routes["GET /api/labels"] = json(200, labelsJson())
+        routes["POST /api/labels/apply"] = json(200, """{"ok":true,"updated":[],"failed":[{"id":"$MESSAGE","reason":"not_found"}]}""")
+        val vm = vm()
+        vm.ready()
+        vm.applyLabels(add = listOf(inboxLabel), remove = emptyList())
+        until { vm.state.value.notice == ReadNotice.LabelsFailed }
+        assertEquals(emptyList<String>(), vm.state.value.message!!.labelIds)
+    }
+
+    @Test
+    fun `not spam calls mail markHam and closes`() = runTest {
+        basics()
+        routes["GET /api/mail/messages/$MESSAGE"] = json(200, messageJson().replace("\"folder\":\"INBOX\"", "\"folder\":\"Junk\""))
+        routes["POST /api/mail/messages/$MESSAGE/ham"] = json(200, """{"ok":true,"folder":"INBOX","newUid":9}""")
+        val vm = vm()
+        assertTrue(vm.ready().message!!.inJunk)
+        vm.events.test {
+            vm.markHam()
+            assertEquals(ReadEvent.Close, awaitItem())
+            until { routes.calls("POST /api/mail/messages/$MESSAGE/ham").isNotEmpty() }
+        }
+        assertEquals(0, routes.calls("POST /api/mail/messages/$MESSAGE/spam").size)
+    }
+
+    @Test
+    fun `unsubscribe is offered with a List-Unsubscribe and asks before it acts`() = runTest {
+        basics()
+        routes["GET /api/mail/messages/$MESSAGE"] = json(200, withUnsubscribe())
+        routes["POST /api/mail/messages/$MESSAGE/unsubscribe"] = json(200, """{"ok":true,"type":"one-click"}""")
+        val vm = vm()
+        assertTrue(vm.ready().message!!.canUnsubscribe)
+        vm.askUnsubscribe()
+        assertTrue(vm.state.value.confirmUnsubscribe)
+        assertEquals(0, routes.calls("POST /api/mail/messages/$MESSAGE/unsubscribe").size)
+        vm.dismissUnsubscribe()
+        assertFalse(vm.state.value.confirmUnsubscribe)
+        assertEquals(0, routes.calls("POST /api/mail/messages/$MESSAGE/unsubscribe").size)
+
+        vm.askUnsubscribe()
+        vm.confirmUnsubscribe()
+        until { vm.state.value.notice == ReadNotice.Unsubscribed }
+        assertTrue(vm.state.value.message!!.unsubscribed)
+        assertEquals(1, routes.calls("POST /api/mail/messages/$MESSAGE/unsubscribe").size)
+    }
+
+    @Test
+    fun `a message without List-Unsubscribe cannot be unsubscribed`() = runTest {
+        basics()
+        val vm = vm()
+        assertFalse(vm.ready().message!!.canUnsubscribe)
+        vm.askUnsubscribe()
+        assertFalse(vm.state.value.confirmUnsubscribe)
+    }
+
+    @Test
+    fun `unsubscribing opens the sender's page when there is no one click`() = runTest {
+        basics()
+        routes["GET /api/mail/messages/$MESSAGE"] = json(200, withUnsubscribe())
+        routes["POST /api/mail/messages/$MESSAGE/unsubscribe"] = json(200, """{"ok":true,"type":"url","url":"https://exemple.ch/stop","mailto":null}""")
+        val vm = vm()
+        vm.ready()
+        vm.events.test {
+            vm.confirmUnsubscribe()
+            assertEquals(ReadEvent.OpenLink("https://exemple.ch/stop"), awaitItem())
+        }
+        assertEquals(ReadNotice.UnsubscribePage, vm.state.value.notice)
     }
 
     @Test

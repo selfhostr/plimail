@@ -15,6 +15,28 @@ export {
   resolveSessionUrl,
   type SrvRecord,
 } from './discovery.ts';
+export { bodyOfRaw, decodeTransfer, partsOfRaw, type RawBody, type RawPart } from './engine/body.ts';
+export {
+  DEFAULT_POLL_MS,
+  FULL_CHECK_MS,
+  JMAP_READ_ONLY_TEXT,
+  type JmapEngineDeps,
+  JmapMailEngine,
+  JmapReadOnlyError,
+  jmapAuthOf,
+} from './engine/engine.ts';
+export {
+  EMAIL_PROPERTIES,
+  headerBlock,
+  type JmapEmail,
+  type JmapMailbox,
+  keywordsToFlags,
+  type MailboxFolder,
+  mailboxFolders,
+  rowFromEmail,
+  SERVER_KEYWORDS,
+  specialUseOf,
+} from './engine/mapping.ts';
 export {
   JMAP_ERROR_PREFIX,
   JmapAuthError,

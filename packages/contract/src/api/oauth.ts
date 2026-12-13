@@ -30,6 +30,43 @@ export const IntegrationsStatus = z.object({
   }),
 });
 
+/** Where a provider's client comes from: the admin page, the environment (`GOOGLE_CLIENT_ID`...), or nowhere. */
+export const OAuthClientSource = z.enum(['settings', 'environment', 'none']);
+
+/** One provider on the admin page. The secret itself is never sent back: only whether one is stored. */
+export const OAuthClientSettings = z.object({
+  clientId: z.string().nullable(),
+  secretSet: z.boolean(),
+  source: OAuthClientSource,
+  /** The sign-in is offered: a client (Google: and its secret) and an APP_URL that can carry it. */
+  configured: z.boolean(),
+  /** What to register at the provider: `<origin of APP_URL>/oauth/<provider>/callback`; null without a usable APP_URL. */
+  redirectUri: z.string().nullable(),
+  /** The scopes the sign-in asks for, to grant on the provider's side. */
+  scopes: z.array(z.string()),
+});
+
+/** `GET /api/integrations`, and the answer of a save or a removal. Admin only. */
+export const IntegrationsSettings = z.object({
+  google: OAuthClientSettings,
+  microsoft: OAuthClientSettings.extend({ tenantId: z.string() }),
+});
+
+export const IntegrationsProviderParams = z.object({ provider: OAuthProvider });
+
+/**
+ * `POST /api/integrations/:provider`. `clientSecret`: a string replaces the stored one, absent keeps it, null
+ * removes it (Microsoft only: a public client). `tenantId`: Microsoft only, default `common`.
+ */
+export const IntegrationsSaveBody = z.object({
+  clientId: z.string().max(512),
+  clientSecret: z.string().max(2048).nullable().optional(),
+  tenantId: z.string().max(128).optional(),
+});
+
+/** A refused save: `client_id`, `secret_required` (Google), `tenant`. */
+export const IntegrationsSaveError = ErrorBody.extend({ code: z.string().optional() });
+
 /** Query of the start routes. `accountId`: sign in again to repair that account (reauth). */
 export const OAuthStartQuery = z.object({
   accountId: z.string().max(64).optional(),
@@ -100,6 +137,33 @@ export const oauthRoutes = defineRoutes([
     auth: 'session',
     responses: { 401: ErrorBody, 200: IntegrationsStatus },
     spec: 'specs/api/oauth.md#integrationsstatus',
+  },
+  {
+    id: 'integrations.list',
+    method: 'GET',
+    path: '/api/integrations',
+    auth: 'session',
+    responses: { 401: ErrorBody, 403: ErrorBody, 200: IntegrationsSettings },
+    spec: 'specs/api/oauth.md#integrationslist',
+  },
+  {
+    id: 'integrations.save',
+    method: 'POST',
+    path: '/api/integrations/:provider',
+    auth: 'session',
+    params: IntegrationsProviderParams,
+    body: IntegrationsSaveBody,
+    responses: { 400: IntegrationsSaveError, 401: ErrorBody, 403: ErrorBody, 200: IntegrationsSettings },
+    spec: 'specs/api/oauth.md#integrationssave',
+  },
+  {
+    id: 'integrations.delete',
+    method: 'DELETE',
+    path: '/api/integrations/:provider',
+    auth: 'session',
+    params: IntegrationsProviderParams,
+    responses: { 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 200: IntegrationsSettings },
+    spec: 'specs/api/oauth.md#integrationsdelete',
   },
   {
     id: 'oauth.result',

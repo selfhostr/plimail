@@ -16,6 +16,7 @@ import {
 import { type FakeCalendarServices, fakeCalendarServices } from './calendar/fakes.ts';
 import type { ApiConfig, AppDeps, AppEnv, UserDirectory, UserRecord } from './env.ts';
 import { FakeMailEngine } from './fakeEngine.ts';
+import { createOAuthSettings } from './oauth/settings.ts';
 import { MemoryPasswordVerifier, MemoryPgpDirectory } from './pgpDirectory.ts';
 import { engineMailbox } from './send/engineMailbox.ts';
 import { MemorySendStore } from './send/memoryStore.ts';
@@ -177,6 +178,14 @@ export function createTestDeps(config: Partial<ApiConfig> = {}, db: Database = e
     },
     system: createSystemInfo({ version: '0.1.0', sha: 'test', disabled: true }),
     db,
+    // No client in the environment: a test sets them through the admin routes, or replaces this.
+    oauthSettings: createOAuthSettings({
+      db,
+      env: {},
+      encryptionKey: TEST_ENCRYPTION_KEY,
+      appUrl: full.appUrl,
+      log,
+    }),
   };
   return deps;
 }

@@ -792,7 +792,7 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   ai_codex_credentials: AI_REMOVED,
   ai_codex_device_flows: AI_REMOVED,
   user_ai_settings: AI_REMOVED,
-  integration_config: 'V1.1 integrations',
+  integration_config: 'OAuth clients of the admin page: entered again after a restore',
   category_list_sources: 'V1.1 categories',
   schema_migrations: 'schema bookkeeping of this instance',
 };

@@ -46,8 +46,8 @@ import {
 } from './migrations.ts';
 import { ruleProblemNotifier } from './notifications/store.ts';
 import { createOAuthSignIn, PgOAuthLinkStore } from './oauth/service.ts';
-import { signInConfig } from './oauth/signin.ts';
-import { createOAuthTokens, loadOAuthClients, type OAuthClients } from './oauth/tokens.ts';
+import { createOAuthSettings } from './oauth/settings.ts';
+import { createOAuthTokens } from './oauth/tokens.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
 import { PgSessionStore } from './pgSessionStore.ts';
 import { startBusPush } from './push/notifier.ts';
@@ -172,10 +172,19 @@ if (vapid) {
 }
 // Access tokens of the existing OAuth accounts (Gmail, Microsoft 365), for IMAP and SMTP alike.
 // OAUTH_REFRESH_DISABLED keeps the stored tokens and never calls the providers (read at each call).
+// The clients: what an admin saved in Réglages, else the environment. A save there updates `clients` in place
+// and the offered sign-ins, so the refresh and the sign-in use the new client without a restart.
 let tokens: Awaited<ReturnType<typeof createOAuthTokens>>;
-let oauthClients: OAuthClients;
+const oauthSettings = createOAuthSettings({
+  db,
+  env: process.env,
+  encryptionKey: config.encryptionKey,
+  appUrl: api.appUrl,
+  log,
+});
+const oauthClients = oauthSettings.clients;
 try {
-  oauthClients = await loadOAuthClients(db, process.env, config.encryptionKey, log);
+  await oauthSettings.load();
   tokens = await createOAuthTokens({
     db,
     env: process.env,
@@ -293,11 +302,12 @@ const deps: AppDeps = {
   ai: createAiServices(boot.ai),
   // Linking new Google and Microsoft accounts: offered for each provider whose client is configured, on APP_URL.
   oauth: createOAuthSignIn({
-    config: signInConfig(oauthClients, api.appUrl),
+    config: () => oauthSettings.signIn(),
     store: new PgOAuthLinkStore(db, config.encryptionKey),
     encryptionKey: config.encryptionKey,
     log,
   }),
+  oauthSettings,
   // The rules routes run through the engine (block list, rules, move guards); the dry runs use its planner.
   rules: createEngineRulesRunner(engine),
 };

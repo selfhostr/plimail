@@ -100,20 +100,37 @@ describe('oauth clients', () => {
       microsoft: { clientId: 'm', clientSecret: undefined, tenantId: 'common' },
     });
   });
-  it('what the old Settings page saved wins field by field', async () => {
-    await t.pool.query(`INSERT INTO integration_config (provider, config) VALUES ('microsoft', $1)`, [
-      JSON.stringify({ clientId: 'saved-ms', clientSecret: enc('saved-secret'), tenantId: '' }),
-    ]);
+  it('a provider saved on the Settings page replaces the environment whole, never mixed with it', async () => {
+    await t.pool.query(
+      `INSERT INTO integration_config (provider, config) VALUES ('microsoft', $1), ('google', $2)`,
+      [
+        JSON.stringify({ clientId: 'saved-ms', clientSecret: enc('saved-secret'), tenantId: '' }),
+        JSON.stringify({ clientId: 'saved-g' }),
+      ],
+    );
     const c = await loadOAuthClients(
       t.db,
-      { MS_CLIENT_ID: 'env-ms', MS_TENANT_ID: 'contoso.onmicrosoft.com' },
+      {
+        MS_CLIENT_ID: 'env-ms',
+        MS_TENANT_ID: 'contoso.onmicrosoft.com',
+        GOOGLE_CLIENT_ID: 'env-g',
+        GOOGLE_CLIENT_SECRET: 'env-g-secret',
+      },
       KEY,
     );
-    expect(c.microsoft).toEqual({
-      clientId: 'saved-ms',
-      clientSecret: 'saved-secret',
-      tenantId: 'contoso.onmicrosoft.com',
+    // The environment's tenant and Google secret belong to its own clients: not carried over.
+    expect(c).toEqual({
+      microsoft: { clientId: 'saved-ms', clientSecret: 'saved-secret', tenantId: 'common' },
+      google: { clientId: 'saved-g', clientSecret: undefined },
     });
+    await t.pool.query('DELETE FROM integration_config');
+  });
+  it('a row without a client id leaves the environment', async () => {
+    await t.pool.query(`INSERT INTO integration_config (provider, config) VALUES ('microsoft', $1)`, [
+      JSON.stringify({ clientId: '  ', tenantId: 'contoso.onmicrosoft.com' }),
+    ]);
+    const c = await loadOAuthClients(t.db, { MS_CLIENT_ID: 'env-ms' }, KEY);
+    expect(c.microsoft).toEqual({ clientId: 'env-ms', clientSecret: undefined, tenantId: 'common' });
     await t.pool.query('DELETE FROM integration_config');
   });
 });

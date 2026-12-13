@@ -1,11 +1,14 @@
 import { ApiError } from '@plimail/client';
-import { Button, EmptyState, IconSearch } from '@plimail/ui';
+import { Button, EmptyState, IconButton, IconSearch } from '@plimail/ui';
 import { Link, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
+import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { useCommand } from '../../palette/bus.ts';
 import { LoadError, SkeletonRows } from '../../status/StateViews.tsx';
 import { t } from '../../strings.ts';
 import { SyncButton } from '../../syncbutton/SyncButton.tsx';
+import { IconMore } from '../mail/icons.tsx';
+import pop from '../mail/Popover.module.css';
 import { ContactForm } from './ContactForm.tsx';
 import { contactsHref } from './ContactsNav.tsx';
 import s from './ContactsPage.module.css';
@@ -213,26 +216,71 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
               className={s.field}
             />
           </label>
-          {duplicates.length > 0 && (
-            <Button onPress={() => setDialog('merge')}>{c.duplicates(duplicates.length)}</Button>
-          )}
-          {managedGroup && !writable.every((b) => b.readOnly) && (
-            <>
-              <Button
-                onPress={() => {
-                  setGroupName(managedGroup);
-                  setDialog('renameGroup');
+          <div className={s.wide}>
+            {duplicates.length > 0 && (
+              <Button onPress={() => setDialog('merge')}>{c.duplicates(duplicates.length)}</Button>
+            )}
+            {managedGroup && !writable.every((b) => b.readOnly) && (
+              <>
+                <Button
+                  onPress={() => {
+                    setGroupName(managedGroup);
+                    setDialog('renameGroup');
+                  }}
+                >
+                  {c.renameGroup}
+                </Button>
+                <Button onPress={() => setDialog('deleteGroup')}>{c.deleteGroup}</Button>
+              </>
+            )}
+            <Button onPress={() => go(contactsHref({ ...keep, import: true }))}>{c.import}</Button>
+            <Button onPress={() => void runExport()} isDisabled={!books?.length}>
+              {c.export}
+            </Button>
+          </div>
+          {/* A narrow list: the same actions in one menu (ContactsPage.module.css swaps them). */}
+          <MenuTrigger>
+            <IconButton className={s.moreMenu} aria-label={t.messages.more} icon={<IconMore />} />
+            <Popover placement="bottom end" className={pop.popover}>
+              <Menu
+                className={pop.menu}
+                aria-label={t.messages.more}
+                disabledKeys={books?.length ? [] : ['export']}
+                onAction={(key) => {
+                  if (key === 'merge') setDialog('merge');
+                  if (key === 'renameGroup' && managedGroup) {
+                    setGroupName(managedGroup);
+                    setDialog('renameGroup');
+                  }
+                  if (key === 'deleteGroup') setDialog('deleteGroup');
+                  if (key === 'import') go(contactsHref({ ...keep, import: true }));
+                  if (key === 'export') void runExport();
                 }}
               >
-                {c.renameGroup}
-              </Button>
-              <Button onPress={() => setDialog('deleteGroup')}>{c.deleteGroup}</Button>
-            </>
-          )}
-          <Button onPress={() => go(contactsHref({ ...keep, import: true }))}>{c.import}</Button>
-          <Button onPress={() => void runExport()} isDisabled={!books?.length}>
-            {c.export}
-          </Button>
+                {duplicates.length > 0 && (
+                  <MenuItem id="merge" className={pop.item}>
+                    {c.duplicates(duplicates.length)}
+                  </MenuItem>
+                )}
+                {managedGroup && !writable.every((b) => b.readOnly) && (
+                  <>
+                    <MenuItem id="renameGroup" className={pop.item}>
+                      {c.renameGroup}
+                    </MenuItem>
+                    <MenuItem id="deleteGroup" className={pop.item}>
+                      {c.deleteGroup}
+                    </MenuItem>
+                  </>
+                )}
+                <MenuItem id="import" className={pop.item}>
+                  {c.import}
+                </MenuItem>
+                <MenuItem id="export" className={pop.item}>
+                  {c.export}
+                </MenuItem>
+              </Menu>
+            </Popover>
+          </MenuTrigger>
           <SyncButton kind="contacts" className={s.sync} />
         </div>
         <div className={`${s.row} ${s.head}`} aria-hidden="true">
@@ -275,7 +323,7 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
                     </span>
                     <span className={s.name}>{displayName(p) || c.unnamed}</span>
                     <span className={s.cell}>{p.emails[0]?.value}</span>
-                    <span>{p.phones[0]?.value}</span>
+                    <span className={s.phone}>{p.phones[0]?.value}</span>
                     <span className={s.chips}>
                       {p.categories
                         .filter((g) => g !== FAVORITES)

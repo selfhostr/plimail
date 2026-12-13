@@ -42,25 +42,48 @@ export default defineFixtures({
       expectStatus: 400,
       legacySkip: 'new route (#259): the old backend has none',
     },
-  ],
-  'accounts.create': {
-    body: (ctx) => ({
-      name: 'Lab second',
-      email_address: `second.${ctx.runId}@lab.test`,
-      imap_host: ctx.env.mail.host,
-      imap_port: ctx.env.mail.imapPort,
-      smtp_host: ctx.env.mail.host,
-      smtp_port: ctx.env.mail.smtpPort,
-      smtp_tls: 'none',
-      // Another lab mailbox than the main account's: the old backend backs off per mailbox, and
-      // reconnecting or deleting this account must not slow the main one down.
-      auth_user: 'u4',
-      auth_pass: ctx.env.mail.password,
-    }),
-    after: (ctx, body) => {
-      ctx.store.set('account2', (body as { id: string }).id);
+    {
+      // JMAP (docs/JMAP-PLAN.md): refused before any discovery when there is nothing to sign in with.
+      name: 'jmap without a secret',
+      body: (ctx) => ({ protocol: 'jmap', email_address: ctx.env.mail.address }),
+      expectStatus: 400,
+      legacySkip: 'new route (#259): the old backend has none',
     },
-  },
+  ],
+  'accounts.create': [
+    {
+      name: 'jmap without a secret',
+      body: (ctx) => ({ name: 'J', email_address: `jmap.${ctx.runId}@lab.test`, protocol: 'jmap' }),
+      expectStatus: 400,
+      legacySkip: 'JMAP accounts are new: the old backend stored the protocol without using it',
+    },
+    {
+      name: 'unknown protocol',
+      body: (ctx) => ({ name: 'P', email_address: `pop.${ctx.runId}@lab.test`, protocol: 'pop3' }),
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: 'the old backend stored any protocol string',
+    },
+    {
+      name: 'imap',
+      body: (ctx) => ({
+        name: 'Lab second',
+        email_address: `second.${ctx.runId}@lab.test`,
+        imap_host: ctx.env.mail.host,
+        imap_port: ctx.env.mail.imapPort,
+        smtp_host: ctx.env.mail.host,
+        smtp_port: ctx.env.mail.smtpPort,
+        smtp_tls: 'none',
+        // Another lab mailbox than the main account's: the old backend backs off per mailbox, and
+        // reconnecting or deleting this account must not slow the main one down.
+        auth_user: 'u4',
+        auth_pass: ctx.env.mail.password,
+      }),
+      after: (ctx, body) => {
+        ctx.store.set('account2', (body as { id: string }).id);
+      },
+    },
+  ],
   'accounts.reorder': { body: (ctx) => ({ ids: [ctx.account.id, stored<string>(ctx, 'account2')] }) },
   'accounts.autodiscover': { skip: 'looks the domain up on the internet (DNS, ISPDB)' },
   'accounts.update': [

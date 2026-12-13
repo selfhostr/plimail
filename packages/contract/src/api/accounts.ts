@@ -98,13 +98,28 @@ export const NotificationFoldersBody = z.object({
 
 export const AccountWithAliases = Account.extend({ aliases: z.array(AccountAlias) });
 
+/** How the account reaches its mailbox. `imap` (the default) or `jmap` (RFC 8620, 8621: read-only for now). */
+export const AccountProtocol = z.enum(['imap', 'jmap']);
+
+/**
+ * JMAP fields of `accounts.create` and `accounts.test`. `jmap_session_url`: the session URL, or a host or
+ * origin to discover it from (`/.well-known/jmap`); left out, the address's domain is looked up (SRV
+ * `_jmap._tcp`, then `https://<domain>/.well-known/jmap`). `jmap_token`: an API token sent as Bearer, instead
+ * of `auth_user` (default: the address) and `auth_pass`.
+ */
+const JmapFields = {
+  jmap_session_url: z.string().max(2048).optional(),
+  jmap_token: z.string().min(1).max(4096).optional(),
+};
+
 export const CreateAccountBody = z.object({
   name: z.string().min(1),
   email_address: z.string().min(1),
   sender_name: z.string().nullish(),
   color: z.string().optional(),
   icon: z.string().nullish(),
-  protocol: z.string().optional(),
+  protocol: AccountProtocol.optional(),
+  ...JmapFields,
   imap_host: z.string().optional(),
   imap_port: PortInput.optional(),
   imap_skip_tls_verify: z.boolean().optional(),
@@ -205,6 +220,9 @@ export const ReindexResult = z.object({ ok: z.literal(true), alreadyRunning: z.b
  */
 export const TestAccountBody = z.object({
   accountId: uuid.optional(),
+  /** Of a new account; a saved account is tested with its own protocol. */
+  protocol: AccountProtocol.optional(),
+  ...JmapFields,
   email_address: z.string().max(320).optional(),
   imap_host: z.string().max(253).optional(),
   imap_port: PortInput.optional(),
@@ -227,11 +245,25 @@ export const ConnectionProbe = z.union([
 ]);
 
 /** `smtp` is null when no SMTP server was given. */
-export const TestAccountResult = z.object({
-  ok: z.literal(true),
-  imap: ConnectionProbe,
-  smtp: ConnectionProbe.nullable(),
-});
+export const ImapTestResult = z
+  .object({
+    ok: z.literal(true),
+    imap: ConnectionProbe,
+    smtp: ConnectionProbe.nullable(),
+  })
+  .meta({ id: 'ImapTestResult' });
+
+/** A JMAP account: the session it found (`session_url`, null when none answered) and whether it signed in. */
+export const JmapTestResult = z
+  .object({
+    ok: z.literal(true),
+    protocol: z.literal('jmap'),
+    jmap: ConnectionProbe,
+    session_url: z.string().nullable(),
+  })
+  .meta({ id: 'JmapTestResult' });
+
+export const TestAccountResult = z.union([ImapTestResult, JmapTestResult]);
 
 /** `accounts.sendVerification`: a code is on its way to the account's address. */
 export const VerificationSent = z.object({ sent: z.literal(true), expires_at: z.string() });

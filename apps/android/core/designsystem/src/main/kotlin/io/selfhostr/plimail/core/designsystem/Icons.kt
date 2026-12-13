@@ -67,6 +67,14 @@ object PlimailIcons {
 
     val Settings: ImageVector get() = Symbols.Settings
 
+    /** The Tâches tab: a ring with a tick, drawn bolder when current. */
+    val TaskCircle: ImageVector by lazy {
+        icon("TaskCircle", 24f, 1.6f, listOf("M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17Z", "m8.2 12.3 2.6 2.6 5-5.2"))
+    }
+    val TaskCircleFilled: ImageVector by lazy {
+        icon("TaskCircleFilled", 24f, 2.4f, listOf("M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17Z", "m8.2 12.3 2.6 2.6 5-5.2"))
+    }
+
     private fun icon(name: String, size: Float, stroke: Float, paths: List<String>, filled: List<String> = emptyList()) =
         ImageVector.Builder(name, size.dp, size.dp, size, size).apply {
             // Black is replaced by the tint of `Icon`.

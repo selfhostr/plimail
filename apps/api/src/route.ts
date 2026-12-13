@@ -7,6 +7,7 @@ import type { z } from 'zod';
 import { apiTokenGate, apiTokenInputRefusal } from './auth/apiTokenAllowlist.ts';
 import type { AppDeps, AppEnv } from './env.ts';
 import { requireAdmin, requireAuth } from './guards.ts';
+import { jmapWriteRefusal } from './mail/jmapWriteGate.ts';
 
 type Out<S> = S extends z.ZodType ? z.output<S> : undefined;
 
@@ -132,6 +133,9 @@ export function createApi(app: Hono<AppEnv>, deps: AppDeps, opts: CreateApiOptio
           ropts.rawBody ? readJsonBody(c).catch(() => undefined) : Promise.resolve(input.body),
         );
         if (refused) return refused;
+        // A write to the mailbox of a JMAP account (read-only for now) is refused before the handler acts.
+        const readOnly = await jmapWriteRefusal(deps.db, c.get('userId'), contract.id, input);
+        if (readOnly) return c.json(readOnly, 400);
         const res = await handler(c, input as RouteInput<typeof contract>);
         return opts.validateResponses ? checkResponse(contract, res) : res;
       };

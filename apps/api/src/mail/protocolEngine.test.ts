@@ -146,10 +146,64 @@ describe('ProtocolEngine, accounts of another protocol (JMAP before its engine)'
 });
 
 describe('protocolRefusal', () => {
-  it('lets IMAP through and refuses JMAP and anything else', () => {
+  it('lets IMAP and JMAP through and refuses anything else', () => {
     expect(protocolRefusal('imap')).toBeNull();
-    expect(protocolRefusal('jmap')).toBe('JMAP accounts are not supported yet');
+    expect(protocolRefusal('jmap')).toBeNull();
     expect(protocolRefusal('IMAP')).toMatch(/Unknown protocol/);
+  });
+});
+
+describe('ProtocolEngine with a JMAP engine', () => {
+  let jmap: FakeMailEngine;
+  let routed: ProtocolEngine;
+  const NEW = 'aaaaaaaa-0000-4000-8000-000000000009';
+  beforeEach(async () => {
+    jmap = new FakeMailEngine();
+    routed = new ProtocolEngine(imap, directory(), log, { jmap });
+    await routed.load();
+  });
+
+  it('hands a JMAP account to the JMAP engine, never to the IMAP one', async () => {
+    await routed.start(JMAP);
+    const uid = jmap.seed(JMAP, 'INBOX', { messageId: '<m@x.test>', body: { text: 'from jmap' } });
+    expect((await routed.fetchBody(ref(JMAP, uid))).text).toBe('from jmap');
+    await routed.syncFolder(JMAP, 'INBOX');
+    expect(routed.health(JMAP)).toEqual(jmap.health(JMAP));
+    const outer = routed as unknown as { createFolder(id: string, path: string): Promise<string> };
+    await outer.createFolder(JMAP, 'Projects');
+    expect(jmap.calls.map((c) => c.method)).toEqual(['start', 'fetchBody', 'syncFolder', 'createFolder']);
+    expect(imap.calls).toEqual([]);
+  });
+
+  it('still refuses an account of an unknown protocol', async () => {
+    await expect(routed.fetchRaw(ref(ODD))).rejects.toBeInstanceOf(UnsupportedProtocolError);
+    expect(routed.health(ODD).state).toBe('failed');
+    expect(jmap.calls).toEqual([]);
+  });
+
+  it('routes a JMAP account created after boot once registered', async () => {
+    await routed.start(NEW);
+    expect(imap.calls.map((c) => c.method)).toEqual(['start']);
+    routed.register(NEW, 'jmap');
+    await routed.start(NEW);
+    expect(jmap.calls.map((c) => c.method)).toEqual(['start']);
+  });
+
+  it('refuses a batch that mixes a JMAP account with another before calling any engine', async () => {
+    await expect(routed.setFlags([ref(IMAP), ref(JMAP)], ['\\Seen'], 'add')).rejects.toThrow(/read-only/);
+    await expect(routed.move([ref(JMAP), ref(IMAP)], 'Trash')).rejects.toThrow(/read-only/);
+    expect(imap.calls).toEqual([]);
+    expect(jmap.calls).toEqual([]);
+  });
+
+  it('delivers the events of both engines', () => {
+    const got: string[] = [];
+    const off = routed.on('sync_complete', (e) => got.push(e.accountId));
+    (imap as unknown as { emit(e: unknown): void }).emit({ type: 'sync_complete', accountId: IMAP });
+    (jmap as unknown as { emit(e: unknown): void }).emit({ type: 'sync_complete', accountId: JMAP });
+    off();
+    (jmap as unknown as { emit(e: unknown): void }).emit({ type: 'sync_complete', accountId: JMAP });
+    expect(got).toEqual([IMAP, JMAP]);
   });
 });
 

@@ -7,6 +7,7 @@ import type {
   AliasInput,
   AliasRow,
   ConnectionSettings,
+  JmapSettings,
   NewAccount,
   SignatureEntry,
   VerificationSendCounts,
@@ -20,6 +21,7 @@ export class MemoryAccountStore implements AccountStore {
   readonly library: Array<{ id: string; user_id: string; name: string; html: string }> = [];
   readonly folders = new Map<string, string[]>();
   readonly verifications = new Map<string, AddressVerificationRow>();
+  readonly jmap = new Map<string, JmapSettings>();
   settings: ConnectionSettings = {
     allowPrivateHosts: false,
     allowInsecureTls: false,
@@ -55,7 +57,15 @@ export class MemoryAccountStore implements AccountStore {
     return a && a.user_id === userId ? structuredClone(a) : null;
   }
 
-  async insert(userId: string, v: NewAccount, opts: { max?: number } = {}): Promise<AccountRow> {
+  async jmapSettings(accountId: string): Promise<JmapSettings | null> {
+    return this.jmap.get(accountId) ?? null;
+  }
+
+  async insert(
+    userId: string,
+    v: NewAccount,
+    opts: { max?: number; jmap?: JmapSettings } = {},
+  ): Promise<AccountRow> {
     const mine = [...this.accounts.values()].filter((a) => a.user_id === userId);
     // No await between this count and the write below: concurrent inserts cannot pass the cap together.
     if (opts.max !== undefined && mine.length >= opts.max) throw new AccountLimitError(opts.max);
@@ -82,6 +92,7 @@ export class MemoryAccountStore implements AccountStore {
       auto_bcc_addresses: [],
     };
     this.accounts.set(row.id, row);
+    if (opts.jmap) this.jmap.set(row.id, opts.jmap);
     return structuredClone(row);
   }
 

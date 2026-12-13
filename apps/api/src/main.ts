@@ -3,6 +3,7 @@ import { serve } from '@hono/node-server';
 import { WsCloseCode, WsCloseReason } from '@plimail/contract';
 import { createDb, EventBus, netMeter } from '@plimail/core';
 import { createMailEngine } from '@plimail/imap';
+import { guardedTransport, JmapMailEngine } from '@plimail/jmap';
 import { createNewMailNotifier, loadVapid, PushDeviceStore, PushStore, webPushSender } from '@plimail/push';
 import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender, smtpDisabled } from '@plimail/smtp';
 import { anyPortFromEnv, createAccountsDeps } from './accounts/deps.ts';
@@ -207,7 +208,16 @@ const { engine: imapEngine, bindHooks } = createEngineWithHooks(createMailEngine
 });
 // Everything below talks to the engine through the protocol router (mail/protocolEngine.ts): IMAP accounts
 // reach the IMAP engine as before, an account of any other protocol is refused loudly, never run as IMAP.
-const engine = new ProtocolEngine(imapEngine, pgProtocolDirectory(db), log);
+// JMAP accounts (docs/JMAP-PLAN.md): read-only sync; every request goes through the guarded transport, under
+// the same host policy as IMAP (private hosts, plain HTTP only when the admin allows insecure servers).
+const jmapEngine = new JmapMailEngine({
+  db,
+  log,
+  bus,
+  encryptionKey: config.encryptionKey,
+  transport: guardedTransport({ policy: engineHostPolicy(mailAccounts.policy, process.env) }),
+});
+const engine = new ProtocolEngine(imapEngine, pgProtocolDirectory(db), log, { jmap: jmapEngine });
 try {
   await engine.load();
 } catch (err) {
@@ -478,6 +488,7 @@ shutdown = createShutdown({
     if (!(await autoreply.stop(AUTOREPLY_STOP_MS).catch(() => false)))
       log.warn('autoreply responder still sending at shutdown, left behind');
     await imapEngine.shutdown().catch((err) => log.error({ err }, 'mail engine did not shut down cleanly'));
+    await jmapEngine.shutdown().catch((err) => log.error({ err }, 'JMAP engine did not shut down cleanly'));
     // the engine is down: what still runs fails now, and must settle before the pool closes under it
     if (!(await mailRuntime.close(BACKGROUND_CLOSE_MS)))
       log.error({ pending: mailRuntime.pendingCount }, 'mail background work abandoned at shutdown');

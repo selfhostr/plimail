@@ -33396,6 +33396,13 @@
           "lastError"
         ]
       },
+      "AccountProtocol": {
+        "type": "string",
+        "enum": [
+          "imap",
+          "jmap"
+        ]
+      },
       "AccountWithAliases": {
         "type": "object",
         "properties": {
@@ -36876,7 +36883,16 @@
             ]
           },
           "protocol": {
-            "type": "string"
+            "$ref": "#/components/schemas/AccountProtocol"
+          },
+          "jmap_session_url": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "jmap_token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
           },
           "imap_host": {
             "type": "string"
@@ -38315,6 +38331,33 @@
       "HtmlDocument": {
         "type": "string"
       },
+      "ImapTestResult": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Always `true`."
+          },
+          "imap": {
+            "$ref": "#/components/schemas/ConnectionProbe"
+          },
+          "smtp": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectionProbe"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "ok",
+          "imap",
+          "smtp"
+        ]
+      },
       "ImportItem": {
         "type": "object",
         "properties": {
@@ -38796,6 +38839,34 @@
           "expires_at",
           "used_at",
           "used_by_username"
+        ]
+      },
+      "JmapTestResult": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Always `true`."
+          },
+          "protocol": {
+            "type": "string",
+            "const": "jmap"
+          },
+          "jmap": {
+            "$ref": "#/components/schemas/ConnectionProbe"
+          },
+          "session_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ok",
+          "protocol",
+          "jmap",
+          "session_url"
         ]
       },
       "LockedBody": {
@@ -47560,6 +47631,18 @@
             "type": "string",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
+          "protocol": {
+            "$ref": "#/components/schemas/AccountProtocol"
+          },
+          "jmap_session_url": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "jmap_token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
           "email_address": {
             "type": "string",
             "maxLength": 320
@@ -47612,30 +47695,13 @@
         }
       },
       "TestAccountResult": {
-        "type": "object",
-        "properties": {
-          "ok": {
-            "type": "boolean",
-            "description": "Always `true`."
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/JmapTestResult"
           },
-          "imap": {
-            "$ref": "#/components/schemas/ConnectionProbe"
-          },
-          "smtp": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ConnectionProbe"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          {
+            "$ref": "#/components/schemas/ImapTestResult"
           }
-        },
-        "required": [
-          "ok",
-          "imap",
-          "smtp"
         ]
       },
       "TestRuleBody": {

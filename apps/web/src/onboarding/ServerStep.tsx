@@ -17,6 +17,7 @@ export function failureOf(test: Test | null, email: string): FailureView | null 
     const bad = !test.imap.ok ? test.imap : test.smtp && !test.smtp.ok ? test.smtp : null;
     return bad && !bad.ok ? describeFailure({ code: bad.code, raw: bad.error ?? '', email }) : null;
   }
+  if (test.state === 'jmap') return null;
   if (test.state === 'invalid') return describeFailure({ invalidServer: true, raw: test.message, email });
   if (test.state === 'tooMany')
     return { ...describeFailure({ email }), title: t.onboarding.tooMany, hint: '' };

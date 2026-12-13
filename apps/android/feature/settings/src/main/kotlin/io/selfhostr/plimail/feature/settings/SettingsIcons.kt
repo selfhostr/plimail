@@ -12,6 +12,9 @@ internal object SettingsIcons {
     val Lock: ImageVector get() = Symbols.Lock
     val Devices: ImageVector get() = Symbols.Devices
     val About: ImageVector get() = Symbols.Info
+    val Rules: ImageVector get() = Symbols.Layers
+    val Labels: ImageVector get() = Symbols.Flag
+    val AutoReply: ImageVector get() = Symbols.Reply
     val Key: ImageVector get() = Symbols.Key
     val Chevron: ImageVector get() = Symbols.ChevronRight
     val Add: ImageVector get() = Symbols.Add

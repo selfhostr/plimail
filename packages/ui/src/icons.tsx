@@ -179,6 +179,14 @@ export function IconClose(props: IconProps) {
   );
 }
 
+export function IconMenu(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M4 6h16M4 12h16M4 18h16" />
+    </Svg>
+  );
+}
+
 export function IconChevronUp(props: IconProps) {
   return (
     <Svg {...props}>
@@ -238,6 +246,7 @@ export const icons = {
   Search: IconSearch,
   Star: IconStar,
   Close: IconClose,
+  Menu: IconMenu,
   ChevronUp: IconChevronUp,
   ChevronDown: IconChevronDown,
   ChevronLeft: IconChevronLeft,
@@ -246,4 +255,4 @@ export const icons = {
 } as const;
 
 /** Icons drawn for the app, not taken from a mockup. */
-export const iconsNotInMockups = ['Folder', 'Spam'] as const;
+export const iconsNotInMockups = ['Folder', 'Spam', 'Menu'] as const;

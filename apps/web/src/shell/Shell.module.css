@@ -28,6 +28,65 @@
   white-space: nowrap;
 }
 
+/* A narrow window: the folded column, and the full one laid over the page (z-index under the compose windows'
+   30, over the panes' 20) with a scrim that closes it. */
+.sidebar[data-overlay] {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 26;
+  background: var(--c-canvas);
+  box-shadow: var(--shadow-float);
+}
+
+.railSpace {
+  flex-shrink: 0;
+  border-right: 1px solid var(--c-line);
+}
+
+.scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  background: var(--shadow-scrim);
+  animation: scrim-in var(--motion-base) var(--motion-standard);
+}
+
+@keyframes scrim-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.menu {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin: var(--space-4) 0 0 calc(var(--space-4) + var(--space-1));
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink-2);
+  cursor: pointer;
+  outline: none;
+}
+
+.menu:hover,
+.menu[aria-expanded="true"] {
+  background: var(--c-surface);
+  color: var(--c-ink);
+}
+
+.menu:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
 .handle {
   position: absolute;
   top: 0;
@@ -54,6 +113,11 @@
 }
 
 .sidebar[data-compact] .top > div,
+.sidebar[data-compact] .top > section,
+.sidebar[data-compact] .top > fieldset,
+.sidebar[data-compact] .top > p,
+.sidebar[data-compact] .top > ul,
+.sidebar[data-compact] .top nav > section,
 .sidebar[data-compact] .top nav > div:not([data-chips]),
 .sidebar[data-compact] .top nav > p,
 .sidebar[data-compact] .top nav > button {

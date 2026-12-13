@@ -287,6 +287,37 @@ export const RECORDS: readonly RecordSpec[] = [
     },
   },
   {
+    // A JMAP account's session (docs/JMAP-PLAN.md): without it the restored account cannot sync. The mail it
+    // synced is not carried (jmap_emails, folders, messages): a restore syncs it again under a new epoch, so a
+    // ref read before the backup (a snoozed message, an open tab) can never name another Email. `next_uid`
+    // goes on from where it was, so no UID ever names two Emails either.
+    table: 'jmap_accounts',
+    kind: 'jmapAccount',
+    entity: 'accounts',
+    v: 1,
+    key: ['account_id'],
+    columns: {
+      account_id: true,
+      session_url: true,
+      jmap_account_id: true,
+      epoch: true,
+      next_uid: true,
+      created_at: true,
+    },
+    dropped: {
+      mailbox_state: 'sync state: the restored account syncs again from nothing',
+      email_state: 'sync state: the restored account syncs again from nothing',
+      submission_state: 'sync state: the restored account syncs again from nothing',
+      last_push_at: 'sync bookkeeping',
+      last_full_check_at: 'sync bookkeeping',
+      updated_at: 'sync bookkeeping',
+    },
+    // The restored mail is synced again under a new epoch: every folder's UIDVALIDITY changes.
+    onExport: (row) => {
+      row.epoch = Number(row.epoch ?? 0) + 1;
+    },
+  },
+  {
     table: 'account_notification_folders',
     kind: 'accountNotificationFolders',
     entity: 'accounts',
@@ -780,8 +811,7 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   mail_invites: 'mail cache: resynced from IMAP',
   unfetchable_uids: 'mail cache: resynced from IMAP',
   pending_flag_pushes: 'mail cache: resynced from IMAP',
-  jmap_accounts: 'JMAP session and sync state: found again by discovery, resynced',
-  jmap_emails: 'mail cache: resynced from JMAP',
+  jmap_emails: 'mail cache: resynced from JMAP under a new epoch (jmap_accounts.epoch + 1)',
   jmap_mailboxes: 'mail cache: resynced from JMAP',
   inbox_rule_forwards: 'forward queue of cached messages',
   mail_attachment_uploads: 'uploads waiting for a send',

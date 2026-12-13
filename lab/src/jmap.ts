@@ -141,7 +141,8 @@ export async function seedJmap(user: JmapLabUser, messages: JmapSeedMessage[]): 
     const up = await fetch(uploadUrl, {
       method: 'POST',
       headers: { Authorization: basic(user), 'Content-Type': 'message/rfc822' },
-      body,
+      // a copy on its own ArrayBuffer: BodyInit (DOM lib, as the web typecheck sees it) refuses ArrayBufferLike
+      body: new Uint8Array(body),
     });
     if (!up.ok) throw new Error(`JMAP lab upload: HTTP ${up.status}`);
     const { blobId } = (await up.json()) as { blobId: string };

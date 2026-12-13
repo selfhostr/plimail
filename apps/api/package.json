@@ -21,6 +21,7 @@
     "@plimail/contract": "workspace:*",
     "@plimail/core": "workspace:*",
     "@plimail/imap": "workspace:*",
+    "@plimail/jmap": "workspace:*",
     "@plimail/mime": "workspace:*",
     "@plimail/push": "workspace:*",
     "@plimail/sieve": "workspace:*",

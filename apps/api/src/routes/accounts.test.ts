@@ -47,28 +47,146 @@ describe('accounts', () => {
     expect(res.status).toBe(401);
   });
 
-  it('refuses an account of another protocol than imap: JMAP has no engine yet, nothing is saved or started', async () => {
+  it('refuses a protocol other than imap and jmap: nothing is saved or started', async () => {
     const { deps, call, add, tick } = await setup();
     const body = {
       name: 'J',
       email_address: 'me@example.org',
       imap_host: 'imap.example.org',
-      auth_pass: 'secret',
+      auth_pass: 'x',
     };
-    const refused: Array<[string, string]> = [
-      ['jmap', 'JMAP accounts are not supported yet'],
-      ['IMAP', 'Unknown protocol: only imap accounts can be added'],
-      ['pop3', 'Unknown protocol: only imap accounts can be added'],
-    ];
-    for (const [protocol, error] of refused) {
+    for (const protocol of ['IMAP', 'pop3', '']) {
       const r = await call('POST', '/api/accounts', { ...body, protocol });
       expect(r.status, protocol).toBe(400);
-      expect(r.json).toEqual({ error });
+      expect(r.json.error).toMatch(/^Invalid body/);
     }
     expect(deps.mailAccounts.store.accounts.size).toBe(0);
     await tick();
     expect(deps.engine.calls).toEqual([]);
     expect((await add({ protocol: 'imap' })).protocol).toBe('imap');
+  });
+
+  describe('JMAP accounts', () => {
+    type JmapSeen = { url: string | null; email: string; auth: Record<string, unknown> };
+    async function jmapSetup(probe: Partial<{ ok: boolean; error: string }> = {}) {
+      const s = await setup();
+      const seen: JmapSeen[] = [];
+      s.deps.mailAccounts.prober = {
+        imap: async () => {
+          throw new Error('no IMAP probe for a JMAP account');
+        },
+        smtp: async () => {
+          throw new Error('no SMTP probe for a JMAP account');
+        },
+        jmap: async (target) => {
+          seen.push(target as never);
+          return probe.ok === false
+            ? {
+                probe: {
+                  ok: false,
+                  code: 'auth_failed',
+                  error: probe.error ?? 'JMAP: authentication failed',
+                },
+                sessionUrl: 'https://jmap.example.org/jmap/session',
+                jmapAccountId: null,
+              }
+            : {
+                probe: { ok: true },
+                sessionUrl: 'https://jmap.example.org/jmap/session',
+                jmapAccountId: 'A1',
+              };
+        },
+      };
+      return { ...s, seen };
+    }
+    const JMAP = { name: 'J', email_address: 'me@example.org', protocol: 'jmap' };
+
+    it('finds the session, saves it with the account and starts it; no IMAP or SMTP server is kept', async () => {
+      const { deps, call, seen, tick } = await jmapSetup();
+      const r = await call('POST', '/api/accounts', {
+        ...JMAP,
+        jmap_session_url: ' jmap.example.org ',
+        imap_host: 'imap.example.org',
+        smtp_host: 'smtp.example.org',
+        auth_pass: 'secret',
+      });
+      expect(r.status).toBe(200);
+      expect(r.json).toMatchObject({
+        protocol: 'jmap',
+        imap_host: null,
+        smtp_host: null,
+        auth_user: 'me@example.org',
+      });
+      expect(seen).toEqual([
+        {
+          url: 'jmap.example.org',
+          email: 'me@example.org',
+          auth: { type: 'basic', username: 'me@example.org', password: 'secret' },
+        },
+      ]);
+      const store = deps.mailAccounts.store;
+      expect(decrypt(store.accounts.get(r.json.id)?.auth_pass, TEST_ENCRYPTION_KEY)).toBe('secret');
+      expect(await store.jmapSettings(r.json.id)).toEqual({
+        sessionUrl: 'https://jmap.example.org/jmap/session',
+        jmapAccountId: 'A1',
+      });
+      await tick();
+      expect(deps.engine.calls.filter((c) => c.method === 'start').map((c) => c.args[0])).toEqual([
+        r.json.id,
+      ]);
+    });
+
+    it('keeps an API token as the secret of a Bearer account (no user name)', async () => {
+      const { deps, call, seen } = await jmapSetup();
+      const r = await call('POST', '/api/accounts', { ...JMAP, jmap_token: 'tok-123' });
+      expect(r.status).toBe(200);
+      expect(r.json.auth_user).toBeNull();
+      expect(seen[0]?.auth).toEqual({ type: 'bearer', token: 'tok-123' });
+      expect(seen[0]?.url).toBeNull();
+      expect(decrypt(deps.mailAccounts.store.accounts.get(r.json.id)?.auth_pass, TEST_ENCRYPTION_KEY)).toBe(
+        'tok-123',
+      );
+    });
+
+    it('saves nothing when the session cannot be signed in to, or no secret is given', async () => {
+      const { deps, call, seen } = await jmapSetup({ ok: false });
+      const r = await call('POST', '/api/accounts', { ...JMAP, auth_pass: 'wrong' });
+      expect(r.status).toBe(400);
+      expect(r.json).toEqual({ error: 'JMAP: authentication failed' });
+      const none = await call('POST', '/api/accounts', JMAP);
+      expect(none.json).toEqual({ error: 'Password or API token required' });
+      const both = await call('POST', '/api/accounts', { ...JMAP, auth_pass: 'a', jmap_token: 'b' });
+      expect(both.json).toEqual({ error: 'Give a password or an API token, not both' });
+      expect(seen).toHaveLength(1);
+      expect(deps.mailAccounts.store.accounts.size).toBe(0);
+      expect(deps.mailAccounts.store.jmap.size).toBe(0);
+    });
+
+    it('tests a new JMAP account and a saved one, never sending the saved secret to a new host', async () => {
+      const { call, seen } = await jmapSetup();
+      const fresh = await call('POST', '/api/accounts/test', { ...JMAP, auth_pass: 'secret' });
+      expect(fresh.json).toEqual({
+        ok: true,
+        protocol: 'jmap',
+        jmap: { ok: true },
+        session_url: 'https://jmap.example.org/jmap/session',
+      });
+      const saved = await call('POST', '/api/accounts', { ...JMAP, auth_pass: 'secret' });
+      const again = await call('POST', '/api/accounts/test', { accountId: saved.json.id });
+      expect(again.json.protocol).toBe('jmap');
+      expect(seen.at(-1)).toEqual({
+        url: 'https://jmap.example.org/jmap/session',
+        email: 'me@example.org',
+        auth: { type: 'basic', username: 'me@example.org', password: 'secret' },
+      });
+      const elsewhere = await call('POST', '/api/accounts/test', {
+        accountId: saved.json.id,
+        jmap_session_url: 'https://evil.example.net/',
+      });
+      expect(elsewhere.status).toBe(400);
+      expect(elsewhere.json.code).toBe('password_required_for_host');
+      expect(seen).toHaveLength(3);
+    });
   });
 
   it('creates an account: encrypted password, derived TLS, last in the sidebar, engine started', async () => {
@@ -1056,6 +1174,9 @@ describe('accounts.test', () => {
         seen.push({ kind: 'smtp', target });
         return answer('smtp') as never;
       },
+      jmap: async () => {
+        throw new Error('no JMAP probe for an IMAP account');
+      },
     };
     return { ...s, seen };
   }
@@ -1143,14 +1264,14 @@ describe('accounts.test', () => {
     expect(seen).toEqual([]);
   });
 
-  it('never tests a saved account of another protocol as IMAP', async () => {
+  it('never tests a saved account of an unknown protocol as IMAP', async () => {
     const { deps, call, add, seen } = await withProber();
     const acct = await add();
     // a row the old backend stored without checking its protocol
-    (deps.mailAccounts.store.accounts.get(acct.id) as { protocol: string }).protocol = 'jmap';
+    (deps.mailAccounts.store.accounts.get(acct.id) as { protocol: string }).protocol = 'pop3';
     const r = await call('POST', '/api/accounts/test', { accountId: acct.id });
     expect(r.status).toBe(400);
-    expect(r.json).toEqual({ error: 'JMAP accounts are not supported yet' });
+    expect(r.json).toEqual({ error: 'Unknown protocol: only imap and jmap accounts can be added' });
     expect(seen).toEqual([]);
   });
 

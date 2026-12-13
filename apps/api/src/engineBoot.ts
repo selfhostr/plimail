@@ -2,20 +2,45 @@
 import type { MailEngine } from '@plimail/contract';
 import type { Database, Logger } from '@plimail/core';
 import { providerProfile } from '@plimail/imap';
+import { sql } from 'kysely';
 
 export type BootAccount = { id: string; host: string | null; oauthProvider: string | null };
 
-/** Every enabled IMAP account with a host (same `enabled = true` rule as `EngineMailConnections`). */
+/**
+ * Every enabled IMAP account with a host, and every enabled JMAP account (same `enabled = true` rule as
+ * `EngineMailConnections`). A JMAP account is spaced by its session URL's host.
+ */
 export async function enabledAccounts(db: Database): Promise<BootAccount[]> {
   const rows = await db
     .selectFrom('email_accounts')
-    .select(['id', 'imap_host', 'oauth_provider'])
+    .select(['id', 'protocol', 'imap_host', 'oauth_provider'])
+    .select(
+      sql<string | null>`(SELECT session_url FROM jmap_accounts j WHERE j.account_id = email_accounts.id)`.as(
+        'session_url',
+      ),
+    )
     .where('enabled', '=', true)
-    .where('protocol', '=', 'imap')
-    .where('imap_host', 'is not', null)
+    .where((eb) =>
+      eb.or([
+        eb.and([eb('protocol', '=', 'imap'), eb('imap_host', 'is not', null)]),
+        eb('protocol', '=', 'jmap'),
+      ]),
+    )
     .orderBy('created_at')
     .execute();
-  return rows.map((r) => ({ id: r.id, host: r.imap_host, oauthProvider: r.oauth_provider }));
+  return rows.map((r) => ({
+    id: r.id,
+    host: r.protocol === 'jmap' ? hostOf(r.session_url) : r.imap_host,
+    oauthProvider: r.oauth_provider,
+  }));
+}
+
+function hostOf(url: string | null): string | null {
+  try {
+    return url ? new URL(url).hostname : null;
+  } catch {
+    return null;
+  }
 }
 
 export type BootRun = {

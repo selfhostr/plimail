@@ -227,6 +227,9 @@ importers:
       '@plimail/imap':
         specifier: workspace:*
         version: link:../../packages/imap
+      '@plimail/jmap':
+        specifier: workspace:*
+        version: link:../../packages/jmap
       '@plimail/mime':
         specifier: workspace:*
         version: link:../../packages/mime
@@ -854,9 +857,21 @@ importers:
 
   packages/jmap:
     dependencies:
+      '@plimail/contract':
+        specifier: workspace:*
+        version: link:../contract
       '@plimail/core':
         specifier: workspace:*
         version: link:../core
+      '@plimail/imap':
+        specifier: workspace:*
+        version: link:../imap
+      '@plimail/mime':
+        specifier: workspace:*
+        version: link:../mime
+      kysely:
+        specifier: ^0.29.9
+        version: 0.29.9
     devDependencies:
       '@plimail/lab':
         specifier: workspace:*

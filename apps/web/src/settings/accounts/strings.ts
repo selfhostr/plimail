@@ -34,6 +34,9 @@ export const a = defineStrings('settings.accounts.strings.a', {
     },
   },
   mail: {
+    readOnly: 'Lecture seule',
+    readOnlyHint:
+      'Compte JMAP : la lecture fonctionne, les actions (envoyer, déplacer, marquer…) arrivent bientôt.',
     title: 'Comptes mail',
     list: 'Comptes mail',
     add: 'Ajouter un compte',
@@ -103,6 +106,13 @@ export const a = defineStrings('settings.accounts.strings.a', {
     connection: "Impossible de joindre le serveur. Vérifiez l'hôte, le port et le chiffrement.",
   } as Record<string, string>,
   form: {
+    protocol: 'Protocole',
+    jmapUrl: 'URL de session JMAP (facultatif)',
+    jmapUrlHint: "Laisser vide pour la découverte automatique à partir de l'adresse.",
+    jmapAuth: 'Connexion',
+    jmapPassword: "Nom d'utilisateur et mot de passe",
+    jmapToken: "Jeton d'API",
+    jmapTokenHint: "Envoyé tel quel au serveur, à la place d'un mot de passe.",
     addTitle: 'Ajouter un compte mail',
     editTitle: (name: string) => `Modifier ${name}`,
     email: 'Adresse e-mail',
@@ -162,6 +172,9 @@ export const a = defineStrings('settings.accounts.strings.a', {
     passwordNeeded: 'Saisissez le mot de passe.',
   },
   test: {
+    jmap: 'Compte JMAP',
+    jmapOk: 'Connecté, le serveur a accepté la connexion.',
+    jmapSession: (u: string) => `Session trouvée : ${u}`,
     title: 'Test de connexion',
     running: 'Test de la connexion…',
     imap: 'Réception (IMAP)',

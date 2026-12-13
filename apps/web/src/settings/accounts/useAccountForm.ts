@@ -15,8 +15,15 @@ export type Account = CallResult<RouteById<'accounts.list'>>[number];
 export type SavedAccount = CallResult<RouteById<'accounts.create'>>;
 export type Discovered = CallResult<RouteById<'accounts.autodiscover'>>;
 export type Security = 'SSL' | 'STARTTLS';
+export type Protocol = 'imap' | 'jmap';
 
 export type Draft = {
+  protocol: Protocol;
+  /** JMAP: the session URL or host, empty for discovery from the address's domain. */
+  jmapUrl: string;
+  /** JMAP: sign in with an API token instead of a username and password. */
+  useToken: boolean;
+  jmapToken: string;
   email: string;
   name: string;
   senderName: string;
@@ -36,6 +43,10 @@ export type Draft = {
 
 export function draftOf(acc: Account | null, taken: readonly string[]): Draft {
   return {
+    protocol: acc?.protocol === 'jmap' ? 'jmap' : 'imap',
+    jmapUrl: '',
+    useToken: false,
+    jmapToken: '',
     email: acc?.email_address ?? '',
     name: acc?.name ?? '',
     senderName: acc?.sender_name ?? '',
@@ -62,11 +73,13 @@ export type Probe = z.infer<typeof ConnectionProbe>;
 export type Test =
   | { state: 'running' }
   | { state: 'done'; imap: Probe; smtp: Probe | null }
+  | { state: 'jmap'; probe: Probe; sessionUrl: string | null }
   | { state: 'invalid'; message: string }
   | { state: 'tooMany' }
   | { state: 'unreachable' };
 
-export const passed = (t: Test | null) => t?.state === 'done' && t.imap.ok && (t.smtp === null || t.smtp.ok);
+export const passed = (t: Test | null) =>
+  t?.state === 'jmap' ? t.probe.ok : t?.state === 'done' && t.imap.ok && (t.smtp === null || t.smtp.ok);
 
 export function useAccountForm(
   account: Account | null,
@@ -91,6 +104,7 @@ export function useAccountForm(
   const [error, setError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const current = account;
+  const jmap = draft.protocol === 'jmap';
   const refresh = () => qc.invalidateQueries({ queryKey: ['accounts.list'] });
 
   const integrations = useQuery({
@@ -127,12 +141,34 @@ export function useAccountForm(
     },
   });
 
+  /** The JMAP fields of `accounts.create` and `accounts.test`: no IMAP or SMTP field travels. */
+  function jmapBody(forTest: boolean) {
+    const url = draft.jmapUrl.trim();
+    const user = draft.user.trim();
+    return {
+      ...(forTest && current && { accountId: current.id }),
+      protocol: 'jmap' as const,
+      email_address: draft.email.trim(),
+      ...(url && { jmap_session_url: url }),
+      ...(draft.useToken
+        ? { jmap_token: draft.jmapToken }
+        : { auth_user: user || draft.email.trim(), ...(draft.password && { auth_pass: draft.password }) }),
+    };
+  }
+
   /** Tries the servers with the form's values, saving nothing. Resolves to the result (also kept for display). */
   async function runTest(): Promise<Test> {
     setTest({ state: 'running' });
     const smtpHost = draft.smtpHost.trim();
     let result: Test;
     try {
+      if (jmap) {
+        const r = await api.call(route('accounts.test'), { body: jmapBody(true) });
+        if (!('protocol' in r)) throw new Error('unexpected result');
+        const out: Test = { state: 'jmap', probe: r.jmap, sessionUrl: r.session_url };
+        setTest(out);
+        return out;
+      }
       const r = await api.call(route('accounts.test'), {
         body: {
           ...(current && { accountId: current.id }),
@@ -147,6 +183,7 @@ export function useAccountForm(
           smtp_auth_user: draft.smtpUser.trim() || null,
         },
       });
+      if ('protocol' in r) throw new Error('unexpected result');
       result = { state: 'done', imap: r.imap, smtp: r.smtp };
     } catch (err) {
       const status = statusOf(err);
@@ -166,6 +203,16 @@ export function useAccountForm(
       const port = Number(draft.imapPort);
       const smtpPort = Number(draft.smtpPort);
       const smtpUser = draft.smtpUser.trim() || null;
+      if (current === null && jmap) {
+        return api.call(route('accounts.create'), {
+          body: {
+            ...jmapBody(false),
+            name: draft.name.trim(),
+            sender_name: draft.senderName.trim() || null,
+            color: draft.color,
+          },
+        });
+      }
       if (current === null) {
         const acc = await api.call(route('accounts.create'), {
           body: {
@@ -196,16 +243,18 @@ export function useAccountForm(
           color: draft.color,
           include_in_unified_inbox: draft.unified,
           auth_user: draft.user.trim() || null,
-          ...(!oauth && {
-            imap_host: draft.imapHost.trim(),
-            imap_port: port,
-            imap_skip_tls_verify: draft.skipVerify,
-            smtp_host: draft.smtpHost.trim() || null,
-            smtp_port: smtpPort,
-            smtp_tls: draft.smtpSecurity,
-            smtp_auth_user: smtpUser,
-            ...(draft.password && { auth_pass: draft.password }),
-          }),
+          ...(!oauth && jmap && draft.password ? { auth_pass: draft.password } : {}),
+          ...(!oauth &&
+            !jmap && {
+              imap_host: draft.imapHost.trim(),
+              imap_port: port,
+              imap_skip_tls_verify: draft.skipVerify,
+              smtp_host: draft.smtpHost.trim() || null,
+              smtp_port: smtpPort,
+              smtp_tls: draft.smtpSecurity,
+              smtp_auth_user: smtpUser,
+              ...(draft.password && { auth_pass: draft.password }),
+            }),
         },
       });
       return acc;
@@ -218,6 +267,7 @@ export function useAccountForm(
     },
     onError: (err) => {
       if (codeOf(err) === 'password_required_for_host') setPasswordError(a.form.passwordRequired);
+      else if (jmap && err instanceof ApiError && err.message.startsWith('JMAP')) setError(err.message);
       else setError(a.form.saveError);
     },
   });
@@ -225,8 +275,15 @@ export function useAccountForm(
   const portsOk = validPort(draft.imapPort) && (draft.smtpHost.trim() === '' || validPort(draft.smtpPort));
   const base =
     draft.name.trim() !== '' &&
-    (adding ? draft.email.trim() !== '' && draft.imapHost.trim() !== '' && draft.password !== '' : true) &&
-    (oauth !== null || portsOk);
+    (adding
+      ? draft.email.trim() !== '' &&
+        (jmap
+          ? draft.useToken
+            ? draft.jmapToken !== ''
+            : draft.password !== ''
+          : draft.imapHost.trim() !== '' && draft.password !== '')
+      : true) &&
+    (oauth !== null || jmap || portsOk);
   const testRunning = test?.state === 'running';
   /** Adding after a failed test: the second press adds the account anyway. */
   const failedTest = addAnyway && adding && test !== null && !testRunning && !passed(test);
@@ -238,6 +295,7 @@ export function useAccountForm(
     if (
       !adding &&
       !oauth &&
+      !jmap &&
       current &&
       !sameHost(draft.imapHost, current.imap_host) &&
       draft.password === ''
@@ -251,6 +309,7 @@ export function useAccountForm(
 
   return {
     adding,
+    jmap,
     oauth,
     current,
     draft,

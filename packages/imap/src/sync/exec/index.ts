@@ -11,10 +11,13 @@ export {
   parseFolderMappings,
   resolveFolderRoles,
 } from './roles.ts';
+export { capField, detectBulk, type MessageRow } from './rows.ts';
 export {
+  type InsertedRow,
   LOCAL_WINS_SECONDS,
   UNFETCHABLE_ATTEMPT_THRESHOLD,
   UNFETCHABLE_RETRY_AFTER_DAYS,
+  upsertMessagesIn,
 } from './store.ts';
 export type {
   FolderSyncOptions,

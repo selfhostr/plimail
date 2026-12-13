@@ -8,6 +8,7 @@ import type {
   AliasInput,
   AliasRow,
   ConnectionSettings,
+  JmapSettings,
   NewAccount,
   SignatureEntry,
   VerificationSendCounts,
@@ -118,7 +119,11 @@ export class PgAccountStore implements AccountStore {
     return row ? toAccount(row) : null;
   }
 
-  async insert(userId: string, v: NewAccount, opts: { max?: number } = {}): Promise<AccountRow> {
+  async insert(
+    userId: string,
+    v: NewAccount,
+    opts: { max?: number; jmap?: JmapSettings } = {},
+  ): Promise<AccountRow> {
     const { max } = opts;
     return this.db.transaction().execute(async (trx) => {
       if (max !== undefined) {
@@ -141,8 +146,22 @@ export class PgAccountStore implements AccountStore {
         .returning(ACCOUNT_COLUMNS)
         .returning(NOTIFICATION_FOLDERS)
         .executeTakeFirstOrThrow();
+      // In the same transaction: a JMAP account never exists without its session.
+      if (opts.jmap) {
+        await sql`INSERT INTO jmap_accounts (account_id, session_url, jmap_account_id)
+                  VALUES (${row.id}::uuid, ${opts.jmap.sessionUrl}, ${opts.jmap.jmapAccountId})`.execute(trx);
+      }
       return toAccount(row);
     });
+  }
+
+  async jmapSettings(accountId: string): Promise<JmapSettings | null> {
+    const { rows } = await sql<{ session_url: string | null; jmap_account_id: string | null }>`
+      SELECT session_url, jmap_account_id FROM jmap_accounts WHERE account_id = ${accountId}::uuid`.execute(
+      this.db,
+    );
+    const r = rows[0];
+    return r?.session_url ? { sessionUrl: r.session_url, jmapAccountId: r.jmap_account_id } : null;
   }
 
   async update(userId: string, id: string, patch: AccountPatch): Promise<AccountRow | null> {

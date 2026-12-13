@@ -9,6 +9,7 @@ internal object ReadIcons {
     val Delete: ImageVector get() = Symbols.Delete
     val Move: ImageVector get() = Symbols.DriveFileMove
     val Reply: ImageVector get() = Symbols.Reply
+    val Assistant: ImageVector get() = Symbols.Assistant
     val ReplyAll: ImageVector get() = Symbols.ReplyAll
     val Forward: ImageVector get() = Symbols.Forward
     val More: ImageVector get() = Symbols.MoreHoriz

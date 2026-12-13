@@ -74,7 +74,11 @@ export async function touchesJmapAccount(db: Database, userId: string, t: Target
   const threads = (t.threads ?? []).flatMap((x) => {
     const threadId = field(x, 'threadId');
     const folder = field(x, 'folder');
-    return typeof threadId === 'string' && typeof folder === 'string' ? [{ threadId, folder }] : [];
+    const accountId = field(x, 'accountId');
+    if (typeof threadId !== 'string' || typeof folder !== 'string') return [];
+    // An account id that is not a uuid names no account: the route refuses it, nothing to look up here.
+    if (accountId != null && ids([accountId]).length === 0) return [];
+    return [{ threadId, folder, accountId: typeof accountId === 'string' ? accountId : '' }];
   });
   if (accounts.length > 0) {
     const { rows } = await sql<{ n: string }>`
@@ -91,14 +95,17 @@ export async function touchesJmapAccount(db: Database, userId: string, t: Target
     if (Number(rows[0]?.n ?? 0) > 0) return true;
   }
   if (threads.length > 0) {
-    // Without an account, a conversation is looked up in every account of the user: any JMAP one counts.
-    for (const th of threads) {
-      const { rows } = await sql<{ n: string }>`
-        SELECT count(*) AS n FROM messages m JOIN email_accounts a ON a.id = m.account_id
-        WHERE a.user_id = ${userId}::uuid AND a.protocol = 'jmap'
-          AND m.thread_id = ${th.threadId} AND m.folder = ${th.folder}`.execute(db);
-      if (Number(rows[0]?.n ?? 0) > 0) return true;
-    }
+    // A conversation with an account is that account's only; without one (the unified inbox) it is looked up
+    // in every account of the user, and any JMAP one counts. One query for the whole batch.
+    const { rows } = await sql<{ n: string }>`
+      SELECT count(*) AS n
+      FROM unnest(${threads.map((x) => x.threadId)}::text[], ${threads.map((x) => x.folder)}::text[],
+                  ${threads.map((x) => x.accountId)}::text[]) AS t(thread_id, folder, account_id)
+      JOIN messages m ON m.thread_id = t.thread_id AND m.folder = t.folder
+      JOIN email_accounts a ON a.id = m.account_id
+      WHERE a.user_id = ${userId}::uuid AND a.protocol = 'jmap'
+        AND (t.account_id = '' OR m.account_id = t.account_id::uuid)`.execute(db);
+    if (Number(rows[0]?.n ?? 0) > 0) return true;
   }
   return false;
 }

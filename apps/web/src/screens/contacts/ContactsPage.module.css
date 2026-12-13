@@ -6,6 +6,7 @@
 }
 
 .list {
+  container: contacts / inline-size;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -160,6 +161,56 @@ a.row[data-selected] {
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
+}
+
+/* The bar's text buttons; under 600 px of list they go into the "…" menu. */
+.wide {
+  display: flex;
+  gap: var(--space-6);
+}
+
+.bar > .moreMenu {
+  display: none;
+}
+
+/* A narrow list: no table. Each row is the avatar beside the name over the address; the phone and the groups
+   are on the card. */
+@container contacts (max-width: 600px) {
+  .wide,
+  .head,
+  .phone,
+  .chips {
+    display: none;
+  }
+
+  .bar > .moreMenu {
+    display: flex;
+  }
+
+  .bar {
+    gap: var(--space-2);
+  }
+
+  .row {
+    grid-template-columns: 36px minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    column-gap: var(--space-6);
+    row-gap: 0;
+    align-content: center;
+  }
+
+  .row > .av {
+    grid-row: 1 / span 2;
+  }
+
+  .row > .cell {
+    color: var(--c-ink-3);
+    font-size: var(--fs-sm);
+  }
+
+  .search {
+    max-width: none;
+  }
 }
 
 /* 16 px from the list pane's edge, like the other screens (the pane pads 24). */

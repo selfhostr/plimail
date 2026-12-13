@@ -25,6 +25,8 @@
     <string name="compose_list">Liste</string>
     <string name="compose_emoji">Emoji</string>
     <string name="compose_options">Options</string>
+    <string name="compose_templates">Modèles</string>
+    <string name="compose_no_templates">Aucun modèle</string>
     <string name="compose_ai">Assistant IA</string>
     <string name="compose_ai_close">Fermer l\'assistant</string>
     <string name="compose_ai_hint">Demandez une réponse, une reformulation ou un résumé. L\'assistant lit votre brouillon et le message auquel vous répondez.</string>

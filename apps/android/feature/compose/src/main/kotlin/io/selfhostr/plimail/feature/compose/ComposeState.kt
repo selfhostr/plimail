@@ -108,6 +108,8 @@ data class ComposeUiState(
     /** A reopened draft: its text already holds the signature it was saved with, so none is added. */
     val signatureInText: Boolean = false,
     val attachments: List<ComposeAttachment> = emptyList(),
+    /** The user's reply templates (`replyTemplates`), offered under "Modèles". */
+    val templates: List<MailTemplate> = emptyList(),
     val highPriority: Boolean = false,
     val readReceipt: Boolean = false,
     val draft: DraftRef? = null,
@@ -134,6 +136,9 @@ data class ComposeUiState(
 
     /** The signature that will go, as text; null when there is none or it was removed. */
     val signature: String? get() = if (signatureRemoved || signatureInText) null else from?.signatureHtml?.let(::signatureText)?.ifBlank { null }
+
+    /** The files with a chip: the inline images of the quote travel with the message but are not listed. */
+    val chips: List<ComposeAttachment> get() = attachments.filterNot { it is ComposeAttachment.Forwarded && it.file.contentId != null }
 
     val uploading: Boolean get() = attachments.any { it is ComposeAttachment.Upload && it.uploading }
 

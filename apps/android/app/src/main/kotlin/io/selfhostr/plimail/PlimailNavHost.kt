@@ -1,9 +1,11 @@
 package io.selfhostr.plimail
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -14,7 +16,11 @@ import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.feature.compose.ComposeMode
 import io.selfhostr.plimail.feature.compose.composeGraph
 import io.selfhostr.plimail.feature.compose.navigateToCompose
+import io.selfhostr.plimail.core.designsystem.LocalAssistantAvailable
 import io.selfhostr.plimail.core.designsystem.MainTab
+import io.selfhostr.plimail.feature.assistant.AssistantDestination
+import io.selfhostr.plimail.feature.assistant.AssistantGate
+import io.selfhostr.plimail.feature.assistant.assistantGraph
 import io.selfhostr.plimail.feature.agenda.AgendaDestination
 import io.selfhostr.plimail.feature.agenda.agendaGraph
 import io.selfhostr.plimail.feature.contacts.ContactsGraph
@@ -49,6 +55,14 @@ fun PlimailNavHost(app: AppViewModel = hiltViewModel()) {
         navController.navigate(target) { popUpTo(navController.graph.id) { inclusive = true } }
     }
 
+    // The assistant is offered once `ai.getSettings` says it can answer; asked again on each return to the app.
+    val gate: AssistantGate = hiltViewModel()
+    val assistantReady by gate.ready.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(signedIn) {
+        if (signedIn) gate.refresh() else gate.reset()
+        onPauseOrDispose {}
+    }
+
     // A tapped notification: its message, over the inbox.
     val opening by app.openMessage.collectAsStateWithLifecycle()
     LaunchedEffect(opening, signedIn) {
@@ -64,6 +78,7 @@ fun PlimailNavHost(app: AppViewModel = hiltViewModel()) {
             MainTab.Mail -> null
             MainTab.Agenda -> AgendaDestination
             MainTab.Contacts -> ContactsGraph
+            MainTab.Assistant -> AssistantDestination
             MainTab.Settings -> SettingsGraph
         }
         if (target == null) {
@@ -77,32 +92,35 @@ fun PlimailNavHost(app: AppViewModel = hiltViewModel()) {
         }
     }
 
-    NavHost(navController = navController, startDestination = start) {
-        loginGraph(
-            navController,
-            onOpenSessions = {
-                navController.navigate(DevicesDestination(afterRefusal = true)) { popUpTo<QrScanDestination> { inclusive = true } }
-            },
-        )
-        composeGraph(navController)
-        mailListGraph(
-            navController,
-            onOpenMessage = { navController.navigateToRead(it.id, it.threadId) },
-            onCompose = { navController.navigateToCompose() },
-            onTab = onTab,
-        )
-        agendaGraph(onTab = onTab)
-        contactsGraph(navController, onTab = onTab)
-        settingsGraph(
-            navController,
-            appVersion = BuildConfig.VERSION_NAME,
-            onScanQr = { navController.navigate(QrScanDestination) },
-            onTab = onTab,
-        )
-        mailReadGraph(
-            onBack = { navController.popBackStack() },
-            // The reader's modes have the same names as the composer's.
-            onCompose = { mode, messageId -> navController.navigateToCompose(ComposeMode.valueOf(mode.name), messageId) },
-        )
+    CompositionLocalProvider(LocalAssistantAvailable provides assistantReady) {
+        NavHost(navController = navController, startDestination = start) {
+            loginGraph(
+                navController,
+                onOpenSessions = {
+                    navController.navigate(DevicesDestination(afterRefusal = true)) { popUpTo<QrScanDestination> { inclusive = true } }
+                },
+            )
+            composeGraph(navController)
+            mailListGraph(
+                navController,
+                onOpenMessage = { navController.navigateToRead(it.id, it.threadId) },
+                onCompose = { navController.navigateToCompose() },
+                onTab = onTab,
+            )
+            agendaGraph(onTab = onTab)
+            contactsGraph(navController, onTab = onTab)
+            settingsGraph(
+                navController,
+                appVersion = BuildConfig.VERSION_NAME,
+                onScanQr = { navController.navigate(QrScanDestination) },
+                onTab = onTab,
+            )
+            assistantGraph(onTab = onTab, onOpenMessage = { navController.navigateToRead(it) })
+            mailReadGraph(
+                onBack = { navController.popBackStack() },
+                // The reader's modes have the same names as the composer's.
+                onCompose = { mode, messageId, text -> navController.navigateToCompose(ComposeMode.valueOf(mode.name), messageId, text) },
+            )
+        }
     }
 }

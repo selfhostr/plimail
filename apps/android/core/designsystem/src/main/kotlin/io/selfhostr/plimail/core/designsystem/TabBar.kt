@@ -16,6 +16,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -25,8 +26,17 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-/** The four sections of the bottom bar (Inbox.dc.html): Courrier, Agenda, Contacts, Réglages. */
-enum class MainTab { Mail, Agenda, Contacts, Settings }
+/**
+ * The sections of the bottom bar (Inbox.dc.html): Courrier, Agenda, Contacts, Réglages, and the Assistant when the
+ * assistant is offered ([LocalAssistantAvailable]).
+ */
+enum class MainTab { Mail, Agenda, Contacts, Assistant, Settings }
+
+/**
+ * Whether the assistant is turned on and configured for this user (`ai.getSettings`): the app provides it above
+ * the NavHost. False hides its tab and its entry in the reader, so nothing of it shows until it can answer.
+ */
+val LocalAssistantAvailable = staticCompositionLocalOf { false }
 
 /** One entry of [PlimailTabBar]: its label comes from the calling module's strings; [selectedIcon] when current. */
 data class TabItem(val tab: MainTab, val label: String, val icon: ImageVector, val selectedIcon: ImageVector = icon)
@@ -69,10 +79,12 @@ fun PlimailTabBar(items: List<TabItem>, selected: MainTab, onSelect: (MainTab) -
  */
 @Composable
 fun MainTabBar(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifier = Modifier) {
-    val items = listOf(
+    val assistant = LocalAssistantAvailable.current
+    val items = listOfNotNull(
         TabItem(MainTab.Mail, stringResource(R.string.tab_mail), Symbols.Mail, Symbols.MailFilled),
         TabItem(MainTab.Agenda, stringResource(R.string.tab_agenda), Symbols.CalendarMonth, Symbols.CalendarMonthFilled),
         TabItem(MainTab.Contacts, stringResource(R.string.tab_contacts), Symbols.Person, Symbols.PersonFilled),
+        if (assistant) TabItem(MainTab.Assistant, stringResource(R.string.tab_assistant), Symbols.Assistant) else null,
         TabItem(MainTab.Settings, stringResource(R.string.tab_settings), Symbols.Settings, Symbols.SettingsFilled),
     )
     PlimailTabBar(items, selected, onSelect, modifier)

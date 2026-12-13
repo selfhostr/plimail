@@ -245,7 +245,8 @@ export class PgOAuthLinkStore implements OAuthLinkStore {
 }
 
 export type OAuthSignIn = {
-  config: SignInConfig;
+  /** The providers offered now: read at each request, so a change on the admin page applies at once. */
+  readonly config: SignInConfig;
   exchange(client: SignInClient, code: string, verifier: string, nonce: string): Promise<SignedIn>;
   store: OAuthLinkStore;
   /**
@@ -260,7 +261,8 @@ export type OAuthSignIn = {
 };
 
 export function createOAuthSignIn(opts: {
-  config: SignInConfig;
+  /** A function: read again at each use (main.ts passes the admin settings' current config). */
+  config: SignInConfig | (() => SignInConfig);
   store: OAuthLinkStore;
   encryptionKey: string;
   log: Pick<Logger, 'info' | 'warn' | 'error'>;
@@ -269,8 +271,11 @@ export function createOAuthSignIn(opts: {
   env?: NodeJS.ProcessEnv;
 }): OAuthSignIn {
   const { store, log } = opts;
+  const config = opts.config;
   return {
-    config: opts.config,
+    get config() {
+      return typeof config === 'function' ? config() : config;
+    },
     store,
     exchange: (client, code, verifier, nonce) =>
       exchangeCode({

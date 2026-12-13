@@ -28227,6 +28227,201 @@
         }
       }
     },
+    "/api/integrations": {
+      "get": {
+        "operationId": "integrations_list",
+        "tags": [
+          "integrations"
+        ],
+        "description": "specs/api/oauth.md#integrationslist",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationsSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/integrations/{provider}": {
+      "post": {
+        "operationId": "integrations_save",
+        "tags": [
+          "integrations"
+        ],
+        "description": "specs/api/oauth.md#integrationssave",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "schema": {
+              "$ref": "#/components/schemas/OAuthProvider"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntegrationsSaveBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationsSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationsSaveError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "integrations_delete",
+        "tags": [
+          "integrations"
+        ],
+        "description": "specs/api/oauth.md#integrationsdelete",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "schema": {
+              "$ref": "#/components/schemas/OAuthProvider"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationsSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/oauth/result": {
       "get": {
         "operationId": "oauth_result",
@@ -38504,6 +38699,99 @@
           "updated_at"
         ]
       },
+      "IntegrationsSaveBody": {
+        "type": "object",
+        "properties": {
+          "clientId": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "clientSecret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2048
+          },
+          "tenantId": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "clientId"
+        ]
+      },
+      "IntegrationsSaveError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "IntegrationsSettings": {
+        "type": "object",
+        "properties": {
+          "google": {
+            "$ref": "#/components/schemas/OAuthClientSettings"
+          },
+          "microsoft": {
+            "type": "object",
+            "properties": {
+              "clientId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "secretSet": {
+                "type": "boolean"
+              },
+              "source": {
+                "$ref": "#/components/schemas/OAuthClientSource"
+              },
+              "configured": {
+                "type": "boolean"
+              },
+              "redirectUri": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "scopes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "tenantId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "clientId",
+              "secretSet",
+              "source",
+              "configured",
+              "redirectUri",
+              "scopes",
+              "tenantId"
+            ]
+          }
+        },
+        "required": [
+          "google",
+          "microsoft"
+        ]
+      },
       "IntegrationsStatus": {
         "type": "object",
         "properties": {
@@ -40387,6 +40675,54 @@
           "rule_failed",
           "ai_quota",
           "new_sign_in"
+        ]
+      },
+      "OAuthClientSettings": {
+        "type": "object",
+        "properties": {
+          "clientId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "secretSet": {
+            "type": "boolean"
+          },
+          "source": {
+            "$ref": "#/components/schemas/OAuthClientSource"
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "redirectUri": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "clientId",
+          "secretSet",
+          "source",
+          "configured",
+          "redirectUri",
+          "scopes"
+        ]
+      },
+      "OAuthClientSource": {
+        "type": "string",
+        "enum": [
+          "settings",
+          "environment",
+          "none"
         ]
       },
       "OAuthErrorCode": {

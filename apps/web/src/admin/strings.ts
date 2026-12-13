@@ -11,6 +11,7 @@ export const ad = defineStrings('admin.strings.ad', {
     users: 'Utilisateurs',
     signup: 'Inscriptions',
     email: 'E-mail système',
+    oauth: 'Google et Microsoft',
     backup: 'Sauvegarde',
     ai: 'Assistant IA',
     health: 'Santé',
@@ -23,6 +24,8 @@ export const ad = defineStrings('admin.strings.ad', {
     ai: "Le compte d'assistant IA de l'instance, son modèle, et si chacun peut brancher le sien.",
     email:
       "Le compte SMTP par lequel l'instance envoie ses propres mails : invitations et réinitialisations.",
+    oauth:
+      'Les apps OAuth qui permettent d’ajouter un compte Gmail ou Microsoft 365 sans mot de passe, avec « Se connecter avec Google » ou « Microsoft ».',
     health:
       "L'état de chaque service et des comptes mail. Un compte en échec s'affiche ici, jamais en silence.",
     audit: 'Les connexions et les actions des administrateurs, les plus récentes en premier.',
@@ -213,6 +216,62 @@ export const ad = defineStrings('admin.strings.ad', {
     removed: 'Configuration supprimée.',
     required: 'Obligatoire.',
     badPort: 'Un port de 1 à 65535.',
+  },
+
+  oauth: {
+    configured: 'Configuré',
+    notConfigured: 'Non configuré',
+    fromEnv: (vars: string) =>
+      `Repris des variables d'environnement du serveur (${vars}). Ce que vous enregistrez ici les remplace.`,
+    redirect: 'URI de redirection',
+    redirectHint: 'À coller telle quelle chez le fournisseur.',
+    noRedirect:
+      "La connexion ne peut pas être proposée : APP_URL, sur le serveur, doit être l'adresse https de Plimail.",
+    copy: "Copier l'URI",
+    copied: 'URI copiée.',
+    copyFailed: "Le navigateur a refusé la copie : sélectionnez l'URI à la main.",
+    clientId: 'ID client',
+    secret: 'Code secret du client',
+    secretSaved: 'Code secret enregistré',
+    secretHidden: "Il n'est jamais réaffiché.",
+    replace: 'Remplacer',
+    keep: 'Garder celui enregistré',
+    secretMsHint: 'Recommandé. Sans secret, Plimail se connecte en client public.',
+    tenant: 'Tenant',
+    tenantHint:
+      "common : comptes professionnels et personnels. Sinon organizations, un domaine ou l'ID de l'annuaire.",
+    save: 'Enregistrer',
+    saved: 'Enregistré. Le changement vaut tout de suite, sans redémarrage.',
+    remove: 'Supprimer',
+    removeConfirm: {
+      title: (name: string) => `Supprimer le client ${name} ?`,
+      body: "Plimail reprend celui des variables d'environnement s'il y en a un. Sinon le bouton de connexion disparaît et les comptes déjà connectés ne peuvent plus renouveler leur accès.",
+      action: 'Supprimer',
+    },
+    removed: 'Client supprimé.',
+    required: 'Obligatoire.',
+    secretRequired: 'Google demande le code secret du client.',
+    badTenant: "Un ID d'annuaire, un domaine, common ou organizations.",
+    scopes: 'Autorisations que Plimail demande :',
+    googleHelp: "Créer l'app chez Google",
+    googleSteps: [
+      'Dans Google Cloud Console, créez un projet ou choisissez-en un.',
+      "Google Auth Platform › Image de marque : donnez le nom de l'app et une adresse d'assistance. Audience : Externe, ou Interne pour un Google Workspace.",
+      'Accès aux données › Ajouter des champs d’application : ajoutez les autorisations listées ci-dessous.',
+      'Clients › Créer un client : type « Application Web », et l’URI de redirection ci-dessus dans « URI de redirection autorisés ».',
+      "Copiez l'ID client et le code secret dans ce formulaire, puis enregistrez.",
+      "Publiez l'app (Audience › Publier). En mode Test, Google coupe l'accès au bout de 7 jours et seuls les utilisateurs de test peuvent se connecter.",
+    ],
+    microsoftHelp: "Créer l'app chez Microsoft",
+    microsoftSteps: [
+      "Dans le portail Azure, Microsoft Entra ID › Inscriptions d'applications › Nouvelle inscription.",
+      "Types de comptes : comptes d'un annuaire et comptes Microsoft personnels pour accepter aussi Outlook.com. Le tenant common convient alors.",
+      "URI de redirection : plateforme « Web », l'URI ci-dessus.",
+      'Autorisations des API › Ajouter une autorisation › Microsoft Graph › Autorisations déléguées : ajoutez celles listées ci-dessous.',
+      'Certificats et secrets › Nouveau secret client : copiez sa valeur (pas son ID). Notez sa date d’expiration.',
+      "Copiez l'ID d'application (client) depuis la vue d'ensemble, puis enregistrez.",
+      "Pour l'envoi, SMTP AUTH doit être autorisé sur les boîtes aux lettres Exchange Online.",
+    ],
   },
 
   backup: {

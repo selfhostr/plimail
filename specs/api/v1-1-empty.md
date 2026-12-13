@@ -5,7 +5,7 @@ V1.1 features (pgp, integrations, the Microsoft device-code sign-in,
 mail-transfer, backup) and removed features (ai, secure-messages). This file
 lists every such call found in `frontend/src/utils/api.js`, the raw `fetch` calls in `frontend/src`, and the
 components that read the answers, and fixes the smallest answer the frontend accepts without an error screen
-or a broken page. Inbox rules and the block list are implemented: see `specs/api/rules.md`; server filters and the out-of-office reply (Sieve): `specs/api/sieve.md`; sender favicons: `specs/api/sender-favicons.md`; the OAuth sign-in of Google and Microsoft accounts and `integrations.status`: `specs/api/oauth.md`; contact groups: `specs/api/contact-groups.md`; categories: `specs/api/categories.md`, except their AI classification (`categories.aiClassify`, below); API tokens: `specs/api/api-tokens.md`. The diagnostics report is implemented: see `specs/api/system.md#diagnosticsreport`. It feeds issue #19. Contract: `packages/contract/src/api/v1-1-empty.ts`.
+or a broken page. Inbox rules and the block list are implemented: see `specs/api/rules.md`; server filters and the out-of-office reply (Sieve): `specs/api/sieve.md`; sender favicons: `specs/api/sender-favicons.md`; the OAuth sign-in of Google and Microsoft accounts, `integrations.status` and the admin's client settings (`integrations.list`, `integrations.save`, `integrations.delete`): `specs/api/oauth.md`; contact groups: `specs/api/contact-groups.md`; categories: `specs/api/categories.md`, except their AI classification (`categories.aiClassify`, below); API tokens: `specs/api/api-tokens.md`. The diagnostics report is implemented: see `specs/api/system.md#diagnosticsreport`. It feeds issue #19. Contract: `packages/contract/src/api/v1-1-empty.ts`.
 
 Old paths below are in the old backend (`backend/src/...`); "front" paths are in `frontend/src/...`.
 
@@ -87,36 +87,6 @@ Source: `backend/src/routes/pgp.js` l. 55-63.
 Front: **Not empty, V1 must implement it.** Body `{ password: string }` (1 to 1024 chars, else `400 password is required`; the contract lists `400` and `429`). Answers `{ ok, hasPassword }`: `ok` is whether the password is the signed-in user's account password; `hasPassword` is false (and `ok` false) for an SSO-only user with no local password. A wrong password counts as a failed sign-in against the login limiter, same budget as the login form (keyed by lowercase username and IP), `429 { error, code: "rate_limited" }` with `Retry-After` when exhausted; a right one resets it. The password change screen (`PasswordChangeSection.jsx` l. 94) calls it first and aborts with "wrong password" if `ok` is false: a 404 here would make changing the password impossible.
 
 Source: `backend/src/routes/pgp.js` l. 71-86.
-
-## integrations.list
-
-`GET /api/integrations`. Session, admin only.
-
-**V1.1-empty.** `200` `{}`.
-
-Front: Admin only (a non-admin keeps getting `403 { "error": "Admin access required" }`). Settings > Email providers (`AdminPanel.jsx` l. 2486) does `setConfigs(data || {})` and reads `data.microsoft` and `data.google` optionally: `{}` shows empty forms.
-
-Source: `backend/src/routes/integrations.js` l. 104-117.
-
-## integrations.save
-
-`POST /api/integrations/:provider`. Admin: a signed-in non-admin gets `403 { "error": "Admin access required" }` (old `requireAdmin`).
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Body is the provider form. The form shows `common.error` with the server text (`AdminPanel.jsx` l. 2514; a `code` of `redirect_uri_required` has its own text).
-
-Source: `backend/src/routes/integrations.js` l. 176.
-
-## integrations.delete
-
-`DELETE /api/integrations/:provider`. Admin: a signed-in non-admin gets `403 { "error": "Admin access required" }` (old `requireAdmin`).
-
-**V1.1-empty.** `404` `{ "error": "Not available in this version", "code": "not_available" }`.
-
-Front: Only for a configured provider: never called.
-
-Source: `backend/src/routes/integrations.js` l. 217.
 
 ## integrations.setMicrosoftBuiltinApp
 

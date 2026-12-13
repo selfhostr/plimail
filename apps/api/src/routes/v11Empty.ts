@@ -26,7 +26,6 @@ const redirect =
 
 /** Routes that are not the default `404 not_available`, by contract id. */
 const SPECIAL: Record<string, Answer> = {
-  'integrations.list': json({}),
   'oidc.start': redirect(OIDC_REDIRECT),
   'oidc.callback': redirect(OIDC_REDIRECT),
   // The only AI route that answers 200: every AI control reads `enabled`.
@@ -40,9 +39,6 @@ const SPECIAL: Record<string, Answer> = {
 
 /** Admin only, like the real route (old `requireAdmin`): a signed-in non-admin gets 403. */
 const ADMIN = new Set([
-  'integrations.list',
-  'integrations.save',
-  'integrations.delete',
   'integrations.setMicrosoftBuiltinApp',
   'ai.adminGetConfig',
   'ai.adminSaveConfig',

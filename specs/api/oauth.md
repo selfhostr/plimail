@@ -8,9 +8,13 @@ engine and SMTP log in with SASL XOAUTH2 through the same TokenProvider.
 
 ## Configuration and when the sign-in is offered
 
-- Clients: `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET`; `MS_CLIENT_ID`, optional `MS_CLIENT_SECRET`,
-  `MS_TENANT_ID` (default `common`). The values an admin saved in the old Settings page
-  (`integration_config`) win field by field, as for the refresh (`loadOAuthClients`). Read once at start.
+- Clients: what an admin saved in Settings > Administration > Google et Microsoft (`integration_config`, one
+  row per provider, the secret encrypted with `ENCRYPTION_KEY`), else the environment: `GOOGLE_CLIENT_ID` +
+  `GOOGLE_CLIENT_SECRET`; `MS_CLIENT_ID`, optional `MS_CLIENT_SECRET`, `MS_TENANT_ID` (default `common`). A
+  provider saved with a client id is taken whole from the database (its secret, its tenant, default `common`),
+  never mixed with the environment's values (`mergeOAuthClients`). Read at start, then again after each
+  `integrations.save` and `integrations.delete`: the sign-in and the token refresh use the new client at once,
+  without a restart. Accounts linked before keep refreshing with the client id they recorded (Microsoft).
 - Redirect URI: always `<origin of APP_URL>/oauth/<provider>/callback`. Never taken from the request or a
   header. `APP_URL` must be `https:` (or `http:` on `localhost`, `127.0.0.1`, `[::1]` for development) and
   carry no credentials; otherwise no sign-in is offered. `GOOGLE_REDIRECT_URI` and `MS_REDIRECT_URI` of the
@@ -125,6 +129,38 @@ The old shape; `configured` (and `workRedirect`, `signIn`, the same value) is tr
 offered. The front reads `configured`.
 
 Source: `backend/src/routes/integrations.js` l. 130-160 (shape).
+
+## integrations.list
+
+`GET /api/integrations`. Admin (`403 { "error": "Admin access required" }` otherwise).
+
+`200` `{ "google": Client, "microsoft": Client & { "tenantId": string } }`, `Client` =
+`{ "clientId": string | null, "secretSet": bool, "source": "settings" | "environment" | "none", "configured":
+bool, "redirectUri": string | null, "scopes": string[] }`. The client as used now (`source` says where it comes
+from); the secret is never sent, only `secretSet`. `configured` is what `integrations.status` says;
+`redirectUri` the one to register at the provider, null when APP_URL cannot carry a sign-in; `scopes` what the
+sign-in asks for.
+
+Source: `backend/src/routes/integrations.js` l. 104-117 (the old answer had another shape and a masked secret).
+
+## integrations.save
+
+`POST /api/integrations/:provider` (`google` or `microsoft`, else `400`). Admin.
+
+Body `{ "clientId": string, "clientSecret"?: string | null, "tenantId"?: string }`. `clientSecret`: a string
+replaces the stored secret, absent keeps it, null removes it. The secret is stored encrypted. `tenantId`:
+Microsoft only, blank means `common`. Refused with `400 { error, code }`: `client_id` (blank, or characters
+other than printable ASCII), `secret_required` (Google without a secret: its web clients need one), `tenant`
+(not a plain name). Saved: the clients are read again and the answer is the new `integrations.list`.
+
+Source: `backend/src/routes/integrations.js` l. 176-215 (no redirect URI here: it follows APP_URL).
+
+## integrations.delete
+
+`DELETE /api/integrations/:provider`. Admin. Removes the saved client: the provider falls back to the
+environment, or is no longer offered. Answers the new `integrations.list`.
+
+Source: `backend/src/routes/integrations.js` l. 217.
 
 ## oauth.result
 

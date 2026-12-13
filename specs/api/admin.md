@@ -502,7 +502,7 @@ Excluded, with the reason in `EXCLUDED`: sessions and epochs, trusted devices, d
 subscriptions and devices, **passkeys** (bound to the domain: users re-enrol), API, reset, OTP and recovery
 tokens, invites, `auth_events`, notifications, the mail cache (folders, messages, invitations, unfetchable
 UIDs, pending flags, rule forwards), attachment uploads, cached CardDAV cards, calendar public links, removed
-features (secure messages, AI), V1.1 integrations and category lists, `schema_migrations`, the TOTP replay guard, address code send limits, one-time migration markers, the
+features (secure messages, AI), the OAuth clients of the admin page (entered again after a restore), V1.1 category lists, `schema_migrations`, the TOTP replay guard, address code send limits, one-time migration markers, the
 mobile change feed (its triggers write it again). The `.env` is never
 included. A test fails, and `admin.backupCheck` answers 500, when a table or a column of the schema is
 neither carried nor excluded.

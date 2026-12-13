@@ -7,6 +7,7 @@ export const ad: Shape<typeof fr> = {
     users: 'Benutzer',
     signup: 'Registrierungen',
     email: 'System-E-Mail',
+    oauth: 'Google und Microsoft',
     backup: 'Backup',
     ai: 'KI-Assistent',
     health: 'Zustand',
@@ -17,6 +18,8 @@ export const ad: Shape<typeof fr> = {
     signup: 'Wer ein Konto erstellen darf, und die versendeten Einladungen.',
     email:
       'Das SMTP-Konto, über das die Instanz ihre eigenen E-Mails versendet: Einladungen und Zurücksetzungen.',
+    oauth:
+      'Die OAuth-Apps, mit denen ein Gmail- oder Microsoft-365-Konto ohne Passwort hinzugefügt wird, über « Mit Google anmelden » oder « Microsoft ».',
     backup: 'Ein Backup der Konfiguration der Instanz herunterladen oder wiederherstellen.',
     ai: 'Die Anbieter, die die Instanz für den Assistenten zulässt, und ihr Standardmodell.',
     health:
@@ -210,6 +213,62 @@ export const ad: Shape<typeof fr> = {
     removed: 'Konfiguration entfernt.',
     required: 'Pflichtfeld.',
     badPort: 'Ein Port von 1 bis 65535.',
+  },
+
+  oauth: {
+    configured: 'Eingerichtet',
+    notConfigured: 'Nicht eingerichtet',
+    fromEnv: (vars: string) =>
+      `Aus den Umgebungsvariablen des Servers übernommen (${vars}). Was Sie hier speichern, ersetzt sie.`,
+    redirect: 'Weiterleitungs-URI',
+    redirectHint: 'Unverändert beim Anbieter eintragen.',
+    noRedirect:
+      'Die Anmeldung kann nicht angeboten werden: APP_URL muss auf dem Server die https-Adresse von Plimail sein.',
+    copy: 'URI kopieren',
+    copied: 'URI kopiert.',
+    copyFailed: 'Der Browser hat das Kopieren verweigert: URI von Hand markieren.',
+    clientId: 'Client-ID',
+    secret: 'Clientschlüssel',
+    secretSaved: 'Clientschlüssel gespeichert',
+    secretHidden: 'Er wird nie wieder angezeigt.',
+    replace: 'Ersetzen',
+    keep: 'Gespeicherten behalten',
+    secretMsHint: 'Empfohlen. Ohne Schlüssel meldet sich Plimail als öffentlicher Client an.',
+    tenant: 'Mandant',
+    tenantHint:
+      'common: Geschäfts- und Privatkonten. Sonst organizations, eine Domain oder die Verzeichnis-ID.',
+    save: 'Speichern',
+    saved: 'Gespeichert. Die Änderung gilt sofort, ohne Neustart.',
+    remove: 'Entfernen',
+    removeConfirm: {
+      title: (name: string) => `Den Client ${name} entfernen?`,
+      body: 'Plimail nimmt dann den aus den Umgebungsvariablen, falls vorhanden. Sonst verschwindet die Anmelde-Schaltfläche, und bereits verbundene Konten können ihren Zugriff nicht mehr erneuern.',
+      action: 'Entfernen',
+    },
+    removed: 'Client entfernt.',
+    required: 'Pflichtfeld.',
+    secretRequired: 'Google braucht den Clientschlüssel.',
+    badTenant: 'Eine Verzeichnis-ID, eine Domain, common oder organizations.',
+    scopes: 'Berechtigungen, die Plimail anfragt:',
+    googleHelp: 'Die App bei Google anlegen',
+    googleSteps: [
+      'In der Google Cloud Console ein Projekt anlegen oder wählen.',
+      'Google Auth Platform › Branding: App-Name und Support-Adresse angeben. Zielgruppe: Extern, oder Intern für ein Google Workspace.',
+      'Datenzugriff › Bereiche hinzufügen: die unten aufgeführten Berechtigungen hinzufügen.',
+      'Clients › Client erstellen: Typ « Webanwendung », und die Weiterleitungs-URI oben unter « Autorisierte Weiterleitungs-URIs ».',
+      'Client-ID und Clientschlüssel in dieses Formular kopieren, dann speichern.',
+      'Die App veröffentlichen (Zielgruppe › App veröffentlichen). Im Testmodus sperrt Google den Zugriff nach 7 Tagen, und nur Testnutzer können sich anmelden.',
+    ],
+    microsoftHelp: 'Die App bei Microsoft anlegen',
+    microsoftSteps: [
+      'Im Azure-Portal: Microsoft Entra ID › App-Registrierungen › Neue Registrierung.',
+      'Unterstützte Kontotypen: Konten in einem beliebigen Verzeichnis und persönliche Microsoft-Konten, damit auch Outlook.com geht. Der Mandant common passt dann.',
+      'Umleitungs-URI: Plattform « Web », die URI oben.',
+      'API-Berechtigungen › Berechtigung hinzufügen › Microsoft Graph › Delegierte Berechtigungen: die unten aufgeführten hinzufügen.',
+      'Zertifikate & Geheimnisse › Neuer geheimer Clientschlüssel: seinen Wert kopieren (nicht die ID). Das Ablaufdatum notieren.',
+      'Die Anwendungs-ID (Client) aus der Übersicht kopieren, dann speichern.',
+      'Zum Senden muss SMTP AUTH für die Exchange-Online-Postfächer erlaubt sein.',
+    ],
   },
 
   backup: {

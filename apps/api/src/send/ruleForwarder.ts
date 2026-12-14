@@ -18,7 +18,7 @@ import { composeHtmlToText } from './html.ts';
 import { MAILER, refOf, type SmtpConnector } from './sending.ts';
 import type { SendStore } from './store.ts';
 
-export const LOOP_HEADER = 'X-MailFlow-Loop';
+export const LOOP_HEADER = 'X-Plimail-Loop';
 /** A forward carries its own token and the newest nine it received. */
 export const MAX_LOOP_TOKENS = 10;
 
@@ -96,14 +96,14 @@ export function loopToken(key: string, accountEmail: string): string {
     .slice(0, 16);
 }
 
-/** The well-formed tokens of the `X-MailFlow-Loop` header(s) of a raw message. */
+/** The well-formed tokens of the `X-Plimail-Loop` header(s) of a raw message. */
 export function receivedLoopTokens(raw: Uint8Array): string[] {
   const text = Buffer.from(raw).toString('latin1');
   const end = text.search(/\r?\n\r?\n/);
   const head = (end < 0 ? text : text.slice(0, end)).replace(/\r?\n[ \t]+/g, ' ');
   const tokens: string[] = [];
   for (const line of head.split(/\r?\n/)) {
-    const m = /^x-mailflow-loop:(.*)$/i.exec(line);
+    const m = /^x-plimail-loop:(.*)$/i.exec(line);
     if (m?.[1]) tokens.push(...(m[1].match(/\b[0-9a-f]{16}\b/g) ?? []));
   }
   return tokens;

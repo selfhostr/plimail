@@ -441,8 +441,7 @@ Execution, `replace`:
 - `auth_events` row `backup_restore` (actor = the restoring admin), an info log line with `backupId`, mode,
   counts. Never a secret.
 
-Not in V1: `merge` mode (add to an instance, conflicts by natural key), the import of the old backend's
-`mailflow` format 2.
+Not in V1: `merge` mode (add to an instance, conflicts by natural key), and the import of the previous backend's backup format.
 
 Source: `backend/src/routes/backup.js:98-200`, `backend/src/services/backup.js`
 

@@ -3,7 +3,7 @@
 Routes under `/api/auth`, `/api/totp`, `/api/passkeys` and `/api/auth/oidc`, as the existing frontend
 calls them (`frontend/src/utils/api.js`). User administration is in [admin.md](admin.md).
 
-Every source line below points at the old backend (`laupernoe/plimail`, read only). Behaviour is
+Every source line below points at the old backend (the previous repository, read only). Behaviour is
 described, never copied.
 
 ## Common rules
@@ -1170,7 +1170,7 @@ not wrapped. It may hold `calendarReminderDefaults`, written only by `calendar.s
 (`calendar.md#calendarsetreminderdefaults`); `PATCH` cannot set it.
 
 Each key the contract's `Preferences` names is answered in the contract's shape. `hiddenFolders` as
-MailFlow stored it, `{ "<accountId>": ["<path>", …] }`, is answered as the `"<accountId>:<path>"` list; any
+the older `{ "<accountId>": ["<path>", …] }` shape is answered as the `"<accountId>:<path>"` list; any
 other value of the wrong shape is left out of the answer (the frontend uses its default) and stays stored
 as it is. Keys the contract does not name are returned as stored.
 

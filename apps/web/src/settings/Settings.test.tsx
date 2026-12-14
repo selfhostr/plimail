@@ -87,7 +87,7 @@ describe('settings saving', () => {
     expect(document.documentElement.dataset.density).toBe('compact');
   });
 
-  it('lists the trusted senders MailFlow saved, and removes one entry at a time', async () => {
+  it('lists the trusted senders the previous app saved, and removes one entry at a time', async () => {
     // The shape the old backend wrote: as typed, `@domain` included.
     await api.call(route('auth.patchPreferences'), {
       body: {

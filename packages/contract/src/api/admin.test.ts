@@ -245,7 +245,7 @@ describe('adminRoutes', () => {
       excluded: ['sessions'],
     };
     expect(BackupManifest.safeParse(manifest).success).toBe(true);
-    expect(BackupManifest.safeParse({ ...manifest, kind: 'mailflow' }).success).toBe(false);
+    expect(BackupManifest.safeParse({ ...manifest, kind: 'unknown' }).success).toBe(false);
     expect(BackupManifest.safeParse({ ...manifest, secrets: null }).success).toBe(false);
   });
 

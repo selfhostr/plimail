@@ -230,7 +230,7 @@ describe('loadVapid', () => {
     expect(loadVapid({ VAPID_PUBLIC_KEY: 'pub', VAPID_PRIVATE_KEY: 'priv' })).toEqual({
       publicKey: 'pub',
       privateKey: 'priv',
-      subject: 'mailto:admin@mailflow.local',
+      subject: 'mailto:admin@plimail.local',
     });
     expect(
       loadVapid({ VAPID_PUBLIC_KEY: 'p', VAPID_PRIVATE_KEY: 'k', APP_URL: 'https://mail.example' })?.subject,

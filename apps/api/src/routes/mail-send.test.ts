@@ -369,7 +369,7 @@ describe('mailSend.send', () => {
         body: PNG_1x1,
       }),
     );
-    const body = `<p>Hi</p><div data-mailflow-signature="1"><img src="${url}" width="120"></div><img src="/api/mail/messages/x/attachments/1"><img src="https://example.org/a.png">`;
+    const body = `<p>Hi</p><div data-plimail-signature="1"><img src="${url}" width="120"></div><img src="/api/mail/messages/x/attachments/1"><img src="https://example.org/a.png">`;
     await call('POST', '/api/mail/send', { accountId, to: ['a@b.c'], body, bodyIsHtml: true });
     const mail = (deps.smtp.sent[0] as (typeof deps.smtp.sent)[number]).mail;
     const html = String(mail.html);

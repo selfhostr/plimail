@@ -6,7 +6,7 @@ describe('hiddenKeys', () => {
     expect(hiddenKeys(['a:INBOX/x', 3, 'b:Spam'])).toEqual(['a:INBOX/x', 'b:Spam']);
   });
 
-  it('reads the MailFlow shape { accountId: paths[] } instead of crashing the column', () => {
+  it('reads the older shape { accountId: paths[] } instead of crashing the column', () => {
     expect(hiddenKeys({ a: ['Templates', 7], b: 'oops' })).toEqual(['a:Templates']);
   });
 

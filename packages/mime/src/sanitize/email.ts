@@ -8,7 +8,7 @@ import { asBrowserUrl, indexOfCi, replaceElements, upgradeHttp } from './text.ts
 
 export interface SanitizeEmailOptions {
   // A draft's own body, whose signature block the composer lifts back out: keeps
-  // <div data-mailflow-signature> and drops <style>, since the signature lands in the app's DOM
+  // <div data-plimail-signature> and drops <style>, since the signature lands in the app's DOM
   // rather than the isolated email frame.
   preserveDraftSignature?: boolean;
   // Told when the HTML5 pass is skipped. Defaults to console.warn.
@@ -230,7 +230,7 @@ function emailOptions(draft: boolean): sanitizeHtml.IOptions {
     allowVulnerableTags: true, // <style> is allowed on purpose: its text is post-processed below
     allowedTags: draft ? EMAIL_TAGS : [...EMAIL_TAGS, 'style'],
     allowedAttributes: {
-      ...(draft ? { div: ['data-mailflow-signature'] } : {}),
+      ...(draft ? { div: ['data-plimail-signature'] } : {}),
       '*': COMMON_ATTRIBUTES,
       a: ['href', 'name', 'target', 'title', 'rel'],
       // srcset is often the real image, with a tracking pixel as the src fallback.

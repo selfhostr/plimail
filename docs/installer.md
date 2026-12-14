@@ -78,8 +78,7 @@ docker compose -f docker-compose.example.yml logs -f plimail
 Faites d'abord une sauvegarde (ci-dessous) : les migrations ne se défont pas en pratique. Épinglez une version
 précise de l'image plutôt que `latest` (`PLIMAIL_TAG` dans `.env`). Vérifiez ensuite
 `curl -fsS http://127.0.0.1:3000/api/health`. Pour revenir en arrière, remettez l'ancienne version de l'image ;
-ne restaurez jamais un dump par-dessus des données plus récentes que lui. Venant de l'ancien backend :
-[`migrating.md`](migrating.md).
+ne restaurez jamais un dump par-dessus des données plus récentes que lui.
 
 ## Sauvegarde et restauration
 
@@ -87,14 +86,14 @@ Deux choses à garder, ensemble : la base PostgreSQL et votre `.env` (surtout `E
 lui-même reste sur vos serveurs IMAP ; la base en est un cache plus vos réglages.
 
 ```bash
-docker compose -f docker-compose.example.yml exec -T postgres pg_dump -U mailflow -Fc mailflow > sauvegarde-$(date +%Y%m%d).dump
+docker compose -f docker-compose.example.yml exec -T postgres pg_dump -U plimail -Fc plimail > sauvegarde-$(date +%Y%m%d).dump
 ```
 
 Restauration dans une base vide, `plimail` arrêté :
 
 ```bash
 docker compose -f docker-compose.example.yml stop plimail
-docker compose -f docker-compose.example.yml exec -T postgres pg_restore -U mailflow -d mailflow --no-owner < sauvegarde.dump
+docker compose -f docker-compose.example.yml exec -T postgres pg_restore -U plimail -d plimail --no-owner < sauvegarde.dump
 docker compose -f docker-compose.example.yml up -d plimail
 ```
 

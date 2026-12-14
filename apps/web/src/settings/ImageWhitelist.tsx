@@ -6,7 +6,7 @@ import { type Prefs, usePatchPreferences, usePreferencesQuery } from './prefs.ts
 
 type Whitelist = NonNullable<Prefs['imageWhitelist']>;
 
-/** What MailFlow kept: lists as typed (case, spaces, `@domain`), so what is shown is cleaned the same way. */
+/** What the previous app kept: lists as typed (case, spaces, `@domain`), so what is shown is cleaned the same way. */
 function clean(list: string[] | undefined, domain: boolean): string[] {
   const seen = new Set<string>();
   for (const raw of list ?? []) {

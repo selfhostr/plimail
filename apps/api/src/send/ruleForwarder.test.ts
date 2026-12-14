@@ -97,13 +97,13 @@ describe('createRuleForwarder', () => {
     expect(mail.html).not.toContain('onclick');
     expect(mail.attachments).toHaveLength(1);
     expect(mail.attachments[0]?.filename).toBe('a.txt');
-    expect(mail.headers['X-MailFlow-Loop']).toBe(loopToken(KEY, 'ana@example.test'));
+    expect(mail.headers['X-Plimail-Loop']).toBe(loopToken(KEY, 'ana@example.test'));
   });
 
   it('does not add a second Fwd: and keeps the tokens it received, newest nine', async () => {
     const others = Array.from({ length: 12 }, (_, i) => i.toString(16).padStart(16, 'a'));
     const t = setup(
-      await rawMessage({ subject: 'Fwd: x', headers: { 'X-MailFlow-Loop': others.join(', ') } }),
+      await rawMessage({ subject: 'Fwd: x', headers: { 'X-Plimail-Loop': others.join(', ') } }),
     );
     await t.forward(t.req);
     const mail = t.sent[0] as Record<string, unknown> & {
@@ -111,7 +111,7 @@ describe('createRuleForwarder', () => {
       attachments: Array<{ filename: string }>;
     };
     expect(mail.subject).toBe('Fwd: x');
-    const tokens = (mail.headers['X-MailFlow-Loop'] as string).split(', ');
+    const tokens = (mail.headers['X-Plimail-Loop'] as string).split(', ');
     expect(tokens).toHaveLength(10);
     expect(tokens.slice(0, 9)).toEqual(others.slice(-9));
     expect(tokens[9]).toBe(loopToken(KEY, 'ana@example.test'));
@@ -119,7 +119,7 @@ describe('createRuleForwarder', () => {
 
   it('answers loop, without sending, when the mailbox token is already in the message', async () => {
     const token = loopToken(KEY, 'ANA@example.test');
-    const t = setup(await rawMessage({ headers: { 'X-MailFlow-Loop': `${'b'.repeat(16)}, ${token}` } }));
+    const t = setup(await rawMessage({ headers: { 'X-Plimail-Loop': `${'b'.repeat(16)}, ${token}` } }));
     await expect(t.forward(t.req)).resolves.toBe('loop');
     expect(t.smtp).not.toHaveBeenCalled();
   });
@@ -190,7 +190,7 @@ describe('createRuleForwarder', () => {
 describe('receivedLoopTokens', () => {
   it('reads folded and repeated headers, and ignores malformed tokens', () => {
     const raw = Buffer.from(
-      `X-MailFlow-Loop: ${'a'.repeat(16)},\r\n ${'b'.repeat(16)}, nothex\r\nX-MailFlow-Loop: ${'c'.repeat(16)}\r\n\r\nX-MailFlow-Loop: ${'d'.repeat(16)}`,
+      `X-Plimail-Loop: ${'a'.repeat(16)},\r\n ${'b'.repeat(16)}, nothex\r\nX-Plimail-Loop: ${'c'.repeat(16)}\r\n\r\nX-Plimail-Loop: ${'d'.repeat(16)}`,
     );
     expect(receivedLoopTokens(raw)).toEqual(['a'.repeat(16), 'b'.repeat(16), 'c'.repeat(16)]);
   });

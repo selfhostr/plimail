@@ -129,7 +129,7 @@ Plimail is a CalDAV **client** of external servers (Nextcloud, MDaemon, etc.). D
 
 ### Calendar writes switched off (`CALDAV_READ_ONLY`)
 
-New in this backend (the old one has no such switch); asked for the shadow run (#23, `deploy/shadow/`), which
+New in this backend (the old one has no such switch); asked for the shadow run, which
 serves real accounts and must not change their calendars. `CALDAV_READ_ONLY` set to anything but empty, `0` or
 `false` switches every CalDAV/WebDAV write to a remote calendar server off. It is read at each use, and fails
 closed. Reads (`GET`, `HEAD`, `OPTIONS`, `PROPFIND`, `REPORT`) are untouched, so sync and the shadow comparison

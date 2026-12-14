@@ -44,7 +44,7 @@ function fakeContext() {
 }
 
 describe('notification sounds', () => {
-  it('keeps the names MailFlow wrote, and falls back to tritone', () => {
+  it('keeps the names the previous app wrote, and falls back to tritone', () => {
     expect(SOUND_IDS).toContain('tritone');
     expect(soundOf('marimba')).toBe('marimba');
     expect(soundOf('none')).toBe('none');

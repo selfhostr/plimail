@@ -4,7 +4,7 @@
 // those commands too. Reads (status, a script's text, CHECKSCRIPT) still go to the server.
 
 export const SIEVE_READ_ONLY_CODE = 'sieve_read_only';
-/** The line `apps/api` logs at boot while script writes are off; `deploy/shadow` can grep for it. */
+/** The line `apps/api` logs at boot while script writes are off. */
 export const SIEVE_READ_ONLY_BOOT_LINE =
   'SIEVE_READ_ONLY: no Sieve script is written to any ManageSieve server';
 export const SIEVE_READ_ONLY_TEXT = 'Server filters cannot be changed on this server (SIEVE_READ_ONLY).';

@@ -1,5 +1,5 @@
 // Folders the user starred, kept in the `favoriteFolders` preference as `accountId:path` strings, in the order
-// they are shown under "Toutes les boîtes". MailFlow's `{ [accountId]: path[] }` shape reads as the same keys.
+// they are shown under "Toutes les boîtes". The older `{ [accountId]: path[] }` shape reads as the same keys.
 import { usePatchPreferences, usePreferencesQuery } from '../../settings/prefs.ts';
 import { hiddenKey, hiddenKeys } from './hiddenFolders.ts';
 

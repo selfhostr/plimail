@@ -73,11 +73,10 @@ Two things are valid for a start but wrong for production, and the check reports
 Plain `--check-config` prints each as a `warning: <problem>` line on stderr and still exits 0 with `config ok`.
 `--check-config=cutover` fails on them: `Not ready for the cutover:` followed by one `  - <problem>` line each
 on stderr, exit 1, after the `Invalid configuration:` block when there is one (one run lists everything).
-`deploy/cutover` and the G4 check-list of [GATES.md](GATES.md#g4-cutover-runbook) use the cutover mode.
 
-`--check-config=shadow` is the reverse, for a shadow run (G3, `deploy/shadow`): it fails unless all seven guards
+`--check-config=shadow` is the reverse, for a shadow run: it fails unless all seven guards
 are on (`Not ready for a shadow run:` followed by one `  - <GUARD> is off` line each, exit 1), and does not
-warn about them. `apps/api/src/shadowCompose.test.ts` checks that `deploy/shadow/compose.yml` sets all seven.
+warn about them.
 
 `--check-config=schema` is the only mode that opens the database (read only, it applies nothing). It uses its
 own connection with `default_transaction_read_only=on` and reads inside a `READ ONLY` transaction, so Postgres
@@ -119,9 +118,9 @@ collected and reported together; an invalid value is a fatal start-up error, nev
 | `DATABASE_URL`            | Full PostgreSQL connection URL. Wins over the `DB_*` variables.                                   | none       | non-empty string                                                  | yes (holds the password) |
 | `DB_HOST`                 | PostgreSQL host, used when `DATABASE_URL` is unset.                                               | `postgres` | non-empty string                                                  | no                       |
 | `DB_PORT`                 | PostgreSQL port.                                                                                  | `5432`     | integer 1 to 65535                                                | no                       |
-| `DB_USER`                 | PostgreSQL user.                                                                                  | `mailflow` | non-empty string                                                  | no                       |
+| `DB_USER`                 | PostgreSQL user.                                                                                  | `plimail`  | non-empty string                                                  | no                       |
 | `DB_PASSWORD`             | PostgreSQL password. Required when `DATABASE_URL` is unset.                                       | none       | non-empty string                                                  | yes                      |
-| `DB_NAME`                 | PostgreSQL database.                                                                              | `mailflow` | non-empty string                                                  | no                       |
+| `DB_NAME`                 | PostgreSQL database.                                                                              | `plimail`  | non-empty string                                                  | no                       |
 | `PG_POOL_MAX`             | Connections of the PostgreSQL pool.                                                               | `10`       | integer 1 to 1000                                                 | no                       |
 | `PG_STATEMENT_TIMEOUT_MS` | Longest a query may run (ms); `0` for no limit. Migrations and the search index build are exempt. | `30000`    | integer 0 to 86400000                                             | no                       |
 | `SESSION_SECRET`          | Signs session cookies. Required.                                                                  | none       | at least 32 characters                                            | yes                      |
@@ -139,7 +138,7 @@ Notes:
 - Migrations run at every start (`applyMigrations`), after every configuration check; a failure is fatal.
 - **`ENCRYPTION_KEY` compatibility.** The format is the old backend's: the key is 64 hex characters and
   values are stored as `enc:v1:<iv>:<tag>:<ciphertext>` (AES-256-GCM, per-purpose keys derived with HKDF-SHA256
-  and the `mailflow:<purpose>` info string, kept on purpose). Use the same key as the old backend and
+  and the `plimail:<purpose>` info string, kept on purpose). Use the same key as the old backend and
   every stored account password and token stays readable. Values without the `enc:v1:` prefix are legacy
   plaintext and are returned unchanged. If the key is lost or changed, accounts must be signed in again.
 - `SESSION_SECRET` may differ from the old one: the only effect is that existing sessions are dropped.
@@ -192,7 +191,7 @@ user is an admin.
 
 ## Shadow run safeguards
 
-The shadow run (`deploy/shadow/`) starts the new backend on a copy of production data and real IMAP accounts
+A shadow run starts the new backend on a copy of production data and real IMAP accounts
 without allowing it to change anything. Each safeguard is independent; set all of them (`PUSH_DISABLED` and `SIEVE_READ_ONLY` are implied by `IMAP_READ_ONLY`, set them anyway).
 
 | Variable                 | Role                                                                                                                                                                                                                                                                                                                                                                          | Default | Accepted values                                                                                                             | Reader                                                                | Sensitive |
@@ -328,11 +327,11 @@ Notes:
 
 ## Web Push
 
-| Variable            | Role                                             | Default                                       | Accepted values and handling of invalid values        | Reader                                                                 | Sensitive |
-| ------------------- | ------------------------------------------------ | --------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------- | --------- |
-| `VAPID_PUBLIC_KEY`  | Public application server key given to browsers. | none                                          | string, trimmed. Push is off unless both keys are set | `apps/api` (`/api/auth/push/vapid-key`), `packages/push` (`loadVapid`) | no        |
-| `VAPID_PRIVATE_KEY` | Signs push requests.                             | none                                          | string, trimmed                                       | `packages/push` (`loadVapid`), presence checked by `apps/api`          | yes       |
-| `VAPID_SUBJECT`     | Contact claim in the VAPID token.                | `APP_URL`, else `mailto:admin@mailflow.local` | URL or `mailto:` string                               | `packages/push` (`loadVapid`)                                          | no        |
+| Variable            | Role                                             | Default                                      | Accepted values and handling of invalid values        | Reader                                                                 | Sensitive |
+| ------------------- | ------------------------------------------------ | -------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------- | --------- |
+| `VAPID_PUBLIC_KEY`  | Public application server key given to browsers. | none                                         | string, trimmed. Push is off unless both keys are set | `apps/api` (`/api/auth/push/vapid-key`), `packages/push` (`loadVapid`) | no        |
+| `VAPID_PRIVATE_KEY` | Signs push requests.                             | none                                         | string, trimmed                                       | `packages/push` (`loadVapid`), presence checked by `apps/api`          | yes       |
+| `VAPID_SUBJECT`     | Contact claim in the VAPID token.                | `APP_URL`, else `mailto:admin@plimail.local` | URL or `mailto:` string                               | `packages/push` (`loadVapid`)                                          | no        |
 
 Native apps do not talk to a browser push service: they register with a push relay (`apps/push-relay`, its own
 image) and the instance sends the same Web Push to the relay, which forwards it, still encrypted, to APNs or FCM.
@@ -458,31 +457,6 @@ Render comparison (`e2e/diff/src/render.ts`): `RENDER_LEGACY_URL`, `RENDER_NEW_U
 `RENDER_IMAP_HOST`, `RENDER_IMAP_PORT`, `RENDER_ADMIN_USER`, `RENDER_ADMIN_PASSWORD`, `RENDER_OUT`,
 `RENDER_SEED` (`0` skips seeding), `RENDER_SYNC_TIMEOUT_MS`.
 
-Deployment scripts and compose files:
-
-| Variable           | Role                                                                            | Default                            | Reader                                            |
-| ------------------ | ------------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------- |
-| `PLIMAIL_DIR`      | Directory with the production `docker-compose.yml` and override.                | current directory                  | `deploy/cutover/lib.sh`                           |
-| `HEALTH_URL`       | Health endpoint polled after a cutover.                                         | `http://127.0.0.1:8097/api/health` | `deploy/cutover/lib.sh`                           |
-| `HEALTH_TIMEOUT`   | Seconds to wait for health before rolling back (cutover) or giving up (shadow). | `120`                              | `deploy/cutover/lib.sh`, `deploy/shadow/start.sh` |
-| `PLIMAIL_TAG`      | Image tag of the shadow compose file.                                           | `shadow`                           | `deploy/shadow/compose.yml`                       |
-| `LEGACY_HTTP_PORT` | Host port of the legacy stack used for comparisons.                             | `13000`                            | `e2e/legacy/docker-compose.yml`                   |
-
-Shadow run (`deploy/shadow/`, read from the environment, then `deploy/shadow/.env`; see `env.example`):
-
-| Variable                                               | Role                                                                                    | Default                                 |
-| ------------------------------------------------------ | --------------------------------------------------------------------------------------- | --------------------------------------- |
-| `SOURCE_CONTAINER`                                     | The old backend's postgres container: `start.sh` takes its `pg_dump`.                   | none (required)                         |
-| `SOURCE_DB_USER`, `SOURCE_DB_NAME`                     | Role and database of that dump.                                                         | the container's `POSTGRES_USER` / `_DB` |
-| `ENCRYPTION_KEY`                                       | Production's key (account passwords in the copy are encrypted with it). Sensitive.      | none                                    |
-| `KEYS_FROM_CONTAINER`                                  | Old app container to read `ENCRYPTION_KEY` from when it is not set.                     | none                                    |
-| `COMPARE_DB_USER`, `COMPARE_DB_PASSWORD`               | `pg_read_all_data` role for the comparison, at `SOURCE_CONTAINER`'s address. Sensitive. | none (or `OLD_DATABASE_URL`)            |
-| `SHADOW_PORT`, `SHADOW_DB_PORT`                        | Loopback ports of the shadow api and of the copy.                                       | `8098`, `5498`                          |
-| `SHADOW_MEM_LIMIT`, `SHADOW_CPUS`                      | Limits of the shadow api, which runs next to production.                                | `1g`, `1`                               |
-| `SHADOW_LOG_DIR`                                       | Where `compare.log` (loop) and `compare-manual.log` go.                                 | `deploy/shadow`                         |
-| `SHADOW_OVERRIDE`                                      | Extra compose file (lab rehearsal, `test.sh`).                                          | none                                    |
-| `SHADOW_DB_PASSWORD`, `SESSION_SECRET`, `HEALTH_TOKEN` | Generated by `start.sh` for each run; never production's.                               | generated                               |
-
 `lab/compose.yml` sets `MP_ENABLE_CHAOS` for Mailpit only.
 
 ## Boolean switches
@@ -529,7 +503,6 @@ Removed:
   the tokens of existing OAuth accounts (see [OAuth accounts](#oauth-accounts)).
 - `MAIL_IMPORT_MAX_MB`, `IMAGE_CACHE_DIR`, `IMAGE_CACHE_MAX_MB`: mail import/export and the image cache are not
   part of V1.
-- `MAILFLOW_TEST_DATABASE_URL`: replaced by `PLIMAIL_TEST_DATABASE_URL`.
 
 New:
 
@@ -542,4 +515,4 @@ New:
   `AI_TIMEOUT_SECONDS`, `AI_RUNS_PER_HOUR`: the AI assistant of the new frontend. The old backend configured
   its AI in the admin page (`system_settings`), not in the environment.
 - Test and tooling variables (`PLIMAIL_TEST_*`, `PLIMAIL_SOAK_DATABASE_URL`, `CONTRACT_*`, `LAB_*`,
-  `RENDER_*`, `OLD_DATABASE_URL`, `NEW_DATABASE_URL`, and the `deploy/` ones).
+  `RENDER_*`, `OLD_DATABASE_URL`, `NEW_DATABASE_URL`).

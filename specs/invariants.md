@@ -8,7 +8,7 @@ For each invariant: the rule, why it exists (the incident, issue or test of the 
 justifies it), and how to test it. "Unit" means a `*.test.ts` next to the code; "lab" means a test in
 `test/` against the local Dovecot, Toxiproxy and Postgres of `lab/`, run at the validation gates.
 
-Sources are the old repository (github.com/laupernoe/plimail): `CLAUDE.md` (sharp edges),
+Sources are the old repository: `CLAUDE.md` (sharp edges),
 `backend/src/services/imapManager.js`, `messageParser.js`, `emailSanitizer.js`, `folderStatus.js` and
 their tests, plus this repository's `AGENTS.md`. The engine's own behaviour spec, `packages/imap/SPEC.md`, describes how;
 this file states what must hold, and the engine spec should cite these ids. Issue numbers (`#454`) are issues of the old

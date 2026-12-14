@@ -177,7 +177,7 @@
   },
   {
     "name": "draft-signature",
-    "html": "<p>Reply</p><div data-mailflow-signature=\"1\" onclick=\"alert(1)\"><strong>Thanks</strong><img src=\"javascript:alert(2)\" onerror=\"alert(3)\"><script>alert(4)</script><style>body button{display:none!important}</style></div><span data-mailflow-signature=\"1\">Quoted</span>",
+    "html": "<p>Reply</p><div data-plimail-signature=\"1\" onclick=\"alert(1)\"><strong>Thanks</strong><img src=\"javascript:alert(2)\" onerror=\"alert(3)\"><script>alert(4)</script><style>body button{display:none!important}</style></div><span data-plimail-signature=\"1\">Quoted</span>",
     "draft": true
   },
   {

@@ -176,7 +176,7 @@ export async function imagePrefs(db: Database, userId: string): Promise<ImagePre
   const row = await db.selectFrom('users').select('preferences').where('id', '=', userId).executeTakeFirst();
   const p = (row?.preferences ?? {}) as Record<string, unknown>;
   const list = (p.imageWhitelist ?? {}) as Record<string, unknown>;
-  // MailFlow kept `{ domains, addresses }` as typed by the user: tolerate case, spaces, `@example.com` and
+  // The previous app kept `{ domains, addresses }` as typed by the user: tolerate case, spaces, `@example.com` and
   // `.example.com`, which all mean the domain.
   const strings = (v: unknown, bare = false) =>
     Array.isArray(v)

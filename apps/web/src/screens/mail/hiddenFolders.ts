@@ -1,7 +1,7 @@
 // Folders the user hid from the left column, kept by the server in the `hiddenFolders` preference as
 // `accountId:path` strings. Hiding changes only what the column shows: the folder and its mail stay on the
 // server, and a hidden folder is still reachable from "Dossiers masqués" under its account.
-// Accounts imported from MailFlow carry the old shape, `{ [accountId]: path[] }`; it is read as the same keys
+// Accounts imported from an older app carry the old shape, `{ [accountId]: path[] }`; it is read as the same keys
 // and rewritten in the new shape on the next change.
 import { usePatchPreferences, usePreferencesQuery } from '../../settings/prefs.ts';
 

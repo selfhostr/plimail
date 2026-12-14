@@ -13,7 +13,7 @@ pnpm check    # Biome, type check and tests of the packages you changed
 pnpm dev      # the API with --watch
 ```
 
-Tests that need PostgreSQL or the lab run with `pnpm lab:testdb` and `PLIMAIL_TEST_DATABASE_URL=postgres://plimail:plimail@localhost:5433/plimail_test`. Every variable is described in [docs/CONFIG.md](docs/CONFIG.md), and the validation gates in [docs/GATES.md](docs/GATES.md).
+Tests that need PostgreSQL or the lab run with `pnpm lab:testdb` and `PLIMAIL_TEST_DATABASE_URL=postgres://plimail:plimail@localhost:5433/plimail_test`. Every variable is described in [docs/CONFIG.md](docs/CONFIG.md).
 
 ## What CI checks
 

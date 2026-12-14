@@ -1,7 +1,7 @@
 // The INBOX staleness probe (SPEC.md rule 37). Some servers freeze a session's view of the mailbox
 // (purelymail shows every existing session the same old view), so IDLE and polling on the live
 // connection can miss mail forever while everything looks healthy. The probe asks an independent
-// login what is in INBOX and compares it with MailFlow's own rows. Membership is account + folder + uid,
+// login what is in INBOX and compares it with the app's own rows. Membership is account + folder + uid,
 // never Message-ID. The engine wires the timer, the fresh login and what to do about a miss.
 
 import type { Database } from '@plimail/core';

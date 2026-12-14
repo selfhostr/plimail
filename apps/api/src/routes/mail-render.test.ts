@@ -182,7 +182,7 @@ describe('mail.renderBody', () => {
   it('follows the remote images setting: the legacy blockRemoteImages: false shows, never blocks everything', async () => {
     const html =
       '<p style="background:url(https://cdn.example/bg.png)"><img src="https://cdn.example/a.png" srcset="https://cdn.example/a2.png 2x"><img src="https://t.example/open?id=1" width="1" height="1"><img src="cid:logo"></p>';
-    // MailFlow's « always show »: only the old key, no remoteImages.
+    // The previous app's « always show »: only the old key, no remoteImages.
     const legacy = await world({ blockRemoteImages: false });
     const lid = await legacy.message({ html });
     const shown = await (await legacy.get(`/api/mail/messages/${lid}/render`)).text();

@@ -197,7 +197,7 @@ Besides a missing, pruned or foreign cursor (or one sealed under another key), e
 no row trigger and would leave entities the client keeps forever): a trigger moves a horizon that holds for every
 user, present or restored later with the same id, to the truncating transaction (migration
 `0059_sync_truncate`). `public.plimail_sync_reset_all()` does the same by hand, after a restore that drops and
-recreates the tables (docs/GATES.md).
+recreates the tables.
 
 A logical restore (`pg_dump` then restore, the usual way to move to a new major Postgres) keeps the old cluster's
 transaction ids in `sync_changes` and `sync_change_horizons` while the new cluster counts from lower. Positions at
@@ -224,8 +224,7 @@ folders, one for accounts, calendars, events, books and contacts each. An INSERT
 `INSERT ... ON CONFLICT` per statement (statement triggers with transition tables), whatever the number of rows.
 An UPDATE is a row trigger with a WHEN clause on the columns listed above: an UPDATE the client does not see (the
 body cache, `read_changed_at`, `synced_at`, the STATUS timestamps, `last_sync`, a CalDAV `ctag`) costs one
-comparison per row and copies nothing; a visible one costs one `INSERT ... ON CONFLICT` per row (docs/GATES.md has
-the numbers on 50 000 messages).
+comparison per row and copies nothing; a visible one costs one `INSERT ... ON CONFLICT` per row.
 
 Only the session user's rows are read (INV-24): the feed is filtered by `user_id`, and the payloads are read
 through the user's accounts.

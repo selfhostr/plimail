@@ -95,13 +95,13 @@ services:
     restart: unless-stopped
     shm_size: 256mb
     environment:
-      POSTGRES_USER: mailflow
+      POSTGRES_USER: plimail
       POSTGRES_PASSWORD: ${DB_PASSWORD:?}
-      POSTGRES_DB: mailflow
+      POSTGRES_DB: plimail
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U mailflow -d mailflow"]
+      test: ["CMD-SHELL", "pg_isready -U plimail -d plimail"]
       interval: 5s
       retries: 10
 
@@ -143,7 +143,7 @@ process at start with a message on stderr; values are never printed.
 | `ENCRYPTION_KEY`                                                                          | AES-256-GCM key for stored passwords, tokens and SMTP settings. Exactly 64 hex characters.                                                                      | required                                                            |
 | `DATABASE_URL`                                                                            | Full PostgreSQL URL. Wins over the `DB_*` variables.                                                                                                            | none                                                                |
 | `DB_HOST`, `DB_PORT`                                                                      | PostgreSQL address.                                                                                                                                             | `postgres`, `5432`                                                  |
-| `DB_USER`, `DB_NAME`                                                                      | PostgreSQL user and database.                                                                                                                                   | `mailflow`, `mailflow`                                              |
+| `DB_USER`, `DB_NAME`                                                                      | PostgreSQL user and database.                                                                                                                                   | `plimail`, `plimail`                                                |
 | `DB_PASSWORD`                                                                             | PostgreSQL password; required without `DATABASE_URL`.                                                                                                           | required                                                            |
 | `PG_POOL_MAX`                                                                             | Connections of the PostgreSQL pool (1 to 1000).                                                                                                                 | `10`                                                                |
 | `PG_STATEMENT_TIMEOUT_MS`                                                                 | Longest a query may run, in ms; `0` for no limit. Migrations and the search index build are exempt.                                                             | `30000`                                                             |
@@ -164,7 +164,7 @@ process at start with a message on stderr; values are never printed.
 | `PLIMAIL_BODY_BACKFILL`                                                                   | `1` slowly stores the bodies that a purge or an old sync left empty.                                                                                            | off                                                                 |
 | `SMTP_EHLO_NAME`                                                                          | Name announced in the SMTP `EHLO`.                                                                                                                              | host of `APP_URL` if it is a dotted name, else the mailer's default |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`                                                   | Web Push key pair; push is off unless both are set.                                                                                                             | none                                                                |
-| `VAPID_SUBJECT`                                                                           | Contact claim in the push token.                                                                                                                                | `APP_URL`, else `mailto:admin@mailflow.local`                       |
+| `VAPID_SUBJECT`                                                                           | Contact claim in the push token.                                                                                                                                | `APP_URL`, else `mailto:admin@plimail.local`                        |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                                                | OAuth client used to refresh tokens of linked Gmail accounts.                                                                                                   | none                                                                |
 | `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_TENANT_ID`                                        | Same for Microsoft accounts.                                                                                                                                    | none, none, `common`                                                |
 | `INVITE_CATCHUP`                                                                          | `0` or `false` turns off the one-time catch-up of calendar invitations in recent mail after start.                                                              | on                                                                  |
@@ -251,13 +251,13 @@ All state is in PostgreSQL (accounts, cached mail headers and bodies, sessions, 
 database and your `.env` (the `ENCRYPTION_KEY` in particular: a dump is useless without it).
 
 ```bash
-docker compose exec -T postgres pg_dump -U mailflow -Fc mailflow > backup-$(date +%Y%m%d).dump
+docker compose exec -T postgres pg_dump -U plimail -Fc plimail > backup-$(date +%Y%m%d).dump
 ```
 
 Restore into an empty database with `pg_restore` (stop `plimail` first):
 
 ```bash
-docker compose exec -T postgres pg_restore -U mailflow -d mailflow --no-owner < backup.dump
+docker compose exec -T postgres pg_restore -U plimail -d plimail --no-owner < backup.dump
 ```
 
 The mail itself stays on your IMAP servers; the database is a cache plus your settings.
@@ -275,7 +275,6 @@ Take a dump first (migrations run at start and are not reversible in practice). 
 `curl -fsS http://127.0.0.1:3000/api/health` afterwards. Going back means pinning the previous image tag
 again; do not `pg_restore` over data newer than the dump.
 
-Coming from the old plimail/MailFlow backend: see [`migrating.md`](migrating.md).
 On such a database the start checks the old backend's `schema_migrations` first and refuses a database older than
 the one it was built against, naming the missing migrations: upgrade the old backend and start it once, then
 switch. `--check-config=schema` runs that check alone (read only).

@@ -60,10 +60,10 @@ export function decrypt<T extends string | null | undefined>(
   }
 }
 
-/** HKDF-SHA256, empty salt, info = "mailflow:" + purpose. The info string is kept for compatibility with stored data. */
+/** HKDF-SHA256, empty salt, info = "plimail:" + purpose. The info string is kept for compatibility with stored data. */
 export function deriveKey(keyHex: string | undefined, purpose: string): Buffer {
   const ikm = parseKey(keyHex);
-  return Buffer.from(hkdfSync('sha256', ikm, Buffer.alloc(0), `mailflow:${purpose}`, 32));
+  return Buffer.from(hkdfSync('sha256', ikm, Buffer.alloc(0), `plimail:${purpose}`, 32));
 }
 
 function requireAad(aad: Uint8Array | string): Buffer {

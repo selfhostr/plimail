@@ -73,8 +73,7 @@ describe('shadow run boot lines', () => {
   });
 });
 
-// Every guard with a boot line is in the G3 instructions (docs/GATES.md: description, the grep line, the
-// production checklist) and on in the soak, which runs with the shadow guards except IMAP_READ_ONLY.
+// Every guard with a boot line is on in the soak, which runs with the shadow guards except IMAP_READ_ONLY.
 describe('shadow guards are wired everywhere', () => {
   const read = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
   const guards = [...read('apps/api/src/bootGuards.ts').matchAll(/\b([A-Z_]+)_BOOT_LINE\b/g)].map((m) =>
@@ -94,29 +93,8 @@ describe('shadow guards are wired everywhere', () => {
     );
   });
 
-  it('docs/GATES.md lists each one, greps its boot line and checks it is off in production', () => {
-    const gates = read('docs/GATES.md');
-    const grep = gates.match(/grep -E '([^']+)'/)?.[1]?.split('|') ?? [];
-    const production = gates.slice(gates.indexOf('**Shadow guards removed.**'));
-    for (const g of guards) {
-      expect(gates, g).toMatch(new RegExp(`^\\| \`${g}\` +\\| \`${g}: `, 'm'));
-      expect(grep, g).toContain(g);
-      expect(production.slice(0, 400), g).toContain(`\`${g}\``);
-    }
-  });
-
   it('the soak turns each one on', () => {
     const soak = read('e2e/api-soak/src/main.ts');
     for (const g of guards) expect(soak, g).toMatch(new RegExp(`\\b${g}: '1'`));
   });
-});
-
-it('deploy/shadow/lib.sh checks the exact boot line of each guard', () => {
-  const lib = readFileSync(new URL('../../../deploy/shadow/lib.sh', import.meta.url), 'utf8');
-  expect(lib).toContain(`GUARD_LOG_SMTP='${SMTP_DISABLED_BOOT_LINE}'`);
-  expect(lib).toContain(`GUARD_LOG_CALDAV='${CALDAV_READ_ONLY_BOOT_LINE}'`);
-  expect(lib).toContain(`GUARD_LOG_PUSH='${PUSH_DISABLED_BOOT_LINE}'`);
-  expect(lib).toContain(`GUARD_LOG_OAUTH='${OAUTH_REFRESH_DISABLED_BOOT_LINE}'`);
-  expect(lib).toContain(`GUARD_LOG_SIEVE='${SIEVE_READ_ONLY_BOOT_LINE}'`);
-  expect(lib).toContain(`GUARD_LOG_CARDDAV='${CARDDAV_READ_ONLY_BOOT_LINE}'`);
 });

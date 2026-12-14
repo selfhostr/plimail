@@ -106,7 +106,7 @@ describe('settings notifications, this browser', () => {
 });
 
 describe('settings notifications, sound', () => {
-  it('writes the chosen sound and the volume, with the keys MailFlow knew', async () => {
+  it('writes the chosen sound and the volume, with the keys the previous app knew', async () => {
     fakeEnv({ supported: false });
     resetPreferences();
     const user = userEvent.setup();

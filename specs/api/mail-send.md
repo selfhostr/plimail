@@ -342,7 +342,7 @@ Source: `draftCopies.js` l. 39-50; `routes/scheduled.js` l. 87-94; `routes/draft
 
 ### Sending switched off (`SMTP_DISABLED`)
 
-New in this backend (the old one has no such switch); asked for the shadow run (#23, `deploy/shadow/`),
+New in this backend (the old one has no such switch); asked for the shadow run,
 which serves real accounts read-only: no message may leave. `SMTP_DISABLED` set to anything but empty,
 `0` or `false` switches every outgoing path off. It is read at each use, and fails closed.
 
@@ -395,7 +395,7 @@ when, and keeps the (rule, message) ledger in `inbox_rule_forwards`; this side i
 - **Attachments**: every attachment part and `text/calendar` part, fetched part by part, 25 MB together
   (checked before any fetch). An inline image the HTML shows by `cid:` stays inline with its cid. A part that
   cannot be fetched stops the forward: a copy missing a file is a silent loss.
-- **Loop**: header `X-MailFlow-Loop`, a comma-separated list of 16-hex tokens. The token of a mailbox is
+- **Loop**: header `X-Plimail-Loop`, a comma-separated list of 16-hex tokens. The token of a mailbox is
   `HMAC-SHA256(address lower-cased)` under the key derived from `ENCRYPTION_KEY` with purpose
   `rule-forward-loop`, cut to 16 hex (same as the old backend), per mailbox, not per rule. A message that
   already carries the mailbox's token returns `'loop'` and sends nothing. A forward carries the newest nine
@@ -707,7 +707,7 @@ draft on IMAP, replacing the previous copy.
    and a local row with a Message-ID must exist. Anything else: the old copy is left, with an error in
    the log.
 3. The new draft is built like a send (new Message-ID, CRLF, signature in a
-   `<div data-mailflow-signature="1" style="margin-top:16px;color:#555;font-size:13px">` block, an empty
+   `<div data-plimail-signature="1" style="margin-top:16px;color:#555;font-size:13px">` block, an empty
    block when the signature was turned off, so reopening does not add it twice) and **APPENDed first**
    with flags `\Draft \Seen`.
 4. If the server does not return the uid (no UIDPLUS), it is found by SEARCH on the new Message-ID.

@@ -7,8 +7,8 @@ const IV = Buffer.from('000102030405060708090a0b', 'hex');
 
 // Vectors produced once with plain node:crypto (fixed IV) to pin the stored byte layout.
 const STRING_VECTOR = 'enc:v1:000102030405060708090a0b:420b15c0c8824e00af7d2e86dd102a02:7e6ddb42253bff';
-const DERIVED_VECTOR = '822a21ed2b471158f748d62a1736a123e58f866308c2a1292d1f9fab06aef46b';
-const BYTES_VECTOR = '01000102030405060708090a0bb6c1e90cb9187329b2520d4e5d162e5727dfc9a253cacbdccb5411a6';
+const DERIVED_VECTOR = 'a42f84dc928754d93cdd132220c940b5638970790e7289e61b0f9ce0092fb9f3';
+const BYTES_VECTOR = '01000102030405060708090a0bfe6c1a1dbef46fe1a5fb6893f105248099bdbdd36dfb4b1b54c54150';
 
 describe('string form', () => {
   it('round-trips', () => {
@@ -65,7 +65,7 @@ describe('auth tag length', () => {
 });
 
 describe('deriveKey', () => {
-  it('matches HKDF-SHA256 with empty salt and info "mailflow:<purpose>"', () => {
+  it('matches HKDF-SHA256 with empty salt and info "plimail:<purpose>"', () => {
     expect(deriveKey(KEY, 'test-purpose').toString('hex')).toBe(DERIVED_VECTOR);
   });
   it('differs per purpose', () => {

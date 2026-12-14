@@ -228,7 +228,7 @@ export function buildMessage(
   let shown = new Set<string>();
   if (!identity.plaintextEmail) {
     const body = input.bodyIsHtml ? html.sanitizeCompose(input.body) : textToHtml(input.body);
-    const sigAttr = options.draft ? ' data-mailflow-signature="1"' : '';
+    const sigAttr = options.draft ? ' data-plimail-signature="1"' : '';
     // A draft keeps an empty marked block when the signature is off, so reopening it adds none.
     const sigBlock =
       signature || options.draft ? `<div${sigAttr} style="${SIGNATURE_STYLE}">${signature ?? ''}</div>` : '';

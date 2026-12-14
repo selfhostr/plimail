@@ -1,5 +1,5 @@
 // Flag changes made without a network: read, unread, star, unstar. They are idempotent, so they may wait and
-// be sent later (FRONTEND-PLAN §3, PWA). Archive, move and delete never wait: a stale intent must not reach the
+// be sent later. Archive, move and delete never wait: a stale intent must not reach the
 // server, so offline they are refused instead (`online.ts`).
 //
 // One entry per message and flag: a later change replaces an earlier one (read then unread sends only

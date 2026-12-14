@@ -43,7 +43,7 @@
 //   <style data-mf-dark-scheme media="not all"> at the end; [data-og*] Outlook rules,
 //   color-scheme declarations and filter: invert() are removed; a message asking to stay light
 //   (meta color-scheme or CSS "only light") is marked <!--mf-light-only--> with no dark CSS.
-// - Draft mode (preserveDraftSignature): <div data-mailflow-signature> is kept, <style> is not.
+// - Draft mode (preserveDraftSignature): <div data-plimail-signature> is kept, <style> is not.
 //
 // - Remote is decided as the browser decides (stricter than the old backend, which matched text as
 //   written): CSS escapes are decoded and comments skipped before url(), image-set(), @import and

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { folderOrders, placeFolder, slotIndex } from './folderOrder.ts';
 
 describe('folder order', () => {
-  it('reads MailFlow’s { accountId: paths[] } and leaves out what is not a path', () => {
+  it('reads the older { accountId: paths[] } and leaves out what is not a path', () => {
     expect(folderOrders({ a: ['INBOX', 3, '', 'INBOX', 'Sent'], b: 'oops' })).toEqual({
       a: ['INBOX', 'Sent'],
     });

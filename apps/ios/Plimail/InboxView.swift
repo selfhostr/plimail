@@ -1056,10 +1056,8 @@ struct SenderAvatar: View {
             } else if let image {
                 Image(uiImage: image)
                     .resizable()
-                    .scaledToFit()
-                    .padding(8)
+                    .scaledToFill()
                     .frame(width: 40, height: 40)
-                    .background(Color.surface2, in: Circle())
                     .clipShape(Circle())
             } else {
                 InitialAvatar(initial: initial, background: background)

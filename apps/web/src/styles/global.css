@@ -27,6 +27,11 @@ body {
   scrollbar-color: var(--c-line-strong) transparent;
 }
 
+/* A placeholder or a value longer than its field ends in … rather than being cut mid-letter ("Rechercher un ré"). */
+input {
+  text-overflow: ellipsis;
+}
+
 a {
   color: var(--c-ink);
 }

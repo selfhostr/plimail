@@ -74,14 +74,6 @@ struct ReadView: View {
                 }
                 sender
                 LabelChips(labels: store.labels(of: detail?.labels ?? current.labels))
-                if let pgp {
-                    PGPBanner(reader: pgp) {
-                        let client = store.client
-                        Task { await pgp.decrypt(client: client, interactive: true) }
-                    }
-                }
-                if content?.remoteImagesBlocked == true { imagesBanner }
-                bodyArea
                 // An encrypted message's parts on the server are its ciphertext: the decrypted files show instead.
                 if pgp?.isEncrypted != true, let attachments = content?.attachments, !attachments.isEmpty {
                     VStack(spacing: 8) {
@@ -93,6 +85,14 @@ struct ReadView: View {
                         }
                     }
                 }
+                if let pgp {
+                    PGPBanner(reader: pgp) {
+                        let client = store.client
+                        Task { await pgp.decrypt(client: client, interactive: true) }
+                    }
+                }
+                if content?.remoteImagesBlocked == true { imagesBanner }
+                bodyArea
             }
             .padding(.horizontal, 16)
             .padding(.top, 4)
@@ -113,20 +113,6 @@ struct ReadView: View {
                     .foregroundStyle(Color.ink2)
                     .disabled(neighbour(1) == nil)
                     .accessibilityLabel("Mail suivant")
-                Menu {
-                    Button { Task { await setRead(false) } } label: {
-                        Label("Marquer comme non lu", systemImage: "envelope.badge")
-                    }
-                    Button { Task { await toggleStar() } } label: {
-                        Label(
-                            detail?.isStarred == true ? "Ne plus suivre" : "Suivre",
-                            systemImage: detail?.isStarred == true ? "star.slash" : "star")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle").foregroundStyle(Color.ink)
-                }
-                .disabled(detail == nil)
-                .accessibilityLabel("Plus d'actions")
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
@@ -691,7 +677,7 @@ private struct ActionLabel: View {
         VStack(spacing: 3) {
             Image(systemName: symbol).plimailFont(19).foregroundStyle(Color.ink)
                 .frame(height: 24)
-            Text(title).plimailFont(11).foregroundStyle(Color.ink2).lineLimit(1).minimumScaleFactor(0.6)
+            Text(title).font(.system(size: 11)).foregroundStyle(Color.ink2).lineLimit(1)
         }
         .frame(maxWidth: .infinity, minHeight: 48)
         .contentShape(Rectangle())

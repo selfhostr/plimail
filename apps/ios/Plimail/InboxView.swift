@@ -1278,7 +1278,7 @@ private struct SelectionLabel: View {
     var body: some View {
         VStack(spacing: 3) {
             Image(systemName: symbol).plimailFont(19).foregroundStyle(Color.ink).frame(height: 24)
-            Text(title).plimailFont(11).foregroundStyle(Color.ink2).lineLimit(1).minimumScaleFactor(0.6)
+            Text(title).font(.system(size: 11)).foregroundStyle(Color.ink2).lineLimit(1)
         }
         .frame(maxWidth: .infinity, minHeight: 52)
         .contentShape(Rectangle())

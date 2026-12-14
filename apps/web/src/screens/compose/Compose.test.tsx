@@ -413,8 +413,8 @@ describe('the assistant in compose', () => {
         expect.stringMatching(/^✦Améliorer/),
         expect.stringMatching(/^−Raccourcir/),
         expect.stringMatching(/^✓Corriger/),
-        expect.stringMatching(/^≈Changer le ton/),
       ]);
+      expect(within(dialog).queryByText(/Changer le ton/)).toBeNull();
       await userEvent.click(items[0] as HTMLElement);
       const chat = await screen.findByRole('region', { name: 'Assistant' });
       expect(chat.id).toBe('assistant-dock');

@@ -1,5 +1,4 @@
 // French copy of the assistant. It joins `src/strings.ts` when `packages/i18n` takes them all.
-import type { Tone } from '@plimail/contract';
 import { defineStrings } from '../../i18n/core.ts';
 
 export const ta = defineStrings('screens.ai.strings.ta', {
@@ -43,7 +42,6 @@ export const ta = defineStrings('screens.ai.strings.ta', {
     improve: { label: 'Améliorer', hint: 'Plus clair, sans changer le sens' },
     shorten: { label: 'Raccourcir', hint: "L'essentiel, en moins de mots" },
     fix: { label: 'Corriger', hint: 'Orthographe et grammaire' },
-    tone: { label: 'Changer le ton', hint: 'Plus formel, plus amical ou plus direct' },
   },
   chat: {
     title: 'Assistant de rédaction',
@@ -106,11 +104,6 @@ export const ta = defineStrings('screens.ai.strings.ta', {
     newMailDone: 'Nouveau mail ouvert dans Écrire.',
     noSubject: '(sans objet)',
   },
-  tones: { formal: 'Plus formel', friendly: 'Plus amical', direct: 'Plus direct' } satisfies Record<
-    Tone,
-    string
-  >,
-  toneBack: 'Retour',
   /** What leaves the server, said where the user acts. */
   sendsTo: (provider: string) => `Le texte part chez ${provider}.`,
   sendsToLocal: (provider: string) => `Le texte reste sur ce serveur (${provider}).`,
@@ -129,7 +122,6 @@ export const ta = defineStrings('screens.ai.strings.ta', {
     improve: 'Texte amélioré',
     shorten: 'Texte raccourci',
     fix: 'Texte corrigé',
-    tone: 'Nouveau ton',
     draft: 'Brouillon',
     writing: "L'IA écrit…",
     close: 'Fermer',

@@ -22,8 +22,6 @@ export type AiMenuItem = {
   glyph: string;
   label: string;
   hint?: string;
-  /** Picking it shows these instead, with a way back. */
-  children?: readonly AiMenuItem[];
 };
 
 /** The menu's first entry, here and in Écrire: the conversation of the Assistant column. */
@@ -41,7 +39,7 @@ type Props = {
   items: readonly AiMenuItem[];
   /** The field was submitted with this text. */
   onAsk: (text: string) => void;
-  /** An item (or one of its children) was picked. */
+  /** An item was picked. */
   onAction: (id: string) => void;
   className?: string;
   /** Where the menu sits under its button: the reading pane's mockup puts it 18 px right of the button. */
@@ -112,21 +110,18 @@ function Content({
 }: Pick<Props, 'field' | 'items' | 'onAsk' | 'onAction'> & { onLeave: () => void }) {
   const settings = useAiSettings();
   const [text, setText] = useState('');
-  const [parent, setParent] = useState<AiMenuItem | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const ready = settings.data?.enabled === true && isConfigured(settings.data);
   // The caret waits in the field, as in the mockup: typing a question is the first thing offered.
   useEffect(() => {
-    if (ready && !parent) input.current?.focus();
-  }, [ready, parent]);
+    if (ready) input.current?.focus();
+  }, [ready]);
 
   const blocked = aiBlocker(settings, onLeave);
   if (blocked) return blocked;
-  const shown = parent?.children ?? items;
   return (
     <>
-      {parent ? null : (
-        <form
+      <form
           className={s.ask}
           onSubmit={(e) => {
             e.preventDefault();
@@ -144,28 +139,8 @@ function Content({
             maxLength={2000}
           />
         </form>
-      )}
-      <Menu
-        aria-label={parent ? parent.label : ta.assistant}
-        className={s.menu}
-        autoFocus={parent ? 'first' : undefined}
-        onAction={(key) => {
-          const id = String(key);
-          if (id === '__back') return setParent(null);
-          const picked = shown.find((i) => i.id === id);
-          if (picked?.children) return setParent(picked);
-          onAction(id);
-        }}
-      >
-        {parent ? (
-          <MenuItem id="__back" textValue={ta.toneBack} className={s.item}>
-            <span aria-hidden="true" className={s.glyph}>
-              ‹
-            </span>
-            <span className={s.itemText}>{ta.toneBack}</span>
-          </MenuItem>
-        ) : null}
-        {shown.map((x) => (
+      <Menu aria-label={ta.assistant} className={s.menu} onAction={(key) => onAction(String(key))}>
+        {items.map((x) => (
           <MenuItem key={x.id} id={x.id} textValue={x.label} className={s.item}>
             <span aria-hidden="true" className={s.glyph}>
               {x.glyph}

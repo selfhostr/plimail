@@ -28,12 +28,7 @@ import {
 } from 'react-aria-components';
 import { AccountTag, accountMarks } from '../../accounts/AccountDot.tsx';
 import { api, useAccounts } from '../../app/api.ts';
-import {
-  AttachmentBlock,
-  InvitationCard,
-  PgpHost,
-  ScanBadge,
-} from '../../app/lazy.ts';
+import { AttachmentBlock, InvitationCard, PgpHost, ScanBadge } from '../../app/lazy.ts';
 import { prefersReducedMotion } from '../../motion/reduced.ts';
 import type { PgpPart } from '../../pgp/PgpReader.tsx';
 import { useReactions } from '../../reactions/queries.ts';

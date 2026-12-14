@@ -63,6 +63,8 @@ test('on a narrow page the column overlaps the inside of the window, and closing
   const d = await box(dock(page));
   expect(d.x).toBeGreaterThanOrEqual(w.x - 1);
   expect(d.x + d.width).toBeLessThanOrEqual(w.x + w.width + 1);
-  await win(page).getByRole('button', { name: /^Fermer/ }).click();
+  await win(page)
+    .getByRole('button', { name: /^Fermer/ })
+    .click();
   await expect(dock(page)).toHaveCount(0);
 });

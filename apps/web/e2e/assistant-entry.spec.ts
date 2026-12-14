@@ -16,7 +16,9 @@ test('there is no assistant button in the search bar nor in the reader', async (
   await expect(page.frameLocator('iframe[title="Contenu du mail"]').locator('body')).not.toBeEmpty();
   await expect(page.getByRole('searchbox', { name: /Rechercher/ })).toBeVisible();
   await expect(page.getByRole('button', { name: "Chercher avec l'IA" })).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Lecture' }).getByRole('button', { name: /Assistant/ })).toHaveCount(0);
+  await expect(
+    page.getByRole('region', { name: 'Lecture' }).getByRole('button', { name: /Assistant/ }),
+  ).toHaveCount(0);
   await expect(page.getByRole('main').getByRole('button', { name: /Assistant/ })).toHaveCount(0);
 });
 
@@ -47,7 +49,9 @@ test('the sidebar button sits just above the profile and opens the assistant, as
   await expect(dock).toHaveCount(0);
 });
 
-test('with Écrire open, the sidebar button docks the assistant beside the compose window', async ({ page }) => {
+test('with Écrire open, the sidebar button docks the assistant beside the compose window', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/mail');
   await page.getByRole('button', { name: 'Écrire', exact: true }).click();

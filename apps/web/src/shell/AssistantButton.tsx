@@ -1,8 +1,8 @@
 // "Assistant", the one way into the AI assistant: a row of the left column just above the profile, in the style of
 // its other items, with its shortcut. It opens beside what is in context (screens/ai/dock.ts, toggleAssistant).
 import { Button } from 'react-aria-components';
-import { IconSparkle } from '../screens/ai/icons.tsx';
 import { toggleAssistant, useAssistantDock } from '../screens/ai/dock.ts';
+import { IconSparkle } from '../screens/ai/icons.tsx';
 import { shortcutLabel } from '../shortcuts/platform.ts';
 import { t } from '../strings.ts';
 import s from './AssistantButton.module.css';

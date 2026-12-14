@@ -2,14 +2,7 @@
 // anything, then the actions with a hint each. Reading and Écrire share it with their own items.
 import { IconButton, Skeleton } from '@plimail/ui';
 import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import {
-  Dialog,
-  DialogTrigger,
-  Link,
-  Menu,
-  MenuItem,
-  Popover,
-} from 'react-aria-components';
+import { Dialog, DialogTrigger, Link, Menu, MenuItem, Popover } from 'react-aria-components';
 import { shortcutLabel } from '../../shortcuts/platform.ts';
 import s from './Ai.module.css';
 import { noteOpener } from './dock.ts';
@@ -122,23 +115,23 @@ function Content({
   return (
     <>
       <form
-          className={s.ask}
-          onSubmit={(e) => {
-            e.preventDefault();
-            const q = text.trim();
-            if (q) onAsk(q);
-          }}
-        >
-          <input
-            className={s.askInput}
-            aria-label={field.label}
-            placeholder={field.placeholder}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            ref={input}
-            maxLength={2000}
-          />
-        </form>
+        className={s.ask}
+        onSubmit={(e) => {
+          e.preventDefault();
+          const q = text.trim();
+          if (q) onAsk(q);
+        }}
+      >
+        <input
+          className={s.askInput}
+          aria-label={field.label}
+          placeholder={field.placeholder}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          ref={input}
+          maxLength={2000}
+        />
+      </form>
       <Menu aria-label={ta.assistant} className={s.menu} onAction={(key) => onAction(String(key))}>
         {items.map((x) => (
           <MenuItem key={x.id} id={x.id} textValue={x.label} className={s.item}>

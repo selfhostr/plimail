@@ -3,25 +3,28 @@
 import { expect, type Page, test } from '@playwright/test';
 
 async function geometry(page: Page) {
-  return page.locator('[data-row] button img').first().evaluate((img) => {
-    const fav = img.parentElement as HTMLElement;
-    const a = fav.getBoundingClientRect();
-    const b = img.getBoundingClientRect();
-    const f = getComputedStyle(fav);
-    const i = getComputedStyle(img);
-    return {
-      w: a.width,
-      h: a.height,
-      iw: b.width,
-      ih: b.height,
-      radius: f.borderTopLeftRadius,
-      imgRadius: i.borderTopLeftRadius,
-      overflow: f.overflow,
-      fit: i.objectFit,
-      bg: f.backgroundColor,
-      loaded: (img as HTMLImageElement).complete,
-    };
-  });
+  return page
+    .locator('[data-row] button img')
+    .first()
+    .evaluate((img) => {
+      const fav = img.parentElement as HTMLElement;
+      const a = fav.getBoundingClientRect();
+      const b = img.getBoundingClientRect();
+      const f = getComputedStyle(fav);
+      const i = getComputedStyle(img);
+      return {
+        w: a.width,
+        h: a.height,
+        iw: b.width,
+        ih: b.height,
+        radius: f.borderTopLeftRadius,
+        imgRadius: i.borderTopLeftRadius,
+        overflow: f.overflow,
+        fit: i.objectFit,
+        bg: f.backgroundColor,
+        loaded: (img as HTMLImageElement).complete,
+      };
+    });
 }
 
 for (const theme of ['dark', 'light'] as const) {

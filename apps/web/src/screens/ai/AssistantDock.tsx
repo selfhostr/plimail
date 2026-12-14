@@ -18,8 +18,8 @@ import {
   saveConversationId,
   useAssistantDock,
 } from './dock.ts';
-import { ta } from './strings.ts';
 import { dockBox, sameBox } from './place.ts';
+import { ta } from './strings.ts';
 import { useChat } from './useChat.ts';
 
 const d = ta.dock;

@@ -27,7 +27,7 @@ async function openReply(page: Page) {
 
 /** The AI button at the bottom left of Écrire, then the first entry of its menu. */
 async function openAssistant(page: Page, reply: ReturnType<Page['getByRole']>) {
-  await reply.getByRole('button', { name: "Assistant IA" }).click();
+  await reply.getByRole('button', { name: 'Assistant IA' }).click();
   const first = page.getByRole('dialog', { name: 'Assistant IA' }).getByRole('menuitem').first();
   await expect(first).toContainText("Demander à l'assistant");
   await first.click();
@@ -54,7 +54,7 @@ test('the AI button of Écrire opens the Assistant column on the draft, which re
   // No Assistant button in the window's bar: the AI button sits in the left group of the foot (after the bin,
   // « Aa », the paper clip and the emoji), its name written.
   await expect(reply.getByRole('button', { name: 'Assistant', exact: true })).toHaveCount(0);
-  const ai = reply.getByRole('button', { name: "Assistant IA" });
+  const ai = reply.getByRole('button', { name: 'Assistant IA' });
   await expect(ai).toHaveText('IA');
   const f = await reply.locator('footer').boundingBox();
   const a = await ai.boundingBox();

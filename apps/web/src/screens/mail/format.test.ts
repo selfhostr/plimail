@@ -126,7 +126,9 @@ describe('people', () => {
     const to = [{ email: 'Info@Raiffeisen.ch' }, { email: 'b@x.ch' }];
     expect(avatarEmail('noe@perso.ch', to, own)).toBe('Info@Raiffeisen.ch');
     // our own addresses are skipped; with nobody else, it stays ours
-    expect(avatarEmail('NOE@perso.ch', [{ email: 'alias@perso.ch' }, { email: 'c@y.ch' }], own)).toBe('c@y.ch');
+    expect(avatarEmail('NOE@perso.ch', [{ email: 'alias@perso.ch' }, { email: 'c@y.ch' }], own)).toBe(
+      'c@y.ch',
+    );
     expect(avatarEmail('noe@perso.ch', [{ email: 'alias@perso.ch' }], own)).toBe('noe@perso.ch');
     expect(avatarEmail('noe@perso.ch', null, own)).toBe('noe@perso.ch');
     // mail we received keeps its sender

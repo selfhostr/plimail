@@ -94,12 +94,7 @@ describe('profile menu', () => {
     await renderApp('/mail');
     await userEvent.click(await screen.findByRole('button', { name: /Profil et réglages/ }));
     const items = await screen.findAllByRole('menuitem');
-    expect(items.map((i) => i.textContent)).toEqual([
-      'Réglages',
-      'Contacts',
-      'Aide',
-      'Se déconnecter',
-    ]);
+    expect(items.map((i) => i.textContent)).toEqual(['Réglages', 'Contacts', 'Aide', 'Se déconnecter']);
     for (const i of items) expect(i.querySelector('svg')).toBeTruthy();
   });
   it('marks « Se déconnecter » as the one destructive entry, with the shared menu item', async () => {

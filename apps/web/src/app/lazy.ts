@@ -80,7 +80,6 @@ export const CommandPalette = lazyRouteComponent(
 );
 export const ShortcutsHelp = lazyRouteComponent(() => import('../help/ShortcutsHelp.tsx'), 'ShortcutsHelp');
 
-
 // Écrire is in the preload too: a tab opened before a deploy then still has it, though the server no longer
 // serves the chunk its build names. A chunk that is gone when first needed reloads the page once.
 export const ComposeWindow = lazyRouteComponent(

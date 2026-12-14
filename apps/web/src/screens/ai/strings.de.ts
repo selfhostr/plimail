@@ -7,7 +7,7 @@ export const ta: Shape<typeof fr> = {
   askPlaceholder: 'Etwas zu dieser E-Mail fragen…',
   draftLabel: 'Aus ein paar Worten schreiben',
   draftPlaceholder: 'Ein paar Worte dazu, was geschrieben werden soll…',
-  assistantItem: { label: "Den Assistenten fragen", hint: 'Ein Gespräch neben dem Entwurf' },
+  assistantItem: { label: 'Den Assistenten fragen', hint: 'Ein Gespräch neben dem Entwurf' },
   search: {
     button: 'Mit KI suchen',
     title: 'In meinen E-Mails suchen',

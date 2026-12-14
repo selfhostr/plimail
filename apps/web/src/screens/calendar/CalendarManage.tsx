@@ -15,8 +15,8 @@ import type { Calendar } from '../../app/api.ts';
 import { useCalendars } from '../../app/api.ts';
 import d from './CalendarManage.module.css';
 import { ColorChoice } from './ColorChoice.tsx';
-import { SWATCHES } from './color.ts';
 import { type MenuPoint, PointPopover } from './ContextMenu.tsx';
+import { SWATCHES } from './color.ts';
 import { DefaultReminderDialog } from './DefaultReminderDialog.tsx';
 import { writeError } from './errors.ts';
 import { ImportDialog } from './ImportDialog.tsx';
@@ -361,7 +361,11 @@ function FormDialog(props: {
               </label>
             )}
             {showColor && (
-              <ColorChoice legend={tc.manage.color} value={v.color} onChange={(color) => setV({ ...v, color })} />
+              <ColorChoice
+                legend={tc.manage.color}
+                value={v.color}
+                onChange={(color) => setV({ ...v, color })}
+              />
             )}
             {props.error && (
               <p role="alert" className={d.error}>

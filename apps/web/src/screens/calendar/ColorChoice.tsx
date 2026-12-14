@@ -32,7 +32,12 @@ export function ColorChoice({
     <fieldset className={c.swatches}>
       <legend className="sr-only">{legend}</legend>
       {SWATCHES.map((color) => (
-        <label key={color} className={c.swatch} style={{ background: color }} data-on={current === color || undefined}>
+        <label
+          key={color}
+          className={c.swatch}
+          style={{ background: color }}
+          data-on={current === color || undefined}
+        >
           <input
             type="radio"
             name={name}

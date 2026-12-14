@@ -23,8 +23,13 @@ async function openMessage(page: Page, id = THREAD) {
 
 /** The Assistant button at the foot of the left column: the one way in (there is none in the reader). */
 async function openAssistant(page: Page) {
-  await expect(page.getByRole('region', { name: 'Lecture' }).getByRole('button', { name: /Assistant/ })).toHaveCount(0);
-  await page.locator('aside').getByRole('button', { name: /^Assistant/ }).click();
+  await expect(
+    page.getByRole('region', { name: 'Lecture' }).getByRole('button', { name: /Assistant/ }),
+  ).toHaveCount(0);
+  await page
+    .locator('aside')
+    .getByRole('button', { name: /^Assistant/ })
+    .click();
 }
 
 async function axe(page: Page) {

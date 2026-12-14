@@ -105,7 +105,7 @@ describe('compose', () => {
     expect(within(pane).queryByRole('combobox', { name: 'Cc' })).toBeNull();
     // The assistant is live, its button in the foot of the window, an icon like the others, none in the header;
     // the own-window button is the icon beside Écrire.
-    const ai = within(pane).getByRole('button', { name: "Assistant IA" });
+    const ai = within(pane).getByRole('button', { name: 'Assistant IA' });
     expect(ai.getAttribute('aria-disabled')).toBeNull();
     // an icon only, no written label
     expect(ai.textContent).toBe('');
@@ -347,7 +347,7 @@ describe('the assistant in compose', () => {
   });
 
   async function openAssistant(pane: HTMLElement) {
-    await userEvent.click(within(pane).getByRole('button', { name: "Assistant IA" }));
+    await userEvent.click(within(pane).getByRole('button', { name: 'Assistant IA' }));
     return screen.findByRole('dialog', { name: 'Assistant IA' });
   }
 
@@ -490,7 +490,7 @@ describe('the assistant in compose', () => {
       await within(chat).findByRole('button', { name: 'Remplacer le brouillon' });
       await userEvent.click(within(chat).getByRole('button', { name: 'Fermer' }));
       expect(screen.queryByRole('region', { name: 'Assistant' })).toBeNull();
-      expect(document.activeElement).toBe(within(pane).getByRole('button', { name: "Assistant IA" }));
+      expect(document.activeElement).toBe(within(pane).getByRole('button', { name: 'Assistant IA' }));
       chat = await openChat(pane);
       expect(within(chat).getByText('Rends-le plus poli')).toBeTruthy();
       expect(within(chat).getByText(/Merci beaucoup pour votre message/)).toBeTruthy();

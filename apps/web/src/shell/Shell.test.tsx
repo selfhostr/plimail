@@ -8,6 +8,7 @@ import * as fx from '../mocks/fixtures.ts';
 import { resetPreferences } from '../mocks/handlers.ts';
 import { server } from '../mocks/server.ts';
 import { renderApp } from '../test/renderApp.tsx';
+import { foldLeft } from './MailNav.tsx';
 import { appOf } from './Shell.tsx';
 
 const perso = fx.accounts[0]?.id as string;
@@ -107,6 +108,11 @@ describe('mail sidebar', () => {
     await renderApp(`/mail/${asso}/INBOX`);
     const fold = await within(nav()).findByRole('button', { name: 'Replier Projets' });
     expect(within(nav()).getByRole('link', { name: /^Copropriété/ })).toBeTruthy();
+    // The arrow of a top-level folder is indented from the account's arrow (which is the column at 0 * step),
+    // and a deeper level's arrow steps in again.
+    expect(foldLeft(0)).not.toBe('calc(0 * var(--space-10) - var(--size-nav-item))');
+    expect(fold.style.left).toBe(foldLeft(0));
+    expect(foldLeft(1)).toContain('1 * var(--space-10)');
     await user.click(fold);
     expect(within(nav()).queryByRole('link', { name: /^Copropriété/ })).toBeNull();
     expect(JSON.parse(localStorage.getItem('plimail.folders.collapsed') ?? '[]')).toEqual([

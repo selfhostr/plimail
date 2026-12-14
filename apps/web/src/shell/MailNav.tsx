@@ -98,6 +98,14 @@ const roleIcon: Record<FolderRole, ReactNode> = {
 const DRAG_TYPE = 'application/x-plimail-account';
 
 /** The first two letters of an account's name. */
+/**
+ * Where a folder's fold arrow sits: its square ends one gap (--space-6) before the folder's icon, so each level's
+ * arrow is beside its own folder, one step (--space-10) further in per level. A top-level folder's arrow is thus
+ * indented from the account's arrow, which sits further left.
+ */
+export const foldLeft = (depth: number) =>
+  `calc(${depth} * var(--space-10) - var(--size-nav-item) + var(--space-6))`;
+
 export function initials(name: string): string {
   return [...name.trim()].slice(0, 2).join('').toUpperCase() || '?';
 }
@@ -684,7 +692,7 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
         {expandable ? (
           <AriaButton
             className={s.fold}
-            style={{ left: `calc(${depth} * var(--space-10) - var(--size-nav-item))` }}
+            style={{ left: foldLeft(depth) }}
             aria-expanded={!folded}
             aria-label={`${folded ? t.unfold : t.fold} ${folderLabel(f)}`}
             isDisabled={open.has(f.path)}

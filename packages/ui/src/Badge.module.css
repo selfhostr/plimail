@@ -15,7 +15,7 @@
   min-height: 22px;
   padding: 0 var(--space-4);
   border: 1px solid;
-  border-radius: 6px;
+  border-radius: var(--radius-chip);
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
 }

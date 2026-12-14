@@ -1,9 +1,8 @@
 // The sparkle button and its menu, as `aiOpen` draws it in docs/design/Main.dc.html: a field to ask
 // anything, then the actions with a hint each. Reading and Écrire share it with their own items.
 import { IconButton, Skeleton } from '@plimail/ui';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import {
-  Button as AriaButton,
   Dialog,
   DialogTrigger,
   Link,
@@ -36,7 +35,7 @@ export const assistantItem = (): AiMenuItem => ({
 });
 
 type Props = {
-  /** The trigger's name: "Assistant IA" in the reading pane, "Rédiger avec l'IA" in Écrire. */
+  /** The trigger's name: "Assistant IA". */
   label: string;
   field: { label: string; placeholder: string };
   items: readonly AiMenuItem[];
@@ -47,8 +46,8 @@ type Props = {
   className?: string;
   /** Where the menu sits under its button: the reading pane's mockup puts it 18 px right of the button. */
   crossOffset?: number;
-  /** A button with its name written ("IA" at the foot of Écrire), the menu opening above it. */
-  shownLabel?: string;
+  /** The caller draws the button (Écrire's own icon button, with its tooltip); the menu then opens above it. */
+  renderTrigger?: (props: { id: string; 'aria-label': string; 'aria-expanded': boolean }) => ReactElement;
 };
 
 export function AiMenu({
@@ -59,22 +58,14 @@ export function AiMenu({
   onAction,
   className,
   crossOffset = 0,
-  shownLabel,
+  renderTrigger,
 }: Props) {
   const [open, setOpen] = useState(false);
   const triggerId = useId();
   return (
     <DialogTrigger isOpen={open} onOpenChange={setOpen}>
-      {shownLabel ? (
-        <AriaButton
-          id={triggerId}
-          aria-label={label}
-          aria-expanded={open}
-          className={[s.labeledTrigger, className].filter(Boolean).join(' ')}
-        >
-          <IconSparkle size="sm" />
-          {shownLabel}
-        </AriaButton>
+      {renderTrigger ? (
+        renderTrigger({ id: triggerId, 'aria-label': label, 'aria-expanded': open })
       ) : (
         <IconButton
           id={triggerId}
@@ -85,7 +76,7 @@ export function AiMenu({
         />
       )}
       <Popover
-        placement={shownLabel ? 'top start' : 'bottom end'}
+        placement={renderTrigger ? 'top start' : 'bottom end'}
         offset={6}
         crossOffset={crossOffset}
         className={s.popover}

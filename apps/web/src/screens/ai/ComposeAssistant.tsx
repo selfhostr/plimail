@@ -4,7 +4,10 @@
 // replaces the user's text until they press Remplacer or Insérer.
 import type { AiRunInput, Tone, WriteAction } from '@plimail/contract';
 import { Button } from '@plimail/ui';
+import { Button as AriaButton } from 'react-aria-components';
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { Tip } from '../compose/Formatting.tsx';
+import { IconSparkle } from '../compose/icons.tsx';
 import { AiMenu, type AiMenuItem, assistantItem } from './AiMenu.tsx';
 import type { ChatContext } from './chat.ts';
 import { type DockCompose, useAssistantDock } from './dock.ts';
@@ -79,9 +82,14 @@ export function useComposeAssistant(
 
   const menu = (
     <AiMenu
-      label={ta.composeButton}
-      shownLabel={ta.aiButton}
-      className={triggerClassName}
+      label={ta.assistant}
+      renderTrigger={(props) => (
+        <Tip label={ta.assistant}>
+          <AriaButton {...props} className={triggerClassName}>
+            <IconSparkle />
+          </AriaButton>
+        </Tip>
+      )}
       field={{ label: ta.draftLabel, placeholder: ta.draftPlaceholder }}
       items={writeItems()}
       onAsk={(prompt) => act('draft', { prompt })}

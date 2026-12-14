@@ -3,13 +3,11 @@ import type { languageNames as fl, ta as fr } from './strings.ts';
 
 export const ta: Shape<typeof fr> = {
   assistant: 'KI-Assistent',
-  composeButton: 'Mit KI schreiben',
   askLabel: 'KI fragen',
   askPlaceholder: 'Etwas zu dieser E-Mail fragen…',
   draftLabel: 'Aus ein paar Worten schreiben',
   draftPlaceholder: 'Ein paar Worte dazu, was geschrieben werden soll…',
   assistantItem: { label: 'Assistent', hint: 'Ein Gespräch in der rechten Spalte' },
-  aiButton: 'KI',
   search: {
     button: 'Mit KI suchen',
     title: 'In meinen E-Mails suchen',

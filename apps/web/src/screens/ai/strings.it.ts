@@ -3,13 +3,11 @@ import type { languageNames as fl, ta as fr } from './strings.ts';
 
 export const ta: Shape<typeof fr> = {
   assistant: 'Assistente IA',
-  composeButton: 'Scrivi con l’IA',
   askLabel: 'Chiedi all’IA',
   askPlaceholder: 'Chiedi qualcosa su questa email…',
   draftLabel: 'Scrivi a partire da poche parole',
   draftPlaceholder: 'Poche parole su ciò che vuoi scrivere…',
   assistantItem: { label: 'Assistente', hint: 'Una conversazione nella colonna di destra' },
-  aiButton: 'IA',
   search: {
     button: "Cerca con l'IA",
     title: 'Cerca nelle mie e-mail',

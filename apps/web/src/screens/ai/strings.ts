@@ -4,13 +4,11 @@ import { defineStrings } from '../../i18n/core.ts';
 
 export const ta = defineStrings('screens.ai.strings.ta', {
   assistant: 'Assistant IA',
-  composeButton: "Rédiger avec l'IA",
   askLabel: "Demander à l'IA",
   askPlaceholder: 'Demander quelque chose sur ce mail…',
   draftLabel: 'Rédiger à partir de quelques mots',
   draftPlaceholder: 'Quelques mots sur ce que vous voulez écrire…',
   assistantItem: { label: 'Assistant', hint: 'Une conversation dans la colonne de droite' },
-  aiButton: 'IA',
   search: {
     button: "Chercher avec l'IA",
     title: 'Chercher dans mes mails',

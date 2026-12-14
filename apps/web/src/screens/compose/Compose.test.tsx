@@ -103,11 +103,13 @@ describe('compose', () => {
       expect(within(pane).getByRole('button', { name })).toBeTruthy();
     }
     expect(within(pane).queryByRole('combobox', { name: 'Cc' })).toBeNull();
-    // The assistant is live, its button in the foot of the window with its name written, none in the header;
+    // The assistant is live, its button in the foot of the window, an icon like the others, none in the header;
     // the own-window button is the icon beside Écrire.
-    const ai = within(pane).getByRole('button', { name: "Rédiger avec l'IA" });
+    const ai = within(pane).getByRole('button', { name: "Assistant IA" });
     expect(ai.getAttribute('aria-disabled')).toBeNull();
-    expect(ai.textContent).toBe('IA');
+    // an icon only, no written label
+    expect(ai.textContent).toBe('');
+    expect(ai.querySelector('svg')).toBeTruthy();
     const footer = pane.querySelector('footer') as HTMLElement;
     expect(footer.contains(ai)).toBe(true);
     expect(pane.querySelector('header')?.querySelector('[aria-label="Rédiger avec l\'IA"]')).toBeNull();
@@ -345,7 +347,7 @@ describe('the assistant in compose', () => {
   });
 
   async function openAssistant(pane: HTMLElement) {
-    await userEvent.click(within(pane).getByRole('button', { name: "Rédiger avec l'IA" }));
+    await userEvent.click(within(pane).getByRole('button', { name: "Assistant IA" }));
     return screen.findByRole('dialog', { name: 'Assistant IA' });
   }
 
@@ -488,7 +490,7 @@ describe('the assistant in compose', () => {
       await within(chat).findByRole('button', { name: 'Remplacer le brouillon' });
       await userEvent.click(within(chat).getByRole('button', { name: 'Fermer' }));
       expect(screen.queryByRole('region', { name: 'Assistant' })).toBeNull();
-      expect(document.activeElement).toBe(within(pane).getByRole('button', { name: "Rédiger avec l'IA" }));
+      expect(document.activeElement).toBe(within(pane).getByRole('button', { name: "Assistant IA" }));
       chat = await openChat(pane);
       expect(within(chat).getByText('Rends-le plus poli')).toBeTruthy();
       expect(within(chat).getByText(/Merci beaucoup pour votre message/)).toBeTruthy();

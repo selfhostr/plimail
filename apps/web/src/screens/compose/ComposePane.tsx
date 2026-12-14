@@ -751,7 +751,7 @@ export function ComposeForm(props: {
         replyTo: replyToId ? { messageId: replyToId } : null,
       }),
     },
-    { triggerClassName: s.aiButton, subject: () => draftRef.current.subject },
+    { triggerClassName: s.iconBtn, subject: () => draftRef.current.subject },
   );
 
   const status =

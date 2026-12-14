@@ -991,7 +991,7 @@ function MessageContent({
         <span className={s.metaLine}>
           {meta ? <span className={s.meta}>{meta}</span> : null}
           {mark ? <AccountTag account={mark} /> : null}
-          {/* Inside the fold button a link would nest two controls: the files are under the body anyway. */}
+          {/* Inside the fold button a link would nest two controls: the files are under the header anyway. */}
           {onFold ? null : <AttachmentJump messageId={m.id} count={attachments.length} />}
           <time className={s.date} dateTime={m.date ?? undefined} title={fullDate(m.date)}>
             {readingDate(m.date, now)}
@@ -1029,29 +1029,7 @@ function MessageContent({
       </div>
       <SenderNotice notice={safe.notice} />
       <ReadReceipt messageId={m.id} />
-      {askImages ? (
-        <section className={s.images} aria-label={t.images.region}>
-          <span className={s.imagesText}>
-            <IconShieldCheck />
-            {t.images.blocked}
-          </span>
-          <span className={s.imagesActions}>
-            <Button className={s.imagesAction} onPress={() => setImages(true)}>
-              {t.images.show}
-            </Button>
-            {sender ? (
-              <button type="button" className={s.imagesQuiet} onClick={() => void always(sender)}>
-                {t.images.always}
-              </button>
-            ) : null}
-          </span>
-        </section>
-      ) : null}
-      {ai}
-      <Suspense fallback={null}>
-        <InvitationCard messageId={m.id} />
-      </Suspense>
-      {content}
+      {/* Under the header, above the body: the files are the first thing a reader looks for. */}
       {attachments.length > 0 ? (
         <Suspense fallback={null}>
           <AttachmentBlock
@@ -1076,6 +1054,29 @@ function MessageContent({
           />
         </Suspense>
       ) : null}
+      {askImages ? (
+        <section className={s.images} aria-label={t.images.region}>
+          <span className={s.imagesText}>
+            <IconShieldCheck />
+            {t.images.blocked}
+          </span>
+          <span className={s.imagesActions}>
+            <Button className={s.imagesAction} onPress={() => setImages(true)}>
+              {t.images.show}
+            </Button>
+            {sender ? (
+              <button type="button" className={s.imagesQuiet} onClick={() => void always(sender)}>
+                {t.images.always}
+              </button>
+            ) : null}
+          </span>
+        </section>
+      ) : null}
+      {ai}
+      <Suspense fallback={null}>
+        <InvitationCard messageId={m.id} />
+      </Suspense>
+      {content}
       <ReactionList state={reactions} own={ownAddresses} />
       <AttachmentPreview messageId={m.id} attachment={preview} onClose={() => setPreview(null)} />
       <LinkStatus link={hovered} />

@@ -204,7 +204,7 @@ describe('reading', () => {
     expect(await within(pane).findByText('Cette conversation contient 3 mails')).toBeTruthy();
     expect(within(pane).getAllByText('09:52').length).toBeGreaterThan(0);
 
-    // The files at the foot of the mail; at its top, the paperclip and their number only.
+    // The files under the header, above the body; at the top, the paperclip and their number too.
     const files = await within(pane).findByRole('list', { name: 'Pièces jointes' });
     expect(
       within(files).getByRole('link', { name: 'Télécharger rapport-shadow-run.pdf' }).getAttribute('href'),
@@ -219,6 +219,8 @@ describe('reading', () => {
     );
 
     const frame = within(pane).getByTitle('Contenu du mail');
+    // The block comes before the body in the page, not after it.
+    expect(block.compareDocumentPosition(frame) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(frame.getAttribute('sandbox')).toBe(
       'allow-same-origin allow-popups allow-popups-to-escape-sandbox',
     );

@@ -1,41 +1,98 @@
-# plimail
+<p align="center">
+	<img src="https://img.shields.io/badge/status-alpha-orange.svg?style=for-the-badge">
+	<a href="https://github.com/selfhostr/plimail/stargazers">
+		<img src="https://img.shields.io/github/stars/selfhostr/plimail.svg?style=for-the-badge">
+	</a>
+	<br><br>
+	<picture>
+		<source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+		<img src="docs/assets/logo-light.svg" width="300" alt="plimail">
+	</picture>
+</p>
 
-A self-hosted webmail that brings your IMAP accounts, calendars and contacts into one browser tab.
+plimail is a self-hosted webmail that comes as a pre-built Docker image. It puts all your IMAP accounts,
+calendars and contacts in one browser tab, with one inbox across all of them.
 
-[Docs](https://selfhostr.io/plimail/docs/) · Source: [GitHub](https://github.com/selfhostr/plimail) · [CodeFloe (mirror)](https://codefloe.com/selfhostr/plimail)
+- [Quick Setup](#quick-setup)
+- [Full Setup](https://selfhostr.io/plimail/docs/)
+- [Screenshots](https://selfhostr.io/plimail/docs/screenshots/)
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+## Project Goal
 
-## Quickstart
-
-Alpha: do not point it at accounts you cannot afford to lose. The image contains the API (`apps/api`) and the web app built from `apps/web` in this repository.
-
-```bash
-cp .env.example .env   # fill in the required block
-docker compose -f docker-compose.example.yml run --rm --no-deps -T plimail node dist/server.mjs --check-config
-docker compose -f docker-compose.example.yml up -d
-```
-
-Images: `ghcr.io/selfhostr/plimail` and `codefloe.com/selfhostr/plimail`. PostgreSQL holds everything: back it up and keep `ENCRYPTION_KEY` with it, because without the key the stored mail passwords cannot be decrypted. Put a reverse proxy with TLS in front of `127.0.0.1:3000`. See the [docs](https://selfhostr.io/plimail/docs/).
+We wanted one webmail for all our mailboxes that we run ourselves and can trust. Mail is the one thing
+that must never be lost or silently left out of date, so reliability comes first and features second.
+A move or a delete checks the message before it acts, and a sync that stops working says so instead of
+failing quietly.
 
 ## Features
 
-- IMAP and SMTP accounts from any provider, a unified inbox, folders, flags, moves and search.
-- IMAP IDLE where the server supports it, with changes pushed to the browser over a WebSocket.
-- Signatures, undo send, scheduled send and a retry when the server answers "try again later".
-- CalDAV calendars with invitations, and CardDAV address books.
-- Passwords, TOTP and passkeys, with an admin page for users.
-- Mail rules and Sieve filters, labels, PGP, contact groups and API tokens.
-- HTML is sanitized, remote images go through a server-side proxy, and a move or a delete checks the UID and the Message-ID before it acts.
+- One unified inbox for any IMAP and SMTP provider, with folders, flags, moves and search
+- New mail shows up live (IMAP IDLE and WebSocket)
+- Undo send, scheduled send and signatures
+- CalDAV calendars with invitations, CardDAV contacts
+- Mail rules and Sieve filters, labels, PGP, contact groups and API tokens
+- Passwords, TOTP and passkeys, with an admin page for users
+- HTML is sanitized and remote images go through a server-side proxy
 
-## Limits
+## Quick Setup
 
-- Alpha, in active development, with no tagged release: configuration, routes and the image can still change.
-- One instance per database: rate limits and the event bus live in memory.
-- No HTTPS of its own.
+1. [Install Docker](https://docs.docker.com/install/)
+2. Create a docker-compose.yml file similar to this:
 
-For development and the project plan, see [docs/](docs/README.md).
+```yml
+services:
+  plimail:
+    image: ghcr.io/selfhostr/plimail:latest   # or codefloe.com/selfhostr/plimail:latest
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      - postgres
+    ports:
+      - '127.0.0.1:3000:3000'
+
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: plimail
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: plimail
+    volumes:
+      - ./pgdata:/var/lib/postgresql/data
+```
+
+And a `.env` file next to it:
+
+```bash
+SESSION_SECRET=   # openssl rand -hex 32
+ENCRYPTION_KEY=   # openssl rand -hex 32, back it up with the database
+DB_PASSWORD=      # openssl rand -hex 24
+APP_URL=https://mail.example.com
+```
+
+This is the bare minimum configuration required. See the [documentation](https://selfhostr.io/plimail/docs/) for more.
+
+3. Bring up your stack by running
+
+```bash
+docker compose up -d
+```
+
+4. Open plimail
+
+Put a reverse proxy with TLS in front of `127.0.0.1:3000`, then open the address you set in `APP_URL`.
+
+## Contributing
+
+Pull requests are welcome against `main`. All checks must pass before a change is merged.
+
+The code is also mirrored on [CodeFloe](https://codefloe.com/selfhostr/plimail).
+
+## Getting Support
+
+1. [Found a bug?](https://github.com/selfhostr/plimail/issues)
+2. [Documentation](https://selfhostr.io/plimail/docs/)
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Provided "as is", without warranty of any kind.
+MIT

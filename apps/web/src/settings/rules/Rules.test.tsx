@@ -116,10 +116,7 @@ describe('Règles de Plimail', () => {
       'Mettre à la corbeille',
     );
     await user.click(within(dialog).getByRole('button', { name: 'Ajouter une action' }));
-    await user.selectOptions(
-      within(dialog).getByRole('combobox', { name: "Type de l'action 2" }),
-      'Suivre',
-    );
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: "Type de l'action 2" }), 'Suivre');
     await user.click(within(dialog).getByRole('checkbox', { name: /Arrêter les règles suivantes/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
     await waitFor(() => expect(nestedDialog()).toBeNull());

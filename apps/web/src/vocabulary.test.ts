@@ -19,7 +19,8 @@ describe('French strings', () => {
     expect(files.length).toBeGreaterThan(10);
   });
   it('never address the reader as tu', () => {
-    const tu = /\b(Réessaie|Reconnecte-toi|Recharge la page|Saisis-le|Déverrouille-le|[Tt]on mot de passe|[Tt]a session|Tu as|tu confirmes|la tienne)\b/;
+    const tu =
+      /\b(Réessaie|Reconnecte-toi|Recharge la page|Saisis-le|Déverrouille-le|[Tt]on mot de passe|[Tt]a session|Tu as|tu confirmes|la tienne)\b/;
     const found = files.filter((f) => tu.test(readFileSync(f, 'utf8')));
     expect(found).toEqual([]);
   });

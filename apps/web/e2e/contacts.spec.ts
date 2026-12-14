@@ -10,9 +10,7 @@ import { renderMockup } from './dc-render.ts';
 
 const require = createRequire(import.meta.url);
 const fontDir = dirname(require.resolve('@fontsource-variable/inter/wght.css'));
-const mockup = renderMockup(
-  readFileSync(new URL('./mockups/Contacts.dc.html', import.meta.url), 'utf8'),
-);
+const mockup = renderMockup(readFileSync(new URL('./mockups/Contacts.dc.html', import.meta.url), 'utf8'));
 const outDir = join(import.meta.dirname, '..', 'test-results', 'visual');
 
 /**

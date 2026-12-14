@@ -184,6 +184,52 @@ final class MailStore {
         revision += 1
     }
 
+    /// The messages the user removed from a list whose action waits for its toast to go: a list read again meanwhile
+    /// must not bring them back.
+    private(set) var pendingRemovals: Set<String> = []
+
+    func hold(_ ids: some Sequence<String>) { pendingRemovals.formUnion(ids) }
+    func release(_ ids: some Sequence<String>) { pendingRemovals.subtract(ids) }
+
+    /// Flag changes the server pushed (a read or a star on another device, or here): the lists apply them to their
+    /// rows at once. `flagsRevision` moves with each batch.
+    private(set) var liveFlags: [LiveEvent.FlagChange] = []
+    private(set) var flagsRevision = 0
+
+    /// Follows the server's live updates while it runs (the screen is on): flags are applied to the rows, anything
+    /// else makes the lists read again, after a short wait so that a burst makes one read. The first connection
+    /// needs no catch-up (the lists were just read); the later ones do, as events may have been missed.
+    func followServer() async {
+        guard sample == nil else { return }
+        var opened = false
+        for await event in client.liveEvents() {
+            switch event {
+            case .connected:
+                if opened { scheduleRead() }
+                opened = true
+            case .flags(let changes):
+                liveFlags = changes
+                flagsRevision += 1
+            case .newMessages, .mailboxChanged:
+                scheduleRead()
+            }
+        }
+        readTask?.cancel()
+        readTask = nil
+    }
+
+    @ObservationIgnored private var readTask: Task<Void, Never>?
+
+    private func scheduleRead() {
+        guard readTask == nil else { return }
+        readTask = Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            readTask = nil
+            guard !Task.isCancelled else { return }
+            mailChanged()
+        }
+    }
+
     func write(_ draft: Draft = Draft()) {
         compose = ComposeRequest(draft: draft)
     }

@@ -183,6 +183,16 @@ struct InboxView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, store.sample == nil { store.mailChanged() }
         }
+        // A read, a star or labels changed on another device (or here): the rows follow without a new read.
+        .onChange(of: store.flagsRevision) {
+            for change in store.liveFlags {
+                update(change.id) {
+                    if let read = change.isRead { $0.isRead = read }
+                    if let starred = change.isStarred { $0.isStarred = starred }
+                    if let labels = change.labels { $0.labels = labels }
+                }
+            }
+        }
         .sheet(isPresented: $showingMailboxes) {
             MailboxesSheet(scope: $scope)
         }
@@ -530,6 +540,7 @@ struct InboxView: View {
         let before = messages
         let resultsBefore = results
         for id in ids { drop(id) }
+        store.hold(ids)
         let permanent = removal == .trash && scope.deletesPermanently
         let count = chosen.count
         let text: String =
@@ -564,8 +575,15 @@ struct InboxView: View {
         }
         store.show(
             text,
-            undo: { putBack(ids) },
+            undo: {
+                store.release(ids)
+                putBack(ids)
+            },
             commit: {
+                defer {
+                    store.release(ids)
+                    store.mailChanged()
+                }
                 guard store.sample == nil else { return }
                 do {
                     switch removal {
@@ -733,6 +751,8 @@ struct InboxView: View {
                 for try await (source, page) in group { next.add(page, from: source) }
             }
             feed = next
+            // What the user just removed waits for its toast: a list read again must not bring it back.
+            if !store.pendingRemovals.isEmpty { feed.messages.removeAll { store.pendingRemovals.contains($0.id) } }
             failed = false
         } catch is CancellationError {
             return
@@ -956,8 +976,9 @@ struct InboxView: View {
         guard store.requireOnline() else { return }
         let index = messages.firstIndex { $0.id == message.id }
         let resultIndex = results?.firstIndex { $0.id == message.id }
-        guard index != nil || resultIndex != nil else { return }
+        // Not in the list (opened from a notification, or a mail of the conversation): the action still goes out.
         drop(message.id)
+        store.hold([message.id])
         let permanent = removal == .trash && scope.deletesPermanently
         let text: String =
             switch removal {
@@ -989,10 +1010,19 @@ struct InboxView: View {
                 found.wrappedValue?.insert(message, at: min(resultIndex, shown.count))
             }
         }
+        let held = [message.id]
         store.show(
             text,
-            undo: putBack,
+            undo: {
+                store.release(held)
+                putBack()
+            },
             commit: {
+                // Once the server has answered, the lists read again: what they show is what it holds.
+                defer {
+                    store.release(held)
+                    store.mailChanged()
+                }
                 guard store.sample == nil else { return }
                 do {
                     switch removal {

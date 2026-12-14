@@ -50,6 +50,11 @@ struct MainView: View {
         }
         .tint(Color.ink)
         .task(id: scenePhase) { await refreshTasksOn() }
+        // The server's live updates while the app is on screen: a delete or a read on the computer shows here too.
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            await store.followServer()
+        }
         .onChange(of: tab) { _, next in UserDefaults.standard.set(next.rawValue, forKey: "startTab") }
         .environment(store)
         .environment(\.timeFormat, store.preferences.timeFormat)

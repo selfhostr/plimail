@@ -508,13 +508,15 @@ struct ReadView: View {
         let store = self.store
         let model = self.model
         guard let id = detail?.id else { return }
+        // Shown at once, in the reader and in the list; put back if the server refuses.
+        let before = detail?.isRead ?? !read
+        detail?.isRead = read
+        onRead(id, read)
         do {
             if store.sample == nil {
                 try await store.client.setRead(messageId: id, read)
                 await PushCenter.shared.refreshBadge(client: store.client)
             }
-            detail?.isRead = read
-            onRead(id, read)
             let shown = $detail
             let onRead = self.onRead
             store.show(
@@ -525,6 +527,8 @@ struct ReadView: View {
                     if store.sample == nil { Task { try? await store.client.setRead(messageId: id, !read) } }
                 })
         } catch {
+            detail?.isRead = before
+            onRead(id, before)
             if let message = model.failure(error) { store.show(message, isError: true) }
         }
     }
@@ -536,10 +540,10 @@ struct ReadView: View {
         guard let detail else { return }
         let id = detail.id
         let starred = !detail.isStarred
+        self.detail?.isStarred = starred
+        onStar(id, starred)
         do {
             if store.sample == nil { try await store.client.setStarred(messageId: id, starred) }
-            self.detail?.isStarred = starred
-            onStar(id, starred)
             let shown = $detail
             let onStar = self.onStar
             store.show(
@@ -550,6 +554,8 @@ struct ReadView: View {
                     if store.sample == nil { Task { try? await store.client.setStarred(messageId: id, !starred) } }
                 })
         } catch {
+            self.detail?.isStarred = !starred
+            onStar(id, !starred)
             if let message = model.failure(error) { store.show(message, isError: true) }
         }
     }

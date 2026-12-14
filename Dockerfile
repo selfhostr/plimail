@@ -4,8 +4,6 @@
 ARG NODE_IMAGE=node:22.23.5-alpine3.24@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
 # The runtime takes only the node binary from NODE_IMAGE, so it must be the Alpine release that image is built on.
 ARG ALPINE_IMAGE=alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
-# The built web app comes from the previous image; the frontend does not change, so this layer stays cached.
-ARG FRONTEND_IMAGE=ghcr.io/laupernoe/plimail:latest@sha256:b2cc04a3679beeb76146f3950b548f70a507b1f28e9a56d781f6b066fa4b671a
 
 # The build output is plain JavaScript, so it is built once on the build machine and not under emulation.
 FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS base
@@ -28,6 +26,14 @@ COPY apps apps
 COPY packages packages
 RUN pnpm build
 
+# The web app (apps/web): static files, so also built once on the build machine. Its workspace packages export
+# their TypeScript source and need no build of their own.
+FROM deps AS web-build
+COPY tsconfig.base.json ./
+COPY apps/web apps/web
+COPY packages packages
+RUN pnpm --filter @plimail/web build
+
 # Push relay (apps/push-relay): its own image, `docker build --target push-relay`. Not part of the main image.
 FROM deps AS relay-build
 COPY tsconfig.base.json ./
@@ -45,8 +51,6 @@ EXPOSE 3001
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s CMD wget -qO- http://127.0.0.1:3001/health >/dev/null || exit 1
 CMD ["node", "--disable-warning=ExperimentalWarning", "relay.mjs"]
 
-FROM --platform=$BUILDPLATFORM ${FRONTEND_IMAGE} AS frontend
-
 FROM ${NODE_IMAGE} AS node
 
 # The runtime is Alpine with the node binary and nothing else of the node image: no npm, yarn or corepack,
@@ -62,7 +66,7 @@ RUN apk upgrade --no-cache \
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 ENV NODE_ENV=production PORT=3000
 WORKDIR /app
-COPY --from=frontend /app/public ./public
+COPY --from=web-build /repo/apps/web/dist ./public
 COPY --from=build /repo/apps/api/dist/*.mjs ./dist/
 COPY --from=build /repo/apps/api/dist/baseline.sql ./dist/
 # Read-only at run time: the code is root's and the process writes nothing to disk, so `read_only: true` works.

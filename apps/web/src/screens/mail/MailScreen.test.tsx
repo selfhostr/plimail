@@ -112,6 +112,12 @@ describe('message list', () => {
     expect(rowOf(await link(bankRow)).querySelector('[data-avatar-person]')).toBeTruthy();
   });
 
+  it('shows the recipient’s favicon on a row of Envoyés, not the domain of our own mailbox', async () => {
+    await renderApp(`/mail/${id(101)}/Sent`);
+    const row = rowOf(await link(/^Banque Raiffeisen, Ma demande de carte/));
+    expect(row.querySelector('img')?.getAttribute('src')).toBe('/api/sender-favicons/raiffeisen.ch');
+  });
+
   it('shows a conversation as one row: its people, then the badge under the subject, nothing to unfold', async () => {
     await renderApp('/mail');
     const row = rowOf(await link(threadRow));

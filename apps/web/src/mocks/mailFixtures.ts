@@ -211,6 +211,22 @@ const mails: Mail[] = [
     "Jusqu'à 98 % sur 30 extensions",
   ),
   ...safetyMails,
+  // Sent to a company: the row's avatar is the recipient's favicon, not the domain of Noé's own mailbox.
+  {
+    id: id(7802),
+    rank: 0,
+    account: perso,
+    folder: 'Sent',
+    threadId: '<sent-raiffeisen@mock.test>',
+    fromName: 'Noé',
+    fromEmail: 'noe@perso.test',
+    to: [{ name: 'Banque Raiffeisen', email: 'info@raiffeisen.ch' }],
+    subject: 'Ma demande de carte',
+    when: [-2, 9, 30],
+    read: true,
+    snippet: 'Bonjour, je souhaite une nouvelle carte.',
+    paragraphs: ['Bonjour,', 'Je souhaite une nouvelle carte.', 'Noé'],
+  },
   ...previewMails,
   ...conversationMails,
 ];

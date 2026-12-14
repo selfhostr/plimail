@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  avatarEmail,
   cleanName,
   faviconDomain,
   fileSize,
@@ -118,6 +119,19 @@ describe('people', () => {
     expect(initial('mathieu')).toBe('M');
     expect(initial('Élodie')).toBe('É');
     expect(initial('  ')).toBe('?');
+  });
+
+  it('gives mail we sent the first recipient ’s avatar, not our own domain', () => {
+    const own = new Set(['noe@perso.ch', 'alias@perso.ch']);
+    const to = [{ email: 'Info@Raiffeisen.ch' }, { email: 'b@x.ch' }];
+    expect(avatarEmail('noe@perso.ch', to, own)).toBe('Info@Raiffeisen.ch');
+    // our own addresses are skipped; with nobody else, it stays ours
+    expect(avatarEmail('NOE@perso.ch', [{ email: 'alias@perso.ch' }, { email: 'c@y.ch' }], own)).toBe('c@y.ch');
+    expect(avatarEmail('noe@perso.ch', [{ email: 'alias@perso.ch' }], own)).toBe('noe@perso.ch');
+    expect(avatarEmail('noe@perso.ch', null, own)).toBe('noe@perso.ch');
+    // mail we received keeps its sender
+    expect(avatarEmail('info@raiffeisen.ch', [{ email: 'noe@perso.ch' }], own)).toBe('info@raiffeisen.ch');
+    expect(avatarEmail(null, to, own)).toBeNull();
   });
 
   it('asks a favicon for company domains, not for mail providers', () => {

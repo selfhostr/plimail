@@ -41,7 +41,7 @@ page as "later"). Their shapes follow the calendar routes (specs/api/calendar.md
 
 ### Address book writes switched off
 
-With `CARDDAV_READ_ONLY` on (fails closed: any value but empty, `0` or `false`; docs/CONFIG.md), the shadow
+With `CARDDAV_READ_ONLY` on (fails closed: any value but empty, `0` or `false`; the configuration reference (https://selfhostr.io/plimail/docs/configuration/)), the shadow
 run never writes to a CardDAV server. `createContact`, `updateContact` and `deleteContact` answer
 `503 { "error": "Address book writes are turned off on this server (CARDDAV_READ_ONLY).", "code": "carddav_read_only" }`
 after the ownership check and before anything else: nothing is written locally either. The CardDAV transport

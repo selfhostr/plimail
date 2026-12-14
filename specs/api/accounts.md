@@ -282,7 +282,7 @@ Source: `backend/src/routes/accounts.js` l. 74-151.
 | `jmap_session_url`                 | string         | no       | JMAP only, at most 2048 chars    |
 | `jmap_token`                       | string         | no       | JMAP only, instead of a password |
 
-**JMAP accounts** (`protocol: "jmap"`, RFC 8620 and 8621; docs/JMAP-PLAN.md). New, read-only for now:
+**JMAP accounts** (`protocol: "jmap"`, RFC 8620 and 8621; the JMAP plan). New, read-only for now:
 mail is synced and read, every write is refused (see "JMAP accounts are read-only" below). The IMAP and
 SMTP fields are ignored (stored null). The session is found and signed in to before anything is saved:
 `jmap_session_url` is the session URL, or a host or origin whose `/.well-known/jmap` leads to it; without it,
@@ -396,7 +396,7 @@ Source: `backend/src/routes/accounts.js` l. 252-276; `services/accountAutodiscov
 
 ## JMAP accounts are read-only
 
-Until the JMAP actions exist (docs/JMAP-PLAN.md, lot 8), a request that would write to the mailbox of a
+Until the JMAP actions exist (the JMAP plan, lot 8), a request that would write to the mailbox of a
 JMAP account answers `400 { "error": "JMAP accounts are read-only for now: this action is not supported yet" }`
 before its handler runs, so nothing is written, in the database or on any server: flags (`mail.setRead`,
 `mail.setStar`, the bulk forms, `mail.markAllRead`), moves, deletes, archive, spam, copy, snooze, folders

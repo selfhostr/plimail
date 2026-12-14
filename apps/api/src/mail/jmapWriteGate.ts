@@ -1,4 +1,4 @@
-// JMAP accounts are read-only until their actions exist (docs/JMAP-PLAN.md, lot 8). A request that would
+// JMAP accounts are read-only until their actions exist (the JMAP plan, lot 8). A request that would
 // write to the mailbox of a JMAP account is refused here, before its handler runs: nothing is written to the
 // database first (flags are written there before the server, I8) and nothing reaches any server, so no
 // partial effect is left behind. The engine refuses the same writes too (JmapReadOnlyError), as a backstop.

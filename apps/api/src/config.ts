@@ -19,7 +19,7 @@ export function parseTrustProxyHops(raw: string | undefined): number {
 
 /**
  * How an on/off environment variable is read. One helper, four rules, each the legacy rule of the
- * variables that use it (documented in docs/CONFIG.md, "Boolean switches"):
+ * variables that use it (documented in the configuration reference (https://selfhostr.io/plimail/docs/configuration/), "Boolean switches"):
  * - `strict`: on only for exactly `1` or `true` (`ALLOW_PRIVATE_IMAP_HOSTS`, `ALLOW_NONSTANDARD_PORTS`,
  *   `PLIMAIL_CHECK_CONFIG`).
  * - `failClosed`: on for any value but empty, `0` or `false` (trimmed, any case); for safeguards

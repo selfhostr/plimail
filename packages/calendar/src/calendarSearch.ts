@@ -2,7 +2,7 @@
 // is expanded to the occurrence worth showing. Case and accents do not count, folded lines and
 // RFC 5545 text escapes do not hide a match.
 //
-// Ported from the old backend's services/calendarSearch.js (written by laupernoe); the candidate
+// Ported from the old backend's services/calendarSearch.js; the candidate
 // query, which was raw SQL in routes/calendar.js, is rewritten with Kysely.
 
 import type { Database } from '@plimail/core';

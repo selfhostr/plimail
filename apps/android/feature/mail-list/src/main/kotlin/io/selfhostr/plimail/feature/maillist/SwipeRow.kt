@@ -47,7 +47,7 @@ internal fun swipeOutcome(fraction: Float): SwipeOutcome = when {
 }
 
 /**
- * A row that follows the finger (docs/design/mobile/README.md): to the right, read or unread; to the left,
+ * A row that follows the finger (the mobile design notes): to the right, read or unread; to the left,
  * archive, and far to the left, trash. Behind the row, the colour and icon of what letting go will do.
  * The same actions are offered to accessibility services.
  */

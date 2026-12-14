@@ -1,4 +1,4 @@
-// Icons of the mail screen that `packages/ui` does not have yet, drawn as in docs/design/Main.dc.html.
+// Icons of the mail screen that `packages/ui` does not have yet, drawn as in apps/web/e2e/mockups/Main.dc.html.
 // To be promoted to `packages/ui` with the next primitives PR.
 import type { ReactNode } from 'react';
 
@@ -109,7 +109,7 @@ export function IconPerson() {
   );
 }
 
-/** A speech bubble, for the conversation badge of a list row (docs/design canvas, « Fils de discussion » A). */
+/** A speech bubble, for the conversation badge of a list row (apps/web/e2e/mockups canvas, « Fils de discussion » A). */
 export function IconConversation() {
   return (
     <Svg size="sm">

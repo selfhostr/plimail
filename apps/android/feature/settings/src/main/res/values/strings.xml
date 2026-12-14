@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- French copy of Réglages. Wording of docs/design/mobile/Settings.dc.html (vouvoiement), and of the web for
+<!-- French copy of Réglages. Wording of the mobile mockup Settings (vouvoiement), and of the web for
      what the mockup does not show. -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
     <string name="settings_title">Réglages</string>

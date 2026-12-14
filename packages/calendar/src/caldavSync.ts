@@ -3,7 +3,7 @@
 // are written by this sync and by the calendar routes at once, so a row touched after the sync began
 // is left alone: the listing the sync works from may predate that write.
 //
-// Ported from the old backend's services/caldavSync.js (written by laupernoe). Changes: the SQL goes
+// Ported from the old backend's services/caldavSync.js. Changes: the SQL goes
 // through a CalendarSyncStore (Kysely implementation in calendarStore.ts), and the module globals
 // (kept homes, accounts syncing, tombstones, the timer) belong to a CaldavSync instance.
 

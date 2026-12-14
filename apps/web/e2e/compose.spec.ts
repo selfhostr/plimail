@@ -1,4 +1,4 @@
-// Compose (the message of docs/design/Ecrire.dc.html) at 1440×900, axe with compose open in both themes, the journey
+// Compose (the message of apps/web/e2e/mockups/Ecrire.dc.html) at 1440×900, axe with compose open in both themes, the journey
 // write → attach → send → undo → send again, and captures of the complete composer (suggestions, invalid
 // address, signature, file progress, drop zone, pasted picture, checks before sending, reopened draft,
 // folded quote, forward), on the MSW fixtures (`pnpm build:mock`).
@@ -190,7 +190,7 @@ test.describe('compose', () => {
       };
     });
     const pane = await openCompose(page);
-    await expect(pane.getByRole('region', { name: 'Signature' })).toContainText('Noé Lauper');
+    await expect(pane.getByRole('region', { name: 'Signature' })).toContainText('Noé Martin');
     await pane.getByRole('combobox', { name: 'À' }).fill('Mathieu');
     await page.getByRole('option', { name: /Mathieu/ }).click();
     await pane.getByRole('textbox', { name: 'Objet' }).fill('Mesures du shadow run');
@@ -222,7 +222,7 @@ test.describe('compose', () => {
       'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkaPhfDwAEhgHRsUZ5mwAAAABJRU5ErkJggg==';
     await page.addInitScript((logo) => {
       (window as { __mockSignatures?: string }).__mockSignatures =
-        `<p>Noé Lauper<br><img src="${logo}" alt="selfhostr" width="120" height="40"><br>selfhostr · infrastructure</p>`;
+        `<p>Noé Martin<br><img src="${logo}" alt="selfhostr" width="120" height="40"><br>selfhostr · infrastructure</p>`;
     }, logo);
     const pane = await openCompose(page);
     const signature = pane.getByRole('region', { name: 'Signature' });
@@ -231,7 +231,7 @@ test.describe('compose', () => {
     const box = await image.boundingBox();
     // The rectangles of the two lines of text, read from the text itself.
     const lines = await signature.evaluate((el) =>
-      ['Noé Lauper', 'selfhostr · infrastructure'].map((needle) => {
+      ['Noé Martin', 'selfhostr · infrastructure'].map((needle) => {
         const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
         while (walker.nextNode()) {
           const node = walker.currentNode;

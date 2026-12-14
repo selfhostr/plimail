@@ -1,7 +1,7 @@
 # api-soak
 
 A long run of the new backend (`apps/api` with the real IMAP engine) against the soak lab: a preview of
-the G3 gate (`docs/PLAN.md`: memory stable, IDLE running, same UIDs) with the API, the WebSocket hub and
+the G3 gate (`the V1 plan`: memory stable, IDLE running, same UIDs) with the API, the WebSocket hub and
 the engine together, before the shadow run on real accounts.
 
 `lab/soak` (`pnpm lab:soak`) soaks the engine alone; this one goes through the API like the frontend does.
@@ -29,7 +29,7 @@ Do not run both on the same soak mailboxes at the same time.
    - every `--fault-every-minutes`: a Toxiproxy fault (cut 60 s, latency 2.5 s, hang, cut 180 s, cut of
      every account), then the time until the accounts are healthy again;
    - every `--uid-check-minutes`: UIDs, `\Seen` and `\Flagged` of every folder in Postgres
-     (`is_deleted = false`, read-only session) against Dovecot, like `scripts/shadow-compare.ts`. A difference
+     (`is_deleted = false`, read-only session) against Dovecot. A difference
      is read again 60 s later: what is still there is persistent, the rest was mail in flight.
    - with `--search-ms`: each user searches (`/api/search`) that often on average: two-letter words, stop words,
      negations, accents, a phrase and operators, every result in `searches.jsonl` (with whether the search

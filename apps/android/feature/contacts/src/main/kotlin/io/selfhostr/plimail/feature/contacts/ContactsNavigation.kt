@@ -7,7 +7,7 @@ import androidx.navigation.navigation
 import io.selfhostr.plimail.core.designsystem.MainTab
 import kotlinx.serialization.Serializable
 
-/** The contacts tab (docs/design/mobile/Contacts.dc.html): list, detail, new and edit. */
+/** The contacts tab (the mobile mockup Contacts): list, detail, new and edit. */
 @Serializable
 data object ContactsGraph
 

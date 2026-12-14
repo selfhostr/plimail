@@ -217,7 +217,7 @@ const { engine: imapEngine, bindHooks } = createEngineWithHooks(createMailEngine
 });
 // Everything below talks to the engine through the protocol router (mail/protocolEngine.ts): IMAP accounts
 // reach the IMAP engine as before, an account of any other protocol is refused loudly, never run as IMAP.
-// JMAP accounts (docs/JMAP-PLAN.md): read-only sync; every request goes through the guarded transport, under
+// JMAP accounts (the JMAP plan): read-only sync; every request goes through the guarded transport, under
 // the same host policy as IMAP (private hosts, plain HTTP only when the admin allows insecure servers).
 const jmapEngine = new JmapMailEngine({
   db,

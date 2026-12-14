@@ -17,7 +17,7 @@ const outDir = join(import.meta.dirname, '..', 'test-results', 'visual');
 const MAX_DIFF_RATIO = Number(process.env.SETTINGS_MAX_DIFF_RATIO ?? 0.05);
 
 function mockup(file: string): string {
-  return renderMockup(readFileSync(new URL(`../../../docs/design/${file}`, import.meta.url), 'utf8'));
+  return renderMockup(readFileSync(new URL(`./mockups/${file}`, import.meta.url), 'utf8'));
 }
 
 /** Serves a mockup with Inter from the same files as the app, instead of Google Fonts. */

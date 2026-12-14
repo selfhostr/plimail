@@ -1,4 +1,4 @@
-// The reading pane of docs/design/Main.dc.html: the open message and its conversation (canvas « Fils de
+// The reading pane of apps/web/e2e/mockups/Main.dc.html: the open message and its conversation (canvas « Fils de
 // discussion », C), the toolbar's actions, the remote images bar, attachment previews and the original headers.
 import { ApiError, buildPath, route } from '@plimail/client';
 import {

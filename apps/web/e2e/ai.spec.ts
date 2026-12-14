@@ -1,4 +1,4 @@
-// The AI assistant: its menu against `aiOpen` of docs/design/Main.dc.html (`showAi: true`), the answers
+// The AI assistant: its menu against `aiOpen` of apps/web/e2e/mockups/Main.dc.html (`showAi: true`), the answers
 // streamed by the MSW fixture, and axe with the menu and the panels open.
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -23,7 +23,7 @@ const MENU = { x: 1002, y: 52, width: 314, height: 6 + 42 + 5 * 54 + 4 * 2 };
 
 async function openMockupWithAi(page: Page) {
   const fontDir = join(require.resolve('@fontsource-variable/inter/wght.css'), '..');
-  const source = readFileSync(new URL('../../../docs/design/Main.dc.html', import.meta.url), 'utf8').replace(
+  const source = readFileSync(new URL('./mockups/Main.dc.html', import.meta.url), 'utf8').replace(
     '"showAi":{"editor":"boolean","default":false}',
     '"showAi":{"editor":"boolean","default":true}',
   );

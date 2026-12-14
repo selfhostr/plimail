@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- French copy of the sign-in. Wording of docs/design/mobile (vouvoiement), and of the web
+<!-- French copy of the sign-in. Wording of the mobile mockups (vouvoiement), and of the web
      (apps/web/src/screens/auth/strings.ts) for what the mockups do not show. -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
     <string name="login_tagline">Connectez-vous à votre serveur Plimail.</string>

@@ -38,7 +38,7 @@ function seedUsers(): AdminUserX[] {
       isAdmin: true,
       totpEnabled: true,
       lastSeenAt: at(1),
-      recoveryEmail: 'noe@lauper.ch',
+      recoveryEmail: 'noe@example.org',
     },
     {
       ...base,
@@ -48,7 +48,7 @@ function seedUsers(): AdminUserX[] {
       isAdmin: true,
       totpEnabled: true,
       lastSeenAt: at(42),
-      recoveryEmail: 'theo@kxn.ch',
+      recoveryEmail: 'theo@example.org',
     },
     {
       ...base,
@@ -117,7 +117,7 @@ function seedInvites(): InviteRow[] {
   return [
     inv(1, 'lea.dubois@gmail.com', 60 * 5, 7),
     inv(2, 'compta@atelier-bois.ch', 60 * 24 * 2, 3),
-    inv(3, 'sam@kxn.ch', 60 * 24 * 3, 7, 'sam'),
+    inv(3, 'sam@example.org', 60 * 24 * 3, 7, 'sam'),
     inv(4, 'paul.n@outlook.com', 60 * 24 * 20, 7),
   ];
 }
@@ -177,7 +177,7 @@ function seedStatus(): AdminStatus {
         accountId: fx.id(11),
         userId: fx.me.id,
         username: 'noe',
-        email: 'noe@lauper.ch',
+        email: 'noe@example.org',
         connected: true,
         idling: true,
         mode: 'idle',
@@ -189,7 +189,7 @@ function seedStatus(): AdminStatus {
         accountId: fx.id(12),
         userId: fx.me.id,
         username: 'noe',
-        email: 'noe.lauper@gmail.com',
+        email: 'noe.martin@gmail.com',
         connected: true,
         idling: true,
         mode: 'idle',

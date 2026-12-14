@@ -1,6 +1,6 @@
 // Kysely implementations of the stores the sync and the invitations work through, on the current
 // Postgres schema (no migration). Rewritten from the raw SQL of the old caldavSync.js and
-// calendarInvites.js (written by laupernoe), same statements and guards.
+// calendarInvites.js, same statements and guards.
 
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';

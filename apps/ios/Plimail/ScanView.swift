@@ -3,7 +3,7 @@ import PlimailKit
 import SwiftUI
 import UIKit
 
-/// docs/design/mobile/Scan.dc.html: the camera, the frame to aim with, the torch. It accepts only the QR it is
+/// the mobile mockup Scan: the camera, the frame to aim with, the torch. It accepts only the QR it is
 /// opened for: a browser's pairing code to sign this phone in, or a browser's sign-in request of this server to
 /// approve. Anything else says why and keeps scanning.
 struct ScanView: View {

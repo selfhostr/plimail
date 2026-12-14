@@ -1,5 +1,5 @@
 -- After any data copy that does not carry the sequence values (pg_restore --data-only, COPY, INSERT ...
--- SELECT from another database; docs/GATES.md, G4 "Sequences"): moves every sequence of `public` past the
+-- SELECT from another database; the cutover gates, G4 "Sequences"): moves every sequence of `public` past the
 -- largest value stored in the columns it numbers. Without it the next INSERT on an owned id collides, and
 -- `folder_status_revision` stays below `folders.server_count_revision`, so new STATUS samples are dropped
 -- and folder counts freeze (#49). `--check-config=schema` refuses a database where this is needed.

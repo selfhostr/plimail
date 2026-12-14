@@ -1,7 +1,7 @@
 import PlimailKit
 import SwiftUI
 
-/// docs/design/mobile/Approve.dc.html, with the wording specs/api/auth.md requires: the address and place in large
+/// the mobile mockup Approve, with the wording specs/api/auth.md requires: the address and place in large
 /// text, the time of the request, the account, and the warning against codes sent by someone else. Nothing is
 /// approved without a tap; the PIN is asked when the account has one. "Refuser" also answers "this was not me".
 struct ApproveView: View {

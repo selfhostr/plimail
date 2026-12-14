@@ -259,7 +259,7 @@ describe('admin: sign-up', () => {
     await open('signup', 'Inscriptions');
     const pending = await screen.findByRole('list', { name: 'En attente' });
     expect(within(pending).getByText('lea.dubois@gmail.com')).toBeTruthy();
-    expect(within(pending).queryByText('sam@kxn.ch')).toBeNull();
+    expect(within(pending).queryByText('sam@example.org')).toBeNull();
     const past = screen.getByRole('list', { name: 'Utilisées ou expirées' });
     expect(within(past).getByText(/Utilisée par sam/)).toBeTruthy();
     expect(within(past).getByText('paul.n@outlook.com')).toBeTruthy();

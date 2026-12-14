@@ -1,6 +1,6 @@
 # Contributing to plimail
 
-Read [AGENTS.md](AGENTS.md) and [docs/PLAN.md](docs/PLAN.md) first: they set the scope of version 1, who owns which package and the rules that matter most (no data loss, mail is not UTF-8, IDLE must really run).
+The rules that matter most: no data loss (move and delete check the UID and the Message-ID before acting), mail is not UTF-8, IDLE must really run, and a sync that stops must show up in the logs and the health check. `specs/invariants.md` lists them with their tests.
 
 ## Set up
 
@@ -13,7 +13,7 @@ pnpm check    # Biome, type check and tests of the packages you changed
 pnpm dev      # the API with --watch
 ```
 
-Tests that need PostgreSQL or the lab run with `pnpm lab:testdb` and `PLIMAIL_TEST_DATABASE_URL=postgres://plimail:plimail@localhost:5433/plimail_test`. Every variable is described in [docs/CONFIG.md](docs/CONFIG.md).
+Tests that need PostgreSQL or the lab run with `pnpm lab:testdb` and `PLIMAIL_TEST_DATABASE_URL=postgres://plimail:plimail@localhost:5433/plimail_test`. Every variable is described in the [configuration reference](https://selfhostr.io/plimail/docs/configuration/).
 
 ## What CI checks
 

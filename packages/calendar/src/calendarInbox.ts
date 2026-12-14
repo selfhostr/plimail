@@ -3,7 +3,7 @@
 // Pure: the rows are read by the caller. One meeting is one entry, keyed by UID and occurrence,
 // whichever of the two holds it and however many copies of the message there are.
 //
-// Ported from the old backend's services/calendarInbox.js (written by laupernoe).
+// Ported from the old backend's services/calendarInbox.js.
 
 import { type ItipEvent, itipObjects, nextOccurrence, type Occurrence } from './icalEvents.ts';
 

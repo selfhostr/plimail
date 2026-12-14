@@ -8,9 +8,9 @@ For each invariant: the rule, why it exists (the incident, issue or test of the 
 justifies it), and how to test it. "Unit" means a `*.test.ts` next to the code; "lab" means a test in
 `test/` against the local Dovecot, Toxiproxy and Postgres of `lab/`, run at the validation gates.
 
-Sources are the old repository: `CLAUDE.md` (sharp edges),
+Sources are the old repository: `the old repository notes` (sharp edges),
 `backend/src/services/imapManager.js`, `messageParser.js`, `emailSanitizer.js`, `folderStatus.js` and
-their tests, plus this repository's `AGENTS.md`. The engine's own behaviour spec, `packages/imap/SPEC.md`, describes how;
+their tests, plus this repository's `the engineering rules`. The engine's own behaviour spec, `packages/imap/SPEC.md`, describes how;
 this file states what must hold, and the engine spec should cite these ids. Issue numbers (`#454`) are issues of the old
 repository.
 
@@ -64,7 +64,7 @@ under the same mailbox lock as the expunge, and acts only when the server copy i
 Known limit (accepted): Message-IDs are not unique, so two copies with the same Message-ID in one
 folder can be taken for each other.
 
-**Why.** IMAP expunge is permanent (`CLAUDE.md:31-32`). A UID names a place in a folder; a row read
+**Why.** IMAP expunge is permanent (`the old repository notes`). A UID names a place in a folder; a row read
 from a stale cache or looked up in the wrong account would otherwise expunge whatever sits there.
 Tests: `backend/src/routes/mail.delete.test.js:259` (stale Trash UID), `:305`, `:324` (row without
 Message-ID whose UID now holds one that has one), `:371-388` (Drafts),
@@ -86,7 +86,7 @@ move result gives the new UID (`COPYUID` with UIDPLUS; without it, the new UID i
 arrivals above the destination's old UIDNEXT, or `null`, in which case the row is dropped and the
 destination synced rather than keeping its source UID).
 
-**Why.** `AGENTS.md` ("Move and delete check the UID and the Message-ID before acting") and the
+**Why.** `the engineering rules` ("Move and delete check the UID and the Message-ID before acting") and the
 `MailEngine.move` doc comment. The old backend checked only expunges: a stale move moved whatever held
 the UID, which is silent data misplacement and, followed by a Trash purge, data loss. Old move code:
 `imapManager.js:2624-2653` (`moveOneUid`, no identity check); without UIDPLUS:
@@ -177,8 +177,8 @@ HIGHESTMODSEQ), when it was never verified, **and in any case every 15 minutes**
 UID membership. Counts served to the frontend come from the server's `STATUS`, with "known" and
 "stale" markers; counts derived from our own rows are a cache, never a proof.
 
-**Why.** `CLAUDE.md:167-173`: "reading them as reassurance has already hidden missing mail". UIDNEXT
-cannot see expunges or flag changes, and the same number of messages can be a different set. `AGENTS.md`:
+**Why.** `the old repository notes`: "reading them as reassurance has already hidden missing mail". UIDNEXT
+cannot see expunges or flag changes, and the same number of messages can be a different set. `the engineering rules`:
 "Equal counts prove nothing. Sync re-checks UID sets periodically." Tests:
 `backend/src/services/folderStatus.test.js:47-54`; script `backend/scripts/verify-count-integrity.mjs`.
 Code: `folderStatus.js:32-41`.
@@ -217,13 +217,13 @@ idling 3 checks in a row (once, not every cycle). Poll-only accounts (over the p
 budget, INV-17) are exempt and must be reported as such. Logs name new-mail notifications after the
 IMAP response (`EXISTS`), not "IDLE", since `EXISTS` also arrives when polling.
 
-**Why.** `CLAUDE.md:180-183` and `imapManager.js:2029-2037`: the client library's default arming delay
+**Why.** `the old repository notes` and `imapManager.js:2029-2037`: the client library's default arming delay
 was 15 s, exactly the fastest sync interval, so each tick cleared the timer about 100 ms before it
 fired; IDLE never started on any account for months, mail still arrived by polling, and the only
 symptom was Zoho dropping non-IDLE sessions after about 295 s (endless reconnects). Tests:
 `backend/src/services/imapManager.test.js:313-352` (delay below the minimum interval, delay set
 whenever IDLE is enabled). Health check: `imapManager.js:533-536,2860-2884` (no test in the old repo).
-`AGENTS.md`: "IDLE must really run on accounts that support it; a health check asserts it."
+`the engineering rules`: "IDLE must really run on accounts that support it; a health check asserts it."
 
 **Test.** Unit: client config (delay < minimum interval, set when IDLE is on). Lab: connect an account
 to Dovecot with the shortest sync interval, wait two intervals, `health(accountId).idling` is true;
@@ -242,7 +242,7 @@ for 5 minutes is logged. A failed connection is force-closed: `LOGOUT` is a queu
 rescue a hung transport.
 
 **Why.** Observed delays of about 60 minutes on deaf IDLE connections (`imapManager.js:538-545`);
-`CLAUDE.md:174-179`. Tests: `backend/src/services/imapManager.test.js:3527` (staleness probe
+`the old repository notes`. Tests: `backend/src/services/imapManager.test.js:3527` (staleness probe
 recovery), `:3816` (Gmail membership check, #418), `:5716` (probe discipline, #474).
 
 **Test.** Lab: Toxiproxy `timeout` or `limit_data` toxic on the IDLE connection only; append a message
@@ -267,7 +267,7 @@ transition or on the first success of a session (a persistent connection, or pol
 a reconnect or entering poll-only emits nothing by itself, so after a restart (the shown error is kept in
 memory, the stored one in the database) a session whose ticks fail never clears the stored error. Refusals back off (INV-17) instead of retrying every tick.
 
-**Why.** `AGENTS.md`: "an account that stops syncing must show up in logs, health checks and an
+**Why.** `the engineering rules`: "an account that stops syncing must show up in logs, health checks and an
 `account_error` event". Before the single recorder only the cold connect path recorded errors, so of
 two accounts on the same dead host only one showed it (`imapManager.js:3772-3780`). The streak of 2:
 measured on a provider refusing about every six minutes, 104 of 104 refusals recovered (median 45 s),
@@ -288,8 +288,8 @@ mode (persistent or poll-only), `lastSyncAt` and `lastError`, and fails (non-200
 status, to be decided in the API spec) when an enabled account has no successful sync for longer than
 a threshold, or an IDLE-capable persistent account is not idling.
 
-**Why.** `CLAUDE.md:27-30`: "Prefer a loud failure, a warning in the log, or a health check that
-asserts the invariant, over something that limps." The G3 shadow gate (`docs/PLAN.md`) needs "IDLE
+**Why.** `the old repository notes`: "Prefer a loud failure, a warning in the log, or a health check that
+asserts the invariant, over something that limps." The G3 shadow gate (`the V1 plan`) needs "IDLE
 active" to be observable. Code: `backend/src/index.js:219`, `imapManager.js:2840-2884`.
 
 **Test.** Unit: health aggregation from fake `AccountHealth` values. Lab: stop Dovecot (Toxiproxy
@@ -311,7 +311,7 @@ down): health turns degraded within the threshold; restore: healthy again.
 
 **Why.** #454: a Finnish subject in ISO-8859-1 came back as a row of replacement characters, once
 through encoded-words decoded as UTF-8, once through raw 8-bit header bytes decoded as UTF-8 before
-encoded-word decoding. `CLAUDE.md:184-186`, `AGENTS.md`. Tests:
+encoded-word decoding. `the old repository notes`, `the engineering rules`. Tests:
 `backend/src/services/messageParser.headers.test.js:230` (encoded-word charsets), `:270` (raw 8-bit
 header bytes). Code: `messageParser.js:271-395`.
 
@@ -468,7 +468,7 @@ stored sanitized, and served from the row. The sanitizer:
 At serve time, remote images go through the image proxy and known open-tracking images are replaced
 by a transparent pixel.
 
-**Why.** The sanitizer is "the boundary that stops untrusted mail executing script" (`CLAUDE.md:156`).
+**Why.** The sanitizer is "the boundary that stops untrusted mail executing script" (`the old repository notes`).
 The style sealing fixed a bypass where removing a CSS fragment joined `</` and `style` and let
 `<a href="javascript:...">`, `<form>` and `<base>` reach the body (`emailSanitizer.js:60-70`); the
 HTML5 limits fixed bodies that took seconds to parse (`emailSanitizer.js:425-440`). Tests:
@@ -486,7 +486,7 @@ sheet vectors), each asserting that no `<script`, `on*=` attribute, `javascript:
 and each socket, and every IMAP client have an `error` listener, even if it only logs. An unhandled
 `error` event takes the whole process down, and with it every account's sync.
 
-**Why.** `CLAUDE.md:174-179`: "Removing any of it because it looks like it does nothing has already
+**Why.** `the old repository notes`: "Removing any of it because it looks like it does nothing has already
 been a bug." Tests: `backend/src/services/websocket.test.js:18-46`. Code: `db.js:26`,
 `websocket.js:54-57`, `imapManager.js:95,2289`.
 

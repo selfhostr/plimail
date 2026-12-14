@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.Instant
 
-/** JVM screenshots of the QR scan and of flows A and B, light and dark (docs/design/mobile/Scan, Approve). */
+/** JVM screenshots of the QR scan and of flows A and B, light and dark (the mobile mockups/Scan, Approve). */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")

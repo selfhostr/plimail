@@ -93,7 +93,7 @@ export function readBootConfig(env: Record<string, string | undefined>): BootCon
   return { config, api, system, oauth, pushRelay, shadowGuards, ai };
 }
 
-/** The shadow-run safeguards, in the order of `docs/GATES.md`. Every one fails closed. */
+/** The shadow-run safeguards, in the order of `the cutover gates`. Every one fails closed. */
 export const SHADOW_GUARD_VARIABLES = [
   'IMAP_READ_ONLY',
   'SMTP_DISABLED',

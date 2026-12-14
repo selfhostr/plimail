@@ -3,7 +3,7 @@ import PlimailWidgetData
 import QuickLook
 import SwiftUI
 
-/// docs/design/mobile/Read.dc.html: the subject, the sender with their address always visible, the banner of
+/// the mobile mockup Read: the subject, the sender with their address always visible, the banner of
 /// the hidden images, the body, the attachments, and the action bar (archive, delete, move, reply, more). Offline,
 /// a message opened before shows as this phone kept it.
 struct ReadView: View {

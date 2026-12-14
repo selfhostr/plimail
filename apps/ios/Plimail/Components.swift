@@ -2,7 +2,7 @@ import PlimailKit
 import PlimailWidgetData
 import SwiftUI
 
-// The pieces the screens of docs/design/mobile share.
+// The pieces the screens of the mobile mockups share.
 
 /// The large title of a tab: 30 pt semibold.
 struct ScreenTitle: View {

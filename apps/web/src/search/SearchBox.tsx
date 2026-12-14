@@ -1,4 +1,4 @@
-// The list's search field (docs/design/Main.dc.html, "Rechercher ⌘K"), with the filter panel under it and
+// The list's search field (apps/web/e2e/mockups/Main.dc.html, "Rechercher ⌘K"), with the filter panel under it and
 // suggestions while typing. Typing searches after a pause, Enter at once, Échap closes the suggestions and then
 // empties the field; the query lives in the URL (`?q=`, and `?acc=` for an account), which this follows when
 // it changes elsewhere. The text is the one source of truth: the panel reads it and writes it back.

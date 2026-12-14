@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { attachmentRisk, plainName } from './attachments.ts';
 import { authSummary, impersonation, isExternal, nameKey, ownDomains, searchWord } from './sender.ts';
 
-const self = { names: ['Noé Lauper'], addresses: new Set(['noe@selfhostr.test', 'noe@perso.test']) };
+const self = { names: ['Noé Martin'], addresses: new Set(['noe@selfhostr.test', 'noe@perso.test']) };
 const contacts = [
   { name: 'Mathieu Roux', emails: ['mathieu@selfhostr.test'] },
   { name: 'Ann Lee', emails: ['ann@example.org', 'ann.lee@work.test'] },
@@ -34,13 +34,13 @@ describe('authentication', () => {
 });
 
 describe('external sender', () => {
-  const own = ownDomains(['noe@selfhostr.test', 'noe@gmail.com', 'contact@kxn.ch']);
+  const own = ownDomains(['noe@selfhostr.test', 'noe@gmail.com', 'contact@societe.test']);
 
   it('is said for a domain none of the accounts or aliases is on', () => {
     expect(isExternal('ship@vercel.com', own)).toBe(true);
     expect(isExternal('mathieu@selfhostr.test', own)).toBe(false);
     expect(isExternal('ci@build.selfhostr.test', own)).toBe(false);
-    expect(isExternal('mathieu@kxn.ch', own)).toBe(false);
+    expect(isExternal('mathieu@societe.test', own)).toBe(false);
   });
 
   it('counts a mail provider as outside, even when an account is on it', () => {
@@ -54,7 +54,7 @@ describe('external sender', () => {
 
 describe('names', () => {
   it('compares without case, accents, punctuation or look-alike letters', () => {
-    expect(nameKey('Noé  Lauper')).toBe(nameKey('noe lauper'));
+    expect(nameKey('Noé  Martin')).toBe(nameKey('noe martin'));
     expect(nameKey('"Roux, Mathieu"')).toBe('roux mathieu');
     expect(nameKey('Аnn Lее')).toBe(nameKey('Ann Lee')); // Cyrillic А and е
     expect(searchWord('Mаthieu Roux')).toBe('Mathieu');
@@ -81,11 +81,11 @@ describe('impersonation', () => {
   });
 
   it("catches the user's own name from an address that is not theirs", () => {
-    expect(impersonation('Noe Lauper', 'ceo@evil.test', contacts, self)).toEqual({
+    expect(impersonation('Noe Martin', 'ceo@evil.test', contacts, self)).toEqual({
       kind: 'self',
-      name: 'Noé Lauper',
+      name: 'Noé Martin',
     });
-    expect(impersonation('Noé Lauper', 'noe@perso.test', contacts, self)).toBeNull();
+    expect(impersonation('Noé Martin', 'noe@perso.test', contacts, self)).toBeNull();
   });
 
   it('leaves one-word names alone: too common to mean someone', () => {

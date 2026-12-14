@@ -4,7 +4,7 @@ import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { icons, iconsNotInMockups } from './icons.tsx';
 
-const designDir = join(import.meta.dirname, '../../../docs/design');
+const designDir = join(import.meta.dirname, '../../../apps/web/e2e/mockups');
 const mockups = readdirSync(designDir)
   .filter((f) => f.endsWith('.dc.html'))
   .map((f) => readFileSync(join(designDir, f), 'utf8'))
@@ -24,7 +24,7 @@ describe('icons', () => {
     ([name]) => !(iconsNotInMockups as readonly string[]).includes(name),
   );
 
-  it.each(drawn)('%s is drawn exactly as in docs/design', (_name, Icon) => {
+  it.each(drawn)('%s is drawn exactly as in apps/web/e2e/mockups', (_name, Icon) => {
     const { container } = render(<Icon />);
     const svg = container.querySelector('svg') as SVGSVGElement;
     for (const shape of shapes(svg)) expect(mockups).toContain(shape);

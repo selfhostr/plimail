@@ -1,4 +1,4 @@
-// The contacts page against docs/design/Contacts.dc.html at 1440×900, and an axe pass with a card open.
+// The contacts page against apps/web/e2e/mockups/Contacts.dc.html at 1440×900, and an axe pass with a card open.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -11,7 +11,7 @@ import { renderMockup } from './dc-render.ts';
 const require = createRequire(import.meta.url);
 const fontDir = dirname(require.resolve('@fontsource-variable/inter/wght.css'));
 const mockup = renderMockup(
-  readFileSync(new URL('../../../docs/design/Contacts.dc.html', import.meta.url), 'utf8'),
+  readFileSync(new URL('./mockups/Contacts.dc.html', import.meta.url), 'utf8'),
 );
 const outDir = join(import.meta.dirname, '..', 'test-results', 'visual');
 

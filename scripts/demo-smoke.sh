@@ -1,5 +1,5 @@
 #!/bin/sh
-# Read-only smoke test of a running demo, from a machine with Docker (vps01): signs in on /demo-login.html and
+# Read-only smoke test of a running demo, from a machine with Docker (the build VM): signs in on /demo-login.html and
 # looks at the mail, agenda, contacts, tasks, settings and palette (apps/web/e2e/demo-smoke.spec.ts), then
 # prints one line, `DEMO-SMOKE OK ...` or `DEMO-SMOKE FAIL ... | n problem(s): ...`, and exits 0 or 1.
 # Usage: scripts/demo-smoke.sh [url]      (DEMO_URL, DEMO_USER and DEMO_PASSWORD also work)
@@ -7,7 +7,7 @@
 # so nothing is needed on the host.
 set -u
 cd "$(dirname "$0")/.."
-URL=${1:-${DEMO_URL:-http://192.168.10.12:8080}}
+URL=${1:-${DEMO_URL:?usage: scripts/demo-smoke.sh <url> (or set DEMO_URL)}}
 VERSION=$(sed -n 's/.*"@playwright\/test": *"\([0-9.]*\)".*/\1/p' apps/web/package.json | head -1)
 : "${VERSION:?no @playwright/test version in apps/web/package.json}"
 

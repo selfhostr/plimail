@@ -49,7 +49,7 @@ Source: `backend/src/routes/ai.js` l. 92-273; `backend/src/services/aiProvider.j
 ## Operator configuration
 
 Read once at boot (`apps/api/src/ai/config.ts`, checked by `--check-config`); a bad value stops the boot
-and names the variable. Details and defaults in [docs/CONFIG.md](../../docs/CONFIG.md#ai-assistant).
+and names the variable. Details and defaults in [configuration reference](https://selfhostr.io/plimail/docs/configuration/).
 
 | Provider id         | Protocol                        | Address                                     | Key | `local`                      |
 | ------------------- | ------------------------------- | ------------------------------------------- | --- | ---------------------------- |

@@ -6,7 +6,7 @@ import androidx.navigation.compose.composable
 import kotlinx.serialization.Serializable
 
 /**
- * The reader of one message (docs/design/mobile/Read.dc.html). [threadId] is the thread key of the threaded
+ * The reader of one message (the mobile mockup Read). [threadId] is the thread key of the threaded
  * list (`thread_id`): when set, the other messages of the conversation are listed with it, folded, and archiving
  * or deleting acts on the whole conversation. [unified]: opened from the unified inbox, whose conversations
  * span every account.

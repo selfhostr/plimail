@@ -52,7 +52,7 @@ describe('SignatureBlock', () => {
     const png = 'data:image/png;base64,iVBORw0KGgo=';
     const { container } = render(
       <SignatureBlock
-        html={`<p>Noé Lauper<br><img src="${LOGO}" alt="logo"><br>selfhostr</p><p>Tél. <img src="${png}" alt="tel"> 021</p>`}
+        html={`<p>Noé Martin<br><img src="${LOGO}" alt="logo"><br>selfhostr</p><p>Tél. <img src="${png}" alt="tel"> 021</p>`}
         off={false}
         onToggle={() => {}}
       />,
@@ -61,6 +61,6 @@ describe('SignatureBlock', () => {
     const order = [...(p?.childNodes ?? [])].map((n) =>
       n.nodeType === Node.TEXT_NODE ? n.textContent : (n as HTMLElement).getAttribute('alt'),
     );
-    expect(order).toEqual(['Noé Lauper\n', 'logo', '\nselfhostr\nTél. ', 'tel', ' 021']);
+    expect(order).toEqual(['Noé Martin\n', 'logo', '\nselfhostr\nTél. ', 'tel', ' 021']);
   });
 });

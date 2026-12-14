@@ -1,4 +1,4 @@
-// The agenda (week view) against docs/design/Agenda.dc.html at 1440×900, with the mockup's week from fixtures.
+// The agenda (week view) against apps/web/e2e/mockups/Agenda.dc.html at 1440×900, with the mockup's week from fixtures.
 // What the app adds on purpose is masked out of both images (see MASK below); everything else, to 1 %.
 import { expect, test } from '@playwright/test';
 import { PNG } from 'pngjs';

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- French copy of the contacts. Wording of docs/design/mobile/Contacts.dc.html (vouvoiement), and of the web
+<!-- French copy of the contacts. Wording of the mobile mockup Contacts (vouvoiement), and of the web
      for what the mockup does not show. -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
     <string name="contacts_title">Contacts</string>

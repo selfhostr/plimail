@@ -2,7 +2,7 @@
 // versions table), so the database the old backend left works as is, and the old backend still runs on it
 // after a rollback (it ignores the extra tables). They only add, except 0003 and 0004, the one data
 // migration agreed on #49 (option A, https://github.com/selfhostr/plimail/issues/49#issuecomment-7321830393):
-// NULL `messages.is_deleted` become false, and duplicate recovery addresses are resolved. See docs/GATES.md
+// NULL `messages.is_deleted` become false, and duplicate recovery addresses are resolved. See the cutover gates
 // (G4, Migrations) for what to count and backfill before the cutover.
 import {
   buildConcurrentIndexes,
@@ -603,7 +603,7 @@ const APP_MIGRATIONS: Migration[] = [
     // functions, and AFTER triggers on messages, folders, email_accounts, account_aliases,
     // account_notification_folders, folder_sync_exclusions and users: no column is added or changed, but every
     // write to those tables (the old backend's too, after a rollback) also writes `sync_changes`. See
-    // apps/api/src/sync/schema.ts and docs/GATES.md (Migrations).
+    // apps/api/src/sync/schema.ts and the cutover gates (Migrations).
     name: '0056_sync_changes',
     statements: SYNC_CHANGES_STATEMENTS,
   },
@@ -799,7 +799,7 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
-    // docs/JMAP-PLAN.md §3: what a JMAP account (RFC 8620, 8621) keeps beside the read model. New tables only,
+    // the JMAP plan §3: what a JMAP account (RFC 8620, 8621) keeps beside the read model. New tables only,
     // each going with its account (ON DELETE CASCADE): the old backend's tables keep their shape and the old
     // backend ignores these after a rollback. `jmap_accounts` holds the session URL and the sync states;
     // `jmap_emails` is the only map between an Email id and the synthetic UID its `messages` rows carry (one

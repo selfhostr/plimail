@@ -1,6 +1,6 @@
 // Accessibility of every screen on main, against the MSW fixtures: axe in both themes with the menus and
 // dialogs open, the keyboard-only journeys, what a screen reader hears (headings, live regions, the focus
-// coming back when a dialog closes) and reduced motion. docs/web-a11y.md has the audit this test came from.
+// coming back when a dialog closes) and reduced motion.
 import { createRequire } from 'node:module';
 import { expect, type Page, test } from '@playwright/test';
 import { CALENDAR_WEEK, screens } from './deadButtons.screens.ts';

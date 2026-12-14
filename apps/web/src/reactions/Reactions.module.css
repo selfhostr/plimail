@@ -1,4 +1,4 @@
-/* The picker uses the mail menus' surface (docs/design/Main.dc.html, the AI menu); the chips, the attachment chips'. */
+/* The picker uses the mail menus' surface (apps/web/e2e/mockups/Main.dc.html, the AI menu); the chips, the attachment chips'. */
 
 .popover {
   width: max-content;

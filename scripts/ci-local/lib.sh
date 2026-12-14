@@ -1,4 +1,4 @@
-# Shared by run.sh and watch.sh (sourced, never executed). Runs on the build VM (vps01).
+# Shared by run.sh and watch.sh (sourced, never executed). Runs on the build VM (the build VM).
 REPO=${CI_LOCAL_REPO:-selfhostr/plimail}
 ROOT=${CI_LOCAL_ROOT:-$HOME/plimail-ci}
 TOKEN_FILE=${CI_LOCAL_TOKEN_FILE:-$HOME/.config/plimail-ci/token}

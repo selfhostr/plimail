@@ -1,5 +1,5 @@
 // Routes the sync status page and the notification centre need and the contract does not have yet, asked
-// from Theroxat on issue #49 ([noe] DEMANDE, état de la synchronisation). Proposed shapes, beside the routes
+// from the backend on issue #49 (sync status). Proposed shapes, beside the routes
 // of `accounts.ts` and `system.ts`. Until they land the mocks serve them, and the real server's 404 makes the
 // page fall back to what `accounts.list` and `mail.listFolders` say. When they land, take them from
 // `@plimail/contract` and delete this file: only the imports of `queries.ts` and the mocks change.

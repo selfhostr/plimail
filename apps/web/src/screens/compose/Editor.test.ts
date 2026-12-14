@@ -17,7 +17,7 @@ function roundTrip(html: string): string {
 
 describe('compose editor, images in the text', () => {
   it('keeps an image between two lines of text where it is', () => {
-    const html = `<p>Noé Lauper<br><img src="${LOGO}" alt="logo"><br>selfhostr · infrastructure</p>`;
+    const html = `<p>Noé Martin<br><img src="${LOGO}" alt="logo"><br>selfhostr · infrastructure</p>`;
     expect(roundTrip(html)).toBe(html);
   });
 

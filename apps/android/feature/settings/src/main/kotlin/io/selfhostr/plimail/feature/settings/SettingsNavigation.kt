@@ -7,7 +7,7 @@ import androidx.navigation.navigation
 import io.selfhostr.plimail.core.designsystem.MainTab
 import kotlinx.serialization.Serializable
 
-/** The settings tab (docs/design/mobile/Settings.dc.html) and its screens. */
+/** The settings tab (the mobile mockup Settings) and its screens. */
 @Serializable
 data object SettingsGraph
 

@@ -43,7 +43,7 @@ data class LockUiState(
 }
 
 /**
- * The lock screen (docs/design/mobile/Lock.dc.html): the PIN pad sends the PIN to `auth.unlock` at its last
+ * The lock screen (the mobile mockup Lock): the PIN pad sends the PIN to `auth.unlock` at its last
  * digit. The digits stay in this view model, never in the state the screen draws.
  */
 @HiltViewModel

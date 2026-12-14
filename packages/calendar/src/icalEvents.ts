@@ -2,7 +2,7 @@
 // editing one without losing what Plimail does not model. A resource is edited in place, never
 // regenerated, so properties another client wrote (X-*, attachments, attendees) survive the round trip.
 //
-// Ported from the old backend's services/icalEvents.js (written by laupernoe), see the PR of issue #20.
+// Ported from the old backend's services/icalEvents.js, see the PR of issue #20.
 
 import { randomUUID } from 'node:crypto';
 import ICAL from 'ical.js';

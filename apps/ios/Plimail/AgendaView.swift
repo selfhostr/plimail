@@ -2,7 +2,7 @@ import PlimailKit
 import PlimailWidgetData
 import SwiftUI
 
-/// docs/design/mobile/Agenda.dc.html, drawn like Calendar on the iPhone: the month, "Aujourd'hui" and sync, a
+/// the mobile mockup Agenda, drawn like Calendar on the iPhone: the month, "Aujourd'hui" and sync, a
 /// picker for the view, then the days on the hour grid (AgendaDayGrid), the months in one continuous scroll
 /// (AgendaMonthScroll) or every event of the next weeks, by day, with the answer to an invitation (Accepter,
 /// Peut-être, Refuser). A tap on an event opens it; an invitation can be answered there too.

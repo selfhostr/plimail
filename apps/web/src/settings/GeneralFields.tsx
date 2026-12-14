@@ -20,7 +20,7 @@ type GroupId = 'display' | 'reading' | 'sending';
 
 const undoValues = [10, 5, 30, 0] as const;
 
-/** The Général settings of docs/design/Reglages.dc.html, group by group. */
+/** The Général settings of apps/web/e2e/mockups/Reglages.dc.html, group by group. */
 const groups: Record<GroupId, (h: ReturnType<typeof useGeneral>) => ReactNode> = {
   display: (h) => (
     <>

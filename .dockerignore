@@ -5,7 +5,6 @@
 .turbo
 e2e
 lab
-docs
 specs
 *.md
 apps/android

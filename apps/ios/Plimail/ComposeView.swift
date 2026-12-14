@@ -3,7 +3,7 @@ import PlimailKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// docs/design/mobile/Compose.dc.html: De, À (Cc, Cci on demand), Objet, the text, and the bar at the bottom
+/// the mobile mockup Compose: De, À (Cc, Cci on demand), Objet, the text, and the bar at the bottom
 /// (attach a file, a photo, the options). Addresses become chips when a separator or Return is typed, with the
 /// contacts suggested as you type. The body is sent as plain text, the original of a reply quoted after it.
 /// The message is saved as a draft a few seconds after each change (not while files are attached, as on the

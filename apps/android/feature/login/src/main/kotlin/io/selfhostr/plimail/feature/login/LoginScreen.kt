@@ -125,7 +125,7 @@ fun LoginRoute(onScanQr: () -> Unit, viewModel: LoginViewModel = hiltViewModel()
     LoginScreen(state, actions)
 }
 
-/** The sign-in of docs/design/mobile/Main.dc.html, then the password and second factor steps in its style. */
+/** The sign-in of the mobile mockup Main, then the password and second factor steps in its style. */
 @Composable
 fun LoginScreen(state: LoginUiState, actions: LoginActions) {
     AuthFrame {

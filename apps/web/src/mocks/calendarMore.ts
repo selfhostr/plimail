@@ -1,4 +1,4 @@
-// The routes asked of Theroxat for the agenda's second round (`screens/calendar/localRoutes.ts`), plus the
+// The routes asked of the backend for the agenda's second round (`screens/calendar/localRoutes.ts`), plus the
 // invitation answer, on fixtures: enough to drive the invitation card and the calendar management by hand.
 import { route } from '@plimail/client';
 import { HttpResponse, http } from 'msw';

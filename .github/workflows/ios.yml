@@ -93,7 +93,7 @@ jobs:
           print(max(phones)[1])')
           echo "SIMULATOR=id=$udid" >> "$GITHUB_ENV"
           xcrun simctl list devices available | grep "$udid"
-          # The mockups (docs/design/mobile) draw the dark theme: the screenshots use it.
+          # The mockups (the mobile mockups) draw the dark theme: the screenshots use it.
           xcrun simctl boot "$udid"
           xcrun simctl ui "$udid" appearance dark
       - name: PlimailKit tests on the simulator

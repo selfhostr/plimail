@@ -1,5 +1,5 @@
 // Mail: the message list of a folder (or of every inbox, or of the snoozed mail) and the reading pane, from
-// docs/design/Main.dc.html. The open message is `?m=<id>` in the URL; the keyboard cursor and the
+// apps/web/e2e/mockups/Main.dc.html. The open message is `?m=<id>` in the URL; the keyboard cursor and the
 // selection are local.
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';

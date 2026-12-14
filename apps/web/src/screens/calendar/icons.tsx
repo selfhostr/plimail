@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-// Drawn in docs/design/Agenda.dc.html; the ui package's chevrons are the Main mockup's.
+// Drawn in apps/web/e2e/mockups/Agenda.dc.html; the ui package's chevrons are the Main mockup's.
 function Svg({ size, children }: { size: number; children: ReactNode }) {
   return (
     <svg

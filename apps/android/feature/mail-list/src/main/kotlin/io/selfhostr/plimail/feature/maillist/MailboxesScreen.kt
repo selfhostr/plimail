@@ -79,7 +79,7 @@ fun MailboxesRoute(onDone: () -> Unit, viewModel: MailboxesViewModel = hiltViewM
 
 private val CardShape = RoundedCornerShape(14.dp)
 
-/** Boîtes et dossiers (docs/design/mobile/Mailboxes.dc.html): every account, its folders and unread counts. */
+/** Boîtes et dossiers (the mobile mockup Mailboxes): every account, its folders and unread counts. */
 @Composable
 fun MailboxesScreen(state: MailboxesUiState, actions: MailboxesActions) {
     val colors = PlimailTheme.colors

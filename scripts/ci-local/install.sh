@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# On vps01, from a checkout of main: copies the runner to ~/plimail-ci/bin (the PR under test never supplies the
+# On the build VM, from a checkout of main: copies the runner to ~/plimail-ci/bin (the PR under test never supplies the
 # code that tests it) and, with --service, installs and starts the systemd --user unit.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)

@@ -7,7 +7,7 @@
 # Steps: lint typecheck unit contract lab e2e e2e-real. Each posts `local/<step>`; the global `check` (the one
 # status the `main` ruleset requires) is success only when every step passed or was skipped for its paths.
 # --dry-run posts nothing and needs no token for main (a PR still needs the API to read its author).
-# Install and operate: see "Local CI" in CONTRIBUTING.md. This file must run from a checkout of main, never
+# Install and operate: see "Local CI" in .github/CONTRIBUTING.md. This file must run from a checkout of main, never
 # from the PR it is testing.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -158,7 +158,7 @@ STEPS="lint typecheck unit contract lab e2e e2e-real"
 FINISHED=0
 cleanup() {
   down; rm -rf "$WORK"
-  if [ "$FINISHED" = 0 ]; then post check error "run interrupted on vps01, see $SHORT-$STAMP"; fi
+  if [ "$FINISHED" = 0 ]; then post check error "run interrupted on the build VM, see $SHORT-$STAMP"; fi
   find "$ROOT/logs/runs" -mindepth 1 -maxdepth 1 -type d -mtime +14 -exec rm -rf {} + 2>/dev/null
   ls -1dt "$ROOT"/logs/runs/*/ 2>/dev/null | tail -n +61 | xargs -r rm -rf
 }
@@ -175,8 +175,8 @@ if [ "$MODE" = main ]; then CHANGED=$(git -C "$WORK" ls-files); else CHANGED=$(g
 need_lab()  { grep -E '^(packages/|apps/|lab/|scripts/lab-testdb.sh$|scripts/ci-lab-group.sh$|turbo.json$|\.github/workflows/lab.yml$)' <<<"$CHANGED" | grep -vE '^(apps/android/|apps/web/|packages/ui/|packages/tokens/)' | grep -q . ; }
 need_real() { grep -qE '^(apps/web/|apps/api/|packages/|lab/|pnpm-lock.yaml$|\.github/workflows/web-e2e-real.yml$)' <<<"$CHANGED"; }
 
-for s in $STEPS; do post "local/$s" pending "queued on vps01"; done
-post check pending "running on vps01 ($SHORT)"
+for s in $STEPS; do post "local/$s" pending "queued on the build VM"; done
+post check pending "running on the build VM ($SHORT)"
 
 ALL_OK=1
 for s in $STEPS; do
@@ -195,7 +195,7 @@ for s in $STEPS; do
 done
 
 if [ $ALL_OK = 1 ] && [ "$STEPS" = "lint typecheck unit contract lab e2e e2e-real" ]; then
-  post check success "all local steps passed on vps01"
+  post check success "all local steps passed on the build VM"
 elif [ $ALL_OK = 1 ]; then
   post check pending "partial run ($STEPS): not a full pass"
 else

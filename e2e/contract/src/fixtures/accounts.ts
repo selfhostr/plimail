@@ -43,7 +43,7 @@ export default defineFixtures({
       legacySkip: 'new route (#259): the old backend has none',
     },
     {
-      // JMAP (docs/JMAP-PLAN.md): refused before any discovery when there is nothing to sign in with.
+      // JMAP (the JMAP plan): refused before any discovery when there is nothing to sign in with.
       name: 'jmap without a secret',
       body: (ctx) => ({ protocol: 'jmap', email_address: ctx.env.mail.address }),
       expectStatus: 400,

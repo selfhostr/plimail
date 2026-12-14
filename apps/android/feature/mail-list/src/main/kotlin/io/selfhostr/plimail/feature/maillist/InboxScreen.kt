@@ -125,7 +125,7 @@ fun InboxRoute(
     InboxScreen(state, actions, onTab)
 }
 
-/** The mail list of docs/design/mobile/Inbox.dc.html, with the gestures of its README. */
+/** The mail list of the mobile mockup Inbox, with the gestures of its README. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InboxScreen(state: InboxUiState, actions: InboxActions, onTab: (MainTab) -> Unit = {}) {

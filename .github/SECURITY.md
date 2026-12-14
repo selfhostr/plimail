@@ -48,13 +48,12 @@ Out of scope:
 
 ## Running your own instance
 
-A few settings matter most. The [self-hosting guide](docs/self-hosting.md) and
-[configuration reference](docs/CONFIG.md) have the details; [security](docs/security.md) explains the threat
-model.
+A few settings matter most. The [documentation](https://selfhostr.io/plimail/docs/) and the
+[configuration reference](https://selfhostr.io/plimail/docs/configuration/) have the details.
 
 - Put a reverse proxy with HTTPS in front, publish the port on a private address only, and set
   `TRUST_PROXY_HOPS` to the number of proxies in front of the API. See
-  [reverse proxy](docs/self-hosting.md#reverse-proxy-and-trust_proxy_hops).
+  [installation guide](https://selfhostr.io/plimail/docs/install/).
 - Keep the Content-Security-Policy and the other security headers the server sends. Do not strip or
   loosen them in your proxy.
 - Leave `ALLOW_PRIVATE_IMAP_HOSTS` off unless you need mail servers on private addresses or non-standard

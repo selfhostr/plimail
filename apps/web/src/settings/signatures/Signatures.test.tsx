@@ -51,7 +51,7 @@ describe('Réglages > Signatures: bibliothèque', () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]?.textContent).toContain('Perso');
     expect(rows[0]?.textContent).toContain('Noé À bientôt');
-    expect(rows[1]?.textContent).toContain('Noé Lauper selfhostr');
+    expect(rows[1]?.textContent).toContain('Noé Martin selfhostr');
     expect(list.querySelector('p, strong')).toBeNull();
     expect(rows[0]?.textContent).toContain('Utilisée par 1');
     expect(rows[1]?.textContent).toContain('Inutilisée');
@@ -244,7 +244,7 @@ describe('Réglages > Signatures: bibliothèque', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
     await waitFor(() => expect(nestedDialog()).toBeNull());
     const row = (await within(library).findByText('Bureau')).closest('li');
-    expect(row?.textContent).toContain('Noé Lauper selfhostr');
+    expect(row?.textContent).toContain('Noé Martin selfhostr');
   });
 
   it('asks before deleting, names who uses the signature, and unassigns them', async () => {

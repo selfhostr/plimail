@@ -1,7 +1,7 @@
 // What this package needs from the outside, injected by apps/api. Nothing here depends on packages/imap:
 // the mailbox calls are declared locally and listed in the PR for the MailEngine freeze (issue #3).
 
-/** A message on the server, as the UID and Message-ID checks of AGENTS.md need it. */
+/** A message on the server, as the UID and Message-ID checks of the engineering rules need it. */
 /** `messageId` null: the engine checks date, sender and subject of the row instead (INV-01). */
 export type MailboxRef = { accountId: string; folder: string; uid: number; messageId: string | null };
 

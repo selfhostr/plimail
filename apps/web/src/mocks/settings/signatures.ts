@@ -25,7 +25,7 @@ function initialSignatures(): Sig[] {
     {
       id: WORK,
       name: 'Travail',
-      html: '<p><strong>Noé Lauper</strong></p><p>selfhostr</p>',
+      html: '<p><strong>Noé Martin</strong></p><p>selfhostr</p>',
       created_at: T,
       updated_at: T,
     },

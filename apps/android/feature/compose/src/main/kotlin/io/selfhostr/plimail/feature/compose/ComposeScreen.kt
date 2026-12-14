@@ -187,7 +187,7 @@ fun ComposeRoute(mode: ComposeMode, sourceId: String?, onClose: () -> Unit, init
     ComposeScreen(state, actions)
 }
 
-/** The composer of docs/design/mobile/Compose.dc.html. */
+/** The composer of the mobile mockup Compose. */
 @Composable
 fun ComposeScreen(state: ComposeUiState, actions: ComposeActions) {
     val colors = PlimailTheme.colors

@@ -1,6 +1,6 @@
 // The environment variables the server reads, for `--check-config` to spot typos. The test in
 // envExample.test.ts fails when production code reads a variable that is missing here, from
-// docs/CONFIG.md or from .env.example, so the three stay in step.
+// the configuration reference (https://selfhostr.io/plimail/docs/configuration/) or from .env.example, so the three stay in step.
 
 export const KNOWN_ENV = [
   'SESSION_SECRET',

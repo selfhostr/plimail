@@ -24,7 +24,7 @@ object Radius {
     val block = 10.dp
     val card = 12.dp
 
-    /** Mobile mockups (docs/design/mobile): text fields 12, large buttons 14. */
+    /** Mobile mockups (the mobile mockups): text fields 12, large buttons 14. */
     val field = 12.dp
     val button = 14.dp
 }
@@ -49,7 +49,7 @@ object Size {
     val avatar = 28.dp
     val icon = 18.dp
 
-    /** Touch targets: 44 at least (docs/design/mobile/README.md); 48 for list rows and icon buttons. */
+    /** Touch targets: 44 at least (the mobile design notes); 48 for list rows and icon buttons. */
     val touch = 48.dp
 
     /** Mobile mockups: a text field is 50 high, a large button 52. */

@@ -2,7 +2,7 @@
 // from IMAP when the pending list needs it. Like a reaction, an invitation is only a reading of a
 // message that stays where it is: nothing here moves, flags or deletes mail.
 //
-// Ported from the old backend's services/mailInvites.js (written by laupernoe). Changes: Kysely
+// Ported from the old backend's services/mailInvites.js. Changes: Kysely
 // instead of raw SQL, the retry and in-flight state belongs to a MailInvites instance, and the IMAP
 // read goes through InvitePartReader, declared here until MailEngine (contract, issue #3) has a
 // method for it, instead of the old engine's fetchMultipleAttachments.

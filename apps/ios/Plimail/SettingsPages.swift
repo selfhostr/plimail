@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 
 // The settings pages the API lets a phone manage: signatures, notifications (preview, per account, quiet hours),
-// the lock and the PGP keys. docs/design/mobile/Settings.dc.html.
+// the lock and the PGP keys. the mobile mockup Settings.
 
 /// A grouped page of the settings: the canvas, a title in the bar, rows in cards.
 private struct SettingsPage<Content: View>: View {

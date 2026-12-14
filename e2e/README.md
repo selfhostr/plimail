@@ -1,7 +1,7 @@
 # e2e
 
 Tests that need a running backend and the mail lab. They are not part of `pnpm test`: they
-run at the validation gates (`docs/PLAN.md`).
+run at the validation gates (`the V1 plan`).
 
 | Path        | What                                                                                                                                          |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -292,7 +292,7 @@ COMPOSE_PROJECT_NAME=smoke docker compose -f e2e/har/smoke.compose.yml down -v
 
 ## Old/new differential (`diff/`, G2)
 
-G2 (`docs/PLAN.md`) asks for an old/new differential with no unexplained difference and a green
+G2 (`the V1 plan`) asks for an old/new differential with no unexplained difference and a green
 journey. `pnpm diff:g2` runs the three steps and writes its reports to `e2e/diff/out/` (`har.md`,
 `contract.md`, and `g2.md` with both): exit 0 only when the journey is green and every difference is
 explained.
@@ -365,10 +365,6 @@ step alone: `CONTRACT_NEW_BASE_URL=... pnpm --filter @plimail/e2e-contract test:
 internet (`LEGACY_OUTBOUND` in `contract/src/differential.ts`) go to the new one only and are listed as
 not compared. Two recordings at hand: `pnpm --filter @plimail/e2e-diff compare <old.har.json>
 <new.har.json> [--out report.md] [--alias u5=u3]`.
-
-`scripts/shadow-compare.ts` (G3) is the database side of the same question on real accounts: it
-compares UID sets and flags of two databases that share account ids, which the throwaway G2 stacks do
-not (each backend creates its own accounts), so G2 does not run it.
 
 ## Render differential (`diff/src/render.ts`, #25)
 

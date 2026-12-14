@@ -103,8 +103,28 @@ export const ReminderToasts = lazyRouteComponent(
   'ReminderToasts',
 );
 
+// The dialogs and print sheets of the extra mail actions share one chunk. A plain `React.lazy` there crashed the
+// screen with "Failed to fetch dynamically imported module" in a tab opened before a deploy: these reload once.
+export const RuleDialog = lazyRouteComponent(
+  () => import('../screens/mail/actions/ExtraDialogs.tsx'),
+  'RuleDialog',
+);
+export const SourceDialog = lazyRouteComponent(
+  () => import('../screens/mail/actions/ExtraDialogs.tsx'),
+  'SourceDialog',
+);
+export const ThreadPrintSheet = lazyRouteComponent(
+  () => import('../screens/mail/actions/ExtraDialogs.tsx'),
+  'ThreadPrintSheet',
+);
+export const PrintSheet = lazyRouteComponent(
+  () => import('../screens/mail/actions/ExtraDialogs.tsx'),
+  'PrintSheet',
+);
+
 const all = [
   ComposeWindow,
+  SourceDialog,
   ReminderToasts,
   TasksProposal,
   CommandPalette,

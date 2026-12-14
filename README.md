@@ -48,7 +48,6 @@ One Node 22 process: a Hono API (`apps/api`) on port 3000 that also serves the w
 ## Limits
 
 - Alpha, in active development. `main` runs a simulated mail engine until the real one is wired in, and the validation gates against the old backend (G2 to G4) are not passed yet: [status](docs/GATES.md).
-- The web app is not built from this repository. The image copies it from the earlier plimail image ([laupernoe/plimail](https://github.com/laupernoe/plimail)), which is under AGPL-3.0, not MIT.
 - Mail rules, Sieve filters, categories, block list, PGP, contact groups, API tokens, integrations and Google or Microsoft sign-in come after version 1: until then their routes answer empty.
 - One instance per database: rate limits and the event bus live in memory.
 - No HTTPS of its own: put a reverse proxy in front of port 3000.

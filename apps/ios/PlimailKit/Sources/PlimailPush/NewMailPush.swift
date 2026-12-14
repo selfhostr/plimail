@@ -33,6 +33,12 @@ public struct MailLink: Equatable, Hashable, Sendable {
 
     static let accountKey = "plimailAccountId"
     static let messageKey = "plimailMessageId"
+    public static let folderKey = "plimailFolder"
+
+    /// The folder a notification announced its message in, when the extension recorded it.
+    public static func folder(in userInfo: [AnyHashable: Any]) -> String? {
+        (userInfo[folderKey] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    }
 
     public init?(accountId: String, messageId: String) {
         guard UUID(uuidString: accountId) != nil, UUID(uuidString: messageId) != nil else { return nil }
@@ -59,6 +65,8 @@ public struct MailNotification: Equatable, Sendable {
     /// The unread INBOX count over the enabled accounts, when the server could read it.
     public var badge: Int?
     public var link: MailLink?
+    /// The folder the mail arrived in, kept in the notification so that a move can be told from a read later.
+    public var folder: String?
 
     /// `UNNotificationCategory` of a new mail: its "Marquer comme lu" action.
     public static let category = "new_mail"
@@ -91,9 +99,14 @@ public struct MailNotification: Equatable, Sendable {
         threadIdentifier = "account:\(push.accountId.lowercased())"
         badge = push.unreadCount.map { max($0, 0) }
         link = MailLink(accountId: push.accountId, messageId: push.messageId)
+        folder = push.folder
     }
 
-    public init(title: String, subtitle: String, body: String, threadIdentifier: String, badge: Int?, link: MailLink?) {
+    public init(
+        title: String, subtitle: String, body: String, threadIdentifier: String, badge: Int?, link: MailLink?,
+        folder: String? = nil
+    ) {
+        self.folder = folder
         self.title = title
         self.subtitle = subtitle
         self.body = body

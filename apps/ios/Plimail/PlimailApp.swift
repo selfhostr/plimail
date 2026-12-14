@@ -69,7 +69,12 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .background: model.didLeave()
-            case .active: Task { await model.didReturn(); await PushCenter.shared.refreshBadge() }
+            case .active:
+                Task {
+                    await model.didReturn()
+                    await PushCenter.shared.clearStale()
+                    await PushCenter.shared.refreshBadge()
+                }
             default: break
             }
         }

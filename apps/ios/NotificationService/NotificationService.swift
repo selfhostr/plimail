@@ -57,6 +57,8 @@ final class NotificationService: UNNotificationServiceExtension {
         if let link = shown.link {
             for (key, value) in link.userInfo { userInfo[key] = value }
             content.targetContentIdentifier = link.messageId
+            // Where it arrived: a later move out of that folder takes the notification off the screen.
+            if let folder = shown.folder { userInfo[MailLink.folderKey] = folder }
         }
         content.userInfo = userInfo
         contentHandler(content)

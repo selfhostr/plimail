@@ -35,6 +35,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return [.banner, .list, .badge]
     }
 
+    /// The instance's silent push (`mail_changed`): mail was read, moved or deleted on another device. Runs in the
+    /// background for a few seconds; a phone where the app was force-quit gets nothing, and the app clears on return.
+    nonisolated func application(
+        _ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]
+    ) async -> UIBackgroundFetchResult {
+        guard SilentPush.isMailChanged(userInfo: userInfo) else { return .noData }
+        return await PushCenter.shared.clearStale() ? .newData : .noData
+    }
+
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         guard let link = MailLink(userInfo: response.notification.request.content.userInfo) else { return }
         await Self.respond(response.actionIdentifier, to: link)
@@ -191,6 +200,42 @@ final class PushCenter {
         default:
             break
         }
+    }
+
+    /// Takes off the screen the notifications of mail that is gone, read, or no longer in the folder it arrived in.
+    /// Each message is looked up on the server; one that cannot be (offline, an error) keeps its notification, so a
+    /// new mail is never removed by mistake. True when something was removed.
+    @discardableResult
+    func clearStale(client: PlimailClient? = nil) async -> Bool {
+        guard let client = client ?? self.client ?? AppModel.savedClient(), client.hasCredential else { return false }
+        let center = UNUserNotificationCenter.current()
+        let delivered = await center.deliveredNotifications()
+            .compactMap { DeliveredMail(identifier: $0.request.identifier, userInfo: $0.request.content.userInfo) }
+        // A bounded look-up: the newest ones are what a lock screen shows.
+        let ids = Array(Set(delivered.map(\.link.messageId)).prefix(40))
+        guard !ids.isEmpty else { return false }
+        var states: [String: MailState] = [:]
+        await withTaskGroup(of: (String, MailState).self) { group in
+            for id in ids {
+                group.addTask {
+                    do {
+                        let detail = try await client.message(id: id)
+                        return (id, detail.isRead ? .read : .unread(folder: detail.folder))
+                    } catch PlimailError.rejected("notFound", _) {
+                        return (id, .gone)
+                    } catch {
+                        return (id, .unknown)
+                    }
+                }
+            }
+            for await (id, state) in group { states[id] = state }
+        }
+        let stale = StaleNotifications.identifiers(delivered: delivered, states: states)
+        guard !stale.isEmpty else { return false }
+        center.removeDeliveredNotifications(withIdentifiers: stale)
+        WidgetFeed.shared.mailChanged()
+        await refreshBadge(client: client)
+        return true
     }
 
     /// The icon's badge after a read: the unread INBOX count of the API, else one less than shown, never below 0.

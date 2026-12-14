@@ -29,7 +29,7 @@ async function openReply(page: Page) {
 async function openAssistant(page: Page, reply: ReturnType<Page['getByRole']>) {
   await reply.getByRole('button', { name: "Assistant IA" }).click();
   const first = page.getByRole('dialog', { name: 'Assistant IA' }).getByRole('menuitem').first();
-  await expect(first).toContainText('Assistant');
+  await expect(first).toContainText("Demander à l'assistant");
   await first.click();
 }
 

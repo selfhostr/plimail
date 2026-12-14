@@ -7,7 +7,7 @@ export const ta: Shape<typeof fr> = {
   askPlaceholder: 'Ask something about this email…',
   draftLabel: 'Write from a few words',
   draftPlaceholder: 'A few words about what you want to write…',
-  assistantItem: { label: 'Assistant', hint: 'A conversation in the right-hand column' },
+  assistantItem: { label: "Ask the assistant", hint: 'A conversation beside the draft' },
   search: {
     button: 'Search with AI',
     title: 'Search my mail',
@@ -26,13 +26,6 @@ export const ta: Shape<typeof fr> = {
     none: 'No email found.',
     noSender: '(unknown sender)',
     attachment: ', with attachment',
-  },
-  read: {
-    summarize: { label: 'Summarize', hint: 'The key points of the thread in 3 lines' },
-    reply: { label: 'Write a reply', hint: 'A draft to review before sending' },
-    translate: { label: 'Translate', hint: 'Into the language of your choice' },
-    tasks: { label: 'Extract tasks', hint: 'Dates, requests, appointments' },
-    event: { label: 'Add to calendar', hint: 'If the email mentions an appointment' },
   },
   write: {
     improve: { label: 'Improve', hint: 'Clearer, without changing the meaning' },

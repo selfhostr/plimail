@@ -7,7 +7,7 @@ export const ta: Shape<typeof fr> = {
   askPlaceholder: 'Etwas zu dieser E-Mail fragen…',
   draftLabel: 'Aus ein paar Worten schreiben',
   draftPlaceholder: 'Ein paar Worte dazu, was geschrieben werden soll…',
-  assistantItem: { label: 'Assistent', hint: 'Ein Gespräch in der rechten Spalte' },
+  assistantItem: { label: "Den Assistenten fragen", hint: 'Ein Gespräch neben dem Entwurf' },
   search: {
     button: 'Mit KI suchen',
     title: 'In meinen E-Mails suchen',
@@ -30,13 +30,6 @@ export const ta: Shape<typeof fr> = {
     none: 'Keine E-Mail gefunden.',
     noSender: '(unbekannter Absender)',
     attachment: ', mit Anhang',
-  },
-  read: {
-    summarize: { label: 'Zusammenfassen', hint: 'Die wichtigsten Punkte der Unterhaltung in 3 Zeilen' },
-    reply: { label: 'Antwort verfassen', hint: 'Ein Entwurf zur Durchsicht vor dem Senden' },
-    translate: { label: 'Übersetzen', hint: 'In die Sprache der Wahl' },
-    tasks: { label: 'Aufgaben extrahieren', hint: 'Termine, Anfragen, Verabredungen' },
-    event: { label: 'Zum Kalender hinzufügen', hint: 'Falls die E-Mail einen Termin erwähnt' },
   },
   write: {
     improve: { label: 'Verbessern', hint: 'Klarer, ohne die Bedeutung zu ändern' },

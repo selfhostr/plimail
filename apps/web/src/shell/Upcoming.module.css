@@ -127,7 +127,7 @@
   flex-shrink: 0;
   width: 8px;
   height: 8px;
-  margin-top: 5px;
+  margin-top: 4px;
   border-radius: var(--radius-round);
   background: var(--event-color, var(--c-ink-2));
 }

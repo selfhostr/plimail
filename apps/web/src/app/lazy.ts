@@ -56,10 +56,6 @@ export const AssistantDock = lazyRouteComponent(
   () => import('../screens/ai/AssistantDock.tsx'),
   'AssistantDock',
 );
-export const ReadAssistantHost = lazyRouteComponent(
-  () => import('../screens/ai/ReadAssistant.tsx'),
-  'ReadAssistantHost',
-);
 // The files at the foot of a mail and the seal of their analysis: only a mail with files shows them.
 export const AttachmentBlock = lazyRouteComponent(
   () => import('../screens/mail/attachments/AttachmentBlock.tsx'),
@@ -84,8 +80,6 @@ export const CommandPalette = lazyRouteComponent(
 );
 export const ShortcutsHelp = lazyRouteComponent(() => import('../help/ShortcutsHelp.tsx'), 'ShortcutsHelp');
 
-export const TasksProposal = lazyRouteComponent(() => import('../screens/ai/Proposals.tsx'), 'TasksProposal');
-export const EventProposal = lazyRouteComponent(() => import('../screens/ai/Proposals.tsx'), 'EventProposal');
 
 // Écrire is in the preload too: a tab opened before a deploy then still has it, though the server no longer
 // serves the chunk its build names. A chunk that is gone when first needed reloads the page once.
@@ -106,7 +100,6 @@ export const ReminderToasts = lazyRouteComponent(
 const all = [
   ComposeWindow,
   ReminderToasts,
-  TasksProposal,
   CommandPalette,
   ShortcutsHelp,
   CalendarScreen,
@@ -129,7 +122,6 @@ const all = [
   IcsAttachmentButton,
   AttachmentBlock,
   ScanBadge,
-  ReadAssistantHost,
   AssistantDock,
   PgpHost,
   AddAccountFlow,

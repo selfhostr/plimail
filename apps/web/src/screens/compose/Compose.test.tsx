@@ -397,7 +397,7 @@ describe('the assistant in compose', () => {
 
     async function openChat(pane: HTMLElement) {
       const dialog = await openAssistant(pane);
-      await userEvent.click(within(dialog).getByRole('menuitem', { name: /^Assistant/ }));
+      await userEvent.click(within(dialog).getByRole('menuitem', { name: /^Demander à l'assistant/ }));
       return screen.findByRole('region', { name: 'Assistant' });
     }
     const field = (chat: HTMLElement) =>
@@ -409,7 +409,7 @@ describe('the assistant in compose', () => {
       const dialog = await openAssistant(pane);
       const items = within(dialog).getAllByRole('menuitem');
       expect(items.map((i) => i.textContent?.split(/(?=Une conversation)/)[0])).toEqual([
-        '❝Assistant',
+        expect.stringMatching(/^❝Demander à l'assistant/),
         expect.stringMatching(/^✦Améliorer/),
         expect.stringMatching(/^−Raccourcir/),
         expect.stringMatching(/^✓Corriger/),

@@ -14,6 +14,7 @@ export const part1: Pick<
   | 'today'
   | 'tomorrow'
   | 'profile'
+  | 'assistant'
   | 'apps'
   | 'mail'
   | 'calendar'
@@ -51,6 +52,7 @@ export const part1: Pick<
   today: 'Today',
   tomorrow: 'Tomorrow',
   profile: 'Profile and settings',
+  assistant: 'Assistant',
   apps: 'Apps',
   mail: 'Mail',
   calendar: 'Calendar',

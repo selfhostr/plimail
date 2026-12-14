@@ -8,6 +8,9 @@ import { tc } from './moreStrings.ts';
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
+/** A ring of the presets' hues: the picker's face until a colour of its own is chosen. */
+const RING = `conic-gradient(${[...SWATCHES, SWATCHES[0]].join(', ')})`;
+
 /** `#RRGGBB` for the native input, which accepts nothing else. */
 function inputValue(color: string): string {
   return HEX.test(color) ? color.toLowerCase() : '#4b6bff';
@@ -47,8 +50,8 @@ export function ColorChoice({
         </label>
       ))}
       <label
-        className={`${c.swatch} ${c.custom}`}
-        style={custom ? { background: inputValue(current) } : undefined}
+        className={c.swatch}
+        style={{ background: custom ? inputValue(current) : RING }}
         data-on={custom || undefined}
         data-custom=""
       >

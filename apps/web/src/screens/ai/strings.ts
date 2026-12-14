@@ -7,7 +7,7 @@ export const ta = defineStrings('screens.ai.strings.ta', {
   askPlaceholder: 'Demander quelque chose sur ce mail…',
   draftLabel: 'Rédiger à partir de quelques mots',
   draftPlaceholder: 'Quelques mots sur ce que vous voulez écrire…',
-  assistantItem: { label: 'Assistant', hint: 'Une conversation dans la colonne de droite' },
+  assistantItem: { label: "Demander à l'assistant", hint: 'Une conversation à côté du brouillon' },
   search: {
     button: "Chercher avec l'IA",
     title: 'Chercher dans mes mails',
@@ -30,13 +30,6 @@ export const ta = defineStrings('screens.ai.strings.ta', {
     none: 'Aucun mail trouvé.',
     noSender: '(expéditeur inconnu)',
     attachment: ', avec pièce jointe',
-  },
-  read: {
-    summarize: { label: 'Résumer', hint: 'Les points clés du fil en 3 lignes' },
-    reply: { label: 'Rédiger une réponse', hint: 'Un brouillon à relire avant envoi' },
-    translate: { label: 'Traduire', hint: 'Dans la langue de votre choix' },
-    tasks: { label: 'Extraire les tâches', hint: 'Dates, demandes, rendez-vous' },
-    event: { label: 'Ajouter à l’agenda', hint: 'Si le mail parle d’un rendez-vous' },
   },
   write: {
     improve: { label: 'Améliorer', hint: 'Plus clair, sans changer le sens' },

@@ -33,12 +33,8 @@
   pointer-events: none;
 }
 
-/* The picker: a ring of hues until a colour of its own is chosen. The native input covers the circle, invisible,
-   so a press on it opens the system's picker. */
-.custom {
-  background: conic-gradient(#ef5b5b, #f2b033, #2fd17c, #2cc4d6, #4b6bff, #a36bff, #ff7ab8, #ef5b5b);
-}
-
+/* The picker: a ring of hues until a colour of its own is chosen (set inline, from the presets). The native input
+   covers the circle, invisible, so a press on it opens the system's picker. */
 .native {
   position: absolute;
   inset: 0;

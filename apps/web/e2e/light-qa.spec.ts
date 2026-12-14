@@ -80,19 +80,6 @@ const screens: Screen[] = [
     },
   },
   {
-    name: 'mail-ai-menu',
-    path: `/mail?m=${THREAD}`,
-    ready: async (page) => {
-      await expect(
-        page.frameLocator('iframe[title="Contenu du mail"]').getByText('On peut le lancer ce soir'),
-      ).toBeVisible();
-    },
-    act: async (page) => {
-      await page.getByRole('button', { name: 'Assistant IA', exact: true }).click();
-      await expect(page.getByRole('dialog').first()).toBeVisible();
-    },
-  },
-  {
     name: 'calendar-week',
     path: '/calendar?week=2026-11-30',
     ready: heading(/./),

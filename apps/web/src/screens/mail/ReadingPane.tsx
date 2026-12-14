@@ -31,9 +31,7 @@ import { api, useAccounts } from '../../app/api.ts';
 import {
   AttachmentBlock,
   InvitationCard,
-  load,
   PgpHost,
-  ReadAssistantHost,
   ScanBadge,
 } from '../../app/lazy.ts';
 import { prefersReducedMotion } from '../../motion/reduced.ts';
@@ -45,7 +43,6 @@ import { type NotifyMenuKey, useNotifyMenu } from '../../settings/notifications/
 import { usePatchPreferences } from '../../settings/prefs.ts';
 import { t } from '../../strings.ts';
 import { usePublishDockMail } from '../ai/dock.ts';
-import { textToParagraphs } from '../compose/mailto.ts';
 import { openCompose } from '../compose/store.ts';
 import { AttachmentPreview } from './AttachmentPreviewLazy.tsx';
 import { type ExtraKey, extraItems, printItems, useExtra, useIsJunk } from './actions/ExtraHost.tsx';
@@ -190,10 +187,6 @@ export function ReadingPane(props: Props) {
   const detail = message.data?.id === id ? message.data : undefined;
   // The Assistant column talks about the message shown here.
   usePublishDockMail(detail ? { id: detail.id, subject: detail.subject } : null);
-  // The assistant is a chunk of its own: asked for as soon as a message is, so that it is there before the message.
-  useEffect(() => {
-    if (id) void load(ReadAssistantHost);
-  }, [id]);
 
   // Opening a message marks it read as the user's setting says (Réglages > Général).
   const { actions } = props;
@@ -225,33 +218,7 @@ export function ReadingPane(props: Props) {
       ) : !detail ? (
         <LoadingArticle />
       ) : (
-        // "Rédiger une réponse" opens Écrire on a reply that starts with the assistant's text. The assistant is
-        // a lazy chunk: until it is there the pane shows the skeleton, not the message. A message shown meanwhile
-        // would be unmounted and mounted again when the chunk arrives (a Suspense fallback and its content are
-        // different places in the tree), which closes a menu opened in that gap and reloads the body frame.
-        <Suspense fallback={<LoadingArticle />}>
-          <ReadAssistantHost
-            key={detail.id}
-            message={{ id: detail.id, messageId: detail.message_id }}
-            onReplyDraft={(text) =>
-              openCompose({
-                mode: 'reply',
-                messageId: detail.id,
-                prefill: { html: textToParagraphs(text), text },
-              })
-            }
-          >
-            {(assistant) => (
-              <Conversation
-                key={detail.id}
-                detail={detail}
-                ai={assistant.panel}
-                aiMenu={assistant.menu}
-                {...props}
-              />
-            )}
-          </ReadAssistantHost>
-        </Suspense>
+        <Conversation key={detail.id} detail={detail} {...props} />
       )}
     </section>
   );
@@ -283,7 +250,6 @@ const isMenuKey = (key: unknown): key is MenuKey => MENU_KEYS.includes(String(ke
 
 function Toolbar({
   detail,
-  ai,
   actions,
   onArchive,
   onDelete,
@@ -293,7 +259,7 @@ function Toolbar({
   now,
   threadId,
   ownAddresses,
-}: Props & { detail: Detail; ai: ReactNode }) {
+}: Props & { detail: Detail }) {
   const entry = entryOfDetail(detail);
   const extra = useExtra();
   const labels = useLabels();
@@ -372,7 +338,6 @@ function Toolbar({
           </Menu>
         </Popover>
       </MenuTrigger>
-      {ai}
       <IconButton aria-label={m.archive} icon={<IconArchive />} onPress={() => onArchive(entry)} />
       <IconButton aria-label={m.delete} icon={<IconTrash />} onPress={() => onDelete(entry)} />
       <span ref={anchor} className={s.anchor}>
@@ -493,8 +458,8 @@ function byNewest<T extends { date: string | null }>(list: T[]): T[] {
  * first, the open mail in a card, then the older ones folded to a line each. A mail of the conversation that was
  * unread when it was opened is open from the start; a click on the timeline scrolls to a mail and opens it.
  */
-function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: ReactNode }) {
-  const { detail, ai, aiMenu, threadId, unified, now, ownAddresses, actions } = props;
+function Conversation(props: Props & { detail: Detail }) {
+  const { detail, threadId, unified, now, ownAddresses, actions } = props;
   const thread = useThread(threadId, unified);
   const hidden = useHiddenIds();
   const others = (thread.data?.messages ?? []).filter(
@@ -610,8 +575,7 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
           m={detail}
           primary
           count={timeline ? 1 : props.threadCount}
-          ai={ai}
-          toolbar={<Toolbar key={detail.id} {...props} detail={detail} ai={aiMenu} />}
+          toolbar={<Toolbar key={detail.id} {...props} detail={detail} />}
         />
       </div>
       {older.length > 0 ? (
@@ -779,7 +743,6 @@ type MessageProps = Props & {
   primary: boolean;
   count: number;
   onFold?: () => void;
-  ai?: ReactNode;
   /** The open message's actions, in its own header. */
   toolbar?: ReactNode;
 };
@@ -802,7 +765,6 @@ function MessageContent({
   primary,
   count,
   onFold,
-  ai,
   toolbar,
   ownAddresses,
   now,
@@ -1063,7 +1025,6 @@ function MessageContent({
           </span>
         </section>
       ) : null}
-      {ai}
       <Suspense fallback={null}>
         <InvitationCard messageId={m.id} />
       </Suspense>

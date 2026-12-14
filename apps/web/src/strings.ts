@@ -12,6 +12,7 @@ export const t = defineStrings('shell', {
   today: "Aujourd'hui",
   tomorrow: 'Demain',
   profile: 'Profil et réglages',
+  assistant: 'Assistant',
   apps: 'Applications',
   mail: 'Courrier',
   calendar: 'Agenda',

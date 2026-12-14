@@ -62,8 +62,12 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  /* A circle of up to 28 px that shrinks with its column: seven of them at a fixed 28 px overflowed the narrowest
+     left column (200 px) and overlapped. The cell is 1fr wide, the height follows the width. */
+  width: 100%;
+  max-width: 28px;
+  height: auto;
+  aspect-ratio: 1;
   padding: 0;
   border: 0;
   border-radius: var(--radius-round);

@@ -118,7 +118,7 @@ describe('Règles de Plimail', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Ajouter une action' }));
     await user.selectOptions(
       within(dialog).getByRole('combobox', { name: "Type de l'action 2" }),
-      'Ajouter une étoile',
+      'Suivre',
     );
     await user.click(within(dialog).getByRole('checkbox', { name: /Arrêter les règles suivantes/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Créer' }));

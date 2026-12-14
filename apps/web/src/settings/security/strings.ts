@@ -152,9 +152,9 @@ export const sec = defineStrings('settings.security.strings.sec', {
     lastUsed: (when: string) => `Utilisée ${when}`,
     neverUsed: 'Jamais utilisée',
     revokeTitle: (name: string) => `Déconnecter « ${name} » ?`,
-    revokeBody: "L'application devra se reconnecter avec ton mot de passe.",
+    revokeBody: "L'application devra se reconnecter avec votre mot de passe.",
     gone: "Cet appareil n'est plus connecté.",
-    error: 'Impossible de déconnecter. Réessaie dans un instant.',
+    error: 'Impossible de déconnecter. Réessayez dans un instant.',
   },
   events: {
     title: 'Journal de sécurité',

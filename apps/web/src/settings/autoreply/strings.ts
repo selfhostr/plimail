@@ -47,7 +47,7 @@ export const at = defineStrings('settings.autoreply.strings.at', {
   needBody: 'Écrivez le message de la réponse.',
   needSubject: "Écrivez l'objet de la réponse, ou choisissez « Re : objet reçu ».",
   badDates: 'La date de fin est avant la date de début.',
-  badDays: 'Entrez un nombre de jours de 1 à 30.',
+  badDays: 'Saisissez un nombre de jours de 1 à 30.',
 
   errors: {
     generic: "Impossible d'enregistrer le répondeur. Réessayez dans un instant.",

@@ -354,7 +354,7 @@ describe('actions', () => {
     await userEvent.click(within(poste).getByRole('button', { name: 'Suivre ce mail' }));
     expect(await screen.findByRole('alert')).toHaveProperty(
       'textContent',
-      "L'étoile n'a pas pu être changée.",
+      "Le suivi n'a pas pu être changé.",
     );
     expect(
       within(rowOf(await link(/^La Poste,/)))

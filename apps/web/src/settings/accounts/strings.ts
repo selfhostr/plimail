@@ -3,7 +3,7 @@ import { defineStrings } from '../../i18n/core.ts';
 export const a = defineStrings('settings.accounts.strings.a', {
   oauth: {
     title: 'Connexion par le fournisseur',
-    hint: 'Sans mot de passe : tu confirmes chez le fournisseur, Plimail ne voit jamais ton mot de passe.',
+    hint: 'Sans mot de passe : vous confirmez chez le fournisseur, Plimail ne voit jamais votre mot de passe.',
     close: 'Fermer',
     linked: (email: string) => `${email} est connecté.`,
     syncing: 'Le premier relevé du courrier commence.',
@@ -12,23 +12,23 @@ export const a = defineStrings('settings.accounts.strings.a', {
     reauth: 'Se reconnecter',
     errors: {
       not_configured: "Ce serveur n'offre pas cette connexion. Demande à son administrateur.",
-      user_switched: 'Un autre utilisateur est actif dans ce navigateur. Recharge la page et réessaie.',
-      locked: "L'écran est verrouillé. Déverrouille-le, puis réessaie.",
+      user_switched: 'Un autre utilisateur est actif dans ce navigateur. Rechargez la page et réessayez.',
+      locked: "L'écran est verrouillé. Déverrouillez-le, puis réessayez.",
       account_not_found: "Ce compte n'existe plus ou n'utilise pas ce fournisseur.",
-      session: 'Ta session a expiré. Reconnecte-toi à Plimail, puis réessaie.',
+      session: 'Votre session a expiré. Reconnectez-vous à Plimail, puis réessayez.',
       state: 'Cette connexion a expiré ou a déjà servi. Recommence depuis Plimail.',
-      denied: "Tu as refusé l'accès chez le fournisseur. Rien n'a été ajouté.",
-      provider: "Le fournisseur n'a pas accordé l'accès. Réessaie dans un instant.",
+      denied: "Vous avez refusé l'accès chez le fournisseur. Rien n'a été ajouté.",
+      provider: "Le fournisseur n'a pas accordé l'accès. Réessayez dans un instant.",
       exchange: 'Le fournisseur a refusé de finaliser la connexion. Recommence depuis Plimail.',
       identity: "L'identité renvoyée par le fournisseur n'a pas pu être vérifiée.",
       no_refresh_token:
-        "Le fournisseur n'a pas donné d'accès durable. Retire Plimail des applications autorisées de ton compte, puis recommence.",
+        "Le fournisseur n'a pas donné d'accès durable. Retirez Plimail des applications autorisées de votre compte, puis recommencez.",
       scope:
         "L'accès au courrier n'a pas été coché chez le fournisseur. Recommence et accepte l'accès au courrier.",
       exists:
-        'Tu as déjà ce compte avec un mot de passe. Supprime-le avant de le reconnecter par le fournisseur.',
-      limit: 'Trop de comptes ou trop de tentatives. Réessaie plus tard.',
-      failed: "La connexion n'a pas abouti. Réessaie dans un instant.",
+        'Vous avez déjà ce compte avec un mot de passe. Supprimez-le avant de le reconnecter par le fournisseur.',
+      limit: 'Trop de comptes ou trop de tentatives. Réessayez plus tard.',
+      failed: "La connexion n'a pas abouti. Réessayez dans un instant.",
       wrongAccount: (signedInAs: string, expected: string) =>
         `Tu t'es connecté en tant que ${signedInAs}, pas ${expected}. Recommence avec le bon compte.`,
     },
@@ -74,9 +74,9 @@ export const a = defineStrings('settings.accounts.strings.a', {
   verify: {
     title: (email: string) => `Vérifier ${email}`,
     intro: (email: string) =>
-      `Plimail envoie un code à ${email} pour s'assurer que cette adresse est bien la tienne. Le partage d'agendas avec cette adresse en dépend.`,
+      `Plimail envoie un code à ${email} pour s'assurer que cette adresse est bien la vôtre. Le partage d'agendas avec cette adresse en dépend.`,
     sent: (email: string) =>
-      `Un code a été envoyé à ${email}. Saisis-le ci-dessous (il reste valable 30 minutes).`,
+      `Un code a été envoyé à ${email}. Saisissez-le ci-dessous (il reste valable 30 minutes).`,
     send: 'Envoyer le code',
     resend: 'Renvoyer un code',
     confirm: 'Vérifier',
@@ -84,14 +84,14 @@ export const a = defineStrings('settings.accounts.strings.a', {
     errors: {
       system_email_unavailable:
         "L'envoi de mails du serveur n'est pas configuré. Demande à son administrateur de le faire.",
-      verification_send_failed: "Le code n'a pas pu être envoyé. Réessaie plus tard.",
+      verification_send_failed: "Le code n'a pas pu être envoyé. Réessayez plus tard.",
       verification_rate_limited: "Un code vient d'être envoyé. Attends un peu avant d'en demander un autre.",
       already_verified: 'Cette adresse est déjà vérifiée.',
       invalid_address: "L'adresse de ce compte n'est pas une adresse e-mail valide.",
       verification_code_invalid: "Ce code n'est pas le bon.",
       verification_not_pending: 'Aucun code en attente pour cette adresse. Demandes-en un nouveau.',
       verification_attempts: 'Trop de codes erronés. Demandes-en un nouveau.',
-      default: "L'action a échoué. Réessaie dans un instant.",
+      default: "L'action a échoué. Réessayez dans un instant.",
     } as Record<string, string>,
   },
   codes: {

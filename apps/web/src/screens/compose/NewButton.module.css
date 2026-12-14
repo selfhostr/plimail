@@ -1,4 +1,4 @@
-/* One primary button in two parts: the action and, after a hairline, the chevron for its menu. */
+/* One primary button in two parts: the action and, after a hairline, the icon that opens Écrire in a window of its own. */
 .split {
   display: flex;
   flex-shrink: 0;

@@ -210,8 +210,6 @@ export const part1: Pick<
     emoji: 'Emoji',
     emojiFailed: 'Impossibile caricare le emoji.',
     popOut: 'Apri in una nuova finestra',
-    newInWindow: 'Scrivi in una nuova finestra',
-    composeMenu: 'Opzioni nuovo messaggio',
     windowLabel: 'Finestra di scrittura',
     moreOptions: 'Altre opzioni',
     minimize: 'Riduci a icona',

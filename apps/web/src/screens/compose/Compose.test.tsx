@@ -104,7 +104,7 @@ describe('compose', () => {
     }
     expect(within(pane).queryByRole('combobox', { name: 'Cc' })).toBeNull();
     // The assistant is live, its button in the foot of the window with its name written, none in the header;
-    // the own-window entry is in the chevron menu (ComposeWindow.test).
+    // the own-window button is the icon beside Écrire.
     const ai = within(pane).getByRole('button', { name: "Rédiger avec l'IA" });
     expect(ai.getAttribute('aria-disabled')).toBeNull();
     expect(ai.textContent).toBe('IA');
@@ -656,11 +656,12 @@ describe('the sender picker', () => {
 });
 
 describe('Écrire in a window of its own', () => {
-  it('the chevron of Écrire offers it, and opens an empty message there', async () => {
+  it('the icon beside Écrire opens an empty message there at once, with no menu', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue({} as Window);
     await renderApp('/mail');
-    await userEvent.click(screen.getByRole('button', { name: 'Options du nouveau message' }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Écrire dans une nouvelle fenêtre' }));
+    expect(screen.queryByRole('button', { name: 'Options du nouveau message' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Ouvrir dans une nouvelle fenêtre' }));
+    expect(screen.queryByRole('menu')).toBeNull();
     expect(open).toHaveBeenCalledTimes(1);
     expect(String(open.mock.calls[0]?.[0])).toBe('/compose?new=1');
     // the floating window did not open here

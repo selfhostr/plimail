@@ -210,8 +210,6 @@ export const part1: Pick<
     emoji: 'Emoji',
     emojiFailed: "Couldn't load emoji.",
     popOut: 'Open in a new window',
-    newInWindow: 'Compose in a new window',
-    composeMenu: 'New message options',
     windowLabel: 'Compose window',
     moreOptions: 'More options',
     minimize: 'Minimize',

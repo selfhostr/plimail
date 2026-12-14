@@ -37,7 +37,7 @@ struct MailboxesSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                ScreenTitle(text: String(localized: "Boîtes"))
+                ScreenTitle(text: String(localized: "Boîtes et dossiers"))
                 Spacer()
                 Button("Terminé") { dismiss() }
                     .plimailFont(15)

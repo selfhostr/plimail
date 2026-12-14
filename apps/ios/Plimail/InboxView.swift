@@ -78,7 +78,7 @@ enum Removal: Equatable {
     case wake
     /// Reported as spam (`mail.markSpam`): the server moves it to Junk.
     case spam
-    /// "Pas un spam" (`mail.markHam`): the server moves it back to the inbox.
+    /// "Pas indésirable" (`mail.markHam`): the server moves it back to the inbox.
     case notSpam
 }
 
@@ -355,10 +355,10 @@ struct InboxView: View {
             .onTapGesture { if selection != nil { toggle(message.id) } else { open(message) } }
             .onLongPressGesture { if selection == nil { selection = [message.id] } }
             .accessibilityAction(named: Text("Ouvrir")) { open(message) }
-            .accessibilityAction(named: Text(message.isRead ? "Marquer comme non lu" : "Marquer comme lu")) {
+            .accessibilityAction(named: Text(message.isRead ? "Marquer non lu" : "Marquer lu")) {
                 setRead(message.id, !message.isRead, sendToServer: true, offerUndo: true)
             }
-            .accessibilityAction(named: Text(message.isStarred ? "Ne plus suivre" : "Suivre")) { toggleStar(message) }
+            .accessibilityAction(named: Text(message.isStarred ? "Retirer l'étoile" : "Étoile")) { toggleStar(message) }
             .accessibilityAction(named: Text("Archiver")) { remove(message, .archive) }
             .accessibilityAction(named: Text("Corbeille")) { remove(message, .trash) }
             .accessibilityAction(named: Text("Sélectionner")) { selection = [message.id] }
@@ -367,7 +367,7 @@ struct InboxView: View {
                 if selection == nil { Button {
                     setRead(message.id, !message.isRead, sendToServer: true, offerUndo: true)
                 } label: {
-                    Label(message.isRead ? "Non lu" : "Lu", systemImage: message.isRead ? "envelope.badge" : "envelope.open")
+                    Label(message.isRead ? "Marquer non lu" : "Marquer lu", systemImage: message.isRead ? "envelope.badge" : "envelope.open")
                 }
                 .tint(Color.info) }
             }
@@ -383,14 +383,14 @@ struct InboxView: View {
                 }
                 .tint(Color.connector)
                 Button { remove(message, inJunk ? .notSpam : .spam) } label: {
-                    Label(inJunk ? "Pas un spam" : "Indésirable", systemImage: inJunk ? "tray.and.arrow.down" : "xmark.bin")
+                    Label(inJunk ? "Pas indésirable" : "Indésirable", systemImage: inJunk ? "tray.and.arrow.down" : "xmark.bin")
                 }
                 .tint(Color.ink3)
                 }
             }
     }
 
-    /// The list is a Junk folder: its mail can be put back with « Pas un spam ».
+    /// The list is a Junk folder: its mail can be put back with « Pas indésirable ».
     private var inJunk: Bool {
         if case .mailbox(let mailbox) = scope { return mailbox.role == .junk }
         return false
@@ -423,7 +423,7 @@ struct InboxView: View {
         return HStack(spacing: 0) {
             SelectionButton(
                 symbol: allRead ? "envelope.badge" : "envelope.open",
-                title: allRead ? String(localized: "Non lu") : String(localized: "Lu"), id: "selectionRead"
+                title: allRead ? String(localized: "Marquer non lu") : String(localized: "Marquer lu"), id: "selectionRead"
             ) { markSelection(read: !allRead) }
             SelectionButton(symbol: "archivebox", title: String(localized: "Archiver"), id: "selectionArchive") {
                 removeSelection(.archive)
@@ -438,11 +438,11 @@ struct InboxView: View {
             Menu {
                 let allStarred = messages.allSatisfy(\.isStarred)
                 Button { starSelection(!allStarred) } label: {
-                    Label(allStarred ? "Ne plus suivre" : "Suivre", systemImage: allStarred ? "star.slash" : "star")
+                    Label(allStarred ? "Retirer l'étoile" : "Étoile", systemImage: allStarred ? "star.slash" : "star")
                 }
                 .accessibilityIdentifier("selectionStar")
                 Button { removeSelection(inJunk ? .notSpam : .spam) } label: {
-                    Label(inJunk ? "Pas un spam" : "Indésirable", systemImage: inJunk ? "tray.and.arrow.down" : "xmark.bin")
+                    Label(inJunk ? "Pas indésirable" : "Indésirable", systemImage: inJunk ? "tray.and.arrow.down" : "xmark.bin")
                 }
                 .accessibilityIdentifier("selectionJunk")
                 Button { labellingSelection = true } label: { Label("Étiquettes…", systemImage: "tag") }
@@ -539,7 +539,7 @@ struct InboxView: View {
             case .move(let mailbox): String(localized: "\(count) messages déplacés vers \(mailbox.title)")
             case .snooze: String(localized: "\(count) messages mis de côté")
             case .wake: String(localized: "\(count) messages remis dans la boîte")
-            case .spam: String(localized: "\(count) messages signalés comme spam")
+            case .spam: String(localized: "\(count) messages déplacés dans Indésirables")
             case .notSpam: String(localized: "\(count) messages remis dans la boîte")
             }
         let store = self.store
@@ -978,7 +978,7 @@ struct InboxView: View {
             case .move(let mailbox): String(localized: "Déplacé vers \(mailbox.title)")
             case .snooze: String(localized: "Message mis de côté")
             case .wake: String(localized: "Message remis dans la boîte")
-            case .spam: String(localized: "Message signalé comme spam")
+            case .spam: String(localized: "Message déplacé dans Indésirables")
             case .notSpam: String(localized: "Message remis dans la boîte")
             }
         // The commit runs after the toast, maybe once this view is gone: it holds the store and the model, not
@@ -1278,7 +1278,8 @@ private struct SelectionLabel: View {
     var body: some View {
         VStack(spacing: 3) {
             Image(systemName: symbol).plimailFont(19).foregroundStyle(Color.ink).frame(height: 24)
-            Text(title).font(.system(size: 11)).foregroundStyle(Color.ink2).lineLimit(1)
+            // Two lines at most, so "Marquer non lu" keeps its 11 pt in a fifth of the bar.
+            Text(title).font(.system(size: 11)).foregroundStyle(Color.ink2).lineLimit(2).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity, minHeight: 52)
         .contentShape(Rectangle())

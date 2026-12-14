@@ -326,12 +326,12 @@ struct ReadView: View {
             Menu {
                 Button { Task { await setRead(detail?.isRead != true) } } label: {
                     Label(
-                        detail?.isRead == true ? "Marquer comme non lu" : "Marquer comme lu",
+                        detail?.isRead == true ? "Marquer non lu" : "Marquer lu",
                         systemImage: detail?.isRead == true ? "envelope.badge" : "envelope.open")
                 }
                 Button { Task { await toggleStar() } } label: {
                     Label(
-                        detail?.isStarred == true ? "Ne plus suivre" : "Suivre",
+                        detail?.isStarred == true ? "Retirer l'étoile" : "Étoile",
                         systemImage: detail?.isStarred == true ? "star.slash" : "star")
                 }
                 if detail?.folder.lowercased() == "snoozed" {
@@ -344,7 +344,7 @@ struct ReadView: View {
                         .accessibilityIdentifier("snoozeButton")
                 }
                 if AIAvailability.shared.ready {
-                    Button { assisting = true } label: { Label("Assistant IA", systemImage: "sparkles") }
+                    Button { assisting = true } label: { Label("Assistant", systemImage: "sparkles") }
                         .accessibilityIdentifier("aiButton")
                 }
                 Button { if store.requireOnline() { labelling = true } } label: {
@@ -352,7 +352,7 @@ struct ReadView: View {
                 }
                 .accessibilityIdentifier("labelsButton")
                 Button { remove(inJunk ? .notSpam : .spam) } label: {
-                    Label(inJunk ? "Pas un spam" : "Indésirable", systemImage: inJunk ? "tray.and.arrow.down" : "xmark.bin")
+                    Label(inJunk ? "Pas indésirable" : "Indésirable", systemImage: inJunk ? "tray.and.arrow.down" : "xmark.bin")
                 }
                 .accessibilityIdentifier("junkButton")
                 if detail?.listUnsubscribe?.isEmpty == false {
@@ -533,7 +533,7 @@ struct ReadView: View {
             let shown = $detail
             let onStar = self.onStar
             store.show(
-                starred ? String(localized: "Message suivi") : String(localized: "Message plus suivi"),
+                starred ? String(localized: "Message avec étoile") : String(localized: "Étoile retirée"),
                 undo: {
                     shown.wrappedValue?.isStarred = !starred
                     onStar(id, !starred)
@@ -546,7 +546,7 @@ struct ReadView: View {
         }
     }
 
-    /// The message sits in a Junk folder: « Pas un spam » puts it back.
+    /// The message sits in a Junk folder: « Pas indésirable » puts it back.
     private var inJunk: Bool {
         if case .mailbox(let mailbox) = scope, mailbox.role == .junk { return true }
         let folder = detail?.folder.lowercased() ?? ""

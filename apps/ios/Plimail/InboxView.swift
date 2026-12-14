@@ -341,13 +341,8 @@ struct InboxView: View {
     private func row(_ message: MessageSummary, index: Int, showsPreview: Bool) -> some View {
         let chosen = selection?.contains(message.id) == true
         let name = message.listName(ownAddresses: store.ownAddresses)
-        // The sender's address beside their name (not beside the recipients of the user's own mail).
-        let from = message.fromEmail ?? ""
-        let showsAddress = store.preferences.showSenderAddress && name == message.sender && !from.isEmpty
-            && from.caseInsensitiveCompare(name) != .orderedSame
-        let address: String? = showsAddress ? from : nil
         return MessageRow(
-            message: message, index: index, showsPreview: showsPreview, name: name, address: address,
+            message: message, index: index, showsPreview: showsPreview, name: name,
             chosen: chosen, client: store.client, labels: store.labels(of: message.labels),
             onAvatarTap: { if selection == nil { selection = [message.id] } else { toggle(message.id) } }
         )
@@ -1117,8 +1112,6 @@ struct MessageRow: View {
     let showsPreview: Bool
     /// The sender, or who the user's own mail went to (`MessageSummary.listName`).
     var name: String?
-    /// The sender's address, shown beside the name so that a display name cannot pass for someone else's.
-    var address: String?
     /// Whether the row is in the selection: its avatar then shows a check.
     var chosen = false
     /// Where the sender's icon is fetched from; nil shows the initial only (previews, tests).
@@ -1154,48 +1147,41 @@ struct MessageRow: View {
                         .plimailFont(15, weight: weight)
                         .foregroundStyle(Color.ink)
                         .lineLimit(lines)
-                        .layoutPriority(1)
+                        .truncationMode(.tail)
                     if let count = message.messageCount, count > 1 {
+                        // Grows with the digits (a 100-mail thread), never wraps or shrinks.
                         Text("\(count)")
                             .plimailFont(11, weight: .medium)
                             .foregroundStyle(Color.ink2)
+                            .lineLimit(1)
+                            .fixedSize()
                             .padding(.horizontal, 6)
                             .frame(minWidth: 20, minHeight: 18)
                             .background(Color.surface2, in: Capsule())
                             .accessibilityLabel("\(count) mails dans la conversation")
                             .accessibilityIdentifier("rowThreadCount")
                     }
-                    if let address, !typeSize.isAccessibilitySize {
-                        Text(address)
-                            .plimailFont(13)
-                            .foregroundStyle(Color.ink3)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .accessibilityIdentifier("rowSenderAddress")
-                    }
                     Spacer(minLength: 0)
-                    if message.isStarred {
-                        Image(systemName: "star.fill").plimailFont(11).foregroundStyle(Color.ink2)
-                            .accessibilityLabel("Suivi")
+                    // The icons and the date keep their width; the name gives way.
+                    HStack(spacing: 6) {
+                        if message.isStarred {
+                            Image(systemName: "star.fill").plimailFont(11).foregroundStyle(Color.ink2)
+                                .accessibilityLabel("Avec étoile")
+                        }
+                        if message.hasAttachments {
+                            Image(systemName: "paperclip").plimailFont(12).foregroundStyle(Color.ink2)
+                                .accessibilityLabel("Pièce jointe")
+                        }
+                        if let date = message.date {
+                            Text(date.listLabel(timeFormat)).plimailFont(13).foregroundStyle(Color.ink2)
+                                .lineLimit(1)
+                        }
                     }
-                    if message.hasAttachments {
-                        Image(systemName: "paperclip").plimailFont(12).foregroundStyle(Color.ink2)
-                            .accessibilityLabel("Pièce jointe")
-                    }
-                    if let date = message.date {
-                        Text(date.listLabel(timeFormat)).plimailFont(13).foregroundStyle(Color.ink2)
-                    }
-                }
-                // At the accessibility sizes the address takes its own line rather than squeeze the name.
-                if let address, typeSize.isAccessibilitySize {
-                    Text(address)
-                        .plimailFont(13)
-                        .foregroundStyle(Color.ink3)
-                        .lineLimit(lines)
-                        .accessibilityIdentifier("rowSenderAddress")
+                    .fixedSize()
+                    .layoutPriority(2)
                 }
                 Text(message.subject?.isEmpty == false ? message.subject! : String(localized: "(sans objet)"))
-                    .plimailFont(14, weight: weight)
+                    .plimailFont(15, weight: weight)
                     .foregroundStyle(Color.inkBody)
                     .lineLimit(lines)
                 if showsPreview, let snippet = message.snippet, !snippet.isEmpty {

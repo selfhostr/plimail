@@ -1,5 +1,5 @@
 // The migrations the old backend had applied when the schema dump of @plimail/core was taken (the 94 files of
-// its `backend/migrations`, as shipped in ghcr.io/laupernoe/plimail). `ensureBaseSchema` records them in
+// its `backend/migrations`, as shipped in the previous backend). `ensureBaseSchema` records them in
 // `schema_migrations` after loading the dump: the dump has no rows, and the old backend, started again on that
 // database (a rollback), would otherwise replay all of them and stop at the first one that is not idempotent
 // (`0051_folder_server_status` adds a column without IF NOT EXISTS).

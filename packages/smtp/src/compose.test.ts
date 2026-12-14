@@ -101,7 +101,7 @@ describe('buildMessage', () => {
       draft: true,
     });
     expect(mail.html).toContain(
-      '<div data-mailflow-signature="1" style="margin-top:16px;color:#555;font-size:13px"></div>',
+      '<div data-plimail-signature="1" style="margin-top:16px;color:#555;font-size:13px"></div>',
     );
   });
 

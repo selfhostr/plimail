@@ -140,7 +140,7 @@ export const Preferences = z.object({
   /** Folders hidden from the left column, as `accountId:path`. Absent: none. */
   hiddenFolders: z.array(z.unknown()).optional(),
   /**
-   * The order the user gave the folders of the left column, `{ [accountId]: path[] }` (MailFlow's shape). Among
+   * The order the user gave the folders of the left column, `{ [accountId]: path[] }` (the older shape). Among
    * siblings, the listed paths come first in this order. Display only: no folder moves on the server. Absent: none.
    */
   folderOrder: z.record(z.string(), z.array(z.unknown())).optional(),

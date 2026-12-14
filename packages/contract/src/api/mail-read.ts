@@ -362,7 +362,7 @@ export const RenderBodyQuery = z.object({
   remoteImages: z.literal('1').optional(),
 });
 
-/** The Content-Security-Policy of `mail.renderBody`, word for word (FRONTEND-PLAN D3). */
+/** The Content-Security-Policy of `mail.renderBody`, word for word. */
 export const RENDER_BODY_CSP =
   "sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; font-src 'self' data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
 

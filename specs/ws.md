@@ -4,7 +4,7 @@ Behaviour of the old backend's WebSocket, which the new `apps/api` hub must repr
 frontend works unchanged. Schemas: `packages/contract/src/ws.ts`. Invariants that touch the socket are
 also listed in `specs/invariants.md` (INV-22).
 
-All `Source:` paths are relative to the old repository (github.com/laupernoe/plimail).
+All `Source:` paths are relative to the old repository.
 
 ## Overview
 
@@ -18,7 +18,7 @@ All `Source:` paths are relative to the old repository (github.com/laupernoe/pli
   per-folder subscription.
 - Most events are invalidation hints ("something changed, refetch"): the frontend reacts by calling
   REST routes (`GET /api/mail/unread-counts`, `GET /api/mail/folders/:accountId`, the message list
-  through its `mailflow:refresh` window event). Only `new_messages`, `account_error`,
+  through its `plimail:refresh` window event). Only `new_messages`, `account_error`,
   `backfill_progress`, `message_flags`, `folder_emptied`, `mail_import_progress`,
   `rules_run_complete` and `scheduled_changed` carry data the frontend reads.
 
@@ -112,7 +112,7 @@ Source: `frontend/src/hooks/useWebSocket.js:28-30,61-79,403-435`.
   retry is refused). The new server must keep using `1008` (sending `4001`/`4003` would change
   behaviour, which is allowed only if decided on purpose).
 - On every open after the first one (backoff reconnect or wake-up revive), the client catches up:
-  dispatches `mailflow:refresh` (message list refetch), calls `GET /api/mail/unread-counts`, and, if
+  dispatches `plimail:refresh` (message list refetch), calls `GET /api/mail/unread-counts`, and, if
   the Scheduled view is loaded, refetches it. There is no server-side replay, so this catch-up is the
   only way missed events are recovered.
 
@@ -232,12 +232,12 @@ alert (a "Notify me" rule filed mail elsewhere).
 
 Frontend:
 
-- Always dispatches `mailflow:sync_done` (sync icon blip).
+- Always dispatches `plimail:sync_done` (sync icon blip).
 - If `folder` is INBOX (or missing) and `alertCount > 0`: shows a toast for `alertMessages[0]` (title
   `fromName || fromEmail`, body `subject`, opens message `id` in `folder`) and plays the sound, only
   when the tab is visible. `alertMessages[0]` is the oldest of the five, despite the variable name.
 - If `messages` is not empty and the event's account and folder are the ones on screen (or the unified
-  inbox includes the account): `mailflow:refresh`.
+  inbox includes the account): `plimail:refresh`.
 - If INBOX: `GET /api/mail/unread-counts`.
 - Falls back to `messages`/`count` when `alertMessages`/`alertCount` are absent; the old server always
   sends them.
@@ -358,7 +358,7 @@ count is kept: `POST /api/mail/sync-folder`, one after a successful sync, none a
 `POST /api/mail/sync` with an `accountId`, exactly one whatever happened (failed sync, disabled account);
 without `accountId`, the engine's per account then always the API's null one.
 
-Frontend: `mailflow:refresh`, `mailflow:sync_done`, `GET /api/mail/unread-counts`, and
+Frontend: `plimail:refresh`, `plimail:sync_done`, `GET /api/mail/unread-counts`, and
 `GET /api/mail/folders/:accountId` when `accountId` is set and that account's folders are loaded.
 Because the open folder triggers an on-demand sync that ends with `sync_complete`, which refreshes the
 view, which may trigger the sync again, the frontend rate-limits on-demand syncs to one per folder per
@@ -381,7 +381,7 @@ New backend: only when a row's **read or starred state** changed (#122), as the 
 `\Recent`, a keyword, or the server catching up with a read made through the API change no row the
 frontend shows, so they send nothing.
 
-Frontend: `mailflow:refresh`, `mailflow:sync_done`, `GET /api/mail/unread-counts`.
+Frontend: `plimail:refresh`, `plimail:sync_done`, `GET /api/mail/unread-counts`.
 
 Source: `backend/src/services/imapManager.js:4186-4187,4564,5034,5098`, `frontend/src/hooks/useWebSocket.js:359-367`.
 
@@ -417,8 +417,8 @@ folder is usually the destination (bulk-move, bulk-archive, copy, spam label), t
 delete, snooze and a refused stale expunge. A move to another account (`bulk-move-to-account`, new in
 Plimail) sends one for each source folder that lost mail and one for the destination folder.
 
-Frontend: if the account is on screen (or in the unified inbox), `mailflow:refresh` and
-`mailflow:sync_done`; always `GET /api/mail/unread-counts`. It does not look at `folder`.
+Frontend: if the account is on screen (or in the unified inbox), `plimail:refresh` and
+`plimail:sync_done`; always `GET /api/mail/unread-counts`. It does not look at `folder`.
 
 Source: `backend/src/routes/mail.js:1660,1730,1855,1898,2037,2296,2334,2361,2423,2504`,
 `frontend/src/hooks/useWebSocket.js:244-263`.
@@ -431,7 +431,7 @@ Who: the API, when the background job started by `POST /api/mail/folders/empty` 
 finishes. `ok: true` is followed by a `sync_complete`; `ok: false` means the server copies are still
 there.
 
-Frontend: toast (emptied or failed), `mailflow:refresh`, `mailflow:sync_done`, unread counts, and the
+Frontend: toast (emptied or failed), `plimail:refresh`, `plimail:sync_done`, unread counts, and the
 account's folders if loaded.
 
 Source: `backend/src/routes/mail.js:1362-1390`, `frontend/src/hooks/useWebSocket.js:288-300`.
@@ -460,7 +460,7 @@ Who: the snooze wake-up of `apps/api` (engine side in the old code), when a snoo
 back to its original folder, one event per message (specs/api/mail-actions.md#snooze-wake-up); also
 `mail.unsnooze`, once per request.
 
-Frontend: `mailflow:refresh` and unread counts.
+Frontend: `plimail:refresh` and unread counts.
 
 Source: `backend/src/services/imapManager.js:8185-8198`, `frontend/src/hooks/useWebSocket.js:342-348`.
 
@@ -472,7 +472,7 @@ Who: the scheduled send routes and worker, on every status change of a scheduled
 one of `scheduled`, `editing`, `sending`, `paused`, `failed`, `uncertain`, `sent`, `cancelled`, or
 `deleted` (a scheduled message replaced by a draft save). No `accountId`.
 
-Frontend: refetches the Scheduled list (coalesced) and dispatches `mailflow:scheduled_changed` with
+Frontend: refetches the Scheduled list (coalesced) and dispatches `plimail:scheduled_changed` with
 `{ id, status }` so an open composer can check its hold.
 
 Source: `backend/src/routes/scheduled.js:87-93`, `backend/src/services/scheduledSend.js:53,716-759,969-974`,
@@ -497,7 +497,7 @@ Who: the engine, during the backfill of one folder: once before fetching (`synce
 the database, `total` = UIDs on the server), then after each batch (`synced` = rows before + batch
 offset, may briefly exceed `total`). No folder field; numbers are per folder, not per account.
 
-Frontend: stores `{ synced, total }` for the account and dispatches `mailflow:refresh` debounced to
+Frontend: stores `{ synced, total }` for the account and dispatches `plimail:refresh` debounced to
 2 s.
 
 Source: `backend/src/services/imapManager.js:5352-5359,5408-5411,5648-5651`,

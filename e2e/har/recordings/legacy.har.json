@@ -137,7 +137,7 @@
         "responseBody": {
           "current": "1.4.0",
           "latest": "1.4.0",
-          "url": "https://github.com/laupernoe/plimail/releases/tag/v1.4.0",
+          "url": "https://example.org/releases/tag/v1.4.0",
           "updateAvailable": false,
           "disabled": false
         },
@@ -602,7 +602,7 @@
         "responseBody": {
           "current": "1.4.0",
           "latest": "1.4.0",
-          "url": "https://github.com/laupernoe/plimail/releases/tag/v1.4.0",
+          "url": "https://example.org/releases/tag/v1.4.0",
           "updateAvailable": false,
           "disabled": false
         },

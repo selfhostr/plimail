@@ -1,6 +1,6 @@
 import { envFlag } from '../config.ts';
 
-/** The line `apps/api` logs at boot while Web Push is off; `deploy/shadow` greps for it. */
+/** The line `apps/api` logs at boot while Web Push is off. */
 export const PUSH_DISABLED_BOOT_LINE = 'PUSH_DISABLED: no Web Push notification is sent to any browser';
 
 /**

@@ -87,7 +87,7 @@ library's, or the library's unchecked fallback runs.
   (`imapManager.js` l. 2543-2575, 2624-2657).
 - The source uid is **never** reused as the destination uid: it can name another message there (#665).
 - New uid known: the row is repointed to (destination folder, new uid). Unknown: the row is deleted, its
-  MailFlow-only state (category, unsubscribe, and the other carried columns) is kept in memory for the
+  State only the previous backend kept (category, unsubscribe, and the other carried columns) is kept in memory for the
   destination's next sync to give back (`backend/src/services/movedRowCarry.js` l. 15-60, `rememberDroppedRows` l. 42), and a sync
   of the destination folder starts at once.
 - New in Plimail: the dropped row's **thread** comes back too. The sync threads the re-filed copy again
@@ -129,7 +129,7 @@ and ham, snooze and unsnooze; never by permanent delete. A guard never released 
 
 Bulk move, archive and trash relocate rows with one CTE: delete the source rows, re-insert at the
 destination those with a known new uid (new row id, every data column carried), and if a sync already
-inserted that uid keep the synced row and fill in only what MailFlow alone knew (category, unsubscribe,
+inserted that uid keep the synced row and fill in only what the previous backend alone knew (category, unsubscribe,
 Bcc, and in Plimail the thread: the moved row's value wins when it has one) (`mail.js` l. 58-120, `relocateRows`,
 `movedRowCarry.js` l. 15-17). `synced_at`, `is_deleted` and `snippet_attempted_at` are not carried: they take
 their defaults, so the moved row is stamped fresh and a destination sync already running keeps it. Rows with no new uid are dropped and remembered for the sync (I4).

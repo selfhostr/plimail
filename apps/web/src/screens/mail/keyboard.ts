@@ -1,4 +1,4 @@
-// The list's single-key shortcuts, with the old app's defaults (docs/FRONTEND-PLAN.md §1): j and k move,
+// The list's single-key shortcuts, with the old app's defaults (the web plan): j and k move,
 // Enter and o open, x selects, Escape clears the selection, e archives, # deletes, s stars, i shows the
 // open message's remote images, Delete and Backspace delete too, * stars, u goes back to the list, Shift+I and
 // Shift+U mark read and unread, ! reports junk, v moves, l labels, r, a and f reply, reply to all and forward

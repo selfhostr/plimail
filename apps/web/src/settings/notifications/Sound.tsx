@@ -12,7 +12,7 @@ export function SoundGroup() {
   const patch = usePatchPreferences();
   const on = prefs?.soundsEnabled !== false;
   const sound = soundOf(prefs?.notificationSound);
-  // A sound chosen in MailFlow that is not one of the soft five stays selectable while it is the one in use.
+  // A sound chosen in the previous app that is not one of the soft five stays selectable while it is the one in use.
   const choices: readonly string[] =
     sound === 'none' || (SOUND_CHOICES as readonly string[]).includes(sound)
       ? SOUND_CHOICES

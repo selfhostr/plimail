@@ -609,14 +609,14 @@
     }
   },
   "draft-signature": {
-    "sanitized": "<p>Reply</p><div data-mailflow-signature=\"1\"><strong>Thanks</strong><img loading=\"lazy\" decoding=\"async\" /></div><span>Quoted</span>",
-    "blocked": "<p>Reply</p><div data-mailflow-signature=\"1\"><strong>Thanks</strong><img loading=\"lazy\" decoding=\"async\" /></div><span>Quoted</span>",
+    "sanitized": "<p>Reply</p><div data-plimail-signature=\"1\"><strong>Thanks</strong><img loading=\"lazy\" decoding=\"async\" /></div><span>Quoted</span>",
+    "blocked": "<p>Reply</p><div data-plimail-signature=\"1\"><strong>Thanks</strong><img loading=\"lazy\" decoding=\"async\" /></div><span>Quoted</span>",
     "hasRemoteImages": false,
-    "proxied": "<p>Reply</p><div data-mailflow-signature=\"1\"><strong>Thanks</strong><img loading=\"lazy\" decoding=\"async\" /></div><span>Quoted</span>",
+    "proxied": "<p>Reply</p><div data-plimail-signature=\"1\"><strong>Thanks</strong><img loading=\"lazy\" decoding=\"async\" /></div><span>Quoted</span>",
     "trackers": 0,
     "refs": [],
     "split": {
-      "html": "<p>Reply</p><div data-mailflow-signature=\"1\"><strong>Thanks</strong><img loading=\"lazy\" decoding=\"async\" /></div><span>Quoted</span>",
+      "html": "<p>Reply</p><div data-plimail-signature=\"1\"><strong>Thanks</strong><img loading=\"lazy\" decoding=\"async\" /></div><span>Quoted</span>",
       "darkCss": null,
       "lightOnly": false
     }

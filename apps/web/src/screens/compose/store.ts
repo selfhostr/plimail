@@ -1,5 +1,4 @@
-// Client state of compose (docs/FRONTEND-PLAN.md §2: open compose sessions and the undo bar live in Zustand;
-// nothing server-derived goes here).
+// Client state of compose (the web plan).
 //
 // `openCompose({ mode, messageId })` is the one entry point: the Écrire button, the `c` key, and the
 // reading pane's Répondre / Répondre à tous / Transférer call it. Several messages can be written at once: each

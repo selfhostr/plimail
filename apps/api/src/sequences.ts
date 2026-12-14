@@ -3,7 +3,7 @@
 // the rows it numbers: the next INSERT on an owned id fails on the primary key, and for the free-standing
 // `folder_status_revision` every new STATUS sample looks older than the stored one and is dropped (the
 // frozen counts of maildev, #49). `--check-config=schema` refuses such a database, and
-// `scripts/resync-sequences.sql` fixes it (docs/GATES.md, G4).
+// `scripts/resync-sequences.sql` fixes it.
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
 

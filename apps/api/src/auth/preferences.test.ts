@@ -506,11 +506,11 @@ describe('hiddenFolders', () => {
   });
 });
 
-describe('preferences imported from MailFlow, read in the contract shape', () => {
+describe('preferences imported from the previous app, read in the contract shape', () => {
   const A = '4b0f0d0e-0000-4000-8000-000000000001';
   const B = '4b0f0d0e-0000-4000-8000-000000000002';
-  // The shapes a MailFlow user brings, with made-up values.
-  const mailflow = {
+  // The shapes an older user brings, with made-up values.
+  const olderShapes = {
     theme: 'selfhostr',
     layout: 'comfortable',
     language: 'fr',
@@ -536,7 +536,7 @@ describe('preferences imported from MailFlow, read in the contract shape', () =>
   };
 
   it('answers what the contract says, so the frontend does not take the whole answer as broken', () => {
-    expect(Preferences.safeParse(effectivePreferences(mailflow)).success).toBe(true);
+    expect(Preferences.safeParse(effectivePreferences(olderShapes)).success).toBe(true);
   });
 
   it('reads hiddenFolders { accountId: paths[] } as the accountId:path list', () => {
@@ -565,15 +565,15 @@ describe('preferences imported from MailFlow, read in the contract shape', () =>
   });
 
   it('returns the keys the contract does not know as stored, numbers kept as strings', () => {
-    expect(effectivePreferences(mailflow)).toMatchObject({
-      aiActions: mailflow.aiActions,
-      folderOrder: mailflow.folderOrder,
-      expandedAccounts: mailflow.expandedAccounts,
-      recentFolders: mailflow.recentFolders,
-      collapsedFolders: mailflow.collapsedFolders,
+    expect(effectivePreferences(olderShapes)).toMatchObject({
+      aiActions: olderShapes.aiActions,
+      folderOrder: olderShapes.folderOrder,
+      expandedAccounts: olderShapes.expandedAccounts,
+      recentFolders: olderShapes.recentFolders,
+      collapsedFolders: olderShapes.collapsedFolders,
       sidebarWidth: '280',
       autoLockMinutes: '15',
-      imageWhitelist: mailflow.imageWhitelist,
+      imageWhitelist: olderShapes.imageWhitelist,
     });
   });
 });

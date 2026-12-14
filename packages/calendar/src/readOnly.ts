@@ -1,11 +1,11 @@
 // The one point of control for CalDAV writes (specs/api/calendar.md, "Calendar writes switched off").
-// With `CALDAV_READ_ONLY` set (the shadow run on real accounts, deploy/shadow/), no write verb leaves
+// With `CALDAV_READ_ONLY` set (the shadow run on real accounts), no write verb leaves
 // for a remote calendar server: the client's request function and the network transport both call
 // `assertCaldavMethodAllowed` before any socket is opened. `readOnly.arch.test.ts` fails on any write
 // verb written elsewhere in the calendar code.
 
 export const CALDAV_READ_ONLY_CODE = 'caldav_read_only';
-/** The line `apps/api` logs at boot while calendar writes are off; `deploy/shadow` greps for it. */
+/** The line `apps/api` logs at boot while calendar writes are off. */
 export const CALDAV_READ_ONLY_BOOT_LINE = 'CALDAV_READ_ONLY: no calendar write is sent to any CalDAV server';
 
 export const CALDAV_READ_ONLY_TEXT = 'Calendar writes are turned off on this server (CALDAV_READ_ONLY).';

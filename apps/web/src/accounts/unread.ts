@@ -1,6 +1,6 @@
 // Unread counts per account, as honest as the server says they are. `mail.unreadCounts` carries a snapshot of
 // each INBOX with `known` and `stale`: a number the server could not observe, or observed long ago, is not
-// shown as a fact. Counts MailFlow derived from its own rows are a cache, and reading them as reassurance
+// shown as a fact. Counts derived from the app's own rows are a cache, and reading them as reassurance
 // has already hidden missing mail (CLAUDE.md, Sharp edges).
 import type { CallResult, RouteById } from '@plimail/client';
 import { m } from './strings.ts';

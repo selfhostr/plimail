@@ -1,5 +1,5 @@
 // The cached folder counts of a bulk action are written once per folder, not once per message: each folder
-// write is a change feed row (migration 0056) and a WAL record (docs/GATES.md, G2 run 15). On the real schema
+// write is a change feed row (migration 0056) and a WAL record. On the real schema
 // (PGlite, or the lab Postgres with PLIMAIL_TEST_DATABASE_URL), with the feed triggers.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestDb, type TestDb } from '../testing/db.ts';

@@ -16,7 +16,7 @@
 //
 // Every object is ours (`plimail_sync_*`, `sync_changes`, `sync_change_horizons`); no existing table gains or
 // loses a column. To remove the feature by hand: DROP the triggers `plimail_sync_*`, then the functions
-// `public.plimail_sync_*`, the two tables and the sequence `plimail_sync_seq` (docs/GATES.md, Migrations).
+// `public.plimail_sync_*`, the two tables and the sequence `plimail_sync_seq`.
 
 /** Message columns a change of which reaches the client (the list row of `mail.listMessages`). */
 const MESSAGE_COLUMNS = [
@@ -287,7 +287,7 @@ export const ALL_USERS_HORIZON = '00000000-0000-0000-0000-000000000000';
  * TRUNCATE trigger on every tracked table moves the horizon of every user, present or to come (the
  * ALL_USERS_HORIZON row), to the truncating transaction: every cursor issued before it gets a reset.
  * `public.plimail_sync_reset_all()` does the same by hand, after a restore that drops and recreates the
- * tables (pg_restore --clean), which fires no trigger (docs/GATES.md).
+ * tables (pg_restore --clean), which fires no trigger.
  */
 export const SYNC_TRUNCATE_STATEMENTS: string[] = [
   `CREATE OR REPLACE FUNCTION public.plimail_sync_reset_all() RETURNS void

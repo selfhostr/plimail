@@ -1,4 +1,4 @@
-// One-off: runs the OLD backend's sanitizer (github.com/laupernoe/plimail, backend/src/services/
+// One-off: runs the OLD backend's sanitizer (the previous repository, backend/src/services/
 // emailSanitizer.js) over src/sanitize/fixtures/corpus.json and writes what it produced to
 // src/sanitize/fixtures/expected.json, which sanitize.differential.test.ts compares against.
 // Not run in CI. Rerun it only when the corpus changes.

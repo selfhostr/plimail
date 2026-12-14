@@ -229,7 +229,7 @@ export async function moveFolder(
   return newPath;
 }
 
-/** The preferences that name folders as `accountId:path` (or MailFlow's `{ [accountId]: path[] }`). */
+/** The preferences that name folders as `accountId:path` (or the older `{ [accountId]: path[] }`). */
 const FOLDER_PREFERENCES = ['favoriteFolders', 'hiddenFolders'] as const;
 
 /**

@@ -1,7 +1,7 @@
 # Documentation de Plimail
 
 Guide pour installer et utiliser Plimail. Les pages ci-dessous sont en français ; les références techniques
-(`CONFIG.md`, `self-hosting.md`, `migrating.md`, `security.md`) sont en anglais et ne sont pas dupliquées ici.
+(`CONFIG.md`, `self-hosting.md`, `security.md`) sont en anglais et ne sont pas dupliquées ici.
 
 > Plimail n'a pas encore de version publiée : l'image `edge` utilise encore un moteur de courrier simulé et ne
 > lit aucune vraie boîte. Ces pages décrivent l'installation prévue, vérifiée contre le code de `main`.
@@ -21,7 +21,6 @@ Guide pour installer et utiliser Plimail. Les pages ci-dessous sont en français
 
 - [`self-hosting.md`](self-hosting.md) : l'installation en détail (droits PostgreSQL, disque, PgBouncer, proxy).
 - [`CONFIG.md`](CONFIG.md) : chaque variable d'environnement, lue dans le code.
-- [`migrating.md`](migrating.md) : passer de l'ancien backend MailFlow à celui-ci.
 - [`security.md`](security.md) : le modèle de sécurité.
 - [`../apps/ios/README.md`](../apps/ios/README.md), [`../apps/android/README.md`](../apps/android/README.md),
   [`../apps/push-relay/README.md`](../apps/push-relay/README.md) : construire les applications et le relais.

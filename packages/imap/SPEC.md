@@ -1,6 +1,6 @@
 # IMAP engine behaviour spec
 
-Behaviour of the old MailFlow engine (`backend/src/services/imapManager.js`, `folderStatus.js`,
+Behaviour of the previous engine (`backend/src/services/imapManager.js`, `folderStatus.js`,
 `websocket.js`, `accountErrorCode.js`, `imapError.js`, `unfetchableUids.js`), written so the TS
 engine can be built without reading it. Values are exact unless marked **(?)** = uncertain or
 inferred. "Account" means an enabled IMAP row of `email_accounts`. IMAP library in the old code:

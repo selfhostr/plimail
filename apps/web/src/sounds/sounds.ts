@@ -1,4 +1,4 @@
-// The sound of a new message. Synthesised with Web Audio, no file: the same eleven names as MailFlow's
+// The sound of a new message. Synthesised with Web Audio, no file: the same eleven names as the previous app's
 // `notificationSound` preference (`tritone` by default), so a choice made there still plays here.
 
 export type Note = {
@@ -86,7 +86,7 @@ export const SOUNDS = {
   },
 } as const;
 
-/** The short, soft ones the settings offer; the others stay playable for a choice made in MailFlow. */
+/** The short, soft ones the settings offer; the others stay playable for a choice made in the previous app. */
 export const SOUND_CHOICES = ['tritone', 'marimba', 'xylophone', 'vibraphone', 'slack'] as const;
 
 /** « Message envoyé »: one low, short note, quieter than a new mail. */

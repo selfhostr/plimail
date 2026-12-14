@@ -133,7 +133,7 @@ export function cutoverIssues(env: Record<string, string | undefined>): string[]
 }
 
 /**
- * What a shadow run (G3, `deploy/shadow`) must have on top of a valid configuration: every guard of
+ * What a shadow run must have on top of a valid configuration: every guard of
  * `SHADOW_GUARD_VARIABLES` on. One line per guard that is off; values are never printed.
  */
 export function shadowIssues(env: Record<string, string | undefined>): string[] {

@@ -230,7 +230,7 @@ export async function adjustCounts(
 /**
  * The count deltas of one action over many messages, written once per folder by `flush`: a bulk read of 200
  * messages in one folder is one folder UPDATE, so one change feed row for the folder (and one WAL record),
- * not 200 (docs/GATES.md, 0056). Signs are summed per folder before the clamp at 0, which only differs from
+ * not 200. Signs are summed per folder before the clamp at 0, which only differs from
  * one write per message when a cached count was already wrong; the folder's next sync recounts it anyway.
  */
 export class CountDeltas {

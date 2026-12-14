@@ -10,7 +10,7 @@ const base = {
 describe('parseConfig', () => {
   it('applies defaults and builds the URL from the old compose names', () => {
     const c = parseConfig(base);
-    expect(c.databaseUrl).toBe('postgres://mailflow:pw@postgres:5432/mailflow');
+    expect(c.databaseUrl).toBe('postgres://plimail:pw@postgres:5432/plimail');
     expect(c.port).toBe(3000);
     expect(c.logLevel).toBe('info');
   });

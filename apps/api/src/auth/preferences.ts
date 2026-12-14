@@ -474,7 +474,7 @@ export function effectivePreferences(stored: Record<string, unknown>): Record<st
   return contractShaped(out);
 }
 
-/** `{ [accountId]: path[] }`, how MailFlow kept `hiddenFolders`, as the `accountId:path` list. */
+/** `{ [accountId]: path[] }`, how `hiddenFolders` was once kept, as the `accountId:path` list. */
 function hiddenFoldersList(value: unknown): unknown {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
   return Object.entries(value).flatMap(([accountId, paths]) =>
@@ -484,13 +484,13 @@ function hiddenFoldersList(value: unknown): unknown {
   );
 }
 
-/** The keys MailFlow stored in another shape than the contract's, and how each reads in the contract's. */
+/** The keys once stored in another shape than the contract's, and how each reads in the contract's. */
 const LEGACY_SHAPES: Record<string, (value: unknown) => unknown> = { hiddenFolders: hiddenFoldersList };
 
 const CONTRACT_KEYS: Record<string, z.ZodType> = Preferences.shape;
 
 /**
- * Each key of the contract in the contract's shape: a MailFlow shape it knows is converted, any other value of
+ * Each key of the contract in the contract's shape: an older shape it knows is converted, any other value of
  * the wrong shape is left out of the answer (the frontend then uses its default) and stays stored as it is.
  * One odd value must not break the whole answer: the frontend reads it as a whole. Other keys pass as stored.
  */

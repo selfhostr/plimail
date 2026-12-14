@@ -214,11 +214,11 @@ describe('stripEmailHead', () => {
 describe('draft mode', () => {
   it('keeps only the signature marker on a div, and no <style>', () => {
     const html =
-      '<div data-mailflow-signature="1" onclick="x()"><p>Thanks</p><style>body button{display:none}</style></div><span data-mailflow-signature="1">q</span>';
+      '<div data-plimail-signature="1" onclick="x()"><p>Thanks</p><style>body button{display:none}</style></div><span data-plimail-signature="1">q</span>';
     expect(sanitizeEmail(html, { ...quiet, preserveDraftSignature: true })).toBe(
-      '<div data-mailflow-signature="1"><p>Thanks</p></div><span>q</span>',
+      '<div data-plimail-signature="1"><p>Thanks</p></div><span>q</span>',
     );
-    expect(clean(html)).not.toContain('data-mailflow-signature');
+    expect(clean(html)).not.toContain('data-plimail-signature');
     expect(clean(html)).toContain('<style>body button{display:none}</style>');
   });
 });

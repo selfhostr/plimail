@@ -1,4 +1,4 @@
-// Écrire as windows floating at the bottom right of the app, as MailFlow had them: they do not take the place of
+// Écrire as windows floating at the bottom right of the app, as the previous app had them: they do not take the place of
 // the reading pane. Several messages can be written at once, each in its own window with its own draft, side by
 // side in a row from the corner; when the row has no room for one more, the window brought forward longest ago
 // folds to its bar (windowSize.ts, `foldToFit`), and a press on the bar opens it again. A window is dragged by its

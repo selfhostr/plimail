@@ -5,11 +5,11 @@ import type SMTPTransport from 'nodemailer/lib/smtp-transport/index.js';
 
 // The one place that opens an SMTP connection (specs/api/mail-send.md, "Sending switched off"). Every
 // nodemailer transport of the repository is made here: `test/no-other-transport.test.ts` fails on any
-// other. With `SMTP_DISABLED` set (the shadow run on real accounts, deploy/shadow/), a network transport
+// other. With `SMTP_DISABLED` set (the shadow run on real accounts), a network transport
 // is refused before nodemailer is even called, whatever path asked for it.
 
 export const SMTP_DISABLED_CODE = 'smtp_disabled';
-/** The line `apps/api` logs at boot while sending is off; `deploy/shadow` greps for it. */
+/** The line `apps/api` logs at boot while sending is off. */
 export const SMTP_DISABLED_BOOT_LINE = 'SMTP_DISABLED: every send is refused and no SMTP server is contacted';
 
 export const SMTP_DISABLED_TEXT = 'Sending mail is turned off on this server (SMTP_DISABLED).';

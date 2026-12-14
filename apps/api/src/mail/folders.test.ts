@@ -58,7 +58,7 @@ describe('repathFolderKeys', () => {
     ).toEqual([`${A}:Clients`]);
   });
 
-  it("reads MailFlow's { [accountId]: path[] } shape and leaves anything else alone", () => {
+  it('reads the older { [accountId]: path[] } shape and leaves anything else alone', () => {
     expect(
       repathFolderKeys({ [A]: ['INBOX.Work.x'], b: ['INBOX.Work'] }, A, 'INBOX.Work', 'INBOX.W', '.'),
     ).toEqual({

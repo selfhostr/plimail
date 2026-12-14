@@ -8,7 +8,7 @@
 import { envFlag } from '../config.ts';
 
 export const CARDDAV_READ_ONLY_CODE = 'carddav_read_only';
-/** The line `apps/api` logs at boot while address book writes are off; `deploy/shadow` greps for it. */
+/** The line `apps/api` logs at boot while address book writes are off. */
 export const CARDDAV_READ_ONLY_BOOT_LINE =
   'CARDDAV_READ_ONLY: no address book write is sent to any CardDAV server';
 

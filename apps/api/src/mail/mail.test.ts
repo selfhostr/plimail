@@ -198,7 +198,7 @@ describe('small rules', () => {
     expect(imagesBlocked({ ...prefs, block: false }, 'b@x.org', false)).toBe(false);
   });
 
-  it('reads the whitelist MailFlow saved: case, spaces, @domain and .domain all mean the domain', async () => {
+  it('reads the whitelist the previous app saved: case, spaces, @domain and .domain all mean the domain', async () => {
     const stored = (preferences: unknown) =>
       imagePrefs(
         {

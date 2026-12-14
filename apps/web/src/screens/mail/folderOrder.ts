@@ -1,5 +1,5 @@
 // The order the user gave the folders of each account, by dragging a folder above or below another one or with
-// "Monter" / "Descendre": kept in the `folderOrder` preference as `{ [accountId]: path[] }`, the shape MailFlow
+// "Monter" / "Descendre": kept in the `folderOrder` preference as `{ [accountId]: path[] }`, the older shape
 // stored. It only changes what the left column shows: no folder is renamed or moved on the server.
 import { usePatchPreferences, usePreferencesQuery } from '../../settings/prefs.ts';
 

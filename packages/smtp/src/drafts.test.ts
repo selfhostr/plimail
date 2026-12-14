@@ -25,7 +25,7 @@ function deps(over: Partial<DraftMailbox> = {}, rows: Record<number, string | nu
   const mailbox: DraftMailbox = {
     append: vi.fn(async (_a, _f, raw: Uint8Array, flags: string[]) => {
       calls.push(
-        `append:${flags.join(' ')}:${Buffer.from(raw).includes('data-mailflow-signature') ? 'marked' : 'plain'}`,
+        `append:${flags.join(' ')}:${Buffer.from(raw).includes('data-plimail-signature') ? 'marked' : 'plain'}`,
       );
       return 9;
     }),

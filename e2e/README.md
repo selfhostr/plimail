@@ -5,47 +5,21 @@ run at the validation gates (`docs/PLAN.md`).
 
 | Path        | What                                                                                                                                          |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `legacy/`   | The old Plimail backend (published image), its PostgreSQL and Redis, wired to the lab                                                         |
 | `contract/` | Contract tests: every route of `@plimail/contract` against a backend (`pnpm test:contract`)                                                   |
 | `har/`      | One Playwright journey recorded as a HAR, for the old/new differential (`pnpm --filter @plimail/e2e-har record`)                              |
 | `har/`      | The screen tour: every screen of the frontend opened once, with a verdict per screen (`pnpm --filter @plimail/e2e-har smoke`)                 |
 | `diff/`     | The old/new differential of the G2 gate: HAR comparator, allowlist of explained differences, `pnpm diff:g2`                                   |
 | `diff/`     | The render differential: the same corpus read by both backends, `pnpm diff:render`                                                            |
-| `cutover/`  | In-place cutover (G4): the old backend writes, the new one reads the same database, and back (`cutover-check`)                                |
 | `api-soak/` | Long run of the new API with the real engine on the soak lab (G3 preview: memory, IDLE, UIDs), `pnpm --filter @plimail/e2e-api-soak api-soak` |
 
-## The old backend (`legacy/`)
+## The old backend
 
-```bash
-pnpm lab:up                                   # Dovecot 1143, Mailpit 1025/8025 (lab/compose.yml)
-cp e2e/legacy/.env.example e2e/legacy/.env    # throwaway secrets, never reuse them
-docker compose -f e2e/legacy/docker-compose.yml up -d --wait
-# ... http://localhost:13000
-docker compose -f e2e/legacy/docker-compose.yml down -v
-```
-
-- Every compose file under `e2e/` publishes its ports on `127.0.0.1` only (a test checks it): these stacks have
-  throwaway credentials and must not be reachable from the network.
-- Image `ghcr.io/laupernoe/plimail:latest` (`PLIMAIL_TAG` picks another tag). Nothing is built here.
-- HTTP on host port 13000 (`LEGACY_HTTP_PORT`); the HTTPS port is not published. `APP_URL` follows the
-  port, so the WebSocket accepts the origin `http://localhost:13000`.
-- PostgreSQL and Redis have no published port and keep their data in tmpfs: `down -v` leaves nothing.
-- The backend reaches the lab through the host: mail servers are `host.docker.internal` with the lab's
-  host ports (IMAP 1143, SMTP 1025). The lab has no TLS, private addresses and non-standard ports, so
-  an admin has to allow them (`PATCH /api/admin/settings`); the contract run does it.
-- A throwaway CalDAV server, Radicale (`tomsquest/docker-radicale`, GPL: a test image only, never a
-  dependency of the code), for the calendar routes, as the lab has none. Any login is accepted. The
-  backend reaches it at `http://radicale:5232/`, the host at `http://localhost:15232/`
-  (`LEGACY_CALDAV_PORT`). Data in tmpfs.
-- Several stacks side by side: give each its own `COMPOSE_PROJECT_NAME` and `LEGACY_HTTP_PORT`.
-
-A fresh backend has no user: the first `POST /api/auth/register` becomes its admin, and registration
-then closes (invites only).
+The contract, HAR and differential runs compare against a running old backend, started from its published image with a compose file kept outside this repository. Point them at it with `LEGACY_HTTP_PORT` and `LEGACY_CALDAV_PORT`.
 
 ## Contract tests (`contract/`)
 
 ```bash
-pnpm lab:up && docker compose -f e2e/legacy/docker-compose.yml up -d --wait
+pnpm lab:up && docker compose -f <old-backend-compose.yml> up -d --wait
 pnpm test:contract                            # CONTRACT_BASE_URL=http://localhost:13000 by default
 CONTRACT_REPORT=report.json pnpm test:contract
 ```
@@ -192,11 +166,11 @@ does not record by itself).
 
 ```bash
 pnpm lab:up                                              # Dovecot, Mailpit
-cp e2e/legacy/.env.example e2e/legacy/.env
-docker compose -f e2e/legacy/docker-compose.yml up -d --wait   # backend :13000 and Radicale :15232
+cp <old-backend>/.env.example <old-backend>/.env
+docker compose -f <old-backend-compose.yml> up -d --wait   # backend :13000 and Radicale :15232
 pnpm --filter @plimail/e2e-har exec playwright install chromium   # once, ~/.cache/ms-playwright
 pnpm --filter @plimail/e2e-har record                    # run + normalize -> har/recordings/legacy.har.json
-docker compose -f e2e/legacy/docker-compose.yml down -v
+docker compose -f <old-backend-compose.yml> down -v
 ```
 
 Chromium also needs a few system libraries on a bare VM (`playwright install-deps chromium`, or the
@@ -229,7 +203,7 @@ recorded up to that point.
   ```bash
   # a private Dovecot: the lab's dovecot service, published on another host port (here 21143)
   COMPOSE_PROJECT_NAME=har LEGACY_HTTP_PORT=23000 LEGACY_CALDAV_PORT=25232 \
-    docker compose -f e2e/legacy/docker-compose.yml up -d --wait
+    docker compose -f <old-backend-compose.yml> up -d --wait
   BASE_URL=http://localhost:23000 LAB_IMAP_PORT=21143 LAB_BACKEND_IMAP_PORT=21143 \
     LAB_CALDAV_HOST_URL=http://localhost:25232/u6/lab/ pnpm --filter @plimail/e2e-har record
   ```
@@ -285,7 +259,7 @@ docker compose -p smoke -f e2e/har/smoke.compose.yml exec -T postgres createdb -
 docker compose -p smoke -f e2e/har/smoke.compose.yml exec -T postgres psql -q -U plimail -d smoke \
   < packages/core/test/schema.sql
 # the new backend on the host, serving the frontend of the old image:
-cid=$(docker create ghcr.io/laupernoe/plimail:latest) && docker cp $cid:/app/public /tmp/plimail-public && docker rm $cid
+cid=$(docker create <old-backend-image>) && docker cp $cid:/app/public /tmp/plimail-public && docker rm $cid
 DATABASE_URL=postgres://plimail:plimail@localhost:15535/smoke SESSION_SECRET=... ENCRYPTION_KEY=... \
   PORT=13300 APP_URL=http://localhost:13300 TRUST_PROXY_HOPS=0 ALLOW_PRIVATE_IMAP_HOSTS=true \
   PLIMAIL_STATIC_DIR=/tmp/plimail-public pnpm --filter @plimail/api start
@@ -330,7 +304,7 @@ explained.
 
 ```bash
 pnpm lab:up
-COMPOSE_PROJECT_NAME=g2 LEGACY_HTTP_PORT=13000 docker compose -f e2e/legacy/docker-compose.yml up -d --wait
+COMPOSE_PROJECT_NAME=g2 LEGACY_HTTP_PORT=13000 docker compose -f <old-backend-compose.yml> up -d --wait
 # two new backends on fresh databases: the journey registers its own first user, the contract run
 # registers contract-admin, and each needs to be the first one. Each backend creates the default
 # `system_settings` rows (`registration_open` and co) itself at startup, so no dump of an old backend is needed.
@@ -405,7 +379,7 @@ explained, 1 when one is not or a message was not listed, 2 when it could not ru
 
 ```bash
 pnpm lab:up
-COMPOSE_PROJECT_NAME=render LEGACY_HTTP_PORT=13000 docker compose -f e2e/legacy/docker-compose.yml up -d --wait
+COMPOSE_PROJECT_NAME=render LEGACY_HTTP_PORT=13000 docker compose -f <old-backend-compose.yml> up -d --wait
 # the new backend on the host, on a fresh database at the current schema, with ALLOW_PRIVATE_IMAP_HOSTS=true
 RENDER_NEW_URL=http://localhost:13101 pnpm diff:render
 ```
@@ -444,85 +418,3 @@ RENDER_NEW_URL=http://localhost:13101 pnpm diff:render
 | `RENDER_SEED`                                         | `1`                                      | `0`: do not touch the mailboxes                               |
 | `RENDER_SYNC_TIMEOUT_MS`                              | `180000`                                 | wait for every Message-ID to be listed                        |
 | `RENDER_OUT`                                          | `e2e/diff/out/render`                    | reports                                                       |
-
-## In-place cutover (`cutover/`, G4)
-
-`docs/PLAN.md` promises the new backend runs on the **current** PostgreSQL schema with no data migration, and
-opens what the old one encrypted with the current `ENCRYPTION_KEY`. `cutover-check` proves it end to end on one
-database: the old backend writes real data through its API, stops, the new backend starts on the same
-database with the same key and must read all of it; then the new one writes, stops, and the old one starts
-again and must read that (the rollback of G4).
-
-```bash
-pnpm lab:up                                     # only Mailpit is used (SMTP 1025, API 8025); never emptied
-pnpm --filter @plimail/e2e-cutover cutover-check
-# the new backend on the real engine: another checkout's apps/api
-CUTOVER_NEW_API_DIR=/path/to/checkout/apps/api pnpm --filter @plimail/e2e-cutover cutover-check
-```
-
-- **Stack.** `e2e/legacy/docker-compose.yml` (published image, nothing built) with `cutover/compose.yml` on
-  top: PostgreSQL published on `127.0.0.1:35433`, a private Dovecot (the lab's image and config, mounting
-  this checkout's `lab/dovecot/users`, host port 31143) and Radicale. Project `rox-cutover` by default
-  (`COMPOSE_PROJECT_NAME`). The old backend is stopped and started with `docker compose stop|start plimail`:
-  PostgreSQL keeps its data meanwhile. The new backend runs on the host (`node src/main.ts` in
-  `CUTOVER_NEW_API_DIR`, port 33100, `ALLOW_PRIVATE_IMAP_HOSTS=true`, a `HEALTH_TOKEN` of 32 characters or
-  more, as it requires), its log in `cutover/out/new-api.log`. Both store the same server addresses: the
-  private Dovecot and Radicale at their container's address on the stack's network (internal ports 143 and
-  5232), which the old backend's container and the host both reach, while the published ports stay on
-  127.0.0.1; SMTP is the lab's Mailpit at the Docker bridge gateway (`172.17.0.1`). A fresh `ENCRYPTION_KEY`
-  and `SESSION_SECRET` per run, given to both.
-  `down -v` at the end (`CUTOVER_KEEP=1` leaves the stack up); `e2e/legacy/.env` is created from the
-  example when missing and removed again.
-- **Step 1, the old backend writes** (`src/write.ts`): admin registration, admin settings (lab access, rate
-  limits, `mfa_device_trust`, `custom_css`), system email (encrypted password), a second user through an
-  invite (password changed, recovery email), a pending invite, preferences and the image whitelist, the
-  profile, the lab mail account u7 (encrypted password), an alias, two library signatures with an uploaded
-  image, an assignment, a rule and a block list entry, contacts through the API and through CardDAV, a
-  CalDAV account (encrypted password) and an event, messages read, starred and snoozed, a draft, a send
-  scheduled three days ahead (sealed payload), then TOTP for the admin and a trusted device (`mf_td`).
-- **Preflight**, before the old backend stops, as `deploy/cutover` does: the new backend's `--check-config`
-  must accept the environment it is about to start with (exit 0, `config ok`), and refuse the same one with a
-  short `HEALTH_TOKEN` and `SESSION_SECRET` without printing their values. `DATABASE_URL` points at a closed
-  port there, so a backend without the flag fails instead of migrating the shared database.
-- **Step 2.** Stops the old backend, snapshots the schema (columns, indexes, extensions, the public schema's
-  own functions, constraints) and `system_settings`, starts the new backend, snapshots again: its startup
-  may only add (tables, columns, indexes, extensions, functions, constraints, default settings) and must not
-  change a setting. The one column change allowed is `messages.is_deleted` becoming `NOT NULL DEFAULT false`
-  (#110). The report gives the new backend's startup time (migrations included) and the old backend's
-  restart time on the migrated database.
-- **Step 3, the new backend reads** (`src/read.ts`): sign-in with the same password and an otplib TOTP code,
-  the trusted device skips the second factor, the second user, preferences, settings, system email (SMTP
-  test, and a password reset mail that reaches Mailpit through it), the old invite link validates and
-  registers, the account (reconnect, then a message appended now must be listed: only a live IMAP login can
-  bring it), alias, signatures and the image bytes, rules, contacts (API, and CardDAV with the web
-  password; refused with 403 to a TOTP user, as before), the CalDAV account syncs, the draft, read, star
-  and snooze states, and the scheduled send: listed, opened, then "send now" and its content checked in
-  Mailpit. The old backend's sessions lived in Redis: they are not reused, which is expected.
-- **Step 4, rollback** (`src/reverse.ts`, `CUTOVER_REVERSE=0` skips it): the new backend changes the second
-  user's password, recovery email (confirmed through the link it mails, when it asks for one), adds TOTP and a trusted device, changes preferences, settings and the
-  system email, makes an invite, a signature, a contact, a CardDAV card, a rule, a block list entry, saves
-  the account and CalDAV passwords again and schedules a send; it leaves its `sessions` rows and the
-  invitation markers of #105 (`mail_invites` with `ical = ''`; one is written as the recorder does when
-  the engine did not make one). The old backend then reads all of it, sends the scheduled message now and
-  lists invitations.
-- **Step 5, roll forward again** (`src/rollforward.ts`, with step 4): the G4 runbook's `TRUNCATE sessions;`
-  before the new backend starts again after a rollback. The new backend starts once without it: the session
-  user2 had on it before the rollback is still accepted although the old backend reset the password (the old
-  backend keeps its sessions in Redis and never ends these; `expected`, it is why the step exists). Then the
-  new backend stops, `TRUNCATE sessions` runs, and it starts again: the sessions of user2 and the admin from
-  before the rollback answer 401, user2 signs in with the reset password and TOTP, the admin signs in again.
-- **Report.** Every check is `pass`, `fail` or `expected`, written to `cutover/out/report.md` (`CUTOVER_REPORT`);
-  exit 1 on any failure. `cutover/out/world.json` holds what step 1 wrote (throwaway secrets).
-
-| Variable                                    | Default                     |                                                |
-| ------------------------------------------- | --------------------------- | ---------------------------------------------- |
-| `CUTOVER_NEW_API_DIR`                       | this checkout's `apps/api`  | the new backend to run (another worktree's)    |
-| `COMPOSE_PROJECT_NAME`                      | `rox-cutover`               | the private stack                              |
-| `LEGACY_HTTP_PORT` / `CUTOVER_NEW_PORT`     | `33000` / `33100`           | old and new backend                            |
-| `CUTOVER_PG_PORT` / `CUTOVER_IMAP_PORT`     | `35433` / `31143`           | PostgreSQL and Dovecot on the host             |
-| `LEGACY_CALDAV_PORT`                        | `35232`                     | Radicale                                       |
-| `CUTOVER_MAIL_HOST`                         | the Docker bridge gateway   | SMTP host both backends store                  |
-| `CUTOVER_SMTP_PORT` / `CUTOVER_MAILPIT_API` | `1025` / `127.0.0.1:8025`   | the lab's Mailpit                              |
-| `CUTOVER_MAIL_USER`                         | `u7`                        | lab mailbox (password `CUTOVER_MAIL_PASSWORD`) |
-| `CUTOVER_REVERSE` / `CUTOVER_KEEP`          | `1` / `0`                   | run steps 4 and 5 / leave the stack up         |
-| `CUTOVER_REPORT`                            | `e2e/cutover/out/report.md` |                                                |

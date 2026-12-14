@@ -1,4 +1,4 @@
--- Before the cutover (docs/GATES.md, G4 Migrations): sets the NULL `messages.is_deleted` to false in
+-- Before the cutover: sets the NULL `messages.is_deleted` to false in
 -- batches of 10 000, one commit per batch, so migration 0003 at the first start of the new backend only
 -- checks the column and sets NOT NULL. Safe while the old backend runs: it never writes NULL there, and
 -- each batch holds row locks for a fraction of a second. The outer `AND is_deleted IS NULL` matters: under

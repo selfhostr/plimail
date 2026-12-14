@@ -2,7 +2,7 @@ import Foundation
 import PlimailKit
 import SwiftUI
 
-/// The example data of the previews (`#Preview`), close to the mockups of docs/design/mobile. A `MailStore`
+/// The example data of the previews (`#Preview`), close to the mockups of the mobile mockups. A `MailStore`
 /// holding it answers from it instead of the server.
 struct SampleData {
     var user = User(id: "u", username: "alex", displayName: "Alex Martin")

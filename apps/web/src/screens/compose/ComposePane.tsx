@@ -1,4 +1,4 @@
-// Compose, from docs/design/Ecrire.dc.html: the form of one open session of `useCompose().sessions` (store.ts),
+// Compose, from apps/web/e2e/mockups/Ecrire.dc.html: the form of one open session of `useCompose().sessions` (store.ts),
 // in a floating window (ComposeWindow.tsx) or in a window of its own (ComposePopup.tsx).
 import { ApiError, route } from '@plimail/client';
 import { IconClose, IconTrash, Skeleton } from '@plimail/ui';

@@ -1,4 +1,4 @@
-/* Values read off docs/design/Ecrire.dc.html. Inputs and buttons keep the browser's default box model and
+/* Values read off apps/web/e2e/mockups/Ecrire.dc.html. Inputs and buttons keep the browser's default box model and
    padding where the mockup does, so they line up with it pixel for pixel. */
 
 .pane {

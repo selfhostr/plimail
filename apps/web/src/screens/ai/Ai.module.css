@@ -1,4 +1,4 @@
-/* The assistant's menu (docs/design/Main.dc.html, `aiOpen`) and its result panel. */
+/* The assistant's menu (apps/web/e2e/mockups/Main.dc.html, `aiOpen`) and its result panel. */
 
 .trigger[aria-expanded="true"] {
   background: var(--c-primary);

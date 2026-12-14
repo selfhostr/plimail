@@ -1,4 +1,4 @@
-// The sparkle button and its menu, as `aiOpen` draws it in docs/design/Main.dc.html: a field to ask
+// The sparkle button and its menu, as `aiOpen` draws it in apps/web/e2e/mockups/Main.dc.html: a field to ask
 // anything, then the actions with a hint each. Reading and Écrire share it with their own items.
 import { IconButton, Skeleton } from '@plimail/ui';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';

@@ -60,7 +60,7 @@ class MailListScreenshotTest {
         item("2", "Banque Raiffeisen", ListTime.Clock("09:15"), "Votre relevé de novembre", "Votre relevé est disponible dans l’e-banking.", true, unread = true, attachments = true, color = 0xFF2FD17C),
         item("3", "Léa Martin", ListTime.Clock("08:03"), "Re: Photos du week-end", "Merci ! Je vous envoie le reste ce soir.", true, starred = true),
         item("4", "Swiss Post", ListTime.Clock("07:30"), "Votre colis arrive demain", "Suivi de l’envoi 99.00.1234…", true, color = 0xFFF2B033),
-        item("5", "GitHub", ListTime.Yesterday, "[selfhostr/plimail] PR #430 prête", "Theroxat a demandé votre relecture.", false),
+        item("5", "GitHub", ListTime.Yesterday, "[selfhostr/plimail] PR #430 prête", "Alex a demandé votre relecture.", false),
         item("6", "Mathieu", ListTime.Day("Lun."), "Contrat QR code poussé", null, false),
     )
 

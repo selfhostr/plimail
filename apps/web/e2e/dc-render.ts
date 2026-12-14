@@ -1,4 +1,4 @@
-// Renders a `docs/design/*.dc.html` mockup to plain HTML, standing in for the design tool's `support.js`:
+// Renders a `apps/web/e2e/mockups/*.dc.html` mockup to plain HTML, standing in for the design tool's `support.js`:
 // runs the mockup's component (`renderVals()` with its default state and props) and expands its
 // `<sc-for>`, `<sc-if>` and `{{…}}` templates. Enough for the four retained mockups; not a general engine.
 import vm from 'node:vm';

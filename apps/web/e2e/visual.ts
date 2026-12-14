@@ -13,7 +13,7 @@ const fontDir = dirname(require.resolve('@fontsource-variable/inter/wght.css'));
 export const outDir = join(import.meta.dirname, '..', 'test-results', 'visual');
 
 export async function openMockup(page: Page, file: string) {
-  const html = renderMockup(readFileSync(new URL(`../../../docs/design/${file}`, import.meta.url), 'utf8'));
+  const html = renderMockup(readFileSync(new URL(`./mockups/${file}`, import.meta.url), 'utf8'));
   const css = readFileSync(join(fontDir, 'wght.css'), 'utf8')
     .replaceAll("'Inter Variable'", "'Inter'")
     .replaceAll('url(./files/', 'url(http://mockup.local/fonts/');

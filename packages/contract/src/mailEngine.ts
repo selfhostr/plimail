@@ -1,5 +1,5 @@
 // The only boundary between the API (apps/api) and the IMAP engine (packages/imap).
-// Frozen with laupernoe (issue #3): any change goes through a PR reviewed by both.
+// Frozen (issue #3): any change goes through a PR reviewed by both.
 import type { WsServerEvent, WsServerEventType } from './ws.ts';
 
 /**

@@ -33,7 +33,7 @@ data class SettingsUiState(
     val signingOut: Boolean = false,
 )
 
-/** Réglages (docs/design/mobile/Settings.dc.html): who is signed in, the counts of each row, and sign-out. */
+/** Réglages (the mobile mockup Settings): who is signed in, the counts of each row, and sign-out. */
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val sessions: SessionRepository,

@@ -47,7 +47,7 @@ export type RecordSpec = {
   onExport?: (row: Row, withSecrets: boolean) => void;
 };
 
-const AI_REMOVED = 'AI is removed (docs/PLAN.md)';
+const AI_REMOVED = 'AI is removed (the V1 plan)';
 const SCHEDULED_ACTIVE = `status IN ('scheduled', 'paused', 'editing')`;
 
 /** In insert order: a row only references rows of earlier kinds. */
@@ -287,7 +287,7 @@ export const RECORDS: readonly RecordSpec[] = [
     },
   },
   {
-    // A JMAP account's session (docs/JMAP-PLAN.md): without it the restored account cannot sync. The mail it
+    // A JMAP account's session (the JMAP plan): without it the restored account cannot sync. The mail it
     // synced is not carried (jmap_emails, folders, messages): a restore syncs it again under a new epoch, so a
     // ref read before the backup (a snoozed message, an open tab) can never name another Email. `next_uid`
     // goes on from where it was, so no UID ever names two Emails either.

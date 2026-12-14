@@ -82,7 +82,7 @@ enum Removal: Equatable {
     case notSpam
 }
 
-/// docs/design/mobile/Inbox.dc.html: the account chips, the search over the loaded list, the messages split
+/// the mobile mockup Inbox: the account chips, the search over the loaded list, the messages split
 /// into "Aujourd'hui" and "Plus anciens", "Écrire". Swipe right: read or unread; left: archive, and all the way:
 /// trash, both with "Annuler" in the toast. Pull down: sync. The list reads page after page as it scrolls; the
 /// search asks the server (the loaded list filters at once while it answers). A draft opens in the composer.

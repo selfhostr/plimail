@@ -1,4 +1,4 @@
-// Calendar routes that are not in the contract yet, asked of Theroxat on issue #49 ([noe] DEMANDE, agenda 2e tour).
+// Calendar routes that are not in the contract yet, asked of the backend on issue #49 (agenda, second round).
 // Same style as `screens/contacts/routes.ts`: once they exist in `@plimail/contract`, delete this file.
 import {
   Calendar,

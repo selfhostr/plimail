@@ -1,4 +1,4 @@
-// Routes the administration needs and the contract does not have yet, as proposed to Theroxat on issue #49.
+// Routes the administration needs and the contract does not have yet, as proposed on issue #49.
 // Each sits beside its contract twin in `packages/contract/src/api/admin.ts` (same `ErrorBody`, `OkBody`,
 // session auth, admin only). When the contract has them, delete this file and import from `route()`.
 //

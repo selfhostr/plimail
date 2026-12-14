@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- French copy of the composer: docs/design/mobile/Compose.dc.html (vouvoiement), and the web composer
+<!-- French copy of the composer: the mobile mockup Compose (vouvoiement), and the web composer
      (apps/web/src/strings.ts, t.composer; apps/web/src/screens/compose/strings.ts) for what the mockup does not show. -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
     <string name="compose_title_new">Nouveau message</string>

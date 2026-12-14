@@ -1,4 +1,4 @@
-// The left column against docs/design/Main.dc.html at 1440×900, and an axe pass on each screen.
+// The left column against apps/web/e2e/mockups/Main.dc.html at 1440×900, and an axe pass on each screen.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -10,7 +10,7 @@ import { renderMockup } from './dc-render.ts';
 const require = createRequire(import.meta.url);
 const fontDir = dirname(require.resolve('@fontsource-variable/inter/wght.css'));
 const mockup = renderMockup(
-  readFileSync(new URL('../../../docs/design/Main.dc.html', import.meta.url), 'utf8'),
+  readFileSync(new URL('./mockups/Main.dc.html', import.meta.url), 'utf8'),
 );
 const outDir = join(import.meta.dirname, '..', 'test-results', 'visual');
 

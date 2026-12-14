@@ -124,7 +124,7 @@ val PlainBodyRenderer: BodyRenderer = { _, body ->
     )
 }
 
-/** The reader of docs/design/mobile/Read.dc.html: top bar, subject, the thread, the action bar. */
+/** The reader of the mobile mockup Read: top bar, subject, the thread, the action bar. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReadScreen(state: ReadUiState, actions: ReadActions, renderBody: BodyRenderer = PlainBodyRenderer) {

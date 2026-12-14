@@ -1,4 +1,4 @@
-// The JMAP engine against Stalwart (lab/compat/compose.yml), and the integrity check of docs/JMAP-PLAN.md §6:
+// The JMAP engine against Stalwart (lab/compat/compose.yml), and the integrity check of the JMAP plan §6:
 // Stalwart serves IMAP and JMAP on the same store, so the rows the IMAP engine and the JMAP engine write for
 // the same mailbox must name the same messages, folder by folder, with the same flags (UIDs differ: the JMAP
 // ones are synthetic, so they are compared through the Message-ID, one UID per message). Changes made by

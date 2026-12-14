@@ -1,4 +1,4 @@
-// Icons of docs/design/Ecrire.dc.html that `packages/ui` does not have yet (to be promoted there), in the
+// Icons of apps/web/e2e/mockups/Ecrire.dc.html that `packages/ui` does not have yet (to be promoted there), in the
 // same style: 24 grid, round caps, `currentColor`, decorative. `md` is the mockup's `.ico`, `sm` its `.sico`.
 import type { ReactNode } from 'react';
 

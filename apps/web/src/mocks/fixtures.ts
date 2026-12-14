@@ -1,6 +1,6 @@
 // API answers for development without a backend (`vite --mode mock`) and for component tests. Each is
 // typed from the contract's response schema and parsed with it in `fixtures.test.ts`, so a contract change
-// that they no longer match fails the build. The data is the one of `docs/design/Main.dc.html`.
+// that they no longer match fails the build. The data is the one of `apps/web/e2e/mockups/Main.dc.html`.
 import type {
   Account,
   AccountWithAliases,

@@ -1,4 +1,4 @@
-// What a JMAP Email and Mailbox become in the read model (docs/JMAP-PLAN.md §2): pure functions, no I/O.
+// What a JMAP Email and Mailbox become in the read model (the JMAP plan §2): pure functions, no I/O.
 // - Keywords: `$seen`, `$flagged`, `$answered`, `$draft` are the IMAP system flags; other keywords stay as they
 //   are, lower case; keywords a server derives from the content ($hasattachment...) are not the user's and
 //   are left out, so they never show as flags or labels.

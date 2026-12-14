@@ -1,6 +1,6 @@
 {
   "extends": ["//"],
   "tasks": {
-    "test": { "inputs": ["src/**", "*.ts", "package.json", "$TURBO_ROOT$/docs/design/**"] }
+    "test": { "inputs": ["src/**", "*.ts", "package.json", "$TURBO_ROOT$/apps/web/e2e/mockups/**"] }
   }
 }

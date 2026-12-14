@@ -509,7 +509,7 @@ neither carried nor excluded.
 
 ## Not covered here
 
-- `/api/admin/ai/*`: AI is removed (`docs/PLAN.md`); no route, a 404 is expected.
+- `/api/admin/ai/*`: AI is removed (`the V1 plan`); no route, a 404 is expected.
 - `/api/api-tokens/*`: in its own spec, [api-tokens.md](api-tokens.md).
 
 ## admin.createUser

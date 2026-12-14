@@ -6,7 +6,7 @@ import { renderMockup } from './dc-render.ts';
 describe('renderMockup', () => {
   it('expands loops, conditions and values with the mockup state', () => {
     const html = renderMockup(
-      readFileSync(join(import.meta.dirname, '../../../docs/design/Main.dc.html'), 'utf8'),
+      readFileSync(join(import.meta.dirname, 'mockups/Main.dc.html'), 'utf8'),
     );
     expect(html).not.toMatch(/\{\{|<sc-|<x-dc|<helmet/);
     for (const name of ['Perso', 'selfhostr', 'Gmail', 'Proton', 'Association', 'Factures']) {

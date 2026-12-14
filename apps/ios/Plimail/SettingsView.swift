@@ -2,7 +2,7 @@ import PlimailKit
 import PlimailWidgetData
 import SwiftUI
 
-/// docs/design/mobile/Settings.dc.html: the user and their server, the mail accounts, the signatures, the
+/// the mobile mockup Settings: the user and their server, the mail accounts, the signatures, the
 /// notifications, the appearance, the lock, the signed-in devices, the PGP keys and signing out.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model

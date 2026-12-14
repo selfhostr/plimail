@@ -22,7 +22,7 @@ All `Source:` paths are relative to the old repository.
   `backfill_progress`, `message_flags`, `folder_emptied`, `mail_import_progress`,
   `rules_run_complete` and `scheduled_changed` carry data the frontend reads.
 
-Source: `CLAUDE.md:73-77`, `backend/src/services/websocket.js`, `backend/src/services/imapManager.js:8234-8247`,
+Source: `the old repository notes`, `backend/src/services/websocket.js`, `backend/src/services/imapManager.js:8234-8247`,
 `frontend/src/hooks/useWebSocket.js`.
 
 ## handshake
@@ -552,7 +552,7 @@ is `null` when the upload length is unknown.
 Frontend: re-dispatched as window event `plimail:mail_import_progress` for the import dialog; on
 `done`, refresh and unread counts.
 
-Scope: `mail-transfer` is not listed in `docs/PLAN.md`. Open question, see
+Scope: `mail-transfer` is not listed in `the V1 plan`. Open question, see
 [Scope in V1](#scope-in-v1).
 
 Source: `backend/src/routes/mailTransfer.js:179,226-241`, `backend/src/services/mailImport.js:24`,
@@ -615,7 +615,7 @@ sends (`WsEventsNotSentInV1` in `ws.ts`).
 ## Gaps vs MailEngine
 
 Comparison with `EngineEvent` and `MailEngine` in `packages/contract/src/mailEngine.ts` (draft, to be
-frozen with laupernoe, issue #3). This section only lists the gaps; `mailEngine.ts` is not changed
+frozen, issue #3). This section only lists the gaps; `mailEngine.ts` is not changed
 here.
 
 **Status (issue #41).** `mailEngine.ts` now types `EngineEvent` as the engine subset of

@@ -169,7 +169,7 @@ describe('signature', () => {
         HttpResponse.json(
           fx.accounts.map((a) =>
             a.id === selfhostr.id
-              ? { ...a, signature: '<p>Noé Lauper<br>selfhostr</p>', signature_enabled: true }
+              ? { ...a, signature: '<p>Noé Martin<br>selfhostr</p>', signature_enabled: true }
               : { ...a, signature: '<p>Noé, perso</p>', signature_enabled: false },
           ),
         ),
@@ -180,7 +180,7 @@ describe('signature', () => {
     withSignatures();
     const { pane } = await openNew();
     const sig = await within(pane).findByRole('region', { name: 'Signature' });
-    expect(sig.textContent).toContain('Noé Lauper\nselfhostr');
+    expect(sig.textContent).toContain('Noé Martin\nselfhostr');
     // Perso has its signature turned off: none is shown, and none will be added.
     await pickFrom(`${fx.accounts[0]?.name} · ${fx.accounts[0]?.email_address}`);
     expect(within(pane).queryByRole('region', { name: 'Signature' })).toBeNull();

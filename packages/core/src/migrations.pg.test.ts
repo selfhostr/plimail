@@ -168,7 +168,7 @@ describe.skipIf(!url)('search migration (postgres)', () => {
   });
 
   it('runs as the owner of the database, without superuser rights', async () => {
-    // unaccent and pg_trgm are trusted extensions: owning the database is enough (docs/self-hosting.md)
+    // unaccent and pg_trgm are trusted extensions: owning the database is enough (the installation guide (https://selfhostr.io/plimail/docs/install/))
     const user = { name: `plimail_owner_${suffix}`, password: 'owner' };
     await admin.query(
       `CREATE ROLE ${user.name} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '${user.password}'`,

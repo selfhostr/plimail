@@ -11,9 +11,6 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const example = readFileSync(join(root, '.env.example'), 'utf8');
 const documented = new Set([...example.matchAll(/^#?\s?([A-Z][A-Z0-9_]*)=/gm)].map((m) => m[1] as string));
 
-const configDoc = readFileSync(join(root, 'docs/CONFIG.md'), 'utf8');
-const inConfigDoc = new Set([...configDoc.matchAll(/`([A-Z][A-Z0-9_]+)`/g)].map((m) => m[1] as string));
-
 /** Read by production code but deliberately undocumented: none today. Add a name here only with a reason. */
 const UNDOCUMENTED_ALLOWLIST = new Set<string>([]);
 
@@ -68,15 +65,6 @@ const schemaNames = [...schemaBlock.matchAll(/^\s+([A-Z][A-Z0-9_]+):\s*z\./gm)].
 const readByCode = () => new Set([...namesInSources(), ...namesReadAtBoot(), ...schemaNames]);
 const known = (n: string) => (KNOWN_ENV as readonly string[]).includes(n);
 
-/** The backticked upper-case names of a markdown section, from its heading to the next one at the same level. */
-function namesInSection(doc: string, heading: string, until: string): string[] {
-  const start = doc.indexOf(heading);
-  const end = doc.indexOf(until, start + heading.length);
-  expect(start, `section ${heading}`).toBeGreaterThanOrEqual(0);
-  expect(end, `section ${until}`).toBeGreaterThan(start);
-  return [...doc.slice(start, end).matchAll(/`([A-Z][A-Z0-9_]+)`/g)].map((m) => m[1] as string);
-}
-
 describe('.env.example', () => {
   it('lists every variable the production code reads', () => {
     const read = readByCode();
@@ -84,10 +72,9 @@ describe('.env.example', () => {
     expect(missing, `add to ${relative(root, join(root, '.env.example'))}`).toEqual([]);
   });
 
-  it('is documented in docs/CONFIG.md and known to --check-config for every variable the code reads', () => {
+  it('is known to --check-config for every variable the code reads', () => {
     const read = readByCode();
     const names = [...read].filter((n) => /^[A-Z][A-Z0-9_]+$/.test(n) && !UNDOCUMENTED_ALLOWLIST.has(n));
-    expect(names.filter((n) => !inConfigDoc.has(n)).sort(), 'add to docs/CONFIG.md').toEqual([]);
     expect(names.filter((n) => !known(n)).sort(), 'add to knownEnv.ts').toEqual([]);
   });
 
@@ -104,7 +91,7 @@ describe('.env.example', () => {
   });
 });
 
-describe('KNOWN_ENV and the operator docs', () => {
+describe('KNOWN_ENV', () => {
   it('reads the parser schema of packages/core', () => {
     expect(schemaNames).toEqual(
       expect.arrayContaining(['DATABASE_URL', 'SESSION_SECRET', 'ENCRYPTION_KEY', 'PORT']),
@@ -115,31 +102,7 @@ describe('KNOWN_ENV and the operator docs', () => {
     const read = readByCode();
     expect(
       KNOWN_ENV.filter((n) => !read.has(n)),
-      'remove from knownEnv.ts and the docs',
+      'remove from knownEnv.ts and .env.example',
     ).toEqual([]);
-  });
-
-  it('documents only known variables in the server sections of docs/CONFIG.md', () => {
-    // From the database section to the tooling one: every table row there is a variable the server reads.
-    const section = configDoc.slice(
-      configDoc.indexOf('## Database and encryption'),
-      configDoc.indexOf('## Tests, lab and tooling'),
-    );
-    const rows = [...section.matchAll(/^\| `([A-Z][A-Z0-9_]+)`/gm)].map((m) => m[1] as string);
-    expect(rows.length).toBeGreaterThan(30);
-    expect(rows.filter((n) => !known(n)).sort()).toEqual([]);
-  });
-
-  it('names every known variable in docs/self-hosting.md, and only those', () => {
-    const doc = readFileSync(join(root, 'docs/self-hosting.md'), 'utf8');
-    const names = namesInSection(doc, '## Environment variables', '\n## ');
-    expect(KNOWN_ENV.filter((n) => !names.includes(n)).sort(), 'add to docs/self-hosting.md').toEqual([]);
-    // The first column of its table names variables only; the prose around it may quote other words.
-    const start = doc.indexOf('## Environment variables');
-    const firstCells = [
-      ...doc.slice(start, doc.indexOf('\n## ', start + 1)).matchAll(/^\|([^|]*)\|/gm),
-    ].flatMap((m) => [...(m[1] as string).matchAll(/`([A-Z][A-Z0-9_]+)`/g)].map((n) => n[1] as string));
-    expect(firstCells.length).toBeGreaterThan(30);
-    expect(firstCells.filter((n) => !known(n)).sort()).toEqual([]);
   });
 });

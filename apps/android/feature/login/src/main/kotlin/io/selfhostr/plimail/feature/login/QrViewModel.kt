@@ -56,7 +56,7 @@ enum class ScanError {
     AlreadySignedIn,
 }
 
-/** The approval screen of flow B (docs/design/mobile/Approve.dc.html), from `QrRequester`. */
+/** The approval screen of flow B (the mobile mockup Approve), from `QrRequester`. */
 data class ApprovalInfo(
     val browser: String?,
     val os: String?,

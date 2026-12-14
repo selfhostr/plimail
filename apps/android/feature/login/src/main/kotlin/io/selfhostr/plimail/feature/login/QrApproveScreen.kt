@@ -64,7 +64,7 @@ import java.time.Duration
 import java.time.Instant
 
 /**
- * Flow B, docs/design/mobile/Approve.dc.html: who asks (the parsed browser and system, the address, the place
+ * Flow B, the mobile mockup Approve: who asks (the parsed browser and system, the address, the place
  * when the server knows it, the account, the time), the warnings, the lock PIN when the user has one, then
  * Approuver / Refuser. The raw User-Agent stays folded, labelled as reported by the device.
  */

@@ -108,7 +108,7 @@ the security log and the PGP password check use this one address.
 runs behind one proxy. New in this backend: the first time a request carries `X-Forwarded-For` over a socket
 that is neither private nor loopback while hops > 0 (a sign the API is reached directly), the server logs
 one warning at `warn` level, once per process. Set `TRUST_PROXY_HOPS=0` when nothing sits in front of the API.
-(`docs/CONFIG.md` does not exist on main yet; add the variable there when it lands.)
+(`the configuration reference (https://selfhostr.io/plimail/docs/configuration/)` does not exist on main yet; add the variable there when it lands.)
 
 A limited request answers `429` with a `Retry-After` header in seconds and
 `{ "error": "Too many attempts. Please try again later." }` unless the route says otherwise.
@@ -304,7 +304,7 @@ New (native apps, Android and iOS): a long-lived, revocable credential per devic
   - the device: `DEVICE_MAX_AGE_DAYS` (default 365) after its sign-in (`created_at`), refreshes included,
     `DEVICE_MAX_AGE_ADMIN_DAYS` (default 90) for an admin. Then the app signs in again.
     Whole days from 1 to 3650; an admin value above the user one is lowered to it; anything else stops the start
-    (docs/CONFIG.md). The token's end, `min(issued + token TTL, created_at + max age)`, is the `expiresAt` of
+    (the configuration reference (https://selfhostr.io/plimail/docs/configuration/)). The token's end, `min(issued + token TTL, created_at + max age)`, is the `expiresAt` of
     [auth.deviceLogin](#authdevicelogin) and [auth.deviceRefresh](#authdevicerefresh). A token past it answers
     `401 invalid_token` like any dead token.
 - **Rotation.** [auth.deviceRefresh](#authdevicerefresh) swaps the token for a new one. Any epoch bump
@@ -448,7 +448,7 @@ encrypted).
 
 ## Single sign-on (OIDC) in V1
 
-OIDC is not in V1 (`docs/PLAN.md`). The frontend has no "OIDC enabled" flag: it learns that single
+OIDC is not in V1 (`the V1 plan`). The frontend has no "OIDC enabled" flag: it learns that single
 sign-on is unavailable from two answers it already reads, so a backend without OIDC must give exactly
 these and nothing new is needed:
 
@@ -2358,7 +2358,7 @@ Source: new.
 ## Open questions
 
 1. **Sessions table.** The `sessions` table above is new (additive). It is created by `apps/api`
-   (`migrations.ts`) at startup, not by `core`: laupernoe to confirm.
+   (`migrations.ts`) at startup, not by `core` (to confirm).
 2. **Rate limits and one-time guards** (passkey challenge once) were in Redis. The TOTP replay guard is now
    in Postgres (`user_totp_steps`).
    With a single API process, an in-memory store is enough and loses only in-flight counters on
@@ -2384,7 +2384,7 @@ Source: new.
      frontend.
    - _Unique recovery email in the schema._ Without an index, the write-time check above plus the
      reset that mails nobody on a shared address cover it; a unique index on `lower(recovery_email)`
-     (after fixing existing duplicates) is proposed to laupernoe (issue #49).
+     (after fixing existing duplicates) is proposed (issue #49).
 7. **Requested by the new frontend (#49), not built yet.**
    - _TOTP recovery codes_: built, see [totp.recoveryCodes](#totprecoverycodes). Opt-in (the user
      generates a set; `totp.enable` keeps answering `{ ok }`), used at the TOTP step of the sign-in.

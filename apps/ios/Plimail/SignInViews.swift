@@ -1,7 +1,7 @@
 import PlimailKit
 import SwiftUI
 
-/// docs/design/mobile/Main.dc.html: the server, then "Scanner un QR code" or "Identifiant et mot de passe".
+/// the mobile mockup Main: the server, then "Scanner un QR code" or "Identifiant et mot de passe".
 struct ServerView: View {
     @Environment(AppModel.self) private var model
     @State private var address = ""

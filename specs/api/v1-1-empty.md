@@ -1,6 +1,6 @@
 # V1.1 and removed routes the frontend still calls
 
-The frontend ships unchanged, so it keeps calling routes of features that are not in V1 (`docs/PLAN.md`):
+The frontend ships unchanged, so it keeps calling routes of features that are not in V1 (`the V1 plan`):
 V1.1 features (pgp, integrations, the Microsoft device-code sign-in,
 mail-transfer, backup) and removed features (ai, secure-messages). This file
 lists every such call found in `frontend/src/utils/api.js`, the raw `fetch` calls in `frontend/src`, and the
@@ -39,7 +39,7 @@ Two PGP routes look V1.1 but are used by a V1 screen, so V1 must implement them:
 - `pgp.verifyPassword` (`POST /api/pgp/verify-password`): the password change asks it first. It is a plain
   check of the user's current password against the auth store, with the login rate limiter.
 
-This is a decision for Theroxat: either implement these two in the auth package (same checks as login), or
+This is a decision to take: either implement these two in the auth package (same checks as login), or
 keep them here. Every other PGP route is implemented: see `specs/api/pgp.md`.
 
 ## Gating already done by the frontend

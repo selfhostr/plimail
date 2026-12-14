@@ -1,4 +1,4 @@
-// Icons drawn in `docs/design/*.dc.html`, as components: 24 grid, round caps and joins, `currentColor`,
+// Icons drawn in `apps/web/e2e/mockups/*.dc.html`, as components: 24 grid, round caps and joins, `currentColor`,
 // decorative (`aria-hidden`). `md` is the mockups' `.ico` (18 px, stroke 1.6), `sm` their `.sico` (14 px, 1.8).
 // `Folder` and `Spam` are not in the mockups; they are drawn in the same style for folders the mockups omit.
 import type { ReactNode, SVGProps } from 'react';

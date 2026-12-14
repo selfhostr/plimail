@@ -1,4 +1,4 @@
-// The sparkle of docs/design/Main.dc.html and Ecrire.dc.html, in the two sizes of the mockups.
+// The sparkle of apps/web/e2e/mockups/Main.dc.html and Ecrire.dc.html, in the two sizes of the mockups.
 export function IconSparkle({ size = 'md' }: { size?: 'md' | 'sm' }) {
   const px = size === 'md' ? 18 : 14;
   return (

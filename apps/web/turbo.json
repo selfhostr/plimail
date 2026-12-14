@@ -22,7 +22,7 @@
         "scripts/**",
         "*.ts",
         "package.json",
-        "$TURBO_ROOT$/docs/design/**"
+        "$TURBO_ROOT$/apps/web/e2e/mockups/**"
       ]
     }
   }

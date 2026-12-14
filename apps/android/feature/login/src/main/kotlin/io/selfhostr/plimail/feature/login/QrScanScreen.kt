@@ -171,7 +171,7 @@ private fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
-/** docs/design/mobile/Scan.dc.html: the camera in the 264 dp viewfinder, the torch, the line under it. */
+/** the mobile mockup Scan: the camera in the 264 dp viewfinder, the torch, the line under it. */
 @Composable
 fun QrScanScreen(
     access: CameraAccess,

@@ -5,8 +5,9 @@
 // - Destructive calls (move, remove) get a per-message answer: done, refused (the server holds another
 //   message at that UID, or the folder was renumbered: INV-01, INV-02) or failed. A call that throws
 //   (connection lost) fails its whole batch.
-// - A message without a Message-ID is never handed to move or remove: without the engine's fallback
-//   evidence (INV-01, date + sender + subject) nothing proves the UID still holds it. It comes back failed.
+// - A message without a Message-ID is never handed to remove, and to move only with the fallback evidence
+//   (INV-01: INTERNALDATE + sender + subject, no twin) in its ref; without that nothing proves the UID
+//   still holds it and it comes back failed.
 // - Capabilities MailEngine does not have (copy, folder management) are called when the engine
 //   object provides them, and throw EngineUnsupportedError otherwise.
 import type {
@@ -246,7 +247,7 @@ export class MailOps {
   /** Moves the refs (any mix of accounts and folders) to `target` in their own account. Never throws. */
   async move(refs: MessageRef[], target: string): Promise<MoveReport> {
     const report: MoveReport = { moved: [], refused: [], failed: [] };
-    for (const group of groupByFolder(this.withIdentity(refs, report.failed))) {
+    for (const group of groupByFolder(this.withIdentity(refs, report.failed, true))) {
       try {
         const result = await this.engine.move(group, target);
         const newUids = new Map(result.moved.map((m) => [m.from.uid, m.newUid]));
@@ -377,9 +378,9 @@ export class MailOps {
   }
 
   /** The refs that carry a Message-ID; the others go to `failed`. */
-  private withIdentity(refs: MessageRef[], failed: MessageRef[]): MessageRef[] {
+  private withIdentity(refs: MessageRef[], failed: MessageRef[], allowFallback = false): MessageRef[] {
     return refs.filter((r) => {
-      if (hasIdentity(r)) return true;
+      if (hasIdentity(r) || (allowFallback && r.fallback !== undefined)) return true;
       failed.push(r);
       return false;
     });

@@ -58,6 +58,9 @@ export type OwnedMessage = {
   is_starred: boolean;
   is_deleted: boolean;
   subject: string | null;
+  /** With `date` (the INTERNALDATE), the evidence that names a message without a Message-ID. */
+  from_email?: string | null;
+  date?: Date | string | null;
   thread_id: string | null;
   in_reply_to: string | null;
   thread_references: string | null;
@@ -83,6 +86,8 @@ export async function ownedMessages(db: Database, userId: string, ids: string[])
       'm.uid',
       'm.message_id',
       'm.subject',
+      'm.from_email',
+      'm.date',
       'm.thread_id',
       'm.in_reply_to',
       'm.thread_references',
@@ -115,9 +120,10 @@ export async function ownedMessage(
  * UID read before the folder was renumbered (`uidvalidity_changed`) instead of acting on another message.
  */
 export const refOf = (
-  row: Pick<OwnedMessage, 'account_id' | 'folder' | 'uid' | 'message_id'> & {
-    uid_validity?: string | number | null;
-  },
+  row: Pick<OwnedMessage, 'account_id' | 'folder' | 'uid' | 'message_id'> &
+    Partial<Pick<OwnedMessage, 'subject' | 'from_email' | 'date'>> & {
+      uid_validity?: string | number | null;
+    },
 ): MessageRef => ({
   accountId: row.account_id,
   folder: row.folder,
@@ -126,6 +132,11 @@ export const refOf = (
     ? { uidValidity: Number(row.uid_validity) }
     : {}),
   messageId: row.message_id,
+  // Some senders (Proxmox among them) omit the Message-ID: the engine then needs sender, subject and
+  // INTERNALDATE to prove the UID still holds this message before it moves it.
+  ...(!row.message_id?.trim() && row.date
+    ? { fallback: { from: row.from_email ?? null, subject: row.subject ?? null, internalDate: row.date } }
+    : {}),
 });
 
 // ── Folder roles ──────────────────────────────────────────────────────────────

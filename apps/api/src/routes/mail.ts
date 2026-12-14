@@ -215,6 +215,12 @@ export function isMailServerUnreachable(err: unknown, depth = 0): boolean {
   return Array.isArray(e.errors) && e.errors.some((x) => isMailServerUnreachable(x, depth + 1));
 }
 
+/** The engine says the ref no longer names a message: it was moved or deleted since the row was read. */
+export function isMessageGone(err: unknown): boolean {
+  const name = (err as Error | null)?.name;
+  return name === 'NotFoundError' || name === 'MessageMismatchError';
+}
+
 /**
  * The 503 and 504 answers of a failed body fetch, with the old backend's fixed sentences (the front shows
  * them as is, and retries on "timed out", so the timeout text must not contain it). Null: a plain 500.
@@ -700,7 +706,12 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
       } catch (err) {
         if ((err as Error).name === 'EngineUnsupportedError')
           return fail(c, 404, 'Could not fetch attachment');
+        // The message left the folder (moved, deleted elsewhere): the same 404 as a row the sync dropped.
+        if (isMessageGone(err)) return fail(c, 404, 'Attachment not found');
         ctx.log.warn({ err }, 'attachment fetch failed');
+        // An unreachable mail server is not a fault of ours: 503/504, as the body route answers.
+        const refused = bodyFetchRefusal(err);
+        if (refused) return fail(c, refused.status, refused.error, refused.flag);
         return fail(c, 500, 'Failed to fetch attachment');
       }
     },
@@ -744,6 +755,7 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
       } catch (err) {
         if ((err as Error).name === 'EngineUnsupportedError')
           return fail(c, 404, 'Could not fetch attachment');
+        if (isMessageGone(err)) return fail(c, 404, 'Attachment not found');
         ctx.log.warn({ err }, 'attachment thumbnail failed');
         return fail(c, 500, 'Failed to make the thumbnail');
       }

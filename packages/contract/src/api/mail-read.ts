@@ -624,6 +624,9 @@ export const mailReadRoutes = defineRoutes([
       415: ErrorBody,
       416: ErrorBody,
       500: ErrorBody,
+      /** The mail server could not be reached or was too slow; the same answers as the body. */
+      503: ErrorBody,
+      504: ErrorBody,
     },
     responseHeaders: {
       200: etagHeader.extend({

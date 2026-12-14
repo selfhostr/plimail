@@ -16,6 +16,11 @@ export type MessageRef = {
    */
   uidValidity?: number;
   messageId: string | null;
+  /**
+   * What the caller's cache knows about a message that has no Message-ID: the engine accepts it for a move
+   * when the message at the UID has this sender, subject and INTERNALDATE and no twin (INV-01).
+   */
+  fallback?: { from: string | null; subject: string | null; internalDate: Date | string | null };
 };
 
 export type Flag = '\\Seen' | '\\Flagged' | '\\Answered' | '\\Draft' | (string & {});

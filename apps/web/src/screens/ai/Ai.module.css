@@ -468,6 +468,16 @@
   border-left: 1px solid var(--c-line);
 }
 
+/* Docked against a window of Écrire (place.ts): the column fills the box it is given, as a card against the window. */
+.dockAttached {
+  align-self: auto;
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-float);
+}
+
 /* A narrow window has no room for a third column: the Assistant lies over the right of the page, as a panel. */
 @media (max-width: 1099px) {
   .dock {

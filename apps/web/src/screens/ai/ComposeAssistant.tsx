@@ -64,6 +64,7 @@ export function useComposeAssistant(
     chatContext: () => latest.current.chatContext(),
     replace: (text) => latest.current.replace(text),
     insert: (text) => latest.current.insert(text),
+    anchor: () => paneOf(key)?.closest<HTMLElement>('[data-compose-window]') ?? null,
   });
 
   const act = (action: WriteAction, options?: AiRunInput['options']) => {
@@ -132,7 +133,12 @@ export function useComposeAssistant(
     );
   }
 
-  return { menu, panel };
+  return { menu, panel, key };
+}
+
+/** The form that published the draft under this key (ComposePane marks itself with it). */
+function paneOf(key: string): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`[data-assistant-for="${CSS.escape(key)}"]`);
 }
 
 /** Écrire lends its draft to the column for as long as it is open. */
@@ -148,6 +154,7 @@ function usePublishDockCompose(compose: DockCompose | null) {
       chatContext: () => read()?.chatContext() ?? { draft: null, replyTo: null },
       replace: (text) => read()?.replace(text),
       insert: (text) => read()?.insert(text),
+      anchor: () => read()?.anchor() ?? null,
     });
     return () => {
       if (useAssistantDock.getState().compose?.key === key) useAssistantDock.getState().setCompose(null);

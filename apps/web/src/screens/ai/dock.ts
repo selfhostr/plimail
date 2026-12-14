@@ -1,5 +1,6 @@
 // The Assistant: the one conversation panel of the app, a column at the right of every screen. It talks about
-// the message open in the reading pane (`read`), about the draft of Écrire (`compose`, while Écrire is open), or
+// the message open in the reading pane (`read`), about the draft of Écrire (`compose`, while Écrire is open, docked
+// against its window and closing with it), or
 // looks for mail in the user's mailbox (`search`, the AI button of the search field). It opens from the AI menu
 // (its first entry), from that button, or with Ctrl/⌘ J. This file is what the first screen needs (whether the
 // column is open, in which mode, what it talks about, the key that opens it); the column itself is a chunk of its
@@ -20,6 +21,8 @@ export type DockCompose = {
   subject: () => string;
   /** The draft as it is now and the message being answered, read with each request. */
   chatContext: () => ChatContext;
+  /** The window of Écrire the column docks against; null when Écrire is the page itself (the window of its own). */
+  anchor: () => HTMLElement | null;
   replace: (text: string) => void;
   insert: (text: string) => void;
 };
@@ -47,9 +50,12 @@ export const useAssistantDock = create<DockState>()((set) => ({
   setOpen: (open) => set({ open }),
   setMail: (mail) =>
     set((s) => (s.mail?.id === mail?.id && s.mail?.subject === mail?.subject ? s : { mail })),
-  // Écrire closed: a column about its draft goes back to the mail.
+  // Écrire closed: a column about its draft closes with it.
   setCompose: (compose) =>
-    set((s) => ({ compose, mode: !compose && s.mode === 'compose' ? 'read' : s.mode })),
+    set((s) => {
+      const gone = !compose && s.mode === 'compose';
+      return { compose, mode: gone ? 'read' : s.mode, open: gone ? false : s.open };
+    }),
 }));
 
 // What opened the column (the AI menu's button, the search field's), for the caret to go back to on close.

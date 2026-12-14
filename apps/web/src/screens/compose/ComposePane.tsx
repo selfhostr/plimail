@@ -771,6 +771,7 @@ export function ComposeForm(props: {
       aria-label={landmark}
       className={s.pane}
       data-compose-pane=""
+      data-assistant-for={assistant.key}
       onKeyDown={(e) => {
         // Échap closes the window (the draft is kept), unless it was closing a menu or the suggestions.
         if (e.key !== 'Escape' || e.defaultPrevented || !chrome) return;

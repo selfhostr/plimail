@@ -3,7 +3,7 @@
 //   with each request (`ai.chat` without a draft). An answer becomes a reply or a new message only on its button.
 // - `compose`: the draft of Écrire, read with each request; an answer goes into it only on Remplacer or Insérer.
 // - `search`: "Chercher dans mes mails" (`ai.chat` with `context.search`), the messages found listed as links.
-import { useEffect, useMemo, useRef } from 'react';
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { textToParagraphs } from '../compose/mailto.ts';
 import { openCompose } from '../compose/store.ts';
 import s from './Ai.module.css';
@@ -21,6 +21,7 @@ import {
 } from './dock.ts';
 import { providerOf, useAiSettings } from './queries.ts';
 import { ta } from './strings.ts';
+import { dockBox, sameBox } from './place.ts';
 import { useChat } from './useChat.ts';
 
 /** The conversation of search mode, and that of a compose session, kept beside the ones per message. */
@@ -120,10 +121,11 @@ function ReadChat({ mail, autoFocus, onClose }: Common & { mail: DockMail | null
 function ComposeChat({ compose, autoFocus, onClose }: Common & { compose: DockCompose }) {
   // The draft is read when a message goes, not when the column opened: it is what the user has written since.
   const chat = useKeptChat(composeConversation(compose.key), () => compose.chatContext());
-  return (
+  const box = useDockedBox(compose);
+  const panel = (
     <ChatPanel
       id="assistant-dock"
-      className={s.dock}
+      className={box ? s.dockAttached : s.dock}
       chat={chat}
       title={d.title}
       about={d.composeAbout(compose.subject().trim() || d.noSubject)}
@@ -138,6 +140,46 @@ function ComposeChat({ compose, autoFocus, onClose }: Common & { compose: DockCo
       onClose={onClose}
     />
   );
+  if (!box) return panel;
+  // Docked against the window of Écrire: right of it, else left of it, else over its right side.
+  const style: CSSProperties = {
+    position: 'fixed',
+    zIndex: 31,
+    top: box.top,
+    left: box.left,
+    width: box.width,
+    height: box.height,
+    visibility: box.hidden ? 'hidden' : 'visible',
+  };
+  return (
+    <div data-dock-attached={box.side} style={style}>
+      {panel}
+    </div>
+  );
+}
+
+/** Where the column sits against the window of Écrire it talks about, followed while the window moves or resizes. */
+function useDockedBox(compose: DockCompose) {
+  const measure = () => {
+    const rect = compose.anchor()?.getBoundingClientRect();
+    // No window, or one with no layout (not drawn): the column keeps its place at the right of the page.
+    if (!rect || (rect.width === 0 && rect.height === 0)) return null;
+    return dockBox(rect, window.innerWidth, window.innerHeight);
+  };
+  const [box, setBox] = useState(measure);
+  const latest = useRef(measure);
+  latest.current = measure;
+  useEffect(() => {
+    let frame = 0;
+    const tick = () => {
+      const next = latest.current();
+      setBox((prev) => (sameBox(prev, next) ? prev : next));
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  return box;
 }
 
 function SearchChat({ autoFocus, onClose }: Common) {

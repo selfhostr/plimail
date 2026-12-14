@@ -577,13 +577,11 @@ describe('the assistant in compose', () => {
       expect(within(pane).queryByRole('button', { name: 'Assistant' })).toBeNull();
     });
 
-    it('goes back to the mail when Écrire closes', async () => {
+    it('closes with Écrire', async () => {
       const { pane } = await openNew();
       await openChat(pane);
       act(() => useCompose.getState().closeCompose(currentSession()?.key ?? -1));
-      await waitFor(() =>
-        expect(screen.getByRole('region', { name: 'Assistant' }).textContent).toMatch(/Aucun mail ouvert/),
-      );
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Assistant' })).toBeNull());
     });
 
     it('closes with Échap without closing the message', async () => {

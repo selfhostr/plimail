@@ -17,7 +17,7 @@
 }
 
 /* The Assistant column of Courrier stays in view: the windows sit at its left, never over it. */
-:global(body:has(#assistant-dock)) .dock {
+:global(body:has(#assistant-dock):not(:has([data-dock-attached]))) .dock {
   right: calc(360px + var(--space-12));
   max-width: calc(100vw - 360px - 32px);
 }

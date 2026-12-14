@@ -113,7 +113,7 @@ struct AgendaDayGrid: View {
                 .foregroundStyle(today ? Color.agendaToday : Color.ink2)
             Text(day.formatted(.dateTime.day()))
                 .plimailFont(17, weight: .semibold)
-                .foregroundStyle(today ? Color.white : weekend ? Color.ink2 : Color.ink)
+                .foregroundStyle(today ? Color.canvas : weekend ? Color.ink2 : Color.ink)
                 .frame(width: 30, height: 30)
                 .background(today ? Color.agendaToday : Color.clear, in: Circle())
         }

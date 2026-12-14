@@ -31,8 +31,8 @@ struct EventTint {
 }
 
 extension Color {
-    /// Today's day number sits on it, as in Calendar.
-    static let agendaToday = Color(uiColor: .systemRed)
+    /// Today's day number sits on it: the ink (white in dark), the number in the canvas colour over it.
+    static let agendaToday = Color.ink
 }
 
 extension UIColor {
@@ -82,7 +82,7 @@ func agendaTitle(_ event: CalendarEvent) -> String {
 
 extension Color {
     /// The "now" line and its time in the single-day view.
-    static let agendaNow = Color(red: 1, green: 0x7A / 255, blue: 0x59 / 255)
+    static let agendaNow = Color.ink
 }
 
 /// "09:30" or "9:30 AM" for a minute of the day; its end, 24:00, in the 24-hour clock.

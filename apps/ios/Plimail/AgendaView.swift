@@ -175,10 +175,6 @@ struct AgendaView: View {
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.lineStrong, lineWidth: 1))
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("todayButton")
-                IconButton(symbol: "arrow.triangle.2.circlepath", label: String(localized: "Synchroniser"), size: 18, color: .ink2) {
-                    Task { await sync() }
-                }
-                .disabled(syncing)
                 IconButton(symbol: "magnifyingglass", label: String(localized: "Rechercher"), size: 18, color: .ink2) {
                     searching = true
                 }

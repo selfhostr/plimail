@@ -104,7 +104,7 @@ struct AgendaMonthScroll: View {
             : month.formatted(.dateTime.month(.wide).year())).capitalizedFirst
         let lead = CGFloat(MonthLayout.weekdayIndex(of: month, calendar: calendar))
         return Text(name)
-            .plimailFont(20, weight: .bold)
+            .plimailFont(20, weight: .semibold)
             .foregroundStyle(thisMonth ? Color.agendaToday : Color.ink)
             .lineLimit(1)
             .padding(.leading, min(lead * cellWidth, cellWidth * 4) + 6)
@@ -142,7 +142,7 @@ struct AgendaMonthScroll: View {
             VStack(spacing: 4) {
                 Text(day.formatted(.dateTime.day()))
                     .plimailFont(20, weight: .semibold, digits: true)
-                    .foregroundStyle(today ? Color.white : weekend ? Color.ink3 : Color.ink)
+                    .foregroundStyle(today ? Color.canvas : weekend ? Color.ink3 : Color.ink)
                     .frame(width: 38, height: 38)
                     .background(today ? Color.agendaToday : Color.clear, in: Circle())
                     .padding(.top, 6)

@@ -56,7 +56,7 @@ struct AIView: View {
                         if let failure {
                             Text(failure)
                                 .plimailFont(14)
-                                .foregroundStyle(Color.red)
+                                .foregroundStyle(Color.warningInk)
                                 .accessibilityIdentifier("aiError")
                         }
                         Color.clear.frame(height: 1).id("end")
@@ -66,10 +66,10 @@ struct AIView: View {
                 .onChange(of: turns.last?.content) { proxy.scrollTo("end") }
                 .onChange(of: found) { proxy.scrollTo("end") }
             }
-            Divider()
+            RowDivider()
             composer
         }
-        .background(Color.surface)
+        .background(Color.canvas.ignoresSafeArea())
         .navigationTitle("Assistant")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -102,10 +102,10 @@ struct AIView: View {
                 .padding(.bottom, 6)
             ForEach(found) { mail in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(mail.fromName ?? mail.fromEmail ?? "(expéditeur inconnu)")
+                    Text(mail.fromName ?? mail.fromEmail ?? String(localized: "(expéditeur inconnu)"))
                         .plimailFont(13, weight: .semibold)
                         .foregroundStyle(Color.ink)
-                    Text(mail.subject ?? "(sans objet)")
+                    Text(mail.subject ?? String(localized: "(sans objet)"))
                         .plimailFont(14)
                         .foregroundStyle(Color.inkBody)
                     if let snippet = mail.snippet, !snippet.isEmpty {
@@ -114,7 +114,7 @@ struct AIView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 8)
-                Divider()
+                RowDivider()
             }
         }
     }
@@ -128,23 +128,30 @@ struct AIView: View {
             HStack(spacing: 8) {
                 TextField("Votre demande", text: $draft, axis: .vertical)
                     .lineLimit(1...4)
-                    .textFieldStyle(.roundedBorder)
+                    .plimailFont(15)
+                    .foregroundStyle(Color.ink)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(Color.surface2, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.lineStrong, lineWidth: 1))
                     .accessibilityIdentifier("aiInput")
                 if running {
                     Button("Arrêter", systemImage: "stop.circle.fill") { task?.cancel() }
                         .labelStyle(.iconOnly)
-                        .font(.title2)
+                        .plimailFont(26)
+                        .foregroundStyle(Color.ink)
                 } else {
                     Button("Envoyer", systemImage: "arrow.up.circle.fill") { send() }
                         .labelStyle(.iconOnly)
-                        .font(.title2)
+                        .plimailFont(26)
+                        .foregroundStyle(Color.ink)
                         .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityIdentifier("aiSend")
                 }
             }
         }
         .padding(12)
-        .background(Color.surface)
+        .background(Color.canvas)
     }
 
     private func reset() {
@@ -183,7 +190,7 @@ struct AIView: View {
             } catch let error as AiFailure {
                 failure = error.text
             } catch {
-                failure = "L'assistant n'a pas pu répondre. Vérifiez la connexion."
+                failure = String(localized: "L'assistant n'a pas pu répondre. Vérifiez la connexion.")
             }
             if turns.last?.content.isEmpty == true { turns.removeLast() }
         }
@@ -254,21 +261,21 @@ struct AIMailSheet: View {
                 ForEach(result.tasks, id: \.self) { item in
                     VStack(alignment: .leading, spacing: 2) {
                         Label(item.summary, systemImage: "checkmark.circle")
-                        if let due = item.due { Text("Pour le \(due)").font(.footnote).foregroundStyle(Color.ink2) }
+                        if let due = item.due { Text("Pour le \(due)").plimailFont(13).foregroundStyle(Color.ink2) }
                     }
                 }
                 if action == .tasks, result.tasks.isEmpty { Text("Aucune tâche trouvée dans ce mail.") }
                 if let event = result.event {
                     VStack(alignment: .leading, spacing: 2) {
                         Label(event.summary, systemImage: "calendar")
-                        Text("\(event.start) → \(event.end)").font(.footnote).foregroundStyle(Color.ink2)
-                        if let place = event.location { Text(place).font(.footnote).foregroundStyle(Color.ink2) }
+                        Text("\(event.start) → \(event.end)").plimailFont(13).foregroundStyle(Color.ink2)
+                        if let place = event.location { Text(place).plimailFont(13).foregroundStyle(Color.ink2) }
                     }
                 } else if action == .event {
                     Text("Ce mail ne mentionne aucun rendez-vous.")
                 }
             }
-            if let failure { Text(failure).foregroundStyle(Color.red) }
+            if let failure { Text(failure).foregroundStyle(Color.warningInk) }
         }
         if !running, !text.isEmpty {
             Section {
@@ -319,7 +326,7 @@ struct AIMailSheet: View {
             } catch let error as AiFailure {
                 failure = error.text
             } catch {
-                failure = "L'assistant n'a pas pu répondre. Vérifiez la connexion."
+                failure = String(localized: "L'assistant n'a pas pu répondre. Vérifiez la connexion.")
             }
         }
     }

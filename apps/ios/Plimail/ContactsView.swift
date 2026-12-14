@@ -109,7 +109,6 @@ struct ContactsView: View {
                 ScreenTitle(text: String(localized: "Contacts"))
                 Spacer()
                 IconButton(symbol: "person.badge.plus", label: String(localized: "Nouveau contact")) { creating = true }
-                    .padding(.trailing, -10)
                     .accessibilityIdentifier("newContactButton")
             }
             SearchField(text: $query, prompt: searchPrompt, identifier: "contactSearchField")

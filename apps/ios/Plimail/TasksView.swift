@@ -206,7 +206,6 @@ struct TasksView: View {
                 Spacer()
                 if !model.writableLists.isEmpty {
                     IconButton(symbol: "plus", label: String(localized: "Nouvelle tâche")) { sheet = TaskSheet(task: nil) }
-                        .padding(.trailing, -10)
                         .accessibilityIdentifier("newTaskButton")
                 }
             }

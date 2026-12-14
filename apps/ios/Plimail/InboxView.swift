@@ -224,12 +224,12 @@ struct InboxView: View {
                 IconButton(symbol: "line.3.horizontal", label: String(localized: "Boîtes et dossiers")) {
                     showingMailboxes = true
                 }
-                .padding(.leading, -10)
                 .accessibilityIdentifier("mailboxesButton")
                 Text(selection.map { String(localized: "\($0.count) sélectionné(s)") } ?? title)
                     .plimailFont(22, weight: .semibold)
                     .foregroundStyle(Color.ink)
-                    .lineLimit(2)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("listTitle")
                 Spacer(minLength: 0)
@@ -270,18 +270,9 @@ struct InboxView: View {
                 FilterChip(title: String(localized: "Toutes"), selected: scope == .all) { scope = .all }
                     .accessibilityIdentifier("chip-all")
                 ForEach(store.accounts) { account in
-                    Button { scope = .account(account.id) } label: {
-                        AccountChip(account: account, size: 32)
-                            .padding(3)
-                            .overlay {
-                                if scope == .account(account.id) { Circle().stroke(Color.ink, lineWidth: 2) }
-                            }
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
+                    FilterChip(title: account.name, selected: scope == .account(account.id)) {
+                        scope = .account(account.id)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(account.name)
-                    .accessibilityAddTraits(scope == .account(account.id) ? .isSelected : [])
                     .accessibilityIdentifier("chip-\(account.initials)")
                 }
             }

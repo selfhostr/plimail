@@ -183,7 +183,6 @@ struct AgendaView: View {
                     searching = true
                 }
                 .accessibilityIdentifier("agendaSearchButton")
-                .padding(.trailing, -10)
             }
         }
     }

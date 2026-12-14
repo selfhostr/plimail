@@ -139,6 +139,7 @@ struct FilterChip: View {
         Button(action: action) {
             Text(title)
                 .plimailFont(13, weight: selected ? .semibold : .regular)
+                .lineLimit(1)
                 .padding(.horizontal, 12)
                 .frame(minHeight: height)
                 .foregroundStyle(selected ? Color.onPrimary : Color.ink)

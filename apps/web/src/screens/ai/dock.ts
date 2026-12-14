@@ -6,7 +6,6 @@
 // own (AssistantDock.tsx, loaded when it opens).
 import { useEffect } from 'react';
 import { create } from 'zustand';
-import { expectedUser } from '../../app/activeUser.ts';
 import type { ChatContext, ChatMessage } from './chat.ts';
 
 /** The message open in the reading pane, as the column names it. */
@@ -71,13 +70,12 @@ export function closeDock(): void {
 export const DOCK_MAX_CONVERSATIONS = 20;
 
 // One conversation per message (and one with no message), for this tab only: nothing is stored on the server
-// or in the browser's storage, a reload forgets them. Keyed by the user too, so that a switch of user on this
-// page never shows one user's conversation to another.
+// or in the browser's storage, a reload forgets them.
 const conversations = new Map<string, ChatMessage[]>();
 /** The id of the saved (server side) conversation each one is, so that coming back goes on with it. */
 const savedIds = new Map<string, string>();
 
-const keyOf = (mailId: string | null) => `${expectedUser() ?? ''}\u0000${mailId ?? ''}`;
+const keyOf = (mailId: string | null) => mailId ?? '';
 
 export function loadConversation(mailId: string | null): ChatMessage[] {
   return conversations.get(keyOf(mailId)) ?? [];

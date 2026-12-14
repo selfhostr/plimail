@@ -1,7 +1,6 @@
 import { route } from '@plimail/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
-import { setExpectedUser } from '../../app/activeUser.ts';
 import { api } from '../../app/api.ts';
 import { forgetUnlockedKeys } from '../../pgp/session.ts';
 import { type Notice, safeRedirect } from './session.ts';
@@ -31,15 +30,12 @@ export function useInvite(token: string | undefined) {
 }
 
 /**
- * After any completed sign-in: drop everything cached for the previous session (another user may have
- * been signed in on this browser), then open the page the user came from.
+ * After any completed sign-in: drop everything cached for the previous session, then open the page the user came from.
  */
 export function useFinishSignIn() {
   const queryClient = useQueryClient();
   const router = useRouter();
   return async (redirect?: string) => {
-    // The user the page shows changes: the next `auth.me` says who (multi-session, activeUser.ts).
-    setExpectedUser(null);
     queryClient.clear();
     await router.navigate({ href: safeRedirect(redirect), replace: true });
   };

@@ -90,7 +90,7 @@ describe('pages', () => {
 });
 
 describe('profile menu', () => {
-  it('lists Réglages, Contacts, Aide, Ajouter un utilisateur and Se déconnecter, with an icon each, and nothing that lives in Réglages', async () => {
+  it('lists Réglages, Contacts, Aide and Se déconnecter, no account switching, with an icon each, and nothing that lives in Réglages', async () => {
     await renderApp('/mail');
     await userEvent.click(await screen.findByRole('button', { name: /Profil et réglages/ }));
     const items = await screen.findAllByRole('menuitem');
@@ -98,7 +98,6 @@ describe('profile menu', () => {
       'Réglages',
       'Contacts',
       'Aide',
-      'Ajouter un utilisateur',
       'Se déconnecter',
     ]);
     for (const i of items) expect(i.querySelector('svg')).toBeTruthy();

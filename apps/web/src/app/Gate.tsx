@@ -1,11 +1,10 @@
 import { LockedError, SessionExpiredError } from '@plimail/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { forgetOffline, useOfflineMode } from '../offline/offline.ts';
 import { LockScreen } from '../screens/auth/LockScreen.tsx';
 import { usePreferencesQuery } from '../settings/prefs.ts';
-import { listenForSwitch, setExpectedUser } from './activeUser.ts';
 import { type Me, useMe } from './api.ts';
 import { autoLockMs, lockNow, useAutoLock } from './autoLock.ts';
 import s from './Gate.module.css';
@@ -46,20 +45,6 @@ export function Gate({ children }: { children: ReactNode }) {
     if (ready) setOpened(true);
   }, [ready]);
   const userId = me.data?.user.id;
-  // Every call of this page is for this user from now on (cleared by the flows that change the user on
-  // purpose: sign-in, switch, add; not while `auth.me` reloads). Set during render, once per new user: the
-  // app below mounts in this same render and its effects run before ours, so a call it fires on mount must
-  // already say for whom (with several users signed in, the server refuses one that does not, 428).
-  const boundTo = useRef<string | undefined>(undefined);
-  if (boundTo.current !== userId) {
-    boundTo.current = userId;
-    if (userId) setExpectedUser(userId);
-  }
-  // A switch in another tab reloads this one.
-  useEffect(() => {
-    if (!userId) return;
-    return listenForSwitch();
-  }, [userId]);
   useLiveUpdates(ready, userId);
   useOfflineMode(useQueryClient(), me.data?.user.id);
   const expired = me.error instanceof SessionExpiredError;
@@ -81,7 +66,7 @@ export function Gate({ children }: { children: ReactNode }) {
       {ready && me.data?.user.hasLockPin ? <AutoLock /> : null}
       {locked ? <LockScreen user={me.data?.user} /> : null}
       {showApp ? (
-        // Keyed by user: a switch to another user mounts the app afresh, with no state of the previous one.
+        // Keyed by user: another user signing in mounts the app afresh, with no state of the previous one.
         <div className={s.app} hidden={locked} key={userId}>
           {children}
         </div>

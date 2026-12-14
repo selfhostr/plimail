@@ -54,3 +54,21 @@ test('« Se déconnecter » wears the danger red, the others the ink', async ({ 
   await expect(out.locator('svg')).toHaveCSS('color', red);
   await expect(settings).not.toHaveCSS('color', red);
 });
+
+test('the profile menu has no account switching: Réglages, Contacts, Aide, Se déconnecter', async ({
+  page,
+}) => {
+  await page.goto('/mail');
+  await page.getByRole('button', { name: /Profil et réglages/ }).click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Réglages', 'Contacts', 'Aide', 'Se déconnecter']);
+});
+
+test('no call carries a user header any more', async ({ page }) => {
+  const headers: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().includes('/api/') && r.headers()['x-plimail-user']) headers.push(r.url());
+  });
+  await page.goto('/mail');
+  await page.waitForLoadState('networkidle');
+  expect(headers).toEqual([]);
+});

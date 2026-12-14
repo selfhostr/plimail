@@ -16,7 +16,7 @@ import italian from './it.ts';
 import { detectLanguage, LANGUAGES, toLanguage } from './languages.ts';
 
 // Registers every French tree, so the walk below sees all of them.
-import.meta.glob('../**/{strings,moreStrings,accountStrings,readerStrings,copy,extra}.ts', { eager: true });
+import.meta.glob('../**/{strings,moreStrings,readerStrings,copy,extra}.ts', { eager: true });
 
 type Leaf = { path: string; kind: 'string' | 'function' };
 

@@ -61,7 +61,6 @@
   box-sizing: border-box;
   --cal: var(--c-ink-3);
   border: 1px solid color-mix(in srgb, var(--cal) 45%, var(--c-surface));
-  border-left: 3px solid var(--cal);
   border-radius: var(--radius-item);
   background: color-mix(in srgb, var(--cal) 20%, var(--c-surface));
   color: var(--c-ink);

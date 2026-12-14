@@ -2,6 +2,7 @@ import { route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { api } from '../../app/api.ts';
+import { ColorChoice } from '../../screens/calendar/ColorChoice.tsx';
 import { Row as ControlRow, Select, Toggle } from '../Controls.tsx';
 import {
   Empty,
@@ -81,10 +82,7 @@ function EditDialog({ cal, onClose }: { cal: Cal; onClose: () => void }) {
         onChange={setName}
         placeholder={cal.serverName}
       />
-      <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
-        <span>{c.colorLabel}</span>
-        <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
-      </label>
+      <ColorChoice legend={c.colorLabel} value={color} onChange={setColor} />
     </FormDialog>
   );
 }

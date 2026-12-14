@@ -113,7 +113,7 @@ export function Upcoming({ now = new Date() }: { now?: Date }) {
                 className={s.event}
                 style={{ '--event-color': colors.get(e.calendarId)?.color } as CSSProperties}
               >
-                <span aria-hidden="true" className={s.bar} />
+                <span aria-hidden="true" className={s.dot} />
                 <span className={s.text}>
                   <span className={s.summary}>{e.summary}</span>
                   <span className={s.when}>{whenLabel(e.start, e.allDay, now)}</span>

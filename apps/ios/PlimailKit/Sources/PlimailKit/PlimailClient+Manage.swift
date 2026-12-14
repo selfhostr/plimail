@@ -200,11 +200,17 @@ private struct APIFailure: Decodable { var error: String? }
 
 extension PlimailClient {
     /// One JSON call with the credential; returns the body of a 2xx, throws the server's message otherwise.
-    func manageCall(_ method: String, _ path: [String], body: (any Encodable & Sendable)? = nil) async throws -> Data {
+    func manageCall(
+        _ method: String, _ path: [String], query: [URLQueryItem] = [], body: (any Encodable & Sendable)? = nil
+    ) async throws -> Data {
         try await signedIn {
             guard let credential = store.load() else { throw PlimailError.unauthorized(nil) }
             var url = serverURL
             for part in ["api"] + path { url.appendPathComponent(part) }
+            if !query.isEmpty, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+                parts.queryItems = query
+                url = parts.url ?? url
+            }
             var request = URLRequest(url: url)
             request.httpMethod = method
             request.setValue("application/json", forHTTPHeaderField: "Accept")

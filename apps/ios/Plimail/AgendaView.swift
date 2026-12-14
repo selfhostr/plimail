@@ -27,6 +27,7 @@ struct AgendaView: View {
     @State private var detail: CalendarEvent?
     @State private var editing: CalendarEvent?
     @State private var searching = false
+    @State private var managingCalendars = false
     @AppStorage("agendaMode") private var mode = AgendaMode.day
 
     /// The days the events are loaded for: around the grid's days, around the month on screen, or a month from the
@@ -128,6 +129,9 @@ struct AgendaView: View {
                 detail = event
             }
         }
+        .sheet(isPresented: $managingCalendars, onDismiss: { Task { await load() } }) {
+            AgendaCalendarsSheet()
+        }
         .sheet(isPresented: $creating) {
             NewEventSheet(calendars: calendars.filter { !$0.readOnly }, day: creatingAt ?? selected, start: creatingAt) {
                 Task { await load() }
@@ -175,6 +179,10 @@ struct AgendaView: View {
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.lineStrong, lineWidth: 1))
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("todayButton")
+                IconButton(symbol: "calendar.badge.checkmark", label: String(localized: "Agendas"), size: 18, color: .ink2) {
+                    managingCalendars = true
+                }
+                .accessibilityIdentifier("agendaCalendarsButton")
                 IconButton(symbol: "magnifyingglass", label: String(localized: "Rechercher"), size: 18, color: .ink2) {
                     searching = true
                 }

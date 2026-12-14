@@ -13,7 +13,20 @@ export type PushTarget = { endpoint: string; p256dh: string; auth: string };
  * Rejects with a `statusCode` when the push service answers an error (404/410: the subscription is gone).
  * The body is JSON, or the binary X-Wing frame of a native app (xwing.ts); either is encrypted with RFC 8291.
  */
-export type PushSender = (target: PushTarget, body: string | Buffer) => Promise<void>;
+export type PushSender = (
+  target: PushTarget,
+  body: string | Buffer,
+  options?: PushSendOptions,
+) => Promise<void>;
+
+/** What differs from a new-mail alert: a silent "look again" push (the relay's `sync` topic) is short-lived and low urgency. */
+export type PushSendOptions = {
+  /** Seconds the push service keeps it. Default PUSH_TTL_SECONDS. */
+  ttl?: number;
+  urgency?: 'very-low' | 'low' | 'normal' | 'high';
+  /** Collapses a waiting push with the same topic; at most 32 characters of base64url. */
+  topic?: string;
+};
 
 /** How long (seconds) the push service keeps an undelivered message: a day, then it is no longer timely. */
 export const PUSH_TTL_SECONDS = 86400;
@@ -92,13 +105,15 @@ export function webPushSender(
   network: PushNetworkOptions = {},
 ): PushSender {
   const agent = network.allowLocal ? undefined : guardedAgent(network.lookup ?? systemLookup);
-  return async (target, body) => {
+  return async (target, body, options) => {
     if (!network.allowLocal) checkEndpoint(target.endpoint);
     await sendNotification(
       { endpoint: target.endpoint, keys: { p256dh: target.p256dh, auth: target.auth } },
       body,
       {
-        TTL: PUSH_TTL_SECONDS,
+        TTL: options?.ttl ?? PUSH_TTL_SECONDS,
+        ...(options?.urgency ? { urgency: options.urgency } : {}),
+        ...(options?.topic ? { topic: options.topic } : {}),
         timeout: network.timeoutMs ?? PUSH_SOCKET_TIMEOUT_MS,
         vapidDetails: { subject: vapid.subject, publicKey: vapid.publicKey, privateKey: vapid.privateKey },
         headers: relayHeaders(relay, target.endpoint),

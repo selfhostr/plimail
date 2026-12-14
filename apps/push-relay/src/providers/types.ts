@@ -6,6 +6,15 @@ export type Urgency = 'very-low' | 'low' | 'normal' | 'high';
 /** One Web Push message, still encrypted (aes128gcm, RFC 8291): the relay never holds the keys to open it. */
 export type Delivery = { ciphertext: Buffer; ttl: number; urgency: Urgency; topic?: string };
 
+/**
+ * The Topic header that marks a silent "something changed, look again" push (the instance sends it when mail was
+ * read, moved or deleted elsewhere, so the app can take the notifications of that mail off the screen). APNs gets
+ * it as a background push; it is also the collapse id, so a waiting one is replaced by the next.
+ */
+export const SYNC_TOPIC = 'sync';
+
+export const isBackground = (d: Delivery): boolean => d.topic === SYNC_TOPIC;
+
 export type DeliveryResult =
   | { ok: true }
   /** `gone`: the provider says the device token is dead; the relay deletes the registration and answers 410. */

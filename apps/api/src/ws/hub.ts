@@ -54,6 +54,11 @@ export type WsHubOptions = {
    * `check` an open socket's device again. Without it a bearer upgrade is refused.
    */
   devices?: DeviceVerifier;
+  /**
+   * Sees every event sent to a user, whatever produced it (the engine through the bus, or the API after its own
+   * calls). Used to tell the phone's notifications to look again. Never throws into `send`.
+   */
+  onSend?: (userId: string, event: WsServerEvent) => void;
 };
 
 /** A device a token proves: who it acts for and the epoch it signed in under. */
@@ -224,6 +229,11 @@ export class WsHub {
 
   /** Sends one event to every open socket of the user (every tab, every device). */
   send(userId: string, event: WsServerEvent): void {
+    try {
+      this.opts.onSend?.(userId, event);
+    } catch (err) {
+      this.opts.log.error({ err, type: event.type }, 'websocket send observer failed');
+    }
     const frame = JSON.stringify(event);
     for (const c of this.clients) {
       if (c.userId === userId && c.ws.readyState === c.ws.OPEN) c.ws.send(frame);

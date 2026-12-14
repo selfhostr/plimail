@@ -103,6 +103,14 @@ describe('profile menu', () => {
     ]);
     for (const i of items) expect(i.querySelector('svg')).toBeTruthy();
   });
+  it('marks « Se déconnecter » as the one destructive entry, with the shared menu item', async () => {
+    await renderApp('/mail');
+    await userEvent.click(await screen.findByRole('button', { name: /Profil et réglages/ }));
+    const items = await screen.findAllByRole('menuitem');
+    const danger = items.filter((i) => /itemDanger/.test(i.className));
+    expect(danger.map((i) => i.textContent)).toEqual(['Se déconnecter']);
+    for (const i of items) expect(i.className).toMatch(/item/);
+  });
   it('signs out with the logout route and goes to the sign-in page', async () => {
     let called = 0;
     server.use(

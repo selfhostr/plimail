@@ -80,7 +80,7 @@ export function ProfileMenu({
           {/* Several users on this browser: switch, add; then "Se déconnecter". */}
           <AccountSection itemClass={p.item} />
           <MenuSection aria-label={ps.menu.account}>
-            <MenuItem id="logout" className={p.item}>
+            <MenuItem id="logout" className={`${p.item} ${p.itemDanger}`}>
               <IconLogout />
               {ps.menu.logout}
             </MenuItem>

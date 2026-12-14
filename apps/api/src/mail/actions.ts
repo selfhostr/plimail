@@ -596,16 +596,23 @@ export async function deleteMessage(ctx: MailContext, userId: string, id: string
       await adjustCounts(ctx.db, row.account_id, row.folder, -1, -unreadDelta(row));
     } else {
       const trash = plan.trash as string;
-      const failed = await ctx.ops.guarded([refOf(row)], async () => {
-        const report = await ctx.ops.move([refOf(row)], trash);
-        const [done] = report.moved;
-        if (!done) return true;
-        await relocate(ctx, row, trash, done.newUid, false);
-        await withCounts(ctx.db, async (counts) => countMove(counts, row, trash, done.newUid));
-        return false;
+      const report = await ctx.ops.guarded([refOf(row)], async () => {
+        const moved = await ctx.ops.move([refOf(row)], trash);
+        const [done] = moved.moved;
+        if (done) {
+          await relocate(ctx, row, trash, done.newUid, false);
+          await withCounts(ctx.db, async (counts) => countMove(counts, row, trash, done.newUid));
+        }
+        return moved;
       });
-      if (failed) {
+      if (report.moved.length === 0) {
         resyncSources(ctx, [refOf(row)]);
+        // Said in the log: a delete that silently answers 500 is how a message that cannot be trashed hides.
+        ctx.log.warn(
+          { accountId: row.account_id, folder: row.folder, refused: report.refused.length > 0 },
+          'delete: the message was not moved to Trash',
+        );
+        if (report.refused.length > 0) return { status: 409, error: CHANGED_ON_SERVER };
         return { status: 500, error: 'Failed to delete message' };
       }
     }

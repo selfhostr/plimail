@@ -662,6 +662,9 @@ One attachment's bytes, as a download, or inline for the reading pane's preview.
   `application/octet-stream`, so a `<script src>` or `<link>` can never load it. The frontend reads
   the type from the body's list and sniffs the bytes for its viewer, never from this header. The
   ZIP (`mail.getAttachmentsZip`) and the raw source (`mail.getRaw`) carry the same headers.
+- **Errors from the mail server.** The message is no longer at that UID (moved or deleted since the
+  row was read): `404 { "error": "Attachment not found" }`. The mail server cannot be reached or is
+  too slow: `503` or `504`, as `mail.getBody` answers, never a bare 500.
 - **Inline preview (`inline=1`).** New, not in the old backend. A file served inline is a document of
   Plimail's origin, and the PDF viewer's iframe cannot carry a `sandbox` attribute (Chromium then shows an
   error page instead of the PDF), so only types that can hold no script are served inline:

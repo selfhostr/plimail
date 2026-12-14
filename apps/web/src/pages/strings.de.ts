@@ -98,6 +98,7 @@ export const p: Shape<typeof fr> = {
   },
   menu: {
     label: 'Profilmenü',
+    contacts: 'Kontakte',
     settings: 'Einstellungen',
     help: 'Hilfe',
     about: 'Info',

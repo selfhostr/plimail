@@ -1,8 +1,8 @@
-// The profile at the foot of the left column opens a small menu: Réglages, Aide, then the account section
+// The profile at the foot of the left column opens a small menu: Contacts, Réglages, Aide, then the account section
 // (the other users signed in on this browser, shell/AccountSwitcher.tsx, then Se déconnecter). About and
 // What's new live in Réglages > Système.
 
-import { IconSettings } from '@plimail/ui';
+import { IconContacts, IconSettings } from '@plimail/ui';
 import { useNavigate } from '@tanstack/react-router';
 import { Button, Menu, MenuItem, MenuSection, MenuTrigger, Popover, Separator } from 'react-aria-components';
 import { useSignOut } from '../screens/auth/queries.ts';
@@ -64,6 +64,10 @@ export function ProfileMenu({
             else go(`/${key}`);
           }}
         >
+          <MenuItem id="contacts" className={p.item}>
+            <IconContacts />
+            {ps.menu.contacts}
+          </MenuItem>
           <MenuItem id="settings" className={p.item}>
             <IconSettings />
             {ps.menu.settings}

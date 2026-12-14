@@ -18,6 +18,10 @@ struct ContactsView: View {
         }
     }
 
+    /// Opened from Réglages: a back button leads the header, the tab bar being no longer the way in.
+    var pushed = false
+
+    @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
     @State private var query = ""
@@ -99,6 +103,9 @@ struct ContactsView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
+                if pushed {
+                    IconButton(symbol: "chevron.left", label: String(localized: "Retour")) { dismiss() }
+                }
                 ScreenTitle(text: String(localized: "Contacts"))
                 Spacer()
                 IconButton(symbol: "person.badge.plus", label: String(localized: "Nouveau contact")) { creating = true }

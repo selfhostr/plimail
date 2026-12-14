@@ -20,7 +20,7 @@ final class AIAvailability {
     func reset() { ready = false }
 }
 
-/// The assistant's tab: a conversation, with the option to let the model search the user's mail.
+/// The assistant, pushed from Réglages: a conversation, with the option to let the model search the user's mail.
 struct AIView: View {
     @Environment(MailStore.self) private var store
 
@@ -34,50 +34,48 @@ struct AIView: View {
     @State private var task: Task<Void, Never>?
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            if turns.isEmpty {
-                                Text("Posez une question, ou décrivez un mail à retrouver : l'assistant cherche dans votre boîte.")
-                                    .plimailFont(15)
-                                    .foregroundStyle(Color.ink2)
-                                    .padding(.top, 8)
-                            }
-                            ForEach(Array(turns.enumerated()), id: \.offset) { index, turn in
-                                bubble(turn).id(index)
-                            }
-                            ForEach(searches, id: \.self) { query in
-                                Label("Recherche : \(query)", systemImage: "magnifyingglass")
-                                    .plimailFont(13)
-                                    .foregroundStyle(Color.ink2)
-                            }
-                            if !found.isEmpty { foundList }
-                            if let failure {
-                                Text(failure)
-                                    .plimailFont(14)
-                                    .foregroundStyle(Color.red)
-                                    .accessibilityIdentifier("aiError")
-                            }
-                            Color.clear.frame(height: 1).id("end")
+        VStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if turns.isEmpty {
+                            Text("Posez une question, ou décrivez un mail à retrouver : l'assistant cherche dans votre boîte.")
+                                .plimailFont(15)
+                                .foregroundStyle(Color.ink2)
+                                .padding(.top, 8)
                         }
-                        .padding(16)
+                        ForEach(Array(turns.enumerated()), id: \.offset) { index, turn in
+                            bubble(turn).id(index)
+                        }
+                        ForEach(searches, id: \.self) { query in
+                            Label("Recherche : \(query)", systemImage: "magnifyingglass")
+                                .plimailFont(13)
+                                .foregroundStyle(Color.ink2)
+                        }
+                        if !found.isEmpty { foundList }
+                        if let failure {
+                            Text(failure)
+                                .plimailFont(14)
+                                .foregroundStyle(Color.red)
+                                .accessibilityIdentifier("aiError")
+                        }
+                        Color.clear.frame(height: 1).id("end")
                     }
-                    .onChange(of: turns.last?.content) { proxy.scrollTo("end") }
-                    .onChange(of: found) { proxy.scrollTo("end") }
+                    .padding(16)
                 }
-                Divider()
-                composer
+                .onChange(of: turns.last?.content) { proxy.scrollTo("end") }
+                .onChange(of: found) { proxy.scrollTo("end") }
             }
-            .background(Color.surface)
-            .navigationTitle("Assistant")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if !turns.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Nouvelle conversation", systemImage: "square.and.pencil") { reset() }
-                    }
+            Divider()
+            composer
+        }
+        .background(Color.surface)
+        .navigationTitle("Assistant")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !turns.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Nouvelle conversation", systemImage: "square.and.pencil") { reset() }
                 }
             }
         }

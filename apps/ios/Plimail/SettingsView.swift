@@ -8,6 +8,7 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
     @AppStorage(Appearance.key) private var appearance = Appearance.system
+    @State private var assistant = AIAvailability.shared
     @State private var sessions: [DeviceSession]?
     @State private var sessionsFailed = false
     @State private var confirmingSignOut = false
@@ -26,6 +27,21 @@ struct SettingsView: View {
                             SettingsRow(symbol: "envelope", title: String(localized: "Comptes mail"), value: "\(store.accounts.count)")
                         }
                         .accessibilityIdentifier("accountsRow")
+                        NavigationLink {
+                            ContactsView(pushed: true)
+                                .toolbar(.hidden, for: .navigationBar)
+                        } label: {
+                            SettingsRow(symbol: "person.2", title: String(localized: "Contacts"), value: nil)
+                        }
+                        .accessibilityIdentifier("contactsRow")
+                        if assistant.ready {
+                            NavigationLink {
+                                AIView()
+                            } label: {
+                                SettingsRow(symbol: "sparkles", title: String(localized: "Assistant"), value: nil)
+                            }
+                            .accessibilityIdentifier("assistantRow")
+                        }
                         NavigationLink {
                             RulesView()
                         } label: {

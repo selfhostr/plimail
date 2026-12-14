@@ -3,11 +3,11 @@ import PlimailPush
 import SwiftUI
 import UIKit
 
-/// The signed-in app: the tab bar of the mockups (Courrier, Agenda, Contacts, Réglages), the composer that any
+/// The signed-in app: the tab bar of the mockups (Courrier, Agenda, Tâches when on, Réglages), the composer that any
 /// screen can open, and the toast.
 struct MainView: View {
     enum Tab: String, Hashable {
-        case mail, agenda, tasks, contacts, assistant, settings
+        case mail, agenda, tasks, settings
     }
 
     @State private var store: MailStore
@@ -35,14 +35,6 @@ struct MainView: View {
                 TasksView(store: store)
                     .tabItem { Label("Tâches", systemImage: "checklist") }
                     .tag(Tab.tasks)
-            }
-            ContactsView()
-                .tabItem { Label("Contacts", systemImage: "person.2") }
-                .tag(Tab.contacts)
-            if assistant.ready {
-                AIView()
-                    .tabItem { Label("Assistant", systemImage: "sparkles") }
-                    .tag(Tab.assistant)
             }
             SettingsView()
                 .tabItem { Label("Réglages", systemImage: "gearshape") }

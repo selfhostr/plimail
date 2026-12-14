@@ -15,6 +15,8 @@ struct ScreenTitle: View {
         Text(text)
             .font(.system(size: size, weight: .semibold))
             .kerning(-0.3)
+            .lineLimit(1)
+            .truncationMode(.tail)
             .foregroundStyle(Color.ink)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier(identifier ?? "")

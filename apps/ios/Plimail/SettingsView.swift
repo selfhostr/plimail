@@ -143,8 +143,8 @@ struct SettingsView: View {
         HStack(spacing: 14) {
             InitialAvatar(initial: String(store.user.name.prefix(1)).uppercased(), size: 48, background: .lineStrong)
             VStack(alignment: .leading, spacing: 2) {
-                Text(store.user.name).plimailFont(16, weight: .semibold).foregroundStyle(Color.ink)
-                Text(serverLine).plimailFont(13).foregroundStyle(Color.ink2)
+                Text(store.user.name).plimailFont(16, weight: .semibold).foregroundStyle(Color.ink).lineLimit(1)
+                Text(serverLine).plimailFont(13).foregroundStyle(Color.ink2).lineLimit(1).truncationMode(.middle)
             }
             Spacer()
         }
@@ -210,10 +210,13 @@ struct SettingsRow: View {
                 .frame(width: 30, height: 30)
                 .background(Color.surface2, in: RoundedRectangle(cornerRadius: 8))
                 .accessibilityHidden(true)
-            Text(title).plimailFont(16).foregroundStyle(Color.ink)
-            Spacer()
-            if let value { Text(value).plimailFont(14).foregroundStyle(Color.ink2) }
+            Text(title).plimailFont(16).foregroundStyle(Color.ink).lineLimit(1).truncationMode(.tail)
+            Spacer(minLength: 8)
+            if let value {
+                Text(value).plimailFont(14).foregroundStyle(Color.ink2).lineLimit(1).truncationMode(.tail)
+            }
             Image(systemName: "chevron.right").plimailFont(13, weight: .semibold).foregroundStyle(Color.ink3)
+                .fixedSize()
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 52)
@@ -327,8 +330,8 @@ private struct DevicesView: View {
                                 .foregroundStyle(Color.ink2)
                                 .frame(width: 28)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(session.label).plimailFont(16).foregroundStyle(Color.ink)
-                                Text(detail(session)).plimailFont(13).foregroundStyle(Color.ink2)
+                                Text(session.label).plimailFont(16).foregroundStyle(Color.ink).lineLimit(1)
+                                Text(detail(session)).plimailFont(13).foregroundStyle(Color.ink2).lineLimit(1)
                             }
                             Spacer()
                         }

@@ -381,9 +381,12 @@ private struct EventCard: View {
                 Text(event.summary.isEmpty ? String(localized: "(sans titre)") : event.summary)
                     .plimailFont(15, weight: .medium)
                     .foregroundStyle(Color.ink)
+                    .lineLimit(2)
+                    .truncationMode(.tail)
                 Text(event.timeLabel(format: timeFormat))
                     .plimailFont(13)
                     .foregroundStyle(Color.ink2)
+                    .lineLimit(1)
                 if event.awaitsAnswer {
                     HStack(spacing: 8) {
                         AnswerButton(title: String(localized: "Accepter"), filled: true, tint: .onPrimary) { answer(.accepted) }
@@ -571,8 +574,8 @@ private struct EventDetailSheet: View {
                         Text(event.summary.isEmpty ? String(localized: "(sans titre)") : event.summary)
                             .plimailFont(20, weight: .semibold).foregroundStyle(Color.ink)
                         Text(event.start.formatted(.dateTime.weekday(.wide).day().month(.wide)).capitalizedFirst)
-                            .plimailFont(14).foregroundStyle(Color.ink2)
-                        Text(event.timeLabel(format: timeFormat)).plimailFont(14).foregroundStyle(Color.ink2)
+                            .plimailFont(14).foregroundStyle(Color.ink2).lineLimit(1)
+                        Text(event.timeLabel(format: timeFormat)).plimailFont(14).foregroundStyle(Color.ink2).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                 }

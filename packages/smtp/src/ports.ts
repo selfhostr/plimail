@@ -53,6 +53,14 @@ export interface SendBookkeeping {
   deleteSentDraft(userId: string, draft: DraftPointer): Promise<void>;
   /** Upserts each address into the user's `Personal` address book (send_count, last_sent). */
   learnRecipients(userId: string, addresses: string[], at: Date): Promise<void>;
+  /**
+   * Marks the original a delivered message answered or forwarded (`\Answered`, `$ReplyAll`, `$Forwarded`).
+   * Optional: a store that does not know it leaves the original alone. Failures are logged, never raised.
+   */
+  markHandled?(
+    userId: string,
+    handled: { messageId: string; kind: 'reply' | 'replyAll' | 'forward' },
+  ): Promise<void>;
 }
 
 /** Runs `fn` after `ms` without keeping the process alive; errors are the caller's to catch. */

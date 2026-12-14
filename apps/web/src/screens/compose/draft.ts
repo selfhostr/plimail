@@ -39,6 +39,8 @@ export type ReplyContext = {
    * quote (`contentId`), which are not. Name and size are for the chips and the limit.
    */
   forwardedAttachments?: ForwardedFile[];
+  /** The mail being answered or forwarded and how: the server marks it once the message is sent. */
+  handled?: { messageId: string; kind: 'reply' | 'replyAll' | 'forward' };
 };
 
 export type ForwardedFile = {
@@ -218,6 +220,7 @@ function sendInput(d: ComposeDraft) {
     bodyIsHtml: true,
     ...(d.font ? { composeFont: d.font } : {}),
     ...replyFields(d),
+    ...(d.reply?.handled ? { handled: d.reply.handled } : {}),
     ...(d.priority !== 'normal' ? { priority: d.priority } : {}),
     ...(d.readReceipt ? { readReceipt: true } : {}),
     ...(d.attachments.length

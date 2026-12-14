@@ -23,6 +23,8 @@ export type PgpPayload =
   | { kind: 'encrypted'; armored: string }
   | { kind: 'signed'; content: Buffer; signature: string };
 
+export type HandledOriginal = { messageId: string; kind: 'reply' | 'replyAll' | 'forward' };
+
 export type SendInput = {
   accountId: string;
   aliasId: string | undefined;
@@ -44,6 +46,8 @@ export type SendInput = {
   attachments: Upload[];
   forwardedAttachments: ForwardedPartRef[];
   forwardedMessages: string[];
+  /** The original this message answers or forwards (see the contract's `SendInput.handled`). */
+  handled?: HandledOriginal;
   /**
    * An OpenPGP message the browser made (RFC 3156): the armored ciphertext with CRLF line ends, or the signed MIME
    * entity with its detached signature. The body, quote, signature and files are inside it, so none of them is
@@ -289,6 +293,16 @@ export function validateSendInput(raw: unknown, opts: { allowPgp?: boolean } = {
     attachments,
     forwardedAttachments: parts,
     forwardedMessages: messages,
+    ...handledOf(b.handled),
     ...(pgp ? { pgp } : {}),
   };
+}
+
+/** The `handled` field when well formed; anything else is left out, as marking is never a reason to refuse a send. */
+function handledOf(v: unknown): { handled?: HandledOriginal } {
+  if (typeof v !== 'object' || v === null) return {};
+  const { messageId, kind } = v as Record<string, unknown>;
+  if (typeof messageId !== 'string' || (kind !== 'reply' && kind !== 'replyAll' && kind !== 'forward'))
+    return {};
+  return { handled: { messageId, kind } };
 }

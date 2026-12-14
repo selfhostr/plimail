@@ -31,6 +31,9 @@ export const xt: Shape<typeof fr> = {
     social: 'Social',
   },
   pinned: 'Pinned',
+  answered: 'Replied',
+  repliedAll: 'Replied to all',
+  forwarded: 'Forwarded',
   muted: 'Muted thread',
   blockTitle: (who: string) => `Block ${who}?`,
   blockBody:

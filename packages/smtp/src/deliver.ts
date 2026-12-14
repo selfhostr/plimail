@@ -4,6 +4,7 @@ import type { BuiltMessage } from './compose.ts';
 import { renderRaw } from './compose.ts';
 import { DeliveryError } from './errors.ts';
 import { assertSmtpEnabled } from './guard.ts';
+import type { HandledOriginal } from './input.ts';
 import type { DraftPointer, Later, Log, OutgoingMailbox, SendBookkeeping, SentRowMeta } from './ports.ts';
 import { defaultLater, silentLog } from './ports.ts';
 
@@ -39,6 +40,8 @@ export type Delivery = {
   serverAutoSaves: boolean;
   sentMeta: SentRowMeta;
   draft?: DraftPointer | null;
+  /** The original this message answers or forwards: marked once the message is accepted. */
+  handled?: HandledOriginal;
 };
 
 export type DeliverDeps = {
@@ -139,6 +142,11 @@ export async function deliverAndRecord(
     await deps.bookkeeping
       .learnRecipients(d.userId, d.built.recipients ?? d.built.envelope.to, d.built.date)
       .catch((err) => log.warn({ err }, 'recipient learning failed'));
+    const { handled } = d;
+    if (handled && deps.bookkeeping.markHandled)
+      await deps.bookkeeping
+        .markHandled(d.userId, handled)
+        .catch((err) => log.warn({ err }, 'original not marked as answered'));
     return { ...base, ...(await saveSentCopy(d, deps, later, log)) };
   } catch (err) {
     log.error({ err }, 'bookkeeping after a delivered send failed');

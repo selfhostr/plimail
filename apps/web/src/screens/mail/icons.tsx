@@ -24,18 +24,18 @@ function Svg({ size = 'md', children }: Props & { children: ReactNode }) {
   );
 }
 
-export function IconReply() {
+export function IconReply({ size }: Props) {
   return (
-    <Svg>
+    <Svg size={size}>
       <path d="M9 14 4 9l5-5" />
       <path d="M4 9h11a5 5 0 0 1 5 5v5" />
     </Svg>
   );
 }
 
-export function IconReplyAll() {
+export function IconReplyAll({ size }: Props) {
   return (
-    <Svg>
+    <Svg size={size}>
       <path d="M7 17 2 12l5-5" />
       <path d="M12 17 7 12l5-5" />
       <path d="M7 12h8a6 6 0 0 1 6 6v1" />
@@ -43,9 +43,9 @@ export function IconReplyAll() {
   );
 }
 
-export function IconForward() {
+export function IconForward({ size }: Props) {
   return (
-    <Svg>
+    <Svg size={size}>
       <path d="m15 14 5-5-5-5" />
       <path d="M20 9H9a5 5 0 0 0-5 5v5" />
     </Svg>

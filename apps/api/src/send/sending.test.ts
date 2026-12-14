@@ -2,7 +2,13 @@ import { encrypt } from '@plimail/core';
 import { SendError } from '@plimail/smtp';
 import { describe, expect, it, vi } from 'vitest';
 import { TEST_ENCRYPTION_KEY } from '../testing.ts';
-import { deleteSentDraft, resolveForwarded, type SendServices, smtpConnector } from './sending.ts';
+import {
+  deleteSentDraft,
+  markHandled,
+  resolveForwarded,
+  type SendServices,
+  smtpConnector,
+} from './sending.ts';
 import type { SendStore } from './store.ts';
 
 const quiet = () => ({ error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() });
@@ -376,5 +382,50 @@ describe('resolveForwarded', () => {
     peak = 0;
     await Promise.all([resolveForwarded(s, 'u1', one), resolveForwarded(s, 'u2', one)]);
     expect(peak).toBe(2);
+  });
+});
+
+describe('markHandled: the original of a reply or a forward', () => {
+  const row = {
+    id: 'm1',
+    account_id: ACCOUNT,
+    folder: 'INBOX',
+    uid: 9,
+    uid_validity: 1,
+    message_id: '<o@x>',
+  };
+  const setup = (found: unknown, fail = false) => {
+    const flags: string[] = [];
+    const store = { message: vi.fn(async () => found) } as unknown as SendStore;
+    const mailbox = {
+      addFlag: vi.fn(async (_ref: unknown, flag: string) => {
+        if (fail) throw new Error('imap down');
+        flags.push(flag);
+      }),
+    } as unknown as Parameters<typeof markHandled>[1];
+    return { store, mailbox, flags, log: quiet() };
+  };
+
+  it('sets \\Answered for a reply, plus $ReplyAll for a reply to all, and $Forwarded for a forward', async () => {
+    for (const [kind, want] of [
+      ['reply', ['\\Answered']],
+      ['replyAll', ['\\Answered', '$ReplyAll']],
+      ['forward', ['$Forwarded']],
+    ] as const) {
+      const t = setup(row);
+      await markHandled(t.store, t.mailbox, t.log as never, 'u', { messageId: 'm1', kind });
+      expect(t.flags).toEqual(want);
+    }
+  });
+
+  it('leaves a message that is not the user’s alone, and never throws', async () => {
+    const none = setup(null);
+    await markHandled(none.store, none.mailbox, none.log as never, 'u', { messageId: 'x', kind: 'reply' });
+    expect(none.flags).toEqual([]);
+    const down = setup(row, true);
+    await expect(
+      markHandled(down.store, down.mailbox, down.log as never, 'u', { messageId: 'm1', kind: 'reply' }),
+    ).resolves.toBeUndefined();
+    expect(down.log.warn).toHaveBeenCalled();
   });
 });

@@ -29,7 +29,9 @@ export const IS_PINNED = sql<boolean>`EXISTS (SELECT 1 FROM message_pins pn WHER
 
 /** Fields of the list and thread rows beyond the common ones. `category` as stored (NULL is Primary). */
 export const LIST_EXTRA = sql`m.category, m.list_unsubscribe, m.list_unsubscribe_post, m.is_bulk,
-  m.reaction_emoji, ${IS_PINNED} AS is_pinned, ${IS_MUTED} AS is_muted`;
+  m.reaction_emoji, ${IS_PINNED} AS is_pinned, ${IS_MUTED} AS is_muted,
+  coalesce(m.flags ? '\\Answered', false) AS is_answered, coalesce(m.flags ? '$Forwarded', false) AS is_forwarded,
+  coalesce(m.flags ? '$ReplyAll', false) AS is_replied_all`;
 
 export const CONTACT_PHOTO = sql<boolean>`EXISTS (SELECT 1 FROM contacts co WHERE co.user_id = a.user_id
   AND co.primary_email = lower(m.from_email) AND co.photo_data IS NOT NULL)`;
@@ -456,7 +458,7 @@ async function threadedPage(
            r.to_addresses, r.cc_addresses, r.reply_to, r.in_reply_to, r.thread_references, r.date, r.snippet,
            r.is_read, r.is_starred, r.thread_attachments AS has_attachments, r.account_id, r.account_name, r.account_email,
            r.account_color, r.delivery_addresses, r.labels, r.category, r.list_unsubscribe, r.list_unsubscribe_post,
-           r.is_bulk, r.reaction_emoji, r.is_pinned, r.is_muted, r.opener_photo AS has_contact_photo,
+           r.is_bulk, r.reaction_emoji, r.is_pinned, r.is_muted, r.is_answered, r.is_forwarded, r.is_replied_all, r.opener_photo AS has_contact_photo,
            coalesce(t.n, 1) AS message_count, r.unread_count,
            (p.starred - CASE WHEN r.is_starred THEN 1 ELSE 0 END) > 0 AS others_starred, p.total AS list_total
            ${pageable ? sql`, ${cursorDate(sql`p.last_date`)} AS cursor_date, p.any_starred AS cursor_starred` : sql``}

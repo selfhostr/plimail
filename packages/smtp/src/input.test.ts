@@ -12,6 +12,16 @@ const fails = (body: object) => {
   return null;
 };
 
+describe('validateSendInput: the original handled', () => {
+  it('keeps a well formed `handled` and drops anything else', () => {
+    const handled = { messageId: 'm1', kind: 'forward' };
+    expect(validateSendInput({ ...base, handled }).handled).toEqual(handled);
+    for (const bad of [{ messageId: 'm1', kind: 'delete' }, { kind: 'reply' }, 'reply', null]) {
+      expect('handled' in validateSendInput({ ...base, handled: bad })).toBe(false);
+    }
+  });
+});
+
 describe('validateSendInput', () => {
   it('needs an account and a recipient first', () => {
     expect(missingSendFields({ accountId: 'a', to: [] })).toBe('accountId and to required');

@@ -516,6 +516,30 @@ export async function deleteSentDraft(
   draftsChanged(push, userId, accountId);
 }
 
+/** The IMAP keywords a reply, a reply to all and a forward leave on the original. */
+export const HANDLED_FLAGS = {
+  reply: ['\\Answered'],
+  replyAll: ['\\Answered', '$ReplyAll'],
+  forward: ['$Forwarded'],
+} as const;
+
+/** Flags the user's own message as answered or forwarded. A message that is not theirs is left alone; never throws. */
+export async function markHandled(
+  store: SendStore,
+  mailbox: SendMailbox,
+  log: Logger,
+  userId: string,
+  handled: { messageId: string; kind: keyof typeof HANDLED_FLAGS },
+): Promise<void> {
+  try {
+    const row = await store.message(userId, handled.messageId);
+    if (!row) return;
+    for (const flag of HANDLED_FLAGS[handled.kind]) await mailbox.addFlag(refOf(row), flag);
+  } catch (err) {
+    log.warn({ err: scrubEmails(String(err)) }, 'original not marked as answered');
+  }
+}
+
 export function sendBookkeeping(
   store: SendStore,
   mailbox: SendMailbox,
@@ -527,6 +551,7 @@ export function sendBookkeeping(
     writeSentRow: (accountId, folder, uid, meta) => store.writeSentRow(accountId, folder, uid, meta),
     deleteSentDraft: (userId, draft) => deleteSentDraft(store, mailbox, push, log, userId, draft),
     learnRecipients: (userId, addresses, at) => store.learnRecipients(userId, addresses, at),
+    markHandled: (userId, handled) => markHandled(store, mailbox, log, userId, handled),
   };
 }
 
@@ -608,6 +633,7 @@ export async function prepareDelivery(
     built: delivered,
     send,
     serverAutoSaves: serverAutoSavesSent(resolved.account, googleImap(resolved.account)),
+    ...(input.handled ? { handled: input.handled } : {}),
     // Inline images of the quote are not attachments, as for a received message.
     sentMeta: sentRowMeta(
       built,

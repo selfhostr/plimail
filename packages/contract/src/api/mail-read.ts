@@ -80,6 +80,10 @@ export const MessageRowBase = z.object({
 const Flags = {
   is_pinned: z.boolean().optional(),
   is_muted: z.boolean().optional(),
+  /** The message carries `\Answered`, `$Forwarded`, `$ReplyAll` (the last with `\Answered`, for a reply to all). */
+  is_answered: z.boolean().optional(),
+  is_forwarded: z.boolean().optional(),
+  is_replied_all: z.boolean().optional(),
 };
 
 const Unsubscribe = {

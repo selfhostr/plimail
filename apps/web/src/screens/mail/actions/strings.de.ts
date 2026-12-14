@@ -31,6 +31,9 @@ export const xt: Shape<typeof fr> = {
     social: 'Soziale Netzwerke',
   },
   pinned: 'Angeheftet',
+  answered: 'Beantwortet',
+  repliedAll: 'Allen geantwortet',
+  forwarded: 'Weitergeleitet',
   muted: 'Stummgeschaltete Unterhaltung',
   blockTitle: (who: string) => `${who} blockieren?`,
   blockBody:

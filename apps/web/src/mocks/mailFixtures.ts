@@ -254,6 +254,8 @@ const state = {
   unsubscribed: new Set<string>(),
   category: new Map<string, string>(),
   pinned: new Set<string>(),
+  /** Messages answered, answered to all or forwarded, by id. */
+  handled: new Map<string, 'reply' | 'replyAll' | 'forward'>(),
   /** Muted conversations, by thread id. */
   muted: new Set<string>(),
   /** Label ids on a message, in the order they were put on. */
@@ -293,6 +295,7 @@ export function resetMailMock() {
   state.unsubscribed.clear();
   state.category.clear();
   state.pinned.clear();
+  state.handled.clear();
   state.muted.clear();
   state.labels.clear();
   state.labelDefs = SEED_LABELS.map((l) => ({ ...l }));
@@ -366,6 +369,9 @@ function base(m: Mail, now: Date) {
     delivery_addresses: null,
     is_pinned: state.pinned.has(m.id),
     is_muted: state.muted.has(m.threadId),
+    is_answered: state.handled.get(m.id) === 'reply' || state.handled.get(m.id) === 'replyAll',
+    is_forwarded: state.handled.get(m.id) === 'forward',
+    is_replied_all: state.handled.get(m.id) === 'replyAll',
     labels: [...(state.labels.get(m.id) ?? [])],
   };
 }

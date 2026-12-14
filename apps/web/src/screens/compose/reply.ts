@@ -99,6 +99,7 @@ export function replyDraft(
       subject: prefixSubject('Fwd', m.subject),
       reply: {
         ...quote(m, body, 'forward', original),
+        handled: { messageId: m.id, kind: 'forward' },
         // Every file the reading pane lists: an inline part it lists is one the HTML does not show (Apple
         // Mail's photos and PDFs), so it goes as a file too. One the quote shows goes inline only.
         forwardedAttachments: [
@@ -141,6 +142,7 @@ export function replyDraft(
       ...(m.message_id ? { inReplyTo: m.message_id } : {}),
       ...(references ? { references } : {}),
       ...quote(m, body, 'reply', original),
+      handled: { messageId: m.id, kind: mode },
       ...(inline.length ? { forwardedAttachments: inline } : {}),
     },
   };

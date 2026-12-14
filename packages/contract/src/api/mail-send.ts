@@ -98,6 +98,12 @@ export const SendInput = z.object({
   /** Ids from `mailSend.uploadAttachment`: counted in the 25 MB with the other files; 404 `Attachment not found`. */
   uploadedAttachments: z.array(uuid).max(100).optional(),
   forwardedMessages: z.array(uuid).max(20).optional(),
+  /**
+   * The message this one answers or forwards, so the original is marked once the mail left: `\Answered` for
+   * a reply, `\Answered` and `$ReplyAll` for a reply to all, `$Forwarded` for a forward. A message that is not the
+   * user's is ignored; a failure to mark never fails the send.
+   */
+  handled: z.object({ messageId: uuid, kind: z.enum(['reply', 'replyAll', 'forward']) }).optional(),
   pgp: PgpField,
 });
 

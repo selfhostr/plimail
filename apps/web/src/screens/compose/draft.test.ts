@@ -91,6 +91,14 @@ describe('compose draft', () => {
     expect('cc' in body).toBe(false);
   });
 
+  it('names the answered or forwarded original in the send body, and in no draft save', () => {
+    const handled = { messageId: '11111111-1111-4111-8111-111111111111', kind: 'replyAll' as const };
+    const d = draft({ reply: { inReplyTo: '<a@x.test>', handled } });
+    expect(sendBody(d, 0)).toMatchObject({ handled });
+    expect('handled' in draftBody(d)).toBe(false);
+    expect('handled' in sendBody(draft(), 0)).toBe(false);
+  });
+
   it('keeps files with the draft only within the server limits, and replaces the previous copy', () => {
     const five = draftBody(draft({ attachments: [1, 2, 3, 4, 5].map((n) => file(n)) }));
     expect(five.attachments).toHaveLength(5);

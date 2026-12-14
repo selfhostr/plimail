@@ -1392,6 +1392,8 @@ const forwarding = (id: IdAt, mine: Owned): Row => ({
   forwardedAttachments: [{ messageId: id('body.forwardedAttachments[].messageId', 'messageId'), part: '2' }],
   forwardedMessages: [id('body.forwardedMessages[]', 'messageId')],
   uploadedAttachments: [id('body.uploadedAttachments[]', 'uploadId')],
+  // Another user's message is not marked; the send goes on.
+  handled: { messageId: id('body.handled.messageId', 'messageId'), kind: 'reply' },
 });
 
 /** Id fields that CASES does not send: nested, optional or secondary (INV-24 on every id of a request). */
@@ -1423,7 +1425,7 @@ const NESTED: Record<string, NestedCase> = {
     }),
   },
   'mailSend.send': {
-    ignored: ['body.aliasId', 'body.draft.accountId'],
+    ignored: ['body.aliasId', 'body.draft.accountId', 'body.handled.messageId'],
     req: (id, mine) => ({
       method: 'POST',
       path: '/api/mail/send',
@@ -1434,7 +1436,7 @@ const NESTED: Record<string, NestedCase> = {
     }),
   },
   'mailSend.createScheduled': {
-    ignored: ['body.aliasId', 'body.draft.accountId'],
+    ignored: ['body.aliasId', 'body.draft.accountId', 'body.handled.messageId'],
     req: (id, mine) => ({
       method: 'POST',
       path: '/api/mail/scheduled',
@@ -1447,6 +1449,7 @@ const NESTED: Record<string, NestedCase> = {
     }),
   },
   'mailSend.updateScheduled': {
+    ignored: ['body.handled.messageId'],
     prepare: holdOf,
     req: (id, mine, extra) => ({
       method: 'PUT',

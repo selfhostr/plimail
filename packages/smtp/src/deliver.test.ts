@@ -100,6 +100,34 @@ describe('deliverAndRecord', () => {
     expect(deferred.map(([ms]) => ms)).toEqual([8000, 60000]);
   });
 
+  it('marks the original once SMTP accepted, and a failure to mark does not fail the send', async () => {
+    const handled = { messageId: 'orig', kind: 'replyAll' as const };
+    const { d, deps, books } = setup({ handled });
+    books.markHandled = vi.fn(async () => {
+      throw new Error('imap down');
+    });
+    const result = await deliverAndRecord(d, deps);
+    expect(books.markHandled).toHaveBeenCalledWith('u', handled);
+    expect(result.ok).toBe(true);
+    expect(result.sentFolder).toBe('Sent');
+  });
+
+  it('marks nothing for a send that answers nobody, or that SMTP refused', async () => {
+    const plain = setup();
+    plain.books.markHandled = vi.fn(async () => {});
+    await deliverAndRecord(plain.d, plain.deps);
+    expect(plain.books.markHandled).not.toHaveBeenCalled();
+    const failed = setup({
+      handled: { messageId: 'orig', kind: 'reply' },
+      send: async () => {
+        throw new Error('refused');
+      },
+    });
+    failed.books.markHandled = vi.fn(async () => {});
+    await expect(deliverAndRecord(failed.d, failed.deps)).rejects.toThrow();
+    expect(failed.books.markHandled).not.toHaveBeenCalled();
+  });
+
   it('bounds the APPEND at its timeout', async () => {
     const { d, deps } = setup({}, { append: () => new Promise(() => {}) });
     const result = await deliverAndRecord(d, { ...deps, appendTimeoutMs: 5 });

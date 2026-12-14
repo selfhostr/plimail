@@ -31,6 +31,9 @@ export const xt = defineStrings('screens.mail.actions.strings.xt', {
     social: 'Réseaux sociaux',
   } as Record<string, string>,
   pinned: 'Épinglé',
+  answered: 'Répondu',
+  repliedAll: 'Répondu à tous',
+  forwarded: 'Transféré',
   muted: 'Fil muet',
   blockTitle: (who: string) => `Bloquer ${who} ?`,
   blockBody:

@@ -370,7 +370,7 @@ describe('Adresses bloquées', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Bloquer une adresse' });
     await user.type(within(dialog).getByRole('textbox', { name: 'Adresse' }), 'pas une adresse');
     await user.click(within(dialog).getByRole('button', { name: 'Bloquer' }));
-    expect((await within(dialog).findByRole('alert')).textContent).toContain('adresse mail complète');
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('adresse e-mail complète');
     expect(blockedState()).toHaveLength(1);
   });
 

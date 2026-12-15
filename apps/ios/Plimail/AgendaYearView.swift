@@ -55,9 +55,10 @@ struct AgendaYearView: View {
                 open(Self.month(of: value, calendar: calendar))
             } label: {
                 Text(String(value))
-                    .plimailFont(34, weight: .bold, digits: true)
-                    .foregroundStyle(calendar.component(.year, from: .now) == value ? Color.agendaToday : Color.ink)
-                    .frame(maxWidth: .infinity)
+                    .plimailFont(22, weight: .semibold, digits: true)
+                    .foregroundStyle(Color.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
                     .padding(.top, 8)
             }
             .buttonStyle(.plain)
@@ -100,8 +101,8 @@ private struct MiniMonth: View {
         let rows = (lead + days + 6) / 7
         VStack(alignment: .leading, spacing: 4) {
             Text(start.formatted(.dateTime.month(.wide)).capitalizedFirst)
-                .plimailFont(14, weight: .semibold)
-                .foregroundStyle(current ? Color.agendaToday : Color.ink)
+                .plimailFont(15, weight: .semibold)
+                .foregroundStyle(Color.ink)
                 .lineLimit(1)
                 .padding(.bottom, 2)
             ForEach(0..<rows, id: \.self) { row in
@@ -118,7 +119,7 @@ private struct MiniMonth: View {
     private func cell(_ day: Int, valid: Bool, current: Bool) -> some View {
         let today = valid && current && calendar.component(.day, from: .now) == day
         return Text(valid ? "\(day)" : "")
-            .font(.system(size: 9.5, weight: today ? .bold : .medium).monospacedDigit())
+            .font(.system(size: 9, weight: today ? .bold : .medium).monospacedDigit())
             .foregroundStyle(today ? Color.canvas : Color.ink)
             .lineLimit(1)
             .minimumScaleFactor(0.8)

@@ -67,6 +67,19 @@ const INVERTED_PAGE = [
 ].join('\n');
 
 /**
+ * Outlook's plain text puts a blank line, a line holding one space and another blank line between
+ * paragraphs; drawn as they are, each paragraph sits under a gap of three lines. Lines of nothing but
+ * spaces count as blank, and a run of blank lines shows as one.
+ */
+export function tidyText(text: string): string {
+  return text
+    .replace(/\r\n?/g, '\n')
+    .replace(/^[ \t\u00a0]+$/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
  * The whole document. `darkCss` is used with the dark theme only, and never when it could close its tag.
  * A dark request for an email that has colours of its own and no dark design inverts the light page: the
  * toggle of the reading pane must always be able to show an email dark, whatever colours it imposes.
@@ -80,7 +93,7 @@ export function renderDocument(body: RenderInput, requested: RenderTheme): strin
     body.html !== null && body.html !== ''
       ? body.html
       : body.text
-        ? `<div class="plimail-text">${escapeHtml(body.text)}</div>`
+        ? `<div class="plimail-text">${escapeHtml(tidyText(body.text))}</div>`
         : '';
   return [
     '<!doctype html><html><head><meta charset="utf-8">',

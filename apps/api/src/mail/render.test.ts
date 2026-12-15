@@ -43,6 +43,13 @@ describe('renderDocument', () => {
     );
   });
 
+  it('shows a run of blank lines in plain text as one, as Outlook spaces its paragraphs', () => {
+    const text = 'Hello,\r\n\r\n \r\n\r\nJe t’en prie.\r\n\r\n \r\n\r\n\t\t\r\nSamir\r\n';
+    expect(renderDocument({ html: null, text, darkCss: null }, 'light')).toContain(
+      '<div class="plimail-text">Hello,\n\nJe t’en prie.\n\nSamir</div>',
+    );
+  });
+
   it('sees the colours an email paints with attributes and backgrounds too', () => {
     for (const html of [
       '<font color="#222">x</font>',

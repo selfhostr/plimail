@@ -1,5 +1,6 @@
 import PlimailKit
 import SwiftUI
+import UIKit
 
 /// "Agendas": every calendar, by account, then the subscriptions and what others share, each with a switch to show
 /// or hide it in the views. The switch is the server's flag, so the web follows. A subscription (by `.ics` address)
@@ -17,67 +18,109 @@ struct AgendaCalendarsSheet: View {
     private var groups: [CalendarGroup] { CalendarCatalog.groups(entries) }
 
     var body: some View {
-        NavigationStack {
-            List {
-                ForEach(groups) { group in
-                    Section {
-                        ForEach(group.entries) { entry in
-                            row(entry)
-                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                    if entry.kind == .subscription {
-                                        Button("Se désabonner", role: .destructive) { Task { await unsubscribe(entry) } }
-                                    } else if entry.kind == .shared, !entry.pending {
-                                        Button("Ne plus suivre", role: .destructive) { Task { await leave(entry) } }
-                                    }
-                                }
-                        }
-                    } header: {
-                        Text(group.title)
-                    } footer: {
-                        if group.id == "shared" {
-                            Text("Un agenda partagé reste affiché tant que vous le suivez. Glissez-le vers la gauche pour ne plus le suivre.")
-                        }
-                    }
-                }
-                if loaded, groups.isEmpty, failure == nil {
-                    Section { Text("Aucun agenda.").foregroundStyle(Color.ink2) }
-                }
-                Section {
-                    Button {
-                        address = ""
-                        subscribing = true
-                    } label: {
-                        Label("S'abonner à un agenda…", systemImage: "plus")
-                    }
-                    .accessibilityIdentifier("subscribeCalendarRow")
-                } footer: {
-                    Text("Collez l'adresse .ics d'un agenda, par exemple le lien public qu'une personne vous a envoyé.")
-                }
-                if let failure { Section { ErrorText(message: failure) } }
-            }
-            .scrollContentBackground(.hidden)
-            .background(Color.canvas)
-            .overlay { if !loaded { ProgressView().tint(Color.ink2) } }
-            .navigationTitle("Agendas")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Terminé") { dismiss() }
+        VStack(spacing: 0) {
+            ZStack {
+                Text("Agendas")
+                    .plimailFont(17, weight: .semibold)
+                    .foregroundStyle(Color.ink)
+                    .accessibilityAddTraits(.isHeader)
+                HStack {
+                    Spacer()
+                    Button("OK") { dismiss() }
+                        .plimailFont(15, weight: .semibold)
+                        .foregroundStyle(Color.ink)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                         .accessibilityIdentifier("calendarsDoneButton")
                 }
             }
-            .alert("S'abonner à un agenda", isPresented: $subscribing) {
-                TextField("https://…/agenda.ics", text: $address)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                Button("S'abonner") { Task { await subscribe() } }
-                Button("Annuler", role: .cancel) {}
+            .padding(.horizontal, 16)
+            .frame(height: 56)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(groups) { group in
+                        sectionTitle(group.title)
+                        card {
+                            ForEach(Array(group.entries.enumerated()), id: \.element.id) { index, entry in
+                                if index > 0 { Rectangle().fill(Color.line).frame(height: 1) }
+                                row(entry)
+                                    .contextMenu {
+                                        if entry.kind == .subscription {
+                                            Button("Se désabonner", role: .destructive) { Task { await unsubscribe(entry) } }
+                                        } else if entry.kind == .shared, !entry.pending {
+                                            Button("Ne plus suivre", role: .destructive) { Task { await leave(entry) } }
+                                        }
+                                    }
+                            }
+                        }
+                        if group.id == "shared" {
+                            Text("Un agenda partagé reste affiché tant que vous le suivez. Appuyez longuement dessus pour ne plus le suivre.")
+                                .plimailFont(13)
+                                .foregroundStyle(Color.ink2)
+                                .padding(.horizontal, 16)
+                                .padding(.top, -16)
+                                .padding(.bottom, 24)
+                        }
+                    }
+                    if loaded, groups.isEmpty, failure == nil {
+                        Text("Aucun agenda.").plimailFont(15).foregroundStyle(Color.ink2).padding(16)
+                    }
+                    card {
+                        Button {
+                            address = ""
+                            subscribing = true
+                        } label: {
+                            Label("S'abonner à un agenda…", systemImage: "plus")
+                                .plimailFont(15)
+                                .foregroundStyle(Color.ink)
+                                .padding(.horizontal, 14)
+                                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityIdentifier("subscribeCalendarRow")
+                    }
+                    Text("Collez l'adresse .ics d'un agenda, par exemple le lien public qu'une personne vous a envoyé.")
+                        .plimailFont(13)
+                        .foregroundStyle(Color.ink2)
+                        .padding(.horizontal, 16)
+                        .padding(.top, -16)
+                    if let failure { ErrorText(message: failure).padding(16) }
+                }
+                .padding(.top, 8)
+                .padding(.bottom, 24)
             }
+            .overlay { if !loaded { ProgressView().tint(Color.ink2) } }
+        }
+        .background(Color.surfaceRaised)
+        .alert("S'abonner à un agenda", isPresented: $subscribing) {
+            TextField("https://…/agenda.ics", text: $address)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("S'abonner") { Task { await subscribe() } }
+            Button("Annuler", role: .cancel) {}
         }
         .tint(Color.ink)
-        .presentationBackground(Color.canvas)
+        .presentationBackground(Color.surfaceRaised)
+        .presentationCornerRadius(20)
+        .presentationDragIndicator(.visible)
         .task { await load() }
+    }
+
+    private func sectionTitle(_ text: String) -> some View {
+        Text(text)
+            .plimailFont(13, weight: .medium)
+            .foregroundStyle(Color.ink2)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+    }
+
+    /// The rounded block that holds a group's rows.
+    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(spacing: 0, content: content)
+            .background(Color.surface2, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.line, lineWidth: 1))
+            .padding(.horizontal, 16)
+            .padding(.bottom, 24)
     }
 
     @ViewBuilder private func row(_ entry: CalendarEntry) -> some View {
@@ -87,7 +130,7 @@ struct AgendaCalendarsSheet: View {
                 .frame(width: 12, height: 12)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(entry.name).plimailFont(16).foregroundStyle(Color.ink).lineLimit(1)
+                Text(entry.name).plimailFont(15).foregroundStyle(Color.ink).lineLimit(1)
                 if let caption = caption(entry) {
                     Text(caption).plimailFont(13).foregroundStyle(Color.ink2).lineLimit(1)
                 }
@@ -103,10 +146,12 @@ struct AgendaCalendarsSheet: View {
             } else if entry.canToggle {
                 Toggle(entry.name, isOn: visibleBinding(entry))
                     .labelsHidden()
-                    .tint(Color.ink)
+                    .tint(Color(uiColor: UIColor.token(.signal)))
                     .accessibilityIdentifier("calendarToggle-\(entry.id)")
             }
         }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 48)
     }
 
     private func caption(_ entry: CalendarEntry) -> String? {

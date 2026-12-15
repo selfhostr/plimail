@@ -26,7 +26,6 @@ struct AgendaView: View {
     @State private var creatingAt: Date?
     @State private var detail: CalendarEvent?
     @State private var editing: CalendarEvent?
-    @State private var searching = false
     @State private var managingCalendars = false
     @AppStorage("agendaMode") private var mode = AgendaMode.day
 
@@ -93,12 +92,14 @@ struct AgendaView: View {
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            FloatingButton(symbol: "plus", title: nil, label: String(localized: "Nouvel événement")) {
+            FloatingButton(symbol: "plus", title: String(localized: "Nouvel événement"), label: String(localized: "Nouvel événement")) {
                 creatingAt = nil
                 creating = true
             }
             .disabled(!canCreate)
             .accessibilityIdentifier("newEventButton")
+            // Over the docked bar (about 86 pt) that MainView draws.
+            .padding(.bottom, 86)
         }
         .onAppear { if mode == .list { mode = .day } }
         .task(id: LoadKey(start: range.start, end: range.end)) { await load() }
@@ -123,12 +124,6 @@ struct AgendaView: View {
                 Task { await load() }
             }
         }
-        .sheet(isPresented: $searching) {
-            AgendaSearchSheet(events: events, tint: tint(of:)) { event in
-                searching = false
-                detail = event
-            }
-        }
         .sheet(isPresented: $managingCalendars, onDismiss: { Task { await load() } }) {
             AgendaCalendarsSheet()
         }
@@ -149,58 +144,60 @@ struct AgendaView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 8) {
             titleRow
-            Picker("Vue", selection: $mode) {
-                ForEach(AgendaMode.allCases.filter { $0 != .list }) { Text($0.title).tag($0) }
+            AgendaModePicker(mode: $mode)
+            switch mode {
+            case .month: weekdayLetters
+            case .week, .day: AgendaWeekStrip(day: $selected)
+            case .list: EmptyView()
             }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("agendaModePicker")
-            if mode == .month { weekdayLetters }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 8)
+        .padding(.top, 4)
+        .padding(.bottom, mode == .month ? 4 : 8)
     }
 
     private var titleRow: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                ScreenTitle(text: title, identifier: "agendaTitle")
-                Spacer()
-                Button("Aujourd'hui") {
-                    selected = Calendar.current.startOfDay(for: .now)
-                    scrollRequest += 1
-                }
-                .plimailFont(14, weight: .medium)
+        HStack(spacing: 4) {
+            Text(title)
+                .plimailFont(22, weight: .semibold)
                 .foregroundStyle(Color.ink)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 36)
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.lineStrong, lineWidth: 1))
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("todayButton")
-                IconButton(symbol: "calendar.badge.checkmark", label: String(localized: "Agendas"), size: 18, color: .ink2) {
-                    managingCalendars = true
-                }
-                .accessibilityIdentifier("agendaCalendarsButton")
-                IconButton(symbol: "magnifyingglass", label: String(localized: "Rechercher"), size: 18, color: .ink2) {
-                    searching = true
-                }
-                .accessibilityIdentifier("agendaSearchButton")
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("agendaTitle")
+            Spacer(minLength: 8)
+            Button("Aujourd'hui") {
+                selected = Calendar.current.startOfDay(for: .now)
+                scrollRequest += 1
             }
+            .plimailFont(13, weight: .medium)
+            .foregroundStyle(Color.ink)
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .overlay(Capsule().stroke(Color.lineStrong, lineWidth: 1))
+            .accessibilityIdentifier("todayButton")
+            IconButton(symbol: "calendar", label: String(localized: "Agendas"), size: 20) {
+                managingCalendars = true
+            }
+            // The glyph sits 14 pt from the edge, as on the mail screens.
+            .padding(.trailing, -12)
+            .accessibilityIdentifier("agendaCalendarsButton")
         }
+        .frame(height: 44)
     }
 
-    /// L M M J V S D over the columns of the month view, the weekend lighter.
+    /// L M M J V S D over the columns of the month view.
     private var weekdayLetters: some View {
         HStack(spacing: 0) {
-            ForEach(Array(Week.days(around: .now).enumerated()), id: \.offset) { index, day in
+            ForEach(Array(Week.days(around: .now).enumerated()), id: \.offset) { _, day in
                 Text(day.formatted(.dateTime.weekday(.narrow)))
-                    .plimailFont(12, weight: .semibold)
-                    .foregroundStyle(index >= 5 ? Color.ink3 : Color.ink2)
+                    .plimailFont(12, weight: .medium)
+                    .foregroundStyle(Color.ink2)
                     .frame(maxWidth: .infinity)
             }
         }
+        .frame(height: 20)
         // The month view runs edge to edge: the letters sit over its columns.
         .padding(.horizontal, -16)
         .accessibilityHidden(true)
@@ -355,7 +352,7 @@ struct AgendaView: View {
 /// The views of the agenda. `day` is one day over the whole width, `week` the hour grid over several days
 /// (the raw value stays for the stored choice). `list` is no longer in the picker.
 enum AgendaMode: String, CaseIterable, Identifiable {
-    case month, week, list, day
+    case month, week, day, list
 
     var id: String { rawValue }
 

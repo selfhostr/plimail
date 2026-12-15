@@ -57,38 +57,6 @@ struct AllDayPill: View {
     }
 }
 
-/// Mois / Semaine / Jour: a full-width track (32 pt) with the chosen one on a raised capsule.
-struct AgendaModePicker: View {
-    @Binding var mode: AgendaMode
-
-    private static let modes: [AgendaMode] = [.month, .threeDays, .day]
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(Self.modes) { item in
-                let chosen = item == mode
-                Button {
-                    mode = item
-                } label: {
-                    Text(item.title)
-                        .plimailFont(13, weight: chosen ? .semibold : .medium)
-                        .foregroundStyle(Color.ink)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(chosen ? Color.agendaSegment : Color.clear, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
-            }
-        }
-        .padding(2)
-        .frame(height: 32)
-        .background(Color.surface2, in: Capsule())
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("agendaModePicker")
-    }
-}
-
 /// The week of the chosen day, Monday first: the letter over the number, the chosen day on a white disc.
 struct AgendaWeekStrip: View {
     @Binding var day: Date
@@ -123,12 +91,6 @@ struct AgendaWeekStrip: View {
             }
         }
     }
-}
-
-extension Color {
-    /// The chosen segment of the mode picker.
-    static let agendaSegment = Color(
-        uiColor: UIColor { traits in traits.userInterfaceStyle == .dark ? UIColor(hex: "#3a3d44") : .white })
 }
 
 /// The title, or "(sans titre)".

@@ -136,7 +136,6 @@ struct AgendaView: View {
         VStack(alignment: .leading, spacing: 8) {
             titleRow
             if !showsYear {
-                AgendaModePicker(mode: $mode)
                 switch mode {
                 case .month: weekdayLetters
                 case .threeDays: threeDayHeads
@@ -586,20 +585,10 @@ struct AgendaView: View {
     }
 }
 
-/// The views of the agenda. `day` is one day over the whole width, `threeDays` the hour grid over three days. `list` is no longer in the picker.
-enum AgendaMode: String, CaseIterable, Identifiable {
+/// The views of the agenda, reached by pinching: `day` is one day over the whole width, `threeDays` the hour grid
+/// over three days. `list` is no longer reachable; a stored one opens the day.
+enum AgendaMode: String {
     case month, threeDays, day, list
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .month: String(localized: "Mois")
-        case .day: String(localized: "Jour")
-        case .threeDays: String(localized: "3 jours")
-        case .list: String(localized: "Liste")
-        }
-    }
 }
 
 /// What the events on screen were loaded for: reloading when the range changes, not when the day does within it.

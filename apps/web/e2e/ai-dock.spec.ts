@@ -21,11 +21,8 @@ async function openMessage(page: Page, id = THREAD) {
   return page.getByRole('region', { name: 'Lecture' });
 }
 
-/** The Assistant button at the foot of the left column: the one way in (there is none in the reader). */
+/** The Assistant button at the foot of the left column: the way into the conversation. */
 async function openAssistant(page: Page) {
-  await expect(
-    page.getByRole('region', { name: 'Lecture' }).getByRole('button', { name: /Assistant/ }),
-  ).toHaveCount(0);
   await page
     .locator('aside')
     .getByRole('button', { name: /^Assistant/ })

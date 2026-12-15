@@ -12,7 +12,7 @@ import {
   Skeleton,
 } from '@plimail/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
+import { createContext, type ReactNode, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import {
   Dialog,
   DialogTrigger,
@@ -28,7 +28,14 @@ import {
 } from 'react-aria-components';
 import { AccountTag, accountMarks } from '../../accounts/AccountDot.tsx';
 import { api, useAccounts } from '../../app/api.ts';
-import { AttachmentBlock, InvitationCard, PgpHost, ScanBadge } from '../../app/lazy.ts';
+import {
+  AttachmentBlock,
+  InvitationCard,
+  load,
+  PgpHost,
+  ReadAssistantHost,
+  ScanBadge,
+} from '../../app/lazy.ts';
 import { prefersReducedMotion } from '../../motion/reduced.ts';
 import type { PgpPart } from '../../pgp/PgpReader.tsx';
 import { useReactions } from '../../reactions/queries.ts';
@@ -38,6 +45,7 @@ import { type NotifyMenuKey, useNotifyMenu } from '../../settings/notifications/
 import { usePatchPreferences } from '../../settings/prefs.ts';
 import { t } from '../../strings.ts';
 import { usePublishDockMail } from '../ai/dock.ts';
+import { textToParagraphs } from '../compose/mailto.ts';
 import { openCompose } from '../compose/store.ts';
 import { AttachmentPreview } from './AttachmentPreviewLazy.tsx';
 import { type ExtraKey, extraItems, printItems, useExtra, useIsJunk } from './actions/ExtraHost.tsx';
@@ -182,6 +190,10 @@ export function ReadingPane(props: Props) {
   const detail = message.data?.id === id ? message.data : undefined;
   // The Assistant column talks about the message shown here.
   usePublishDockMail(detail ? { id: detail.id, subject: detail.subject } : null);
+  // The assistant is a chunk of its own: asked for as soon as a message is, so that it is there before the message.
+  useEffect(() => {
+    if (id) void load(ReadAssistantHost);
+  }, [id]);
 
   // Opening a message marks it read as the user's setting says (Réglages > Général).
   const { actions } = props;
@@ -213,7 +225,33 @@ export function ReadingPane(props: Props) {
       ) : !detail ? (
         <LoadingArticle />
       ) : (
-        <Conversation key={detail.id} detail={detail} {...props} />
+        // "Rédiger une réponse" opens Écrire on a reply that starts with the assistant's text. The assistant is
+        // a lazy chunk: until it is there the pane shows the skeleton, not the message. A message shown meanwhile
+        // would be unmounted and mounted again when the chunk arrives (a Suspense fallback and its content are
+        // different places in the tree), which closes a menu opened in that gap and reloads the body frame.
+        <Suspense fallback={<LoadingArticle />}>
+          <ReadAssistantHost
+            key={detail.id}
+            message={{ id: detail.id, messageId: detail.message_id }}
+            onReplyDraft={(text) =>
+              openCompose({
+                mode: 'reply',
+                messageId: detail.id,
+                prefill: { html: textToParagraphs(text), text },
+              })
+            }
+          >
+            {(assistant) => (
+              <Conversation
+                key={detail.id}
+                detail={detail}
+                ai={assistant.panel}
+                aiMenu={assistant.menu}
+                {...props}
+              />
+            )}
+          </ReadAssistantHost>
+        </Suspense>
       )}
     </section>
   );
@@ -243,8 +281,24 @@ const MENU_KEYS: readonly string[] = [
 ];
 const isMenuKey = (key: unknown): key is MenuKey => MENU_KEYS.includes(String(key));
 
+const CardScheme = createContext<(theme: BodyTheme | null) => void>(() => {});
+
+/**
+ * A mail's frame. It takes the light or dark theme chosen for the mail it holds (MessageContent says which): the
+ * frame's own background changes, and the body sits on it. The page around the frame keeps the app's theme.
+ */
+function Card({ id, children }: { id: string; children: ReactNode }) {
+  const [scheme, setScheme] = useState<BodyTheme | null>(null);
+  return (
+    <div id={id} tabIndex={-1} className={s.card} data-scheme={scheme ?? undefined}>
+      <CardScheme value={setScheme}>{children}</CardScheme>
+    </div>
+  );
+}
+
 function Toolbar({
   detail,
+  ai,
   actions,
   onArchive,
   onDelete,
@@ -254,7 +308,7 @@ function Toolbar({
   now,
   threadId,
   ownAddresses,
-}: Props & { detail: Detail }) {
+}: Props & { detail: Detail; ai: ReactNode }) {
   const entry = entryOfDetail(detail);
   const extra = useExtra();
   const labels = useLabels();
@@ -333,6 +387,7 @@ function Toolbar({
           </Menu>
         </Popover>
       </MenuTrigger>
+      {ai}
       <IconButton aria-label={m.archive} icon={<IconArchive />} onPress={() => onArchive(entry)} />
       <IconButton aria-label={m.delete} icon={<IconTrash />} onPress={() => onDelete(entry)} />
       <span ref={anchor} className={s.anchor}>
@@ -453,8 +508,8 @@ function byNewest<T extends { date: string | null }>(list: T[]): T[] {
  * first, the open mail in a card, then the older ones folded to a line each. A mail of the conversation that was
  * unread when it was opened is open from the start; a click on the timeline scrolls to a mail and opens it.
  */
-function Conversation(props: Props & { detail: Detail }) {
-  const { detail, threadId, unified, now, ownAddresses, actions } = props;
+function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: ReactNode }) {
+  const { detail, ai, aiMenu, threadId, unified, now, ownAddresses, actions } = props;
   const thread = useThread(threadId, unified);
   const hidden = useHiddenIds();
   const others = (thread.data?.messages ?? []).filter(
@@ -564,15 +619,16 @@ function Conversation(props: Props & { detail: Detail }) {
           {newer.map(threadMessage)}
         </section>
       ) : null}
-      <div id={anchorOf(detail.id)} tabIndex={-1} className={s.card}>
+      <Card id={anchorOf(detail.id)}>
         <MessageView
           {...props}
           m={detail}
           primary
           count={timeline ? 1 : props.threadCount}
-          toolbar={<Toolbar key={detail.id} {...props} detail={detail} />}
+          ai={ai}
+          toolbar={<Toolbar key={detail.id} {...props} detail={detail} ai={aiMenu} />}
         />
-      </div>
+      </Card>
       {older.length > 0 ? (
         <section aria-labelledby={`${anchorOf(detail.id)}-older`} className={s.older}>
           <p className={s.separator}>
@@ -599,9 +655,9 @@ function ThreadMessage(
   const from = senderLabel({ name: m.from_name, email: m.from_email }, ownAddresses);
   if (open) {
     return (
-      <div id={anchorOf(m.id)} tabIndex={-1} className={s.card}>
+      <Card id={anchorOf(m.id)}>
         <OpenedMessage {...props} />
-      </div>
+      </Card>
     );
   }
   return (
@@ -738,6 +794,7 @@ type MessageProps = Props & {
   primary: boolean;
   count: number;
   onFold?: () => void;
+  ai?: ReactNode;
   /** The open message's actions, in its own header. */
   toolbar?: ReactNode;
 };
@@ -760,6 +817,7 @@ function MessageContent({
   primary,
   count,
   onFold,
+  ai,
   toolbar,
   ownAddresses,
   now,
@@ -781,6 +839,11 @@ function MessageContent({
   // The server keeps the choice for every device; this browser's copy only fills in until the preferences load.
   const kept = prefs.data?.readingTheme ?? readReadingTheme();
   const theme: BodyTheme = chosenTheme ?? kept ?? (loaded?.lightOnly ? 'light' : appBodyTheme());
+  const setCardScheme = useContext(CardScheme);
+  useEffect(() => {
+    setCardScheme(theme);
+    return () => setCardScheme(null);
+  }, [theme, setCardScheme]);
   const from = senderLabel({ name: m.from_name, email: m.from_email }, ownAddresses);
   const people = recipientPeople([m.to_addresses, m.cc_addresses], ownAddresses);
   const to = people.map((p) => p.label);
@@ -858,18 +921,16 @@ function MessageContent({
   } else if (pgp.body) {
     content = pgp.body;
   } else {
+    // The body sits straight on the card: the card takes the mail's theme (Card), nothing is nested in it.
     content = (
-      // The mail's light or dark theme stops at this box: the page around it keeps the app's own.
-      <div className={s.bodyBox} data-scheme={theme} data-body-box="">
-        <BodyFrame
-          key={`${m.id}:${theme}:${images}`}
-          id={m.id}
-          theme={theme}
-          remoteImages={images}
-          onLinkHover={setHovered}
-          onLinkOpen={(link) => (link.reasons.length > 0 ? setAskLink(link) : openLink(link))}
-        />
-      </div>
+      <BodyFrame
+        key={`${m.id}:${theme}:${images}`}
+        id={m.id}
+        theme={theme}
+        remoteImages={images}
+        onLinkHover={setHovered}
+        onLinkOpen={(link) => (link.reasons.length > 0 ? setAskLink(link) : openLink(link))}
+      />
     );
   }
 
@@ -1020,6 +1081,7 @@ function MessageContent({
           </span>
         </section>
       ) : null}
+      {ai}
       <Suspense fallback={null}>
         <InvitationCard messageId={m.id} />
       </Suspense>

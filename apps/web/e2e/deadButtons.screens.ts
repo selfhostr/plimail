@@ -36,6 +36,12 @@ export const screens: Screen[] = [
   { name: 'Lecture', url: '/mail', prepare: openFirst, scope: 'section[aria-label="Lecture"]' },
   { name: 'Menu « … »', url: '/mail', prepare: (p) => openMenu(p, "Plus d'actions"), scope: '[role="menu"]' },
   {
+    name: 'Menu Assistant IA',
+    url: '/mail',
+    prepare: (p) => openMenu(p, 'Assistant IA'),
+    scope: '[role="dialog"]',
+  },
+  {
     name: 'Réactions',
     url: '/mail',
     prepare: (p) => openMenu(p, 'Réagir avec un emoji'),

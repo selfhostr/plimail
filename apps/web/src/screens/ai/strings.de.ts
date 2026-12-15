@@ -31,6 +31,13 @@ export const ta: Shape<typeof fr> = {
     noSender: '(unbekannter Absender)',
     attachment: ', mit Anhang',
   },
+  read: {
+    summarize: { label: 'Zusammenfassen', hint: 'Die wichtigsten Punkte der Unterhaltung in 3 Zeilen' },
+    reply: { label: 'Antwort verfassen', hint: 'Ein Entwurf zur Durchsicht vor dem Senden' },
+    translate: { label: 'Übersetzen', hint: 'In die Sprache der Wahl' },
+    tasks: { label: 'Aufgaben extrahieren', hint: 'Termine, Anfragen, Verabredungen' },
+    event: { label: 'Zum Kalender hinzufügen', hint: 'Falls die E-Mail einen Termin erwähnt' },
+  },
   write: {
     improve: { label: 'Verbessern', hint: 'Klarer, ohne die Bedeutung zu ändern' },
     shorten: { label: 'Kürzen', hint: 'Das Wesentliche in weniger Worten' },

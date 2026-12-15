@@ -76,6 +76,7 @@
   "screens.ai.strings.ta.panel.reply": "Borrador de respuesta",
   "screens.ai.strings.ta.panel.retry": "Reintentar",
   "screens.ai.strings.ta.panel.summarize": "Resumen",
+  "screens.ai.strings.ta.read.summarize.label": "Resumir",
   "screens.ai.strings.ta.settings.key": "Clave de API",
   "screens.ai.strings.ta.settings.model": "Modelo",
   "screens.ai.strings.ta.tasks.list": "Agenda",

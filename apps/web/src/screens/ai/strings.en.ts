@@ -27,6 +27,13 @@ export const ta: Shape<typeof fr> = {
     noSender: '(unknown sender)',
     attachment: ', with attachment',
   },
+  read: {
+    summarize: { label: 'Summarize', hint: 'The key points of the thread in 3 lines' },
+    reply: { label: 'Write a reply', hint: 'A draft to review before sending' },
+    translate: { label: 'Translate', hint: 'Into the language of your choice' },
+    tasks: { label: 'Extract tasks', hint: 'Dates, requests, appointments' },
+    event: { label: 'Add to calendar', hint: 'If the email mentions an appointment' },
+  },
   write: {
     improve: { label: 'Improve', hint: 'Clearer, without changing the meaning' },
     shorten: { label: 'Shorten', hint: 'The essentials, in fewer words' },

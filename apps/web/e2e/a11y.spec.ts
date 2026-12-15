@@ -210,6 +210,10 @@ test.describe('lecteur d’écran', () => {
       },
       {
         url: '/mail?m=00000000-0000-4000-8000-000000007001',
+        trigger: (p) => p.getByRole('button', { name: 'Assistant IA' }),
+      },
+      {
+        url: '/mail?m=00000000-0000-4000-8000-000000007001',
         trigger: (p) => p.getByRole('button', { name: 'Réagir avec un emoji' }),
       },
       { url: '/calendar', trigger: (p) => p.getByRole('button', { name: 'Nouvel événement' }) },

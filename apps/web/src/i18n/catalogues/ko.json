@@ -79,6 +79,7 @@
   "screens.ai.strings.ta.panel.reply": "답장 초안",
   "screens.ai.strings.ta.panel.retry": "다시 시도",
   "screens.ai.strings.ta.panel.summarize": "요약",
+  "screens.ai.strings.ta.read.summarize.label": "요약",
   "screens.ai.strings.ta.settings.key": "API 키",
   "screens.ai.strings.ta.settings.model": "모델",
   "screens.ai.strings.ta.tasks.list": "목록",

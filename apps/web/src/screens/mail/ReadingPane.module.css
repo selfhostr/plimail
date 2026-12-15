@@ -211,17 +211,7 @@
   margin: -6px 0;
 }
 
-/* The framed box around the body. Its data-scheme gives it the mail's theme, whatever the app's. */
-.bodyBox {
-  flex-shrink: 0;
-  overflow: hidden;
-  border: 1px solid var(--c-line-strong);
-  border-radius: var(--radius-block);
-  background: var(--c-canvas);
-  color: var(--c-ink);
-}
-
-/* The body: transparent so the pane shows through a dark body; a light body paints its own canvas. */
+/* The body: transparent, straight on the card, which takes the mail's theme. */
 .frame {
   display: block;
   flex-shrink: 0;

@@ -280,8 +280,9 @@ describe('reading', () => {
     await within(reading()).findByTitle('Contenu du mail');
     const toggle = within(reading()).getByRole('button', { name: 'Afficher ce mail en clair ou en sombre' });
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
-    // Only the framed box around the body takes the mail's theme: the pane and the app root keep the app's.
-    const box = () => within(reading()).getByTitle('Contenu du mail').closest('[data-body-box]');
+    // Only the mail's own frame (the card) takes its theme, with nothing nested around the body: the pane and the
+    // app root keep the app's.
+    const box = () => within(reading()).getByTitle('Contenu du mail').closest('[data-scheme]');
     await waitFor(() => expect(box()?.getAttribute('data-scheme')).toBe('dark'));
     await userEvent.click(toggle);
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
@@ -289,6 +290,8 @@ describe('reading', () => {
     expect(reading().hasAttribute('data-scheme')).toBe(false);
     expect(document.documentElement.hasAttribute('data-scheme')).toBe(false);
     expect(document.body.querySelectorAll('[data-scheme]')).toHaveLength(1);
+    // No second rectangle around the body, inside the frame.
+    expect(document.querySelector('[data-body-box]')).toBeNull();
     expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toBe(
       `/api/mail/messages/${thread}/render?theme=light`,
     );

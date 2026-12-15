@@ -1157,6 +1157,7 @@
 }
 
 .popup .form {
+  max-width: none;
   padding: var(--space-1) var(--space-8) 0;
 }
 

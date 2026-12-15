@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  accountMarkAddsInfo,
   avatarEmail,
   cleanName,
   faviconDomain,
@@ -155,5 +156,24 @@ describe('attachments', () => {
     expect(fileSize(Math.round(1.2 * 1024 * 1024))).toBe('1,2 Mo');
     expect(fileSize(500)).toBe('500 o');
     expect(fileSize(0)).toBe('');
+  });
+});
+
+describe('accountMarkAddsInfo', () => {
+  const mark = { name: 'Perso' };
+  const mine = ['noe@perso.ch', 'alias@perso.ch'];
+  it('is redundant when the mail went to the mailbox itself or to one of its aliases', () => {
+    expect(accountMarkAddsInfo(mark, [{ email: 'Noe@Perso.ch' }], mine)).toBe(false);
+    expect(accountMarkAddsInfo(mark, [{ email: 'x@y.ch' }, { email: 'alias@perso.ch' }], mine)).toBe(false);
+  });
+  it('is redundant when the mailbox is named by an address the recipients already show', () => {
+    expect(accountMarkAddsInfo({ name: 'hello@firme.example' }, [{ email: 'hello@firme.example' }], [])).toBe(false);
+  });
+  it('says which mailbox received a mail sent to somebody else (a list, a bcc, a forward)', () => {
+    expect(accountMarkAddsInfo(mark, [{ email: 'list@forum.org' }], mine)).toBe(true);
+    expect(accountMarkAddsInfo(mark, [], mine)).toBe(true);
+  });
+  it('has nothing to say without a mark (a single mailbox)', () => {
+    expect(accountMarkAddsInfo(undefined, [{ email: 'a@b.ch' }], mine)).toBe(false);
   });
 });

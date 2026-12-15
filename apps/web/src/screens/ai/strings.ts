@@ -31,6 +31,13 @@ export const ta = defineStrings('screens.ai.strings.ta', {
     noSender: '(expéditeur inconnu)',
     attachment: ', avec pièce jointe',
   },
+  read: {
+    summarize: { label: 'Résumer', hint: 'Les points clés du fil en 3 lignes' },
+    reply: { label: 'Rédiger une réponse', hint: 'Un brouillon à relire avant envoi' },
+    translate: { label: 'Traduire', hint: 'Dans la langue de votre choix' },
+    tasks: { label: 'Extraire les tâches', hint: 'Dates, demandes, rendez-vous' },
+    event: { label: 'Ajouter à l’agenda', hint: 'Si le mail parle d’un rendez-vous' },
+  },
   write: {
     improve: { label: 'Améliorer', hint: 'Plus clair, sans changer le sens' },
     shorten: { label: 'Raccourcir', hint: "L'essentiel, en moins de mots" },

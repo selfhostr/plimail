@@ -79,6 +79,7 @@
   "screens.ai.strings.ta.panel.reply": "回复草稿",
   "screens.ai.strings.ta.panel.retry": "重试",
   "screens.ai.strings.ta.panel.summarize": "邮件摘要",
+  "screens.ai.strings.ta.read.summarize.label": "摘要",
   "screens.ai.strings.ta.settings.key": "API 密钥",
   "screens.ai.strings.ta.settings.model": "模型",
   "screens.ai.strings.ta.tasks.list": "列表",

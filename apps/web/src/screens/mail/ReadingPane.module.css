@@ -105,13 +105,14 @@
   font-size: var(--fs-md);
 }
 
-/* The recipients keep room for one address and "+N": the line wraps under them before it squeezes them. */
+/* The recipients are as wide as they are, no wider (no gap before the mailbox chip or the time): the line wraps
+   under them before it squeezes them. */
 .meta {
   display: flex;
   flex: 0 1 auto;
   align-items: baseline;
   gap: var(--space-2);
-  min-width: min(8rem, 100%);
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
 }
@@ -211,17 +212,7 @@
   margin: -6px 0;
 }
 
-/* The framed box around the body. Its data-scheme gives it the mail's theme, whatever the app's. */
-.bodyBox {
-  flex-shrink: 0;
-  overflow: hidden;
-  border: 1px solid var(--c-line-strong);
-  border-radius: var(--radius-block);
-  background: var(--c-canvas);
-  color: var(--c-ink);
-}
-
-/* The body: transparent so the pane shows through a dark body; a light body paints its own canvas. */
+/* The body: transparent, straight on the card, which takes the mail's theme. */
 .frame {
   display: block;
   flex-shrink: 0;
@@ -361,6 +352,8 @@
   border: 1px solid var(--c-selected-line);
   border-radius: var(--radius-card);
   background: var(--c-surface-raised);
+  /* The frame takes the mail's theme (data-scheme): its text follows, not the page's. */
+  color: var(--c-ink);
   scroll-margin-top: var(--space-8);
 }
 

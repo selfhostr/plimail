@@ -74,6 +74,7 @@
   "screens.ai.strings.ta.panel.reply": "Черновик ответа",
   "screens.ai.strings.ta.panel.retry": "Повторить",
   "screens.ai.strings.ta.panel.summarize": "Краткое изложение",
+  "screens.ai.strings.ta.read.summarize.label": "Резюмировать",
   "screens.ai.strings.ta.settings.key": "Ключ API",
   "screens.ai.strings.ta.settings.model": "Модель",
   "screens.ai.strings.ta.tasks.list": "Список",

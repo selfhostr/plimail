@@ -82,6 +82,7 @@
   "screens.ai.strings.ta.panel.reply": "Szkic odpowiedzi",
   "screens.ai.strings.ta.panel.retry": "Spróbuj ponownie",
   "screens.ai.strings.ta.panel.summarize": "Podsumowanie",
+  "screens.ai.strings.ta.read.summarize.label": "Podsumuj",
   "screens.ai.strings.ta.settings.key": "Klucz API",
   "screens.ai.strings.ta.settings.model": "Model AI",
   "screens.ai.strings.ta.tasks.list": "Plan",

@@ -254,11 +254,6 @@ private func signedInWithToken() async throws -> (PlimailClient, FixtureTranspor
         #expect(LockSettings(hasPin: true, minutes: 5, pinLength: 9).pinLength == nil, "only 4 to 6 digits")
     }
 
-    @Test func theMailScreensFollowTheSenderAddressPreference() async throws {
-        let (client, _, _) = try await signedInWithToken()
-        #expect(try await client.mailPreferences().showSenderAddress == false)
-    }
-
     @Test func theClockComesFromThePreferencesAndIsWrittenBack() async throws {
         let (client, transport, _) = try await signedInWithToken()
         #expect(try await client.mailPreferences().timeFormat == .twelveHour)

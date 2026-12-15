@@ -173,7 +173,7 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
             return try reply(200, ["ok": true])
         case "GET /api/auth/preferences":
             return try reply(
-                200, ["autoLockMinutes": "1", "theme": "dark", "showSenderAddress": false, "timeFormat": "12"])
+                200, ["autoLockMinutes": "1", "theme": "dark", "timeFormat": "12"])
         case "PATCH /api/auth/preferences":
             return try reply(200, ["ok": true])
         case "POST /api/auth/unlock":

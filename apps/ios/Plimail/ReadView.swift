@@ -41,7 +41,6 @@ struct ReadView: View {
     /// The task that reads it: stopped when the message changes or the reader goes.
     @State private var pgpTask: Task<Void, Never>?
     /// The sender's address shown with a tap on the name, when the user turned it off beside the name.
-    @State private var revealsAddress = false
     @State private var assisting = false
     @State private var aiReply: String?
 
@@ -186,7 +185,6 @@ struct ReadView: View {
     /// The top line: back, the sender's avatar, name and "À mailbox · time", and the summary capsule.
     private var header: some View {
         let name = detail?.from?.label ?? current.sender
-        let hasAddress = senderHasAddress
         return HStack(spacing: 0) {
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
@@ -208,16 +206,11 @@ struct ReadView: View {
                         .plimailFont(15, weight: .semibold)
                         .foregroundStyle(Color.ink)
                         .lineLimit(1)
-                        .accessibilityValue(hasAddress && !showsAddressLine ? senderEmail : "")
                         .accessibilityIdentifier("senderName")
                     Text(recipientsLine)
                         .plimailFont(13)
                         .foregroundStyle(Color.ink2)
                         .lineLimit(1)
-                }
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    if hasAddress, !store.preferences.showSenderAddress { revealsAddress.toggle() }
                 }
             }
             Spacer(minLength: 8)
@@ -247,11 +240,11 @@ struct ReadView: View {
 
     /// Always shown: the name alone cannot tell two people apart, nor stop a display name from passing for someone
     /// else's, so the sender, the recipients and the copies each carry their address.
-    private var showsAddressLine: Bool { senderHasAddress }
+
 
     private var participants: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if showsAddressLine {
+            if senderHasAddress {
                 let from = detail?.from ?? current.fromEmail.map { MailAddress(name: current.fromName ?? "", email: $0) }
                 if let from { participantLine(String(localized: "De"), [from]).accessibilityIdentifier("senderEmail") }
             }
@@ -451,7 +444,6 @@ struct ReadView: View {
         pgp = nil
         pgpTask?.cancel()
         pgpTask = nil
-        revealsAddress = false
         bodyHeight = 1
         if let sample = store.sample {
             detail = sample.detail

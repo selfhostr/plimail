@@ -67,14 +67,10 @@ public struct UserSettings: Sendable, Hashable {
 
 /// What the mail screens follow of the user's preferences, as the web does.
 public struct MailPreferences: Sendable, Hashable {
-    /// The sender's address beside their name, in the list and in the reader, so that a display name cannot pass
-    /// for someone else's (`showSenderAddress`, on unless the user turned it off).
-    public var showSenderAddress: Bool
     /// The clock of every time shown (`timeFormat`): the phone's, 24 or 12 hours.
     public var timeFormat: TimeFormat
 
-    public init(showSenderAddress: Bool = true, timeFormat: TimeFormat = .auto) {
-        self.showSenderAddress = showSenderAddress
+    public init(timeFormat: TimeFormat = .auto) {
         self.timeFormat = timeFormat
     }
 }
@@ -166,7 +162,6 @@ extension PlimailClient {
             case .ok(let ok):
                 let preferences = try ok.body.json
                 return MailPreferences(
-                    showSenderAddress: preferences.showSenderAddress ?? true,
                     timeFormat: TimeFormat(preference: preferences.timeFormat?.rawValue))
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case let other: throw Self.rejection(other)

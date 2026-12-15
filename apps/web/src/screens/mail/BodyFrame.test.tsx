@@ -40,10 +40,14 @@ describe('body frame', () => {
     const frame = container.querySelector('iframe') as HTMLIFrameElement;
     const doc = frame.contentDocument as Document;
     doc.open();
-    doc.write('<!doctype html><html><body><table width="600"><tr><td><img src="data:," width="900" height="300"></td></tr></table></body></html>');
+    doc.write(
+      '<!doctype html><html><body><table width="600"><tr><td><img src="data:," width="900" height="300"></td></tr></table></body></html>',
+    );
     doc.close();
     fireEvent.load(frame);
-    const css = Array.from(doc.querySelectorAll('style')).map((st) => st.textContent).join('');
+    const css = Array.from(doc.querySelectorAll('style'))
+      .map((st) => st.textContent)
+      .join('');
     expect(css).toContain(FIT_CSS);
     expect(FIT_CSS).toContain('img{max-width:100%!important;height:auto!important}');
     expect(FIT_CSS).toContain('table{max-width:100%!important}');

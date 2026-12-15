@@ -43,7 +43,6 @@ struct ReadView: View {
     /// The sender's address shown with a tap on the name, when the user turned it off beside the name.
     @State private var revealsAddress = false
     @State private var assisting = false
-    @State private var summarizing = false
     @State private var aiReply: String?
 
     init(
@@ -166,9 +165,6 @@ struct ReadView: View {
                 assisting = false
             }
         }
-        .sheet(isPresented: $summarizing) {
-            AIMailSheet(client: store.client, messageId: current.id, autoRun: .summarize) { _ in summarizing = false }
-        }
         .sheet(isPresented: unlocking) {
             if let pgp { PGPUnlockSheet(reader: pgp, client: store.client) }
         }
@@ -226,29 +222,20 @@ struct ReadView: View {
             }
             Spacer(minLength: 8)
             if AIAvailability.shared.ready || store.sample != nil {
-                Button { summarizing = true } label: {
-                    HStack(spacing: 5) {
-                        // Apple's "summarize" glyph needs iOS 18; before it, plain lines of text.
-                        Image(systemName: summarySymbol).font(.system(size: 15, weight: .regular))
-                        Text("Résumé").plimailFont(13)
-                    }
-                    .foregroundStyle(Color.ink2)
-                    .padding(.horizontal, 8)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                Button { assisting = true } label: {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 21, weight: .regular))
+                        .foregroundStyle(Color.ink)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .padding(.trailing, 8)
-                .accessibilityLabel("Résumé")
+                .accessibilityLabel("Assistant")
                 .accessibilityIdentifier("summaryButton")
             }
         }
         .frame(height: 52)
-    }
-
-    private var summarySymbol: String {
-        if #available(iOS 18.0, *) { return "text.line.magnify" }
-        return "text.justify.leading"
     }
 
     private var senderEmail: String { detail?.from?.email ?? current.fromEmail ?? "" }

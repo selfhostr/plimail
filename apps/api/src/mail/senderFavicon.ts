@@ -261,10 +261,7 @@ async function fetchIcon(get: Fetcher, url: string): Promise<FaviconResult | Fai
   return type && RASTER.has(type) ? { kind: 'image', bytes, type } : NOT_FOUND;
 }
 
-async function fetchHomepage(
-  get: Fetcher,
-  origin: string,
-): Promise<{ html: string; url: string } | Failure> {
+async function fetchHomepage(get: Fetcher, origin: string): Promise<{ html: string; url: string } | Failure> {
   let res: GuardedResponse;
   try {
     res = await get(`${origin}/`, 'text/html,application/xhtml+xml;q=0.9');
@@ -331,7 +328,7 @@ export async function fetchDomainFavicon(
     if (found.reason === 'transient') {
       const plain = await fetchHostFavicon(get, `http://${host}`);
       if (plain.kind === 'image') return plain;
-      if (plain.reason === 'transient') transient = true;
+      transient = true;
     }
   }
   if (provider) {

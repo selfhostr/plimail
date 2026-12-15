@@ -52,8 +52,8 @@ describe('sender favicon helpers', () => {
       <link rel="stylesheet" href="/s.css">`;
     expect(iconLinks(page, 'https://www.example.com/home')).toEqual([
       'https://cdn.example.com/32.png',
-      'https://www.example.com/big.png',
       'http://plain.example.com/x.png',
+      'https://www.example.com/big.png',
       'https://www.example.com/touch.png',
     ]);
   });

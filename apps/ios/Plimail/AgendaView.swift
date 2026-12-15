@@ -2,10 +2,11 @@ import PlimailKit
 import PlimailWidgetData
 import SwiftUI
 
-/// docs/design/mobile/Agenda.dc.html, drawn like Calendar on the iPhone: the month, "Aujourd'hui" and sync, a
-/// picker for the view, then the days on the hour grid (AgendaDayGrid), the months in one continuous scroll
-/// (AgendaMonthScroll) or every event of the next weeks, by day, with the answer to an invitation (Accepter,
-/// Peut-être, Refuser). A tap on an event opens it; an invitation can be answered there too.
+/// docs/design/mobile/Agenda.dc.html, drawn like Calendar on the iPhone: the month, "Aujourd'hui" and the calendars,
+/// then the days on the hour grid (AgendaDayView, AgendaDayGrid), the months in one continuous scroll
+/// (AgendaMonthScroll) or the years (AgendaYearView). A pinch moves between them, as on Calendar: closing the fingers
+/// goes from the day to three days, the month and the year, opening them comes back, on the day or the month under
+/// them. A tap on an event opens it; an invitation can be answered there.
 struct AgendaView: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
@@ -31,9 +32,19 @@ struct AgendaView: View {
     /// The year view, one pinch out of the month view; `mode` stays `.month` under it.
     @State private var showsYear = false
     @State private var visibleYear = Calendar.current.component(.year, from: .now)
-    /// True from the moment a pinch has stepped until the fingers lift: one step per gesture.
-    @State private var pinched = false
+    /// The way and the centre of the last zoom: the view leaving shrinks or grows from there, the new one the reverse.
+    @State private var zoomingOut = true
+    @State private var zoomAnchor = UnitPoint.center
+    /// A step between two views is under way: a second one waits for it.
+    @State private var stepping = false
+    /// Two fingers are on the content, or have just lifted: its taps are off and their actions ignored, so the fingers
+    /// of a pinch that lift on a day, a month or an empty hour do not open it or start an event there.
+    @State private var pinching = false
+    @State private var pinchEnd: Task<Void, Never>?
+    @State private var feedback = AgendaPinchFeedback()
+    @State private var targets = AgendaZoomTargets()
     @Environment(ShellChrome.self) private var chrome: ShellChrome?
+    @Environment(\.shellTabActive) private var tabActive
 
     /// The days the events are loaded for: around the grid's days, around the month on screen, or a month from the
     /// chosen day for the list.
@@ -53,47 +64,10 @@ struct AgendaView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            Group {
-            if showsYear {
-                AgendaYearView(year: $visibleYear, scrollRequest: scrollRequest) { month in
-                    selected = month
-                    visibleMonth = MonthLayout.start(of: month)
-                    withAnimation(.snappy(duration: 0.3)) { showsYear = false }
-                }
-                .transition(.opacity)
-            } else {
-            switch mode {
-            case .day:
-                AgendaDayView(
-                    events: events, day: $selected, scrollRequest: scrollRequest, canCreate: canCreate,
-                    tint: tint(of:), open: { detail = $0 },
-                    create: { start in
-                        creatingAt = start
-                        creating = true
-                    },
-                    refresh: { await sync() })
-            case .threeDays:
-                AgendaDayGrid(
-                    events: events, firstDay: $selected, scrollRequest: scrollRequest, canCreate: canCreate,
-                    tint: tint(of:), open: { detail = $0 },
-                    create: { start in
-                        creatingAt = start
-                        creating = true
-                    })
-            case .month:
-                AgendaMonthScroll(
-                    events: events, anchor: selected, scrollRequest: scrollRequest, visibleMonth: $visibleMonth,
-                    tint: tint(of:),
-                    open: { day in
-                        selected = Calendar.current.startOfDay(for: day)
-                        mode = .day
-                    })
-            case .list:
-                list
-            }
-            }
-            }
-            .simultaneousGesture(pinch)
+                // A view zooming in or out grows past the content for a moment: under the header, not over it.
+                .background(Color.canvas)
+                .zIndex(1)
+            content
         }
         .onChange(of: mode) { chrome?.scrolledDown = false }
         .onChange(of: showsYear) { chrome?.scrolledDown = false }
@@ -166,7 +140,6 @@ struct AgendaView: View {
         VStack(alignment: .leading, spacing: 8) {
             titleRow
             if !showsYear {
-                AgendaModePicker(mode: $mode)
                 switch mode {
                 case .month: weekdayLetters
                 case .threeDays: threeDayHeads
@@ -302,62 +275,242 @@ struct AgendaView: View {
             .filter { day in events.contains { $0.occurs(on: day) } }
     }
 
-    // MARK: Pinching
+    // MARK: Zooming
 
-    /// One step of the chain Jour, 3 jours, Mois, Année per gesture: pinching in goes towards the day.
-    private var pinch: some Gesture {
-        MagnifyGesture()
-            .onChanged { value in
-                guard !pinched else { return }
-                if value.magnification < 0.8 {
-                    pinched = true
-                    zoom(out: true)
-                } else if value.magnification > 1.25 {
-                    pinched = true
-                    zoom(out: false)
-                }
-            }
-            .onEnded { _ in pinched = false }
+    /// What the content area shows: the year view sits over the month (`mode` stays `.month` under it).
+    private enum Screen: Hashable {
+        case year, month, threeDays, day, list
     }
 
-    private func zoom(out: Bool) {
-        guard mode != .list else { return }
+    private var screen: Screen {
+        if showsYear { return .year }
+        switch mode {
+        case .month: return .month
+        case .threeDays: return .threeDays
+        case .day: return .day
+        case .list: return .list
+        }
+    }
+
+    /// The view on screen, under the pinch: Jour, 3 jours, Mois and Année are one chain, a pinch moves one step
+    /// along it, closing the fingers towards the year, opening them towards the day.
+    private var content: some View {
+        ZStack {
+            screenView
+                .id(screen)
+                .transition(zoomTransition)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .coordinateSpace(.named(AgendaZoomTargets.space))
+        .modifier(AgendaPinchFeedbackEffect(feedback: feedback))
+        .allowsHitTesting(!pinching)
+        .background {
+            AgendaPinchCatcher(
+                enabled: tabActive && mode != .list,
+                began: {
+                    pinchEnd?.cancel()
+                    if !pinching { pinching = true }
+                },
+                changed: { scale, unit in
+                    guard !stepping else { return }
+                    feedback.anchor = unit
+                    // The content follows the fingers a little, so the pinch is felt before the step.
+                    feedback.scale = min(max(1 + (scale - 1) * 0.25, 0.95), 1.05)
+                },
+                stepped: { out, point, unit in zoom(out: out, at: point, unit: unit) },
+                ended: { stepped in
+                    if !stepped { withAnimation(.snappy(duration: 0.25)) { feedback.scale = 1 } }
+                    pinchEnd?.cancel()
+                    pinchEnd = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(300))
+                        guard !Task.isCancelled else { return }
+                        pinching = false
+                    }
+                })
+        }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { targets.size = $0 }
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: Text("Dézoomer")) { zoom(out: true, at: nil, unit: .center) }
+        .accessibilityAction(named: Text("Zoomer")) { zoom(out: false, at: nil, unit: .center) }
+    }
+
+    @ViewBuilder private var screenView: some View {
+        switch screen {
+        case .year:
+            AgendaYearView(year: $visibleYear, scrollRequest: scrollRequest, targets: targets) { month in
+                guard !pinching else { return }
+                let anchor = targets.months[month].map { targets.unit(CGPoint(x: $0.midX, y: $0.midY)) } ?? .center
+                step(out: false, anchor: anchor) { openMonth(month) }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("agendaYear")
+        case .month:
+            AgendaMonthScroll(
+                events: events, anchor: selected, scrollRequest: scrollRequest, visibleMonth: $visibleMonth,
+                targets: targets, tint: tint(of:),
+                open: { day in
+                    guard !pinching else { return }
+                    step(out: false, anchor: anchor(of: day)) {
+                        selected = Calendar.current.startOfDay(for: day)
+                        mode = .day
+                    }
+                })
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("agendaMonth")
+        case .threeDays:
+            AgendaDayGrid(
+                events: events, firstDay: $selected, scrollRequest: scrollRequest, canCreate: canCreate,
+                tint: tint(of:), open: { if !pinching { detail = $0 } },
+                create: { start in
+                    guard !pinching else { return }
+                    creatingAt = start
+                    creating = true
+                })
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("agendaThreeDays")
+        case .day:
+            AgendaDayView(
+                events: events, day: $selected, scrollRequest: scrollRequest, canCreate: canCreate,
+                tint: tint(of:), open: { if !pinching { detail = $0 } },
+                create: { start in
+                    guard !pinching else { return }
+                    creatingAt = start
+                    creating = true
+                },
+                refresh: { await sync() })
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("agendaDay")
+        case .list:
+            list
+        }
+    }
+
+    /// Zooming out, the view on screen shrinks into its place in the wider one, which settles from a little closer;
+    /// zooming in, the reverse. Both around the fingers, or the day or the month that was tapped.
+    private var zoomTransition: AnyTransition {
+        let shrink = AnyTransition.scale(scale: 0.5, anchor: zoomAnchor).combined(with: .opacity)
+        let grow = AnyTransition.scale(scale: 1.6, anchor: zoomAnchor).combined(with: .opacity)
+        return zoomingOut
+            ? .asymmetric(insertion: grow, removal: shrink)
+            : .asymmetric(insertion: shrink, removal: grow)
+    }
+
+    /// One step along Année, Mois, 3 jours, Jour, on the day or the month under `point` when there is one.
+    private func zoom(out: Bool, at point: CGPoint?, unit: UnitPoint) {
+        guard mode != .list, !stepping else { return }
         let calendar = Calendar.current
-        withAnimation(.snappy(duration: 0.3)) {
-            if out {
-                switch (showsYear, mode) {
-                case (true, _): break
-                case (false, .day): mode = .threeDays
-                case (false, .threeDays):
+        let change: (() -> Void)?
+        if out {
+            switch screen {
+            case .day: change = { mode = .threeDays }
+            case .threeDays:
+                change = {
                     // The month the grid is on.
                     visibleMonth = MonthLayout.start(of: selected)
                     mode = .month
-                case (false, .month):
+                }
+            case .month:
+                change = {
                     visibleYear = calendar.component(.year, from: visibleMonth)
                     showsYear = true
-                case (false, .list): break
                 }
-            } else {
-                switch (showsYear, mode) {
-                case (true, _):
-                    let thisYear = calendar.component(.year, from: .now) == visibleYear
-                    let month = thisYear ? calendar.component(.month, from: .now) : 1
-                    let start = calendar.date(from: DateComponents(year: visibleYear, month: month, day: 1)) ?? visibleMonth
-                    selected = thisYear ? calendar.startOfDay(for: .now) : start
-                    visibleMonth = start
-                    showsYear = false
-                case (false, .month):
-                    // The chosen day, or the first one of the month on screen when it is not in it.
-                    if !calendar.isDate(selected, equalTo: visibleMonth, toGranularity: .month) {
-                        selected = calendar.isDate(.now, equalTo: visibleMonth, toGranularity: .month)
-                            ? calendar.startOfDay(for: .now) : visibleMonth
-                    }
+            case .year, .list: change = nil
+            }
+        } else {
+            switch screen {
+            case .year:
+                let month = point.flatMap(targets.month(at:)) ?? defaultMonth(of: visibleYear)
+                change = { openMonth(month) }
+            case .month:
+                let day = point.flatMap(monthDay(at:)) ?? defaultDay(in: visibleMonth)
+                change = {
+                    selected = day
                     mode = .threeDays
-                case (false, .threeDays): mode = .day
-                case (false, .day), (false, .list): break
                 }
+            case .threeDays:
+                let day = point.flatMap(gridDay(at:)) ?? selected
+                change = {
+                    selected = day
+                    mode = .day
+                }
+            case .day, .list: change = nil
             }
         }
+        guard let change else {
+            // The end of the chain: the content gives a little and comes back.
+            withAnimation(.snappy(duration: 0.25)) { feedback.scale = 1 }
+            return
+        }
+        step(out: out, anchor: unit, change)
+    }
+
+    /// Changes the view with the zoom transition: the way and the anchor are set first, so the view that leaves is
+    /// drawn with them before it goes, then the change runs in the next frame, animated.
+    private func step(out: Bool, anchor: UnitPoint, _ change: @escaping () -> Void) {
+        guard !stepping else { return }
+        stepping = true
+        zoomingOut = out
+        zoomAnchor = anchor
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(20))
+            withAnimation(.snappy(duration: 0.38)) {
+                change()
+                feedback.scale = 1
+            }
+            try? await Task.sleep(for: .milliseconds(380))
+            stepping = false
+        }
+    }
+
+    /// The month view on `month`: today when it is this month, its first day otherwise.
+    private func openMonth(_ month: Date) {
+        let calendar = Calendar.current
+        let start = MonthLayout.start(of: month)
+        selected = calendar.isDate(.now, equalTo: start, toGranularity: .month) ? calendar.startOfDay(for: .now) : start
+        visibleMonth = start
+        mode = .month
+        showsYear = false
+    }
+
+    /// The month a pinch on the year's title or between the months opens: this one in this year, January otherwise.
+    private func defaultMonth(of year: Int) -> Date {
+        let calendar = Calendar.current
+        let thisYear = calendar.component(.year, from: .now) == year
+        let month = thisYear ? calendar.component(.month, from: .now) : 1
+        return calendar.date(from: DateComponents(year: year, month: month, day: 1)) ?? visibleMonth
+    }
+
+    /// The chosen day when it is in the month on screen, else today when it is, else the month's first day.
+    private func defaultDay(in month: Date) -> Date {
+        let calendar = Calendar.current
+        if calendar.isDate(selected, equalTo: month, toGranularity: .month) { return selected }
+        return calendar.isDate(.now, equalTo: month, toGranularity: .month) ? calendar.startOfDay(for: .now) : month
+    }
+
+    /// The day of the month view under `point`.
+    private func monthDay(at point: CGPoint) -> Date? {
+        guard let (monday, frame) = targets.week(at: point), frame.width > 0 else { return nil }
+        let column = min(max(Int((point.x - frame.minX) / (frame.width / 7)), 0), 6)
+        return Calendar.current.date(byAdding: .day, value: column, to: monday)
+    }
+
+    /// The day of the 3-day grid's column under `point`; the hours on the left count as the first column.
+    private func gridDay(at point: CGPoint) -> Date? {
+        let width = (targets.size.width - AgendaDayGrid.timeWidth) / CGFloat(AgendaDayGrid.visibleDays)
+        guard width > 0 else { return nil }
+        let index = min(max(Int((point.x - AgendaDayGrid.timeWidth) / width), 0), AgendaDayGrid.visibleDays - 1)
+        return Calendar.current.date(byAdding: .day, value: index, to: Calendar.current.startOfDay(for: selected))
+    }
+
+    /// The centre of `day`'s cell in the month view, in the content's unit square.
+    private func anchor(of day: Date) -> UnitPoint {
+        let calendar = Calendar.current
+        guard let monday = Week.days(around: day, calendar: calendar).first,
+            let frame = targets.weeks[calendar.startOfDay(for: monday)]
+        else { return .center }
+        let column = calendar.dateComponents([.day], from: calendar.startOfDay(for: monday), to: calendar.startOfDay(for: day)).day ?? 0
+        let x = frame.minX + (CGFloat(column) + 0.5) * frame.width / 7
+        return targets.unit(CGPoint(x: x, y: frame.midY))
     }
 
     private func calendarColor(of event: CalendarEvent) -> String? {
@@ -457,20 +610,10 @@ struct AgendaView: View {
     }
 }
 
-/// The views of the agenda. `day` is one day over the whole width, `threeDays` the hour grid over three days. `list` is no longer in the picker.
-enum AgendaMode: String, CaseIterable, Identifiable {
+/// The views of the agenda, reached by pinching: `day` is one day over the whole width, `threeDays` the hour grid
+/// over three days. `list` is no longer reachable; a stored one opens the day.
+enum AgendaMode: String {
     case month, threeDays, day, list
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .month: String(localized: "Mois")
-        case .day: String(localized: "Jour")
-        case .threeDays: String(localized: "3 jours")
-        case .list: String(localized: "Liste")
-        }
-    }
 }
 
 /// What the events on screen were loaded for: reloading when the range changes, not when the day does within it.

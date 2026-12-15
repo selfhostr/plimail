@@ -2,11 +2,13 @@ import SwiftUI
 
 /// The year view, reached by pinching out of the month view, as on Calendar: a big year, then its twelve months as
 /// small calendars in three columns, the years one under the other in a continuous scroll. Today is on a disc; a tap
-/// on a month (or a pinch in) goes back to the month view on it.
+/// on a month, or a pinch opening the fingers over it, goes back to the month view on it.
 struct AgendaYearView: View {
     /// The year at the top of the screen: the title above follows it.
     @Binding var year: Int
     let scrollRequest: Int
+    /// Where the small months are, for the pinch that zooms on one.
+    let targets: AgendaZoomTargets
     /// A tap on a month, or on a year's title.
     let open: (Date) -> Void
 
@@ -14,9 +16,10 @@ struct AgendaYearView: View {
     @State private var position: Int?
     @State private var years: [Int]
 
-    init(year: Binding<Int>, scrollRequest: Int, open: @escaping (Date) -> Void) {
+    init(year: Binding<Int>, scrollRequest: Int, targets: AgendaZoomTargets, open: @escaping (Date) -> Void) {
         _year = year
         self.scrollRequest = scrollRequest
+        self.targets = targets
         self.open = open
         let now = year.wrappedValue
         _years = State(initialValue: Array((now - Self.yearsAround)...(now + Self.yearsAround)))
@@ -69,6 +72,7 @@ struct AgendaYearView: View {
                     if let start = calendar.date(from: DateComponents(year: value, month: month, day: 1)) {
                         Button { open(start) } label: { MiniMonth(start: start) }
                             .buttonStyle(.plain)
+                            .zoomTarget(targets, \.months, start)
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel(start.formatted(.dateTime.month(.wide).year()).capitalizedFirst)
                     }

@@ -22,7 +22,7 @@ struct AgendaDayGrid: View {
     /// Days drawn on each side of the screen, so a swipe slides real days in: also the most a flick moves.
     private static let buffer = 3
     private static let hourHeight: CGFloat = 48
-    private static let timeWidth: CGFloat = 52
+    static let timeWidth: CGFloat = 52
     /// The shortest card drawn, in minutes of the grid: enough for one line of title.
     private static let minimumMinutes = 22
     /// The hour the grid opens on when today is not on screen.

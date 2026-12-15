@@ -12,6 +12,8 @@ struct AgendaMonthScroll: View {
     let scrollRequest: Int
     /// The month at the top of the screen: the title, and the range the events are loaded for.
     @Binding var visibleMonth: Date
+    /// Where the weeks are, for the pinch that zooms on a day.
+    let targets: AgendaZoomTargets
     let tint: (CalendarEvent) -> EventTint
     let open: (Date) -> Void
 
@@ -27,12 +29,13 @@ struct AgendaMonthScroll: View {
 
     init(
         events: [CalendarEvent], anchor: Date, scrollRequest: Int, visibleMonth: Binding<Date>,
-        tint: @escaping (CalendarEvent) -> EventTint, open: @escaping (Date) -> Void
+        targets: AgendaZoomTargets, tint: @escaping (CalendarEvent) -> EventTint, open: @escaping (Date) -> Void
     ) {
         self.events = events
         self.anchor = anchor
         self.scrollRequest = scrollRequest
         _visibleMonth = visibleMonth
+        self.targets = targets
         self.tint = tint
         self.open = open
         let calendar = Calendar.current
@@ -150,6 +153,7 @@ struct AgendaMonthScroll: View {
             }
         }
         .frame(height: Self.rowHeight, alignment: .top)
+        .zoomTarget(targets, \.weeks, monday)
         .id(monday)
     }
 

@@ -189,7 +189,7 @@
   gap: var(--space-4);
   width: 100%;
   height: var(--size-account-row);
-  padding: 0 var(--space-2) 0 var(--space-4);
+  padding: 0 var(--space-6) 0 var(--space-4);
   border: 0;
   border-radius: var(--radius-item);
   background: transparent;
@@ -244,13 +244,13 @@
 }
 
 .favHolding {
-  border-radius: var(--radius-2, 8px);
+  border-radius: var(--radius-item);
   outline: 2px dashed var(--c-primary);
   outline-offset: -2px;
 }
 
 .favEmpty {
-  border-radius: var(--radius-2, 8px);
+  border-radius: var(--radius-item);
   outline: 1px dashed var(--c-ink-3);
   outline-offset: -1px;
 }

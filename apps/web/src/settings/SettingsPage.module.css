@@ -45,9 +45,9 @@
   align-items: center;
   gap: var(--space-4);
   height: var(--size-control);
-  margin: 0 0 12px;
-  padding: 0 12px;
-  border-radius: 9px;
+  margin: 0 0 var(--space-6);
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-control);
   background: var(--c-surface-2);
   color: var(--c-ink-2);
 }

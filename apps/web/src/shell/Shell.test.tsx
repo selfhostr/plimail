@@ -246,7 +246,7 @@ describe('upcoming', () => {
 });
 
 describe('bottom bar', () => {
-  it('shows the profile menu and the four apps with the current one marked', async () => {
+  it('shows the profile menu and the apps (Contacts is in the profile menu) with the current one marked', async () => {
     await renderApp('/mail');
     const profile = await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ });
     expect(profile.textContent).toContain('NNoé');
@@ -254,7 +254,6 @@ describe('bottom bar', () => {
     expect(apps.map((a) => [a.getAttribute('aria-label'), a.getAttribute('aria-current')])).toEqual([
       ['Courrier', 'page'],
       ['Agenda', null],
-      ['Contacts', null],
       ['Tâches', null],
     ]);
   });
@@ -271,6 +270,14 @@ describe('bottom bar', () => {
     expect(screen.queryByRole('region', { name: 'À venir' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Agenda' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/ \d{4}$/); // the week shown
+  });
+
+  it('opens the contacts from the profile menu, which then shows as the current place', async () => {
+    const user = userEvent.setup();
+    const { router } = await renderApp('/mail');
+    await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Contacts' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/contacts'));
   });
 
   it('opens the settings page from the profile', async () => {

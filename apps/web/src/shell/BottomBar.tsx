@@ -1,4 +1,4 @@
-import { cx, IconCalendar, IconContacts, IconMail, IconTasks, NavItem } from '@plimail/ui';
+import { cx, IconCalendar, IconMail, IconTasks, NavItem } from '@plimail/ui';
 import { useMe } from '../app/api.ts';
 import { ProfileMenu } from '../pages/ProfileMenu.tsx';
 import { useTasksEnabled } from '../settings/prefs.ts';
@@ -6,14 +6,13 @@ import { t } from '../strings.ts';
 import { NotificationBell } from '../syncstatus/NotificationBell.tsx';
 import s from './BottomBar.module.css';
 
-/** The project's site, from the line under the name. */
+/** Contacts is not in this row: it opens from the profile menu (pages/ProfileMenu.tsx), the address book being a place to look something up rather than one to live in. */
 
 export type AppId = 'mail' | 'calendar' | 'contacts' | 'tasks' | 'settings';
 
 const apps = [
   { id: 'mail', href: '/mail', label: t.mail, icon: <IconMail /> },
   { id: 'calendar', href: '/calendar', label: t.calendar, icon: <IconCalendar /> },
-  { id: 'contacts', href: '/contacts', label: t.contacts, icon: <IconContacts /> },
   { id: 'tasks', href: '/tasks', label: t.tasks, icon: <IconTasks /> },
 ] as const;
 
@@ -28,7 +27,7 @@ export function BottomBar({ app }: { app: AppId }) {
         <ProfileMenu
           name={name}
           label={t.profile}
-          className={cx(s.profile, app === 'settings' && s.active)}
+          className={cx(s.profile, (app === 'settings' || app === 'contacts') && s.active)}
           avatarClass={s.avatar}
           nameClass={s.name}
         />

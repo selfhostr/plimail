@@ -116,10 +116,7 @@ describe('Règles de Plimail', () => {
       'Mettre à la corbeille',
     );
     await user.click(within(dialog).getByRole('button', { name: 'Ajouter une action' }));
-    await user.selectOptions(
-      within(dialog).getByRole('combobox', { name: "Type de l'action 2" }),
-      'Ajouter une étoile',
-    );
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: "Type de l'action 2" }), 'Suivre');
     await user.click(within(dialog).getByRole('checkbox', { name: /Arrêter les règles suivantes/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Créer' }));
     await waitFor(() => expect(nestedDialog()).toBeNull());
@@ -370,7 +367,7 @@ describe('Adresses bloquées', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Bloquer une adresse' });
     await user.type(within(dialog).getByRole('textbox', { name: 'Adresse' }), 'pas une adresse');
     await user.click(within(dialog).getByRole('button', { name: 'Bloquer' }));
-    expect((await within(dialog).findByRole('alert')).textContent).toContain('adresse mail complète');
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('adresse e-mail complète');
     expect(blockedState()).toHaveLength(1);
   });
 

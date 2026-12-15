@@ -97,7 +97,7 @@
 .view {
   padding: 4px var(--space-6);
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-chip);
   background: transparent;
   color: var(--c-ink-2);
   font: var(--fw-medium) var(--fs-md) var(--font-ui);

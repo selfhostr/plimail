@@ -169,7 +169,8 @@ struct AgendaView: View {
                 AgendaModePicker(mode: $mode)
                 switch mode {
                 case .month: weekdayLetters
-                case .threeDays, .day: AgendaWeekStrip(day: $selected)
+                case .threeDays: threeDayHeads
+                case .day: AgendaWeekStrip(day: $selected)
                 case .list: EmptyView()
                 }
             }
@@ -207,6 +208,33 @@ struct AgendaView: View {
             .accessibilityIdentifier("agendaCalendarsButton")
         }
         .frame(height: 44)
+    }
+
+    /// "mar. 15" over each of the three columns of the grid, today on a disc.
+    private var threeDayHeads: some View {
+        let calendar = Calendar.current
+        let first = calendar.startOfDay(for: selected)
+        return HStack(spacing: 0) {
+            Color.clear.frame(width: 52)
+            ForEach(0..<3, id: \.self) { offset in
+                let day = calendar.date(byAdding: .day, value: offset, to: first) ?? first
+                let today = calendar.isDateInToday(day)
+                HStack(spacing: 6) {
+                    Text(day.formatted(.dateTime.weekday(.abbreviated)))
+                        .plimailFont(13)
+                        .foregroundStyle(Color.ink2)
+                    Text(day.formatted(.dateTime.day()))
+                        .plimailFont(17, weight: .semibold, digits: true)
+                        .foregroundStyle(today ? Color.canvas : Color.ink)
+                        .frame(minWidth: 30, minHeight: 30)
+                        .background(today ? Color.agendaToday : Color.clear, in: Circle())
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .frame(height: 36)
+        .padding(.horizontal, -16)
+        .accessibilityHidden(true)
     }
 
     /// L M M J V S D over the columns of the month view.

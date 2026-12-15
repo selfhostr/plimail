@@ -153,16 +153,27 @@ public struct MessageSummary: Sendable, Hashable, Codable, Identifiable {
     /// A row that stands for several mails of one conversation: archiving or deleting it takes them all.
     public var isConversation: Bool { threadId != nil && folder != nil && (messageCount ?? 1) > 1 }
 
-    /// The name a list row shows: the sender, or for mail the user sent, who it went to ("Mathieu, Sophie"), as
-    /// the web's list does: in Envoyés every row would otherwise read the user's own name. Mail sent only to the
-    /// user's own addresses keeps the sender. `ownAddresses` are lower case.
-    public func listName(ownAddresses: Set<String>) -> String {
-        guard let from = fromEmail?.trimmingCharacters(in: .whitespaces).lowercased(), ownAddresses.contains(from)
-        else { return sender }
-        let others = (to ?? []).filter {
-            !ownAddresses.contains($0.email.trimmingCharacters(in: .whitespaces).lowercased())
-        }
-        return others.isEmpty ? sender : others.map(\.label).joined(separator: ", ")
+    /// Who a list row names when the mail is the user's own: the recipients other than the user, or nil when the row
+    /// names its sender. Mail from one of the user's addresses counts, and so does every row of a Sent or Drafts
+    /// box (`inSentBox`), whatever address it was written from (an alias the app does not know). Mail sent only to
+    /// the user's own addresses keeps the sender, except in a Sent or Drafts box where the recipients are shown
+    /// as they are. `ownAddresses` are lower case.
+    public func listRecipients(ownAddresses: Set<String>, inSentBox: Bool = false) -> [MailAddress]? {
+        let from = fromEmail?.trimmingCharacters(in: .whitespaces).lowercased() ?? ""
+        guard inSentBox || ownAddresses.contains(from) else { return nil }
+        let all = to ?? []
+        let others = all.filter { !ownAddresses.contains($0.email.trimmingCharacters(in: .whitespaces).lowercased()) }
+        if !others.isEmpty { return others }
+        return inSentBox && !all.isEmpty ? all : nil
+    }
+
+    /// The name a list row shows: the sender, or for mail the user sent, who it went to ("Mathieu, Sophie +2": two
+    /// names, then how many more), as the web's list does: in Envoyés every row would otherwise read the user's own
+    /// name.
+    public func listName(ownAddresses: Set<String>, inSentBox: Bool = false) -> String {
+        guard let recipients = listRecipients(ownAddresses: ownAddresses, inSentBox: inSentBox) else { return sender }
+        let shown = recipients.prefix(2).map(\.label).joined(separator: ", ")
+        return recipients.count > 2 ? "\(shown) +\(recipients.count - 2)" : shown
     }
 
     /// The first letter of the sender, for the avatar.

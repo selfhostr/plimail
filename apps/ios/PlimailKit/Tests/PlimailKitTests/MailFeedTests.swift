@@ -164,6 +164,12 @@ private func query(_ transport: FixtureTransport) -> [URLQueryItem] {
         let mathieu = MailAddress(name: "Mathieu", email: "m@x.test")
         #expect(sent(to: [mathieu]).listName(ownAddresses: own) == "Mathieu")
         #expect(sent(to: [mathieu, MailAddress(email: "s@x.test")]).listName(ownAddresses: own) == "Mathieu, s@x.test")
+        let many = (1...4).map { MailAddress(name: "P\($0)", email: "p\($0)@x.test") }
+        #expect(sent(to: many).listName(ownAddresses: own) == "P1, P2 +2")
+        // a Sent box names recipients even from an address the app does not know
+        let alias = MessageSummary(id: "a", accountId: "a", subject: nil, fromName: "Me", fromEmail: "other@x.test", date: nil, snippet: nil, isRead: true, to: [mathieu])
+        #expect(alias.listName(ownAddresses: own) == "Me")
+        #expect(alias.listName(ownAddresses: own, inSentBox: true) == "Mathieu")
         #expect(sent(to: [MailAddress(name: "Alex", email: "ALEX@example.org")]).listName(ownAddresses: own) == "Alex Martin")
         #expect(sent(to: nil).listName(ownAddresses: own) == "Alex Martin")
         let received = MessageSummary(

@@ -32,8 +32,11 @@ extension PlimailClient {
 extension MessageSummary {
     /// The domain to ask a favicon for, or nil when the sender is a person on a mail provider (the web's
     /// `faviconDomain`, which the server's checks mirror).
-    public var faviconDomain: String? {
-        guard let at = fromEmail?.lastIndex(of: "@"), let email = fromEmail else { return nil }
+    public var faviconDomain: String? { Self.faviconDomain(email: fromEmail) }
+
+    /// The same for any address: a list row of the user's own mail asks for its first recipient's icon.
+    public static func faviconDomain(email: String?) -> String? {
+        guard let email, let at = email.lastIndex(of: "@") else { return nil }
         let domain = email[email.index(after: at)...].trimmingCharacters(in: .whitespaces).lowercased()
         let labels = domain.split(separator: ".", omittingEmptySubsequences: false)
         guard labels.count >= 2, let last = labels.last, last.count >= 2,

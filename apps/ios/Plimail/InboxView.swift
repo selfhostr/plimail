@@ -442,9 +442,12 @@ struct InboxView: View {
 
     private func row(_ message: MessageSummary, index: Int, showsPreview: Bool) -> some View {
         let chosen = selection?.contains(message.id) == true
-        let name = message.listName(ownAddresses: store.ownAddresses)
+        var inSentBox = false
+        if case .mailbox(let mailbox) = scope { inSentBox = mailbox.role == .sent || mailbox.role == .drafts }
+        let recipients = message.listRecipients(ownAddresses: store.ownAddresses, inSentBox: inSentBox)
+        let name = message.listName(ownAddresses: store.ownAddresses, inSentBox: inSentBox)
         return MessageRow(
-            message: message, index: index, showsPreview: showsPreview, name: name,
+            message: message, index: index, showsPreview: showsPreview, name: name, recipients: recipients,
             chosen: chosen, client: store.client, labels: store.labels(of: message.labels),
             onAvatarTap: { if selection == nil { selection = [message.id] } else { toggle(message.id) } }
         )
@@ -1215,6 +1218,8 @@ struct MessageRow: View {
     let showsPreview: Bool
     /// The sender, or who the user's own mail went to (`MessageSummary.listName`).
     var name: String?
+    /// Who the user's own mail went to: the row then shows "À : …" and the first one's icon, not the sender's.
+    var recipients: [MailAddress]?
     /// Whether the row is in the selection: its avatar then shows a check.
     var chosen = false
     /// Where the sender's icon is fetched from; nil shows the initial only (previews, tests).
@@ -1234,7 +1239,8 @@ struct MessageRow: View {
             SenderAvatar(
                 initial: shownName.first.map { String($0).uppercased() } ?? message.senderInitial,
                 background: index.isMultiple(of: 2) ? Color.selected : Color.lineStrong,
-                domain: message.faviconDomain, client: client, chosen: chosen
+                domain: recipients != nil ? MessageSummary.faviconDomain(email: recipients?.first?.email) : message.faviconDomain,
+                client: client, chosen: chosen
             )
             .contentShape(Circle())
             .onTapGesture { onAvatarTap?() }
@@ -1246,7 +1252,7 @@ struct MessageRow: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(shownName)
+                    Text(title)
                         .plimailFont(15, weight: weight)
                         .foregroundStyle(Color.ink)
                         .lineLimit(lines)
@@ -1305,6 +1311,9 @@ struct MessageRow: View {
     private var weight: Font.Weight { message.isRead ? .regular : .semibold }
 
     private var shownName: String { name ?? message.sender }
+
+    /// "À : Nom, Nom2 +2" for the user's own mail, the sender's name otherwise.
+    private var title: String { recipients == nil ? shownName : String(localized: "À : \(shownName)") }
 }
 
 extension View {

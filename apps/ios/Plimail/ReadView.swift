@@ -65,9 +65,7 @@ struct ReadView: View {
             header
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    if showsAddressLine {
-                        addressLine
-                    }
+                    participants
                     Text(subject)
                         .plimailFont(20, weight: .semibold)
                         .lineSpacing(3)
@@ -260,20 +258,44 @@ struct ReadView: View {
         return !senderEmail.isEmpty && senderEmail.caseInsensitiveCompare(name) != .orderedSame
     }
 
-    /// The address under the top line, so that a display name cannot pass for someone else's, as on the web; turned
-    /// off in the preferences, it shows with a tap on the name.
-    private var showsAddressLine: Bool {
-        senderHasAddress && (store.preferences.showSenderAddress || revealsAddress)
+    /// Always shown: the name alone cannot tell two people apart, nor stop a display name from passing for someone
+    /// else's, so the sender, the recipients and the copies each carry their address.
+    private var showsAddressLine: Bool { senderHasAddress }
+
+    private var participants: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if showsAddressLine {
+                let from = detail?.from ?? current.fromEmail.map { MailAddress(name: current.fromName ?? "", email: $0) }
+                if let from { participantLine(String(localized: "De"), [from]).accessibilityIdentifier("senderEmail") }
+            }
+            if let to = detail?.to, !to.isEmpty { participantLine(String(localized: "À"), to) }
+            if let cc = detail?.cc, !cc.isEmpty { participantLine(String(localized: "Cc"), cc) }
+        }
     }
 
-    private var addressLine: some View {
-        Text(senderEmail)
+    /// "À  Anna Rey <anna@example.ch>, bob@x.ch": the name, then its address in the quieter colour.
+    private func participantLine(_ label: String, _ people: [MailAddress]) -> some View {
+        var text = AttributedString(label + "  ")
+        text.foregroundColor = Color.ink2
+        for (index, person) in people.enumerated() {
+            if index > 0 { text += AttributedString(", ") }
+            let name = person.name.trimmingCharacters(in: .whitespaces)
+            if name.isEmpty {
+                var email = AttributedString(person.email)
+                email.foregroundColor = Color.inkBody
+                text += email
+            } else {
+                var shown = AttributedString(name + " ")
+                shown.foregroundColor = Color.inkBody
+                var email = AttributedString("<\(person.email)>")
+                email.foregroundColor = Color.ink2
+                text += shown + email
+            }
+        }
+        return Text(text)
             .plimailFont(13)
-            .foregroundStyle(Color.ink2)
-            .lineLimit(1)
-            .truncationMode(.middle)
             .textSelection(.enabled)
-            .accessibilityIdentifier("senderEmail")
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// "À Perso · aujourd'hui 10:42": never "moi", the mailbox that received the mail says more.

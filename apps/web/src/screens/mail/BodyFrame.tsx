@@ -39,6 +39,9 @@ const WARNING_ICON = `data:image/svg+xml,${encodeURIComponent(
 )}`;
 export const LINK_MARK_CSS = `a[data-plimail-link="suspect"]::after{content:""!important;display:inline-block!important;width:.95em;height:.95em;margin-left:.2em;vertical-align:-.12em;background:url("${WARNING_ICON}") no-repeat center/contain!important}`;
 
+/** Images and tables never outgrow the pane (a narrow window scrolls nothing sideways); small images stay small. */
+export const FIT_CSS = `img{max-width:100%!important;height:auto!important}table{max-width:100%!important}`;
+
 /**
  * Every link of the body says where it really goes in its tooltip (its title, whatever the mail wrote there),
  * and one whose text or domain can fool someone is marked with a warning sign. Done from this side on the
@@ -67,7 +70,7 @@ export function markLinks(doc: Document) {
   if (!root || styled.has(doc)) return;
   styled.add(doc);
   const style = Document.prototype.createElement.call(doc, 'style');
-  style.textContent = LINK_MARK_CSS;
+  style.textContent = FIT_CSS + LINK_MARK_CSS;
   Node.prototype.appendChild.call(root, style);
 }
 

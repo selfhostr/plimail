@@ -1,7 +1,7 @@
 import { fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { currentSession } from '../compose/store.ts';
-import { BodyFrame, SANDBOX } from './BodyFrame.tsx';
+import { BodyFrame, FIT_CSS, SANDBOX } from './BodyFrame.tsx';
 
 let seen: KeyboardEvent[] = [];
 const record = (e: KeyboardEvent) => seen.push(e);
@@ -35,6 +35,21 @@ function loadedFrame() {
 }
 
 describe('body frame', () => {
+  it('keeps images and fixed-width tables within the pane', () => {
+    const { container } = render(<BodyFrame id="m1" theme="light" />);
+    const frame = container.querySelector('iframe') as HTMLIFrameElement;
+    const doc = frame.contentDocument as Document;
+    doc.open();
+    doc.write('<!doctype html><html><body><table width="600"><tr><td><img src="data:," width="900" height="300"></td></tr></table></body></html>');
+    doc.close();
+    fireEvent.load(frame);
+    const css = Array.from(doc.querySelectorAll('style')).map((st) => st.textContent).join('');
+    expect(css).toContain(FIT_CSS);
+    expect(FIT_CSS).toContain('img{max-width:100%!important;height:auto!important}');
+    expect(FIT_CSS).toContain('table{max-width:100%!important}');
+    expect(FIT_CSS).not.toMatch(/(^|[{;])width:/);
+  });
+
   it('runs no script in the body', () => {
     expect(SANDBOX.split(' ')).not.toContain('allow-scripts');
   });

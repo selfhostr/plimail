@@ -141,8 +141,7 @@ export function LockScreen({ user }: { user: Me | undefined }) {
           </div>
         </div>
         <div className={s.who}>
-          <h1 className={s.name}>{name ?? a.lock.title}</h1>
-          {name ? <p className={s.state}>{a.lock.title}</p> : null}
+          <h1 className={s.name}>{a.lock.title}</h1>
         </div>
         {hasPin ? (
           <form
@@ -154,8 +153,8 @@ export function LockScreen({ user }: { user: Me | undefined }) {
             }}
           >
             <label className={s.pinField}>
-              <span className={s.pinLabel}>{a.lock.pin}</span>
               <input
+                aria-label={a.lock.pin}
                 className={s.pinInput}
                 name="pin"
                 type="password"
@@ -186,7 +185,7 @@ export function LockScreen({ user }: { user: Me | undefined }) {
               </p>
             ) : (
               <p role="status" className={s.message} data-tone={done ? 'ok' : undefined}>
-                {done ? a.lock.unlocking : a.lock.help}
+                {done ? a.lock.unlocking : null}
               </p>
             )}
           </form>

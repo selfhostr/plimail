@@ -87,7 +87,6 @@ export const a: Shape<typeof fr> = {
   lock: {
     title: 'Session locked',
     pin: 'PIN code',
-    help: 'The 6th digit unlocks. Enter submits a shorter code.',
     unlocking: 'Unlocking…',
     wrong: 'Wrong code.',
     triesLeft: (n: number) => `Wrong code. ${n} ${n === 1 ? 'try' : 'tries'} left, then the session closes.`,

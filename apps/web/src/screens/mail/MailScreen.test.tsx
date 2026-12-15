@@ -424,6 +424,21 @@ describe('actions', () => {
     expect(within(reading()).queryByText('Aucun mail ouvert')).toBeNull();
   });
 
+  it('opens the next message in the pane after Delete from the list, as a click on it would', async () => {
+    const { router } = await renderApp(`/mail?m=${bank}`);
+    await userEvent.click(await link(bankRow));
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^Banque Raiffeisen,/),
+    );
+    await userEvent.keyboard('{Delete}');
+    send();
+    await waitFor(() => expect(within(list()).queryByRole('link', { name: bankRow })).toBeNull());
+    const open = (router.state.location.search as { m?: string }).m;
+    expect(open).toBeTruthy();
+    expect(open).not.toBe(bank);
+    expect(within(reading()).queryByText('Aucun mail ouvert')).toBeNull();
+  });
+
   it('brings the message back and says why when the account has no archive folder', async () => {
     server.use(
       http.post('*/api/mail/messages/bulk-archive', () =>

@@ -2,13 +2,14 @@ import PlimailKit
 import PlimailWidgetData
 import SwiftUI
 
-/// The "Jours" view, as Calendar draws its days: three days side by side on the hour grid, the hours down the
-/// left, the all-day events in a row at the top, the timed ones as cards at their hour (side by side where they
-/// overlap) and a red line at the current time. A horizontal swipe slides the days along, one day or a few with
-/// a flick; a tap on a card opens the event, a tap on an empty slot starts a new event at that time.
+/// The "Semaine" view: the seven days of the week side by side on the hour grid (the week strip above is
+/// AgendaView's), the hours down the left, the all-day events in a row at the top, the timed ones as cards at their
+/// hour (side by side where they overlap) and a white line at the current time on today's column. A horizontal
+/// swipe moves to the week before or after; a tap on a card opens the event, a tap on an empty slot starts a new
+/// event at that time.
 struct AgendaDayGrid: View {
     let events: [CalendarEvent]
-    /// The first of the days on screen.
+    /// A day of the week on screen; a swipe moves it by a week.
     @Binding var firstDay: Date
     /// Bumped by "Aujourd'hui": brings the current hour back into view.
     let scrollRequest: Int
@@ -17,11 +18,11 @@ struct AgendaDayGrid: View {
     let open: (CalendarEvent) -> Void
     let create: (Date) -> Void
 
-    static let visibleDays = 3
+    static let visibleDays = 7
     /// Days drawn on each side of the screen, so a swipe slides real days in: also the most a flick moves.
-    private static let buffer = 3
-    private static let hourHeight: CGFloat = 52
-    private static let timeWidth: CGFloat = 50
+    private static let buffer = 7
+    private static let hourHeight: CGFloat = 48
+    private static let timeWidth: CGFloat = 44
     /// The shortest card drawn, in minutes of the grid: enough for one line of title.
     private static let minimumMinutes = 22
     /// The hour the grid opens on when today is not on screen.
@@ -36,7 +37,7 @@ struct AgendaDayGrid: View {
 
     /// The days drawn: the three on screen and `buffer` on each side.
     private var days: [Date] {
-        let first = calendar.startOfDay(for: firstDay)
+        let first = Week.days(around: firstDay, calendar: calendar).first ?? calendar.startOfDay(for: firstDay)
         return (-Self.buffer..<(Self.visibleDays + Self.buffer)).compactMap {
             calendar.date(byAdding: .day, value: $0, to: first)
         }
@@ -52,10 +53,8 @@ struct AgendaDayGrid: View {
             let columnWidth = gridWidth / CGFloat(Self.visibleDays)
             let days = self.days
             VStack(spacing: 0) {
-                strip(days, columnWidth: columnWidth, gridWidth: gridWidth) { day in dayHeader(day) }
-                    .frame(height: 50)
-                allDayRow(days, columnWidth: columnWidth, gridWidth: gridWidth)
                 Rectangle().fill(Color.line).frame(height: 1)
+                allDayRow(days, columnWidth: columnWidth, gridWidth: gridWidth)
                 ScrollViewReader { proxy in
                     ScrollView(.vertical) {
                         ZStack(alignment: .topLeading) {
@@ -68,8 +67,8 @@ struct AgendaDayGrid: View {
                             hourLabels
                         }
                         .padding(.top, 10)
-                        // Room for the "+" button over 23:00.
-                        .padding(.bottom, 80)
+                        // Room for the "+" button and the docked bar under 23:00.
+                        .padding(.bottom, 150)
                     }
                     .onAppear { scrollToStart(proxy) }
                     .onChange(of: scrollRequest) { scrollToStart(proxy) }
@@ -79,8 +78,8 @@ struct AgendaDayGrid: View {
             .simultaneousGesture(swipe(columnWidth: columnWidth))
         }
         .accessibilityElement(children: .contain)
-        .accessibilityAction(named: Text("Jour suivant")) { move(by: 1) }
-        .accessibilityAction(named: Text("Jour précédent")) { move(by: -1) }
+        .accessibilityAction(named: Text("Semaine suivante")) { move(by: 7) }
+        .accessibilityAction(named: Text("Semaine précédente")) { move(by: -7) }
     }
 
     // MARK: The strip of days
@@ -104,35 +103,16 @@ struct AgendaDayGrid: View {
         .padding(.leading, Self.timeWidth)
     }
 
-    private func dayHeader(_ day: Date) -> some View {
-        let today = calendar.isDateInToday(day)
-        let weekend = MonthLayout.weekdayIndex(of: day, calendar: calendar) >= 5
-        return VStack(spacing: 2) {
-            Text(day.formatted(.dateTime.weekday(.abbreviated)))
-                .plimailFont(11, weight: .medium)
-                .foregroundStyle(today ? Color.agendaToday : Color.ink2)
-            Text(day.formatted(.dateTime.day()))
-                .plimailFont(17, weight: .semibold)
-                .foregroundStyle(today ? Color.canvas : weekend ? Color.ink2 : Color.ink)
-                .frame(width: 30, height: 30)
-                .background(today ? Color.agendaToday : Color.clear, in: Circle())
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(day.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-        .accessibilityAddTraits(.isHeader)
-    }
-
     // MARK: All day
 
-    /// Up to two pills a day, then "+n"; no row at all when none of the days drawn has an all-day event.
+    /// Up to two blocks a day, then "+n"; no row at all when none of the days drawn has an all-day event.
     @ViewBuilder
     private func allDayRow(_ days: [Date], columnWidth: CGFloat, gridWidth: CGFloat) -> some View {
         let perDay = Dictionary(uniqueKeysWithValues: days.map { ($0, DayLayout.allDay(events, on: $0, calendar: calendar)) })
         let most = perDay.values.map(\.count).max() ?? 0
         if most > 0 {
             let shown = min(most, 2)
-            let height = CGFloat(shown) * 22 + (most > 2 ? 16 : 0) + 6
+            let height = CGFloat(shown) * 22 + (most > 2 ? 14 : 0) + 4
             ZStack(alignment: .topLeading) {
                 strip(days, columnWidth: columnWidth, gridWidth: gridWidth) { day in
                     let items = perDay[day] ?? []
@@ -155,17 +135,18 @@ struct AgendaDayGrid: View {
                                 .padding(.leading, 4)
                         }
                     }
-                    .padding(.horizontal, 2)
+                    .padding(.horizontal, 1)
                     .frame(maxHeight: .infinity, alignment: .top)
                 }
-                Text("journée")
-                    .plimailFont(10)
-                    .foregroundStyle(Color.ink3)
+                Text("jour")
+                    .plimailFont(11)
+                    .foregroundStyle(Color.ink2)
                     .frame(width: Self.timeWidth - 6, alignment: .trailing)
-                    .padding(.top, 4)
+                    .padding(.top, 5)
             }
-            .padding(.vertical, 3)
+            .padding(.vertical, 2)
             .frame(height: height)
+            Rectangle().fill(Color.line).frame(height: 1)
         }
     }
 
@@ -196,33 +177,34 @@ struct AgendaDayGrid: View {
     }
 
     /// "00:00" (or "12 AM") to "23:00" on their lines, over a plain ground that also keeps taps there off the days
-    /// slid to the left; the time now in red when today is on screen.
+    /// slid to the left; the time now in bold when today is on screen, and the hour it would overlap left out.
     private var hourLabels: some View {
-        ZStack(alignment: .topTrailing) {
-            Color.canvas
-            ForEach(0..<24, id: \.self) { hour in
-                Text(agendaHourLabel(hour, format: timeFormat))
-                    .plimailFont(11, digits: true)
-                    .foregroundStyle(Color.ink3)
-                    .padding(.trailing, 6)
-                    .offset(y: CGFloat(hour) * Self.hourHeight - 7)
-            }
-            if todayOnScreen {
-                TimelineView(.everyMinute) { context in
+        TimelineView(.everyMinute) { context in
+            let now = todayOnScreen ? y(ofMinute: minuteOfDay(context.date)) : nil
+            ZStack(alignment: .topTrailing) {
+                Color.canvas
+                ForEach(0..<24, id: \.self) { hour in
+                    let top = CGFloat(hour) * Self.hourHeight
+                    if now.map({ abs($0 - top) >= 14 }) ?? true {
+                        Text(agendaHourLabel(hour, format: timeFormat))
+                            .plimailFont(11, digits: true)
+                            .foregroundStyle(Color.ink2)
+                            .padding(.trailing, 6)
+                            .offset(y: top - 7)
+                    }
+                }
+                if let now {
                     Text(agendaClock(context.date, calendar: calendar, format: timeFormat))
                         .plimailFont(11, weight: .semibold, digits: true)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .foregroundStyle(Color.agendaToday)
-                        .padding(.vertical, 1)
                         .padding(.trailing, 6)
-                        .frame(width: Self.timeWidth, alignment: .trailing)
-                        .background(Color.canvas)
-                        .offset(y: y(ofMinute: minuteOfDay(context.date)) - 8)
+                        .offset(y: now - 7)
                 }
             }
+            .frame(width: Self.timeWidth, height: Self.hourHeight * 24, alignment: .topTrailing)
         }
-        .frame(width: Self.timeWidth, height: Self.hourHeight * 24, alignment: .topTrailing)
         .accessibilityHidden(true)
     }
 
@@ -232,7 +214,7 @@ struct AgendaDayGrid: View {
         let blocks = DayLayout.blocks(events, on: day, minimumMinutes: Self.minimumMinutes, calendar: calendar)
         let today = calendar.isDateInToday(day)
         return ZStack(alignment: .topLeading) {
-            Color.clear
+            (today ? Color.ink.opacity(0.03) : Color.clear)
                 .contentShape(Rectangle())
                 .onTapGesture(coordinateSpace: .local) { location in tapped(day, at: location.y) }
                 .accessibilityHidden(true)
@@ -240,10 +222,11 @@ struct AgendaDayGrid: View {
             if today {
                 TimelineView(.everyMinute) { context in
                     HStack(spacing: 0) {
-                        Circle().fill(Color.agendaToday).frame(width: 7, height: 7)
-                        Rectangle().fill(Color.agendaToday).frame(height: 1.5)
+                        Circle().fill(Color.agendaToday).frame(width: 8, height: 8)
+                        Rectangle().fill(Color.agendaToday).frame(height: 2)
                     }
-                    .offset(x: -3.5, y: y(ofMinute: minuteOfDay(context.date)) - 3.5)
+                    .frame(width: width + 4, alignment: .leading)
+                    .offset(x: -4, y: y(ofMinute: minuteOfDay(context.date)) - 4)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                 }
@@ -251,7 +234,7 @@ struct AgendaDayGrid: View {
         }
         .frame(width: width, height: Self.hourHeight * 24, alignment: .topLeading)
         .overlay(alignment: .leading) {
-            Rectangle().fill(Color.line).frame(width: 0.5).accessibilityHidden(true)
+            Rectangle().fill(Color.line).frame(width: 1).accessibilityHidden(true)
         }
     }
 
@@ -262,30 +245,32 @@ struct AgendaDayGrid: View {
         let minutes = max(block.endMinute - block.startMinute, Self.minimumMinutes)
         let height = CGFloat(minutes) / 60 * Self.hourHeight
         return VStack(alignment: .leading, spacing: 0) {
-            Text(agendaTitle(event))
+            // A long word breaks anywhere in a narrow column rather than being cut off.
+            Text(String(agendaTitle(event).flatMap { [$0, "\u{200B}"] }))
                 .plimailFont(12, weight: .semibold)
-                .foregroundStyle(tint.ink)
-                .lineLimit(height >= 44 ? 3 : 1)
-            if height >= 34 {
+                .foregroundStyle(Color.ink)
+                .lineLimit(max(Int((height - 6) / 15) - (height >= 44 ? 1 : 0), 1))
+                .multilineTextAlignment(.leading)
+            if height >= 44 {
                 Text(agendaClock(event.start, calendar: calendar, format: timeFormat))
                     .plimailFont(11, digits: true)
-                    .foregroundStyle(tint.ink.opacity(0.85))
+                    .foregroundStyle(Color.ink2)
                     .lineLimit(1)
             }
         }
-        .padding(.leading, 7)
-        .padding(.trailing, 3)
-        .padding(.vertical, 2)
+        .padding(.leading, 6)
+        .padding(.trailing, 2)
+        .padding(.vertical, 3)
         .frame(width: max(slot - 2, 1), height: max(height - 1, 1), alignment: .topLeading)
         .background(tint.fill)
         .overlay(alignment: .leading) { Rectangle().fill(tint.solid).frame(width: 3) }
+        .clipShape(RoundedRectangle(cornerRadius: 6))
         .overlay {
             // An invitation not answered yet: a dashed edge, as Calendar does.
             if event.awaitsAnswer {
-                RoundedRectangle(cornerRadius: 5).strokeBorder(tint.solid, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                RoundedRectangle(cornerRadius: 6).strokeBorder(tint.solid, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 5))
         .offset(x: CGFloat(block.column) * slot + 1, y: y(ofMinute: block.startMinute))
         .onTapGesture { open(event) }
         .accessibilityElement(children: .ignore)
@@ -337,9 +322,10 @@ struct AgendaDayGrid: View {
                 let horizontal = axis == .horizontal
                 axis = nil
                 guard horizontal, !settling else { return }
-                // Where the flick would have stopped, to the nearest day.
-                let days = Int((-drag.predictedEndTranslation.width / columnWidth).rounded())
-                settle(by: min(max(days, -Self.buffer), Self.buffer), columnWidth: columnWidth)
+                // A quarter of the grid, or a flick that would carry that far, turns the week.
+                let travelled = -drag.predictedEndTranslation.width
+                let weeks = travelled > columnWidth * 7 / 4 ? 1 : travelled < -columnWidth * 7 / 4 ? -1 : 0
+                settle(by: weeks * 7, columnWidth: columnWidth)
             }
     }
 

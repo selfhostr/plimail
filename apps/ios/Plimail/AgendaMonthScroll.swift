@@ -2,9 +2,9 @@ import PlimailKit
 import PlimailWidgetData
 import SwiftUI
 
-/// The "Mois" view, as Calendar draws it: the months one under the other, week by week, in a single scroll; the
-/// name of each month above its first week, tall weeks with the day's number and its events as small cards under
-/// it (the all-day ones as pills), cut off at the bottom of the day when there are too many. A tap on a day opens it.
+/// The "Mois" view: the weeks one under the other in a single scroll, Monday first, each day with its number
+/// and up to three events as small chips washed with their calendar's colour, then "+n". A tap on a day opens it.
+/// The days of the neighbouring months that share a week are dimmed; the title above follows the month on screen.
 struct AgendaMonthScroll: View {
     let events: [CalendarEvent]
     /// The day whose month the scroll opens on, and goes back to when `scrollRequest` changes.
@@ -18,10 +18,12 @@ struct AgendaMonthScroll: View {
     /// How far the scroll reaches, in months, before and after the month it opened on; more are added at the end.
     private static let monthsBefore = 120
     private static let monthsAfter = 120
-    private static let headerHeight: CGFloat = 44
+    private static let rowHeight: CGFloat = 112
+    private static let maxChips = 3
 
-    @State private var rows: [MonthRow]
-    @State private var position: MonthRow?
+    /// The Mondays that start each week drawn.
+    @State private var weeks: [Date]
+    @State private var position: Date?
 
     init(
         events: [CalendarEvent], anchor: Date, scrollRequest: Int, visibleMonth: Binding<Date>,
@@ -33,9 +35,11 @@ struct AgendaMonthScroll: View {
         _visibleMonth = visibleMonth
         self.tint = tint
         self.open = open
-        let months = MonthLayout.months(around: anchor, before: Self.monthsBefore, after: Self.monthsAfter)
-        _rows = State(initialValue: months.flatMap(MonthRow.rows(of:)))
-        _position = State(initialValue: MonthRow(month: MonthLayout.start(of: anchor), week: nil))
+        let calendar = Calendar.current
+        let first = calendar.date(byAdding: .month, value: -Self.monthsBefore, to: MonthLayout.start(of: anchor)) ?? anchor
+        let last = calendar.date(byAdding: .month, value: Self.monthsAfter + 1, to: MonthLayout.start(of: anchor)) ?? anchor
+        _weeks = State(initialValue: Self.mondays(from: first, to: last, calendar: calendar))
+        _position = State(initialValue: Self.topWeek(of: anchor, calendar: calendar))
     }
 
     private var calendar: Calendar { .current }
@@ -43,119 +47,116 @@ struct AgendaMonthScroll: View {
 
     var body: some View {
         GeometryReader { geometry in
-            // Tall weeks, as in Calendar: room for three or four cards under each day.
-            let rowHeight = min(max((geometry.size.height / 2.3).rounded(), 150), 320)
             let cellWidth = geometry.size.width / 7
             ScrollViewReader { proxy in
                 ScrollView(.vertical) {
                     LazyVStack(spacing: 0) {
-                        ForEach(rows) { row in
-                            Group {
-                                if let week = row.week {
-                                    weekRow(row.month, week: week, height: rowHeight, cellWidth: cellWidth)
-                                } else {
-                                    monthHeader(row.month, cellWidth: cellWidth)
-                                }
-                            }
-                            .id(row)
+                        ForEach(weeks, id: \.self) { monday in
+                            weekRow(monday, cellWidth: cellWidth)
                         }
                     }
                     .scrollTargetLayout()
-                    // Room for the "+" button under the last week.
-                    .padding(.bottom, 80)
+                    // Room for the "+" button and the docked bar under the last week.
+                    .padding(.bottom, 150)
                 }
-                .scrollPosition(id: $position)
+                .scrollPosition(id: $position, anchor: .top)
                 .onAppear { scrollToAnchor(proxy) }
                 .onChange(of: scrollRequest) { scrollToAnchor(proxy) }
-                .onChange(of: position) { _, row in
-                    guard let row else { return }
-                    if row.month != visibleMonth { visibleMonth = row.month }
-                    extendIfNeeded(near: row.month)
+                .onChange(of: position) { _, monday in
+                    guard let monday else { return }
+                    let month = Self.month(of: monday, calendar: calendar)
+                    if month != visibleMonth { visibleMonth = month }
+                    extendIfNeeded(near: monday)
                 }
             }
         }
     }
 
+    // MARK: Weeks
+
+    private static func mondays(from first: Date, to last: Date, calendar: Calendar) -> [Date] {
+        var result: [Date] = []
+        var day = topWeek(of: first, calendar: calendar)
+        while day <= last {
+            result.append(day)
+            guard let next = calendar.date(byAdding: .day, value: 7, to: day) else { break }
+            day = next
+        }
+        return result
+    }
+
+    /// The Monday of the first week of the month that holds `date`.
+    private static func topWeek(of date: Date, calendar: Calendar) -> Date {
+        Week.days(around: MonthLayout.start(of: date, calendar: calendar), calendar: calendar).first
+            ?? calendar.startOfDay(for: date)
+    }
+
+    /// The month a week belongs to: the one that holds its Thursday, as the ISO weeks do.
+    private static func month(of monday: Date, calendar: Calendar) -> Date {
+        MonthLayout.start(of: calendar.date(byAdding: .day, value: 3, to: monday) ?? monday, calendar: calendar)
+    }
+
     private func scrollToAnchor(_ proxy: ScrollViewProxy) {
+        let top = Self.topWeek(of: anchor, calendar: calendar)
+        proxy.scrollTo(top, anchor: .top)
         let month = MonthLayout.start(of: anchor, calendar: calendar)
-        proxy.scrollTo(MonthRow(month: month, week: nil), anchor: .top)
         if month != visibleMonth { visibleMonth = month }
     }
 
     /// Two years more once the scroll comes within a year of its end. Only at the end: rows added above the
     /// screen would move it.
-    private func extendIfNeeded(near month: Date) {
-        guard let last = rows.last?.month,
-            let limit = calendar.date(byAdding: .month, value: -12, to: last),
-            month >= limit
+    private func extendIfNeeded(near monday: Date) {
+        guard let last = weeks.last,
+            let limit = calendar.date(byAdding: .weekOfYear, value: -52, to: last),
+            monday >= limit,
+            let from = calendar.date(byAdding: .day, value: 7, to: last),
+            let to = calendar.date(byAdding: .month, value: 24, to: last)
         else { return }
-        let more = (1...24).compactMap { calendar.date(byAdding: .month, value: $0, to: last) }
-        rows += more.flatMap(MonthRow.rows(of:))
+        weeks += Self.mondays(from: from, to: to, calendar: calendar)
     }
 
-    // MARK: Rows
-
-    /// The month's name over the column of its first day; the year too when it is not this year's.
-    private func monthHeader(_ month: Date, cellWidth: CGFloat) -> some View {
-        let thisYear = calendar.isDate(month, equalTo: .now, toGranularity: .year)
-        let thisMonth = calendar.isDate(month, equalTo: .now, toGranularity: .month)
-        let name = (thisYear
-            ? month.formatted(.dateTime.month(.wide))
-            : month.formatted(.dateTime.month(.wide).year())).capitalizedFirst
-        let lead = CGFloat(MonthLayout.weekdayIndex(of: month, calendar: calendar))
-        return Text(name)
-            .plimailFont(20, weight: .semibold)
-            .foregroundStyle(thisMonth ? Color.agendaToday : Color.ink)
-            .lineLimit(1)
-            .padding(.leading, min(lead * cellWidth, cellWidth * 4) + 6)
-            .frame(maxWidth: .infinity, minHeight: Self.headerHeight, maxHeight: Self.headerHeight, alignment: .bottomLeading)
-            .padding(.bottom, 4)
-            .accessibilityAddTraits(.isHeader)
-    }
-
-    private func weekRow(_ month: Date, week: Int, height: CGFloat, cellWidth: CGFloat) -> some View {
-        let weeks = MonthLayout.weeks(of: month, calendar: calendar)
-        let days: [Date?] = week < weeks.count ? weeks[week] : Array(repeating: nil, count: 7)
+    private func weekRow(_ monday: Date, cellWidth: CGFloat) -> some View {
+        let month = Self.month(of: monday, calendar: calendar)
         return VStack(spacing: 0) {
-            Rectangle().fill(Color.line).frame(height: 0.5)
+            Rectangle().fill(Color.line).frame(height: 1)
             HStack(spacing: 0) {
-                ForEach(0..<7, id: \.self) { index in
-                    if let day = days[index] {
-                        dayCell(day, width: cellWidth, height: height)
-                    } else {
-                        Color.clear.frame(width: cellWidth, height: height)
+                ForEach(0..<7, id: \.self) { offset in
+                    if let day = calendar.date(byAdding: .day, value: offset, to: monday) {
+                        dayCell(day, month: month, width: cellWidth)
                     }
                 }
             }
         }
+        .frame(height: Self.rowHeight, alignment: .top)
+        .id(monday)
     }
 
-    private func dayCell(_ day: Date, width: CGFloat, height: CGFloat) -> some View {
+    private func dayCell(_ day: Date, month: Date, width: CGFloat) -> some View {
         let today = calendar.isDateInToday(day)
-        let weekend = MonthLayout.weekdayIndex(of: day, calendar: calendar) >= 5
+        let outside = !calendar.isDate(day, equalTo: month, toGranularity: .month)
         let items = events.filter { $0.occurs(on: day, in: calendar) }
             .sorted { a, b in
                 if a.allDay != b.allDay { return a.allDay }
                 return a.start != b.start ? a.start < b.start : a.summary < b.summary
             }
+        let shown = items.count > Self.maxChips ? Self.maxChips : items.count
         return Button { open(day) } label: {
-            VStack(spacing: 4) {
+            VStack(spacing: 2) {
                 Text(day.formatted(.dateTime.day()))
-                    .plimailFont(20, weight: .semibold, digits: true)
-                    .foregroundStyle(today ? Color.canvas : weekend ? Color.ink3 : Color.ink)
-                    .frame(width: 38, height: 38)
+                    .plimailFont(13, weight: today ? .semibold : .regular, digits: true)
+                    .foregroundStyle(today ? Color.canvas : outside ? Color.ink2 : Color.ink)
+                    .frame(minWidth: 24, minHeight: 24)
                     .background(today ? Color.agendaToday : Color.clear, in: Circle())
-                    .padding(.top, 6)
-                ForEach(items) { event in
-                    if event.allDay {
-                        AllDayPill(event: event, tint: tint(event), size: 11)
-                    } else {
-                        timedCard(event)
-                    }
+                ForEach(items.prefix(shown)) { event in chip(event) }
+                if items.count > shown {
+                    Text("+\(items.count - shown)")
+                        .plimailFont(10)
+                        .foregroundStyle(Color.ink2)
                 }
             }
             .padding(.horizontal, 2)
-            .frame(width: width, height: height, alignment: .top)
+            .padding(.top, 4)
+            .frame(width: width, height: Self.rowHeight - 1, alignment: .top)
             .clipped()
             .contentShape(Rectangle())
         }
@@ -167,44 +168,20 @@ struct AgendaMonthScroll: View {
         .accessibilityIdentifier(today ? "agendaToday" : "")
     }
 
-    /// A timed event: its title on two lines, then its start.
-    private func timedCard(_ event: CalendarEvent) -> some View {
+    /// One event: its title on a wash of its calendar's colour, on one line.
+    private func chip(_ event: CalendarEvent) -> some View {
         let tint = tint(event)
-        return VStack(alignment: .leading, spacing: 0) {
-            Text(agendaTitle(event))
-                .plimailFont(11, weight: .semibold)
-                .foregroundStyle(tint.ink)
-                .lineLimit(2)
-            Text(agendaClock(event.start, calendar: calendar, format: timeFormat))
-                .plimailFont(11, digits: true)
-                .foregroundStyle(tint.ink.opacity(0.85))
-                .lineLimit(1)
-        }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 3)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(tint.fill, in: RoundedRectangle(cornerRadius: 5))
-        .overlay {
-            if event.awaitsAnswer {
-                RoundedRectangle(cornerRadius: 5).strokeBorder(tint.solid, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+        return Text(agendaTitle(event))
+            .plimailFont(10, weight: .medium)
+            .foregroundStyle(Color.ink)
+            .lineLimit(1)
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity, minHeight: 16, maxHeight: 16, alignment: .leading)
+            .background(tint.fill, in: RoundedRectangle(cornerRadius: 4))
+            .overlay {
+                if event.awaitsAnswer {
+                    RoundedRectangle(cornerRadius: 4).strokeBorder(tint.solid, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                }
             }
-        }
-    }
-}
-
-/// A row of the month scroll: a month's name (`week` nil) or one of its weeks.
-private struct MonthRow: Hashable, Identifiable {
-    let month: Date
-    let week: Int?
-
-    var id: Self { self }
-
-    /// The name, then each week, of the month that starts on `month`.
-    static func rows(of month: Date) -> [MonthRow] {
-        let calendar = Calendar.current
-        let days = calendar.range(of: .day, in: .month, for: month)?.count ?? 30
-        let lead = MonthLayout.weekdayIndex(of: month, calendar: calendar)
-        let weeks = (lead + days + 6) / 7
-        return [MonthRow(month: month, week: nil)] + (0..<weeks).map { MonthRow(month: month, week: $0) }
     }
 }

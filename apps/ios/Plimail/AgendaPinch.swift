@@ -6,20 +6,22 @@ import UIKit
 /// A SwiftUI `MagnifyGesture` on the content lost most pinches: the first finger down starts the scroll view's pan,
 /// which then owns the touches, and the magnify gesture is cancelled without its `onEnded`, so the flag that allowed
 /// one step per gesture stayed set and blocked the pinches after it too. A `UIPinchGestureRecognizer` on the
-/// screen's root view sees the touches whatever view is under them, recognizes alongside the scroll views, and
-/// always ends (ended, cancelled or failed), so each gesture starts afresh.
+/// window sees the touches whatever view is under them, recognizes alongside the scroll views, and always ends
+/// (ended, cancelled or failed), so each gesture starts afresh.
 ///
 /// The catcher is drawn behind the content and gives the area the pinch counts in; the recognizer itself sits on the
-/// root view of the controller that shows it, so it is above the scroll views and not on the sheets.
+/// window, above the scroll views, and lets the pinches on a sheet be.
 struct AgendaPinchCatcher: UIViewRepresentable {
     /// False while another tab is on screen: its content is kept alive behind.
     var enabled: Bool
+    /// Two fingers started a pinch.
+    var began: () -> Void
     /// The fingers moved: the scale since they came down, and where they are, in the catcher's unit square.
     var changed: (CGFloat, UnitPoint) -> Void
     /// Once a gesture, when the scale passes a threshold: true for out (fingers closing). The point is in the catcher.
     var stepped: (Bool, CGPoint, UnitPoint) -> Void
-    /// The fingers lifted, or the gesture was cancelled.
-    var ended: () -> Void
+    /// The fingers lifted, or the gesture was cancelled: true when it took a step.
+    var ended: (Bool) -> Void
 
     /// Closing the fingers to 80 % of where they started, or opening them to 125 %, takes one step.
     static let outThreshold: CGFloat = 0.8
@@ -71,22 +73,11 @@ struct AgendaPinchCatcher: UIViewRepresentable {
         func attach(to view: UIView) {
             catcher = view
             detach()
-            guard view.window != nil else { return }
-            Self.host(of: view).addGestureRecognizer(recognizer)
+            view.window?.addGestureRecognizer(recognizer)
         }
 
         func detach() {
             recognizer.view?.removeGestureRecognizer(recognizer)
-        }
-
-        /// The root view of the controller that shows `view`: the content's scroll views are inside it, the sheets
-        /// presented over it are not.
-        private static func host(of view: UIView) -> UIView {
-            var current = view
-            while !(current.next is UIViewController), let superview = current.superview {
-                current = superview
-            }
-            return current
         }
 
         @objc private func pinch(_ recognizer: UIPinchGestureRecognizer) {
@@ -98,6 +89,7 @@ struct AgendaPinchCatcher: UIViewRepresentable {
             case .began:
                 hasStepped = false
                 stopScrolling(under: recognizer)
+                parent.began()
                 parent.changed(recognizer.scale, unit)
             case .changed:
                 guard !hasStepped else { return }
@@ -111,7 +103,7 @@ struct AgendaPinchCatcher: UIViewRepresentable {
                     parent.changed(recognizer.scale, unit)
                 }
             default:
-                if !hasStepped { parent.ended() }
+                parent.ended(hasStepped)
                 hasStepped = false
             }
         }
@@ -131,8 +123,17 @@ struct AgendaPinchCatcher: UIViewRepresentable {
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard parent.enabled, let catcher, catcher.window != nil, !catcher.isHidden else { return false }
-            return catcher.bounds.contains(gestureRecognizer.location(in: catcher))
+            guard parent.enabled, let catcher, let window = catcher.window, !catcher.isHidden,
+                catcher.bounds.contains(gestureRecognizer.location(in: catcher))
+            else { return false }
+            // A sheet over the agenda takes its own pinches.
+            guard let hit = window.hitTest(gestureRecognizer.location(in: window), with: nil) else { return true }
+            var presented = window.rootViewController?.presentedViewController
+            while let controller = presented {
+                if controller.isViewLoaded, hit.isDescendant(of: controller.view) { return false }
+                presented = controller.presentedViewController
+            }
+            return true
         }
 
         func gestureRecognizer(

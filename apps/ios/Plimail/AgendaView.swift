@@ -37,6 +37,10 @@ struct AgendaView: View {
     @State private var zoomAnchor = UnitPoint.center
     /// A step between two views is under way: a second one waits for it.
     @State private var stepping = false
+    /// Two fingers are on the content, or have just lifted: its taps are off, so the fingers of a pinch that lift on
+    /// the new view do not start an event or open a day there.
+    @State private var pinching = false
+    @State private var pinchEnd: Task<Void, Never>?
     @State private var feedback = AgendaPinchFeedback()
     @State private var targets = AgendaZoomTargets()
     @Environment(ShellChrome.self) private var chrome: ShellChrome?
@@ -299,9 +303,14 @@ struct AgendaView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .coordinateSpace(.named(AgendaZoomTargets.space))
         .modifier(AgendaPinchFeedbackEffect(feedback: feedback))
+        .allowsHitTesting(!pinching)
         .background {
             AgendaPinchCatcher(
                 enabled: tabActive && mode != .list,
+                began: {
+                    pinchEnd?.cancel()
+                    if !pinching { pinching = true }
+                },
                 changed: { scale, unit in
                     guard !stepping else { return }
                     feedback.anchor = unit
@@ -309,7 +318,15 @@ struct AgendaView: View {
                     feedback.scale = min(max(1 + (scale - 1) * 0.25, 0.95), 1.05)
                 },
                 stepped: { out, point, unit in zoom(out: out, at: point, unit: unit) },
-                ended: { withAnimation(.snappy(duration: 0.25)) { feedback.scale = 1 } })
+                ended: { stepped in
+                    if !stepped { withAnimation(.snappy(duration: 0.25)) { feedback.scale = 1 } }
+                    pinchEnd?.cancel()
+                    pinchEnd = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(300))
+                        guard !Task.isCancelled else { return }
+                        pinching = false
+                    }
+                })
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { targets.size = $0 }
         .accessibilityElement(children: .contain)
@@ -324,6 +341,7 @@ struct AgendaView: View {
                 let anchor = targets.months[month].map { targets.unit(CGPoint(x: $0.midX, y: $0.midY)) } ?? .center
                 step(out: false, anchor: anchor) { openMonth(month) }
             }
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("agendaYear")
         case .month:
             AgendaMonthScroll(
@@ -335,6 +353,7 @@ struct AgendaView: View {
                         mode = .day
                     }
                 })
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("agendaMonth")
         case .threeDays:
             AgendaDayGrid(
@@ -344,6 +363,7 @@ struct AgendaView: View {
                     creatingAt = start
                     creating = true
                 })
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("agendaThreeDays")
         case .day:
             AgendaDayView(
@@ -354,6 +374,7 @@ struct AgendaView: View {
                     creating = true
                 },
                 refresh: { await sync() })
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("agendaDay")
         case .list:
             list

@@ -1,0 +1,167 @@
+import SwiftUI
+import UIKit
+
+/// What the signed-in shell (the bar of Courrier / Agenda / Contacts) shares with the screens inside it: the
+/// scrolling lists tell it they were scrolled down or up, and the bar, the compose button and each screen's own
+/// header follow. docs: ios-mockups/SPEC.md.
+@MainActor @Observable
+final class ShellChrome {
+    /// Set by a list through `reportsScroll()`: true while the user reads down, false once they scroll back up.
+    var scrolledDown = false
+    /// Courrier's badge: the unread messages of the inboxes.
+    var unread = 0
+    /// Agenda's badge: today's events.
+    var todayEvents = 0
+    /// Screens drawn over the bar (a message, a search, a contact): each names itself while it is up.
+    private(set) var covers: Set<String> = []
+
+    var barVisible: Bool { !scrolledDown && covers.isEmpty }
+
+    func cover(_ key: String, _ on: Bool) {
+        if on { covers.insert(key) } else { covers.remove(key) }
+    }
+}
+
+extension View {
+    /// Tells the shell when this scrolling list moves down or up (the bar and the header then hide or return).
+    /// iOS 17 has no scroll geometry callback: the bar stays where it is there.
+    @ViewBuilder func reportsScroll() -> some View {
+        if #available(iOS 18.0, *) {
+            modifier(ScrollReporter())
+        } else {
+            self
+        }
+    }
+
+    /// While `on`, a screen of this tab covers the bar (a pushed message, a search).
+    func coversShellBar(_ key: String, _ on: Bool) -> some View {
+        modifier(BarCover(key: key, on: on))
+    }
+}
+
+private struct BarCover: ViewModifier {
+    @Environment(ShellChrome.self) private var chrome: ShellChrome?
+    let key: String
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: on, initial: true) { _, now in chrome?.cover(key, now) }
+            .onDisappear { chrome?.cover(key, false) }
+    }
+}
+
+@available(iOS 18.0, *)
+private struct ScrollReporter: ViewModifier {
+    @Environment(ShellChrome.self) private var chrome: ShellChrome?
+    /// Where the last change of direction happened: a move of 24 pt from there flips the state, so a small
+    /// jitter or the rubber band does not.
+    @State private var anchor: CGFloat = 0
+    @State private var last: CGFloat = 0
+
+    private struct Metrics: Equatable {
+        var offset: CGFloat
+        var maxOffset: CGFloat
+    }
+
+    func body(content: Content) -> some View {
+        content.onScrollGeometryChange(for: Metrics.self) { geometry in
+            let top = geometry.contentOffset.y + geometry.contentInsets.top
+            let travel = geometry.contentSize.height - geometry.containerSize.height + geometry.contentInsets.bottom
+            return Metrics(offset: top, maxOffset: travel)
+        } action: { _, now in
+            guard let chrome else { return }
+            // At the top (and while the pull to refresh stretches it) everything is shown.
+            if now.offset <= 8 {
+                anchor = now.offset
+                last = now.offset
+                if chrome.scrolledDown { chrome.scrolledDown = false }
+                return
+            }
+            // The rubber band at the bottom is not a scroll back.
+            if now.offset > now.maxOffset { return }
+            let down = now.offset > last
+            last = now.offset
+            if down != chrome.scrolledDown {
+                if abs(now.offset - anchor) > 24 { chrome.scrolledDown = down; anchor = now.offset }
+            } else {
+                anchor = now.offset
+            }
+        }
+    }
+}
+
+extension Color {
+    /// The chosen tab's capsule: #2a2e36 on the dark bar, the `selected` token on the light one.
+    static let barCapsule = Color(
+        uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark ? UIColor(hex: "#2a2e36") : UIColor.token(.selected)
+        })
+}
+
+/// The docked bar of the mockups: three equal columns, icons only, the chosen one on a capsule, badges like Gmail's.
+struct ShellBar: View {
+    @Binding var tab: MainView.Tab
+    let unread: Int
+    let todayEvents: Int
+
+    static let contentHeight: CGFloat = 58
+
+    private struct Item: Identifiable {
+        let tab: MainView.Tab
+        let symbol: String
+        let label: String
+        let badge: Int
+        var id: MainView.Tab { tab }
+    }
+
+    var body: some View {
+        let items = [
+            Item(tab: .mail, symbol: "envelope", label: String(localized: "Courrier"), badge: unread),
+            Item(tab: .agenda, symbol: "calendar", label: String(localized: "Agenda"), badge: todayEvents),
+            Item(tab: .contacts, symbol: "person.2", label: String(localized: "Contacts"), badge: 0),
+        ]
+        HStack(spacing: 0) {
+            ForEach(items) { item in
+                Button { tab = item.tab } label: {
+                    let active = tab == item.tab
+                    Image(systemName: item.symbol)
+                        .font(.system(size: 24, weight: .regular))
+                        .foregroundStyle(active ? Color.ink : Color.ink2)
+                        .frame(width: 72, height: 40)
+                        .background(active ? Color.barCapsule : Color.clear, in: Capsule())
+                        .overlay(alignment: .topTrailing) {
+                            if item.badge > 0 { Badge(count: item.badge).offset(x: 6, y: -2) }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 56)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(item.label)
+                .accessibilityValue(item.badge > 0 ? "\(item.badge)" : "")
+                .accessibilityAddTraits(tab == item.tab ? .isSelected : [])
+                .accessibilityIdentifier("tab-\(item.tab.rawValue)")
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 2)
+        .frame(height: Self.contentHeight)
+        .background(Color.surfaceRaised.ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) { RowDivider() }
+    }
+
+    private struct Badge: View {
+        let count: Int
+
+        var body: some View {
+            Text(count > 99 ? "99+" : "\(count)")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Color.onAccent)
+                .padding(.horizontal, 6)
+                .frame(minWidth: 20, minHeight: 20)
+                .background(Color.info, in: Capsule())
+                .overlay(Capsule().stroke(Color.surfaceRaised, lineWidth: 2))
+                .fixedSize()
+        }
+    }
+}

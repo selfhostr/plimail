@@ -8,8 +8,14 @@ import SwiftUI
 struct ScreenTitle: View {
     let text: String
     var identifier: String?
-    /// 30 pt at the default text size (the mockups), larger with the user's Dynamic Type setting.
-    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 30
+    /// 30 pt at the default text size, larger with the user's Dynamic Type setting.
+    @ScaledMetric private var size: CGFloat
+
+    init(text: String, identifier: String? = nil, size: CGFloat = 30) {
+        self.text = text
+        self.identifier = identifier
+        _size = ScaledMetric(wrappedValue: size, relativeTo: .largeTitle)
+    }
 
     var body: some View {
         Text(text)
@@ -173,29 +179,73 @@ struct IconButton: View {
     }
 }
 
-/// The floating button at the bottom right ("Écrire", "Nouvel événement").
+/// The new-thing button at the bottom right ("Nouveau message", "Nouvel événement", "Nouveau contact"): a rounded
+/// rectangle with its symbol and label, above the bar. When the list scrolls down it shrinks, animated, to the
+/// 56 pt symbol alone and drops to the bottom with the bar; scrolling back up brings the label back. Without a
+/// `title` it is the 56 pt square at all times.
 struct FloatingButton: View {
     let symbol: String
     let title: String?
     let label: String
+    var expanded: Bool?
     let action: () -> Void
+    @Environment(ShellChrome.self) private var chrome: ShellChrome?
+    @State private var titleWidth: CGFloat = 0
+
+    init(symbol: String, title: String?, label: String, expanded: Bool? = nil, action: @escaping () -> Void) {
+        self.symbol = symbol
+        self.title = title
+        self.label = label
+        self.expanded = expanded
+        self.action = action
+    }
+
+    private var showsTitle: Bool { title != nil && (expanded ?? !(chrome?.scrolledDown ?? false)) }
+
+    /// Above the bar while it is shown; at the bottom, over the home indicator's margin, when it is hidden.
+    private var bottomInset: CGFloat {
+        guard let chrome else { return 16 }
+        return chrome.barVisible ? ShellBar.contentHeight + 16 : 6
+    }
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: symbol).plimailFont(18, weight: .semibold)
-                if let title { Text(title).plimailFont(15, weight: .semibold) }
+            HStack(spacing: 0) {
+                Image(systemName: symbol).font(.system(size: 22, weight: .semibold))
+                if let title {
+                    Text(title)
+                        .plimailFont(15, weight: .semibold)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .background(
+                            GeometryReader { proxy in Color.clear.preference(key: TitleWidthKey.self, value: proxy.size.width) }
+                        )
+                        .padding(.leading, 10)
+                        .frame(width: showsTitle ? titleWidth + 10 : 0, alignment: .leading)
+                        .clipped()
+                        .opacity(showsTitle ? 1 : 0)
+                }
             }
-            .padding(.horizontal, title == nil ? 0 : 20)
-            .frame(minWidth: title == nil ? 56 : nil, minHeight: title == nil ? 56 : 52)
+            .onPreferenceChange(TitleWidthKey.self) { titleWidth = $0 }
+            .padding(.leading, showsTitle ? 16 : 17)
+            .padding(.trailing, showsTitle ? 20 : 17)
+            .frame(height: 56)
             .foregroundStyle(Color.onPrimary)
-            .background(Color.primaryFill, in: Capsule())
-            .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
+            .background(Color.primaryFill, in: RoundedRectangle(cornerRadius: 18))
+            .shadow(color: .black.opacity(0.55), radius: 8, y: 6)
         }
+        .buttonStyle(.plain)
         .accessibilityLabel(label)
         .padding(.trailing, 16)
-        .padding(.bottom, 16)
+        .padding(.bottom, bottomInset)
+        .animation(.easeInOut(duration: 0.22), value: showsTitle)
+        .animation(.easeInOut(duration: 0.22), value: bottomInset)
     }
+}
+
+private struct TitleWidthKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 /// The message at the bottom of the screen, with "Annuler" when the action can be undone.

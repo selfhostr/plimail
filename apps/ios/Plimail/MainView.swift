@@ -3,51 +3,53 @@ import PlimailPush
 import SwiftUI
 import UIKit
 
-/// The signed-in app: the tab bar of the mockups (Courrier, Agenda, Tâches when on, Réglages), the composer that any
-/// screen can open, and the toast.
+/// The signed-in app: Courrier, Agenda and Contacts under the docked bar of the mockups (`ShellBar`), the composer
+/// that any screen can open, and the toast. Réglages is reached from the mailboxes menu, Tâches from Réglages.
 struct MainView: View {
     enum Tab: String, Hashable {
-        case mail, agenda, tasks, settings
+        case mail, agenda, contacts, tasks, settings
     }
 
     @State private var store: MailStore
     @State private var assistant = AIAvailability.shared
+    @State private var chrome = ShellChrome()
     @State private var tab = Self.startTab()
-    /// Réglages › Tâches on the web (`tasksEnabled`, off by default); the last answer is kept so the tab does not
-    /// jump in when the server answers.
-    @State private var tasksOn = UserDefaults.standard.bool(forKey: "tasksEnabled")
+    /// The tabs opened so far: each is built on its first visit and kept, with its place in the list.
+    @State private var visited: Set<Tab> = [Self.startTab()]
     @Environment(\.scenePhase) private var scenePhase
 
     init(client: PlimailClient, user: User, sample: SampleData? = nil) {
         _store = State(initialValue: MailStore(client: client, user: user, sample: sample))
-        Self.styleTabBar()
     }
 
     var body: some View {
-        TabView(selection: $tab) {
-            InboxView()
-                .tabItem { Label("Courrier", systemImage: "envelope") }
-                .tag(Tab.mail)
-            AgendaView()
-                .tabItem { Label("Agenda", systemImage: "calendar") }
-                .tag(Tab.agenda)
-            if tasksOn {
-                TasksView(store: store)
-                    .tabItem { Label("Tâches", systemImage: "checklist") }
-                    .tag(Tab.tasks)
-            }
-            SettingsView()
-                .tabItem { Label("Réglages", systemImage: "gearshape") }
-                .tag(Tab.settings)
+        ZStack {
+            page(.mail) { InboxView() }
+            page(.agenda) { AgendaView() }
+            page(.contacts) { ContactsView() }
         }
+        .background(Color.canvas.ignoresSafeArea())
+        .overlay(alignment: .bottom) {
+            if chrome.barVisible {
+                ShellBar(tab: $tab, unread: chrome.unread, todayEvents: chrome.todayEvents)
+                    .transition(.move(edge: .bottom))
+            }
+        }
+        .animation(.easeInOut(duration: 0.22), value: chrome.barVisible)
+        .environment(chrome)
         .tint(Color.ink)
         .task(id: scenePhase) { await refreshTasksOn() }
+        .task(id: store.revision) { await refreshBadges() }
         // The server's live updates while the app is on screen: a delete or a read on the computer shows here too.
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             await store.followServer()
         }
-        .onChange(of: tab) { _, next in UserDefaults.standard.set(next.rawValue, forKey: "startTab") }
+        .onChange(of: tab) { _, next in
+            UserDefaults.standard.set(next.rawValue, forKey: "startTab")
+            visited.insert(next)
+            chrome.scrolledDown = false
+        }
         .environment(store)
         .environment(\.timeFormat, store.preferences.timeFormat)
         .sheet(item: $store.compose) { request in
@@ -58,8 +60,8 @@ struct MainView: View {
         .overlay(alignment: .bottom) {
             if let toast = store.toast {
                 ToastView(toast: toast) { store.undoToast() }
-                    // Above the tab bar (the floating one of iOS 26 stands about 62 pt high), never over it.
-                    .padding(.bottom, 76)
+                    // Above the bar while it is shown, never over it.
+                    .padding(.bottom, chrome.barVisible ? ShellBar.contentHeight + 8 : 8)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .id(toast.id)
             }
@@ -77,12 +79,12 @@ struct MainView: View {
         }
         // A tapped notification opens its message in the mail tab (InboxView).
         .onChange(of: PushCenter.shared.opening, initial: true) { _, link in
-            if link != nil { tab = .mail }
+            if link != nil { select(.mail) }
         }
         // A tapped widget opens its tab.
         .onChange(of: WidgetRoute.shared.tab, initial: true) { _, requested in
             guard let requested else { return }
-            tab = requested
+            select(requested)
             WidgetRoute.shared.tab = nil
         }
         // Once the list has drawn: the first message opened then does not wait for WebKit to start.
@@ -93,18 +95,60 @@ struct MainView: View {
         }
     }
 
-    /// The tab the app was left on; the tasks tab only while tasks are on.
-    private static func startTab() -> Tab {
-        let tab = Tab(rawValue: UserDefaults.standard.string(forKey: "startTab") ?? "") ?? Tab.mail
-        return tab == .tasks && !UserDefaults.standard.bool(forKey: "tasksEnabled") ? .mail : tab
+    /// One tab's screen, kept alive (its list, its place in it) while another tab is shown.
+    @ViewBuilder private func page<Content: View>(_ which: Tab, @ViewBuilder _ content: () -> Content) -> some View {
+        if visited.contains(which) {
+            content()
+                .opacity(tab == which ? 1 : 0)
+                .allowsHitTesting(tab == which)
+                .accessibilityHidden(tab != which)
+        }
     }
 
-    /// Whether the user turned tasks on: asked again whenever the app comes back to the front.
+    /// Réglages and Tâches are no longer tabs: a request for them (a widget) shows the mail.
+    private func select(_ requested: Tab) {
+        tab = [.mail, .agenda, .contacts].contains(requested) ? requested : .mail
+    }
+
+    /// The tab the app was left on; Réglages and Tâches are no longer tabs.
+    private static func startTab() -> Tab {
+        let tab = Tab(rawValue: UserDefaults.standard.string(forKey: "startTab") ?? "") ?? Tab.mail
+        return [.mail, .agenda, .contacts].contains(tab) ? tab : .mail
+    }
+
+    /// The badges of the bar: the unread messages of the inboxes, today's events.
+    private func refreshBadges() async {
+        let store = self.store
+        guard scenePhase == .active || store.sample != nil else { return }
+        let calendar = Calendar.current
+        if let sample = store.sample {
+            chrome.unread = sample.mailboxes.values.flatMap { $0 }.filter { $0.role == .inbox }.map { $0.unreadCount ?? 0 }.reduce(0, +)
+            chrome.todayEvents = DayTimeline.count(sample.events, on: .now)
+            return
+        }
+        // After the list's own first reads: the badges can wait.
+        do { try await Task.sleep(for: .seconds(2)) } catch { return }
+        if store.accounts.isEmpty { try? await store.loadAccounts() }
+        var total = 0
+        var read = false
+        for account in store.accounts {
+            guard let boxes = try? await store.mailboxes(accountId: account.id) else { continue }
+            read = true
+            total += boxes.first { $0.role == .inbox }?.unreadCount ?? 0
+        }
+        if read { chrome.unread = total }
+        let start = calendar.startOfDay(for: .now)
+        if let end = calendar.date(byAdding: .day, value: 1, to: start),
+            let events = try? await store.client.events(from: start, to: end)
+        {
+            chrome.todayEvents = DayTimeline.count(events, on: start)
+        }
+    }
+
+    /// Whether the user turned tasks on (Réglages shows the row): asked again whenever the app comes back to the front.
     private func refreshTasksOn() async {
         guard scenePhase == .active, store.sample == nil, let enabled = try? await store.client.tasksEnabled() else { return }
         UserDefaults.standard.set(enabled, forKey: "tasksEnabled")
-        tasksOn = enabled
-        if !enabled, tab == .tasks { tab = .mail }
     }
 
     private struct ToastFeel: Equatable {
@@ -117,22 +161,6 @@ struct MainView: View {
             isError = toast.isError
             canUndo = toast.canUndo
         }
-    }
-
-    /// The bar of the mockups: the surface ground, a line on top, the ink for the chosen tab, grey for the others.
-    private static func styleTabBar() {
-        let appearance = UITabBarAppearance()
-        appearance.configureWithOpaqueBackground()
-        appearance.backgroundColor = UIColor.token(.surface)
-        appearance.shadowColor = UIColor.token(.line)
-        for layout in [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance, appearance.compactInlineLayoutAppearance] {
-            layout.normal.iconColor = UIColor.token(.ink2)
-            layout.normal.titleTextAttributes = [.foregroundColor: UIColor.token(.ink2)]
-            layout.selected.iconColor = UIColor.token(.ink)
-            layout.selected.titleTextAttributes = [.foregroundColor: UIColor.token(.ink)]
-        }
-        UITabBar.appearance().standardAppearance = appearance
-        UITabBar.appearance().scrollEdgeAppearance = appearance
     }
 }
 

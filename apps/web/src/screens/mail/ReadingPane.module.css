@@ -54,19 +54,6 @@
   gap: var(--space-4) var(--space-6);
 }
 
-.avatar {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-round);
-  background: var(--c-line-strong);
-  font-size: 16px;
-  font-weight: var(--fw-semibold);
-}
-
 .who {
   display: flex;
   flex: 1 1 10rem;
@@ -611,11 +598,6 @@
   .article {
     gap: var(--space-8);
     padding: var(--space-8) var(--space-10);
-  }
-
-  .avatar {
-    width: 32px;
-    height: 32px;
   }
 
   .sender {

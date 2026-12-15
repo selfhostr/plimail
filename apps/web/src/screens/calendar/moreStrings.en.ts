@@ -58,6 +58,7 @@ export const tc: Shape<typeof fc> = {
     subscribeAction: 'Subscribe',
     save: 'Save',
     cancel: 'Cancel',
+    customColor: 'Other color',
     colorOf: (name: string) => `Color of ${name}`,
     deleteTitle: 'Delete this calendar?',
     deleteText: (name: string) => `“${name}” and all its events will be deleted. This cannot be undone.`,

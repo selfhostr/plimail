@@ -41,10 +41,13 @@ test.describe('reading pane', () => {
     });
   });
 
-  test('the assistant menu is there', async ({ page }) => {
+  test('the assistant button opens the column', async ({ page }) => {
     await page.goto('/mail?m=00000000-0000-4000-8000-000000007001');
-    await page.getByRole('button', { name: 'Assistant IA' }).click();
-    await expect(page.getByRole('dialog', { name: 'Assistant IA' })).toBeVisible();
+    await page
+      .locator('aside')
+      .getByRole('button', { name: /^Assistant/ })
+      .click();
+    await expect(page.getByRole('region', { name: 'Assistant' })).toBeVisible();
   });
 
   test('a calendar file offers "Ajouter à l\'agenda" and opens the import', async ({ page }) => {

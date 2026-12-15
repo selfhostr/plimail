@@ -111,6 +111,20 @@ export function senderLabel(sender: Sender, ownAddresses: ReadonlySet<string>): 
 }
 
 /**
+ * The address a list row's avatar stands for. For mail the user sent it is the first recipient who is not the
+ * user (their own domain's favicon would be the same on every row of Envoyés); otherwise the sender.
+ */
+export function avatarEmail(
+  sender: string | null,
+  to: readonly { email: string }[] | null | undefined,
+  ownAddresses: ReadonlySet<string>,
+): string | null {
+  if (!sender || !ownAddresses.has(sender.trim().toLowerCase())) return sender;
+  const other = (to ?? []).find((a) => a.email.trim() && !ownAddresses.has(a.email.trim().toLowerCase()));
+  return other?.email.trim() ?? sender;
+}
+
+/**
  * The name a list row shows. Mail the user sent shows who it went to ("Mathieu, Sophie"), not "Moi": in Envoyés
  * every row would otherwise read the same. Mail sent only to the user's own addresses stays "Moi".
  */

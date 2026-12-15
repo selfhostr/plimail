@@ -22,7 +22,7 @@ import { xt } from './actions/strings.ts';
 import { type Target, targetOf } from './actions/target.ts';
 import type { Row } from './cache.ts';
 import { Favicon } from './Favicon.tsx';
-import { fullDate, participants, rowLabel, rowTime } from './format.ts';
+import { avatarEmail, fullDate, participants, rowLabel, rowTime } from './format.ts';
 import { IconCheck, IconConversation, IconForward, IconReply, IconReplyAll } from './icons.tsx';
 import type { Entry, Item } from './items.ts';
 import { isListKey } from './keyboard.ts';
@@ -334,7 +334,7 @@ const ItemView = memo(function ItemView({ item, shared, ...state }: ViewProps) {
               ? t.snooze.until(snoozeWhen(new Date(item.row.snooze_until)))
               : rowTime(item.row.date, shared.now)
           }
-          email={rowEmail(item.row)}
+          email={rowEmail(item.row, shared.ownAddresses)}
           unread={item.unread}
           attachments={item.row.has_attachments}
           handled={handledOf(item.row)}
@@ -378,8 +378,13 @@ function rowThreadId(row: Row): string | null {
   return 'thread_id' in row && typeof row.thread_id === 'string' ? row.thread_id : null;
 }
 
-function rowEmail(row: Row): string | null {
-  return ('reply_from_email' in row ? row.reply_from_email : null) ?? row.from_email;
+/**
+ * The address whose avatar the row wears: the sender's, or the first recipient's when the message is ours (the
+ * Sent folder), whose own domain says nothing. A thread keeps the sender of its newest message.
+ */
+function rowEmail(row: Row, own: ReadonlySet<string>): string | null {
+  const sender = ('reply_from_email' in row ? row.reply_from_email : null) ?? row.from_email;
+  return avatarEmail(sender, row.to_addresses, own);
 }
 
 function rowSubject(row: Row): string {

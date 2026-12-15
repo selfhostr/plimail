@@ -306,7 +306,7 @@ describe('the foot', () => {
       'Barre de mise en forme',
       'Joindre un fichier',
       'Emoji',
-      "Rédiger avec l'IA",
+      'Assistant IA',
       'Options du message',
       'Envoyer',
       'Autres façons d’envoyer',

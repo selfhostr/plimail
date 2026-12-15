@@ -58,6 +58,7 @@ export const tc: Shape<typeof fc> = {
     subscribeAction: 'Abonnieren',
     save: 'Speichern',
     cancel: 'Abbrechen',
+    customColor: 'Andere Farbe',
     colorOf: (name: string) => `Farbe von ${name}`,
     deleteTitle: 'Diesen Kalender löschen?',
     deleteText: (name: string) =>

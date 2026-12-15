@@ -1,10 +1,13 @@
 // The assistant in Écrire: the AI button at the foot of the window opens the menu, whose first entry opens the
 // Assistant column about the draft (dock.ts, the one conversation panel of the app), and whose other entries
-// rewrite what is written (Améliorer, Raccourcir, Corriger, Changer le ton) or write from a few words. Nothing
+// rewrite what is written (Améliorer, Raccourcir, Corriger) or write from a few words. Nothing
 // replaces the user's text until they press Remplacer or Insérer.
-import type { AiRunInput, Tone, WriteAction } from '@plimail/contract';
+import type { AiRunInput, WriteAction } from '@plimail/contract';
 import { Button } from '@plimail/ui';
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { Button as AriaButton } from 'react-aria-components';
+import { Tip } from '../compose/Formatting.tsx';
+import { IconSparkle } from '../compose/icons.tsx';
 import { AiMenu, type AiMenuItem, assistantItem } from './AiMenu.tsx';
 import type { ChatContext } from './chat.ts';
 import { type DockCompose, useAssistantDock } from './dock.ts';
@@ -18,16 +21,6 @@ export const writeItems = (): readonly AiMenuItem[] => [
   { id: 'improve', glyph: '✦', ...ta.write.improve },
   { id: 'shorten', glyph: '−', ...ta.write.shorten },
   { id: 'fix', glyph: '✓', ...ta.write.fix },
-  {
-    id: 'tone',
-    glyph: '≈',
-    ...ta.write.tone,
-    children: (Object.keys(ta.tones) as Tone[]).map((tone) => ({
-      id: `tone:${tone}`,
-      glyph: '·',
-      label: ta.tones[tone],
-    })),
-  },
 ];
 
 /** Plain text as the editor's document: one paragraph per line, every character kept as text. */
@@ -71,6 +64,7 @@ export function useComposeAssistant(
     chatContext: () => latest.current.chatContext(),
     replace: (text) => latest.current.replace(text),
     insert: (text) => latest.current.insert(text),
+    anchor: () => paneOf(key)?.closest<HTMLElement>('[data-compose-window]') ?? null,
   });
 
   const act = (action: WriteAction, options?: AiRunInput['options']) => {
@@ -79,15 +73,19 @@ export function useComposeAssistant(
 
   const menu = (
     <AiMenu
-      label={ta.composeButton}
-      shownLabel={ta.aiButton}
-      className={triggerClassName}
+      label={ta.assistant}
+      renderTrigger={(props) => (
+        <Tip label={ta.assistant}>
+          <AriaButton {...props} className={triggerClassName}>
+            <IconSparkle />
+          </AriaButton>
+        </Tip>
+      )}
       field={{ label: ta.draftLabel, placeholder: ta.draftPlaceholder }}
       items={writeItems()}
       onAsk={(prompt) => act('draft', { prompt })}
       onAction={(key) => {
         if (key === 'assistant') useAssistantDock.getState().openIn('compose');
-        else if (key.startsWith('tone:')) act('tone', { tone: key.slice(5) as Tone });
         else if (key === 'improve' || key === 'shorten' || key === 'fix') act(key);
       }}
     />
@@ -95,7 +93,8 @@ export function useComposeAssistant(
 
   let panel: ReactNode = null;
   if (state.status !== 'idle') {
-    const action = state.input.action as WriteAction;
+    // `tone` is still a write action of the API, but Écrire no longer offers it.
+    const action = state.input.action as Exclude<WriteAction, 'tone'>;
     const done = state.status === 'done' ? state.result : null;
     const hasText = latest.current.getText().trim() !== '';
     panel = (
@@ -134,7 +133,12 @@ export function useComposeAssistant(
     );
   }
 
-  return { menu, panel };
+  return { menu, panel, key };
+}
+
+/** The form that published the draft under this key (ComposePane marks itself with it). */
+function paneOf(key: string): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`[data-assistant-for="${CSS.escape(key)}"]`);
 }
 
 /** Écrire lends its draft to the column for as long as it is open. */
@@ -150,6 +154,7 @@ function usePublishDockCompose(compose: DockCompose | null) {
       chatContext: () => read()?.chatContext() ?? { draft: null, replyTo: null },
       replace: (text) => read()?.replace(text),
       insert: (text) => read()?.insert(text),
+      anchor: () => read()?.anchor() ?? null,
     });
     return () => {
       if (useAssistantDock.getState().compose?.key === key) useAssistantDock.getState().setCompose(null);

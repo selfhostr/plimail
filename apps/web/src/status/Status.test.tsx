@@ -73,7 +73,7 @@ describe('account in error', () => {
     const url = new URL(href, 'http://x');
     expect(url.pathname).toBe('/oauth/google');
     expect(url.searchParams.get('accountId')).toBe(broken.id);
-    expect(url.searchParams.get('user')).toBeTruthy();
+    expect(url.searchParams.has('user')).toBe(false);
   });
 
   it('shows nothing for healthy accounts', async () => {

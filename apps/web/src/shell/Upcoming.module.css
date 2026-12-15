@@ -123,10 +123,12 @@
   font-size: var(--fs-md);
 }
 
-.bar {
+.dot {
   flex-shrink: 0;
-  width: 3px;
-  border-radius: 2px;
+  width: 8px;
+  height: 8px;
+  margin-top: 4px;
+  border-radius: var(--radius-round);
   background: var(--event-color, var(--c-ink-2));
 }
 

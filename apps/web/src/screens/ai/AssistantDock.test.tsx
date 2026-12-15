@@ -1,5 +1,6 @@
-// The Assistant column: at the right of every screen, opened from the first entry of the AI menu, it talks about
-// the message open, one conversation per message, and turns an answer into a reply only on its button.
+// The Assistant column: at the right of every screen, opened from the Assistant button of the left column, it talks
+// about the message open, keeps one conversation whatever it is about, and turns an answer into a reply only on its
+// button.
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -9,7 +10,7 @@ import { id } from '../../mocks/fixtures.ts';
 import * as mail from '../../mocks/mailFixtures.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { currentSession, useCompose } from '../compose/store.ts';
-import { DOCK_MAX_CONVERSATIONS, loadConversation, resetDock, saveConversation } from './dock.ts';
+import { loadConversation, resetDock, saveConversation } from './dock.ts';
 
 const thread = id(7001);
 const opener = id(7003);
@@ -37,6 +38,7 @@ beforeEach(() => {
 });
 afterEach(() => setChatPace(10));
 
+const sidebarName = /^Assistant(?! IA)/;
 const reading = () => screen.getByRole('region', { name: 'Lecture' });
 const dock = () => screen.findByRole('region', { name: 'Assistant' });
 const field = (panel: HTMLElement) =>
@@ -45,14 +47,10 @@ const field = (panel: HTMLElement) =>
 async function openOn(path: string) {
   const view = await renderApp(path);
   await within(reading()).findByRole('heading', { name: 'Re: shadow run G3' });
-  // No Assistant button of its own: the column is the first entry of the AI menu.
-  expect(within(reading()).queryByRole('button', { name: 'Assistant' })).toBeNull();
-  const toggle = await within(reading()).findByRole('button', { name: 'Assistant IA' });
+  // No Assistant button in the reader: the one way in is the button of the left column.
+  expect(within(reading()).queryByRole('button', { name: /Assistant/ })).toBeNull();
+  const toggle = await screen.findByRole('button', { name: sidebarName });
   await userEvent.click(toggle);
-  const menu = await screen.findByRole('dialog', { name: 'Assistant IA' });
-  const first = (await within(menu).findAllByRole('menuitem'))[0] as HTMLElement;
-  expect(first.textContent).toMatch(/^❝Assistant/);
-  await userEvent.click(first);
   const panel = await dock();
   expect(panel.id).toBe('assistant-dock');
   return { ...view, panel, toggle };
@@ -75,38 +73,26 @@ describe('the Assistant column', () => {
     ]);
   });
 
-  it('keeps one conversation per message: another message starts afresh, coming back finds it', async () => {
+  it('keeps one conversation whatever message is open, and reads the message selected at each request', async () => {
     const { panel, router } = await openOn(`/mail?m=${thread}`);
     await userEvent.type(field(panel), 'Résume ce fil{Enter}');
     await within(panel).findByText(/Je lis le message ouvert et son fil/);
 
     await act(() => router.history.push(`/mail?m=${opener}`));
-    await waitFor(() =>
-      expect(screen.getByRole('region', { name: 'Assistant' }).textContent).not.toMatch(/Résumé du fil/),
-    );
-    const other = screen.getByRole('region', { name: 'Assistant' });
-    // Moving through the list does not pull the caret into the column.
-    expect(document.activeElement).not.toBe(field(other));
-    await userEvent.type(field(other), 'Propose une réponse{Enter}');
-    await within(other).findByRole('button', { name: 'Répondre avec ce texte' });
+    const same = await dock();
+    // The history is the same: what was said is still there, and the caret stays where it was.
+    await within(same).findByText(/Résumé du fil/);
+    expect(document.activeElement).not.toBe(field(same));
+    await userEvent.type(field(same), 'Et celui-ci ?{Enter}');
+    await waitFor(() => expect(chatRequests).toHaveLength(2));
     expect(chatRequests.at(-1)?.context.message).toEqual({ messageId: opener });
-    expect(chatRequests.at(-1)?.messages).toHaveLength(1);
+    expect(chatRequests.at(-1)?.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
 
-    await act(() => router.history.push(`/mail?m=${thread}`));
-    const back = screen.getByRole('region', { name: 'Assistant' });
-    await within(back).findByText(/Résumé du fil/);
-    expect(within(back).queryByText(/Je valide/)).toBeNull();
-    // The conversation goes on: the next request carries what was said about this message.
-    await userEvent.type(field(back), 'Et pour moi ?{Enter}');
-    await waitFor(() =>
-      expect(chatRequests.at(-1)?.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user']),
-    );
-
-    // Nouvelle conversation forgets it.
-    await within(back).findAllByRole('button', { name: 'Répondre avec ce texte' });
-    await userEvent.click(within(back).getByRole('button', { name: 'Nouvelle conversation' }));
-    expect(within(back).queryByText(/Résumé du fil/)).toBeNull();
-    expect(loadConversation(thread)).toEqual([]);
+    // Nouvelle conversation forgets it, for every message.
+    await userEvent.click(within(await dock()).getByRole('button', { name: 'Nouvelle conversation' }));
+    expect(within(await dock()).queryByText(/Résumé du fil/)).toBeNull();
+    expect(loadConversation()).toEqual([]);
+    expect(loadConversation()).toEqual([]);
   });
 
   it('turns an answer into a reply to the open message only on its button', async () => {
@@ -156,27 +142,25 @@ describe('the Assistant column', () => {
     expect(chatRequests).toHaveLength(0);
   });
 
-  it('is not offered where the instance offers no assistant', async () => {
+  it('says so where the instance offers no assistant, and sends nothing', async () => {
     resetAiMock({ enabled: false, providers: [] }, 0);
     await renderApp(`/mail?m=${thread}`);
     await within(reading()).findByRole('heading', { name: 'Re: shadow run G3' });
-    await userEvent.click(await within(reading()).findByRole('button', { name: 'Assistant IA' }));
-    const menu = await screen.findByRole('dialog', { name: 'Assistant IA' });
-    await within(menu).findByText("L'assistant IA est désactivé par l'administrateur.");
-    expect(within(menu).queryByRole('menuitem')).toBeNull();
-    expect(screen.queryByRole('button', { name: "Chercher avec l'IA" })).toBeNull();
+    await userEvent.click(await screen.findByRole('button', { name: sidebarName }));
+    const panel = await dock();
+    await within(panel).findByText("L'assistant IA est désactivé par l'administrateur.");
+    expect(within(panel).queryByRole('textbox')).toBeNull();
+    expect(chatRequests).toHaveLength(0);
   });
 });
 
 describe('the memory of the conversations', () => {
-  it('keeps the newest ones only, per user and per message, and forgets an emptied one', () => {
-    for (let i = 0; i <= DOCK_MAX_CONVERSATIONS; i++) {
-      saveConversation(`m${i}`, [{ role: 'user', content: String(i) }]);
-    }
-    expect(loadConversation('m0')).toEqual([]);
-    expect(loadConversation(`m${DOCK_MAX_CONVERSATIONS}`)).toHaveLength(1);
-    saveConversation('m1', []);
-    expect(loadConversation('m1')).toEqual([]);
+  it('is one conversation for every context, and forgets it once emptied', () => {
+    saveConversation([{ role: 'user', content: 'a' }]);
+    expect(loadConversation()).toEqual([{ role: 'user', content: 'a' }]);
+    expect(loadConversation()).toHaveLength(1);
+    saveConversation([]);
+    expect(loadConversation()).toEqual([]);
   });
 });
 

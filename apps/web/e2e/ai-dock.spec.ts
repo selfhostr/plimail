@@ -1,4 +1,4 @@
-// The Assistant column: the first entry of the reading pane's AI menu opens a column at the right of the window, the
+// The Assistant column: the Assistant button of the left column opens a column at the right of the window, the
 // answers stream from the MSW fixture (mocks/aiChat.ts, no provider is called) about the message open, each
 // message keeps its own conversation, and an answer becomes a reply only on Répondre avec ce texte.
 import { mkdirSync } from 'node:fs';
@@ -21,13 +21,15 @@ async function openMessage(page: Page, id = THREAD) {
   return page.getByRole('region', { name: 'Lecture' });
 }
 
-/** The first entry of the AI menu, Assistant: there is no Assistant button of its own. */
-async function openAssistant(page: Page, where: ReturnType<Page['getByRole']>) {
-  await expect(where.getByRole('button', { name: 'Assistant', exact: true })).toHaveCount(0);
-  await where.getByRole('button', { name: 'Assistant IA' }).click();
-  const first = page.getByRole('dialog', { name: 'Assistant IA' }).getByRole('menuitem').first();
-  await expect(first).toContainText('Assistant');
-  await first.click();
+/** The Assistant button at the foot of the left column: the one way in (there is none in the reader). */
+async function openAssistant(page: Page) {
+  await expect(
+    page.getByRole('region', { name: 'Lecture' }).getByRole('button', { name: /Assistant/ }),
+  ).toHaveCount(0);
+  await page
+    .locator('aside')
+    .getByRole('button', { name: /^Assistant/ })
+    .click();
 }
 
 async function axe(page: Page) {
@@ -44,7 +46,7 @@ test('the Assistant column talks about the open message, keeps its conversation,
 }) => {
   await page.addInitScript(() => localStorage.setItem('plimail.mock.chatPaceMs', '40'));
   const reading = await openMessage(page);
-  await openAssistant(page, reading);
+  await openAssistant(page);
   const dock = page.getByRole('region', { name: 'Assistant' });
   await expect(dock).toBeVisible();
   await expect(dock).toContainText('À propos de « Re: shadow run G3 »');
@@ -71,12 +73,12 @@ test('the Assistant column talks about the open message, keeps its conversation,
   await page.mouse.move(0, 899);
   await page.screenshot({ path: join(shots, 'assistant-column.png') });
 
-  // Another message of the list: a conversation of its own. Back to the first: its conversation is there.
+  // Another message of the list: the same history goes on, about the message now open.
   const list = page.getByRole('region', { name: 'Liste des mails' });
   await list.locator(`a[href*="${BANK}"]`).first().click();
   await expect(dock).toBeVisible();
   await expect(dock).toContainText("À propos de « Calendrier de l'Avent »");
-  await expect(dock.getByText(/Résumé du fil/)).toHaveCount(0);
+  await expect(dock.getByText(/Résumé du fil/)).toHaveCount(1);
   await expect(field).not.toBeFocused();
   await list.locator(`a[href*="${THREAD}"]`).first().click();
   await expect(dock).toContainText('À propos de « Re: shadow run G3 »');
@@ -113,8 +115,8 @@ test('Ctrl J opens the column on any screen and closes it again', async ({ page 
 for (const theme of ['dark', 'light'] as const) {
   test(`axe finds no violation with the Assistant column open and answering (${theme})`, async ({ page }) => {
     await page.addInitScript((t) => localStorage.setItem('plimail.theme', t), theme);
-    const reading = await openMessage(page);
-    await openAssistant(page, reading);
+    await openMessage(page);
+    await openAssistant(page);
     const dock = page.getByRole('region', { name: 'Assistant' });
     await dock.getByRole('button', { name: 'Propose une réponse' }).click();
     await expect(dock.getByRole('button', { name: 'Répondre avec ce texte' })).toBeVisible();

@@ -71,6 +71,12 @@
   background: var(--c-line);
 }
 
+/* A destructive entry (Se déconnecter) in the app's red. */
+.itemDanger,
+.itemDanger svg {
+  color: var(--c-warning-ink);
+}
+
 .item[data-disabled] {
   color: var(--c-ink-3);
   cursor: default;

@@ -139,31 +139,6 @@
   outline-offset: 1px;
 }
 
-.swatches {
-  display: flex;
-  gap: var(--space-4);
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.swatch {
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-round);
-  cursor: pointer;
-}
-
-.swatch[data-on] {
-  outline: 2px solid var(--c-ink);
-  outline-offset: 2px;
-}
-
-.swatch:focus-within {
-  outline: 2px solid var(--c-ink);
-  outline-offset: 2px;
-}
-
 .error {
   margin: 0;
   color: var(--c-warning-ink);

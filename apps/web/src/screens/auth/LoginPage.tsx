@@ -9,7 +9,6 @@ import { api } from '../../app/api.ts';
 import { createError, isUnavailable } from '../../qr/errors.ts';
 import { pkceSupported } from '../../qr/pkce.ts';
 import { qr } from '../../qr/strings.ts';
-import { SignedInUsers } from '../../shell/AccountSwitcher.tsx';
 import s from './Auth.module.css';
 import { AuthPage, Field, Form, FormAlert, Links, Notice } from './AuthLayout.tsx';
 import { loginError, passkeyError } from './errors.ts';
@@ -140,7 +139,6 @@ function PasswordStep({
   return (
     <AuthPage title={a.login.title} hint={a.login.hint}>
       {search.notice ? <Notice>{a.notice[search.notice]}</Notice> : null}
-      <SignedInUsers />
       {passwordOff ? (
         <Notice>{a.login.passwordOff}</Notice>
       ) : (

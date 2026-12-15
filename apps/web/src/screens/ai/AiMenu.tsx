@@ -1,16 +1,8 @@
 // The sparkle button and its menu, as `aiOpen` draws it in docs/design/Main.dc.html: a field to ask
 // anything, then the actions with a hint each. Reading and Écrire share it with their own items.
 import { IconButton, Skeleton } from '@plimail/ui';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import {
-  Button as AriaButton,
-  Dialog,
-  DialogTrigger,
-  Link,
-  Menu,
-  MenuItem,
-  Popover,
-} from 'react-aria-components';
+import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { Dialog, DialogTrigger, Link, Menu, MenuItem, Popover } from 'react-aria-components';
 import { shortcutLabel } from '../../shortcuts/platform.ts';
 import s from './Ai.module.css';
 import { noteOpener } from './dock.ts';
@@ -23,8 +15,6 @@ export type AiMenuItem = {
   glyph: string;
   label: string;
   hint?: string;
-  /** Picking it shows these instead, with a way back. */
-  children?: readonly AiMenuItem[];
 };
 
 /** The menu's first entry, here and in Écrire: the conversation of the Assistant column. */
@@ -36,19 +26,19 @@ export const assistantItem = (): AiMenuItem => ({
 });
 
 type Props = {
-  /** The trigger's name: "Assistant IA" in the reading pane, "Rédiger avec l'IA" in Écrire. */
+  /** The trigger's name: "Assistant IA". */
   label: string;
   field: { label: string; placeholder: string };
   items: readonly AiMenuItem[];
   /** The field was submitted with this text. */
   onAsk: (text: string) => void;
-  /** An item (or one of its children) was picked. */
+  /** An item was picked. */
   onAction: (id: string) => void;
   className?: string;
   /** Where the menu sits under its button: the reading pane's mockup puts it 18 px right of the button. */
   crossOffset?: number;
-  /** A button with its name written ("IA" at the foot of Écrire), the menu opening above it. */
-  shownLabel?: string;
+  /** The caller draws the button (Écrire's own icon button, with its tooltip); the menu then opens above it. */
+  renderTrigger?: (props: { id: string; 'aria-label': string; 'aria-expanded': boolean }) => ReactElement;
 };
 
 export function AiMenu({
@@ -59,22 +49,14 @@ export function AiMenu({
   onAction,
   className,
   crossOffset = 0,
-  shownLabel,
+  renderTrigger,
 }: Props) {
   const [open, setOpen] = useState(false);
   const triggerId = useId();
   return (
     <DialogTrigger isOpen={open} onOpenChange={setOpen}>
-      {shownLabel ? (
-        <AriaButton
-          id={triggerId}
-          aria-label={label}
-          aria-expanded={open}
-          className={[s.labeledTrigger, className].filter(Boolean).join(' ')}
-        >
-          <IconSparkle size="sm" />
-          {shownLabel}
-        </AriaButton>
+      {renderTrigger ? (
+        renderTrigger({ id: triggerId, 'aria-label': label, 'aria-expanded': open })
       ) : (
         <IconButton
           id={triggerId}
@@ -85,7 +67,7 @@ export function AiMenu({
         />
       )}
       <Popover
-        placement={shownLabel ? 'top start' : 'bottom end'}
+        placement={renderTrigger ? 'top start' : 'bottom end'}
         offset={6}
         crossOffset={crossOffset}
         className={s.popover}
@@ -121,60 +103,37 @@ function Content({
 }: Pick<Props, 'field' | 'items' | 'onAsk' | 'onAction'> & { onLeave: () => void }) {
   const settings = useAiSettings();
   const [text, setText] = useState('');
-  const [parent, setParent] = useState<AiMenuItem | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const ready = settings.data?.enabled === true && isConfigured(settings.data);
   // The caret waits in the field, as in the mockup: typing a question is the first thing offered.
   useEffect(() => {
-    if (ready && !parent) input.current?.focus();
-  }, [ready, parent]);
+    if (ready) input.current?.focus();
+  }, [ready]);
 
   const blocked = aiBlocker(settings, onLeave);
   if (blocked) return blocked;
-  const shown = parent?.children ?? items;
   return (
     <>
-      {parent ? null : (
-        <form
-          className={s.ask}
-          onSubmit={(e) => {
-            e.preventDefault();
-            const q = text.trim();
-            if (q) onAsk(q);
-          }}
-        >
-          <input
-            className={s.askInput}
-            aria-label={field.label}
-            placeholder={field.placeholder}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            ref={input}
-            maxLength={2000}
-          />
-        </form>
-      )}
-      <Menu
-        aria-label={parent ? parent.label : ta.assistant}
-        className={s.menu}
-        autoFocus={parent ? 'first' : undefined}
-        onAction={(key) => {
-          const id = String(key);
-          if (id === '__back') return setParent(null);
-          const picked = shown.find((i) => i.id === id);
-          if (picked?.children) return setParent(picked);
-          onAction(id);
+      <form
+        className={s.ask}
+        onSubmit={(e) => {
+          e.preventDefault();
+          const q = text.trim();
+          if (q) onAsk(q);
         }}
       >
-        {parent ? (
-          <MenuItem id="__back" textValue={ta.toneBack} className={s.item}>
-            <span aria-hidden="true" className={s.glyph}>
-              ‹
-            </span>
-            <span className={s.itemText}>{ta.toneBack}</span>
-          </MenuItem>
-        ) : null}
-        {shown.map((x) => (
+        <input
+          className={s.askInput}
+          aria-label={field.label}
+          placeholder={field.placeholder}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          ref={input}
+          maxLength={2000}
+        />
+      </form>
+      <Menu aria-label={ta.assistant} className={s.menu} onAction={(key) => onAction(String(key))}>
+        {items.map((x) => (
           <MenuItem key={x.id} id={x.id} textValue={x.label} className={s.item}>
             <span aria-hidden="true" className={s.glyph}>
               {x.glyph}

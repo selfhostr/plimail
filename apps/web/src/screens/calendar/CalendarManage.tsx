@@ -14,7 +14,9 @@ import {
 import type { Calendar } from '../../app/api.ts';
 import { useCalendars } from '../../app/api.ts';
 import d from './CalendarManage.module.css';
+import { ColorChoice } from './ColorChoice.tsx';
 import { type MenuPoint, PointPopover } from './ContextMenu.tsx';
+import { SWATCHES } from './color.ts';
 import { DefaultReminderDialog } from './DefaultReminderDialog.tsx';
 import { writeError } from './errors.ts';
 import { ImportDialog } from './ImportDialog.tsx';
@@ -34,17 +36,6 @@ function exportCalendar(calendar: Calendar) {
   link.click();
   link.remove();
 }
-
-export const SWATCHES = [
-  '#4b6bff',
-  '#2fd17c',
-  '#f2b033',
-  '#ef5b5b',
-  '#a36bff',
-  '#2cc4d6',
-  '#ff7ab8',
-  '#c9cdd3',
-];
 
 type Dialogue =
   | { kind: 'rename'; calendar: Calendar }
@@ -370,27 +361,11 @@ function FormDialog(props: {
               </label>
             )}
             {showColor && (
-              <fieldset className={d.swatches}>
-                <legend className="sr-only">{tc.manage.color}</legend>
-                {SWATCHES.map((c) => (
-                  <label
-                    key={c}
-                    className={d.swatch}
-                    style={{ background: c }}
-                    data-on={v.color === c || undefined}
-                  >
-                    <input
-                      type="radio"
-                      name="calendar-color"
-                      className="sr-only"
-                      value={c}
-                      aria-label={c}
-                      checked={v.color === c}
-                      onChange={() => setV({ ...v, color: c })}
-                    />
-                  </label>
-                ))}
-              </fieldset>
+              <ColorChoice
+                legend={tc.manage.color}
+                value={v.color}
+                onChange={(color) => setV({ ...v, color })}
+              />
             )}
             {props.error && (
               <p role="alert" className={d.error}>

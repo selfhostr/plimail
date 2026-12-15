@@ -1,13 +1,11 @@
-// The profile at the foot of the left column opens a small menu: Réglages, Contacts, Aide, then the account section
-// (the other users signed in on this browser, shell/AccountSwitcher.tsx, then Se déconnecter). About and
-// What's new live in Réglages > Système.
+// The profile at the foot of the left column opens a small menu: Réglages, Contacts, Aide, then Se déconnecter.
+// About and What's new live in Réglages > Système.
 
 import { IconContacts, IconSettings } from '@plimail/ui';
 import { useNavigate } from '@tanstack/react-router';
 import { Button, Menu, MenuItem, MenuSection, MenuTrigger, Popover, Separator } from 'react-aria-components';
 import { useSignOut } from '../screens/auth/queries.ts';
 import p from '../screens/mail/Popover.module.css';
-import { ACCOUNT_KEY, AccountSection } from '../shell/AccountSwitcher.tsx';
 import { IconHelp, IconLogout } from './icons.tsx';
 import { p as ps } from './strings.ts';
 
@@ -58,8 +56,6 @@ export function ProfileMenu({
           aria-label={ps.menu.label}
           className={p.menu}
           onAction={(key) => {
-            // The account switcher's items run their own action.
-            if (String(key).startsWith(ACCOUNT_KEY)) return;
             if (key === 'logout') void signOut();
             else go(`/${key}`);
           }}
@@ -77,10 +73,8 @@ export function ProfileMenu({
             {ps.menu.help}
           </MenuItem>
           <Separator className={p.separator} />
-          {/* Several users on this browser: switch, add; then "Se déconnecter". */}
-          <AccountSection itemClass={p.item} />
           <MenuSection aria-label={ps.menu.account}>
-            <MenuItem id="logout" className={p.item}>
+            <MenuItem id="logout" className={`${p.item} ${p.itemDanger}`}>
               <IconLogout />
               {ps.menu.logout}
             </MenuItem>

@@ -1,0 +1,78 @@
+.wrap {
+  flex-shrink: 0;
+  padding: 0 var(--space-4) var(--space-2);
+}
+
+/* As a navigation item of the column (packages/ui NavItem). */
+.item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  width: 100%;
+  height: var(--size-nav-item);
+  padding: 0 var(--space-6);
+  border: 0;
+  border-radius: var(--radius-item);
+  background: transparent;
+  color: var(--c-ink-2);
+  font: var(--fw-regular) var(--fs-md) var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+
+.item svg {
+  flex-shrink: 0;
+}
+
+.item[data-hovered] {
+  color: var(--c-ink-bright);
+}
+
+.item[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+.item[aria-expanded="true"] {
+  background: var(--c-line);
+  color: var(--c-ink);
+  font-weight: var(--fw-medium);
+}
+
+.label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.keys {
+  color: var(--c-ink-2);
+  font: var(--fs-sm) var(--font-ui);
+}
+
+/* The folded column keeps the icon alone. */
+:global([data-compact]) .wrap {
+  display: flex;
+  justify-content: center;
+  padding: 0 0 var(--space-2);
+}
+
+:global([data-compact]) .item {
+  justify-content: center;
+  width: var(--size-app-button);
+  height: var(--size-app-button);
+  padding: 0;
+}
+
+:global([data-compact]) .label,
+:global([data-compact]) .keys {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

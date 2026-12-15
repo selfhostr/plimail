@@ -14,6 +14,7 @@ export const part1: Pick<
   | 'today'
   | 'tomorrow'
   | 'profile'
+  | 'assistant'
   | 'apps'
   | 'mail'
   | 'calendar'
@@ -51,6 +52,7 @@ export const part1: Pick<
   today: 'Today',
   tomorrow: 'Tomorrow',
   profile: 'Profile and settings',
+  assistant: 'Assistant',
   apps: 'Apps',
   mail: 'Mail',
   calendar: 'Calendar',
@@ -210,8 +212,6 @@ export const part1: Pick<
     emoji: 'Emoji',
     emojiFailed: "Couldn't load emoji.",
     popOut: 'Open in a new window',
-    newInWindow: 'Compose in a new window',
-    composeMenu: 'New message options',
     windowLabel: 'Compose window',
     moreOptions: 'More options',
     minimize: 'Minimize',

@@ -4,7 +4,7 @@
 import { namespaceOf } from './core.ts';
 
 const frModules = import.meta.glob<Record<string, object>>(
-  '../**/{strings,moreStrings,accountStrings,readerStrings,copy,extra}.ts',
+  '../**/{strings,moreStrings,readerStrings,copy,extra}.ts',
   {
     eager: true,
   },

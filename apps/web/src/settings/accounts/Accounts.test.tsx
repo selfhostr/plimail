@@ -3,7 +3,6 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { setExpectedUser } from '../../app/activeUser.ts';
 import * as fx from '../../mocks/fixtures.ts';
 import { preferencePatches } from '../../mocks/handlers.ts';
 import { server } from '../../mocks/server.ts';
@@ -435,8 +434,6 @@ const configuredStatus = {
 };
 
 describe('OAuth choice', () => {
-  beforeEach(() => setExpectedUser(null));
-
   it('is a full page link to the provider when it is configured', () => {
     render(<OauthChoice kind="google" name="Google" loading={false} configured from="settings" />);
     expect(screen.getByRole('link', { name: 'Se connecter avec Google' }).getAttribute('href')).toBe(
@@ -451,13 +448,8 @@ describe('OAuth choice', () => {
     );
   });
 
-  it('names the account to sign in again and the user the page shows', () => {
-    setExpectedUser('u-1');
-    try {
-      expect(oauthStartHref('google', { accountId: 'a-1' })).toBe('/oauth/google?accountId=a-1&user=u-1');
-    } finally {
-      setExpectedUser(null);
-    }
+  it('names the account to sign in again', () => {
+    expect(oauthStartHref('google', { accountId: 'a-1' })).toBe('/oauth/google?accountId=a-1');
   });
 });
 

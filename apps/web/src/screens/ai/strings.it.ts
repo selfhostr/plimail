@@ -3,13 +3,11 @@ import type { languageNames as fl, ta as fr } from './strings.ts';
 
 export const ta: Shape<typeof fr> = {
   assistant: 'Assistente IA',
-  composeButton: 'Scrivi con l’IA',
   askLabel: 'Chiedi all’IA',
   askPlaceholder: 'Chiedi qualcosa su questa email…',
   draftLabel: 'Scrivi a partire da poche parole',
   draftPlaceholder: 'Poche parole su ciò che vuoi scrivere…',
-  assistantItem: { label: 'Assistente', hint: 'Una conversazione nella colonna di destra' },
-  aiButton: 'IA',
+  assistantItem: { label: 'Chiedi all’assistente', hint: 'Una conversazione accanto alla bozza' },
   search: {
     button: "Cerca con l'IA",
     title: 'Cerca nelle mie e-mail',
@@ -33,18 +31,10 @@ export const ta: Shape<typeof fr> = {
     noSender: '(mittente sconosciuto)',
     attachment: ', con allegato',
   },
-  read: {
-    summarize: { label: 'Riassumi', hint: 'I punti chiave della conversazione in 3 righe' },
-    reply: { label: 'Scrivi una risposta', hint: 'Una bozza da rivedere prima dell’invio' },
-    translate: { label: 'Traduci', hint: 'Nella lingua che preferisci' },
-    tasks: { label: 'Estrai attività', hint: 'Scadenze, richieste, appuntamenti' },
-    event: { label: 'Aggiungi al calendario', hint: 'Se l’email menziona un appuntamento' },
-  },
   write: {
     improve: { label: 'Migliora', hint: 'Più chiaro, senza cambiare il significato' },
     shorten: { label: 'Accorcia', hint: 'L’essenziale, con meno parole' },
     fix: { label: 'Correggi', hint: 'Ortografia e grammatica' },
-    tone: { label: 'Cambia il tono', hint: 'Più formale, più cordiale o più diretto' },
   },
   chat: {
     title: 'Assistente di scrittura',
@@ -106,8 +96,6 @@ export const ta: Shape<typeof fr> = {
     newMailDone: 'Nuovo messaggio aperto in Scrivi.',
     noSubject: '(senza oggetto)',
   },
-  tones: { formal: 'Più formale', friendly: 'Più cordiale', direct: 'Più diretto' },
-  toneBack: 'Indietro',
   sendsTo: (provider: string) => `Il testo viene inviato a ${provider}.`,
   sendsToLocal: (provider: string) => `Il testo resta su questo server (${provider}).`,
   disabled: 'L’assistente IA è disattivato: non viene inviato nulla.',
@@ -125,7 +113,6 @@ export const ta: Shape<typeof fr> = {
     improve: 'Testo migliorato',
     shorten: 'Testo accorciato',
     fix: 'Testo corretto',
-    tone: 'Nuovo tono',
     draft: 'Bozza',
     writing: 'L’IA sta scrivendo…',
     close: 'Chiudi',

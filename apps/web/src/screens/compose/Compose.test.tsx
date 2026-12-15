@@ -103,11 +103,13 @@ describe('compose', () => {
       expect(within(pane).getByRole('button', { name })).toBeTruthy();
     }
     expect(within(pane).queryByRole('combobox', { name: 'Cc' })).toBeNull();
-    // The assistant is live, its button in the foot of the window with its name written, none in the header;
-    // the own-window entry is in the chevron menu (ComposeWindow.test).
-    const ai = within(pane).getByRole('button', { name: "Rédiger avec l'IA" });
+    // The assistant is live, its button in the foot of the window, an icon like the others, none in the header;
+    // the own-window button is the icon beside Écrire.
+    const ai = within(pane).getByRole('button', { name: 'Assistant IA' });
     expect(ai.getAttribute('aria-disabled')).toBeNull();
-    expect(ai.textContent).toBe('IA');
+    // an icon only, no written label
+    expect(ai.textContent).toBe('');
+    expect(ai.querySelector('svg')).toBeTruthy();
     const footer = pane.querySelector('footer') as HTMLElement;
     expect(footer.contains(ai)).toBe(true);
     expect(pane.querySelector('header')?.querySelector('[aria-label="Rédiger avec l\'IA"]')).toBeNull();
@@ -345,7 +347,7 @@ describe('the assistant in compose', () => {
   });
 
   async function openAssistant(pane: HTMLElement) {
-    await userEvent.click(within(pane).getByRole('button', { name: "Rédiger avec l'IA" }));
+    await userEvent.click(within(pane).getByRole('button', { name: 'Assistant IA' }));
     return screen.findByRole('dialog', { name: 'Assistant IA' });
   }
 
@@ -395,7 +397,7 @@ describe('the assistant in compose', () => {
 
     async function openChat(pane: HTMLElement) {
       const dialog = await openAssistant(pane);
-      await userEvent.click(within(dialog).getByRole('menuitem', { name: /^Assistant/ }));
+      await userEvent.click(within(dialog).getByRole('menuitem', { name: /^Demander à l'assistant/ }));
       return screen.findByRole('region', { name: 'Assistant' });
     }
     const field = (chat: HTMLElement) =>
@@ -407,12 +409,12 @@ describe('the assistant in compose', () => {
       const dialog = await openAssistant(pane);
       const items = within(dialog).getAllByRole('menuitem');
       expect(items.map((i) => i.textContent?.split(/(?=Une conversation)/)[0])).toEqual([
-        '❝Assistant',
+        expect.stringMatching(/^❝Demander à l'assistant/),
         expect.stringMatching(/^✦Améliorer/),
         expect.stringMatching(/^−Raccourcir/),
         expect.stringMatching(/^✓Corriger/),
-        expect.stringMatching(/^≈Changer le ton/),
       ]);
+      expect(within(dialog).queryByText(/Changer le ton/)).toBeNull();
       await userEvent.click(items[0] as HTMLElement);
       const chat = await screen.findByRole('region', { name: 'Assistant' });
       expect(chat.id).toBe('assistant-dock');
@@ -488,7 +490,7 @@ describe('the assistant in compose', () => {
       await within(chat).findByRole('button', { name: 'Remplacer le brouillon' });
       await userEvent.click(within(chat).getByRole('button', { name: 'Fermer' }));
       expect(screen.queryByRole('region', { name: 'Assistant' })).toBeNull();
-      expect(document.activeElement).toBe(within(pane).getByRole('button', { name: "Rédiger avec l'IA" }));
+      expect(document.activeElement).toBe(within(pane).getByRole('button', { name: 'Assistant IA' }));
       chat = await openChat(pane);
       expect(within(chat).getByText('Rends-le plus poli')).toBeTruthy();
       expect(within(chat).getByText(/Merci beaucoup pour votre message/)).toBeTruthy();
@@ -575,13 +577,11 @@ describe('the assistant in compose', () => {
       expect(within(pane).queryByRole('button', { name: 'Assistant' })).toBeNull();
     });
 
-    it('goes back to the mail when Écrire closes', async () => {
+    it('closes with Écrire', async () => {
       const { pane } = await openNew();
       await openChat(pane);
       act(() => useCompose.getState().closeCompose(currentSession()?.key ?? -1));
-      await waitFor(() =>
-        expect(screen.getByRole('region', { name: 'Assistant' }).textContent).toMatch(/Aucun mail ouvert/),
-      );
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Assistant' })).toBeNull());
     });
 
     it('closes with Échap without closing the message', async () => {
@@ -656,11 +656,12 @@ describe('the sender picker', () => {
 });
 
 describe('Écrire in a window of its own', () => {
-  it('the chevron of Écrire offers it, and opens an empty message there', async () => {
+  it('the icon beside Écrire opens an empty message there at once, with no menu', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue({} as Window);
     await renderApp('/mail');
-    await userEvent.click(screen.getByRole('button', { name: 'Options du nouveau message' }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Écrire dans une nouvelle fenêtre' }));
+    expect(screen.queryByRole('button', { name: 'Options du nouveau message' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Ouvrir dans une nouvelle fenêtre' }));
+    expect(screen.queryByRole('menu')).toBeNull();
     expect(open).toHaveBeenCalledTimes(1);
     expect(String(open.mock.calls[0]?.[0])).toBe('/compose?new=1');
     // the floating window did not open here

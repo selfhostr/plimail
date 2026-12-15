@@ -3,13 +3,11 @@ import type { languageNames as fl, ta as fr } from './strings.ts';
 
 export const ta: Shape<typeof fr> = {
   assistant: 'AI assistant',
-  composeButton: 'Write with AI',
   askLabel: 'Ask the AI',
   askPlaceholder: 'Ask something about this email…',
   draftLabel: 'Write from a few words',
   draftPlaceholder: 'A few words about what you want to write…',
-  assistantItem: { label: 'Assistant', hint: 'A conversation in the right-hand column' },
-  aiButton: 'AI',
+  assistantItem: { label: 'Ask the assistant', hint: 'A conversation beside the draft' },
   search: {
     button: 'Search with AI',
     title: 'Search my mail',
@@ -29,18 +27,10 @@ export const ta: Shape<typeof fr> = {
     noSender: '(unknown sender)',
     attachment: ', with attachment',
   },
-  read: {
-    summarize: { label: 'Summarize', hint: 'The key points of the thread in 3 lines' },
-    reply: { label: 'Write a reply', hint: 'A draft to review before sending' },
-    translate: { label: 'Translate', hint: 'Into the language of your choice' },
-    tasks: { label: 'Extract tasks', hint: 'Dates, requests, appointments' },
-    event: { label: 'Add to calendar', hint: 'If the email mentions an appointment' },
-  },
   write: {
     improve: { label: 'Improve', hint: 'Clearer, without changing the meaning' },
     shorten: { label: 'Shorten', hint: 'The essentials, in fewer words' },
     fix: { label: 'Fix', hint: 'Spelling and grammar' },
-    tone: { label: 'Change the tone', hint: 'More formal, friendlier or more direct' },
   },
   chat: {
     title: 'Writing assistant',
@@ -102,8 +92,6 @@ export const ta: Shape<typeof fr> = {
     newMailDone: 'New message opened in Compose.',
     noSubject: '(no subject)',
   },
-  tones: { formal: 'More formal', friendly: 'Friendlier', direct: 'More direct' },
-  toneBack: 'Back',
   sendsTo: (provider: string) => `The text is sent to ${provider}.`,
   sendsToLocal: (provider: string) => `The text stays on this server (${provider}).`,
   disabled: 'The AI assistant is turned off: nothing is sent.',
@@ -121,7 +109,6 @@ export const ta: Shape<typeof fr> = {
     improve: 'Improved text',
     shorten: 'Shortened text',
     fix: 'Corrected text',
-    tone: 'New tone',
     draft: 'Draft',
     writing: 'The AI is writing…',
     close: 'Close',

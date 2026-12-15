@@ -90,18 +90,20 @@ describe('pages', () => {
 });
 
 describe('profile menu', () => {
-  it('lists Réglages, Contacts, Aide, Ajouter un utilisateur and Se déconnecter, with an icon each, and nothing that lives in Réglages', async () => {
+  it('lists Réglages, Contacts, Aide and Se déconnecter, no account switching, with an icon each, and nothing that lives in Réglages', async () => {
     await renderApp('/mail');
     await userEvent.click(await screen.findByRole('button', { name: /Profil et réglages/ }));
     const items = await screen.findAllByRole('menuitem');
-    expect(items.map((i) => i.textContent)).toEqual([
-      'Réglages',
-      'Contacts',
-      'Aide',
-      'Ajouter un utilisateur',
-      'Se déconnecter',
-    ]);
+    expect(items.map((i) => i.textContent)).toEqual(['Réglages', 'Contacts', 'Aide', 'Se déconnecter']);
     for (const i of items) expect(i.querySelector('svg')).toBeTruthy();
+  });
+  it('marks « Se déconnecter » as the one destructive entry, with the shared menu item', async () => {
+    await renderApp('/mail');
+    await userEvent.click(await screen.findByRole('button', { name: /Profil et réglages/ }));
+    const items = await screen.findAllByRole('menuitem');
+    const danger = items.filter((i) => /itemDanger/.test(i.className));
+    expect(danger.map((i) => i.textContent)).toEqual(['Se déconnecter']);
+    for (const i of items) expect(i.className).toMatch(/item/);
   });
   it('signs out with the logout route and goes to the sign-in page', async () => {
     let called = 0;

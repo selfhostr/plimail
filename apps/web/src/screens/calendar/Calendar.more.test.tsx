@@ -197,6 +197,22 @@ describe('calendar management', () => {
     await waitFor(() => expect(sent).toEqual([{ color: '#ef5b5b' }]));
   });
 
+  it('takes a color of its own from the picker, beside the presets', async () => {
+    const sent: Record<string, unknown>[] = [];
+    server.use(
+      http.patch(at('calendar.updateCalendar'), async ({ request }) => {
+        sent.push((await request.json()) as Record<string, unknown>);
+        return HttpResponse.json(fx.calendars[0]);
+      }),
+    );
+    const user = userEvent.setup({ advanceTimers: () => {} });
+    await menuOf(user, 'Perso');
+    await user.click(await screen.findByRole('menuitem', { name: 'Couleur' }));
+    fireEvent.change(await screen.findByLabelText('Autre couleur'), { target: { value: '#123456' } });
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(sent).toEqual([{ color: '#123456' }]));
+  });
+
   it('hides a calendar and offers to show it again', async () => {
     const sent: Record<string, unknown>[] = [];
     server.use(

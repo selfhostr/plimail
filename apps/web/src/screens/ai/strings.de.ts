@@ -3,13 +3,11 @@ import type { languageNames as fl, ta as fr } from './strings.ts';
 
 export const ta: Shape<typeof fr> = {
   assistant: 'KI-Assistent',
-  composeButton: 'Mit KI schreiben',
   askLabel: 'KI fragen',
   askPlaceholder: 'Etwas zu dieser E-Mail fragen…',
   draftLabel: 'Aus ein paar Worten schreiben',
   draftPlaceholder: 'Ein paar Worte dazu, was geschrieben werden soll…',
-  assistantItem: { label: 'Assistent', hint: 'Ein Gespräch in der rechten Spalte' },
-  aiButton: 'KI',
+  assistantItem: { label: 'Den Assistenten fragen', hint: 'Ein Gespräch neben dem Entwurf' },
   search: {
     button: 'Mit KI suchen',
     title: 'In meinen E-Mails suchen',
@@ -33,18 +31,10 @@ export const ta: Shape<typeof fr> = {
     noSender: '(unbekannter Absender)',
     attachment: ', mit Anhang',
   },
-  read: {
-    summarize: { label: 'Zusammenfassen', hint: 'Die wichtigsten Punkte der Unterhaltung in 3 Zeilen' },
-    reply: { label: 'Antwort verfassen', hint: 'Ein Entwurf zur Durchsicht vor dem Senden' },
-    translate: { label: 'Übersetzen', hint: 'In die Sprache der Wahl' },
-    tasks: { label: 'Aufgaben extrahieren', hint: 'Termine, Anfragen, Verabredungen' },
-    event: { label: 'Zum Kalender hinzufügen', hint: 'Falls die E-Mail einen Termin erwähnt' },
-  },
   write: {
     improve: { label: 'Verbessern', hint: 'Klarer, ohne die Bedeutung zu ändern' },
     shorten: { label: 'Kürzen', hint: 'Das Wesentliche in weniger Worten' },
     fix: { label: 'Korrigieren', hint: 'Rechtschreibung und Grammatik' },
-    tone: { label: 'Ton ändern', hint: 'Förmlicher, freundlicher oder direkter' },
   },
   chat: {
     title: 'Schreibassistent',
@@ -106,8 +96,6 @@ export const ta: Shape<typeof fr> = {
     newMailDone: 'Neue Nachricht in «Verfassen» geöffnet.',
     noSubject: '(kein Betreff)',
   },
-  tones: { formal: 'Förmlicher', friendly: 'Freundlicher', direct: 'Direkter' },
-  toneBack: 'Zurück',
   sendsTo: (provider: string) => `Der Text wird an ${provider} gesendet.`,
   sendsToLocal: (provider: string) => `Der Text bleibt auf diesem Server (${provider}).`,
   disabled: 'Der KI-Assistent ist ausgeschaltet: Es wird nichts gesendet.',
@@ -125,7 +113,6 @@ export const ta: Shape<typeof fr> = {
     improve: 'Verbesserter Text',
     shorten: 'Gekürzter Text',
     fix: 'Korrigierter Text',
-    tone: 'Neuer Ton',
     draft: 'Entwurf',
     writing: 'Die KI schreibt…',
     close: 'Schliessen',

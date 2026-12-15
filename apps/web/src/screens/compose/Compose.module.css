@@ -410,11 +410,6 @@
   background: color-mix(in srgb, var(--c-ink) 8%, transparent);
 }
 
-/* The AI button opens the AI menu above it, at the left of the foot, its name written so that it is found. */
-.aiButton {
-  flex-shrink: 0;
-}
-
 /* The foot, one line: the bin and what is used while writing at the left (formatting bar, files, emoji, AI);
    the state of the draft in between; « … » and Envoyer at the right, Envoyer always last. */
 .footer {
@@ -424,10 +419,6 @@
   gap: var(--space-1);
   height: 56px;
   container-type: inline-size;
-}
-
-.footer > .aiButton {
-  margin-left: var(--space-2);
 }
 
 /* « Aa »: the formatting bar shown or not. */

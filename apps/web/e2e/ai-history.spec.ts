@@ -8,10 +8,11 @@ const THREAD = '00000000-0000-4000-8000-000000007001';
 async function openAssistant(page: Page) {
   await page.clock.setFixedTime(NOW);
   await page.goto(`/mail?m=${THREAD}`);
-  const reading = page.getByRole('region', { name: 'Lecture' });
   await expect(page.frameLocator('iframe[title="Contenu du mail"]').locator('body')).not.toBeEmpty();
-  await reading.getByRole('button', { name: 'Assistant IA' }).click();
-  await page.getByRole('dialog', { name: 'Assistant IA' }).getByRole('menuitem').first().click();
+  await page
+    .locator('aside')
+    .getByRole('button', { name: /^Assistant/ })
+    .click();
   const dock = page.getByRole('region', { name: 'Assistant' });
   await expect(dock).toBeVisible();
   return dock;

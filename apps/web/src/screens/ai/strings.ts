@@ -1,16 +1,13 @@
 // French copy of the assistant. It joins `src/strings.ts` when `packages/i18n` takes them all.
-import type { Tone } from '@plimail/contract';
 import { defineStrings } from '../../i18n/core.ts';
 
 export const ta = defineStrings('screens.ai.strings.ta', {
   assistant: 'Assistant IA',
-  composeButton: "Rédiger avec l'IA",
   askLabel: "Demander à l'IA",
   askPlaceholder: 'Demander quelque chose sur ce mail…',
   draftLabel: 'Rédiger à partir de quelques mots',
   draftPlaceholder: 'Quelques mots sur ce que vous voulez écrire…',
-  assistantItem: { label: 'Assistant', hint: 'Une conversation dans la colonne de droite' },
-  aiButton: 'IA',
+  assistantItem: { label: "Demander à l'assistant", hint: 'Une conversation à côté du brouillon' },
   search: {
     button: "Chercher avec l'IA",
     title: 'Chercher dans mes mails',
@@ -34,18 +31,10 @@ export const ta = defineStrings('screens.ai.strings.ta', {
     noSender: '(expéditeur inconnu)',
     attachment: ', avec pièce jointe',
   },
-  read: {
-    summarize: { label: 'Résumer', hint: 'Les points clés du fil en 3 lignes' },
-    reply: { label: 'Rédiger une réponse', hint: 'Un brouillon à relire avant envoi' },
-    translate: { label: 'Traduire', hint: 'Dans la langue de votre choix' },
-    tasks: { label: 'Extraire les tâches', hint: 'Dates, demandes, rendez-vous' },
-    event: { label: 'Ajouter à l’agenda', hint: 'Si le mail parle d’un rendez-vous' },
-  },
   write: {
     improve: { label: 'Améliorer', hint: 'Plus clair, sans changer le sens' },
     shorten: { label: 'Raccourcir', hint: "L'essentiel, en moins de mots" },
     fix: { label: 'Corriger', hint: 'Orthographe et grammaire' },
-    tone: { label: 'Changer le ton', hint: 'Plus formel, plus amical ou plus direct' },
   },
   chat: {
     title: 'Assistant de rédaction',
@@ -108,11 +97,6 @@ export const ta = defineStrings('screens.ai.strings.ta', {
     newMailDone: 'Nouveau mail ouvert dans Écrire.',
     noSubject: '(sans objet)',
   },
-  tones: { formal: 'Plus formel', friendly: 'Plus amical', direct: 'Plus direct' } satisfies Record<
-    Tone,
-    string
-  >,
-  toneBack: 'Retour',
   /** What leaves the server, said where the user acts. */
   sendsTo: (provider: string) => `Le texte part chez ${provider}.`,
   sendsToLocal: (provider: string) => `Le texte reste sur ce serveur (${provider}).`,
@@ -131,7 +115,6 @@ export const ta = defineStrings('screens.ai.strings.ta', {
     improve: 'Texte amélioré',
     shorten: 'Texte raccourci',
     fix: 'Texte corrigé',
-    tone: 'Nouveau ton',
     draft: 'Brouillon',
     writing: "L'IA écrit…",
     close: 'Fermer',

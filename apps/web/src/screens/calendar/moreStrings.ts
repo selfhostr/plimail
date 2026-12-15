@@ -56,6 +56,7 @@ export const tc = defineStrings('screens.calendar.moreStrings.tc', {
     subscribeAction: "S'abonner",
     save: 'Enregistrer',
     cancel: 'Annuler',
+    customColor: 'Autre couleur',
     colorOf: (name: string) => `Couleur de ${name}`,
     deleteTitle: 'Supprimer cet agenda ?',
     deleteText: (name: string) =>

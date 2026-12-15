@@ -14,6 +14,7 @@ export const part1: Pick<
   | 'today'
   | 'tomorrow'
   | 'profile'
+  | 'assistant'
   | 'apps'
   | 'mail'
   | 'calendar'
@@ -51,6 +52,7 @@ export const part1: Pick<
   today: 'Heute',
   tomorrow: 'Morgen',
   profile: 'Profil und Einstellungen',
+  assistant: 'Assistent',
   apps: 'Apps',
   mail: 'E-Mail',
   calendar: 'Kalender',
@@ -211,8 +213,6 @@ export const part1: Pick<
     emoji: 'Emoji',
     emojiFailed: 'Emojis konnten nicht geladen werden.',
     popOut: 'In neuem Fenster öffnen',
-    newInWindow: 'In neuem Fenster schreiben',
-    composeMenu: 'Optionen für neue Nachricht',
     windowLabel: 'Schreibfenster',
     moreOptions: 'Weitere Optionen',
     minimize: 'Minimieren',

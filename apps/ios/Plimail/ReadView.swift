@@ -229,25 +229,28 @@ struct ReadView: View {
             Spacer(minLength: 8)
             if AIAvailability.shared.ready || store.sample != nil {
                 Button { summarizing = true } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "sparkles").font(.system(size: 14, weight: .regular))
-                        Text("Résumé").plimailFont(13, weight: .medium)
+                    HStack(spacing: 5) {
+                        // Apple's "summarize" glyph needs iOS 18; before it, plain lines of text.
+                        Image(systemName: summarySymbol).font(.system(size: 15, weight: .regular))
+                        Text("Résumé").plimailFont(13)
                     }
-                    .foregroundStyle(Color.ink)
-                    .padding(.horizontal, 12)
-                    .frame(height: 32)
-                    .background(Color.surface2, in: Capsule())
-                    .overlay(Capsule().stroke(Color.lineStrong, lineWidth: 1))
+                    .foregroundStyle(Color.ink2)
+                    .padding(.horizontal, 8)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .padding(.trailing, 16)
+                .padding(.trailing, 8)
                 .accessibilityLabel("Résumé")
                 .accessibilityIdentifier("summaryButton")
             }
         }
         .frame(height: 52)
+    }
+
+    private var summarySymbol: String {
+        if #available(iOS 18.0, *) { return "text.line.magnify" }
+        return "text.justify.leading"
     }
 
     private var senderEmail: String { detail?.from?.email ?? current.fromEmail ?? "" }

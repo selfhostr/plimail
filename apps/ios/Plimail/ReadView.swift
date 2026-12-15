@@ -234,11 +234,14 @@ struct ReadView: View {
         }
     }
 
-    /// "À moi · aujourd'hui 10:42".
+    /// "À Perso · aujourd'hui 10:42": never "moi", the mailbox that received the mail says more.
     private var recipientsLine: String {
         let own = store.ownAddresses
-        let names = ((detail?.to ?? []) + (detail?.cc ?? [])).map {
-            own.contains($0.email.lowercased()) ? String(localized: "moi") : $0.label
+        let mailbox = store.account(detail?.accountId ?? current.accountId)?.name
+        var names: [String] = []
+        for recipient in (detail?.to ?? []) + (detail?.cc ?? []) {
+            let name = own.contains(recipient.email.lowercased()) ? (mailbox ?? recipient.label) : recipient.label
+            if !names.contains(name) { names.append(name) }
         }
         let to = names.isEmpty ? nil : String(localized: "À \(names.joined(separator: ", "))")
         let date = (detail?.date ?? current.date)?.readLabel(timeFormat)

@@ -755,8 +755,8 @@ describe('ai.run: answers', () => {
 
     fake.handler = (_req, res) =>
       sendJson(res, 200, { content: [{ type: 'text', text: 'Dear Sir,' }], stop_reason: 'end_turn' });
-    const json = await run(w, { action: 'tone', text: 'yo', options: { tone: 'formal' } });
-    expect(await json.json()).toEqual({ action: 'tone', text: 'Dear Sir,' });
+    const json = await run(w, { action: 'improve', text: 'yo' });
+    expect(await json.json()).toEqual({ action: 'improve', text: 'Dear Sir,' });
   });
 
   it('the operator Ollama (plain http on a private address), streamed as NDJSON', async () => {

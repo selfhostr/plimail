@@ -94,7 +94,7 @@ export function useComposeAssistant(
   let panel: ReactNode = null;
   if (state.status !== 'idle') {
     // `tone` is still a write action of the API, but Écrire no longer offers it.
-    const action = state.input.action as Exclude<WriteAction, 'tone'>;
+    const action = state.input.action as WriteAction;
     const done = state.status === 'done' ? state.result : null;
     const hasText = latest.current.getText().trim() !== '';
     panel = (

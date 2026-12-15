@@ -119,12 +119,13 @@ describe('ai contract', () => {
     ).toBeTruthy();
     expect(
       AiRunBody.parse({
-        action: 'tone',
+        action: 'improve',
         text: 'hey',
-        options: { tone: 'formal', timeZone: 'Europe/Zurich' },
+        options: { timeZone: 'Europe/Zurich' },
       }),
     ).toBeTruthy();
     expect(AiRunBody.safeParse({ action: 'poem', text: 'x' }).success).toBe(false);
+    expect(AiRunBody.safeParse({ action: 'tone', text: 'x' }).success).toBe(false);
     expect(AiRunBody.safeParse({ action: 'improve', text: 'x'.repeat(50_001) }).success).toBe(false);
   });
 

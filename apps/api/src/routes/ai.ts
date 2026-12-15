@@ -498,7 +498,6 @@ export function registerAiRoutes(api: Api): void {
           text,
           prompt,
           language,
-          tone: options.tone,
           timeZone,
           now: services.now(),
         });

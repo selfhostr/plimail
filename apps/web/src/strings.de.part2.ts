@@ -279,8 +279,8 @@ export const part2: Pick<
     },
   },
   thread: {
-    timeline: 'Nachrichten dieser Unterhaltung',
-    contains: (n: number) => `Diese Unterhaltung enthält ${n} Nachrichten`,
+    hiddenOlder: (n: number) => (n === 1 ? '1 ältere Nachricht' : `${n} ältere Nachrichten`),
+    hiddenNewer: (n: number) => (n === 1 ? '1 neuere Nachricht' : `${n} neuere Nachrichten`),
     older: (n: number) =>
       n === 1 ? '1 ältere Nachricht der Unterhaltung' : `${n} ältere Nachrichten der Unterhaltung`,
     newer: (n: number) =>

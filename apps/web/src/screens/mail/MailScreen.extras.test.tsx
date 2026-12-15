@@ -824,18 +824,10 @@ describe('reading', () => {
     );
     expect(row).toBeTruthy();
 
-    const timeline = await within(reading()).findByRole('navigation', {
-      name: 'Mails de cette conversation',
-    });
-    expect(within(timeline).getByText('Cette conversation contient 4 mails')).toBeTruthy();
-    const chips = within(timeline).getAllByRole('button');
-    expect(chips.map((c) => c.textContent)).toEqual([
-      'CClaire10:24',
-      'MMarcHier',
-      'MMoi26 nov.',
-      'CClaire26 nov.',
-    ]);
-    expect(chips.map((c) => c.getAttribute('aria-current'))).toEqual(['true', null, null, null]);
+    // No strip of one chip per mail: the other mails are the folded rows under the open one.
+    await within(reading()).findByRole('region', { name: '3 mails plus anciens de la conversation' });
+    expect(within(reading()).queryByRole('navigation')).toBeNull();
+    expect(within(reading()).queryByText(/Cette conversation contient/)).toBeNull();
 
     // The newest mail's files under its own body; the older ones behind the separator.
     expect(
@@ -851,13 +843,46 @@ describe('reading', () => {
     for (const folded of [/Oui, elle est libre/, /La salle polyvalente est-elle/])
       expect(within(older).getByRole('button', { name: folded }).getAttribute('aria-expanded')).toBe('false');
 
-    // The oldest from the timeline: it opens in place, with its file, and the timeline marks it.
-    await user.click(chips[3] as HTMLElement);
+    // The oldest: it opens in place, with its file.
+    await user.click(within(older).getByRole('button', { name: /La salle polyvalente est-elle/ }));
     await waitFor(() => expect(within(reading()).getAllByTitle('Contenu du mail')).toHaveLength(3));
     expect(within(older).getByRole('link', { name: 'Enregistrer plan-de-salle.pdf' })).toBeTruthy();
-    expect(chips[3]?.getAttribute('aria-current')).toBe('true');
-    expect(chips[0]?.getAttribute('aria-current')).toBeNull();
-    expect(document.activeElement?.id).toBe(`mail-${id(7971)}`);
+  });
+
+  it('a long conversation shows its farthest and nearest mails and folds the rest behind one row', async () => {
+    const base = mail.mails.find((m) => m.id === id(7971)) as mail.Mail;
+    const long = Array.from({ length: 10 }, (_, i) => ({
+      ...base,
+      id: id(7990 + i),
+      threadId: '<long@vergers-coop.test>',
+      messageId: `<long-${i}@vergers-coop.test>`,
+      subject: 'Fil très long',
+      read: true,
+      attachments: undefined,
+      snippet: `Message numéro ${i + 1}`,
+      when: [-20 + i, 9, 0] as [number, number, number],
+    }));
+    mail.mails.push(...long);
+    try {
+      await renderApp(`/mail/${selfhostr}/Exemples?m=${id(7999)}`);
+      const user = userEvent.setup();
+      // The newest is open; the 9 others are older: the two nearest, the oldest, and one row for the 6 between.
+      const more = await within(reading()).findByRole('button', { name: '6 mails plus anciens' });
+      expect(more.getAttribute('aria-expanded')).toBe('false');
+      expect(within(reading()).queryByRole('navigation')).toBeNull();
+      const shown = () =>
+        within(reading())
+          .getAllByRole('button', { expanded: false })
+          .map((b) => b.textContent);
+      expect(shown().filter((t) => t?.includes('Message numéro'))).toHaveLength(3);
+      expect(within(reading()).queryByText('Message numéro 5')).toBeNull();
+      await user.click(more);
+      expect(within(reading()).queryByRole('button', { name: '6 mails plus anciens' })).toBeNull();
+      expect(shown().filter((t) => t?.includes('Message numéro'))).toHaveLength(9);
+      expect(within(reading()).getByText('Message numéro 5')).toBeTruthy();
+    } finally {
+      for (const m of long) mail.mails.splice(mail.mails.indexOf(m), 1);
+    }
   });
 
   it('says remote images are blocked, shows them once, or always for the sender', async () => {

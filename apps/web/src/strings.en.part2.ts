@@ -269,8 +269,8 @@ export const part2: Pick<
     },
   },
   thread: {
-    timeline: 'Messages in this conversation',
-    contains: (n: number) => `This conversation has ${n} messages`,
+    hiddenOlder: (n: number) => (n === 1 ? '1 older message' : `${n} older messages`),
+    hiddenNewer: (n: number) => (n === 1 ? '1 newer message' : `${n} newer messages`),
     older: (n: number) =>
       n === 1 ? '1 older message in the conversation' : `${n} older messages in the conversation`,
     newer: (n: number) =>

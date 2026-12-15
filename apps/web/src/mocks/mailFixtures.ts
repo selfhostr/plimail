@@ -66,7 +66,7 @@ export type Mail = {
 
 const G3 = '<g3@selfhostr.test>';
 
-const mails: Mail[] = [
+export const mails: Mail[] = [
   {
     id: id(7003),
     rank: 0,

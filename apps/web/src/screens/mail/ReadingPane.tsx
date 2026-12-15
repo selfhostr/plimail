@@ -36,7 +36,6 @@ import {
   ReadAssistantHost,
   ScanBadge,
 } from '../../app/lazy.ts';
-import { prefersReducedMotion } from '../../motion/reduced.ts';
 import type { PgpPart } from '../../pgp/PgpReader.tsx';
 import { useReactions } from '../../reactions/queries.ts';
 import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
@@ -496,7 +495,7 @@ async function unsubscribe(id: string) {
   }
 }
 
-/** The id of a mail's place in the pane, where the conversation's timeline scrolls to. */
+/** The id of a mail's place in the pane, of the conversation. */
 const anchorOf = (id: string) => `mail-${id}`;
 
 /** Newest first; a mail without a date last. */
@@ -505,12 +504,14 @@ function byNewest<T extends { date: string | null }>(list: T[]): T[] {
 }
 
 /**
- * The conversation, as in the canvas « Fils de discussion » (C, Frise): its subject, a timeline of its mails newest
- * first, the open mail in a card, then the older ones folded to a line each. A mail of the conversation that was
- * unread when it was opened is open from the start; a click on the timeline scrolls to a mail and opens it.
+ * The conversation: its subject, the open mail in a card, the other mails folded to a line each, newest first. A mail
+ * of the conversation that was unread when it was opened is open from the start; a click on a line opens it.
  */
+/** More other mails than this fold behind one row. */
+const MAX_SHOWN = 4;
+
 function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: ReactNode }) {
-  const { detail, ai, aiMenu, threadId, unified, now, ownAddresses, actions } = props;
+  const { detail, ai, aiMenu, threadId, unified, actions } = props;
   const thread = useThread(threadId, unified);
   const hidden = useHiddenIds();
   const others = (thread.data?.messages ?? []).filter(
@@ -534,37 +535,43 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
     if (open && !m.is_read) actions.setRead([entryOfDetail(m)], true);
   };
 
-  // The mail the timeline marks as shown: the open one, then the last one reached from the timeline or opened.
-  const [current, setCurrent] = useState(detail.id);
-  const [scrollTo, setScrollTo] = useState<{ id: string; n: number } | null>(null);
-  useEffect(() => {
-    if (!scrollTo) return;
-    const el = document.getElementById(anchorOf(scrollTo.id));
-    el?.scrollIntoView?.({ block: 'start', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
-    el?.focus({ preventScroll: true });
-  }, [scrollTo]);
-  const go = (m: Shown) => {
-    setCurrent(m.id);
-    if (m.id !== detail.id) choose(m as ThreadMsg, true);
-    setScrollTo((last) => ({ id: m.id, n: (last?.n ?? 0) + 1 }));
-  };
   const threadMessage = (m: ThreadMsg) => (
     <ThreadMessage
       key={m.id}
       {...props}
       m={m}
       open={isOpen(m.id)}
-      onOpen={() => {
-        setCurrent(m.id);
-        choose(m, true);
-      }}
-      onFold={() => {
-        if (current === m.id) setCurrent(detail.id);
-        choose(m, false);
-      }}
+      onOpen={() => choose(m, true)}
+      onFold={() => choose(m, false)}
     />
   );
   const timeline = all.length > 1;
+  // A long conversation shows its farthest mail and the two nearest to the open one; the rest sits behind one row.
+  const [expanded, setExpanded] = useState<{ newer: boolean; older: boolean }>({
+    newer: false,
+    older: false,
+  });
+  const fold = (list: ThreadMsg[], side: 'newer' | 'older', label: (n: number) => string) => {
+    if (list.length <= MAX_SHOWN || expanded[side]) return list.map(threadMessage);
+    // Newer mails come before the open one (the nearest are the last), older ones after it (the nearest are the first).
+    const near = side === 'newer' ? list.slice(-2) : list.slice(0, 2);
+    const far = side === 'newer' ? list.slice(0, 1) : list.slice(-1);
+    const hiddenCount = list.length - 3;
+    const more = (
+      <button
+        key="more"
+        type="button"
+        className={s.more}
+        aria-expanded={false}
+        onClick={() => setExpanded((e) => ({ ...e, [side]: true }))}
+      >
+        {label(hiddenCount)}
+      </button>
+    );
+    return side === 'newer'
+      ? [...far.map(threadMessage), more, ...near.map(threadMessage)]
+      : [...near.map(threadMessage), more, ...far.map(threadMessage)];
+  };
 
   return (
     <article className={`${s.article} ${s.swapIn}`}>
@@ -576,37 +583,6 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
           <LabelChips ids={detail.labels} max={20} large />
         </div>
       ) : null}
-      {timeline ? (
-        <nav aria-label={t.thread.timeline} className={s.timeline}>
-          <p className={s.timelineCount}>{t.thread.contains(all.length)}</p>
-          <ol className={s.chips}>
-            {all.map((m) => {
-              const from = senderLabel({ name: m.from_name, email: m.from_email }, ownAddresses);
-              return (
-                <li key={m.id}>
-                  <button
-                    type="button"
-                    className={s.chip}
-                    aria-current={m.id === current ? 'true' : undefined}
-                    title={[m.from_name || m.from_email, fullDate(m.date)].filter(Boolean).join(', ')}
-                    onClick={() => go(m)}
-                  >
-                    <span aria-hidden="true" className={s.chipAvatar}>
-                      {initial(from)}
-                    </span>
-                    <span className={s.chipText}>
-                      <span className={s.chipName}>{firstName(from)}</span>
-                      <time className={s.chipDate} dateTime={m.date ?? undefined}>
-                        {threadTime(m.date, now)}
-                      </time>
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-        </nav>
-      ) : null}
       {thread.isError ? (
         <div className={s.threadError}>
           <p role="alert" className={s.error}>
@@ -617,7 +593,7 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
       ) : null}
       {newer.length > 0 ? (
         <section aria-label={t.thread.newer(newer.length)} className={s.older}>
-          {newer.map(threadMessage)}
+          {fold(newer, 'newer', t.thread.hiddenNewer)}
         </section>
       ) : null}
       <Card id={anchorOf(detail.id)}>
@@ -635,17 +611,11 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
           <p className={s.separator}>
             <span id={`${anchorOf(detail.id)}-older`}>{t.thread.older(older.length)}</span>
           </p>
-          {older.map(threadMessage)}
+          {fold(older, 'older', t.thread.hiddenOlder)}
         </section>
       ) : null}
     </article>
   );
-}
-
-/** The first name of a label ("Claire" of "Claire Dubois"); an address stays whole. */
-function firstName(label: string): string {
-  if (label.includes('@')) return label;
-  return label.split(/\s+/)[0]?.replace(/,$/, '') || label;
 }
 
 /** Another mail of the conversation: one line until opened, then a card with its own files under its body. */

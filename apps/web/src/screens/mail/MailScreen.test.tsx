@@ -207,6 +207,10 @@ describe('reading', () => {
     // The open message's sender; the thread's other message from Mathieu may be folded under it too.
     expect(within(pane).getAllByText('Mathieu')[0]).toBeTruthy();
     expect(within(pane).getAllByText('noe@selfhostr.test')[0]).toBeTruthy();
+    // The name alone heads the message: no initial or picture before it.
+    const senderRow = pane.querySelector('[data-sender-row]');
+    expect(senderRow).toBeTruthy();
+    expect(senderRow?.previousElementSibling).toBeNull();
     expect(await within(pane).findByText('Cette conversation contient 3 mails')).toBeTruthy();
     expect(within(pane).getAllByText('09:52').length).toBeGreaterThan(0);
 

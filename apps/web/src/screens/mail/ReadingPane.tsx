@@ -993,10 +993,7 @@ function MessageContent({
 
   const senderRow = (
     <>
-      <div aria-hidden="true" className={s.avatar}>
-        {initial(from)}
-      </div>
-      <div className={s.who}>
+      <div className={s.who} data-sender-row>
         <span className={s.name}>
           {nameLabel}
           {replyTo ? (

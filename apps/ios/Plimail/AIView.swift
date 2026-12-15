@@ -216,81 +216,144 @@ struct AIMailSheet: View {
     @State private var question = ""
     @State private var task: Task<Void, Never>?
 
+    @State private var detent: PresentationDetent = .large
+
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    row("Résumer", "text.alignleft", .summarize)
-                    row("Rédiger une réponse", "arrowshape.turn.up.left", .reply)
-                    row("Traduire", "character.bubble", .translate)
-                    row("Extraire les tâches", "checklist", .tasks)
-                    row("Ajouter à l'agenda", "calendar.badge.plus", .event)
-                }
-                Section("Poser une question sur ce mail") {
-                    HStack {
-                        TextField("Votre question", text: $question)
-                            .submitLabel(.send)
-                            .onSubmit(ask)
-                        Button("Envoyer", systemImage: "arrow.up.circle.fill", action: ask)
-                            .labelStyle(.iconOnly)
-                            .disabled(running || question.trimmingCharacters(in: .whitespaces).isEmpty)
-                    }
-                }
-                if action != nil { answer }
+            Group {
+                if action == nil { menu } else { resultPage }
             }
+            .background(Color.canvas)
             .navigationTitle("Assistant")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("OK") { dismiss() } }
+                if action != nil, autoRun == nil {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Actions", systemImage: "chevron.left") { backToMenu() }
+                    }
+                }
             }
         }
-        .presentationDetents([.medium, .large])
+        // The answer is the content of the sheet: it opens at full height, never half hidden.
+        .presentationDetents([.large], selection: $detent)
         .onAppear { if let autoRun, action == nil { run(autoRun) } }
         .onDisappear { task?.cancel() }
+    }
+
+    private var menu: some View {
+        List {
+            Section {
+                row("Résumer", "text.alignleft", .summarize)
+                row("Rédiger une réponse", "arrowshape.turn.up.left", .reply)
+                row("Traduire", "character.bubble", .translate)
+                row("Extraire les tâches", "checklist", .tasks)
+                row("Ajouter à l'agenda", "calendar.badge.plus", .event)
+            }
+            Section("Poser une question sur ce mail") {
+                HStack {
+                    TextField("Votre question", text: $question)
+                        .submitLabel(.send)
+                        .onSubmit(ask)
+                    Button("Envoyer", systemImage: "arrow.up.circle.fill", action: ask)
+                        .labelStyle(.iconOnly)
+                        .disabled(running || question.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+    }
+
+    private func backToMenu() {
+        task?.cancel()
+        running = false
+        action = nil
+        text = ""
+        result = nil
+        failure = nil
+    }
+
+    /// The answer alone, in a scrolling page: readable text first, the buttons in a bar that never covers it.
+    private var resultPage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if running && text.isEmpty {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text("L'assistant réfléchit…").plimailFont(15).foregroundStyle(Color.ink2)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if !text.isEmpty {
+                    Text(text)
+                        .font(.system(size: 17))
+                        .lineSpacing(5)
+                        .foregroundStyle(Color.ink)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("aiResult")
+                    if running { ProgressView().controlSize(.small) }
+                }
+                structured
+                if let failure {
+                    Text(failure)
+                        .font(.system(size: 16))
+                        .foregroundStyle(Color.warningInk)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(16)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !running, !text.isEmpty || failure != nil { resultActions }
+        }
+    }
+
+    private var resultActions: some View {
+        HStack(spacing: 10) {
+            if !text.isEmpty {
+                Button { UIPasteboard.general.string = text } label: { Label("Copier", systemImage: "doc.on.doc") }
+            }
+            if action == .reply, !text.isEmpty {
+                Button { onReply(text) } label: { Label("Ouvrir dans l'éditeur", systemImage: "square.and.pencil") }
+            }
+            if let action, action != .ask {
+                Button { run(action) } label: { Label("Recommencer", systemImage: "arrow.clockwise") }
+            }
+        }
+        .labelStyle(.titleAndIcon)
+        .buttonStyle(.bordered)
+        .tint(Color.ink)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.surface2)
+    }
+
+    @ViewBuilder private var structured: some View {
+        if let result {
+            ForEach(result.tasks, id: \.self) { item in
+                VStack(alignment: .leading, spacing: 2) {
+                    Label(item.summary, systemImage: "checkmark.circle").font(.system(size: 16))
+                    if let due = item.due { Text("Pour le \(due)").plimailFont(13).foregroundStyle(Color.ink2) }
+                }
+            }
+            if action == .tasks, result.tasks.isEmpty { Text("Aucune tâche trouvée dans ce mail.") }
+            if let event = result.event {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label(event.summary, systemImage: "calendar").font(.system(size: 16))
+                    Text("\(event.start) → \(event.end)").plimailFont(13).foregroundStyle(Color.ink2)
+                    if let place = event.location { Text(place).plimailFont(13).foregroundStyle(Color.ink2) }
+                }
+            } else if action == .event {
+                Text("Ce mail ne mentionne aucun rendez-vous.")
+            }
+        }
     }
 
     private func row(_ title: String, _ symbol: String, _ kind: AiAction) -> some View {
         Button { run(kind) } label: { Label(title, systemImage: symbol).foregroundStyle(Color.ink) }
             .disabled(running)
-    }
-
-    @ViewBuilder private var answer: some View {
-        Section {
-            if running && text.isEmpty { ProgressView() }
-            if !text.isEmpty {
-                Text(text).textSelection(.enabled)
-            }
-            if let result {
-                ForEach(result.tasks, id: \.self) { item in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Label(item.summary, systemImage: "checkmark.circle")
-                        if let due = item.due { Text("Pour le \(due)").plimailFont(13).foregroundStyle(Color.ink2) }
-                    }
-                }
-                if action == .tasks, result.tasks.isEmpty { Text("Aucune tâche trouvée dans ce mail.") }
-                if let event = result.event {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Label(event.summary, systemImage: "calendar")
-                        Text("\(event.start) → \(event.end)").plimailFont(13).foregroundStyle(Color.ink2)
-                        if let place = event.location { Text(place).plimailFont(13).foregroundStyle(Color.ink2) }
-                    }
-                } else if action == .event {
-                    Text("Ce mail ne mentionne aucun rendez-vous.")
-                }
-            }
-            if let failure { Text(failure).foregroundStyle(Color.warningInk) }
-        }
-        if !running, !text.isEmpty {
-            Section {
-                if action == .reply {
-                    Button("Ouvrir dans l'éditeur", systemImage: "square.and.pencil") { onReply(text) }
-                }
-                Button("Copier", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
-                if let action, action != .ask {
-                    Button("Recommencer", systemImage: "arrow.clockwise") { run(action) }
-                }
-            }
-        }
     }
 
     private func ask() {

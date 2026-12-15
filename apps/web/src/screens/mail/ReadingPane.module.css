@@ -351,6 +351,8 @@
   border: 1px solid var(--c-selected-line);
   border-radius: var(--radius-card);
   background: var(--c-surface-raised);
+  /* The frame takes the mail's theme (data-scheme): its text follows, not the page's. */
+  color: var(--c-ink);
   scroll-margin-top: var(--space-8);
 }
 

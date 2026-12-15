@@ -318,7 +318,7 @@ export function MailScreen({
   };
 
   /** Before messages leave the list: the cursor goes to the next one left, the pane closes if it was open. */
-  const leave = (gone: Entry[]) => {
+  const leave = (gone: Entry[], fromKey = false) => {
     const ids = new Set(gone.map((e) => e.id));
     const first = order.findIndex((e) => ids.has(e.id));
     const after = order.slice(first + 1).find((e) => !ids.has(e.id));
@@ -329,9 +329,18 @@ export function MailScreen({
     const neighbour = first < 0 ? undefined : (after ?? before);
     if (openId && ids.has(openId)) {
       // « Après suppression ou archivage »: the next message, the previous one, or the list.
-      const successor = afterRemove === 'next' ? after : afterRemove === 'previous' ? before : undefined;
+      // From the keyboard (Delete in the list) the next one always opens, as a click on it would.
+      const successor =
+        afterRemove === 'next' || (fromKey && afterRemove === 'list')
+          ? (after ?? before)
+          : afterRemove === 'previous'
+            ? before
+            : undefined;
       if (successor) openMessage(successor.id);
       else closeMessage();
+    } else if (fromKey && cursorId && ids.has(cursorId) && neighbour) {
+      // The cursor, not the open message, was on the deleted one: the neighbour it moves to opens too.
+      openMessage(neighbour.id);
     }
     if ((cursorId && ids.has(cursorId)) || (openId && ids.has(openId))) moveCursor(neighbour);
     setSelection(emptySelection);
@@ -372,7 +381,7 @@ export function MailScreen({
    * In Trash and Drafts the server deletes for good: ask first, and send at once (nothing to undo). Also ask
    * when the folder is not known. Elsewhere the messages go to the trash, held for the undo bar.
    */
-  const requestDelete = async (targets: Entry[]) => {
+  const requestDelete = async (targets: Entry[], fromKey = false) => {
     if (targets.length === 0 || !requireNetwork()) return;
     const accountIds = [...new Set(targets.map((e) => e.accountId))];
     const lists = await Promise.all(
@@ -386,7 +395,7 @@ export function MailScreen({
     });
     if (forGood) setPendingDelete(targets);
     else {
-      leave(targets);
+      leave(targets, fromKey);
       actions.trash(targets, threadsOf(targets));
     }
   };
@@ -469,7 +478,7 @@ export function MailScreen({
         return;
       }
       case 'delete':
-        void requestDelete(targets());
+        void requestDelete(targets(), true);
         return;
       case 'star': {
         const list = targets();

@@ -203,6 +203,8 @@ struct AIMailSheet: View {
 
     let client: PlimailClient
     let messageId: String
+    /// An action started as soon as the sheet opens ("Résumé" of the reader).
+    var autoRun: AiAction?
     /// "Rédiger une réponse" is done: open the composer on a reply holding this text.
     let onReply: (String) -> Void
 
@@ -243,6 +245,7 @@ struct AIMailSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .onAppear { if let autoRun, action == nil { run(autoRun) } }
         .onDisappear { task?.cancel() }
     }
 

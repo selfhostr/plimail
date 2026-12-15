@@ -237,96 +237,30 @@
   display: inline-flex;
 }
 
-/* The conversation's timeline (canvas « Fils de discussion », C): one chip per mail, newest first. */
-.timeline {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-.timelineCount {
-  margin: 0;
-  color: var(--c-ink-2);
-  font-size: var(--fs-sm);
-}
-
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.chip {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  height: 40px;
-  padding: 0 var(--space-6) 0 var(--space-2);
-  border: 1px solid var(--c-line-strong);
+/* The mails of a long conversation that are not shown: one quiet row that opens them all in place. */
+.more {
+  flex-shrink: 0;
+  width: 100%;
+  min-height: 36px;
+  padding: var(--space-2) var(--space-6);
+  border: 1px dashed var(--c-line-strong);
   border-radius: var(--radius-block);
-  background: var(--c-surface-raised);
-  color: var(--c-ink-body);
-  font: inherit;
-  text-align: left;
+  background: transparent;
+  color: var(--c-ink-2);
+  font: var(--fs-md) var(--font-ui);
+  text-align: center;
   cursor: pointer;
 }
 
-.chip:hover {
+.more:hover {
   border-color: var(--c-selected-line);
   background: var(--c-surface-2);
+  color: var(--c-ink);
 }
 
-.chip:focus-visible {
+.more:focus-visible {
   outline: 2px solid var(--c-ink);
   outline-offset: 2px;
-}
-
-/* The mail shown: tinted with the info colour, its date in it. */
-.chip[aria-current] {
-  border-color: color-mix(in srgb, var(--c-info) 55%, var(--c-canvas));
-  background: color-mix(in srgb, var(--c-info) 14%, var(--c-canvas));
-  color: var(--c-ink);
-}
-
-.chipAvatar {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: var(--size-avatar);
-  height: var(--size-avatar);
-  border-radius: var(--radius-round);
-  background: var(--c-line-strong);
-  color: var(--c-ink);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-semibold);
-}
-
-.chipText {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.2;
-}
-
-.chipName {
-  font-size: var(--fs-md);
-  font-weight: var(--fw-medium);
-}
-
-.chip[aria-current] .chipName {
-  font-weight: var(--fw-semibold);
-}
-
-.chipDate {
-  color: var(--c-ink-2);
-  font-size: var(--fs-xs);
-}
-
-.chip[aria-current] .chipDate {
-  color: var(--c-info);
 }
 
 /* A mail of the conversation, open: a card, its files under its own body. */

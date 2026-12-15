@@ -277,8 +277,8 @@ export const part2: Pick<
     },
   },
   thread: {
-    timeline: 'Messaggi di questa conversazione',
-    contains: (n: number) => `Questa conversazione contiene ${n} messaggi`,
+    hiddenOlder: (n: number) => (n === 1 ? '1 messaggio precedente' : `${n} messaggi precedenti`),
+    hiddenNewer: (n: number) => (n === 1 ? '1 messaggio più recente' : `${n} messaggi più recenti`),
     older: (n: number) =>
       n === 1 ? '1 messaggio precedente della conversazione' : `${n} messaggi precedenti della conversazione`,
     newer: (n: number) =>

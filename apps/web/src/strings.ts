@@ -616,8 +616,8 @@ export const t = defineStrings('shell', {
     },
   },
   thread: {
-    timeline: 'Mails de cette conversation',
-    contains: (n: number) => `Cette conversation contient ${n} mails`,
+    hiddenOlder: (n: number) => (n === 1 ? '1 mail plus ancien' : `${n} mails plus anciens`),
+    hiddenNewer: (n: number) => (n === 1 ? '1 mail plus récent' : `${n} mails plus récents`),
     older: (n: number) =>
       n === 1 ? '1 mail plus ancien de la conversation' : `${n} mails plus anciens de la conversation`,
     newer: (n: number) =>

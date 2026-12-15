@@ -211,7 +211,6 @@ describe('reading', () => {
     const senderRow = pane.querySelector('[data-sender-row]');
     expect(senderRow).toBeTruthy();
     expect(senderRow?.previousElementSibling).toBeNull();
-    expect(await within(pane).findByText('Cette conversation contient 3 mails')).toBeTruthy();
     expect(within(pane).getAllByText('09:52').length).toBeGreaterThan(0);
 
     // The files under the header, above the body; at the top, the paperclip and their number too.

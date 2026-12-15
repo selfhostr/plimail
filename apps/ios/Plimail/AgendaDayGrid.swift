@@ -225,8 +225,8 @@ struct AgendaDayGrid: View {
                         Circle().fill(Color.agendaToday).frame(width: 8, height: 8)
                         Rectangle().fill(Color.agendaToday).frame(height: 2)
                     }
-                    .frame(width: width + 4, alignment: .leading)
-                    .offset(x: -4, y: y(ofMinute: minuteOfDay(context.date)) - 4)
+                    .frame(width: width, alignment: .leading)
+                    .offset(x: 0, y: y(ofMinute: minuteOfDay(context.date)) - 4)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                 }

@@ -6,7 +6,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import {
   createContext,
-  lazy,
   type ReactElement,
   type ReactNode,
   Suspense,
@@ -19,6 +18,7 @@ import {
 } from 'react';
 import { Dialog, Heading, Menu, MenuItem, Popover, Separator, SubmenuTrigger } from 'react-aria-components';
 import { useAccounts, useFolders } from '../../../app/api.ts';
+import { PrintSheet, RuleDialog, SourceDialog, ThreadPrintSheet } from '../../../app/lazy.ts';
 import { folderRole } from '../../../shell/folders.ts';
 import { t } from '../../../strings.ts';
 import { openCompose } from '../../compose/store.ts';
@@ -42,13 +42,6 @@ import { bareSubject, listHost, type RuleSeedCondition, setRuleSeed } from './ru
 import { xt } from './strings.ts';
 import type { Target } from './target.ts';
 import { type ExtraActions, useExtraActions } from './useExtraActions.ts';
-
-const RuleDialog = lazy(() => import('./ExtraDialogs.tsx').then((m) => ({ default: m.RuleDialog })));
-const SourceDialog = lazy(() => import('./ExtraDialogs.tsx').then((m) => ({ default: m.SourceDialog })));
-const ThreadPrintSheet = lazy(() =>
-  import('./ExtraDialogs.tsx').then((m) => ({ default: m.ThreadPrintSheet })),
-);
-const PrintSheet = lazy(() => import('./ExtraDialogs.tsx').then((m) => ({ default: m.PrintSheet })));
 
 export type ExtraKey =
   | 'pin'

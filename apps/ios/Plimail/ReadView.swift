@@ -43,6 +43,7 @@ struct ReadView: View {
     /// The sender's address shown with a tap on the name, when the user turned it off beside the name.
     @State private var revealsAddress = false
     @State private var assisting = false
+    @State private var summarizing = false
     @State private var aiReply: String?
 
     init(
@@ -60,61 +61,55 @@ struct ReadView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(subject)
-                    .plimailFont(22, weight: .semibold)
-                    .lineSpacing(3)
-                    .foregroundStyle(Color.ink)
-                    .textSelection(.enabled)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("readSubject")
-                if thread.count > 1 {
-                    ThreadStrip(messages: thread, selected: current.id, ownAddresses: store.ownAddresses) { current = $0 }
-                }
-                sender
-                LabelChips(labels: store.labels(of: detail?.labels ?? current.labels))
-                // An encrypted message's parts on the server are its ciphertext: the decrypted files show instead.
-                if pgp?.isEncrypted != true, let attachments = content?.attachments, !attachments.isEmpty {
-                    VStack(spacing: 8) {
-                        ForEach(attachments) { attachment in
-                            AttachmentRow(
-                                attachment: attachment, downloading: downloading == attachment.part,
-                                action: { Task { await open(attachment) } },
-                                share: { Task { await share(attachment) } })
+        VStack(spacing: 0) {
+            header
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if showsAddressLine {
+                        addressLine
+                    }
+                    Text(subject)
+                        .plimailFont(20, weight: .semibold)
+                        .lineSpacing(3)
+                        .foregroundStyle(Color.ink)
+                        .textSelection(.enabled)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("readSubject")
+                    if thread.count > 1 {
+                        ThreadStrip(messages: thread, selected: current.id, ownAddresses: store.ownAddresses) { current = $0 }
+                    }
+                    LabelChips(labels: store.labels(of: detail?.labels ?? current.labels))
+                    // An encrypted message's parts on the server are its ciphertext: the decrypted files show instead.
+                    if pgp?.isEncrypted != true, let attachments = content?.attachments, !attachments.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(attachments) { attachment in
+                                AttachmentRow(
+                                    attachment: attachment, downloading: downloading == attachment.part,
+                                    action: { Task { await open(attachment) } },
+                                    share: { Task { await share(attachment) } })
+                            }
                         }
                     }
-                }
-                if let pgp {
-                    PGPBanner(reader: pgp) {
-                        let client = store.client
-                        Task { await pgp.decrypt(client: client, interactive: true) }
+                    if let pgp {
+                        PGPBanner(reader: pgp) {
+                            let client = store.client
+                            Task { await pgp.decrypt(client: client, interactive: true) }
+                        }
                     }
+                    if content?.remoteImagesBlocked == true { imagesBanner }
+                    bodyArea
                 }
-                if content?.remoteImagesBlocked == true { imagesBanner }
-                bodyArea
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 4)
-            .padding(.bottom, 24)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Color.canvas.ignoresSafeArea())
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Color.canvas, for: .navigationBar)
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { step(-1) } label: { Image(systemName: "chevron.up") }
-                    .foregroundStyle(Color.ink2)
-                    .disabled(neighbour(-1) == nil)
-                    .accessibilityLabel("Mail précédent")
-                Button { step(1) } label: { Image(systemName: "chevron.down") }
-                    .foregroundStyle(Color.ink2)
-                    .disabled(neighbour(1) == nil)
-                    .accessibilityLabel("Mail suivant")
-            }
-        }
+        .background(PopGestureEnabler())
         .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
         .task(id: current.id) { await load() }
         .task(id: current.threadId) { await loadThread() }
@@ -172,6 +167,9 @@ struct ReadView: View {
                 assisting = false
             }
         }
+        .sheet(isPresented: $summarizing) {
+            AIMailSheet(client: store.client, messageId: current.id, autoRun: .summarize) { _ in summarizing = false }
+        }
         .sheet(isPresented: unlocking) {
             if let pgp { PGPUnlockSheet(reader: pgp, client: store.client) }
         }
@@ -190,48 +188,88 @@ struct ReadView: View {
         return text.isEmpty ? String(localized: "(sans objet)") : text
     }
 
-    private var sender: some View {
+    /// The top line: back, the sender's avatar, name and "À mailbox · time", and the summary capsule.
+    private var header: some View {
         let name = detail?.from?.label ?? current.sender
-        let email = detail?.from?.email ?? current.fromEmail ?? ""
-        let hasAddress = !email.isEmpty && email.caseInsensitiveCompare(name) != .orderedSame
-        // The address beside the name, so that a display name cannot pass for someone else's, as on the web; turned
-        // off in the preferences, the name alone, the address a tap away. On a second line when both do not fit.
-        let showsAddress = hasAddress && (store.preferences.showSenderAddress || revealsAddress)
-        let nameText = Text(name)
-            .plimailFont(15, weight: .semibold)
-            .foregroundStyle(Color.ink)
-            .accessibilityValue(hasAddress && !showsAddress ? email : "")
-            .accessibilityIdentifier("senderName")
-        let emailText = Text(email)
+        let hasAddress = senderHasAddress
+        return HStack(spacing: 0) {
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(Color.ink)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, 4)
+            .accessibilityLabel("Retour")
+            .accessibilityIdentifier("backButton")
+            HStack(spacing: 10) {
+                SenderAvatar(
+                    initial: current.senderInitial, background: Color.selected, domain: current.faviconDomain,
+                    client: store.sample == nil ? store.client : nil, chosen: false)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(name)
+                        .plimailFont(15, weight: .semibold)
+                        .foregroundStyle(Color.ink)
+                        .lineLimit(1)
+                        .accessibilityValue(hasAddress && !showsAddressLine ? senderEmail : "")
+                        .accessibilityIdentifier("senderName")
+                    Text(recipientsLine)
+                        .plimailFont(13)
+                        .foregroundStyle(Color.ink2)
+                        .lineLimit(1)
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if hasAddress, !store.preferences.showSenderAddress { revealsAddress.toggle() }
+                }
+            }
+            Spacer(minLength: 8)
+            if AIAvailability.shared.ready || store.sample != nil {
+                Button { summarizing = true } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "sparkles").font(.system(size: 14, weight: .regular))
+                        Text("Résumé").plimailFont(13, weight: .medium)
+                    }
+                    .foregroundStyle(Color.ink)
+                    .padding(.horizontal, 12)
+                    .frame(height: 32)
+                    .background(Color.surface2, in: Capsule())
+                    .overlay(Capsule().stroke(Color.lineStrong, lineWidth: 1))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 16)
+                .accessibilityLabel("Résumé")
+                .accessibilityIdentifier("summaryButton")
+            }
+        }
+        .frame(height: 52)
+    }
+
+    private var senderEmail: String { detail?.from?.email ?? current.fromEmail ?? "" }
+
+    private var senderHasAddress: Bool {
+        let name = detail?.from?.label ?? current.sender
+        return !senderEmail.isEmpty && senderEmail.caseInsensitiveCompare(name) != .orderedSame
+    }
+
+    /// The address under the top line, so that a display name cannot pass for someone else's, as on the web; turned
+    /// off in the preferences, it shows with a tap on the name.
+    private var showsAddressLine: Bool {
+        senderHasAddress && (store.preferences.showSenderAddress || revealsAddress)
+    }
+
+    private var addressLine: some View {
+        Text(senderEmail)
             .plimailFont(13)
             .foregroundStyle(Color.ink2)
             .lineLimit(1)
             .truncationMode(.middle)
             .textSelection(.enabled)
             .accessibilityIdentifier("senderEmail")
-        return HStack(alignment: .center, spacing: 12) {
-            InitialAvatar(initial: current.senderInitial)
-            VStack(alignment: .leading, spacing: 2) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        nameText.lineLimit(1)
-                        if showsAddress { emailText }
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        nameText.lineLimit(2)
-                        if showsAddress { emailText }
-                    }
-                }
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    if hasAddress, !store.preferences.showSenderAddress { revealsAddress.toggle() }
-                }
-                Text(recipientsLine)
-                    .plimailFont(13)
-                    .foregroundStyle(Color.ink2)
-                    .lineLimit(2)
-            }
-        }
     }
 
     /// "À Perso · aujourd'hui 10:42": never "moi", the mailbox that received the mail says more.
@@ -368,31 +406,18 @@ struct ReadView: View {
                     .accessibilityIdentifier("unsubscribeButton")
                 }
             } label: {
-                ActionLabel(symbol: "ellipsis", title: String(localized: "Plus"))
+                ActionLabel(symbol: "ellipsis.circle", title: String(localized: "Plus"))
             }
             .accessibilityIdentifier("moreButton")
         }
         .disabled(detail == nil)
-        .padding(.horizontal, 12)
-        .padding(.top, 6)
-        .background(Color.surface.ignoresSafeArea(edges: .bottom))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(Color.surfaceRaised.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) { RowDivider() }
     }
 
     // MARK: Actions
-
-    private func neighbour(_ offset: Int) -> MessageSummary? {
-        guard let index = neighbours.firstIndex(where: { $0.id == row.id }) else { return nil }
-        let next = index + offset
-        return neighbours.indices.contains(next) ? neighbours[next] : nil
-    }
-
-    private func step(_ offset: Int) {
-        if let next = neighbour(offset) {
-            row = next
-            current = next
-        }
-    }
 
     /// The conversation's mails, for a row that holds several; a failure leaves the single mail.
     private func loadThread() async {
@@ -671,19 +696,32 @@ struct SharedFile: Identifiable {
     var id: URL { url }
 }
 
-/// An icon over its label, in the action bar.
+/// An icon alone, in the action bar; the title is its accessibility label.
 private struct ActionLabel: View {
     let symbol: String
     let title: String
 
     var body: some View {
-        VStack(spacing: 3) {
-            Image(systemName: symbol).plimailFont(19).foregroundStyle(Color.ink)
-                .frame(height: 24)
-            Text(title).font(.system(size: 11)).foregroundStyle(Color.ink2).lineLimit(1)
+        Image(systemName: symbol)
+            .font(.system(size: 22, weight: .regular))
+            .foregroundStyle(Color.ink)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .contentShape(Rectangle())
+            .accessibilityLabel(title)
+    }
+}
+
+/// Lets the edge swipe pop the reader: the system bar that carries the gesture is hidden.
+private struct PopGestureEnabler: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> UIViewController { Probe() }
+    func updateUIViewController(_ controller: UIViewController, context: Context) {}
+
+    private final class Probe: UIViewController {
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            navigationController?.interactivePopGestureRecognizer?.delegate = nil
+            navigationController?.interactivePopGestureRecognizer?.isEnabled = true
         }
-        .frame(maxWidth: .infinity, minHeight: 48)
-        .contentShape(Rectangle())
     }
 }
 
@@ -724,15 +762,15 @@ struct AttachmentRow: View {
 
     private var open: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Text(attachment.badge)
-                    .plimailFont(11, weight: .semibold)
+                    .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(isPDF ? Color.warningInk : Color.ink2)
-                    .frame(width: 40, height: 40)
-                    .background(isPDF ? Color.warning.opacity(0.12) : Color.surface2, in: RoundedRectangle(cornerRadius: 8))
-                VStack(alignment: .leading, spacing: 2) {
+                    .frame(width: 28, height: 32)
+                    .background(isPDF ? Color.warning.opacity(0.12) : Color.lineStrong, in: RoundedRectangle(cornerRadius: 4))
+                VStack(alignment: .leading, spacing: 0) {
                     Text(attachment.filename.isEmpty ? String(localized: "Pièce jointe") : attachment.filename)
-                        .plimailFont(14)
+                        .plimailFont(13)
                         .foregroundStyle(Color.ink)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -740,10 +778,11 @@ struct AttachmentRow: View {
                         .plimailFont(12)
                         .foregroundStyle(Color.ink2)
                 }
-                Spacer(minLength: 0)
                 if downloading { ProgressView().controlSize(.small) }
             }
-            .padding(12)
+            .padding(.horizontal, 12)
+            .frame(height: 52)
+            .background(Color.surface2, in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.line, lineWidth: 1))
             .contentShape(Rectangle())
         }

@@ -328,7 +328,14 @@ function seekStart(master: Component, fromMs: number, duration: number): Time | 
   const dtstart = master.getFirstPropertyValue('dtstart');
   if (!(dtstart instanceof ICAL.Time)) return undefined;
   const period = 7 * Math.max(1, rule.interval || 1);
-  const wallMs = Date.UTC(dtstart.year, dtstart.month - 1, dtstart.day, dtstart.hour, dtstart.minute, dtstart.second);
+  const wallMs = Date.UTC(
+    dtstart.year,
+    dtstart.month - 1,
+    dtstart.day,
+    dtstart.hour,
+    dtstart.minute,
+    dtstart.second,
+  );
   // 8 days of margin: a time zone offset, the length of the occurrence, and the week BYDAY is read in.
   const days = Math.floor((fromMs - duration - 8 * DAY_MS - wallMs) / DAY_MS);
   const shift = Math.floor(days / period) * period;

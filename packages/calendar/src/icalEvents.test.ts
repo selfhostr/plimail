@@ -532,9 +532,18 @@ describe('expanding a window far from the start of a series', () => {
   const cases: [string, string, string, string?][] = [
     ['daily', 'DTSTART:20180103T083000Z', 'FREQ=DAILY'],
     ['every third day', 'DTSTART:20180103T083000Z', 'FREQ=DAILY;INTERVAL=3'],
-    ['weekly on three days, started on the middle one', 'DTSTART:20180103T083000Z', 'FREQ=WEEKLY;BYDAY=MO,WE,FR'],
+    [
+      'weekly on three days, started on the middle one',
+      'DTSTART:20180103T083000Z',
+      'FREQ=WEEKLY;BYDAY=MO,WE,FR',
+    ],
     ['fortnightly in Zurich across the clock changes', ZURICH, 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,SU;WKST=SU'],
-    ['daily in Zurich with an end and an exception', ZURICH, 'FREQ=DAILY;UNTIL=20270301T000000Z', 'EXDATE;TZID=Europe/Zurich:20260110T083000\r\n'],
+    [
+      'daily in Zurich with an end and an exception',
+      ZURICH,
+      'FREQ=DAILY;UNTIL=20270301T000000Z',
+      'EXDATE;TZID=Europe/Zurich:20260110T083000\r\n',
+    ],
     ['all-day weekly', 'DTSTART;VALUE=DATE:20180103', 'FREQ=WEEKLY;BYDAY=WE,SA'],
   ];
   const windows = ['2025-03-20', '2026-03-28', '2026-10-24', '2026-12-31'];
@@ -551,7 +560,9 @@ describe('expanding a window far from the start of a series', () => {
         const direct = expandResource(ics, from, to);
         const ids = (l: typeof direct) => l.map((o) => o.recurrenceId);
         expect(ids(direct).length).toBeGreaterThan(0);
-        expect(ids(direct)).toEqual(ids(walked.filter((o) => direct.some((d) => d.recurrenceId === o.recurrenceId))));
+        expect(ids(direct)).toEqual(
+          ids(walked.filter((o) => direct.some((d) => d.recurrenceId === o.recurrenceId))),
+        );
         expect(ids(direct)).toEqual(ids(expandResource(ics, from, to, { maxIterations: 1e9 })));
       }
     });

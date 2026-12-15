@@ -135,10 +135,15 @@
   display: none;
 }
 
+/* Écrire folded: a round button of the same 32px as the account chips below it, its icon centred on the
+   same axis (the button is inline-flex, so without justify-content the icon sits at the left edge). */
 .sidebar[data-compact] .top > button {
-  width: 40px;
+  justify-content: center;
+  width: 32px;
   min-width: 0;
+  height: 32px;
   padding: 0;
+  border-radius: var(--radius-round);
   overflow: hidden;
   font-size: 0;
   gap: 0;

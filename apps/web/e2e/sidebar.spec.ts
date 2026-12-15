@@ -42,11 +42,15 @@ for (const theme of ['dark', 'light'] as const) {
         const chips = page.locator('[data-chip]');
         expect(await chips.count()).toBeGreaterThan(2);
         await expect(page.getByRole('link', { name: 'Toutes les boîtes', exact: false })).toBeVisible();
-        // Écrire is centred in the folded column.
+        // Écrire is centred in the folded column, on the axis of the chips, as round and as big as they are.
         const w = await write.boundingBox();
         expect(
           Math.abs((w?.x ?? 0) + (w?.width ?? 0) / 2 - (asideBox?.x ?? 0) - (asideBox?.width ?? 0) / 2),
         ).toBeLessThan(1.5);
+        const chip = await chips.first().boundingBox();
+        expect(w?.width).toBe(chip?.width);
+        expect(w?.height).toBe(chip?.height);
+        expect(Math.abs((w?.x ?? 0) - (chip?.x ?? 0))).toBeLessThan(1.5);
       }
       await page.screenshot({ path: join(outDir, `${theme}-${compact ? 'folded' : 'open'}.png`) });
       await write.click();

@@ -99,6 +99,7 @@ struct MainView: View {
     @ViewBuilder private func page<Content: View>(_ which: Tab, @ViewBuilder _ content: () -> Content) -> some View {
         if visited.contains(which) {
             content()
+                .environment(\.shellTabActive, tab == which)
                 .opacity(tab == which ? 1 : 0)
                 .allowsHitTesting(tab == which)
                 .accessibilityHidden(tab != which)

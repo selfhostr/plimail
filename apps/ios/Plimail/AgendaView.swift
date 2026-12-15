@@ -28,12 +28,18 @@ struct AgendaView: View {
     @State private var editing: CalendarEvent?
     @State private var managingCalendars = false
     @AppStorage("agendaMode") private var mode = AgendaMode.day
+    /// The year view, one pinch out of the month view; `mode` stays `.month` under it.
+    @State private var showsYear = false
+    @State private var visibleYear = Calendar.current.component(.year, from: .now)
+    /// True from the moment a pinch has stepped until the fingers lift: one step per gesture.
+    @State private var pinched = false
+    @Environment(ShellChrome.self) private var chrome: ShellChrome?
 
     /// The days the events are loaded for: around the grid's days, around the month on screen, or a month from the
     /// chosen day for the list.
     private var range: (start: Date, end: Date) {
         switch mode {
-        case .day, .week:
+        case .day, .threeDays:
             return AgendaRange.days(around: selected)
         case .month:
             return AgendaRange.months(around: visibleMonth)
@@ -47,6 +53,15 @@ struct AgendaView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
+            Group {
+            if showsYear {
+                AgendaYearView(year: $visibleYear, scrollRequest: scrollRequest) { month in
+                    selected = month
+                    visibleMonth = MonthLayout.start(of: month)
+                    withAnimation(.snappy(duration: 0.3)) { showsYear = false }
+                }
+                .transition(.opacity)
+            } else {
             switch mode {
             case .day:
                 AgendaDayView(
@@ -57,7 +72,7 @@ struct AgendaView: View {
                         creating = true
                     },
                     refresh: { await sync() })
-            case .week:
+            case .threeDays:
                 AgendaDayGrid(
                     events: events, firstDay: $selected, scrollRequest: scrollRequest, canCreate: canCreate,
                     tint: tint(of:), open: { detail = $0 },
@@ -76,7 +91,12 @@ struct AgendaView: View {
             case .list:
                 list
             }
+            }
+            }
+            .simultaneousGesture(pinch)
         }
+        .onChange(of: mode) { chrome?.scrolledDown = false }
+        .onChange(of: showsYear) { chrome?.scrolledDown = false }
         .background(Color.canvas.ignoresSafeArea())
         .overlay { if !loaded { ProgressView().tint(Color.ink2) } }
         .overlay(alignment: .top) {
@@ -134,6 +154,7 @@ struct AgendaView: View {
 
     /// "Décembre", with the year when it is not this one: the chosen day's month, or the one on screen in the month view.
     private var title: String {
+        if showsYear { return String(visibleYear) }
         let month = mode == .month ? visibleMonth : selected
         let thisYear = Calendar.current.isDate(month, equalTo: .now, toGranularity: .year)
         return (thisYear
@@ -144,16 +165,18 @@ struct AgendaView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
             titleRow
-            AgendaModePicker(mode: $mode)
-            switch mode {
-            case .month: weekdayLetters
-            case .week, .day: AgendaWeekStrip(day: $selected)
-            case .list: EmptyView()
+            if !showsYear {
+                AgendaModePicker(mode: $mode)
+                switch mode {
+                case .month: weekdayLetters
+                case .threeDays, .day: AgendaWeekStrip(day: $selected)
+                case .list: EmptyView()
+                }
             }
         }
         .padding(.horizontal, 16)
         .padding(.top, 4)
-        .padding(.bottom, mode == .month ? 4 : 8)
+        .padding(.bottom, mode == .month && !showsYear ? 4 : 8)
     }
 
     private var titleRow: some View {
@@ -167,6 +190,7 @@ struct AgendaView: View {
             Spacer(minLength: 8)
             Button("Aujourd'hui") {
                 selected = Calendar.current.startOfDay(for: .now)
+                visibleMonth = MonthLayout.start(of: .now)
                 scrollRequest += 1
             }
             .plimailFont(13, weight: .medium)
@@ -248,6 +272,64 @@ struct AgendaView: View {
         let first = calendar.startOfDay(for: selected)
         return (0..<31).compactMap { calendar.date(byAdding: .day, value: $0, to: first) }
             .filter { day in events.contains { $0.occurs(on: day) } }
+    }
+
+    // MARK: Pinching
+
+    /// One step of the chain Jour, 3 jours, Mois, Année per gesture: pinching in goes towards the day.
+    private var pinch: some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                guard !pinched else { return }
+                if value.magnification < 0.8 {
+                    pinched = true
+                    zoom(out: true)
+                } else if value.magnification > 1.25 {
+                    pinched = true
+                    zoom(out: false)
+                }
+            }
+            .onEnded { _ in pinched = false }
+    }
+
+    private func zoom(out: Bool) {
+        guard mode != .list else { return }
+        let calendar = Calendar.current
+        withAnimation(.snappy(duration: 0.3)) {
+            if out {
+                switch (showsYear, mode) {
+                case (true, _): break
+                case (false, .day): mode = .threeDays
+                case (false, .threeDays):
+                    // The month the grid is on.
+                    visibleMonth = MonthLayout.start(of: selected)
+                    mode = .month
+                case (false, .month):
+                    visibleYear = calendar.component(.year, from: visibleMonth)
+                    showsYear = true
+                case (false, .list): break
+                }
+            } else {
+                switch (showsYear, mode) {
+                case (true, _):
+                    let thisYear = calendar.component(.year, from: .now) == visibleYear
+                    let month = thisYear ? calendar.component(.month, from: .now) : 1
+                    let start = calendar.date(from: DateComponents(year: visibleYear, month: month, day: 1)) ?? visibleMonth
+                    selected = thisYear ? calendar.startOfDay(for: .now) : start
+                    visibleMonth = start
+                    showsYear = false
+                case (false, .month):
+                    // The chosen day, or the first one of the month on screen when it is not in it.
+                    if !calendar.isDate(selected, equalTo: visibleMonth, toGranularity: .month) {
+                        selected = calendar.isDate(.now, equalTo: visibleMonth, toGranularity: .month)
+                            ? calendar.startOfDay(for: .now) : visibleMonth
+                    }
+                    mode = .threeDays
+                case (false, .threeDays): mode = .day
+                case (false, .day), (false, .list): break
+                }
+            }
+        }
     }
 
     private func calendarColor(of event: CalendarEvent) -> String? {
@@ -347,10 +429,9 @@ struct AgendaView: View {
     }
 }
 
-/// The views of the agenda. `day` is one day over the whole width, `week` the hour grid over several days
-/// (the raw value stays for the stored choice). `list` is no longer in the picker.
+/// The views of the agenda. `day` is one day over the whole width, `threeDays` the hour grid over three days. `list` is no longer in the picker.
 enum AgendaMode: String, CaseIterable, Identifiable {
-    case month, week, day, list
+    case month, threeDays, day, list
 
     var id: String { rawValue }
 
@@ -358,7 +439,7 @@ enum AgendaMode: String, CaseIterable, Identifiable {
         switch self {
         case .month: String(localized: "Mois")
         case .day: String(localized: "Jour")
-        case .week: String(localized: "Semaine")
+        case .threeDays: String(localized: "3 jours")
         case .list: String(localized: "Liste")
         }
     }

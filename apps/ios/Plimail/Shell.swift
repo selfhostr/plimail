@@ -22,6 +22,19 @@ final class ShellChrome {
     }
 }
 
+private struct ShellTabActiveKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    /// False for the tabs kept alive but hidden behind the one on screen: only the visible tab drives the bar and the
+    /// compose button. (A hidden tab's list that re-lays out would otherwise flip them.)
+    var shellTabActive: Bool {
+        get { self[ShellTabActiveKey.self] }
+        set { self[ShellTabActiveKey.self] = newValue }
+    }
+}
+
 extension View {
     /// Tells the shell when this scrolling list moves down or up (the bar and the header then hide or return).
     /// iOS 17 has no scroll geometry callback: the bar stays where it is there.
@@ -54,6 +67,10 @@ private struct BarCover: ViewModifier {
 @available(iOS 18.0, *)
 private struct ScrollReporter: ViewModifier {
     @Environment(ShellChrome.self) private var chrome: ShellChrome?
+    @Environment(\.shellTabActive) private var tabActive
+    /// Changes before this time are the list being set up or scrolled by the code (opening on 7:00, a month),
+    /// not the reader: they only move the reference.
+    @State private var mutedUntil = Date.distantFuture
     /// Where the last change of direction happened: a move of 24 pt from there flips the state, so a small
     /// jitter or the rubber band does not.
     @State private var anchor: CGFloat = 0
@@ -65,12 +82,28 @@ private struct ScrollReporter: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        content.onScrollGeometryChange(for: Metrics.self) { geometry in
+        content
+        .onAppear { mutedUntil = Date().addingTimeInterval(0.8) }
+        .onChange(of: tabActive) { _, active in
+            if active { mutedUntil = Date().addingTimeInterval(0.3) }
+        }
+        .onScrollGeometryChange(for: Metrics.self) { geometry in
             let top = geometry.contentOffset.y + geometry.contentInsets.top
             let travel = geometry.contentSize.height - geometry.containerSize.height + geometry.contentInsets.bottom
             return Metrics(offset: top, maxOffset: travel)
         } action: { _, now in
-            guard let chrome else { return }
+            guard let chrome, tabActive else {
+                anchor = now.offset
+                last = now.offset
+                return
+            }
+            // Set up, or moved by the code: a jump no finger makes in one step.
+            if Date() < mutedUntil || abs(now.offset - last) > 220 {
+                anchor = now.offset
+                last = now.offset
+                if now.offset <= 8, chrome.scrolledDown { chrome.scrolledDown = false }
+                return
+            }
             // At the top (and while the pull to refresh stretches it) everything is shown.
             if now.offset <= 8 {
                 anchor = now.offset

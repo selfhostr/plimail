@@ -61,7 +61,7 @@ struct AllDayPill: View {
 struct AgendaModePicker: View {
     @Binding var mode: AgendaMode
 
-    private static let modes: [AgendaMode] = [.month, .week, .day]
+    private static let modes: [AgendaMode] = [.month, .threeDays, .day]
 
     var body: some View {
         HStack(spacing: 0) {

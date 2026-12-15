@@ -21,7 +21,7 @@ struct AgendaMonthScroll: View {
     private static let rowHeight: CGFloat = 112
     private static let maxChips = 3
 
-    /// The Mondays that start each week drawn.
+    /// The Mondays that start each week drawn. A month starts at the first week whose Thursday is in it.
     @State private var weeks: [Date]
     @State private var position: Date?
 
@@ -59,6 +59,7 @@ struct AgendaMonthScroll: View {
                     // Room for the "+" button and the docked bar under the last week.
                     .padding(.bottom, 150)
                 }
+                .scrollTargetBehavior(MonthSnap(offsets: monthOffsets))
                 .scrollPosition(id: $position, anchor: .top)
                 .reportsScroll()
                 .onAppear { scrollToAnchor(proxy) }
@@ -75,6 +76,18 @@ struct AgendaMonthScroll: View {
 
     // MARK: Weeks
 
+    /// Where each month's first week sits in the scroll, for the snap: the rows are all `rowHeight` tall.
+    private var monthOffsets: [CGFloat] {
+        var result: [CGFloat] = []
+        var previous: Date?
+        for (index, monday) in weeks.enumerated() {
+            let month = Self.month(of: monday, calendar: calendar)
+            if month != previous { result.append(CGFloat(index) * Self.rowHeight) }
+            previous = month
+        }
+        return result
+    }
+
     private static func mondays(from first: Date, to last: Date, calendar: Calendar) -> [Date] {
         var result: [Date] = []
         var day = topWeek(of: first, calendar: calendar)
@@ -86,10 +99,18 @@ struct AgendaMonthScroll: View {
         return result
     }
 
-    /// The Monday of the first week of the month that holds `date`.
+    /// The Monday of the first week of the month that holds `date`: the first one whose Thursday is in the month
+    /// (so the title, the snap and the dimmed days all agree on which month a week belongs to).
     private static func topWeek(of date: Date, calendar: Calendar) -> Date {
-        Week.days(around: MonthLayout.start(of: date, calendar: calendar), calendar: calendar).first
-            ?? calendar.startOfDay(for: date)
+        let start = MonthLayout.start(of: date, calendar: calendar)
+        let monday = Week.days(around: start, calendar: calendar).first ?? calendar.startOfDay(for: date)
+        if let thursday = calendar.date(byAdding: .day, value: 3, to: monday),
+            !calendar.isDate(thursday, equalTo: start, toGranularity: .month),
+            let next = calendar.date(byAdding: .day, value: 7, to: monday)
+        {
+            return next
+        }
+        return monday
     }
 
     /// The month a week belongs to: the one that holds its Thursday, as the ISO weeks do.
@@ -184,5 +205,30 @@ struct AgendaMonthScroll: View {
                     RoundedRectangle(cornerRadius: 4).strokeBorder(tint.solid, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
                 }
             }
+    }
+}
+
+/// Lets go of the scroll on the start of a month: a slow drag up or down settles on the month before or after,
+/// a flick may carry a few. The target is the nearest month start to where the scroll would have stopped.
+struct MonthSnap: ScrollTargetBehavior {
+    let offsets: [CGFloat]
+
+    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+        guard !offsets.isEmpty else { return }
+        let limit = max(context.contentSize.height - context.containerSize.height, 0)
+        let y = target.rect.origin.y
+        // Moving: on to the next month start in that direction (a flick lands further, where it would have stopped).
+        // At rest: the nearest one.
+        let velocity = context.velocity.dy
+        let slack: CGFloat = 40
+        let nearest: CGFloat
+        if velocity > 30 {
+            nearest = offsets.first { $0 >= y - slack } ?? offsets.last ?? y
+        } else if velocity < -30 {
+            nearest = offsets.last { $0 <= y + slack } ?? offsets.first ?? y
+        } else {
+            nearest = offsets.min { abs($0 - y) < abs($1 - y) } ?? y
+        }
+        target.rect.origin.y = min(nearest, limit)
     }
 }

@@ -88,7 +88,6 @@ export const a = defineStrings('screens.auth.strings.a', {
   lock: {
     title: 'Session verrouillée',
     pin: 'Code PIN',
-    help: 'Le 6e chiffre déverrouille. Entrée valide un code plus court.',
     unlocking: 'Déverrouillage…',
     wrong: 'Code incorrect.',
     triesLeft: (n: number) =>

@@ -90,7 +90,6 @@ export const a: Shape<typeof fr> = {
   lock: {
     title: 'Sitzung gesperrt',
     pin: 'PIN-Code',
-    help: 'Die 6. Ziffer entsperrt. Mit der Eingabetaste wird ein kürzerer Code bestätigt.',
     unlocking: 'Wird entsperrt …',
     wrong: 'Falscher Code.',
     triesLeft: (n: number) =>

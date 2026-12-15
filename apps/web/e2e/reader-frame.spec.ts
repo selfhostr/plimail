@@ -7,7 +7,9 @@ const THREAD = '00000000-0000-4000-8000-000000007001';
 async function open(page: Page) {
   await page.goto(`/mail?m=${THREAD}`);
   await expect(
-    page.frameLocator('iframe[title="Contenu du mail"]').getByText('On peut le lancer ce soir si tu valides de ton côté.'),
+    page
+      .frameLocator('iframe[title="Contenu du mail"]')
+      .getByText('On peut le lancer ce soir si tu valides de ton côté.'),
   ).toBeVisible({ timeout: 20_000 });
 }
 
@@ -44,13 +46,11 @@ for (const app of ['dark', 'light'] as const) {
     expect(await page.locator('[data-body-box]').count()).toBe(0);
     const toggle = page.getByRole('button', { name: 'Afficher ce mail en clair ou en sombre' });
     const bgOf = () =>
-      page
-        .locator('iframe[title="Contenu du mail"]')
-        .evaluate((el) => {
-          for (let n = el.parentElement; n; n = n.parentElement)
-            if (n.hasAttribute('data-scheme')) return getComputedStyle(n).backgroundColor;
-          return '';
-        });
+      page.locator('iframe[title="Contenu du mail"]').evaluate((el) => {
+        for (let n = el.parentElement; n; n = n.parentElement)
+          if (n.hasAttribute('data-scheme')) return getComputedStyle(n).backgroundColor;
+        return '';
+      });
     const before = await bgOf();
     await toggle.click();
     await expect.poll(bgOf).not.toBe(before);

@@ -8,7 +8,9 @@ const THREAD = '00000000-0000-4000-8000-000000007001';
 async function openThread(page: Page) {
   await page.goto(`/mail?m=${THREAD}`);
   await expect(
-    page.frameLocator('iframe[title="Contenu du mail"]').getByText('On peut le lancer ce soir si tu valides de ton côté.'),
+    page
+      .frameLocator('iframe[title="Contenu du mail"]')
+      .getByText('On peut le lancer ce soir si tu valides de ton côté.'),
   ).toBeVisible({ timeout: 20_000 });
   return page.getByRole('region', { name: 'Lecture' });
 }

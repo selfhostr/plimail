@@ -11,7 +11,9 @@ async function box(l: Locator) {
 const THREAD = '00000000-0000-4000-8000-000000007001';
 const sidebarButton = (page: Page) => page.locator('aside').getByRole('button', { name: /^Assistant/ });
 
-test('no assistant chat button in the search bar or the reader: the reader keeps its AI actions menu', async ({ page }) => {
+test('no assistant chat button in the search bar or the reader: the reader keeps its AI actions menu', async ({
+  page,
+}) => {
   await page.goto(`/mail?m=${THREAD}`);
   await expect(page.frameLocator('iframe[title="Contenu du mail"]').locator('body')).not.toBeEmpty();
   await expect(page.getByRole('searchbox', { name: /Rechercher/ })).toBeVisible();

@@ -46,7 +46,9 @@ test('with the Assistant open in the standalone page, the form shrinks and the c
   await page.keyboard.press('Control+j');
   const dock = page.locator('#assistant-dock');
   await expect(dock).toBeVisible();
-  await expect.poll(async () => (await widths(page)).footer?.width ?? 0).toBeLessThan((before.footer?.width ?? 0) - 300);
+  await expect
+    .poll(async () => (await widths(page)).footer?.width ?? 0)
+    .toBeLessThan((before.footer?.width ?? 0) - 300);
   const box = await dock.boundingBox();
   const after = await widths(page);
   expect(Math.round((box?.x ?? 0) + (box?.width ?? 0))).toBe(after.view);

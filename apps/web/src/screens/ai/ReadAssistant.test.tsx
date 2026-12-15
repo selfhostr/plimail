@@ -61,7 +61,7 @@ async function openMenu() {
 }
 
 describe('the assistant in the reading pane', () => {
-  it('opens the menu: a question field, then five actions (the conversation is the sidebar's)', async () => {
+  it('opens the menu: a question field, then five actions (the conversation is in the sidebar)', async () => {
     const { dialog } = await openMenu();
     expect(
       screen.getByRole('button', { name: 'Assistant IA', hidden: true }).getAttribute('aria-expanded'),

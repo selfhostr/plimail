@@ -37,8 +37,8 @@ struct AgendaView: View {
     @State private var zoomAnchor = UnitPoint.center
     /// A step between two views is under way: a second one waits for it.
     @State private var stepping = false
-    /// Two fingers are on the content, or have just lifted: its taps are off, so the fingers of a pinch that lift on
-    /// the new view do not start an event or open a day there.
+    /// Two fingers are on the content, or have just lifted: its taps are off and their actions ignored, so the fingers
+    /// of a pinch that lift on a day, a month or an empty hour do not open it or start an event there.
     @State private var pinching = false
     @State private var pinchEnd: Task<Void, Never>?
     @State private var feedback = AgendaPinchFeedback()
@@ -338,6 +338,7 @@ struct AgendaView: View {
         switch screen {
         case .year:
             AgendaYearView(year: $visibleYear, scrollRequest: scrollRequest, targets: targets) { month in
+                guard !pinching else { return }
                 let anchor = targets.months[month].map { targets.unit(CGPoint(x: $0.midX, y: $0.midY)) } ?? .center
                 step(out: false, anchor: anchor) { openMonth(month) }
             }
@@ -348,6 +349,7 @@ struct AgendaView: View {
                 events: events, anchor: selected, scrollRequest: scrollRequest, visibleMonth: $visibleMonth,
                 targets: targets, tint: tint(of:),
                 open: { day in
+                    guard !pinching else { return }
                     step(out: false, anchor: anchor(of: day)) {
                         selected = Calendar.current.startOfDay(for: day)
                         mode = .day
@@ -358,8 +360,9 @@ struct AgendaView: View {
         case .threeDays:
             AgendaDayGrid(
                 events: events, firstDay: $selected, scrollRequest: scrollRequest, canCreate: canCreate,
-                tint: tint(of:), open: { detail = $0 },
+                tint: tint(of:), open: { if !pinching { detail = $0 } },
                 create: { start in
+                    guard !pinching else { return }
                     creatingAt = start
                     creating = true
                 })
@@ -368,8 +371,9 @@ struct AgendaView: View {
         case .day:
             AgendaDayView(
                 events: events, day: $selected, scrollRequest: scrollRequest, canCreate: canCreate,
-                tint: tint(of:), open: { detail = $0 },
+                tint: tint(of:), open: { if !pinching { detail = $0 } },
                 create: { start in
+                    guard !pinching else { return }
                     creatingAt = start
                     creating = true
                 },

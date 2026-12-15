@@ -60,6 +60,8 @@ struct AgendaPinchCatcher: UIViewRepresentable {
         var parent: AgendaPinchCatcher
         private weak var catcher: UIView?
         private var hasStepped = false
+        /// The scroll views whose pan is off while the fingers pinch.
+        private var paused: [Weak<UIScrollView>] = []
         private lazy var recognizer: UIPinchGestureRecognizer = {
             let recognizer = UIPinchGestureRecognizer(target: self, action: #selector(pinch(_:)))
             recognizer.delegate = self
@@ -77,6 +79,7 @@ struct AgendaPinchCatcher: UIViewRepresentable {
         }
 
         func detach() {
+            resumeScrolling()
             recognizer.view?.removeGestureRecognizer(recognizer)
         }
 
@@ -103,23 +106,29 @@ struct AgendaPinchCatcher: UIViewRepresentable {
                     parent.changed(recognizer.scale, unit)
                 }
             default:
+                resumeScrolling()
                 parent.ended(hasStepped)
                 hasStepped = false
             }
         }
 
-        /// A pinch is not a scroll: the scroll view the fingers are on lets go of them (its pan is cancelled), so the
-        /// month or the hours under the fingers do not slide while they pinch.
+        /// A pinch is not a scroll: the scroll views under the fingers let go of them (their pan is cancelled) and
+        /// take no new pan until the fingers lift, so the month or the hours under them do not slide.
         private func stopScrolling(under recognizer: UIGestureRecognizer) {
             guard let host = recognizer.view else { return }
             var view = host.hitTest(recognizer.location(in: host), with: nil)
             while let current = view, current !== host {
-                if let scroll = current as? UIScrollView, scroll.panGestureRecognizer.state != .possible {
+                if let scroll = current as? UIScrollView, scroll.panGestureRecognizer.isEnabled {
                     scroll.panGestureRecognizer.isEnabled = false
-                    scroll.panGestureRecognizer.isEnabled = true
+                    paused.append(Weak(scroll))
                 }
                 view = current.superview
             }
+        }
+
+        private func resumeScrolling() {
+            for scroll in paused { scroll.value?.panGestureRecognizer.isEnabled = true }
+            paused.removeAll()
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -143,6 +152,11 @@ struct AgendaPinchCatcher: UIViewRepresentable {
             true
         }
     }
+}
+
+private struct Weak<Object: AnyObject> {
+    weak var value: Object?
+    init(_ value: Object) { self.value = value }
 }
 
 /// Where the rows of the month view and the small months of the year view are on screen, in the content's

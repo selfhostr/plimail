@@ -839,6 +839,43 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    // Calendar search (`calendar.searchEvents`, packages/calendar/src/calendarSearch.ts) unfolded, unescaped and
+    // accent-stripped the whole `ical` of every event of the user on each query: about 2 s on a mailbox of 3 400
+    // events (three of them 5 MB each). `calendar_event_search` holds that text once per event, kept up to date by
+    // an AFTER trigger of ours (a side table and a trigger, not a column: no existing table changes, and the old
+    // backend's writes feed it too). The expression is the one the search is written against; a test pins it to
+    // TRANSLATE_FROM and TRANSLATE_TO. The last statement fills it for the events already there (plain reads of
+    // calendar_events; nothing is rewritten).
+    name: '0072_calendar_event_search',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS calendar_event_search (
+        event_id     UUID PRIMARY KEY REFERENCES calendar_events(id) ON DELETE CASCADE,
+        search_text  TEXT NOT NULL
+      )`,
+      String.raw`CREATE OR REPLACE FUNCTION public.plimail_calendar_event_search() RETURNS trigger
+        LANGUAGE plpgsql
+        AS $fn$ BEGIN
+          INSERT INTO calendar_event_search (event_id, search_text) VALUES (NEW.id,
+          lower(translate(regexp_replace(regexp_replace(NEW.ical, E'\\r?\\n[ \\t]', '', 'g'), E'\\\\([,;:"\\\\])', E'\\1', 'g'),
+          'ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝàáâãäåçèéêëìíîïñòóôõöùúûüýÿĀāĂăĄąĆćĈĉĊċČčĎďĒēĔĕĖėĘęĚěĜĝĞğĠġĢģĤĥĨĩĪīĬĭĮįİĴĵĶķĹĺĻļĽľŃńŅņŇňŌōŎŏŐőŔŕŖŗŘřŚśŜŝŞşŠšŢţŤťŨũŪūŬŭŮůŰűŲųŴŵŶŷŸŹźŻżŽž̴̵̶̷̸̡̢̧̨̛̖̗̘̙̜̝̞̟̠̣̤̥̦̩̪̫̬̭̮̯̰̱̲̳̹̺̻̼͇͈͉͍͎̀́̂̃̄̅̆̇̈̉̊̋̌̍̎̏̐̑̒̓̔̽̾̿̀́͂̓̈́͆͊͋͌̕̚ͅ͏͓͔͕͖͙͚͐͑͒͗͛ͣͤͥͦͧͨͩͪͫͬͭͮͯ͘͜͟͢͝͞͠͡',
+          'AAAAAACEEEEIIIINOOOOOUUUUYaaaaaaceeeeiiiinooooouuuuyyAaAaAaCcCcCcCcDdEeEeEeEeEeGgGgGgGgHhIiIiIiIiIJjKkLlLlLlNnNnNnOoOoOoRrRrRrSsSsSsSsTtTtUuUuUuUuUuUuWwYyYZzZzZz')))
+          ON CONFLICT (event_id) DO UPDATE SET search_text = EXCLUDED.search_text;
+          RETURN NULL;
+        END $fn$`,
+      `CREATE OR REPLACE TRIGGER plimail_calendar_event_search
+        AFTER INSERT OR UPDATE OF ical ON calendar_events
+        FOR EACH ROW EXECUTE FUNCTION public.plimail_calendar_event_search()`,
+      String.raw`INSERT INTO calendar_event_search (event_id, search_text)
+        SELECT e.id,
+          lower(translate(regexp_replace(regexp_replace(e.ical, E'\\r?\\n[ \\t]', '', 'g'), E'\\\\([,;:"\\\\])', E'\\1', 'g'),
+          'ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝàáâãäåçèéêëìíîïñòóôõöùúûüýÿĀāĂăĄąĆćĈĉĊċČčĎďĒēĔĕĖėĘęĚěĜĝĞğĠġĢģĤĥĨĩĪīĬĭĮįİĴĵĶķĹĺĻļĽľŃńŅņŇňŌōŎŏŐőŔŕŖŗŘřŚśŜŝŞşŠšŢţŤťŨũŪūŬŭŮůŰűŲųŴŵŶŷŸŹźŻżŽž̴̵̶̷̸̡̢̧̨̛̖̗̘̙̜̝̞̟̠̣̤̥̦̩̪̫̬̭̮̯̰̱̲̳̹̺̻̼͇͈͉͍͎̀́̂̃̄̅̆̇̈̉̊̋̌̍̎̏̐̑̒̓̔̽̾̿̀́͂̓̈́͆͊͋͌̕̚ͅ͏͓͔͕͖͙͚͐͑͒͗͛ͣͤͥͦͧͨͩͪͫͬͭͮͯ͘͜͟͢͝͞͠͡',
+          'AAAAAACEEEEIIIINOOOOOUUUUYaaaaaaceeeeiiiinooooouuuuyyAaAaAaCcCcCcCcDdEeEeEeEeEeGgGgGgGgHhIiIiIiIiIJjKkLlLlLlNnNnNnOoOoOoRrRrRrSsSsSsSsTtTtUuUuUuUuUuUuWwYyYZzZzZz'))
+        FROM calendar_events e
+        WHERE NOT EXISTS (SELECT 1 FROM calendar_event_search s WHERE s.event_id = e.id)
+        ON CONFLICT (event_id) DO NOTHING`,
+    ],
+  },
 ];
 
 /**

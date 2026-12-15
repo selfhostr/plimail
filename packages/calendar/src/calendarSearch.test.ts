@@ -93,18 +93,17 @@ describe('searchRows', () => {
 });
 
 describe('searchCandidates', () => {
-  it('sends the unfold/unescape/translate filter the old backend used, with the pattern bound', async () => {
+  it('looks the folded pattern up in calendar_event_search, not in a rewrite of every ical', async () => {
     const { db, queries } = recordingDb(() => []);
     await searchEvents(db, 'user-1', 'Café');
     const q = searchCandidates(db, 'user-1', 'Café').compile();
     expect(queries[0]?.sql).toBe(q.sql);
-    expect(q.sql).toContain(
-      `translate(regexp_replace(regexp_replace(e.ical, E'\\\\r?\\\\n[ \\\\t]', '', 'g'), E'\\\\\\\\([,;:"\\\\\\\\])', E'\\\\1', 'g'), $`,
+    expect(q.sql).toMatch(
+      /exists \(select 1 from calendar_event_search s where s\.event_id = e\.id and s\.search_text like \$\d+ escape '\\'\)/i,
     );
-    expect(q.sql).toMatch(/ILIKE \$\d+ ESCAPE '\\'/);
+    expect(q.sql).not.toMatch(/regexp_replace|translate\(/);
     expect(q.sql).toContain('order by e.range_end DESC NULLS FIRST limit $');
     expect(q.parameters).toContain('%cafe%');
-    expect(q.parameters).toContain(TRANSLATE_FROM);
     expect(q.parameters).toContain(SEARCH_CANDIDATES);
   });
 });

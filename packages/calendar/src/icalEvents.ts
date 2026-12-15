@@ -312,6 +312,39 @@ const rulesOf = (vevent: Component): Recur[] =>
     .map((p) => p.getFirstValue())
     .filter((r): r is Recur => r instanceof ICAL.Recur);
 
+/**
+ * Where to start walking a series so that a window far from its start does not cost one step per occurrence
+ * since DTSTART (ical.js cannot seek: a daily series from 2018 is 3 000 steps, 100 ms, per window). A rule
+ * that repeats DAILY or WEEKLY, with no COUNT, looks the same shifted by whole multiples of 7 x INTERVAL
+ * days, so the walk can begin that far on, a week or more before the window; the days of the first week
+ * before the new DTSTART, which a shifted BYDAY would miss, are all before the window too. Anything else
+ * (COUNT, RDATE, months, years, several rules) starts at DTSTART as before.
+ */
+function seekStart(master: Component, fromMs: number, duration: number): Time | undefined {
+  const rules = rulesOf(master);
+  const rule = rules[0];
+  if (rules.length !== 1 || !rule || master.hasProperty('rdate') || rule.count) return undefined;
+  if (rule.freq !== 'DAILY' && rule.freq !== 'WEEKLY') return undefined;
+  const dtstart = master.getFirstPropertyValue('dtstart');
+  if (!(dtstart instanceof ICAL.Time)) return undefined;
+  const period = 7 * Math.max(1, rule.interval || 1);
+  const wallMs = Date.UTC(
+    dtstart.year,
+    dtstart.month - 1,
+    dtstart.day,
+    dtstart.hour,
+    dtstart.minute,
+    dtstart.second,
+  );
+  // 8 days of margin: a time zone offset, the length of the occurrence, and the week BYDAY is read in.
+  const days = Math.floor((fromMs - duration - 8 * DAY_MS - wallMs) / DAY_MS);
+  const shift = Math.floor(days / period) * period;
+  if (shift <= 0) return undefined;
+  const start = dtstart.clone();
+  start.adjust(shift, 0, 0, 0);
+  return start;
+}
+
 // The end of a series' last occurrence: read from UNTIL where every rule has one, walked for only a
 // short COUNT. Null for a series that never ends or would take too long to walk, which only makes
 // its row match more date ranges.
@@ -643,7 +676,7 @@ function* expansion(
     }
   }
   const { recurrence, custom } = seriesRule;
-  const it = new ICAL.Event(master).iterator();
+  const it = new ICAL.Event(master).iterator(seekStart(master, fromMs, duration));
   let n = 0;
   for (let next = it.next(); next; next = it.next()) {
     if (++n > maxIterations) {

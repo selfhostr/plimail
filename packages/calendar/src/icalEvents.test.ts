@@ -139,7 +139,8 @@ describe('expandResource', () => {
   it('stops a series after maxIterations occurrences and warns', () => {
     const warnings: string[] = [];
     const occ = expandResource(
-      fixture('endless-daily.ics'),
+      // A COUNT is walked from DTSTART (an endless daily series is not: see the far window tests below).
+      fixture('endless-daily.ics').replace('FREQ=DAILY', 'FREQ=DAILY;COUNT=1000000'),
       at('2026-01-01T00:00:00Z'),
       at('2026-02-01T00:00:00Z'),
       {
@@ -521,5 +522,57 @@ describe('setSeriesRecurrence', () => {
   it('gives a rule to an event that had none', () => {
     const out = setSeriesRecurrence(series(), { freq: 'DAILY', interval: 1, count: 2 });
     expect(starts(out)).toEqual(['2099-03-02', '2099-03-03']);
+  });
+});
+
+describe('expanding a window far from the start of a series', () => {
+  const series = (dtstart: string, rule: string, extra = '') =>
+    `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//x//EN\r\nBEGIN:VEVENT\r\nUID:far\r\nDTSTAMP:20180101T000000Z\r\nSUMMARY:S\r\n${dtstart}\r\nDTEND${dtstart.slice(7, 8) === ';' ? dtstart.slice(7).replace(/:\d{8}T\d{6}$/, '') : ''}:${dtstart.includes('T') ? '20180103T093000' : '20180104'}\r\nRRULE:${rule}\r\n${extra}END:VEVENT\r\nEND:VCALENDAR\r\n`;
+  const ZURICH = 'DTSTART;TZID=Europe/Zurich:20180103T083000';
+  const cases: [string, string, string, string?][] = [
+    ['daily', 'DTSTART:20180103T083000Z', 'FREQ=DAILY'],
+    ['every third day', 'DTSTART:20180103T083000Z', 'FREQ=DAILY;INTERVAL=3'],
+    [
+      'weekly on three days, started on the middle one',
+      'DTSTART:20180103T083000Z',
+      'FREQ=WEEKLY;BYDAY=MO,WE,FR',
+    ],
+    ['fortnightly in Zurich across the clock changes', ZURICH, 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,SU;WKST=SU'],
+    [
+      'daily in Zurich with an end and an exception',
+      ZURICH,
+      'FREQ=DAILY;UNTIL=20270301T000000Z',
+      'EXDATE;TZID=Europe/Zurich:20260110T083000\r\n',
+    ],
+    ['all-day weekly', 'DTSTART;VALUE=DATE:20180103', 'FREQ=WEEKLY;BYDAY=WE,SA'],
+  ];
+  const windows = ['2025-03-20', '2026-03-28', '2026-10-24', '2026-12-31'];
+  for (const [name, dtstart, rule, extra] of cases) {
+    it(`gives a window of a ${name} series what walking from its start gives`, () => {
+      const ics = series(dtstart, rule, extra);
+      for (const day of windows) {
+        const from = at(`${day}T00:00:00Z`);
+        const to = from + 40 * 86400000;
+        // Starting a window before the 8-day margin allows no shift: the plain walk from DTSTART.
+        const walked = expandResource(ics, at('2018-01-01T00:00:00Z'), to).filter(
+          (o) => Date.parse(o.end) > from || o.allDay,
+        );
+        const direct = expandResource(ics, from, to);
+        const ids = (l: typeof direct) => l.map((o) => o.recurrenceId);
+        expect(ids(direct).length).toBeGreaterThan(0);
+        expect(ids(direct)).toEqual(
+          ids(walked.filter((o) => direct.some((d) => d.recurrenceId === o.recurrenceId))),
+        );
+        expect(ids(direct)).toEqual(ids(expandResource(ics, from, to, { maxIterations: 1e9 })));
+      }
+    });
+  }
+
+  it('walks a daily series of 2018 in a few steps when the window is in 2026', () => {
+    const ics = series('DTSTART:20180103T083000Z', 'FREQ=DAILY');
+    const from = at('2026-12-15T00:00:00Z');
+    // 20 occurrences are allowed: the walk from DTSTART would need 3 000 and stop short of the window.
+    const found = expandResource(ics, from, from + 7 * 86400000, { maxIterations: 20 });
+    expect(found.length).toBeGreaterThanOrEqual(7);
   });
 });

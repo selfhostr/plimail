@@ -139,13 +139,13 @@ export function roleOf(
 }
 
 /**
- * The searchable text of a resource as Postgres sees it: lines unfolded, `\,` `\;` `\:` `\"` `\\`
- * unescaped, Latin accents stripped. Matched with ILIKE against `likePattern`.
+ * Whether the searchable text of a resource holds the word: `calendar_event_search.search_text`, lines
+ * unfolded, `\,` `\;` `\:` `\"` `\\` unescaped, Latin accents stripped, lower case. A trigger fills it
+ * (0072_calendar_event_search), so a search no longer rewrites every `ical` of the user with regexes
+ * (2 s at 3 400 events). Matched with LIKE against `likePattern`.
  */
-const UNFOLD_AND_UNESCAPE = sql.raw(
-  String.raw`regexp_replace(regexp_replace(e.ical, E'\\r?\\n[ \\t]', '', 'g'), E'\\\\([,;:"\\\\])', E'\\1', 'g')`,
-);
-const searchable = sql<string>`translate(${UNFOLD_AND_UNESCAPE}, ${TRANSLATE_FROM}, ${TRANSLATE_TO})`;
+const textHas = (q: string) =>
+  sql<boolean>`EXISTS (SELECT 1 FROM calendar_event_search s WHERE s.event_id = e.id AND s.search_text LIKE ${likePattern(q)} ESCAPE '\\')`;
 
 /** Resources of the user's visible calendars whose text may match, open-ended series first. */
 export function searchCandidates(db: Database, userId: string, q: string) {
@@ -157,7 +157,7 @@ export function searchCandidates(db: Database, userId: string, q: string) {
     .where('c.user_id', '=', userId)
     .where('c.visible', '=', true)
     .where('c.ignored', '=', false)
-    .where(sql<boolean>`${searchable} ILIKE ${likePattern(q)} ESCAPE '\\'`)
+    .where(textHas(q))
     .orderBy(sql`e.range_end DESC NULLS FIRST`)
     .limit(SEARCH_CANDIDATES);
 }

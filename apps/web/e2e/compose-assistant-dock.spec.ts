@@ -25,12 +25,15 @@ test('the Assistant docks against the window of Écrire, on its left when the ri
   await page.setViewportSize({ width: 1440, height: 900 });
   await openAssistant(page);
   // The window sits at the bottom right of the page: no room at its right, so the column is on its left.
-  const w = await box(win(page));
-  const d = await box(dock(page));
-  expect(Math.abs(d.x + d.width - w.x)).toBeLessThanOrEqual(1);
-  expect(Math.abs(d.y - w.y)).toBeLessThanOrEqual(1);
-  expect(Math.abs(d.height - w.height)).toBeLessThanOrEqual(1);
-  expect(d.width).toBeCloseTo(360, 0);
+  // The column follows the window frame by frame: wait for both to settle.
+  await expect
+    .poll(async () => {
+      const w = await box(win(page));
+      const d = await box(dock(page));
+      return Math.max(Math.abs(d.x + d.width - w.x), Math.abs(d.y - w.y), Math.abs(d.height - w.height));
+    })
+    .toBeLessThanOrEqual(1);
+  expect((await box(dock(page))).width).toBeCloseTo(360, 0);
 });
 
 test('dragged to the left, the window gets the column on its right edge', async ({ page }) => {
@@ -59,10 +62,13 @@ test('on a narrow page the column overlaps the inside of the window, and closing
 }) => {
   await page.setViewportSize({ width: 800, height: 800 });
   await openAssistant(page);
-  const w = await box(win(page));
-  const d = await box(dock(page));
-  expect(d.x).toBeGreaterThanOrEqual(w.x - 1);
-  expect(d.x + d.width).toBeLessThanOrEqual(w.x + w.width + 1);
+  await expect
+    .poll(async () => {
+      const w = await box(win(page));
+      const d = await box(dock(page));
+      return d.x >= w.x - 1 && d.x + d.width <= w.x + w.width + 1;
+    })
+    .toBe(true);
   await win(page)
     .getByRole('button', { name: /^Fermer/ })
     .click();

@@ -60,11 +60,14 @@ test('with Écrire open, the sidebar button docks the assistant beside the compo
   await sidebarButton(page).click();
   const dock = page.locator('#assistant-dock');
   await expect(dock).toBeVisible();
-  const w = await box(win);
-  const d = await box(dock);
-  const nextTo = Math.abs(d.x - (w.x + w.width)) <= 1 || Math.abs(d.x + d.width - w.x) <= 1;
-  expect(nextTo).toBe(true);
-  expect(Math.abs(d.y - w.y)).toBeLessThanOrEqual(1);
+  await expect
+    .poll(async () => {
+      const w = await box(win);
+      const d = await box(dock);
+      const nextTo = Math.abs(d.x - (w.x + w.width)) <= 1 || Math.abs(d.x + d.width - w.x) <= 1;
+      return nextTo && Math.abs(d.y - w.y) <= 1;
+    })
+    .toBe(true);
   // the menu of the AI icon keeps its rewrites and its way to the assistant
   await win.getByRole('button', { name: 'Assistant IA' }).click();
   const items = page.getByRole('dialog', { name: 'Assistant IA' }).getByRole('menuitem');

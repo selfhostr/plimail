@@ -73,12 +73,12 @@ test('the Assistant column talks about the open message, keeps its conversation,
   await page.mouse.move(0, 899);
   await page.screenshot({ path: join(shots, 'assistant-column.png') });
 
-  // Another message of the list: a conversation of its own. Back to the first: its conversation is there.
+  // Another message of the list: the same history goes on, about the message now open.
   const list = page.getByRole('region', { name: 'Liste des mails' });
   await list.locator(`a[href*="${BANK}"]`).first().click();
   await expect(dock).toBeVisible();
   await expect(dock).toContainText("À propos de « Calendrier de l'Avent »");
-  await expect(dock.getByText(/Résumé du fil/)).toHaveCount(0);
+  await expect(dock.getByText(/Résumé du fil/)).toHaveCount(1);
   await expect(field).not.toBeFocused();
   await list.locator(`a[href*="${THREAD}"]`).first().click();
   await expect(dock).toContainText('À propos de « Re: shadow run G3 »');

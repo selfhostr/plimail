@@ -55,7 +55,7 @@ test('the AI button of Écrire opens the Assistant column on the draft, which re
   // « Aa », the paper clip and the emoji), its name written.
   await expect(reply.getByRole('button', { name: 'Assistant', exact: true })).toHaveCount(0);
   const ai = reply.getByRole('button', { name: 'Assistant IA' });
-  await expect(ai).toHaveText('IA');
+  await expect(ai).toHaveText('');
   const f = await reply.locator('footer').boundingBox();
   const a = await ai.boundingBox();
   if (!f || !a) throw new Error('no box for the footer or the AI button');

@@ -19,7 +19,7 @@ test('in a thread each message keeps its sender’s avatar', async ({ page }) =>
   const link = page.getByRole('link', { name: /^Mathieu, moi, Re: shadow run G3/ });
   await link.click();
   const reading = page.getByRole('region', { name: 'Lecture' });
-  // Every message of the thread has the initial of its own sender, ours included.
+  // The message shown has the initial of its own sender, not the favicon or the recipient of the list row.
   await expect(reading.getByText('M', { exact: true }).first()).toBeVisible();
-  await expect(reading.getByText('N', { exact: true }).first()).toBeVisible();
+  await expect(reading.locator('img[src*="sender-favicons"]')).toHaveCount(0);
 });

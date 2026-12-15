@@ -1,4 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
+import { searchCandidates, TRANSLATE_FROM, TRANSLATE_TO } from '@plimail/calendar';
 import { CORE_MIGRATIONS, type DB, IndexBuildStopped, searchSetupGaps } from '@plimail/core';
 import { Kysely } from 'kysely';
 import { PGliteDialect } from 'kysely-pglite-dialect';
@@ -668,6 +669,7 @@ describe('applying to a database in each state', () => {
       'address_verification_sends',
       'ai_conversation_messages',
       'ai_conversations',
+      'calendar_event_search',
       'calendar_public_links',
       'calendar_share_recipients',
       'calendar_share_recipients_backfill',
@@ -896,5 +898,67 @@ describe('search functions without unaccent', () => {
     } finally {
       await db.destroy();
     }
+  });
+});
+
+describe('0072_calendar_event_search', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  const ics = (summary: string, extra = '') =>
+    `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:u\r\nSUMMARY:${summary}\r\n${extra}END:VEVENT\r\nEND:VCALENDAR\r\n`;
+
+  it('writes the letters the search folds, so it stays what calendarSearch.ts expects', () => {
+    const m = MIGRATIONS.find((x) => x.name === '0072_calendar_event_search');
+    const text = (m?.statements ?? []).join('\n');
+    expect(text).toContain(`'${TRANSLATE_FROM}',\n          '${TRANSLATE_TO}'`);
+  });
+
+  it('finds an event by an accented, folded or escaped word, follows an update and goes with the event', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const user = (await q("INSERT INTO users (username) VALUES ('u') RETURNING id")).rows[0]?.id;
+    const acc = (
+      await q(
+        "INSERT INTO caldav_accounts (user_id, name, server_url, username, password) VALUES ($1, 'a', 'https://d.example/', 'u', 'p') RETURNING id",
+        [user],
+      )
+    ).rows[0]?.id;
+    const cal = (
+      await q(
+        "INSERT INTO calendars (account_id, user_id, url, name) VALUES ($1, $2, 'https://d.example/c/', 'c') RETURNING id",
+        [acc, user],
+      )
+    ).rows[0]?.id;
+    const add = async (href: string, ical: string) =>
+      (
+        await q(
+          "INSERT INTO calendar_events (calendar_id, user_id, href, ical, range_start) VALUES ($1, $2, $3, $4, '2026-01-01') RETURNING id",
+          [cal, user, href, ical],
+        )
+      ).rows[0]?.id as string;
+    const found = async (word: string) =>
+      (await searchCandidates(t.db, user, word).execute()).map((r) => r.id).sort();
+
+    // A row written before the migration ran: the migration's last statement fills it.
+    const old = await add('old.ics', ics('Caf\u00e9 du matin'));
+    await q('DELETE FROM calendar_event_search');
+    const m = MIGRATIONS.find((x) => x.name === '0072_calendar_event_search');
+    for (const s of m?.statements ?? []) await q(s);
+    expect(await found('CAFE')).toEqual([old]);
+
+    // Written after: the trigger fills it. Folded line, escaped comma, upper-case accent.
+    const folded = await add('f.ics', ics('Standup\\, team in Z\u00dcRICH', 'LOCATION:Room \r\n 4\r\n'));
+    expect(await found('standup, team')).toEqual([folded]);
+    expect(await found('zurich')).toEqual([folded]);
+    expect(await found('room 4')).toEqual([folded]);
+    expect(await found('caf')).toEqual([old]);
+
+    await q('UPDATE calendar_events SET ical = $2 WHERE id = $1', [old, ics('Dentiste')]);
+    expect(await found('cafe')).toEqual([]);
+    expect(await found('dentiste')).toEqual([old]);
+
+    await q('DELETE FROM calendar_events WHERE id = $1', [folded]);
+    expect((await q('SELECT count(*)::int AS n FROM calendar_event_search')).rows[0]?.n).toBe(1);
   });
 });

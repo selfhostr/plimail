@@ -2,133 +2,132 @@ import PlimailKit
 import PlimailWidgetData
 import SwiftUI
 
-/// docs/design/mobile/Settings.dc.html: the user and their server, the mail accounts, the signatures, the
-/// notifications, the appearance, the lock, the signed-in devices, the PGP keys and signing out.
+/// ios-mockups/Reglages.png: groups of rows on the raised surface (Comptes, Courrier, Appareil), each with its small
+/// heading. Pushed from the menu of the mailboxes, whose Réglages row is the only way in.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
     @AppStorage(Appearance.key) private var appearance = Appearance.system
-    @State private var assistant = AIAvailability.shared
+    @AppStorage("tasksEnabled") private var tasksOn = false
     @State private var sessions: [DeviceSession]?
     @State private var sessionsFailed = false
+    @State private var details: [AccountDetails] = []
     @State private var confirmingSignOut = false
     @State private var connectingComputer = false
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    ScreenTitle(text: String(localized: "Réglages"))
-                    userCard
-                    Card(radius: 16) {
-                        NavigationLink {
-                            AccountsView()
-                        } label: {
-                            SettingsRow(symbol: "envelope", title: String(localized: "Comptes mail"), value: "\(store.accounts.count)")
-                        }
-                        .accessibilityIdentifier("accountsRow")
-                        NavigationLink {
-                            ContactsView(pushed: true)
-                                .toolbar(.hidden, for: .navigationBar)
-                        } label: {
-                            SettingsRow(symbol: "person.2", title: String(localized: "Contacts"), value: nil)
-                        }
-                        .accessibilityIdentifier("contactsRow")
-                        if assistant.ready {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                group(String(localized: "Comptes")) {
+                    ForEach(store.accounts) { account in
+                        if let detail = details.first(where: { $0.id == account.id }) {
                             NavigationLink {
-                                AIView()
+                                AccountFormView(account: detail) { await reloadAccounts() }
                             } label: {
-                                SettingsRow(symbol: "sparkles", title: String(localized: "Assistant"), value: nil)
+                                SettingsRow(symbol: "envelope", title: account.email, value: nil)
                             }
-                            .accessibilityIdentifier("assistantRow")
+                            .accessibilityIdentifier("account-\(account.initials)")
+                        } else {
+                            SettingsRow(symbol: "envelope", title: account.email, value: nil)
                         }
-                        NavigationLink {
-                            RulesView()
-                        } label: {
-                            SettingsRow(symbol: "line.3.horizontal.decrease", title: String(localized: "Règles de tri"), value: nil)
-                        }
-                        .accessibilityIdentifier("rulesRow")
-                        NavigationLink {
-                            LabelsView()
-                        } label: {
-                            SettingsRow(symbol: "tag", title: String(localized: "Étiquettes"), value: nil)
-                        }
-                        .accessibilityIdentifier("labelsRow")
-                        NavigationLink {
-                            AutoReplyView()
-                        } label: {
-                            SettingsRow(symbol: "moon.zzz", title: String(localized: "Répondeur d'absence"), value: nil)
-                        }
-                        .accessibilityIdentifier("autoReplyRow")
-                        NavigationLink {
-                            SignaturesView()
-                        } label: {
-                            SettingsRow(symbol: "signature", title: String(localized: "Signatures"), value: nil)
-                        }
-                        .accessibilityIdentifier("signaturesRow")
-                        NavigationLink {
-                            NotificationsView()
-                        } label: {
-                            SettingsRow(symbol: "bell", title: String(localized: "Notifications"), value: nil)
-                        }
-                        .accessibilityIdentifier("notificationsRow")
-                        NavigationLink {
-                            AppearanceView()
-                        } label: {
-                            SettingsRow(symbol: "moon", title: String(localized: "Apparence"), value: appearance.title)
-                        }
-                        .accessibilityIdentifier("appearanceRow")
                     }
-                    Card(radius: 16) {
-                        NavigationLink {
-                            LockSettingsView()
-                        } label: {
-                            SettingsRow(symbol: "lock", title: String(localized: "Verrouillage"), value: nil)
-                        }
-                        .accessibilityIdentifier("lockRow")
-                        Button {
-                            connectingComputer = true
-                        } label: {
-                            SettingsRow(
-                                symbol: "qrcode.viewfinder", title: String(localized: "Connecter un ordinateur"), value: nil)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("connectComputerRow")
-                        NavigationLink {
-                            DevicesView(sessions: sessions, failed: sessionsFailed)
-                        } label: {
-                            SettingsRow(
-                                symbol: "iphone", title: String(localized: "Appareils connectés"),
-                                value: sessions.map { "\($0.count)" })
-                        }
-                        .accessibilityIdentifier("devicesRow")
-                        NavigationLink {
-                            PGPKeysView()
-                        } label: {
-                            SettingsRow(symbol: "key", title: String(localized: "Clés PGP"), value: nil)
-                        }
-                        .accessibilityIdentifier("pgpRow")
+                }
+                group(String(localized: "Courrier")) {
+                    NavigationLink { SignaturesView() } label: {
+                        SettingsRow(symbol: "signature", title: String(localized: "Signatures"), value: nil)
                     }
+                    .accessibilityIdentifier("signaturesRow")
+                    NavigationLink { RulesView() } label: {
+                        SettingsRow(symbol: "line.3.horizontal.decrease", title: String(localized: "Règles de tri"), value: nil)
+                    }
+                    .accessibilityIdentifier("rulesRow")
+                    NavigationLink { LabelsView() } label: {
+                        SettingsRow(symbol: "tag", title: String(localized: "Étiquettes"), value: nil)
+                    }
+                    .accessibilityIdentifier("labelsRow")
+                    NavigationLink { AutoReplyView() } label: {
+                        SettingsRow(symbol: "moon.zzz", title: String(localized: "Répondeur d'absence"), value: nil)
+                    }
+                    .accessibilityIdentifier("autoReplyRow")
+                    if tasksOn {
+                        NavigationLink { TasksView(store: store) } label: {
+                            SettingsRow(symbol: "checklist", title: String(localized: "Tâches"), value: nil)
+                        }
+                        .accessibilityIdentifier("tasksRow")
+                    }
+                }
+                group(String(localized: "Appareil")) {
+                    NavigationLink { NotificationsView() } label: {
+                        SettingsRow(symbol: "bell", title: String(localized: "Notifications"), value: nil)
+                    }
+                    .accessibilityIdentifier("notificationsRow")
+                    NavigationLink { AppearanceView() } label: {
+                        SettingsRow(symbol: "moon", title: String(localized: "Apparence"), value: appearance.title)
+                    }
+                    .accessibilityIdentifier("appearanceRow")
+                    NavigationLink { LockSettingsView() } label: {
+                        SettingsRow(symbol: "lock", title: String(localized: "Verrouillage"), value: nil)
+                    }
+                    .accessibilityIdentifier("lockRow")
                     Button {
-                        confirmingSignOut = true
+                        connectingComputer = true
                     } label: {
-                        Text("Se déconnecter")
-                            .plimailFont(16, weight: .medium)
-                            .foregroundStyle(Color.warningInk)
-                            .frame(maxWidth: .infinity, minHeight: 50)
-                            .background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 16))
+                        SettingsRow(symbol: "qrcode.viewfinder", title: String(localized: "Connecter un ordinateur"), value: nil)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityIdentifier("signOutButton")
+                    .accessibilityIdentifier("connectComputerRow")
+                    NavigationLink {
+                        DevicesView(sessions: sessions, failed: sessionsFailed)
+                    } label: {
+                        SettingsRow(
+                            symbol: "iphone", title: String(localized: "Appareils connectés"), value: sessions.map { "\($0.count)" })
+                    }
+                    .accessibilityIdentifier("devicesRow")
+                    NavigationLink { PGPKeysView() } label: {
+                        SettingsRow(symbol: "key", title: String(localized: "Clés PGP"), value: nil)
+                    }
+                    .accessibilityIdentifier("pgpRow")
                 }
+                Button {
+                    confirmingSignOut = true
+                } label: {
+                    Text("Se déconnecter")
+                        .plimailFont(15, weight: .medium)
+                        .foregroundStyle(Color.warningInk)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 14))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.line, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
                 .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
+                .accessibilityIdentifier("signOutButton")
+                Text(serverLine)
+                    .plimailFont(13)
+                    .foregroundStyle(Color.ink2)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 14)
+                    .padding(.bottom, 24)
             }
-            .background(Color.canvas.ignoresSafeArea())
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationTitle("Réglages")
+            .padding(.top, 8)
         }
+        .background(Color.canvas.ignoresSafeArea())
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack(spacing: 0) {
+                IconButton(symbol: "chevron.left", label: String(localized: "Retour")) { dismiss() }
+                    .accessibilityIdentifier("backButton")
+                Text("Réglages")
+                    .plimailFont(22, weight: .semibold)
+                    .foregroundStyle(Color.ink)
+                    .padding(.leading, 4)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 4)
+            .background(Color.canvas)
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarBackButtonHidden()
         .tint(Color.ink)
         .task { await load() }
         .fullScreenCover(isPresented: $connectingComputer) {
@@ -139,19 +138,19 @@ struct SettingsView: View {
         }
     }
 
-    private var userCard: some View {
-        HStack(spacing: 14) {
-            InitialAvatar(initial: String(store.user.name.prefix(1)).uppercased(), size: 48, background: .lineStrong)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(store.user.name).plimailFont(16, weight: .semibold).foregroundStyle(Color.ink).lineLimit(1)
-                Text(serverLine).plimailFont(13).foregroundStyle(Color.ink2).lineLimit(1).truncationMode(.middle)
-            }
-            Spacer()
+    /// A small heading over a rounded box of rows.
+    private func group<Rows: View>(_ title: String, @ViewBuilder _ rows: () -> Rows) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .plimailFont(13, weight: .medium)
+                .foregroundStyle(Color.ink2)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+                .accessibilityAddTraits(.isHeader)
+            Card { VStack(spacing: 0) { rows() }.padding(.bottom, -1) }
+                .padding(.horizontal, 16)
         }
-        .padding(14)
-        .background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.line, lineWidth: 1))
-        .accessibilityElement(children: .combine)
+        .padding(.bottom, 24)
     }
 
     /// "mail.example.org · 4 comptes".
@@ -159,6 +158,12 @@ struct SettingsView: View {
         let host = store.client.serverURL.host() ?? store.client.serverURL.absoluteString
         let count = store.accounts.count
         return "\(host) · " + (count == 1 ? String(localized: "1 compte") : String(localized: "\(count) comptes"))
+    }
+
+    private func reloadAccounts() async {
+        guard store.sample == nil else { return }
+        try? await store.loadAccounts()
+        if let loaded = try? await store.client.accountDetails() { details = loaded }
     }
 
     private func load() async {
@@ -170,6 +175,7 @@ struct SettingsView: View {
         }
         // The accounts keep what this phone has when the server does not answer; the devices are read anyway.
         if store.accounts.isEmpty { try? await store.loadAccounts() }
+        if let loaded = try? await store.client.accountDetails() { details = loaded }
         do {
             sessions = try await store.client.sessions()
             sessionsFailed = false
@@ -195,7 +201,7 @@ private struct ConnectComputerFlow: View {
     }
 }
 
-/// A row of the settings: its icon on a tile of its colour, title, value, chevron.
+/// A row of the settings: its icon, title, value, chevron. 48 pt, the glyph and the line as in the mockup.
 struct SettingsRow: View {
     let symbol: String
     let title: String
@@ -204,22 +210,21 @@ struct SettingsRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: symbol)
-                .plimailFont(15, weight: .semibold)
+                .plimailFont(17)
                 .symbolRenderingMode(.monochrome)
-                .foregroundStyle(Color.ink)
-                .frame(width: 30, height: 30)
-                .background(Color.surface2, in: RoundedRectangle(cornerRadius: 8))
+                .foregroundStyle(Color.ink2)
+                .frame(width: 20)
                 .accessibilityHidden(true)
-            Text(title).plimailFont(16).foregroundStyle(Color.ink).lineLimit(1).truncationMode(.tail)
+            Text(title).plimailFont(15).foregroundStyle(Color.ink).lineLimit(1).truncationMode(.tail)
             Spacer(minLength: 8)
             if let value {
-                Text(value).plimailFont(14).foregroundStyle(Color.ink2).lineLimit(1).truncationMode(.tail)
+                Text(value).plimailFont(15).foregroundStyle(Color.ink2).lineLimit(1).truncationMode(.tail)
             }
-            Image(systemName: "chevron.right").plimailFont(13, weight: .semibold).foregroundStyle(Color.ink3)
+            Image(systemName: "chevron.right").plimailFont(12, weight: .semibold).foregroundStyle(Color.ink2)
                 .fixedSize()
         }
         .padding(.horizontal, 14)
-        .frame(minHeight: 52)
+        .frame(minHeight: 48)
         .contentShape(Rectangle())
         .overlay(alignment: .bottom) { RowDivider() }
         .accessibilityElement(children: .combine)

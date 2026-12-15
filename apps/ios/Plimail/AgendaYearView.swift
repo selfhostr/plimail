@@ -72,9 +72,10 @@ struct AgendaYearView: View {
                     if let start = calendar.date(from: DateComponents(year: value, month: month, day: 1)) {
                         Button { open(start) } label: { MiniMonth(start: start) }
                             .buttonStyle(.plain)
-                            .zoomTarget(targets, \.months, start)
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel(start.formatted(.dateTime.month(.wide).year()).capitalizedFirst)
+                            .accessibilityAddTraits(.isButton)
+                            .zoomTarget(targets, \.months, start)
                     }
                 }
             }

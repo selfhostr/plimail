@@ -128,6 +128,8 @@ struct AgendaDayView: View {
                 }
                 Text("journée")
                     .plimailFont(10)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .foregroundStyle(Color.ink3)
                     .frame(width: timeWidth - 6, alignment: .trailing)
                     .padding(.top, 5)
@@ -176,6 +178,9 @@ struct AgendaDayView: View {
                     if now.map({ abs($0 - top) >= 14 }) ?? true {
                         Text(agendaHourLabel(hour, format: timeFormat))
                             .plimailFont(11, digits: true)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .fixedSize()
                             .foregroundStyle(Color.ink2)
                             .padding(.trailing, 6)
                             .offset(y: top - 7)
@@ -185,7 +190,7 @@ struct AgendaDayView: View {
                     Text(agendaClock(context.date, calendar: calendar, format: timeFormat))
                         .plimailFont(11, weight: .semibold, digits: true)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .fixedSize()
                         .foregroundStyle(Color.agendaNow)
                         .padding(.trailing, 6)
                         .offset(y: now - 7)
@@ -233,7 +238,7 @@ struct AgendaDayView: View {
             Text(agendaTitle(event))
                 .plimailFont(12, weight: .semibold)
                 .foregroundStyle(Color.ink)
-                .lineLimit(height >= 56 ? 3 : 1)
+                .lineLimit(slot < 64 || height < 56 ? 1 : 3)
                 .multilineTextAlignment(.leading)
             if height >= 40 {
                 Text(event.timeLabel(in: calendar, format: timeFormat))

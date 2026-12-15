@@ -2,14 +2,14 @@ import PlimailKit
 import PlimailWidgetData
 import SwiftUI
 
-/// The "Semaine" view: the seven days of the week side by side on the hour grid (the week strip above is
-/// AgendaView's), the hours down the left, the all-day events in a row at the top, the timed ones as cards at their
-/// hour (side by side where they overlap) and a white line at the current time on today's column. A horizontal
-/// swipe moves to the week before or after; a tap on a card opens the event, a tap on an empty slot starts a new
+/// The "3 jours" view: three days side by side on the hour grid (the week strip above is AgendaView's), the
+/// hours down the left, the all-day events in a row at the top, the timed ones as cards at their hour (side by
+/// side where they overlap) and a white line at the current time on today's column. A horizontal swipe moves
+/// to the three days before or after; a tap on a card opens the event, a tap on an empty slot starts a new
 /// event at that time.
 struct AgendaDayGrid: View {
     let events: [CalendarEvent]
-    /// A day of the week on screen; a swipe moves it by a week.
+    /// The first of the three days on screen; a swipe moves it by three days.
     @Binding var firstDay: Date
     /// Bumped by "Aujourd'hui": brings the current hour back into view.
     let scrollRequest: Int
@@ -18,11 +18,11 @@ struct AgendaDayGrid: View {
     let open: (CalendarEvent) -> Void
     let create: (Date) -> Void
 
-    static let visibleDays = 7
+    static let visibleDays = 3
     /// Days drawn on each side of the screen, so a swipe slides real days in: also the most a flick moves.
-    private static let buffer = 7
+    private static let buffer = 3
     private static let hourHeight: CGFloat = 48
-    private static let timeWidth: CGFloat = 44
+    private static let timeWidth: CGFloat = 52
     /// The shortest card drawn, in minutes of the grid: enough for one line of title.
     private static let minimumMinutes = 22
     /// The hour the grid opens on when today is not on screen.
@@ -37,7 +37,7 @@ struct AgendaDayGrid: View {
 
     /// The days drawn: the three on screen and `buffer` on each side.
     private var days: [Date] {
-        let first = Week.days(around: firstDay, calendar: calendar).first ?? calendar.startOfDay(for: firstDay)
+        let first = calendar.startOfDay(for: firstDay)
         return (-Self.buffer..<(Self.visibleDays + Self.buffer)).compactMap {
             calendar.date(byAdding: .day, value: $0, to: first)
         }
@@ -79,8 +79,8 @@ struct AgendaDayGrid: View {
             .simultaneousGesture(swipe(columnWidth: columnWidth))
         }
         .accessibilityElement(children: .contain)
-        .accessibilityAction(named: Text("Semaine suivante")) { move(by: 7) }
-        .accessibilityAction(named: Text("Semaine précédente")) { move(by: -7) }
+        .accessibilityAction(named: Text("3 jours suivants")) { move(by: 3) }
+        .accessibilityAction(named: Text("3 jours précédents")) { move(by: -3) }
     }
 
     // MARK: The strip of days
@@ -139,9 +139,11 @@ struct AgendaDayGrid: View {
                     .padding(.horizontal, 1)
                     .frame(maxHeight: .infinity, alignment: .top)
                 }
-                Text("jour")
-                    .plimailFont(11)
+                Text("Jour")
+                    .plimailFont(10)
                     .foregroundStyle(Color.ink2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .frame(width: Self.timeWidth - 6, alignment: .trailing)
                     .padding(.top, 5)
             }
@@ -189,6 +191,9 @@ struct AgendaDayGrid: View {
                     if now.map({ abs($0 - top) >= 14 }) ?? true {
                         Text(agendaHourLabel(hour, format: timeFormat))
                             .plimailFont(11, digits: true)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .fixedSize()
                             .foregroundStyle(Color.ink2)
                             .padding(.trailing, 6)
                             .offset(y: top - 7)
@@ -198,7 +203,7 @@ struct AgendaDayGrid: View {
                     Text(agendaClock(context.date, calendar: calendar, format: timeFormat))
                         .plimailFont(11, weight: .semibold, digits: true)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .fixedSize()
                         .foregroundStyle(Color.agendaToday)
                         .padding(.trailing, 6)
                         .offset(y: now - 7)
@@ -247,16 +252,18 @@ struct AgendaDayGrid: View {
         let height = CGFloat(minutes) / 60 * Self.hourHeight
         return VStack(alignment: .leading, spacing: 0) {
             // A long word breaks anywhere in a narrow column rather than being cut off.
-            Text(String(agendaTitle(event).flatMap { [$0, "\u{200B}"] }))
+            // In a narrow slot one line that ends in "…", not a word broken letter by letter.
+            Text(agendaTitle(event))
                 .plimailFont(12, weight: .semibold)
                 .foregroundStyle(Color.ink)
-                .lineLimit(max(Int((height - 6) / 15) - (height >= 44 ? 1 : 0), 1))
+                .lineLimit(slot < 64 ? 1 : max(Int((height - 6) / 15) - (height >= 44 ? 1 : 0), 1))
                 .multilineTextAlignment(.leading)
             if height >= 44 {
                 Text(agendaClock(event.start, calendar: calendar, format: timeFormat))
                     .plimailFont(11, digits: true)
                     .foregroundStyle(Color.ink2)
                     .lineLimit(1)
+                    .truncationMode(.tail)
             }
         }
         .padding(.leading, 6)
@@ -323,10 +330,10 @@ struct AgendaDayGrid: View {
                 let horizontal = axis == .horizontal
                 axis = nil
                 guard horizontal, !settling else { return }
-                // A quarter of the grid, or a flick that would carry that far, turns the week.
+                // A third of the grid (one column), or a flick that would carry that far, turns three days.
                 let travelled = -drag.predictedEndTranslation.width
-                let weeks = travelled > columnWidth * 7 / 4 ? 1 : travelled < -columnWidth * 7 / 4 ? -1 : 0
-                settle(by: weeks * 7, columnWidth: columnWidth)
+                let pages = travelled > columnWidth ? 1 : travelled < -columnWidth ? -1 : 0
+                settle(by: pages * Self.visibleDays, columnWidth: columnWidth)
             }
     }
 

@@ -82,8 +82,9 @@ enum Removal: Equatable {
     case notSpam
 }
 
-/// docs/design/mobile/Inbox.dc.html: the account chips, the search over the loaded list, the messages split
-/// into "Aujourd'hui" and "Plus anciens", "Écrire". Swipe right: read or unread; left: archive, and all the way:
+/// ios-mockups/Main.png: the burger, the title, the assistant and the search on the top line, the account chips,
+/// the messages in one list, "Nouveau message". The top line and the chips hide while the list is read downward
+/// (`ShellChrome`). Search is its own screen (`searchScreen`). Swipe right: read or unread; left: archive, and all the way:
 /// trash, both with "Annuler" in the toast. Pull down: sync. The list reads page after page as it scrolls; the
 /// search asks the server (the loaded list filters at once while it answers). A draft opens in the composer.
 /// Offline, the list is the one this phone kept (`MailCache`), under a "Hors ligne" line, and is read again once
@@ -102,6 +103,13 @@ struct InboxView: View {
     @State private var loaded = false
     @State private var failed = false
     @State private var showingMailboxes = false
+    @State private var showingAI = false
+    @State private var searching = false
+    @State private var searchFilter = SearchFilter.all
+    @State private var recents = UserDefaults.standard.stringArray(forKey: "recentSearches") ?? []
+    @FocusState private var searchFocused: Bool
+    @State private var assistant = AIAvailability.shared
+    @Environment(ShellChrome.self) private var chrome: ShellChrome?
     @State private var opening: String?
     @State private var path: [MessageSummary] = []
     /// The long-press selection: nil when not selecting.
@@ -114,6 +122,12 @@ struct InboxView: View {
     private static var pageSize: Int {
         let size = UserDefaults.standard.integer(forKey: "pageSize")
         return size > 0 ? size : 50
+    }
+
+    /// The chips of the search screen: they narrow the answers on screen.
+    enum SearchFilter: Hashable {
+        case all, unread, attachments
+        case account(String)
     }
 
     private struct LoadKey: Equatable {
@@ -132,24 +146,39 @@ struct InboxView: View {
         nonmutating set { feed.messages = newValue }
     }
 
+    /// The top line and the chips give way while the list is read downward, and always during a selection.
+    private var showsHeader: Bool { selection != nil || !(chrome?.scrolledDown ?? false) }
+
     var body: some View {
         NavigationStack(path: $path) {
-            VStack(alignment: .leading, spacing: 0) {
-                header
-                list
+            ZStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 0) {
+                    if showsHeader {
+                        header
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                    list
+                }
+                if searching {
+                    searchScreen.transition(.opacity)
+                }
             }
+            .animation(.easeInOut(duration: 0.22), value: showsHeader)
+            .animation(.easeOut(duration: 0.15), value: searching)
             .background(Color.canvas.ignoresSafeArea())
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if let chosen = selection { selectionBar(chosen) }
             }
             .overlay(alignment: .bottomTrailing) {
-                if selection == nil {
-                FloatingButton(symbol: "square.and.pencil", title: String(localized: "Écrire"), label: String(localized: "Écrire")) {
-                    store.write()
-                }
-                .accessibilityIdentifier("composeButton")
+                if selection == nil, !searching {
+                    FloatingButton(symbol: "plus", title: String(localized: "Nouveau message"), label: String(localized: "Nouveau message")) {
+                        store.write()
+                    }
+                    .accessibilityIdentifier("composeButton")
                 }
             }
+            .coversShellBar("mail", !path.isEmpty || searching || selection != nil || showingAI)
+            .navigationDestination(isPresented: $showingAI) { AIView() }
             .navigationTitle("Courrier")
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: MessageSummary.self) { message in
@@ -193,7 +222,7 @@ struct InboxView: View {
                 }
             }
         }
-        .sheet(isPresented: $showingMailboxes) {
+        .fullScreenCover(isPresented: $showingMailboxes) {
             MailboxesSheet(scope: $scope)
         }
         .sheet(
@@ -218,9 +247,10 @@ struct InboxView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // The title on the top line, next to the menu; no sync button: pulling the list down syncs.
-            HStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: 8) {
+            // The title on the top line, next to the menu; no sync button: pulling the list down syncs. The edge
+            // buttons are 44 pt with their glyph on the 16 pt margin.
+            HStack(spacing: 0) {
                 IconButton(symbol: "line.3.horizontal", label: String(localized: "Boîtes et dossiers")) {
                     showingMailboxes = true
                 }
@@ -230,11 +260,13 @@ struct InboxView: View {
                     .foregroundStyle(Color.ink)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    .padding(.leading, 4)
+                    .layoutPriority(1)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("listTitle")
                 Spacer(minLength: 0)
                 if let chosen = selection {
-                    Button(chosen.count == displayed.count ? "Aucun" : "Tout sélectionner") {
+                    Button(chosen.count == displayed.count ? "Aucun" : "Tous") {
                         selection = chosen.count == displayed.count ? [] : Set(displayed.map(\.id))
                     }
                     .plimailFont(15)
@@ -245,22 +277,34 @@ struct InboxView: View {
                         .plimailFont(15)
                         .foregroundStyle(Color.info)
                         .frame(minWidth: 44, minHeight: 44)
+                        .padding(.leading, 8)
                         .accessibilityIdentifier("selectionDoneButton")
+                        .padding(.trailing, 12)
+                } else {
+                    if assistant.ready {
+                        IconButton(symbol: "sparkles", label: String(localized: "Assistant")) { showingAI = true }
+                            .accessibilityIdentifier("assistantButton")
+                    }
+                    IconButton(symbol: "magnifyingglass", label: String(localized: "Rechercher")) {
+                        searching = true
+                    }
+                    .accessibilityIdentifier("searchButton")
                 }
             }
-            if store.isOffline && store.sample == nil {
-                OfflineBanner()
-            } else if failed, !feed.messages.isEmpty {
-                // The list on screen is the one this phone kept: the server did not give a newer one.
-                OfflineBanner(
-                    text: "Liste non mise à jour : le serveur n'a pas pu la donner. Tirez pour réessayer.",
-                    symbol: "exclamationmark.triangle", identifier: "staleBanner")
+            .padding(.horizontal, 4)
+            Group {
+                if store.isOffline && store.sample == nil {
+                    OfflineBanner()
+                } else if failed, !feed.messages.isEmpty {
+                    // The list on screen is the one this phone kept: the server did not give a newer one.
+                    OfflineBanner(
+                        text: "Liste non mise à jour : le serveur n'a pas pu la donner. Tirez pour réessayer.",
+                        symbol: "exclamationmark.triangle", identifier: "staleBanner")
+                }
             }
+            .padding(.horizontal, 16)
             chips
-            SearchField(text: $query, prompt: String(localized: "Rechercher"))
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
         .padding(.bottom, 8)
     }
 
@@ -277,31 +321,14 @@ struct InboxView: View {
                 }
             }
         }
-        .padding(.horizontal, -16)
         .contentMargins(.horizontal, 16, for: .scrollContent)
     }
 
     private var list: some View {
         let shown = displayed
-        let (today, older) = results == nil ? Self.splitByDay(shown) : ([], [])
         return List {
-            if results != nil, !shown.isEmpty {
-                SectionLabel(text: String(localized: "Résultats"), top: 10).listRowStyle()
-                ForEach(Array(shown.enumerated()), id: \.element.id) { index, message in
-                    row(message, index: index, showsPreview: true)
-                }
-            }
-            if !today.isEmpty {
-                SectionLabel(text: String(localized: "Aujourd'hui"), top: 10).listRowStyle()
-                ForEach(Array(today.enumerated()), id: \.element.id) { index, message in
-                    row(message, index: index, showsPreview: true)
-                }
-            }
-            if !older.isEmpty {
-                SectionLabel(text: String(localized: "Plus anciens"), top: 14).listRowStyle()
-                ForEach(Array(older.enumerated()), id: \.element.id) { index, message in
-                    row(message, index: index, showsPreview: false)
-                }
+            ForEach(Array(shown.enumerated()), id: \.element.id) { index, message in
+                row(message, index: index, showsPreview: true)
             }
             if results == nil, feed.hasMore {
                 // Reads the next pages while it is on screen: each page added runs the task again.
@@ -312,30 +339,136 @@ struct InboxView: View {
                     .accessibilityIdentifier("loadingMore")
                     .task(id: feed.pages) { await loadMore() }
             }
-            // Room for "Écrire" over the last row.
-            Color.clear.frame(height: 72).listRowStyle()
+            // Room for the bar and "Nouveau message" over the last row.
+            Color.clear.frame(height: 140).listRowStyle()
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.immediately)
         .environment(\.defaultMinListRowHeight, 0)
-        .refreshable { await sync() }
+        .reportsScroll()
+        // Not cancelled by the list drawing again as the answer arrives: a cancelled refresh leaves the pull's
+        // gap at the top of the list.
+        .refreshable { await Task { await sync() }.value }
         .overlay { placeholder }
     }
 
-    /// Today's messages and the older ones, in one pass: the list is drawn again with each change.
-    private static func splitByDay(_ messages: [MessageSummary]) -> ([MessageSummary], [MessageSummary]) {
-        let calendar = Calendar.current
-        var today: [MessageSummary] = []
-        var older: [MessageSummary] = []
-        for message in messages {
-            if let date = message.date, calendar.isDateInToday(date) {
-                today.append(message)
-            } else {
-                older.append(message)
+    // MARK: Search
+
+    private var searchScreen: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").plimailFont(15, weight: .semibold).foregroundStyle(Color.ink2)
+                    TextField("", text: $query, prompt: Text("Rechercher").foregroundStyle(Color.ink2))
+                        .plimailFont(15)
+                        .foregroundStyle(Color.ink)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .submitLabel(.search)
+                        .focused($searchFocused)
+                        .onSubmit { rememberSearch() }
+                        .accessibilityLabel("Rechercher")
+                        .accessibilityIdentifier("searchField")
+                    if !query.isEmpty {
+                        Button { query = "" } label: {
+                            Image(systemName: "xmark.circle.fill").plimailFont(15).foregroundStyle(Color.ink2)
+                                .frame(width: 32, height: 36)
+                        }
+                        .accessibilityLabel("Effacer")
+                    }
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 36)
+                .background(Color.surface2, in: RoundedRectangle(cornerRadius: 10))
+                Button("Annuler") { closeSearch() }
+                    .plimailFont(15)
+                    .foregroundStyle(Color.ink)
+                    .accessibilityIdentifier("searchCancelButton")
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            searchChips.padding(.top, 4)
+            let shown = displayed
+            let typed = query.trimmingCharacters(in: .whitespaces).count >= 2
+            List {
+                if !recents.isEmpty {
+                    SectionLabel(text: String(localized: "Récents"), top: 4, weight: .medium).listRowStyle()
+                    ForEach(recents.prefix(4), id: \.self) { recent in
+                        Button { query = recent } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "clock").plimailFont(16).foregroundStyle(Color.ink2).frame(width: 18)
+                                Text(recent).plimailFont(15).foregroundStyle(Color.ink)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .listRowStyle()
+                    }
+                }
+                if typed {
+                    SectionLabel(text: String(localized: "Résultats"), top: 12, weight: .medium).listRowStyle()
+                    ForEach(Array(shown.enumerated()), id: \.element.id) { index, message in
+                        row(message, index: index, showsPreview: true)
+                    }
+                    if shown.isEmpty {
+                        Text("Aucun résultat.").plimailFont(15).foregroundStyle(Color.ink2)
+                            .padding(.horizontal, 16).padding(.vertical, 8).listRowStyle()
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.immediately)
+            .environment(\.defaultMinListRowHeight, 0)
+        }
+        .background(Color.canvas.ignoresSafeArea())
+        .onAppear { searchFocused = true }
+    }
+
+    private var searchChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                FilterChip(title: String(localized: "Toutes"), selected: searchFilter == .all) { searchFilter = .all }
+                FilterChip(title: String(localized: "Non lus"), selected: searchFilter == .unread) { searchFilter = .unread }
+                FilterChip(title: String(localized: "Pièces jointes"), selected: searchFilter == .attachments) {
+                    searchFilter = .attachments
+                }
+                ForEach(store.accounts) { account in
+                    FilterChip(title: account.name, selected: searchFilter == .account(account.id)) {
+                        searchFilter = .account(account.id)
+                    }
+                }
             }
         }
-        return (today, older)
+        .contentMargins(.horizontal, 16, for: .scrollContent)
+    }
+
+    private func closeSearch() {
+        searchFocused = false
+        searching = false
+        query = ""
+        searchFilter = .all
+    }
+
+    /// The words searched for, newest first, kept on this phone.
+    private func rememberSearch() {
+        let text = query.trimmingCharacters(in: .whitespaces)
+        guard text.count >= 2 else { return }
+        recents = Array(([text] + recents.filter { $0.caseInsensitiveCompare(text) != .orderedSame }).prefix(8))
+        UserDefaults.standard.set(recents, forKey: "recentSearches")
+    }
+
+    private func matchesFilter(_ message: MessageSummary) -> Bool {
+        switch searchFilter {
+        case .all: true
+        case .unread: !message.isRead
+        case .attachments: message.hasAttachments
+        case .account(let id): message.accountId == id
+        }
     }
 
     private func row(_ message: MessageSummary, index: Int, showsPreview: Bool) -> some View {
@@ -347,7 +480,6 @@ struct InboxView: View {
             onAvatarTap: { if selection == nil { selection = [message.id] } else { toggle(message.id) } }
         )
             .contentShape(Rectangle())
-            .background(chosen ? Color.selected.opacity(0.5) : Color.clear)
             .accessibilityAddTraits(chosen ? .isSelected : [])
             .overlay(alignment: .trailing) {
                 if opening == message.id { ProgressView().padding(.trailing, 16) }
@@ -685,7 +817,8 @@ struct InboxView: View {
 
     /// The rows: the search results, else the loaded pages down to where every mailbox has been read.
     private var displayed: [MessageSummary] {
-        results ?? feed.visible
+        guard let results else { return feed.visible }
+        return searching ? results.filter(matchesFilter) : results
     }
 
     /// The loaded messages that hold every word of the query: shown while the server searches.
@@ -841,6 +974,7 @@ struct InboxView: View {
 
     /// A draft opens in the composer, where it is saved again in place; any other message in the reader.
     private func open(_ message: MessageSummary) {
+        if searching { rememberSearch() }
         guard case .mailbox(let mailbox) = scope, mailbox.role == .drafts, store.sample == nil else {
             path.append(message)
             return
@@ -1066,9 +1200,9 @@ struct SenderAvatar: View {
     var body: some View {
         ZStack {
             if chosen {
-                Circle().fill(Color.info)
+                Circle().fill(Color.primaryFill)
                     .frame(width: 40, height: 40)
-                Image(systemName: "checkmark").font(.system(size: 17, weight: .bold)).foregroundStyle(Color.onAccent)
+                Image(systemName: "checkmark").font(.system(size: 17, weight: .bold)).foregroundStyle(Color.onPrimary)
             } else if let image {
                 Image(uiImage: image)
                     .resizable()
@@ -1136,8 +1270,8 @@ struct MessageRow: View {
             .contentShape(Circle())
             .onTapGesture { onAvatarTap?() }
             .overlay(alignment: .leading) {
-                if !message.isRead {
-                    Circle().fill(Color.info).frame(width: 8, height: 8).offset(x: -6)
+                if !message.isRead, !chosen {
+                    Circle().fill(Color.info).frame(width: 8, height: 8).offset(x: -12, y: -2)
                         .accessibilityLabel("Non lu")
                 }
             }
@@ -1195,7 +1329,7 @@ struct MessageRow: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background(Color.canvas)
+        .background(chosen ? Color.selected : Color.canvas)
         .overlay(alignment: .bottom) { RowDivider() }
     }
 

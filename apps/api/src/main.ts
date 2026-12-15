@@ -4,7 +4,15 @@ import { WsCloseCode, WsCloseReason } from '@plimail/contract';
 import { createDb, EventBus, netMeter } from '@plimail/core';
 import { createMailEngine } from '@plimail/imap';
 import { guardedTransport, JmapMailEngine } from '@plimail/jmap';
-import { createNewMailNotifier, loadVapid, PushDeviceStore, PushStore, webPushSender } from '@plimail/push';
+import {
+  changesMailState,
+  createMailChangedPusher,
+  createNewMailNotifier,
+  loadVapid,
+  PushDeviceStore,
+  PushStore,
+  webPushSender,
+} from '@plimail/push';
 import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender, smtpDisabled } from '@plimail/smtp';
 import { anyPortFromEnv, createAccountsDeps } from './accounts/deps.ts';
 import { PgAccountStore } from './accounts/pgStore.ts';
@@ -52,6 +60,7 @@ import { createOAuthSettings } from './oauth/settings.ts';
 import { createOAuthTokens } from './oauth/tokens.ts';
 import { PgPgpDirectory } from './pgpDirectory.ts';
 import { PgSessionStore } from './pgSessionStore.ts';
+import { pushDisabled } from './push/guard.ts';
 import { startBusPush } from './push/notifier.ts';
 import { scheduledPush } from './push/scheduledPush.ts';
 import { categoryTasks, mailRuntime } from './routes/index.ts';
@@ -172,6 +181,12 @@ if (vapid) {
     }),
   });
 }
+// A silent push to the iPhone app when mail was read, moved or deleted elsewhere, so it takes the notifications of
+// that mail off the lock screen. Only with a relay (the native apps' path); nothing while PUSH_DISABLED.
+const mailChanged =
+  vapid && relay
+    ? createMailChangedPusher({ devices: new PushDeviceStore(db), send: webPushSender(vapid, relay), log })
+    : null;
 // Access tokens of the existing OAuth accounts (Gmail, Microsoft 365), for IMAP and SMTP alike.
 // OAUTH_REFRESH_DISABLED keeps the stored tokens and never calls the providers (read at each call).
 // The clients: what an admin saved in Réglages, else the environment. A save there updates `clients` in place
@@ -242,6 +257,9 @@ const auth = createAuthServices(
 );
 const users = new PgUserDirectory(db, log);
 const hub = createWsHub({
+  onSend: (userId, event) => {
+    if (mailChanged && changesMailState(event) && !pushDisabled()) mailChanged.changed(userId);
+  },
   sessions,
   users,
   // A reuse seen on /ws closes the device's other sockets at once and is logged, as on /api.

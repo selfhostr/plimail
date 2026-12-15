@@ -55,6 +55,17 @@ describe('ApnsProvider', () => {
     });
   });
 
+  it('sends the sync topic as a silent background push at priority 5, never an alert', async () => {
+    const ciphertext = fakeCiphertext(120);
+    // Urgency normal would be priority 10 for an alert; Apple refuses that for a background push.
+    await provider.send(reg, { ciphertext, ttl: 3600, urgency: 'normal', topic: 'sync' });
+    const call = fake.state.calls[0];
+    expect(call?.headers['apns-push-type']).toBe('background');
+    expect(call?.headers['apns-priority']).toBe('5');
+    expect(call?.headers['apns-collapse-id']).toBe('sync');
+    expect(call?.body).toEqual({ aps: { 'content-available': 1 }, p: ciphertext.toString('base64url') });
+  });
+
   it('uses priority 5 for low urgency, expiration 0 for TTL 0, and the sandbox gateway when asked', async () => {
     await provider.send(
       { ...reg, sandbox: true },

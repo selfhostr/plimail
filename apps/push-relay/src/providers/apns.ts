@@ -1,7 +1,14 @@
 import { createPrivateKey, type KeyObject, sign } from 'node:crypto';
 import { type ClientHttp2Session, connect, constants } from 'node:http2';
 import type { Registration } from '../store.ts';
-import { CIPHERTEXT_KEY, type Delivery, type DeliveryResult, highPriority, type Provider } from './types.ts';
+import {
+  CIPHERTEXT_KEY,
+  type Delivery,
+  type DeliveryResult,
+  highPriority,
+  isBackground,
+  type Provider,
+} from './types.ts';
 
 export type ApnsConfig = {
   teamId: string;
@@ -25,6 +32,9 @@ const TOKEN_REFRESH_MS = 40 * 60 * 1000;
  * the ciphertext and rewrites the notification. The placeholder title is what shows if the extension fails.
  */
 export function apnsPayload(d: Delivery) {
+  // A silent push: no alert, so no extension runs; iOS wakes the app (UIBackgroundModes: remote-notification).
+  if (isBackground(d))
+    return { aps: { 'content-available': 1 }, [CIPHERTEXT_KEY]: d.ciphertext.toString('base64url') };
   return {
     aps: { alert: { title: 'New mail' }, 'mutable-content': 1 },
     [CIPHERTEXT_KEY]: d.ciphertext.toString('base64url'),
@@ -82,8 +92,9 @@ export class ApnsProvider implements Provider {
       [constants.HTTP2_HEADER_PATH]: `/3/device/${encodeURIComponent(reg.deviceToken)}`,
       authorization: `bearer ${this.bearer()}`,
       'apns-topic': this.config.bundleId,
-      'apns-push-type': 'alert',
-      'apns-priority': highPriority(d.urgency) ? '10' : '5',
+      // Apple requires priority 5 for a background push (10 is refused) and throttles them: a few an hour.
+      'apns-push-type': isBackground(d) ? 'background' : 'alert',
+      'apns-priority': !isBackground(d) && highPriority(d.urgency) ? '10' : '5',
       // 0 means deliver now or never, which is what TTL: 0 asks for.
       'apns-expiration': d.ttl === 0 ? '0' : String(Math.floor(this.now() / 1000) + d.ttl),
       'content-type': 'application/json',

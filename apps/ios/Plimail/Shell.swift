@@ -37,8 +37,28 @@ extension View {
     func coversShellBar(_ key: String, _ on: Bool) -> some View {
         modifier(BarCover(key: key, on: on))
     }
+
+    /// Covers the bar for as long as this pushed screen is on stack. Unlike a tab's root, which stays alive under what
+    /// is pushed on it, this screen really disappears when it is popped, and that is when the cover ends.
+    func coversShellBarWhileShown(_ key: String) -> some View {
+        modifier(ShownCover(key: key))
+    }
 }
 
+private struct ShownCover: ViewModifier {
+    @Environment(ShellChrome.self) private var chrome: ShellChrome?
+    let key: String
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { chrome?.cover(key, true) }
+            .onDisappear { chrome?.cover(key, false) }
+    }
+}
+
+/// A tab's root names its own cover; it is never removed from the screen while another tab shows (the tabs are only
+/// made transparent), and a screen pushed on it does make it disappear: clearing the cover then would bring the bar
+/// back over the screen that was just pushed. The cover follows `on`, which the root computes from its own state.
 private struct BarCover: ViewModifier {
     @Environment(ShellChrome.self) private var chrome: ShellChrome?
     let key: String
@@ -47,7 +67,6 @@ private struct BarCover: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: on, initial: true) { _, now in chrome?.cover(key, now) }
-            .onDisappear { chrome?.cover(key, false) }
     }
 }
 

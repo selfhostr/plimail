@@ -10,8 +10,12 @@
 // - each redirect goes through the same checks, at most MAX_REDIRECTS of them;
 // - no cookie, no referrer, a deadline for the answer to start and one for the whole exchange, and
 //   a byte cap on the body.
+// One exception, for sender favicons only (`lenient`): plain http is allowed too and the TLS certificate is
+// not verified, since a favicon is a public picture and many small sites serve it over a broken or missing
+// certificate. The address checks above stay on every hop.
 // DNS and the transport are injected: tests never touch the network.
 import { promises as dnsPromises } from 'node:dns';
+import { request as httpRequest } from 'node:http';
 import { request } from 'node:https';
 import { isIP } from 'node:net';
 import { isBlockedAddress, netMeter } from '@plimail/core';
@@ -30,6 +34,8 @@ export type TransportRequest = {
   headers: Record<string, string>;
   body?: string;
   signal: AbortSignal;
+  /** The TLS certificate is not verified (`lenient` requests only). */
+  insecureTls?: boolean;
 };
 
 export type TransportResponse = {
@@ -75,6 +81,11 @@ export type GuardedRequest = {
    * credential, which must not be repeated to another host.
    */
   followRedirects?: boolean;
+  /**
+   * Sender favicons only: http is allowed on every hop as well as https, and the TLS certificate is not
+   * verified. The address checks (public addresses only, pinned socket) still apply.
+   */
+  lenient?: boolean;
 };
 
 export type GuardedResponse = {
@@ -134,7 +145,8 @@ export async function guardedFetch(
   let method = opts.method;
   let body = opts.body;
   for (let hop = 0; ; hop++) {
-    if (url.protocol !== 'https:') throw new OutboundError('protocol', 'only https is fetched');
+    const plainOk = opts.lenient === true && url.protocol === 'http:';
+    if (url.protocol !== 'https:' && !plainOk) throw new OutboundError('protocol', 'only https is fetched');
     if (url.username || url.password) throw new OutboundError('protocol', 'credentials in URL');
     const address = await checkedAddress(url, outbound.resolve);
     if (deadline.aborted) throw new OutboundError('timeout', 'timed out');
@@ -149,6 +161,7 @@ export async function guardedFetch(
         headers: opts.headers ?? {},
         body,
         signal: AbortSignal.any([deadline, headersDeadline]),
+        insecureTls: opts.lenient === true,
       });
     } catch (err) {
       if (deadline.aborted || headersDeadline.aborted) throw new OutboundError('timeout', 'timed out');
@@ -249,12 +262,18 @@ export const systemResolve: Resolve = async (host) => {
   return found.map((a) => ({ address: a.address, family: a.family === 6 ? 6 : 4 }));
 };
 
-/** node:https, connected to the checked address (TLS SNI and certificate still use the host name). */
+/**
+ * node:https, connected to the checked address (TLS SNI and certificate still use the host name); node:http
+ * for the plain URLs a lenient request allows.
+ */
 export const httpsTransport: Transport = (req) =>
   new Promise((resolve, reject) => {
-    const r = request(
+    const plain = req.url.protocol === 'http:';
+    const send = (plain ? httpRequest : request) as typeof request;
+    const r = send(
       req.url,
       {
+        ...(plain ? {} : { rejectUnauthorized: req.insecureTls !== true }),
         method: req.method,
         headers:
           req.body !== undefined

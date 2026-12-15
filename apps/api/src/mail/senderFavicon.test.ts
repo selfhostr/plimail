@@ -44,7 +44,7 @@ describe('sender favicon helpers', () => {
     expect(registrableDomain('foo.kawasaki.jp')).toBeNull();
   });
 
-  it('lists raster https icon links, sized near 32 px first, touch icons last, SVG and data: out', () => {
+  it('lists raster https and http icon links, sized near 32 px first, touch icons last, SVG and data: out', () => {
     const page = `<link rel="apple-touch-icon" href="/touch.png">
       <LINK REL="icon" sizes="192x192" href="/big.png"><link rel=icon sizes=32x32 href='//cdn.example.com/32.png'>
       <link rel="icon" href="data:image/png;base64,AAAA"><link rel="icon" href="/v.svg">
@@ -53,6 +53,7 @@ describe('sender favicon helpers', () => {
     expect(iconLinks(page, 'https://www.example.com/home')).toEqual([
       'https://cdn.example.com/32.png',
       'https://www.example.com/big.png',
+      'http://plain.example.com/x.png',
       'https://www.example.com/touch.png',
     ]);
   });
@@ -108,6 +109,21 @@ describe('fetchDomainFavicon fallbacks', () => {
     const r = await fetchDomainFavicon(get, 'a.example.com');
     expect(r.kind).toBe('image');
     expect(net.requests.some((q) => q.url.toString() === 'https://www.a.example.com/favicon.ico')).toBe(true);
+  });
+
+  it('tries plain http when the site does not answer on https, and asks with the lenient guard', async () => {
+    const { net } = setup();
+    const lenientGet = (url: string, accept: string) =>
+      guardedFetch(net.outbound, url, {
+        method: 'GET',
+        headers: { Accept: accept },
+        headersTimeoutMs: 1000,
+        timeoutMs: 1000,
+        lenient: true,
+      });
+    net.replies.set('http://a.example.com/favicon.ico', { status: 200, body: PNG });
+    expect((await fetchDomainFavicon(lenientGet, 'a.example.com')).kind).toBe('image');
+    expect(net.requests.every((q) => q.insecureTls === true)).toBe(true);
   });
 
   it('falls back to the apple-touch-icon at the root when the page declares no icon', async () => {

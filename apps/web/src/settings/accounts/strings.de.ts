@@ -13,8 +13,6 @@ export const a: Shape<typeof fr> = {
     reauth: 'Neu verbinden',
     errors: {
       not_configured: 'Dieser Server bietet diese Verbindung nicht an. Fragen Sie seinen Administrator.',
-      user_switched:
-        'In diesem Browser ist ein anderer Benutzer aktiv. Laden Sie die Seite neu und versuchen Sie es erneut.',
       locked: 'Der Bildschirm ist gesperrt. Entsperren Sie ihn und versuchen Sie es erneut.',
       account_not_found: 'Dieses Konto existiert nicht mehr oder verwendet diesen Anbieter nicht.',
       session:

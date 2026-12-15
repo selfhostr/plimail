@@ -13,7 +13,6 @@ export const a: Shape<typeof fr> = {
     reauth: 'Riconnetti',
     errors: {
       not_configured: 'Questo server non offre questa connessione. Chiedi al suo amministratore.',
-      user_switched: 'In questo browser è attivo un altro utente. Ricarica la pagina e riprova.',
       locked: 'Lo schermo è bloccato. Sbloccalo e riprova.',
       account_not_found: 'Questo account non esiste più o non usa questo provider.',
       session: 'La tua sessione è scaduta. Accedi di nuovo a Plimail, poi riprova.',

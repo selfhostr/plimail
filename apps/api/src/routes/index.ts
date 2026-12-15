@@ -15,7 +15,6 @@ import { registerAuthDeviceRoutes } from './authDevices.ts';
 import { registerAuthQrRoutes } from './authQr.ts';
 import { registerAuthSessionRoutes } from './authSessions.ts';
 import { registerAutoreplyRoutes } from './autoreply.ts';
-import { registerBrowserSessionRoutes } from './browserSessions.ts';
 import { registerCalendarRoutes } from './calendar.ts';
 import { registerCalendarIcsRoutes } from './calendarIcs.ts';
 import { registerCalendarRecurrenceRoutes } from './calendarRecurrence.ts';
@@ -86,7 +85,6 @@ export const routeModules: RouteModule[] = [
   registerAuthQrRoutes,
   registerAuthSessionRoutes,
   registerAutoreplyRoutes,
-  registerBrowserSessionRoutes,
   registerNotificationRoutes,
   registerOAuthRoutes,
   registerOidcRoutes,

@@ -12,7 +12,6 @@ export const a = defineStrings('settings.accounts.strings.a', {
     reauth: 'Se reconnecter',
     errors: {
       not_configured: "Ce serveur n'offre pas cette connexion. Demande à son administrateur.",
-      user_switched: 'Un autre utilisateur est actif dans ce navigateur. Rechargez la page et réessayez.',
       locked: "L'écran est verrouillé. Déverrouillez-le, puis réessayez.",
       account_not_found: "Ce compte n'existe plus ou n'utilise pas ce fournisseur.",
       session: 'Votre session a expiré. Reconnectez-vous à Plimail, puis réessayez.',

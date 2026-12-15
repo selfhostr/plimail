@@ -1,8 +1,8 @@
 # AI assistant API
 
 The assistant of the new frontend (issue #49, `noe/web-ai`): on a message, Summarize, Draft a reply,
-Translate, Extract tasks, Add to calendar and a free question; in the composer, Improve, Shorten, Fix,
-Change tone and Write from a few words, and a chat about the mail being written (Discuter); a chat about
+Translate, Extract tasks, Add to calendar and a free question; in the composer, Improve, Shorten, Fix
+and Write from a few words, and a chat about the mail being written (Discuter); a chat about
 the mail being read (the Assistant of Courrier); a search of the user's mail described in their own words
 ([search mode](#search-mode)); and Settings > AI assistant. Mounted at `/api/ai`. Every route
 needs a session (`401 { "error": "Not authenticated" }` otherwise); `PUT` and `POST` need
@@ -288,7 +288,6 @@ request carries a new one. `200`: the body of `ai.getInstance`. `400 { "error", 
   "options": {
     "prompt": "≤ 2000",
     "language": "BCP 47",
-    "tone": "formal|friendly|direct",
     "timeZone": "IANA"
   }
 }
@@ -299,10 +298,10 @@ request carries a new one. `200`: the body of `ai.getInstance`. `400 { "error", 
 | `summarize`, `reply`, `translate`   | `messageId`           | text                 |
 | `ask`                               | `messageId`, `prompt` | text                 |
 | `tasks`, `event`                    | `messageId`           | JSON, never streamed |
-| `improve`, `shorten`, `fix`, `tone` | `text`                | text                 |
+| `improve`, `shorten`, `fix`         | `text`                | text                 |
 | `draft`                             | `prompt` or `text`    | text                 |
 
-`translate` goes to `options.language`, else the settings' `translateTo`. `tone` defaults to `formal`.
+`translate` goes to `options.language`, else the settings' `translateTo`.
 `reply` takes an optional `prompt` (what the user wants to say). `tasks` and `event` read relative dates
 ("tomorrow at 10") from the current time in `options.timeZone` (default `UTC`).
 

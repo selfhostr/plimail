@@ -8368,306 +8368,6 @@
         }
       }
     },
-    "/api/auth/browser-sessions": {
-      "get": {
-        "operationId": "auth_browserSessions",
-        "tags": [
-          "auth"
-        ],
-        "description": "specs/api/auth.md#authbrowsersessions",
-        "security": [],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "sessions": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/BrowserSession"
-                      }
-                    },
-                    "max": {
-                      "type": "number"
-                    }
-                  },
-                  "required": [
-                    "sessions",
-                    "max"
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/auth/browser-sessions/add": {
-      "post": {
-        "operationId": "auth_addBrowserSession",
-        "tags": [
-          "auth"
-        ],
-        "description": "specs/api/auth.md#authaddbrowsersession",
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "bearer": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OkBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CodedErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/auth/browser-sessions/{id}/switch": {
-      "post": {
-        "operationId": "auth_switchBrowserSession",
-        "tags": [
-          "auth"
-        ],
-        "description": "specs/api/auth.md#authswitchbrowsersession",
-        "security": [],
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "schema": {
-              "type": "string"
-            },
-            "required": true
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "user": {
-                      "$ref": "#/components/schemas/AuthUser"
-                    },
-                    "locked": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "user",
-                    "locked"
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CodedErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/auth/browser-sessions/{id}/logout": {
-      "post": {
-        "operationId": "auth_logoutBrowserSession",
-        "tags": [
-          "auth"
-        ],
-        "description": "specs/api/auth.md#authlogoutbrowsersession",
-        "security": [],
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "schema": {
-              "type": "string"
-            },
-            "required": true
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "pushEndpoint": {
-                    "type": "string"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ok": {
-                      "type": "boolean",
-                      "description": "Always `true`."
-                    },
-                    "wasActive": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "ok",
-                    "wasActive"
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CodedErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/auth/browser-sessions/logout-all": {
-      "post": {
-        "operationId": "auth_logoutAllBrowserSessions",
-        "tags": [
-          "auth"
-        ],
-        "description": "specs/api/auth.md#authlogoutallbrowsersessions",
-        "security": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "pushEndpoint": {
-                    "type": "string"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ok": {
-                      "type": "boolean",
-                      "description": "Always `true`."
-                    },
-                    "count": {
-                      "type": "number"
-                    }
-                  },
-                  "required": [
-                    "ok",
-                    "count"
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CodedErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/auth/events": {
       "get": {
         "operationId": "auth_events",
@@ -23808,6 +23508,26 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -28491,14 +28211,6 @@
           },
           {
             "in": "query",
-            "name": "user",
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            }
-          },
-          {
-            "in": "query",
             "name": "from",
             "schema": {
               "type": "string",
@@ -28542,14 +28254,6 @@
           {
             "in": "query",
             "name": "accountId",
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            }
-          },
-          {
-            "in": "query",
-            "name": "user",
             "schema": {
               "type": "string",
               "maxLength": 64
@@ -33980,7 +33684,6 @@
           "improve",
           "shorten",
           "fix",
-          "tone",
           "draft"
         ]
       },
@@ -34526,9 +34229,6 @@
               "language": {
                 "type": "string",
                 "maxLength": 35
-              },
-              "tone": {
-                "$ref": "#/components/schemas/Tone"
               },
               "timeZone": {
                 "type": "string",
@@ -35881,29 +35581,6 @@
         },
         "required": [
           "error"
-        ]
-      },
-      "BrowserSession": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "active": {
-            "type": "boolean"
-          },
-          "locked": {
-            "type": "boolean"
-          },
-          "user": {
-            "$ref": "#/components/schemas/AuthUser"
-          }
-        },
-        "required": [
-          "id",
-          "active",
-          "locked",
-          "user"
         ]
       },
       "CaldavReadOnlyBody": {
@@ -37434,6 +37111,27 @@
               "type": "string",
               "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             }
+          },
+          "handled": {
+            "type": "object",
+            "properties": {
+              "messageId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "reply",
+                  "replyAll",
+                  "forward"
+                ]
+              }
+            },
+            "required": [
+              "messageId",
+              "kind"
+            ]
           },
           "pgp": {
             "$ref": "#/components/schemas/PgpField"
@@ -40361,6 +40059,15 @@
           "is_muted": {
             "type": "boolean"
           },
+          "is_answered": {
+            "type": "boolean"
+          },
+          "is_forwarded": {
+            "type": "boolean"
+          },
+          "is_replied_all": {
+            "type": "boolean"
+          },
           "unsubscribed_at": {
             "type": [
               "string",
@@ -40529,6 +40236,15 @@
             "type": "boolean"
           },
           "is_muted": {
+            "type": "boolean"
+          },
+          "is_answered": {
+            "type": "boolean"
+          },
+          "is_forwarded": {
+            "type": "boolean"
+          },
+          "is_replied_all": {
             "type": "boolean"
           },
           "is_bulk": {
@@ -40800,7 +40516,6 @@
         "type": "string",
         "enum": [
           "not_configured",
-          "user_switched",
           "locked",
           "account_not_found",
           "session",
@@ -43945,6 +43660,15 @@
           "is_muted": {
             "type": "boolean"
           },
+          "is_answered": {
+            "type": "boolean"
+          },
+          "is_forwarded": {
+            "type": "boolean"
+          },
+          "is_replied_all": {
+            "type": "boolean"
+          },
           "unsubscribed_at": {
             "type": [
               "string",
@@ -45413,6 +45137,27 @@
               "type": "string",
               "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             }
+          },
+          "handled": {
+            "type": "object",
+            "properties": {
+              "messageId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "reply",
+                  "replyAll",
+                  "forward"
+                ]
+              }
+            },
+            "required": [
+              "messageId",
+              "kind"
+            ]
           },
           "pgp": {
             "$ref": "#/components/schemas/PgpField"
@@ -47444,6 +47189,15 @@
           "is_muted": {
             "type": "boolean"
           },
+          "is_answered": {
+            "type": "boolean"
+          },
+          "is_forwarded": {
+            "type": "boolean"
+          },
+          "is_replied_all": {
+            "type": "boolean"
+          },
           "is_bulk": {
             "type": [
               "boolean",
@@ -48261,6 +48015,15 @@
           "is_muted": {
             "type": "boolean"
           },
+          "is_answered": {
+            "type": "boolean"
+          },
+          "is_forwarded": {
+            "type": "boolean"
+          },
+          "is_replied_all": {
+            "type": "boolean"
+          },
           "is_bulk": {
             "type": [
               "boolean",
@@ -48466,6 +48229,15 @@
           "is_muted": {
             "type": "boolean"
           },
+          "is_answered": {
+            "type": "boolean"
+          },
+          "is_forwarded": {
+            "type": "boolean"
+          },
+          "is_replied_all": {
+            "type": "boolean"
+          },
           "unsubscribed_at": {
             "type": [
               "string",
@@ -48554,14 +48326,6 @@
         },
         "required": [
           "enabled"
-        ]
-      },
-      "Tone": {
-        "type": "string",
-        "enum": [
-          "formal",
-          "friendly",
-          "direct"
         ]
       },
       "TotpEnabledBody": {
@@ -49040,6 +48804,27 @@
               "type": "string",
               "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             }
+          },
+          "handled": {
+            "type": "object",
+            "properties": {
+              "messageId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "reply",
+                  "replyAll",
+                  "forward"
+                ]
+              }
+            },
+            "required": [
+              "messageId",
+              "kind"
+            ]
           },
           "pgp": {
             "$ref": "#/components/schemas/PgpField"

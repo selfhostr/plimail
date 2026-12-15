@@ -140,14 +140,11 @@ export const AiInstancePatch = z.object({
 export type AiInstancePatch = z.input<typeof AiInstancePatch>;
 
 export const ReadAction = z.enum(['ask', 'summarize', 'reply', 'translate', 'tasks', 'event']);
-export const WriteAction = z.enum(['improve', 'shorten', 'fix', 'tone', 'draft']);
+export const WriteAction = z.enum(['improve', 'shorten', 'fix', 'draft']);
 export const AiAction = z.enum([...ReadAction.options, ...WriteAction.options]);
 export type ReadAction = z.infer<typeof ReadAction>;
 export type WriteAction = z.infer<typeof WriteAction>;
 export type AiAction = z.infer<typeof AiAction>;
-
-export const Tone = z.enum(['formal', 'friendly', 'direct']);
-export type Tone = z.infer<typeof Tone>;
 
 /** Longest `text` a write action takes, in characters. */
 export const AI_MAX_TEXT = 50_000;
@@ -164,7 +161,6 @@ export const AiRunBody = z.object({
       prompt: z.string().max(2000).optional(),
       /** `translate`: BCP 47 tag, the settings' `translateTo` when absent. */
       language: z.string().max(35).optional(),
-      tone: Tone.optional(),
       /** `tasks`, `event`: how to read "tomorrow at 10". IANA name. */
       timeZone: z.string().max(64).optional(),
     })

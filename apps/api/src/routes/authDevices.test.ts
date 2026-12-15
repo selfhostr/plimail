@@ -741,23 +741,6 @@ describe('Authorization: Bearer', () => {
       body: { code: 'device_session' },
     });
   });
-
-  it('the browser-session routes are refused to a device', async () => {
-    await user('ann');
-    const token = await signIn();
-    for (const path of [
-      '/api/auth/browser-sessions/add',
-      `/api/auth/browser-sessions/${'a'.repeat(32)}/switch`,
-      `/api/auth/browser-sessions/${'a'.repeat(32)}/logout`,
-      '/api/auth/browser-sessions/logout-all',
-    ]) {
-      expect(await call('POST', path, { token })).toMatchObject({
-        status: 403,
-        body: { code: 'device_session' },
-      });
-    }
-    expect((await call('GET', '/api/auth/me', { token })).status).toBe(200);
-  });
 });
 
 describe('auth.listDevices and auth.revokeDevice', () => {

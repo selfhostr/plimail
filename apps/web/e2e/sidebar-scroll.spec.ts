@@ -10,7 +10,9 @@ test('a long folder list adds no hidden overflow to the column or the page', asy
   const nav = page.getByRole('navigation', { name: 'Boîtes aux lettres' });
   await expect(nav.getByRole('link', { name: /^Banque/ })).toBeVisible();
   await page.evaluate(() => {
-    const rows = document.querySelector('nav[aria-label="Boîtes aux lettres"] [data-folder-drop]')?.parentElement;
+    const rows = document.querySelector(
+      'nav[aria-label="Boîtes aux lettres"] [data-folder-drop]',
+    )?.parentElement;
     if (!rows?.firstElementChild) throw new Error('no folder rows');
     for (let i = 0; i < 100; i++) rows.appendChild(rows.firstElementChild.cloneNode(true));
   });

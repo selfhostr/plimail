@@ -1,5 +1,5 @@
 import type { Logger } from '@plimail/core';
-import type { PushDeviceStore, PushDeviceTarget } from './devices.ts';
+import type { MobilePlatform, PushDeviceStore, PushDeviceTarget } from './devices.ts';
 import {
   AES128GCM_OVERHEAD,
   type AlertMessage,
@@ -7,7 +7,7 @@ import {
   MAX_PAYLOAD_JSON_BYTES,
   truncateGraphemes,
 } from './payload.ts';
-import type { PushSender } from './sender.ts';
+import type { PushSender, PushSendOptions } from './sender.ts';
 import { sealXWing, XWING_FRAME_OVERHEAD } from './xwing.ts';
 
 /**
@@ -144,12 +144,13 @@ export async function sendWithRetry(
   target: PushDeviceTarget,
   body: string | Buffer,
   options: RetryOptions = {},
+  sendOptions?: PushSendOptions,
 ): Promise<void> {
   const delays = options.delays ?? [2_000];
   const sleep = options.sleep ?? defaultSleep;
   for (let attempt = 0; ; attempt++) {
     try {
-      await send(target, body);
+      await (sendOptions ? send(target, body, sendOptions) : send(target, body));
       return;
     } catch (err) {
       const delay = delays[attempt];
@@ -176,17 +177,21 @@ export async function fanOutToDevices(
   deps: MobileFanoutDeps,
   userId: string,
   bodyOf: (device: PushDeviceTarget) => string,
+  /** `platform`: only the installs of that app; `send`: TTL, urgency and topic of the push. */
+  options: { platform?: MobilePlatform; send?: PushSendOptions } = {},
 ): Promise<void> {
   const { devices, send, log } = deps;
   try {
-    const targets = await devices.targets(userId);
+    const targets = (await devices.targets(userId)).filter(
+      (d) => !options.platform || d.platform === options.platform,
+    );
     if (targets.length === 0) return;
     const gone: string[] = [];
     const delivered: string[] = [];
     await Promise.allSettled(
       targets.map(async (d) => {
         try {
-          await sendWithRetry(send, d, deviceBody(d, bodyOf(d), log, userId), deps.retry);
+          await sendWithRetry(send, d, deviceBody(d, bodyOf(d), log, userId), deps.retry, options.send);
           delivered.push(d.id);
         } catch (err) {
           const status = (err as { statusCode?: number }).statusCode;

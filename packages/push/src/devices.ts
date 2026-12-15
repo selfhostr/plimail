@@ -53,6 +53,8 @@ export const sessionHash = (sessionId: string): string =>
 /** What a send needs. */
 export type PushDeviceTarget = {
   id: string;
+  /** Which app: a silent push goes to iOS only (Android has no use for it). */
+  platform?: MobilePlatform;
   endpoint: string;
   p256dh: string;
   auth: string;
@@ -268,7 +270,7 @@ export class PushDeviceStore {
       AND COALESCE((s.data->>'sessionEpoch')::int, 0) >= ${epoch})`;
     const xwing = (await this.supportsXWing()) ? sql`d.xwing_key` : sql`NULL`;
     const { rows } = await sql<PushDeviceTarget & { valid: boolean }>`
-      SELECT d.id, d.endpoint, d.p256dh, d.auth, d.previews, ${xwing} AS xwing,
+      SELECT d.id, d.platform, d.endpoint, d.p256dh, d.auth, d.previews, ${xwing} AS xwing,
         CASE WHEN d.device_token_id IS NOT NULL THEN ${tokenValid}
              WHEN d.session_hash IS NOT NULL THEN ${sessionValid}
              ELSE false END AS valid

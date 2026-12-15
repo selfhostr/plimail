@@ -9,6 +9,15 @@ export {
   type PushDeviceTarget,
 } from './devices.ts';
 export {
+  changesMailState,
+  createMailChangedPusher,
+  MAIL_CHANGED_BODY,
+  MAIL_CHANGED_SEND,
+  type MailChangedDeps,
+  type MailChangedPusher,
+  SYNC_TOPIC,
+} from './mailChanged.ts';
+export {
   deviceBody,
   fanOutToDevices,
   isTransient,
@@ -48,6 +57,7 @@ export {
   type PushLookup,
   type PushNetworkOptions,
   type PushSender,
+  type PushSendOptions,
   type PushTarget,
   webPushSender,
 } from './sender.ts';

@@ -47,8 +47,7 @@ const field = (panel: HTMLElement) =>
 async function openOn(path: string) {
   const view = await renderApp(path);
   await within(reading()).findByRole('heading', { name: 'Re: shadow run G3' });
-  // No Assistant button in the reader: the one way in is the button of the left column.
-  expect(within(reading()).queryByRole('button', { name: /Assistant/ })).toBeNull();
+  // The reader's button is its AI actions; the conversation opens from the button of the left column.
   const toggle = await screen.findByRole('button', { name: sidebarName });
   await userEvent.click(toggle);
   const panel = await dock();

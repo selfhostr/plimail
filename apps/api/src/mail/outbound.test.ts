@@ -134,6 +134,27 @@ describe('guardedFetch (SSRF guard)', () => {
     expect(seen.map((r) => r.url.pathname)).toEqual(['/1', '/2', '/3']);
   });
 
+  it('lenient (favicons): follows a redirect to http, skips the certificate check, still blocks private hops', async () => {
+    const { outbound, seen } = fakeNet(
+      { 'a.example': ['93.184.216.34'], 'rebind.example': ['192.168.0.15'] },
+      {
+        'https://a.example/icon': { status: 301, headers: { location: 'http://a.example/plain.ico' } },
+        'http://a.example/plain.ico': { status: 200, body: [new Uint8Array([7])] },
+        'https://a.example/evil': { status: 302, headers: { location: 'http://rebind.example/' } },
+      },
+    );
+    const lenient = { ...GET, lenient: true };
+    const res = await guardedFetch(outbound, 'https://a.example/icon', lenient);
+    expect(res.status).toBe(200);
+    expect(res.url).toBe('http://a.example/plain.ico');
+    expect(seen.map((r) => r.insecureTls)).toEqual([true, true]);
+    expect(await reason(guardedFetch(outbound, 'https://a.example/evil', lenient))).toBe('blocked');
+    // Without lenient the certificate is checked.
+    await guardedFetch(outbound, 'http://a.example/plain.ico', lenient);
+    await reason(guardedFetch(outbound, 'https://a.example/icon', GET));
+    expect(seen.at(-1)?.insecureTls).toBe(false);
+  });
+
   it('follows at most MAX_REDIRECTS redirects', async () => {
     const replies: Record<string, Reply> = {};
     for (let i = 0; i <= MAX_REDIRECTS + 1; i++) {

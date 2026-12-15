@@ -1,7 +1,8 @@
 // Sender favicons (specs/api/sender-favicons.md): the small icon of a sender's domain, shown in the
 // message list. The domain comes from a From address, so a sender chooses it: every fetch goes through
-// the outbound guard (mail/outbound.ts: https only, public addresses on every hop, socket pinned to the
-// checked address, deadlines, byte caps). Only the domain's own server is asked by default; an icon service
+// the outbound guard (mail/outbound.ts: public addresses on every hop, socket pinned to the checked address,
+// deadlines, byte caps), in its lenient mode: redirects are followed, plain http is allowed and a broken or
+// missing TLS certificate is accepted, because an icon is a public picture and many sites get TLS wrong. Only the domain's own server is asked by default; an icon service
 // as last fallback (PLIMAIL_FAVICON_PROVIDER) is opt-in, since it learns every correspondent's domain.
 //
 // For a domain, then for `www.<domain>`: `/favicon.ico`, the `<link rel="icon">` and Apple touch icons of
@@ -174,7 +175,7 @@ function sizeScore(sizes: string | undefined): number {
 /**
  * The raster icon URLs a home page declares, best first: `rel` holding `icon` (`icon`, `shortcut icon`),
  * then the Apple touch icons; SVG (by `type` or extension), `data:` and `mask-icon` are left out.
- * Only https URLs are kept (a protocol-relative one resolves against the https page).
+ * https and http URLs are kept (a protocol-relative one resolves against the page).
  */
 export function iconLinks(html: string, pageUrl: string): string[] {
   const found: { url: string; score: number; at: number }[] = [];
@@ -195,7 +196,7 @@ export function iconLinks(html: string, pageUrl: string): string[] {
     } catch {
       continue;
     }
-    if (url.protocol !== 'https:' || /\.svgz?$/i.test(url.pathname)) continue;
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || /\.svgz?$/i.test(url.pathname)) continue;
     url.hash = '';
     found.push({ url: url.toString(), score: (touch ? 1000 : 0) + sizeScore(attrs.get('sizes')), at: at++ });
   }
@@ -260,10 +261,10 @@ async function fetchIcon(get: Fetcher, url: string): Promise<FaviconResult | Fai
   return type && RASTER.has(type) ? { kind: 'image', bytes, type } : NOT_FOUND;
 }
 
-async function fetchHomepage(get: Fetcher, domain: string): Promise<{ html: string; url: string } | Failure> {
+async function fetchHomepage(get: Fetcher, origin: string): Promise<{ html: string; url: string } | Failure> {
   let res: GuardedResponse;
   try {
-    res = await get(`https://${domain}/`, 'text/html,application/xhtml+xml;q=0.9');
+    res = await get(`${origin}/`, 'text/html,application/xhtml+xml;q=0.9');
   } catch (err) {
     return failureOf(err);
   }
@@ -283,14 +284,14 @@ async function fetchHomepage(get: Fetcher, domain: string): Promise<{ html: stri
 /** The apple-touch-icon at the root: many sites declare no `<link>` but serve it. */
 const TOUCH_ICON_PATH = '/apple-touch-icon.png';
 
-/** One host: favicon.ico, then the icons its home page links to, then the root apple-touch-icon. */
-async function fetchHostFavicon(get: Fetcher, host: string): Promise<FaviconResult> {
-  const ico = `https://${host}/favicon.ico`;
+/** One origin: favicon.ico, then the icons its home page links to, then the root apple-touch-icon. */
+async function fetchHostFavicon(get: Fetcher, origin: string): Promise<FaviconResult> {
+  const ico = `${origin}/favicon.ico`;
   const first = await fetchIcon(get, ico);
   if (first.kind === 'image') return first;
   if ('host' in first) return NOT_FOUND;
   let transient = first.reason === 'transient';
-  const page = await fetchHomepage(get, host);
+  const page = await fetchHomepage(get, origin);
   const tried = new Set([ico]);
   const candidates: string[] = [];
   if ('kind' in page) {
@@ -298,7 +299,7 @@ async function fetchHostFavicon(get: Fetcher, host: string): Promise<FaviconResu
   } else {
     candidates.push(...iconLinks(page.html, page.url));
   }
-  candidates.push(`https://${host}${TOUCH_ICON_PATH}`);
+  candidates.push(`${origin}${TOUCH_ICON_PATH}`);
   for (const url of candidates.filter((u) => !tried.has(u)).slice(0, MAX_LINK_ICONS + 1)) {
     tried.add(url);
     const icon = await fetchIcon(get, url);
@@ -310,7 +311,8 @@ async function fetchHostFavicon(get: Fetcher, host: string): Promise<FaviconResu
 
 /**
  * One registrable domain, as the old backend did: the domain itself, then `www.` (many sites answer only
- * there), then the optional icon service (`provider`, an https origin serving `/<domain>/64`), which is the
+ * there), each over https and then plain http when https did not answer, then the optional icon service
+ * (`provider`, an https origin serving `/<domain>/64`), which is the
  * only step that tells a third party which domain was looked up.
  */
 export async function fetchDomainFavicon(
@@ -320,9 +322,14 @@ export async function fetchDomainFavicon(
 ): Promise<FaviconResult> {
   let transient = false;
   for (const host of [domain, `www.${domain}`]) {
-    const found = await fetchHostFavicon(get, host);
+    const found = await fetchHostFavicon(get, `https://${host}`);
     if (found.kind === 'image') return found;
-    if (found.reason === 'transient') transient = true;
+    // A site with no https at all (nothing on 443) still often serves its icon over http.
+    if (found.reason === 'transient') {
+      const plain = await fetchHostFavicon(get, `http://${host}`);
+      if (plain.kind === 'image') return plain;
+      transient = true;
+    }
   }
   if (provider) {
     const icon = await fetchIcon(get, `${provider.replace(/\/+$/, '')}/${encodeURIComponent(domain)}/64`);
@@ -447,6 +454,7 @@ export function resolveFavicon(domain: string, deps: FaviconDeps): Promise<Favic
         headers: { Accept: accept, 'User-Agent': 'Mozilla/5.0 (compatible; Plimail favicon)' },
         headersTimeoutMs: Math.min(FAVICON_HEADERS_TIMEOUT_MS, left),
         timeoutMs: Math.min(FAVICON_FETCH_TIMEOUT_MS, left),
+        lenient: true,
       });
     };
     const result = await fetchDomainFavicon(get, domain, deps.provider);

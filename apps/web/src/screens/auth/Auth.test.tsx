@@ -172,7 +172,7 @@ describe('a session that expires or locks while the app is open', () => {
       ),
     );
     await user().click(gmail);
-    await heading('Noé');
+    await heading('Session verrouillée');
     expect(screen.getByText('Session verrouillée')).toBeTruthy();
     expect(router.state.location.pathname).toBe('/mail');
 
@@ -196,7 +196,7 @@ describe('a session that expires or locks while the app is open', () => {
 
     // A PIN shorter than six digits is sent with Enter.
     await u.type(screen.getByLabelText('Code PIN'), '1234{Enter}');
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Noé' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Session verrouillée' })).toBeNull());
     // The app comes back as it was: the account opened behind the lock is still open.
     const nav = await screen.findByRole('navigation', { name: 'Boîtes aux lettres' });
     expect(nav.closest('[hidden]')).toBeNull();
@@ -206,7 +206,7 @@ describe('a session that expires or locks while the app is open', () => {
   it('a session locked at start shows only the lock screen; signing out goes to sign-in', async () => {
     resetMockSession('locked');
     const { router } = await renderApp('/mail');
-    await heading('Noé');
+    await heading('Session verrouillée');
     expect(screen.queryByRole('navigation', { name: 'Boîtes aux lettres' })).toBeNull();
     await user().click(screen.getByRole('button', { name: 'Se déconnecter' }));
     await heading('Connexion');
@@ -237,7 +237,11 @@ describe('the lock screen', () => {
     await u.type(input, '12345');
     // Five digits are not sent: the screen is still there and says nothing is wrong.
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Noé' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Session verrouillée' })).toBeTruthy();
+    // Only the lock and the boxes: no name, no visible PIN label, no help line.
+    expect(screen.queryByText('Noé')).toBeNull();
+    expect(screen.queryByText('Code PIN')).toBeNull();
+    expect(screen.queryByText(/chiffre/)).toBeNull();
     await u.type(input, '6');
     // 123456 is not the PIN of the mock (1234): the sixth digit was sent and refused.
     expect((await screen.findByRole('alert')).textContent).toMatch(/Code incorrect\. Encore 4 essais/);
@@ -333,7 +337,7 @@ describe('the lock screen', () => {
       })),
     );
     await renderApp('/mail');
-    await heading('Noé');
+    await heading('Session verrouillée');
     expect(screen.getByText(/Aucun code PIN n'est défini/)).toBeTruthy();
     expect(screen.queryByLabelText('Code PIN')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Code oublié ?' })).toBeNull();

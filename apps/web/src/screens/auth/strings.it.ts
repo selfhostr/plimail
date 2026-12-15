@@ -88,7 +88,6 @@ export const a: Shape<typeof fr> = {
   lock: {
     title: 'Sessione bloccata',
     pin: 'Codice PIN',
-    help: 'La 6ª cifra sblocca. Invio conferma un codice più corto.',
     unlocking: 'Sblocco in corso…',
     wrong: 'Codice errato.',
     triesLeft: (n: number) =>

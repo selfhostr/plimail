@@ -70,8 +70,6 @@ export const IntegrationsSaveError = ErrorBody.extend({ code: z.string().optiona
 /** Query of the start routes. `accountId`: sign in again to repair that account (reauth). */
 export const OAuthStartQuery = z.object({
   accountId: z.string().max(64).optional(),
-  /** The user the page shows (multi-session): the start is refused when the browser switched to another. */
-  user: z.string().max(64).optional(),
   /** Where the browser comes back to: Réglages > Comptes, or the app root (first run, banners). */
   from: z.enum(['settings', 'app']).optional(),
 });
@@ -87,7 +85,6 @@ export const OAuthCallbackQuery = z.object({
 /** Why a sign-in did not link an account (the `oauth_error` of the redirect and of `oauth.result`). */
 export const OAuthErrorCode = z.enum([
   'not_configured',
-  'user_switched',
   'locked',
   'account_not_found',
   'session',

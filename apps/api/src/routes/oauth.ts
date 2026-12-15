@@ -44,7 +44,6 @@ export type PendingFlow = {
 
 type ErrorCode =
   | 'not_configured'
-  | 'user_switched'
   | 'locked'
   | 'account_not_found'
   | 'session'
@@ -167,8 +166,6 @@ export function registerOAuthRoutes(api: Api): void {
       const fail = (error: ErrorCode) => finish(c, from, { ok: false, provider, error });
       const client = deps.oauth?.config[provider];
       if (!deps.oauth || !client) return fail('not_configured');
-      // The page says which user it shows: the browser may have switched to another one in another tab.
-      if (query.user && query.user !== userId) return fail('user_switched');
       if (session.data.locked === true) return fail('locked');
       const rate = deps.mailAccounts.rateLimiter.consume(`oauth-start:${userId}`, STARTS_PER_MINUTE, 60_000);
       if (rate.limited) return fail('limit');

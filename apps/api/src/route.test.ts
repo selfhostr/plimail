@@ -2,6 +2,7 @@ import { defineRoutes, ErrorBody } from '@plimail/contract';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { RouteModule } from './route.ts';
+import { SESSION_IDLE_MS, serializeBundleCookie } from './session.ts';
 import { createTestApp, createTestDeps, loginCookie } from './testing.ts';
 
 const XRW = { 'X-Requested-With': 'Plimail' };
@@ -127,6 +128,21 @@ describe('api.route', () => {
     });
     expect(ok.status).toBe(200);
     expect(deps.users.seen).toContain('u1');
+  });
+
+  it('a cookie that still lists other users acts for the current session, with no X-Plimail-User header', async () => {
+    const { app, deps, cookie } = await setup();
+    await deps.sessions.create('parked', { userId: 'boss' }, new Date(Date.now() + SESSION_IDLE_MS));
+    const bundle = serializeBundleCookie(['parked'], deps.config.sessionSecret, false, Date.now()).split(
+      ';',
+    )[0];
+    const res = await app.request('/api/demo/items', {
+      method: 'POST',
+      headers: { ...XRW, cookie: `${cookie}; ${bundle}`, 'content-type': 'application/json' },
+      body: '{"name":"x"}',
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ name: 'x' });
   });
 
   it('re-reads admin rights for admin routes', async () => {

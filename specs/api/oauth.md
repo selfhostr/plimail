@@ -29,8 +29,7 @@ engine and SMTP log in with SASL XOAUTH2 through the same TokenProvider.
 ## Flow
 
 1. **Start** (`GET /oauth/<provider>`, session). Refused with a redirect (below) when: not offered
-   (`not_configured`); `user` is given and is not the session's user (`user_switched`, multi-session: the page
-   shows another user than the cookie's); the session is screen-locked (`locked`); more than 10 starts per user
+   (`not_configured`); the session is screen-locked (`locked`); more than 10 starts per user
    and minute (`limit`); `accountId` is given and is not a UUID of this user's account with this provider
    (`account_not_found`, nothing stored). Otherwise a pending flow is stored in the session under a random
    `state` (24 bytes): provider, user id, PKCE verifier (48 random bytes, base64url), nonce (16 bytes), the
@@ -169,7 +168,7 @@ Source: `backend/src/routes/integrations.js` l. 217.
 `200` `{ "result": null }`, or once after a callback `{ "result": { "ok": true, "provider", "accountId",
 "email", "created" } }` / `{ "result": { "ok": false, "provider", "error", "signedInAs"?, "expected"? } }`;
 read and forgotten. `Cache-Control: no-store`. A locked session: `423 { "error": "Locked", "locked": true }`
-and the outcome stays for after the unlock. `error` is one of `not_configured`, `user_switched`, `locked`,
+and the outcome stays for after the unlock. `error` is one of `not_configured`, `locked`,
 `account_not_found`, `session`, `state`, `denied`, `provider`, `exchange`, `identity`, `no_refresh_token`,
 `scope`, `wrong_account`, `exists`, `limit`, `failed`.
 

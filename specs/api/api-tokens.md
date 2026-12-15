@@ -89,7 +89,7 @@ Under `/api`, a request whose `Authorization` is `Bearer plm_...` (scheme in any
    `WWW-Authenticate: Bearer error="invalid_token"`, on every path.
 4. More than 300 requests with the token in a minute: `429 { error, code: "rate_limited" }` with `Retry-After`.
 5. Otherwise the request runs as the token's user, in a session built for it that is never stored (`id`
-   `api-token:<token id>`, no cookie, never admin). The CSRF header and `X-Plimail-User` are not needed (a
+   `api-token:<token id>`, no cookie, never admin). The CSRF header is not needed (a
    browser never attaches the header by itself), and there is no screen lock (nothing is stored to lock).
 6. The route gate of [Allowlist](#allowlist), then the route as for a browser. Ownership is the route's own:
    the token acts for its user only.

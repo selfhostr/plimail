@@ -16,7 +16,7 @@ import { plainName, type Risk } from '../safety/attachments.ts';
 import { IconAlert, IconExternal } from '../safety/icons.tsx';
 import b from './AttachmentBlock.module.css';
 import { blockId } from './AttachmentJump.tsx';
-import { fillFileDrag } from './dragFile.ts';
+import { fillFileDrag, peekFile, prefetchFile } from './dragFile.ts';
 import { at } from './strings.ts';
 import { useDocThumb } from './thumb.ts';
 
@@ -156,9 +156,27 @@ function Tile({
       data-attachment={file.part}
       data-risk={file.risk?.level}
       draggable={file.risk ? undefined : true}
+      onPointerEnter={() => {
+        if (!file.risk) prefetchFile(href, file);
+      }}
+      onPointerDown={() => {
+        if (!file.risk) prefetchFile(href, file);
+      }}
+      onFocus={() => {
+        if (!file.risk) prefetchFile(href, file);
+      }}
       onDragStart={(e) => {
         if (file.risk) return;
-        fillFileDrag(e.dataTransfer, file, href, window.location.origin);
+        fillFileDrag(e.dataTransfer, file, href, window.location.origin, {
+          internal: {
+            messageId,
+            attachmentId: file.part,
+            name: file.filename,
+            size: file.size,
+            type: file.type,
+          },
+          file: peekFile(href),
+        });
       }}
     >
       {main}

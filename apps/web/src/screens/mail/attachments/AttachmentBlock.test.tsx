@@ -56,7 +56,7 @@ describe('AttachmentBlock', () => {
     expect(region.id).toBe(blockId(ID));
     expect(within(region).getByText('Analysé par Plimail')).toBeTruthy();
     expect(within(region).getByRole('button', { name: "À propos de l'analyse" })).toBeTruthy();
-    expect(within(region).getByRole('link', { name: 'Tout télécharger' }).getAttribute('href')).toBe('/zip');
+    expect(within(region).getByRole('link', { name: 'Tout enregistrer' }).getAttribute('href')).toBe('/zip');
     expect(within(region).getAllByRole('listitem')).toHaveLength(2);
   });
 
@@ -69,11 +69,11 @@ describe('AttachmentBlock', () => {
     expect(info.getAttribute('aria-expanded')).toBe('true');
   });
 
-  it('previews a file that has a preview, with Télécharger and Ouvrir à part beside it', () => {
+  it('previews a file that has a preview, with Enregistrer and Ouvrir à part beside it', () => {
     const { onPreview } = block([pdf]);
     fireEvent.click(screen.getByRole('button', { name: 'Aperçu de Offre_76032.pdf, 184 Ko' }));
     expect(onPreview).toHaveBeenCalledWith(pdf);
-    expect(screen.getByRole('link', { name: 'Télécharger Offre_76032.pdf' }).getAttribute('download')).toBe(
+    expect(screen.getByRole('link', { name: 'Enregistrer Offre_76032.pdf' }).getAttribute('download')).toBe(
       'Offre_76032.pdf',
     );
     const apart = screen.getByRole('link', { name: 'Ouvrir Offre_76032.pdf dans un nouvel onglet' });
@@ -85,7 +85,7 @@ describe('AttachmentBlock', () => {
     block([zip]);
     const links = within(screen.getByRole('list')).getAllByRole('link');
     expect(links).toHaveLength(1);
-    expect(links[0]).toBe(screen.getByRole('link', { name: 'Télécharger pieces.zip, 2 Ko' }));
+    expect(links[0]).toBe(screen.getByRole('link', { name: 'Enregistrer pieces.zip, 2 Ko' }));
     expect(screen.queryByRole('link', { name: /nouvel onglet/ })).toBeNull();
   });
 
@@ -94,10 +94,10 @@ describe('AttachmentBlock', () => {
     const { onRisky } = block([exe, pdf], { onRiskyZip });
     expect(screen.queryByRole('link', { name: /facture/ })).toBeNull();
     fireEvent.click(
-      screen.getByRole('button', { name: /^Télécharger facture\.pdf\.exe, 4 Ko, Fichier à risque$/ }),
+      screen.getByRole('button', { name: /^Enregistrer facture\.pdf\.exe, 4 Ko, Fichier à risque$/ }),
     );
     expect(onRisky).toHaveBeenCalledWith(exe);
-    fireEvent.click(screen.getByRole('button', { name: 'Tout télécharger' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tout enregistrer' }));
     expect(onRiskyZip).toHaveBeenCalled();
   });
 
@@ -158,6 +158,11 @@ describe('AttachmentBlock drag', () => {
     expect(data.DownloadURL).toBe(`application/pdf:Offre_76032.pdf:${url}`);
     expect(data['text/uri-list']).toBe(url);
     expect(data['text/plain']).toBe(url);
+    expect(JSON.parse(data['application/x-plimail-attachment'] ?? '{}')).toMatchObject({
+      messageId: ID,
+      attachmentId: '2',
+      name: 'Offre_76032.pdf',
+    });
   });
 
   it('carries nothing for a risky file: it is asked about first, as for the Download button', () => {

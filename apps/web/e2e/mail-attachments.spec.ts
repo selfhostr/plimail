@@ -52,7 +52,7 @@ test('the files sit under the body, as tiles, and the paperclip at the top leads
   const tiles = block.getByRole('listitem');
   await expect(tiles).toHaveCount(3);
   expect(Math.round((await tiles.first().boundingBox())?.width ?? 0)).toBe(176);
-  await expect(block.getByRole('link', { name: 'Tout télécharger' })).toHaveAttribute(
+  await expect(block.getByRole('link', { name: 'Tout enregistrer' })).toHaveAttribute(
     'href',
     /\/attachments\.zip$/,
   );
@@ -61,11 +61,11 @@ test('the files sit under the body, as tiles, and the paperclip at the top leads
   await expect(block).toBeInViewport();
 });
 
-test('a tile previews on a click; hovering it offers Télécharger and Ouvrir à part', async ({ page }) => {
+test('a tile previews on a click; hovering it offers Enregistrer and Ouvrir à part', async ({ page }) => {
   const pane = await openMail(page);
   const block = pane.getByRole('region', { name: '3 pièces jointes' });
   const image = block.getByRole('listitem').filter({ hasText: 'capture.png' });
-  const download = image.getByRole('link', { name: 'Télécharger capture.png' });
+  const download = image.getByRole('link', { name: 'Enregistrer capture.png' });
   // The actions fade in together: their row carries the opacity.
   const actions = download.locator('xpath=..');
   await expect(actions).toHaveCSS('opacity', '0');
@@ -114,7 +114,7 @@ test('dragging a tile out carries the file (DownloadURL), the link for the other
   const pane = await openMail(page);
   const block = pane.getByRole('region', { name: '3 pièces jointes' });
   const tile = block.getByRole('listitem').filter({ hasText: 'capture.png' });
-  const href = await tile.getByRole('link', { name: 'Télécharger capture.png' }).getAttribute('href');
+  const href = await tile.getByRole('link', { name: 'Enregistrer capture.png' }).getAttribute('href');
   const carried = await tile.evaluate((el) => {
     const dt = new DataTransfer();
     el.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
@@ -132,4 +132,26 @@ test('dragging a tile out carries the file (DownloadURL), the link for the other
   expect(carried.list).toBe(url);
   expect(carried.plain).toBe(url);
   expect(url).not.toMatch(/token|[?&]t=/i);
+});
+
+test('a tile dragged onto a compose window is attached to its draft, with the drop highlight', async ({
+  page,
+}) => {
+  const pane = await openMail(page);
+  const block = pane.getByRole('region', { name: '3 pièces jointes' });
+  const tile = block.getByRole('listitem').filter({ hasText: 'capture.png' });
+  await page.getByRole('button', { name: 'Écrire' }).click();
+  const compose = page.getByRole('region', { name: 'Nouveau message' });
+  await expect(compose).toBeVisible();
+  // One DataTransfer from the tile's dragstart to the compose's drop, as the browser carries it.
+  const dt = await page.evaluateHandle(() => new DataTransfer());
+  await tile.evaluate((el, d) => {
+    el.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: d }));
+  }, dt);
+  await compose.dispatchEvent('dragenter', { dataTransfer: dt });
+  await compose.dispatchEvent('dragover', { dataTransfer: dt });
+  await expect(compose.getByText('Déposez les fichiers pour les joindre')).toBeVisible();
+  await compose.dispatchEvent('drop', { dataTransfer: dt });
+  const files = compose.getByRole('list', { name: 'Pièces jointes' });
+  await expect(files.getByText('capture.png')).toBeVisible();
 });

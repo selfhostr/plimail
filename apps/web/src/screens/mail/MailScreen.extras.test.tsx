@@ -839,7 +839,7 @@ describe('reading', () => {
 
     // The newest mail's files under its own body; the older ones behind the separator.
     expect(
-      within(reading()).getByRole('link', { name: 'Télécharger contrat-location-signe.pdf' }),
+      within(reading()).getByRole('link', { name: 'Enregistrer contrat-location-signe.pdf' }),
     ).toBeTruthy();
     const older = within(reading()).getByRole('region', { name: '3 mails plus anciens de la conversation' });
     // Marc's mail was unread: open from the start, and read now.
@@ -854,7 +854,7 @@ describe('reading', () => {
     // The oldest from the timeline: it opens in place, with its file, and the timeline marks it.
     await user.click(chips[3] as HTMLElement);
     await waitFor(() => expect(within(reading()).getAllByTitle('Contenu du mail')).toHaveLength(3));
-    expect(within(older).getByRole('link', { name: 'Télécharger plan-de-salle.pdf' })).toBeTruthy();
+    expect(within(older).getByRole('link', { name: 'Enregistrer plan-de-salle.pdf' })).toBeTruthy();
     expect(chips[3]?.getAttribute('aria-current')).toBe('true');
     expect(chips[0]?.getAttribute('aria-current')).toBeNull();
     expect(document.activeElement?.id).toBe(`mail-${id(7971)}`);

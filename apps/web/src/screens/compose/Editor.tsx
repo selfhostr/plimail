@@ -2,6 +2,7 @@
 // is the HTML the send route takes (`bodyIsHtml`). Pasted HTML is
 // cleaned first (paste.ts); a pasted picture goes into the text as a `data:` image, which the server turns
 // into an inline part of the message.
+
 import { Extension, type Extensions } from '@tiptap/core';
 import Image from '@tiptap/extension-image';
 import { Color, FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-style';
@@ -9,6 +10,7 @@ import { EditorContent, type Editor as TiptapEditor, useEditor } from '@tiptap/r
 import StarterKit from '@tiptap/starter-kit';
 import { type CSSProperties, useLayoutEffect, useRef } from 'react';
 import { t } from '../../strings.ts';
+import { type AttachmentDrag, parseAttachmentDrag } from '../mail/attachments/dragFile.ts';
 import s from './Compose.module.css';
 import { type ComposeFontValue, composeStyleOf } from './defaults.ts';
 import { ParagraphLayout } from './layout.ts';
@@ -77,6 +79,8 @@ export function useComposeEditor(opts: {
   onPasteImages: (files: File[]) => void;
   /** Files dropped on the text: they are attached. */
   onDropFiles: (files: File[]) => void;
+  /** A tile of a mail dragged from the reading pane. */
+  onDropAttachment: (a: AttachmentDrag) => void;
 }) {
   const latest = useRef(opts);
   useLayoutEffect(() => {
@@ -97,6 +101,12 @@ export function useComposeEditor(opts: {
         return true;
       },
       handleDrop: (_view, event, _slice, moved) => {
+        const tile = moved ? null : parseAttachmentDrag(event.dataTransfer);
+        if (tile) {
+          event.preventDefault();
+          latest.current.onDropAttachment(tile);
+          return true;
+        }
         const files = moved ? [] : filesOf(event.dataTransfer);
         if (!files.length) return false;
         event.preventDefault();

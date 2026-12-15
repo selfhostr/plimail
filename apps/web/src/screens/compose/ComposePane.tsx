@@ -1,5 +1,6 @@
 // Compose, from docs/design/Ecrire.dc.html: the form of one open session of `useCompose().sessions` (store.ts),
 // in a floating window (ComposeWindow.tsx) or in a window of its own (ComposePopup.tsx).
+
 import { ApiError, route } from '@plimail/client';
 import { IconClose, IconTrash, Skeleton } from '@plimail/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -15,6 +16,13 @@ import { pgp } from '../../pgp/strings.ts';
 import { soundForSent } from '../../sounds/useSound.ts';
 import { t } from '../../strings.ts';
 import { textToDoc, useComposeAssistant } from '../ai/ComposeAssistant.tsx';
+import { attachmentUrl } from '../mail/attachmentFiles.ts';
+import {
+  ATTACHMENT_DRAG_TYPE,
+  type AttachmentDrag,
+  fetchFile,
+  parseAttachmentDrag,
+} from '../mail/attachments/dragFile.ts';
 import { Attachments, type Upload } from './Attachments.tsx';
 import s from './Compose.module.css';
 import { ConfirmSend } from './ConfirmSend.tsx';
@@ -670,6 +678,13 @@ export function ComposeForm(props: {
   const addFiles = (list: File[]) => {
     for (const f of list) readFile(f, crypto.randomUUID());
   };
+  /** A tile dragged from a mail: its bytes come through the same door as a file dropped from the desktop. */
+  const addAttachmentOf = (a: AttachmentDrag) => {
+    fetchFile(attachmentUrl(a.messageId, a.attachmentId), a.name, a.type).then(
+      (file) => addFiles([file]),
+      () => setError(t.composer.readFailed(a.name)),
+    );
+  };
   const retryUpload = (id: string) => {
     const u = uploads.find((x) => x.id === id);
     if (u?.failed) readFile(u.file, id);
@@ -715,6 +730,7 @@ export function ComposeForm(props: {
     onSend: () => request(null),
     onPasteImages: pasteImages,
     onDropFiles: addFiles,
+    onDropAttachment: addAttachmentOf,
   });
   editorRef.current = editor;
 
@@ -763,7 +779,8 @@ export function ComposeForm(props: {
           ? (save.withoutFiles ? t.composer.savedWithoutFiles : t.composer.savedAt)(clockLabel(save.at))
           : '';
 
-  const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes('Files');
+  const hasFiles = (e: DragEvent) =>
+    e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes(ATTACHMENT_DRAG_TYPE);
   const formatBar = useFormatBar();
 
   return (
@@ -798,8 +815,12 @@ export function ComposeForm(props: {
         dragDepth.current = 0;
         setDragging(false);
         if (!hasFiles(e)) return;
+        // The editor takes what lands on the text, and says so by cancelling; it is not attached twice.
+        if (e.defaultPrevented) return;
         e.preventDefault();
-        addFiles([...e.dataTransfer.files]);
+        const tile = parseAttachmentDrag(e.dataTransfer);
+        if (tile) addAttachmentOf(tile);
+        else addFiles([...e.dataTransfer.files]);
       }}
     >
       {/* biome-ignore lint/a11y/noStaticElementInteractions: dragging and unfolding by pointer; the buttons do both by keyboard. */}

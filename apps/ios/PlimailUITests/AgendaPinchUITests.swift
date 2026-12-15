@@ -43,10 +43,15 @@ final class AgendaPinchUITests: XCTestCase {
             XCTAssertTrue(view(to, in: app).waitForExistence(timeout: 5), "\(from) to \(to)")
             XCTAssertTrue(view(from, in: app).waitForDisappearance(timeout: 5), "\(from) has gone")
         }
+        let thisYear = String(Calendar.current.component(.year, from: .now))
+        let janvier = app.buttons["Janvier \(thisYear)"]
+        XCTAssertTrue(janvier.waitForExistence(timeout: 5) && janvier.isHittable, "the year opens on its own months")
+        screenshot("agenda-annee")
+        let top = janvier.frame.minY
         view("agendaYear", in: app).pinch(withScale: 0.5, velocity: -1)
         sleep(1)
         XCTAssertTrue(view("agendaYear", in: app).exists, "the year is the end of the chain")
-        screenshot("agenda-annee")
+        XCTAssertEqual(janvier.frame.minY, top, accuracy: 2, "a pinch does not scroll")
 
         // In, back down to the day.
         for (from, to) in zip(Self.chain.reversed(), Self.chain.reversed().dropFirst()) {

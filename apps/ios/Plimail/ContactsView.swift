@@ -253,37 +253,45 @@ private struct ContactRow: View {
     }
 }
 
-/// The letters down the right edge: a touch or a drag on one jumps the list to it (or to the next one that has
-/// contacts).
+/// The letters down the right edge, spread over the height of the list (above the bottom bar): a touch or a drag
+/// on one jumps the list to it (or to the next one that has contacts), with a tick each time the letter changes.
 private struct AlphabetIndex: View {
     let letters: [String]
     let jump: (String) -> Void
     private static let all = (65...90).compactMap { Unicode.Scalar($0).map { String(Character($0)) } }
+    /// Free space kept above the letters and below them (the bottom bar and its button sit there).
+    private static let top: CGFloat = 8
+    private static let bottom: CGFloat = 110
     @State private var last: String?
 
     var body: some View {
-        VStack(spacing: 1) {
-            ForEach(Self.all, id: \.self) { letter in
-                Text(letter)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color.ink2)
-                    .frame(width: 16, height: 15)
+        GeometryReader { geo in
+            let step = max(14, min(24, (geo.size.height - Self.top - Self.bottom) / CGFloat(Self.all.count)))
+            VStack(spacing: 0) {
+                ForEach(Self.all, id: \.self) { letter in
+                    Text(letter)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(letter == last ? Color.ink : Color.ink2)
+                        .frame(width: 22, height: step)
+                }
             }
+            .padding(.trailing, 2)
+            .padding(.top, Self.top)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .local).onChanged { value in
+                    let index = min(max(Int((value.location.y - Self.top) / step), 0), Self.all.count - 1)
+                    guard let target = Self.all[index...].first(where: letters.contains) ?? letters.last,
+                        target != last
+                    else { return }
+                    last = target
+                    jump(target)
+                }
+                .onEnded { _ in last = nil }
+            )
+            .sensoryFeedback(.selection, trigger: last) { _, new in new != nil }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .padding(.trailing, 4)
-        .padding(.top, 44)
-        .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 0, coordinateSpace: .local).onChanged { value in
-                let index = min(max(Int((value.location.y - 44) / 16), 0), Self.all.count - 1)
-                guard let target = Self.all[index...].first(where: letters.contains) ?? letters.last,
-                    target != last
-                else { return }
-                last = target
-                jump(target)
-            }
-            .onEnded { _ in last = nil }
-        )
         .accessibilityHidden(true)
     }
 }

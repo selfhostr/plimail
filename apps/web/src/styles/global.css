@@ -20,6 +20,13 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Every scroll area in the app (the viewport's too) has the same thin, themed bar; a rule that needs another
+   says so itself. The tokens resolve where the element is, so a box under data-scheme gets its own. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--c-line-strong) transparent;
+}
+
 a {
   color: var(--c-ink);
 }

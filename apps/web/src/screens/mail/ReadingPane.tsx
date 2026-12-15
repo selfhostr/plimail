@@ -12,7 +12,7 @@ import {
   Skeleton,
 } from '@plimail/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { createContext, type ReactNode, Suspense, useContext, useEffect, useRef, useState } from 'react';
+import { type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
 import {
   Dialog,
   DialogTrigger,
@@ -166,12 +166,10 @@ export function entryOfDetail(d: Shown): Entry {
  * The open mail tells the pane which theme it is read in: the whole pane (header, margins, body) then takes that
  * theme's tokens, so a light mail is light all over and a dark one is exactly the app's own dark.
  */
-const SchemeSetter = createContext<(theme: BodyTheme | null) => void>(() => {});
 
 export function ReadingPane(props: Props) {
   const { id } = props;
   const pane = useRef<HTMLElement>(null);
-  const [scheme, setScheme] = useState<BodyTheme | null>(null);
   const [find, setFind] = useState<{ key: number } | null>(null);
   // Ctrl/⌘ F searches the open message instead of the page (frames forward their keys to the document).
   useEffect(() => {
@@ -204,61 +202,57 @@ export function ReadingPane(props: Props) {
   });
 
   return (
-    <section ref={pane} className={s.pane} data-scheme={scheme ?? undefined} aria-label={t.messages.reading}>
-      <SchemeSetter value={setScheme}>
-        {find && id ? (
-          <FindBar pane={pane.current} focusKey={find.key} onClose={() => setFind(null)} />
-        ) : null}
-        {!id ? (
-          <div className={s.empty}>
-            <EmptyState
-              level={2}
-              icon={<IconMail />}
-              title={t.messages.noSelection}
-              description={t.messages.noSelectionHint}
-            />
-          </div>
-        ) : message.isError && !detail ? (
-          <div className={s.empty}>
-            <p role="alert" className={s.error}>
-              {message.error instanceof ApiError && message.error.status === 404
-                ? t.messages.messageNotFound
-                : t.messages.messageError}
-            </p>
-            <Button onPress={() => void message.refetch()}>{t.retry}</Button>
-          </div>
-        ) : !detail ? (
-          <LoadingArticle />
-        ) : (
-          // "Rédiger une réponse" opens Écrire on a reply that starts with the assistant's text. The assistant is
-          // a lazy chunk: until it is there the pane shows the skeleton, not the message. A message shown meanwhile
-          // would be unmounted and mounted again when the chunk arrives (a Suspense fallback and its content are
-          // different places in the tree), which closes a menu opened in that gap and reloads the body frame.
-          <Suspense fallback={<LoadingArticle />}>
-            <ReadAssistantHost
-              key={detail.id}
-              message={{ id: detail.id, messageId: detail.message_id }}
-              onReplyDraft={(text) =>
-                openCompose({
-                  mode: 'reply',
-                  messageId: detail.id,
-                  prefill: { html: textToParagraphs(text), text },
-                })
-              }
-            >
-              {(assistant) => (
-                <Conversation
-                  key={detail.id}
-                  detail={detail}
-                  ai={assistant.panel}
-                  aiMenu={assistant.menu}
-                  {...props}
-                />
-              )}
-            </ReadAssistantHost>
-          </Suspense>
-        )}
-      </SchemeSetter>
+    <section ref={pane} className={s.pane} aria-label={t.messages.reading}>
+      {find && id ? <FindBar pane={pane.current} focusKey={find.key} onClose={() => setFind(null)} /> : null}
+      {!id ? (
+        <div className={s.empty}>
+          <EmptyState
+            level={2}
+            icon={<IconMail />}
+            title={t.messages.noSelection}
+            description={t.messages.noSelectionHint}
+          />
+        </div>
+      ) : message.isError && !detail ? (
+        <div className={s.empty}>
+          <p role="alert" className={s.error}>
+            {message.error instanceof ApiError && message.error.status === 404
+              ? t.messages.messageNotFound
+              : t.messages.messageError}
+          </p>
+          <Button onPress={() => void message.refetch()}>{t.retry}</Button>
+        </div>
+      ) : !detail ? (
+        <LoadingArticle />
+      ) : (
+        // "Rédiger une réponse" opens Écrire on a reply that starts with the assistant's text. The assistant is
+        // a lazy chunk: until it is there the pane shows the skeleton, not the message. A message shown meanwhile
+        // would be unmounted and mounted again when the chunk arrives (a Suspense fallback and its content are
+        // different places in the tree), which closes a menu opened in that gap and reloads the body frame.
+        <Suspense fallback={<LoadingArticle />}>
+          <ReadAssistantHost
+            key={detail.id}
+            message={{ id: detail.id, messageId: detail.message_id }}
+            onReplyDraft={(text) =>
+              openCompose({
+                mode: 'reply',
+                messageId: detail.id,
+                prefill: { html: textToParagraphs(text), text },
+              })
+            }
+          >
+            {(assistant) => (
+              <Conversation
+                key={detail.id}
+                detail={detail}
+                ai={assistant.panel}
+                aiMenu={assistant.menu}
+                {...props}
+              />
+            )}
+          </ReadAssistantHost>
+        </Suspense>
+      )}
     </section>
   );
 }
@@ -830,12 +824,6 @@ function MessageContent({
   // The server keeps the choice for every device; this browser's copy only fills in until the preferences load.
   const kept = prefs.data?.readingTheme ?? readReadingTheme();
   const theme: BodyTheme = chosenTheme ?? kept ?? (loaded?.lightOnly ? 'light' : appBodyTheme());
-  const setScheme = useContext(SchemeSetter);
-  useEffect(() => {
-    if (!primary) return;
-    setScheme(theme);
-    return () => setScheme(null);
-  }, [primary, theme, setScheme]);
   const from = senderLabel({ name: m.from_name, email: m.from_email }, ownAddresses);
   const people = recipientPeople([m.to_addresses, m.cc_addresses], ownAddresses);
   const to = people.map((p) => p.label);
@@ -914,14 +902,17 @@ function MessageContent({
     content = pgp.body;
   } else {
     content = (
-      <BodyFrame
-        key={`${m.id}:${theme}:${images}`}
-        id={m.id}
-        theme={theme}
-        remoteImages={images}
-        onLinkHover={setHovered}
-        onLinkOpen={(link) => (link.reasons.length > 0 ? setAskLink(link) : openLink(link))}
-      />
+      // The mail's light or dark theme stops at this box: the page around it keeps the app's own.
+      <div className={s.bodyBox} data-scheme={theme} data-body-box="">
+        <BodyFrame
+          key={`${m.id}:${theme}:${images}`}
+          id={m.id}
+          theme={theme}
+          remoteImages={images}
+          onLinkHover={setHovered}
+          onLinkOpen={(link) => (link.reasons.length > 0 ? setAskLink(link) : openLink(link))}
+        />
+      </div>
     );
   }
 

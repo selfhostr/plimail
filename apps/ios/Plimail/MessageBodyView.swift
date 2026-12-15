@@ -54,7 +54,7 @@ enum BodyDocument {
         page += "<style>html{color-scheme:\(scheme);background:\(background);-webkit-text-size-adjust:100%}"
         page += "body{margin:0;padding:\(background == "transparent" ? "0" : "12px");color:\(palette.text);"
         page += "font:16px/1.55 -apple-system,system-ui,sans-serif;overflow-wrap:anywhere}"
-        page += "img{max-width:100%;height:auto}table{max-width:100%}a{color:\(palette.link)}"
+        page += "img{max-width:100%!important;height:auto!important}table{max-width:100%!important}a{color:\(palette.link)}"
         page += "blockquote{margin:0 0 0 4px;padding-left:12px;border-left:2px solid \(palette.quote)}"
         page += "pre,.plimail-text{white-space:pre-wrap}</style>"
         if let darkCss { page += "<style>\(darkCss)</style>" }

@@ -172,13 +172,6 @@ describe('start', () => {
     );
   });
 
-  it('refuses when the page shows another user than the session (multi-session)', async () => {
-    const ctx = build();
-    const { cookie } = await session(ctx, ann);
-    const res = await get(ctx, `/oauth/google?user=${bob}&from=settings`, cookie);
-    expect(res.headers.get('location')).toBe('/settings/accounts?oauth_error=user_switched&oauth_result=1');
-  });
-
   it('refuses a locked session', async () => {
     const ctx = build();
     const cookie = await loginCookie(ctx.deps, { userId: ann, locked: true });

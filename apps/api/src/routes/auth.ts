@@ -80,9 +80,9 @@ import { retimeScheduler, syncIntervalChanged } from '../mail/syncInterval.ts';
 import { requestIsSecure } from '../middleware.ts';
 import type { Api } from '../route.ts';
 import { clearSessionCookie } from '../session.ts';
-import { dropFromBundle, endBundle, lockBundle } from './browserSessions.ts';
 import { byId, type Ctx, loose, sendingOff, str } from './helpers.ts';
 import { pushDevicesOf } from './push.ts';
+import { dropFromBundle, endBundle, lockBundle } from './sessionBundle.ts';
 
 export const SECOND_FACTOR_MS = 5 * 60 * 1000;
 export const EMAIL_CODE_MS = 10 * 60 * 1000;

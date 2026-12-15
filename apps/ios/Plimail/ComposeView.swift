@@ -50,6 +50,7 @@ struct ComposeView: View {
     @State private var failure: String?
     @State private var importing = false
     @State private var photos: [PhotosPickerItem] = []
+    @State private var assisting = false
     @State private var confirmingDiscard = false
     @State private var suggestions: [Contact] = []
     /// The copy on the server: the one the draft was opened from, then each save.
@@ -107,6 +108,9 @@ struct ComposeView: View {
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             addFiles(result)
+        }
+        .sheet(isPresented: $assisting) {
+            AIDraftSheet(client: store.client, draftText: text) { text = $0 }
         }
         .sheet(isPresented: $choosingTime) {
             SendLaterSheet { date in Task { await schedule(at: date) } }
@@ -363,6 +367,9 @@ struct ComposeView: View {
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Photo")
+            if AIAvailability.shared.ready {
+                ToolButton(symbol: "sparkles", label: String(localized: "Assistant")) { assisting = true }
+            }
             Spacer()
             Menu {
                 Toggle("Priorité haute", isOn: $highPriority)

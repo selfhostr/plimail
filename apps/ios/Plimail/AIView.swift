@@ -334,3 +334,98 @@ struct AIMailSheet: View {
         }
     }
 }
+
+/// The actions of the assistant on the text being written in the composer (`ai.run` write actions): correct, rephrase,
+/// shorten or change the tone. The result replaces the text only when the user asks for it.
+struct AIDraftSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    let client: PlimailClient
+    let draftText: String
+    let onApply: (String) -> Void
+
+    @State private var action: AiAction?
+    @State private var text = ""
+    @State private var running = false
+    @State private var failure: String?
+    @State private var task: Task<Void, Never>?
+
+    private var empty: Bool { draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if empty {
+                    Section { Text("Écrivez d'abord quelques mots : l'assistant travaille sur le texte du message.") }
+                }
+                Section {
+                    row("Corriger", "checkmark.circle", .fix)
+                    row("Reformuler", "arrow.triangle.2.circlepath", .improve)
+                    row("Raccourcir", "arrow.down.right.and.arrow.up.left", .shorten)
+                }
+                Section("Changer le ton") {
+                    row("Formel", "briefcase", .tone, tone: "formal")
+                    row("Amical", "face.smiling", .tone, tone: "friendly")
+                    row("Direct", "scope", .tone, tone: "direct")
+                }
+                if action != nil { answer }
+            }
+            .navigationTitle("Assistant")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("OK") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .onDisappear { task?.cancel() }
+    }
+
+    private func row(_ title: String, _ symbol: String, _ kind: AiAction, tone: String? = nil) -> some View {
+        Button { run(kind, tone: tone) } label: { Label(title, systemImage: symbol).foregroundStyle(Color.ink) }
+            .disabled(running || empty)
+    }
+
+    @ViewBuilder private var answer: some View {
+        Section {
+            if running && text.isEmpty { ProgressView() }
+            if !text.isEmpty { Text(text).textSelection(.enabled) }
+            if let failure { Text(failure).foregroundStyle(Color.warningInk) }
+        }
+        if !running, !text.isEmpty {
+            Section {
+                Button("Remplacer mon texte", systemImage: "arrow.uturn.left.circle") {
+                    onApply(text)
+                    dismiss()
+                }
+                Button("Copier", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+            }
+        }
+    }
+
+    private func run(_ kind: AiAction, tone: String?) {
+        task?.cancel()
+        action = kind
+        text = ""
+        failure = nil
+        running = true
+        let client = client
+        let source = draftText
+        task = Task {
+            defer { running = false }
+            do {
+                let stream = client.aiRun(action: kind, text: source, tone: tone)
+                for try await event in stream {
+                    switch event {
+                    case .delta(let piece): text += piece
+                    case .result(let final): text = final.text
+                    default: break
+                    }
+                }
+            } catch let error as AiFailure {
+                failure = error.text
+            } catch {
+                failure = String(localized: "L'assistant n'a pas pu répondre. Vérifiez la connexion.")
+            }
+        }
+    }
+}

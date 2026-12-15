@@ -52,6 +52,8 @@ public struct AiSettings: Sendable, Hashable, Decodable {
 /// What the actions of a mail open in the reader are called on the server.
 public enum AiAction: String, Sendable, CaseIterable {
     case ask, summarize, reply, translate, tasks, event
+    /// The write actions: they take the text itself (`ai.run` `text`), not a message.
+    case improve, shorten, fix, tone
 }
 
 public struct AiTask: Sendable, Hashable {
@@ -157,10 +159,14 @@ extension PlimailClient {
 
     /// One action on a message of the user (`ai.run`). Streams `.delta` pieces, then `.result`.
     public func aiRun(
-        action: AiAction, messageId: String, prompt: String? = nil, language: String? = nil, timeZone: String? = nil
+        action: AiAction, messageId: String? = nil, text: String? = nil, prompt: String? = nil,
+        language: String? = nil, tone: String? = nil, timeZone: String? = nil
     ) -> AsyncThrowingStream<AiStreamEvent, Error> {
-        var body: [String: Any] = ["action": action.rawValue, "messageId": messageId]
+        var body: [String: Any] = ["action": action.rawValue]
+        if let messageId { body["messageId"] = messageId }
+        if let text { body["text"] = String(text.prefix(50_000)) }
         var options: [String: Any] = [:]
+        if let tone { options["tone"] = tone }
         if let prompt { options["prompt"] = prompt }
         if let language { options["language"] = language }
         if let timeZone { options["timeZone"] = timeZone }

@@ -108,21 +108,18 @@ struct ContactsView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
+            SearchCapsule(
+                prompt: searching ? searchPrompt : String(localized: "Rechercher dans les contacts"), hasMenu: false,
+                tapIdentifier: "contactSearchButton",
+                fieldIdentifier: "contactSearchField", text: $query, active: searching, focus: $searchFocused,
+                onMenu: {}, onOpen: { searching = true; searchFocused = true },
+                onBack: {
+                    searchFocused = false
+                    searching = false
+                    query = ""
+                    filter = .all
+                })
             if searching {
-                HStack(spacing: 12) {
-                    SearchField(text: $query, prompt: searchPrompt, identifier: "contactSearchField")
-                        .focused($searchFocused)
-                    Button("Annuler") {
-                        searchFocused = false
-                        searching = false
-                        query = ""
-                        filter = .all
-                    }
-                    .plimailFont(15)
-                    .foregroundStyle(Color.ink)
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 4)
                 HStack(spacing: 8) {
                     FilterChip(title: String(localized: "Tous"), selected: filter == .all) { filter = .all }
                     FilterChip(title: String(localized: "Contacts"), selected: filter == .saved) { filter = .saved }
@@ -133,16 +130,6 @@ struct ContactsView: View {
                     .accessibilityIdentifier("filter-collected")
                 }
                 .padding(.horizontal, 16)
-                .onAppear { searchFocused = true }
-            } else {
-                HStack(spacing: 0) {
-                    ScreenTitle(text: String(localized: "Contacts"), size: 22)
-                        .padding(.leading, 16)
-                    Spacer()
-                    IconButton(symbol: "magnifyingglass", label: String(localized: "Rechercher")) { searching = true }
-                        .accessibilityIdentifier("contactSearchButton")
-                        .padding(.trailing, 4)
-                }
             }
         }
         .padding(.bottom, 4)

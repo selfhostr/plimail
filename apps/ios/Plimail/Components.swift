@@ -345,3 +345,88 @@ extension String {
     /// The first letter in capitals ("mercredi 3 décembre" → "Mercredi 3 décembre").
     var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }
+
+/// The one capsule at the top of Courrier and Contacts (mockups Main / Recherche): 48 pt high, on the 16 margins. At
+/// rest it holds the menu on the left and the prompt, a tap anywhere else opening the search; while searching, a back
+/// arrow takes the menu's place, the field is live and a cross clears it.
+struct SearchCapsule: View {
+    let prompt: String
+    var menuLabel = String(localized: "Boîtes et dossiers")
+    /// Courrier opens its boxes from the menu; Contacts has none and shows a magnifier there.
+    var hasMenu = true
+    var menuIdentifier = "mailboxesButton"
+    var tapIdentifier = "searchButton"
+    var fieldIdentifier = "searchField"
+    @Binding var text: String
+    let active: Bool
+    var focus: FocusState<Bool>.Binding
+    let onMenu: () -> Void
+    let onOpen: () -> Void
+    let onBack: () -> Void
+    var onSubmit: () -> Void = {}
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if active {
+                Button(action: onBack) {
+                    Image(systemName: "arrow.left").plimailFont(20)
+                        .foregroundStyle(Color.ink)
+                        .frame(width: 48, height: 48)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Retour")
+                .accessibilityIdentifier("searchCancelButton")
+                TextField("", text: $text, prompt: Text(prompt).foregroundStyle(Color.ink2))
+                    .plimailFont(16)
+                    .foregroundStyle(Color.ink)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .submitLabel(.search)
+                    .focused(focus)
+                    .onSubmit(onSubmit)
+                    .accessibilityLabel("Rechercher")
+                    .accessibilityIdentifier(fieldIdentifier)
+                if !text.isEmpty {
+                    Button { text = "" } label: {
+                        Image(systemName: "xmark").plimailFont(16)
+                            .foregroundStyle(Color.ink2)
+                            .frame(width: 48, height: 48)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Effacer")
+                }
+            } else {
+                if hasMenu {
+                    Button(action: onMenu) {
+                        Image(systemName: "line.3.horizontal").plimailFont(20)
+                            .foregroundStyle(Color.ink)
+                            .frame(width: 48, height: 48)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(menuLabel)
+                    .accessibilityIdentifier(menuIdentifier)
+                } else {
+                    Image(systemName: "magnifyingglass").plimailFont(18)
+                        .foregroundStyle(Color.ink2)
+                        .frame(width: 48, height: 48)
+                        .accessibilityHidden(true)
+                }
+                Button(action: onOpen) {
+                    Text(prompt).plimailFont(16)
+                        .foregroundStyle(Color.ink2)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(prompt)
+                .accessibilityIdentifier(tapIdentifier)
+            }
+        }
+        .padding(.trailing, active ? 0 : 16)
+        .frame(height: 48)
+        .background(Color.surface2, in: RoundedRectangle(cornerRadius: 24))
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+    }
+}

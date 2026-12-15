@@ -248,24 +248,16 @@ struct InboxView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // The title on the top line, next to the menu; no sync button: pulling the list down syncs. The edge
-            // buttons are 44 pt with their glyph on the 16 pt margin.
-            HStack(spacing: 0) {
-                IconButton(symbol: "line.3.horizontal", label: String(localized: "Boîtes et dossiers")) {
-                    showingMailboxes = true
-                }
-                .accessibilityIdentifier("mailboxesButton")
-                Text(selection.map { String(localized: "\($0.count) sélectionné(s)") } ?? title)
-                    .plimailFont(22, weight: .semibold)
-                    .foregroundStyle(Color.ink)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .padding(.leading, 4)
-                    .layoutPriority(1)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("listTitle")
-                Spacer(minLength: 0)
-                if let chosen = selection {
+            if let chosen = selection {
+                HStack(spacing: 0) {
+                    Text(String(localized: "\(chosen.count) sélectionné(s)"))
+                        .plimailFont(22, weight: .semibold)
+                        .foregroundStyle(Color.ink)
+                        .lineLimit(1)
+                        .padding(.leading, 12)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("listTitle")
+                    Spacer(minLength: 0)
                     Button(chosen.count == displayed.count ? "Aucun" : "Tous") {
                         selection = chosen.count == displayed.count ? [] : Set(displayed.map(\.id))
                     }
@@ -280,18 +272,22 @@ struct InboxView: View {
                         .padding(.leading, 8)
                         .accessibilityIdentifier("selectionDoneButton")
                         .padding(.trailing, 12)
-                } else {
-                    if assistant.ready {
-                        IconButton(symbol: "sparkles", label: String(localized: "Assistant")) { showingAI = true }
-                            .accessibilityIdentifier("assistantButton")
-                    }
-                    IconButton(symbol: "magnifyingglass", label: String(localized: "Rechercher")) {
-                        searching = true
-                    }
-                    .accessibilityIdentifier("searchButton")
                 }
+                .padding(.horizontal, 4)
+            } else {
+                // One capsule, as in Gmail: the menu, then the search. No title above it: the name of what is
+                // shown goes below, small. Pulling the list down syncs, so no sync button.
+                SearchCapsule(
+                    prompt: String(localized: "Rechercher dans les mails"), text: $query, active: false,
+                    focus: $searchFocused, onMenu: { showingMailboxes = true }, onOpen: { searching = true },
+                    onBack: {})
+                Text(title)
+                    .plimailFont(13, weight: .medium)
+                    .foregroundStyle(Color.ink2)
+                    .lineLimit(1)
+                    .padding(.horizontal, 20)
+                    .accessibilityIdentifier("listTitle")
             }
-            .padding(.horizontal, 4)
             Group {
                 if store.isOffline && store.sample == nil {
                     OfflineBanner()
@@ -357,37 +353,10 @@ struct InboxView: View {
 
     private var searchScreen: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").plimailFont(15, weight: .semibold).foregroundStyle(Color.ink2)
-                    TextField("", text: $query, prompt: Text("Rechercher").foregroundStyle(Color.ink2))
-                        .plimailFont(15)
-                        .foregroundStyle(Color.ink)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                        .submitLabel(.search)
-                        .focused($searchFocused)
-                        .onSubmit { rememberSearch() }
-                        .accessibilityLabel("Rechercher")
-                        .accessibilityIdentifier("searchField")
-                    if !query.isEmpty {
-                        Button { query = "" } label: {
-                            Image(systemName: "xmark.circle.fill").plimailFont(15).foregroundStyle(Color.ink2)
-                                .frame(width: 32, height: 36)
-                        }
-                        .accessibilityLabel("Effacer")
-                    }
-                }
-                .padding(.horizontal, 10)
-                .frame(height: 36)
-                .background(Color.surface2, in: RoundedRectangle(cornerRadius: 10))
-                Button("Annuler") { closeSearch() }
-                    .plimailFont(15)
-                    .foregroundStyle(Color.ink)
-                    .accessibilityIdentifier("searchCancelButton")
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 4)
+            SearchCapsule(
+                prompt: String(localized: "Rechercher dans les mails"), text: $query, active: true,
+                focus: $searchFocused, onMenu: {}, onOpen: {}, onBack: { closeSearch() },
+                onSubmit: { rememberSearch() })
             searchChips.padding(.top, 4)
             let shown = displayed
             let typed = query.trimmingCharacters(in: .whitespaces).count >= 2

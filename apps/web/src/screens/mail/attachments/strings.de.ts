@@ -4,10 +4,10 @@ import type { at as fr } from './strings.ts';
 export const at: Shape<typeof fr> = {
   count: (n: number) => (n === 1 ? '1 Anhang' : `${n} Anhänge`),
   jump: (n: number) => (n === 1 ? '1 Anhang, zur Datei springen' : `${n} Anhänge, zu den Dateien springen`),
-  downloadAll: 'Alle herunterladen',
-  download: 'Herunterladen',
+  downloadAll: 'Alle speichern',
+  download: 'Speichern',
   openApart: 'Separat öffnen',
-  downloadName: (name: string) => `${name} herunterladen`,
+  downloadName: (name: string) => `${name} speichern`,
   openApartName: (name: string) => `${name} in einem neuen Tab öffnen`,
   preview: (name: string) => `Vorschau von ${name}`,
 };

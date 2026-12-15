@@ -213,11 +213,11 @@ describe('reading', () => {
     // The files under the header, above the body; at the top, the paperclip and their number too.
     const files = await within(pane).findByRole('list', { name: 'Pièces jointes' });
     expect(
-      within(files).getByRole('link', { name: 'Télécharger rapport-shadow-run.pdf' }).getAttribute('href'),
+      within(files).getByRole('link', { name: 'Enregistrer rapport-shadow-run.pdf' }).getAttribute('href'),
     ).toBe(`/api/mail/messages/${thread}/attachments/2`);
     expect(within(files).getByRole('button', { name: 'Aperçu de capture.png, 1,2 Mo' })).toBeTruthy();
     const block = within(pane).getByRole('region', { name: '3 pièces jointes' });
-    expect(within(block).getByRole('link', { name: 'Tout télécharger' }).getAttribute('href')).toBe(
+    expect(within(block).getByRole('link', { name: 'Tout enregistrer' }).getAttribute('href')).toBe(
       `/api/mail/messages/${thread}/attachments.zip`,
     );
     expect(within(pane).getByRole('link', { name: '3 pièces jointes, aller aux fichiers' }).textContent).toBe(

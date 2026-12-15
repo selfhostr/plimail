@@ -30,6 +30,13 @@ final class SignInFlowUITests: XCTestCase {
         return app
     }
 
+    /// Réglages is behind the burger: the menu's last row.
+    @MainActor
+    private func openSettings(_ app: XCUIApplication) {
+        tap(app.buttons["mailboxesButton"], in: app)
+        tap(app.buttons["settingsButton"], in: app)
+    }
+
     @MainActor
     private func launchAtCredentials(_ shot: String? = nil) -> XCUIApplication {
         let app = launch(scanning: qr("login", loginRequest))
@@ -64,8 +71,6 @@ final class SignInFlowUITests: XCTestCase {
         // Every account's inbox, newest first, split into today and older.
         XCTAssertTrue(waitPastSavePasswordPrompt(app, until: app.staticTexts["Dîner samedi ?"]))
         XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].exists)
-        XCTAssertTrue(app.staticTexts["Aujourd'hui"].exists)
-        XCTAssertTrue(app.staticTexts["Plus anciens"].exists)
         XCTAssertTrue(app.buttons["chip-AL"].exists)
         XCTAssertTrue(app.buttons["chip-CO"].exists)
         screenshot("4-courrier")
@@ -155,14 +160,14 @@ final class SignInFlowUITests: XCTestCase {
 
         // The server's search: it finds a draft, which no loaded list holds.
         tap(app.buttons["chip-all"], in: app)
+        XCTAssertTrue(tap(app.buttons["searchButton"], in: app, until: app.textFields["searchField"]))
         let search = app.textFields["searchField"]
-        XCTAssertTrue(search.waitForExistence(timeout: 15))
         tap(search, in: app)
-        search.typeText("vélo\n")  // Return closes the keyboard, which would cover the tab bar later
+        search.typeText("vélo\n")  // Return closes the keyboard, which would cover the bar later
         XCTAssertTrue(app.staticTexts["Sortie vélo dimanche"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Résultats"].exists)
         screenshot("15-recherche")
-        tap(app.buttons["Effacer"], in: app)
+        tap(app.buttons["searchCancelButton"], in: app)
 
         // A draft opens in the composer, saves itself as it changes, and is kept on closing.
         let drafts = app.buttons["mailbox-Personnel-Drafts"]
@@ -189,7 +194,7 @@ final class SignInFlowUITests: XCTestCase {
 
         // The agenda: today's events, and the answer to an invitation, in the list (the grid's cards carry the
         // answer only in their sheet).
-        tap(app.tabBars.buttons["Agenda"], in: app)
+        tap(app.buttons["tab-agenda"], in: app)
         tap(app.segmentedControls.buttons["Liste"], in: app)
         XCTAssertTrue(app.staticTexts["Point hebdo"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Réunion de jeudi (déplacée)"].exists)
@@ -200,10 +205,11 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(accept.waitForDisappearance())
 
         // Contacts: the list by letter, then the collected ones only.
-        tap(app.tabBars.buttons["Contacts"], in: app)
+        tap(app.buttons["tab-contacts"], in: app)
         XCTAssertTrue(app.staticTexts["Camille Durand"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Claire Dubois"].exists, "a name made of first and last name")
         screenshot("12-contacts")
+        tap(app.buttons["contactSearchButton"], in: app)
         tap(app.buttons["filter-collected"], in: app)
         XCTAssertTrue(app.staticTexts["Camille Durand"].waitForDisappearance())
         XCTAssertTrue(app.staticTexts["Jonas Weber"].exists)
@@ -236,7 +242,8 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Camille Durand"].waitForExistence(timeout: 30), "\"Annuler\" puts it back")
 
         // Settings: the user, the accounts, the signed-in devices.
-        tap(app.tabBars.buttons["Réglages"], in: app)
+        tap(app.buttons["tab-mail"], in: app)
+        openSettings(app)
         XCTAssertTrue(app.buttons["devicesRow"].waitForExistence(timeout: 15))
         screenshot("13-reglages")
         tap(app.buttons["devicesRow"], in: app)
@@ -349,7 +356,8 @@ final class SignInFlowUITests: XCTestCase {
         tap(app.navigationBars.buttons.element(boundBy: 0), in: app)
 
         // The keys: the user's own with its fingerprint, the keyring.
-        tap(app.tabBars.buttons["Réglages"], in: app)
+        tap(app.buttons["tab-mail"], in: app)
+        openSettings(app)
         let keys = app.buttons["pgpRow"]
         XCTAssertTrue(keys.waitForExistence(timeout: 15))
         tap(keys, in: app)

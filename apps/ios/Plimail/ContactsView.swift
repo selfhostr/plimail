@@ -1,8 +1,9 @@
 import PlimailKit
 import SwiftUI
 
-/// docs/design/mobile/Contacts.dc.html: the search over every contact, the filters "Tous", "Contacts" (entered by
-/// the user) and "Collectés" (from sent mail), and the list by letter. A contact opens on its addresses and
+/// ios-mockups/Contacts.png, the third tab: the title and the search button, the list by letter with the index on
+/// the right, "Nouveau contact". The search (its own line, with the filters "Tous", "Contacts" (entered by the
+/// user) and "Collectés" (from sent mail)) opens from the button. A contact opens on its addresses and
 /// numbers; an address starts a message. Its "…" menu edits it (the creation form, filled in) or deletes it, with
 /// "Annuler" in the toast.
 struct ContactsView: View {
@@ -18,10 +19,6 @@ struct ContactsView: View {
         }
     }
 
-    /// Opened from Réglages: a back button leads the header, the tab bar being no longer the way in.
-    var pushed = false
-
-    @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
     @State private var query = ""
@@ -34,6 +31,8 @@ struct ContactsView: View {
     @State private var shown: Key?
     @State private var creating = false
     @State private var path: [Contact] = []
+    @State private var searching = false
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -42,6 +41,13 @@ struct ContactsView: View {
                 list
             }
             .background(Color.canvas.ignoresSafeArea())
+            .overlay(alignment: .bottomTrailing) {
+                FloatingButton(
+                    symbol: "plus", title: String(localized: "Nouveau contact"), label: String(localized: "Nouveau contact")
+                ) { creating = true }
+                .accessibilityIdentifier("newContactButton")
+            }
+            .coversShellBar("contacts", !path.isEmpty)
             .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Contacts")
             .navigationDestination(for: Contact.self) { contact in
@@ -101,29 +107,44 @@ struct ContactsView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                if pushed {
-                    IconButton(symbol: "chevron.left", label: String(localized: "Retour")) { dismiss() }
+        VStack(alignment: .leading, spacing: 8) {
+            if searching {
+                HStack(spacing: 12) {
+                    SearchField(text: $query, prompt: searchPrompt, identifier: "contactSearchField")
+                        .focused($searchFocused)
+                    Button("Annuler") {
+                        searchFocused = false
+                        searching = false
+                        query = ""
+                        filter = .all
+                    }
+                    .plimailFont(15)
+                    .foregroundStyle(Color.ink)
                 }
-                ScreenTitle(text: String(localized: "Contacts"))
-                Spacer()
-                IconButton(symbol: "person.badge.plus", label: String(localized: "Nouveau contact")) { creating = true }
-                    .accessibilityIdentifier("newContactButton")
-            }
-            SearchField(text: $query, prompt: searchPrompt, identifier: "contactSearchField")
-            HStack(spacing: 8) {
-                FilterChip(title: String(localized: "Tous"), selected: filter == .all, height: 30) { filter = .all }
-                FilterChip(title: String(localized: "Contacts"), selected: filter == .saved, height: 30) { filter = .saved }
-                    .accessibilityIdentifier("filter-saved")
-                FilterChip(title: String(localized: "Collectés"), selected: filter == .collected, height: 30) {
-                    filter = .collected
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
+                HStack(spacing: 8) {
+                    FilterChip(title: String(localized: "Tous"), selected: filter == .all) { filter = .all }
+                    FilterChip(title: String(localized: "Contacts"), selected: filter == .saved) { filter = .saved }
+                        .accessibilityIdentifier("filter-saved")
+                    FilterChip(title: String(localized: "Collectés"), selected: filter == .collected) {
+                        filter = .collected
+                    }
+                    .accessibilityIdentifier("filter-collected")
                 }
-                .accessibilityIdentifier("filter-collected")
+                .padding(.horizontal, 16)
+                .onAppear { searchFocused = true }
+            } else {
+                HStack(spacing: 0) {
+                    ScreenTitle(text: String(localized: "Contacts"), size: 22)
+                        .padding(.leading, 16)
+                    Spacer()
+                    IconButton(symbol: "magnifyingglass", label: String(localized: "Rechercher")) { searching = true }
+                        .accessibilityIdentifier("contactSearchButton")
+                        .padding(.trailing, 4)
+                }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
         .padding(.bottom, 4)
     }
 
@@ -133,46 +154,56 @@ struct ContactsView: View {
     }
 
     private var list: some View {
-        List {
-            ForEach(Contact.grouped(contacts)) { group in
-                Text(group.letter)
-                    .plimailFont(13, weight: .semibold)
-                    .foregroundStyle(Color.ink2)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 10)
-                    .padding(.bottom, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
-                    .listRowStyle()
-                ForEach(group.contacts) { contact in
-                    // A tap rather than a link: no disclosure chevron, the row drawn as in the mockup.
-                    ContactRow(contact: contact)
-                        .onTapGesture { path.append(contact) }
-                        .accessibilityAction(named: Text("Ouvrir")) { path.append(contact) }
+        let groups = Contact.grouped(contacts)
+        return ScrollViewReader { proxy in
+            List {
+                ForEach(groups) { group in
+                    Text(group.letter)
+                        .plimailFont(13, weight: .medium)
+                        .foregroundStyle(Color.ink2)
+                        .padding(.horizontal, 16)
+                        .padding(.top, group.id == groups.first?.id ? 0 : 12)
+                        .padding(.bottom, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityAddTraits(.isHeader)
+                        .id(group.letter)
                         .listRowStyle()
-                }
-            }
-        }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .scrollDismissesKeyboard(.immediately)
-        .environment(\.defaultMinListRowHeight, 0)
-        .refreshable { await load() }
-        .overlay {
-            if !loaded {
-                ProgressView().tint(Color.ink2)
-            } else if contacts.isEmpty {
-                if failed {
-                    EmptyState(
-                        text: String(localized: "Impossible de charger les contacts."), symbol: "exclamationmark.triangle"
-                    ) {
-                        loaded = false
-                        Task { await load() }
+                    ForEach(Array(group.contacts.enumerated()), id: \.element.id) { index, contact in
+                        // A tap rather than a link: no disclosure chevron, the row drawn as in the mockup.
+                        ContactRow(contact: contact, alternate: index.isMultiple(of: 2), last: index == group.contacts.count - 1)
+                            .onTapGesture { path.append(contact) }
+                            .accessibilityAction(named: Text("Ouvrir")) { path.append(contact) }
+                            .listRowStyle()
                     }
-                } else if query.isEmpty {
-                    EmptyState(text: String(localized: "Aucun contact."), symbol: "person.2")
-                } else {
-                    EmptyState(text: String(localized: "Aucun résultat."), symbol: "magnifyingglass")
+                }
+                // Room for the bar and "Nouveau contact" over the last row.
+                Color.clear.frame(height: 140).listRowStyle()
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.immediately)
+            .environment(\.defaultMinListRowHeight, 0)
+            .reportsScroll()
+            .refreshable { await Task { await load() }.value }
+            .overlay(alignment: .topTrailing) {
+                if groups.count > 1 { AlphabetIndex(letters: groups.map(\.letter)) { proxy.scrollTo($0, anchor: .top) } }
+            }
+            .overlay {
+                if !loaded {
+                    ProgressView().tint(Color.ink2)
+                } else if contacts.isEmpty {
+                    if failed {
+                        EmptyState(
+                            text: String(localized: "Impossible de charger les contacts."), symbol: "exclamationmark.triangle"
+                        ) {
+                            loaded = false
+                            Task { await load() }
+                        }
+                    } else if query.isEmpty {
+                        EmptyState(text: String(localized: "Aucun contact."), symbol: "person.2")
+                    } else {
+                        EmptyState(text: String(localized: "Aucun résultat."), symbol: "magnifyingglass")
+                    }
                 }
             }
         }
@@ -213,24 +244,60 @@ struct ContactsView: View {
 
 private struct ContactRow: View {
     let contact: Contact
+    var alternate = true
+    var last = false
 
     var body: some View {
         HStack(spacing: 12) {
-            InitialAvatar(initial: contact.initial)
-            VStack(alignment: .leading, spacing: 2) {
+            InitialAvatar(initial: contact.initial, background: alternate ? Color.selected : Color.lineStrong)
+            VStack(alignment: .leading, spacing: 0) {
                 Text(contact.name).plimailFont(15).foregroundStyle(Color.ink).lineLimit(1)
                 if let email = contact.email {
                     Text(email).plimailFont(13).foregroundStyle(Color.ink2).lineLimit(1)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 10)
-            .overlay(alignment: .bottom) { RowDivider() }
-            .padding(.top, 10)
+            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+            .overlay(alignment: .bottom) { if !last { RowDivider() } }
         }
-        .padding(.horizontal, 16)
+        .padding(.leading, 16)
+        .padding(.trailing, 32)
         .background(Color.canvas)
         .contentShape(Rectangle())
+    }
+}
+
+/// The letters down the right edge: a touch or a drag on one jumps the list to it (or to the next one that has
+/// contacts).
+private struct AlphabetIndex: View {
+    let letters: [String]
+    let jump: (String) -> Void
+    private static let all = (65...90).compactMap { Unicode.Scalar($0).map { String(Character($0)) } }
+    @State private var last: String?
+
+    var body: some View {
+        VStack(spacing: 1) {
+            ForEach(Self.all, id: \.self) { letter in
+                Text(letter)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color.ink2)
+                    .frame(width: 16, height: 15)
+            }
+        }
+        .padding(.trailing, 4)
+        .padding(.top, 44)
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .local).onChanged { value in
+                let index = min(max(Int((value.location.y - 44) / 16), 0), Self.all.count - 1)
+                guard let target = Self.all[index...].first(where: letters.contains) ?? letters.last,
+                    target != last
+                else { return }
+                last = target
+                jump(target)
+            }
+            .onEnded { _ in last = nil }
+        )
+        .accessibilityHidden(true)
     }
 }
 

@@ -37,7 +37,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     /// The instance's silent push (`mail_changed`): mail was read, moved or deleted on another device. Runs in the
     /// background for a few seconds; a phone where the app was force-quit gets nothing, and the app clears on return.
-    nonisolated func application(
+    // Main actor (UIApplicationDelegate's): `userInfo` is not Sendable, so it must not cross into a nonisolated method.
+    func application(
         _ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]
     ) async -> UIBackgroundFetchResult {
         guard SilentPush.isMailChanged(userInfo: userInfo) else { return .noData }

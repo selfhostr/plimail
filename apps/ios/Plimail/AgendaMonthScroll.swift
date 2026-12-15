@@ -60,6 +60,7 @@ struct AgendaMonthScroll: View {
                     .padding(.bottom, 150)
                 }
                 .scrollPosition(id: $position, anchor: .top)
+                .reportsScroll()
                 .onAppear { scrollToAnchor(proxy) }
                 .onChange(of: scrollRequest) { scrollToAnchor(proxy) }
                 .onChange(of: position) { _, monday in

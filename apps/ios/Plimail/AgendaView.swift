@@ -98,8 +98,6 @@ struct AgendaView: View {
             }
             .disabled(!canCreate)
             .accessibilityIdentifier("newEventButton")
-            // Over the docked bar (about 86 pt) that MainView draws.
-            .padding(.bottom, 86)
         }
         .onAppear { if mode == .list { mode = .day } }
         .task(id: LoadKey(start: range.start, end: range.end)) { await load() }

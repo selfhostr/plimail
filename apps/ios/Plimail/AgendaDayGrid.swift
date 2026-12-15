@@ -71,6 +71,7 @@ struct AgendaDayGrid: View {
                         .padding(.bottom, 150)
                     }
                     .onAppear { scrollToStart(proxy) }
+                    .reportsScroll()
                     .onChange(of: scrollRequest) { scrollToStart(proxy) }
                 }
             }

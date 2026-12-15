@@ -60,6 +60,7 @@ struct AgendaDayView: View {
                             .padding(.bottom, 150)
                         }
                         .refreshable { await refresh() }
+                        .reportsScroll()
                         .onAppear { scrollToStart(proxy) }
                         .onChange(of: scrollRequest) { scrollToStart(proxy) }
                     }

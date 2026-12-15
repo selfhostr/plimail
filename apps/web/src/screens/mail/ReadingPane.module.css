@@ -105,13 +105,14 @@
   font-size: var(--fs-md);
 }
 
-/* The recipients keep room for one address and "+N": the line wraps under them before it squeezes them. */
+/* The recipients are as wide as they are, no wider (no gap before the mailbox chip or the time): the line wraps
+   under them before it squeezes them. */
 .meta {
   display: flex;
   flex: 0 1 auto;
   align-items: baseline;
   gap: var(--space-2);
-  min-width: min(8rem, 100%);
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
 }

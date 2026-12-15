@@ -125,6 +125,21 @@ export function avatarEmail(
 }
 
 /**
+ * Whether the mailbox chip of an open mail says something the recipient line does not: it does not when the mail was
+ * sent to the mailbox's own address (or one of its aliases), nor when the mailbox is simply named by its address.
+ */
+export function accountMarkAddsInfo(
+  mark: { name: string } | undefined,
+  recipients: readonly { email: string }[],
+  accountAddresses: readonly string[],
+): boolean {
+  if (!mark) return false;
+  const to = new Set(recipients.map((r) => r.email.trim().toLowerCase()));
+  if (to.has(mark.name.trim().toLowerCase())) return false;
+  return !accountAddresses.some((a) => to.has(a.trim().toLowerCase()));
+}
+
+/**
  * The name a list row shows. Mail the user sent shows who it went to ("Mathieu, Sophie"), not "Moi": in Envoyés
  * every row would otherwise read the same. Mail sent only to the user's own addresses stays "Moi".
  */

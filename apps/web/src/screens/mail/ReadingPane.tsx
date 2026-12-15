@@ -63,6 +63,7 @@ import type { Detail, ThreadMsg } from './cache.ts';
 import { ConfirmDialog } from './Dialogs.tsx';
 import { FindBar } from './FindBar.tsx';
 import {
+  accountMarkAddsInfo,
   fileSize,
   fullDate,
   initial,
@@ -827,7 +828,8 @@ function MessageContent({
   const reactions = useReactions(m.id);
   const prefs = usePreferences();
   const qc = useQueryClient();
-  const mark = accountMarks(useAccounts().data, prefs.data?.showAccountColors !== false)?.get(m.account_id);
+  const accounts = useAccounts().data;
+  const marks = accountMarks(accounts, prefs.data?.showAccountColors !== false);
   const [chosenTheme, setTheme] = useState<BodyTheme | null>(null);
   const [images, setImages] = useState(false);
   const [preview, setPreview] = useState<Attachment | null>(null);
@@ -847,6 +849,15 @@ function MessageContent({
   const from = senderLabel({ name: m.from_name, email: m.from_email }, ownAddresses);
   const people = recipientPeople([m.to_addresses, m.cc_addresses], ownAddresses);
   const to = people.map((p) => p.label);
+  // The mailbox chip only when it tells something: not when the mail went to that very address.
+  const own = accounts?.find((a) => a.id === m.account_id);
+  const mark = accountMarkAddsInfo(
+    marks?.get(m.account_id),
+    [...(m.to_addresses ?? []), ...(m.cc_addresses ?? [])],
+    own ? [own.email_address, ...own.aliases.map((al) => al.email)] : [],
+  )
+    ? marks?.get(m.account_id)
+    : undefined;
   const meta =
     to.length > 0 || count > 1 ? <Recipients to={to} count={count} plain={!!onFold} people={people} /> : null;
   // An encrypted message lists its ciphertext as an attachment, a signed one its signature file: neither is a file.

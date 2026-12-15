@@ -67,14 +67,16 @@ test('the AI button of Écrire opens the Assistant column on the draft, which re
   await expect(chat).toBeVisible();
   await expect(chat).toContainText('Brouillon « Re: shadow run G3 »');
 
-  // The one Assistant column, at the right edge of the window; Écrire at its left, not under it.
-  const view = page.viewportSize() ?? { width: 1440, height: 900 };
-  const c = await chat.boundingBox();
-  const w = await reply.boundingBox();
-  if (!c || !w) throw new Error('no box for the assistant or Écrire');
-  expect(Math.round(c.x + c.width)).toBe(view.width);
-  expect(w.x + w.width).toBeLessThanOrEqual(c.x + 1);
-  expect(c.height).toBeGreaterThan(view.height - 2);
+  // The one Assistant column, docked against the window of Écrire (here on its left, which is at the page's
+  // right edge), the same height, not under it.
+  await expect
+    .poll(async () => {
+      const c = await chat.boundingBox();
+      const w = await reply.boundingBox();
+      if (!c || !w) return false;
+      return Math.abs(c.x + c.width - w.x) <= 1 && c.y <= w.y + 1 && c.y + c.height >= w.y + w.height - 1;
+    })
+    .toBe(true);
 
   const field = chat.getByRole('textbox', { name: 'Votre demande à l’assistant' });
   await expect(field).toBeFocused();

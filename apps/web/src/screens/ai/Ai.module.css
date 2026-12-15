@@ -470,6 +470,7 @@
 
 /* Docked against a window of Écrire (place.ts): the column fills the box it is given, as a card against the window. */
 .dockAttached {
+  box-sizing: border-box;
   align-self: auto;
   width: 100%;
   height: 100%;

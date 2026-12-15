@@ -1,5 +1,5 @@
-// The profile menu is the app's menu, not a one-off: same popover, same items, same height as the list's options
-// menu; « Se déconnecter » in the danger red.
+// The profile menu is the app's menu, not a one-off: same popover, same items, same height as the reading pane's
+// « Plus d'actions » menu; « Se déconnecter » in the danger red.
 import { expect, type Page, test } from '@playwright/test';
 
 async function measure(page: Page) {
@@ -24,9 +24,10 @@ async function measure(page: Page) {
   });
 }
 
-test('the profile menu has the size, type, padding and radius of the list options menu', async ({ page }) => {
-  await page.goto('/mail');
-  await page.getByRole('button', { name: /Options de la liste/ }).click();
+test('the profile menu has the size, type, padding and radius of the shared menu', async ({ page }) => {
+  // The reading pane's « Plus d'actions » menu: the same shared menu, with an icon on each item as here.
+  await page.goto('/mail?m=00000000-0000-4000-8000-000000007001');
+  await page.getByRole('button', { name: "Plus d'actions" }).click();
   await expect(page.getByRole('menu')).toBeVisible();
   const shared = await measure(page);
   await page.keyboard.press('Escape');

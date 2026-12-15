@@ -22,12 +22,12 @@ describe('dockBox', () => {
   });
   it('overlaps the right side of the window when neither side has room', () => {
     const b = dockBox(rect(200, 100, 700, 600), 1000, 900);
-    expect(b).toMatchObject({ side: 'over', left: 540, width: 360 });
+    expect(b).toMatchObject({ side: 'over', left: 540, width: 360, top: 152, height: 548 });
     expect(b.left + b.width).toBe(900);
   });
   it('never wider than a narrow window', () => {
     const b = dockBox(rect(10, 0, 300, 600), 320, 700);
-    expect(b).toMatchObject({ side: 'over', left: 10, width: 300 });
+    expect(b).toMatchObject({ side: 'over', left: 10, width: 300, top: 52 });
   });
   it('stays in the viewport vertically and hides while the window is a bar', () => {
     expect(dockBox(rect(0, 500, 400, 600), 1440, 900)).toMatchObject({ top: 500, height: 400 });

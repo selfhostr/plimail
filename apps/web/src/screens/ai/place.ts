@@ -3,6 +3,8 @@
 // right side, inside it (a narrow page, or a window enlarged to the whole page).
 
 export const DOCK_WIDTH = 360;
+/** Over the window, the column leaves its header (title and buttons) uncovered. */
+const HEADER = 52;
 /** A folded window (its bar) is not something to dock against: the column waits, hidden, until it opens again. */
 const MIN_HEIGHT = 120;
 
@@ -28,7 +30,14 @@ export function dockBox(r: Rect, viewportWidth: number, viewportHeight: number):
     return { side: 'left', top, left: r.left - DOCK_WIDTH, width: DOCK_WIDTH, height, hidden };
   }
   const width = Math.min(DOCK_WIDTH, r.width);
-  return { side: 'over', top, left: r.right - width, width, height, hidden };
+  return {
+    side: 'over',
+    top: top + HEADER,
+    left: r.right - width,
+    width,
+    height: Math.max(0, height - HEADER),
+    hidden,
+  };
 }
 
 export function sameBox(a: Box | null, b: Box | null): boolean {

@@ -23,7 +23,16 @@ data class ContactEditUiState(
     val error: ContactError? = null,
     /** Set once saved: the screen closes. */
     val saved: ContactCard? = null,
-)
+) {
+    /** The check of the bar: what [ContactEditViewModel.save] would accept, and nothing loading or saving. */
+    val canSave: Boolean get() = !loading && !saving && draft.isSaveable(target)
+}
+
+/** A name, an organization, an address or a number; for the server's contacts, a name or an address. */
+internal fun ContactDraft.isSaveable(target: ContactSource): Boolean {
+    if (fullName.isEmpty() && organization.isBlank() && cleanEmails.isEmpty() && cleanPhones.isEmpty()) return false
+    return !(target == ContactSource.Local && fullName.isEmpty() && cleanEmails.isEmpty())
+}
 
 @HiltViewModel
 class ContactEditViewModel @Inject constructor(
@@ -84,12 +93,8 @@ class ContactEditViewModel @Inject constructor(
         val s = _state.value
         if (s.saving || s.loading) return
         val d = s.draft
-        // Both routes refuse a contact with nothing to show: a name, an organization, an address or a number.
-        if (d.fullName.isEmpty() && d.organization.isBlank() && d.cleanEmails.isEmpty() && d.cleanPhones.isEmpty()) {
-            _state.update { it.copy(error = ContactError.Required) }
-            return
-        }
-        if (s.target == ContactSource.Local && d.fullName.isEmpty() && d.cleanEmails.isEmpty()) {
+        // Both routes refuse a contact with nothing to show (see isSaveable).
+        if (!d.isSaveable(s.target)) {
             _state.update { it.copy(error = ContactError.Required) }
             return
         }

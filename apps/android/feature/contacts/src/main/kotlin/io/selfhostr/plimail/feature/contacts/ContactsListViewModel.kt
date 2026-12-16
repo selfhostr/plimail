@@ -23,6 +23,8 @@ data class ContactsListUiState(
     /** More contacts match than the list holds (500 from the server's contacts, 5000 from a book). */
     val truncated: Boolean = false,
     val loading: Boolean = true,
+    /** A pull on the list reloads it: true until that load ends. */
+    val refreshing: Boolean = false,
     val error: ContactError? = null,
 ) {
     val empty: Boolean get() = !loading && error == null && groups.isEmpty()
@@ -62,6 +64,12 @@ class ContactsListViewModel @Inject constructor(private val repository: Contacts
 
     fun retry() = reload(debounce = false)
 
+    /** The pull on the list. */
+    fun refresh() {
+        _state.update { it.copy(refreshing = true) }
+        reload(debounce = false)
+    }
+
     /** The search runs on the server as the user types, after a short pause; a newer search cancels the older. */
     private fun reload(debounce: Boolean) {
         load?.cancel()
@@ -72,12 +80,18 @@ class ContactsListViewModel @Inject constructor(private val repository: Contacts
             try {
                 val page = repository.list(current.filter, current.query)
                 _state.update {
-                    it.copy(groups = groupByLetter(page.contacts), total = page.total, truncated = page.truncated, loading = false)
+                    it.copy(
+                        groups = groupByLetter(page.contacts),
+                        total = page.total,
+                        truncated = page.truncated,
+                        loading = false,
+                        refreshing = false,
+                    )
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(loading = false, error = e.toContactError(ContactError.Load)) }
+                _state.update { it.copy(loading = false, refreshing = false, error = e.toContactError(ContactError.Load)) }
             }
         }
     }

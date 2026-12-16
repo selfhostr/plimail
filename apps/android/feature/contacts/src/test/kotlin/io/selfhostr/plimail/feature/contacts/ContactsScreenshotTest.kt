@@ -50,6 +50,30 @@ class ContactsScreenshotTest {
         )
     }
 
+    private val many = listOf(
+        "Alice Bonvin", "Antoine Zufferey", "Bastien Rey", "Camille Rochat", "Claire Dubois", "David Crettaz",
+        "Élodie Theytaz", "Fabien Salamin", "Gaëlle Epiney", "Hugo Pont", "Inès Viaccoz", "Julien Melly",
+        "Léa Martin", "Louis Favre", "Manon Caloz", "Nicolas Savioz", "Océane Zuber", "Pierre Massy",
+    ).mapIndexed { i, n -> ContactSummary("m$i", ContactSource.Local, n, n.lowercase().replace(' ', '.') + "@exemple.ch") }
+
+    @Test
+    fun listIndex() = shot("list_index") {
+        ContactsListScreen(ContactsListUiState(groups = groupByLetter(many), total = 236, loading = false), object : ContactsListActions {})
+    }
+
+    @Test
+    fun listSearch() = shot("list_search") {
+        ContactsListScreen(
+            ContactsListUiState(query = "ma", books = books, groups = groupByLetter(people.filter { "ma" in it.name.lowercase() }), total = 236, loading = false),
+            object : ContactsListActions {},
+        )
+    }
+
+    @Test
+    fun listEmpty() = shot("list_empty") {
+        ContactsListScreen(ContactsListUiState(loading = false), object : ContactsListActions {})
+    }
+
     @Test
     fun listEmptySearch() = shot("list_no_match") {
         ContactsListScreen(ContactsListUiState(query = "zz", loading = false), object : ContactsListActions {})
@@ -100,6 +124,14 @@ class ContactsScreenshotTest {
             ContactEditUiState(books = books, draft = ContactDraft(firstName = "Ann", emails = listOf("ann@exemple.ch", ""))),
             object : ContactEditActions {},
         )
+    }
+
+    @Test
+    fun createEmpty() = shot("new_empty") { ContactEditScreen(ContactEditUiState(), object : ContactEditActions {}) }
+
+    @Test
+    fun edit() = shot("edit") {
+        ContactEditScreen(ContactEditUiState(isNew = false, target = ContactSource.Book("b1"), draft = ContactDraft.from(card)), object : ContactEditActions {})
     }
 
     @Test

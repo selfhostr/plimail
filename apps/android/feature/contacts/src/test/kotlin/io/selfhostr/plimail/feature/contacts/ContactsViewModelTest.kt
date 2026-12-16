@@ -93,6 +93,21 @@ class ContactsViewModelTest {
     }
 
     @Test
+    fun `a pull reloads the list and ends the refresh`() = runTest {
+        routes.on("GET /api/address-books", 200, "[]")
+        routes.on("GET /api/contacts", 200, """{"contacts":[],"total":0}""")
+        val vm = ContactsListViewModel(repository)
+        vm.state.until { !it.loading }
+        routes.reset("GET /api/contacts")
+        routes.on("GET /api/contacts", 200, """{"contacts":[${local("1", "Ann", "ann@exemple.ch")}],"total":1}""")
+        vm.refresh()
+        assertTrue(vm.state.value.refreshing)
+        val s = vm.state.until { !it.refreshing && it.total == 1 }
+        assertFalse(s.loading)
+        assertEquals("Ann", s.groups.single().second.single().name)
+    }
+
+    @Test
     fun `a new contact needs a name or an address, then is created with its primary address`() = runTest {
         val vm = ContactEditViewModel(SavedStateHandle(mapOf("source" to "local")), repository)
         vm.save()

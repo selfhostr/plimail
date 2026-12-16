@@ -2193,3 +2193,53 @@ describe('ImapMailEngine counts after the user own read', () => {
     await t.engine.shutdown();
   });
 });
+
+describe('ImapMailEngine stuck folder syncs', () => {
+  it('reports a folder whose every sync ends incomplete in the health, once, until one completes', async () => {
+    let incomplete: Partial<FolderSyncResult> | null = {
+      complete: false,
+      incompleteReason: 'membership-inconsistent',
+    };
+    const warnings: string[] = [];
+    const logger = { ...silent, warn: (_o: unknown, msg: string) => warnings.push(msg) } as unknown as Logger;
+    const t = setup({ logger, syncResult: (folder) => (folder === 'INBOX' && incomplete) || {} });
+    t.healthOf.set('a', health());
+    await t.engine.start('a');
+    await t.tick('a', 'new_mail');
+    await t.tick('a', 'new_mail');
+    expect(t.engine.health('a').problem).toBeNull();
+    await t.tick('a', 'new_mail');
+    expect(t.engine.health('a').problem).toBe('INBOX sync incomplete (membership-inconsistent)');
+    await t.tick('a', 'new_mail');
+    expect(warnings.filter((w) => w.includes('stuck'))).toHaveLength(1);
+    // the connection's own verdict comes first
+    t.healthOf.set('a', health({ problem: 'IDLE missing' }));
+    expect(t.engine.health('a').problem).toBe('IDLE missing');
+    t.healthOf.set('a', health());
+    incomplete = null;
+    await t.tick('a', 'new_mail');
+    expect(t.engine.health('a').problem).toBeNull();
+    await t.engine.shutdown();
+  });
+
+  it('counts other stuck folders without naming them, and ignores aborted syncs', async () => {
+    const t = setup({
+      syncResult: (folder) =>
+        folder === 'Private'
+          ? { complete: false, incompleteReason: '1 UID(s) could not be fetched' }
+          : folder === 'Sent'
+            ? { complete: false, incompleteReason: 'aborted' }
+            : {},
+    });
+    t.healthOf.set('a', health());
+    await t.engine.start('a');
+    for (let i = 0; i < 3; i++) {
+      await t.engine.syncFolder('a', 'Private');
+      await t.engine.syncFolder('a', 'Sent');
+    }
+    expect(t.engine.health('a').problem).toBe('sync incomplete in 1 folder');
+    await t.engine.stop('a');
+    expect(t.engine.health('a').problem).toBeNull();
+    await t.engine.shutdown();
+  });
+});

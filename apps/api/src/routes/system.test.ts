@@ -47,6 +47,21 @@ describe('system routes', () => {
     expect(body.accounts[0].problem).toBeUndefined();
   });
 
+  it('is degraded by a stuck INBOX sync even though the account is connected and error free', async () => {
+    const { app, deps } = build();
+    deps.users.add('admin', true);
+    deps.accounts.ids.push('acc-1');
+    await deps.engine.start('acc-1');
+    const fine = deps.engine.health.bind(deps.engine);
+    // what the IMAP engine reports once every INBOX sync ends incomplete
+    const stuck = 'INBOX sync incomplete (membership-inconsistent)';
+    deps.engine.health = (id) => ({ ...fine(id), problem: stuck });
+    expect(await jsonOf(await app.request('/api/health'))).toEqual({ status: 'degraded' });
+    const cookie = await loginCookie(deps, { userId: 'admin' });
+    const body = await jsonOf(await app.request('/api/health', { headers: { cookie } }));
+    expect(body.accounts[0]).toMatchObject({ connected: true, lastError: null, problem: stuck });
+  });
+
   it('withholds the detail from a non-admin user and from a locked admin', async () => {
     const { app, deps } = build();
     deps.users.add('u1');

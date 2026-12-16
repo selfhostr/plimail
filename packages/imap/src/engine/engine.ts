@@ -97,6 +97,7 @@ import {
 } from '../sync/index.ts';
 import { MessageMismatchError, NotFoundError } from './errors.ts';
 import { EngineEmitter, toEngineEvent } from './events.ts';
+import { IncompleteSyncs } from './incompleteSyncs.ts';
 import { SnippetScheduler, type SnippetSchedulerDeps } from './snippetScheduler.ts';
 import { type StalenessHealth, StalenessWatch } from './staleness.ts';
 import type { EngineStore } from './store.ts';
@@ -319,6 +320,7 @@ export class ImapMailEngine implements MailEngine {
   /** What only Plimail knew about rows a move dropped, until the destination's sync files them again. */
   private readonly carry = new MovedRowCarry();
   private readonly gone = new RecentlyGone();
+  private readonly incomplete: IncompleteSyncs;
 
   private readonly started = new Set<string>();
   private readonly owners = new Map<string, string>();
@@ -352,6 +354,7 @@ export class ImapMailEngine implements MailEngine {
   constructor(deps: ImapMailEngineDeps) {
     this.db = deps.db;
     this.log = deps.log;
+    this.incomplete = new IncompleteSyncs(this.log);
     this.store = deps.store;
     this.bus = deps.bus;
     this.sync = deps.sync ?? { syncFolder, syncFolderList };
@@ -507,6 +510,7 @@ export class ImapMailEngine implements MailEngine {
   private forget(accountId: string): Promise<void> {
     this.started.delete(accountId);
     this.pending.delete(accountId);
+    this.incomplete.forget(accountId);
     this.excluded.delete(accountId);
     this.backfilling.get(accountId)?.abort();
     this.backfilling.delete(accountId);
@@ -614,7 +618,8 @@ export class ImapMailEngine implements MailEngine {
       staleness: this.staleness.health(accountId),
       idleProbe: h.idleProbe,
       state: h.state,
-      problem: h.problem,
+      // a folder whose every sync ends incomplete hides its new mail while the ticks succeed
+      problem: h.problem ?? this.incomplete.problem(accountId),
       lastSyncAgeMs: h.lastSyncAgeMs,
       parseWarnings: this.bodies.parseWarningCounts?.(accountId) ?? {},
       parseWarningLogsSuppressed: this.bodies.parseWarningsSuppressed?.() ?? 0,
@@ -1417,6 +1422,7 @@ export class ImapMailEngine implements MailEngine {
     if (folder === 'INBOX')
       options.screenNewMail = (ids) => this.applyRules(deps.rulesWithClient, accountId, ids);
     const result = await this.sync.syncFolder(deps, accountId, folder, options);
+    if (this.started.has(accountId)) this.incomplete.note(accountId, folder, result);
     // rule 20: a poll-only account warms no bodies, it would open pool connections past its budget
     if (folder === 'INBOX' && result.inserted > 0 && !this.pollOnly(accountId)) this.prefetch(accountId);
     if (result.mode === 'initial' && result.inserted > 0) this.kickSnippets(accountId);

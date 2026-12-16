@@ -248,10 +248,43 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     expect((await rows()).map((r) => r.uid)).toEqual([2, arriving, other]);
   });
 
-  it('writes nothing when the UID set keeps disagreeing with EXISTS', async () => {
+  it('reads the UIDs by FETCH when UID SEARCH ALL keeps disagreeing with EXISTS', async () => {
     box.add('a');
     box.add('b');
     box.searchAllOverride = () => [1];
+    const res = await syncFolder(deps, accountId, 'INBOX', opts());
+    expect(res).toMatchObject({ complete: true, inserted: 2 });
+    expect((await rows()).map((r) => r.uid)).toEqual([1, 2]);
+  });
+
+  it('gets new mail past a SEARCH that lags the mailbox once the cache is filled', async () => {
+    for (let i = 1; i <= 3; i++) box.add(`m${i}`);
+    await syncFolder(deps, accountId, 'INBOX', opts());
+    box.msgs.delete(1);
+    const first = box.add('new 1');
+    const fresh = box.add('new 2');
+    // the stale index still lists the expunged message and none of the new ones: 3 UIDs for EXISTS 4
+    box.searchAllOverride = () => [1, 2, 3];
+    const res = await syncFolder(deps, accountId, 'INBOX', opts());
+    expect(res).toMatchObject({ complete: true, inserted: 2, deleted: 1 });
+    expect((await rows()).map((r) => r.uid)).toEqual([2, 3, first, fresh]);
+    expect(Number((await folderRow()).status_synced_uid_next)).toBe(fresh + 1);
+  });
+
+  it('writes nothing when no read of the UID set matches EXISTS', async () => {
+    box.add('a');
+    box.add('b');
+    box.existsOverride = 3;
+    const res = await syncFolder(deps, accountId, 'INBOX', opts());
+    expect(res).toMatchObject({ complete: false, incompleteReason: 'membership-inconsistent' });
+    expect(await rows()).toEqual([]);
+  });
+
+  it('ends incomplete, without throwing, when the server refuses the FETCH fallback', async () => {
+    box.add('a');
+    box.add('b');
+    box.searchAllOverride = () => [1];
+    box.refuseFetchAll = true;
     const res = await syncFolder(deps, accountId, 'INBOX', opts());
     expect(res).toMatchObject({ complete: false, incompleteReason: 'membership-inconsistent' });
     expect(await rows()).toEqual([]);

@@ -31,10 +31,10 @@ class ContactsA11yTest {
     }
 
     @Test
-    fun `no contact says so`() = show(ContactsListUiState(loading = false), "Aucun contact pour l’instant.")
+    fun `no contact says so`() = show(ContactsListUiState(loading = false), "Aucun contact.")
 
     @Test
-    fun `no match says so`() = show(ContactsListUiState(query = "zz", loading = false), "Aucun contact ne correspond à votre recherche.")
+    fun `no match says so`() = show(ContactsListUiState(query = "zz", loading = false), "Aucun résultat.")
 
     @Test
     fun `a network error says so and offers a retry`() {

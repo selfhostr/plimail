@@ -11,10 +11,14 @@ import io.selfhostr.plimail.api.models.MailBulkMoveRequest
 import io.selfhostr.plimail.api.models.MailBulkMoveToAccountRequest
 import io.selfhostr.plimail.api.models.MailBulkReadRequest
 import io.selfhostr.plimail.api.models.MailBulkStarRequest
+import io.selfhostr.plimail.api.models.MailCreateFolderRequest
+import io.selfhostr.plimail.api.models.MailDeleteFolderRequest
 import io.selfhostr.plimail.api.models.MailFolder
 import io.selfhostr.plimail.api.models.MailLabel
 import io.selfhostr.plimail.api.models.MailLabelApplyBody
 import io.selfhostr.plimail.api.models.MailMarkAllReadRequest
+import io.selfhostr.plimail.api.models.MailMoveFolderRequest
+import io.selfhostr.plimail.api.models.MailRenameFolderRequest
 import io.selfhostr.plimail.api.models.MailSyncFolderRequest
 import io.selfhostr.plimail.api.models.MailSyncNowRequest
 import io.selfhostr.plimail.api.models.MailThreadInFolder
@@ -163,6 +167,40 @@ class MailRepository @Inject constructor(
         val list = mail.mailListFolders(accountId).bodyOrThrow()
         _folders.update { it + (accountId to list) }
         keep(gen) { cache.putValue(foldersKey(accountId), accountId, PlimailHttp.json.encodeToString(ListSerializer(MailFolder.serializer()), list)) }
+    }
+
+    /** Creates [name] under [parentPath] (the top of the account when null); answers the server's real path. */
+    suspend fun createFolder(accountId: String, name: String, parentPath: String?): String =
+        mail.mailCreateFolder(MailCreateFolderRequest(accountId = accountId, name = name, parentPath = parentPath)).bodyOrThrow().path
+            .also { refreshFoldersQuietly(accountId) }
+
+    /** Renames the folder's last level to [newName]; answers its new path. */
+    suspend fun renameFolder(accountId: String, path: String, newName: String): String =
+        mail.mailRenameFolder(MailRenameFolderRequest(accountId = accountId, oldPath = path, newName = newName)).bodyOrThrow().newPath
+            .also { refreshFoldersQuietly(accountId) }
+
+    /**
+     * Moves the folder (and its subfolders) under [parentPath], to the top when null; answers its new path. A refusal
+     * carries the server's `code`: `protected`, `into_itself`, `no_hierarchy`, `exists`, `not_found`.
+     */
+    suspend fun moveFolder(accountId: String, path: String, parentPath: String?): String =
+        mail.mailMoveFolder(MailMoveFolderRequest(accountId = accountId, path = path, parentPath = parentPath)).bodyOrThrow().newPath
+            .also { refreshFoldersQuietly(accountId) }
+
+    /** Deletes the folder and its mail from the server; its subfolders stay. */
+    suspend fun deleteFolder(accountId: String, path: String) {
+        mail.mailDeleteFolder(MailDeleteFolderRequest(accountId = accountId, path = path)).bodyOrThrow()
+        refreshFoldersQuietly(accountId)
+    }
+
+    /** After a folder change that the server made: a failed reload must not read as a failed change. */
+    suspend fun refreshFoldersQuietly(accountId: String) {
+        try {
+            refreshFolders(accountId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
     }
 
     suspend fun refreshLabels() {

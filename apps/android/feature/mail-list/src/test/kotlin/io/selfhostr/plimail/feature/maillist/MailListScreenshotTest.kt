@@ -1,12 +1,22 @@
 package io.selfhostr.plimail.feature.maillist
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onRoot
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import io.selfhostr.plimail.core.designsystem.LabelOption
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.feature.maillist.data.FolderKind
@@ -33,6 +43,18 @@ class MailListScreenshotTest {
         dark = true
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/mail_${name}_dark.png")
+    }
+
+    /** The whole screen, the dialogs and sheets in their own windows included. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun screen(name: String, content: @Composable () -> Unit) {
+        var dark by mutableStateOf(false)
+        compose.setContent { PlimailTheme(dark = dark) { content() } }
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/mail_${name}_light.png")
+        dark = true
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/mail_${name}_dark.png")
     }
 
     private val accounts = listOf(
@@ -99,34 +121,87 @@ class MailListScreenshotTest {
         )
     }
 
+    private fun f(path: String, kind: FolderKind, unread: Int = 0) = FolderItem(path, kind, unread, 0, true)
+
+    private val projets = FolderItem("Projets", FolderKind.Other("Projets"), 1, 0, true)
+
     @Test
-    fun mailboxes() = shot("mailboxes") {
-        fun f(path: String, kind: FolderKind, unread: Int = 0) = FolderItem(path, kind, unread, 0, true)
+    fun mailboxes() = shot("mailboxes") { MailboxesScreen(mailboxesState(), object : MailboxesActions {}) }
+
+    /** The name card over the screen and its scrim, drawn in the root (see [NameCard]). */
+    @Composable
+    private fun nameOver(name: FolderManage.Name) {
+        Box(Modifier.fillMaxSize()) {
+            MailboxesScreen(mailboxesState(), object : MailboxesActions {})
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)).padding(24.dp), contentAlignment = Alignment.Center) {
+                NameCard(name, object : MailboxesActions {})
+            }
+        }
+    }
+
+    @Test
+    fun mailboxesNewFolder() = shot("mailboxes_new_folder") { nameOver(FolderManage.Name(ACCOUNT_A, parent = projets)) }
+
+    @Test
+    fun mailboxesNameTaken() = shot("mailboxes_name_taken") {
+        nameOver(FolderManage.Name(ACCOUNT_A, rename = projets, error = FolderNameError.Exists))
+    }
+
+    @Test
+    fun mailboxesDeleteFolder() = screen("mailboxes_delete_folder") {
+        MailboxesScreen(mailboxesState(manage = FolderManage.Delete(ACCOUNT_A, projets, subfolders = 2)), object : MailboxesActions {})
+    }
+
+    @Test
+    fun mailboxesMoveFolder() = screen("mailboxes_move_folder") {
         MailboxesScreen(
-            MailboxesUiState(
-                unreadTotal = 5,
-                loading = false,
-                current = Mailbox.Folder(ACCOUNT_A, "INBOX"),
-                sections = listOf(
-                    AccountSection(
-                        accounts[0], "noe@exemple.ch", error = false,
-                        folders = listOf(
-                            f("INBOX", FolderKind.Inbox, 3), f("Drafts", FolderKind.Drafts), f("Sent", FolderKind.Sent),
-                            f("Archive", FolderKind.Archive), f("Junk", FolderKind.Junk), f("Trash", FolderKind.Trash),
-                            f("Projets", FolderKind.Other("Projets"), 1),
-                        ),
-                        hidden = listOf(f("Vieux", FolderKind.Other("Vieux")), f("Listes", FolderKind.Other("Listes"))),
-                        showHidden = false, loading = false,
-                    ),
-                    AccountSection(
-                        accounts[1], "hello@exemple.ch", error = true,
-                        folders = listOf(f("INBOX", FolderKind.Inbox, 2), f("Sent", FolderKind.Sent)),
-                        hidden = emptyList(), showHidden = false, loading = false,
+            mailboxesState(
+                manage = FolderManage.Move(
+                    ACCOUNT_A, "noe@exemple.ch", FolderItem("Projets/2026", FolderKind.Other("2026"), 0, 1, true),
+                    listOf(
+                        MoveChoice(null, null, 0), MoveChoice("INBOX", FolderKind.Inbox, 0), MoveChoice("Archive", FolderKind.Archive, 0),
+                        MoveChoice("Clients", FolderKind.Other("Clients"), 0), MoveChoice("Clients/Suisse", FolderKind.Other("Suisse"), 1),
                     ),
                 ),
-                labels = listOf(LabelOption("l1", "Factures", 0xFFFF8800), LabelOption("l2", "Travail", 0xFF3366FF)),
             ),
             object : MailboxesActions {},
         )
     }
+
+    @Test
+    fun mailboxesMoved() = shot("mailboxes_moved") {
+        MailboxesScreen(mailboxesState(notice = MailboxesNotice.FolderMoved(FolderKind.Other("2026")) {}), object : MailboxesActions {})
+    }
+
+    @Test
+    fun mailboxesFolderRefused() = shot("mailboxes_folder_refused") {
+        MailboxesScreen(mailboxesState(notice = MailboxesNotice.FolderFailed(FolderFailure.Protected)), object : MailboxesActions {})
+    }
+
+    private fun mailboxesState(manage: FolderManage? = null, notice: MailboxesNotice? = null) =
+        MailboxesUiState(
+            unreadTotal = 5,
+            loading = false,
+            current = Mailbox.Folder(ACCOUNT_A, "INBOX"),
+            sections = listOf(
+                AccountSection(
+                    accounts[0], "noe@exemple.ch", error = false,
+                    folders = listOf(
+                        f("INBOX", FolderKind.Inbox, 3), f("Drafts", FolderKind.Drafts), f("Sent", FolderKind.Sent),
+                        f("Archive", FolderKind.Archive), f("Junk", FolderKind.Junk), f("Trash", FolderKind.Trash),
+                        projets,
+                    ),
+                    hidden = listOf(f("Vieux", FolderKind.Other("Vieux")), f("Listes", FolderKind.Other("Listes"))),
+                    showHidden = false, loading = false,
+                ),
+                AccountSection(
+                    accounts[1], "hello@exemple.ch", error = true,
+                    folders = listOf(f("INBOX", FolderKind.Inbox, 2), f("Sent", FolderKind.Sent)),
+                    hidden = emptyList(), showHidden = false, loading = false,
+                ),
+            ),
+            labels = listOf(LabelOption("l1", "Factures", 0xFFFF8800), LabelOption("l2", "Travail", 0xFF3366FF)),
+            manage = manage,
+            notice = notice,
+        )
 }

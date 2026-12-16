@@ -27,9 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +53,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.core.designsystem.FootNote
 import io.selfhostr.plimail.core.designsystem.MainTab
 import io.selfhostr.plimail.core.designsystem.MainTabBar
+import io.selfhostr.plimail.core.designsystem.FloatingButton
+import io.selfhostr.plimail.core.designsystem.reportsScroll
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Space
 import io.selfhostr.plimail.core.designsystem.Symbols
@@ -158,12 +158,12 @@ fun ContactsListScreen(state: ContactsListUiState, actions: ContactsListActions,
                         modifier = Modifier.align(Alignment.TopEnd),
                     )
                 }
-                // Shrinks to the symbol while the user reads down, as on iOS.
-                val expanded by remember { derivedStateOf { !listState.canScrollBackward || !listState.lastScrolledForward } }
+                // The shell's button: it shrinks to the symbol while the list is read downward, as on iOS.
+                val newLabel = stringResource(R.string.contacts_new)
                 FloatingButton(
                     icon = Symbols.Add,
-                    title = stringResource(R.string.contacts_new),
-                    expanded = expanded,
+                    title = newLabel,
+                    label = newLabel,
                     onClick = actions::create,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = Space.s8, bottom = Space.s8),
                 )
@@ -216,7 +216,7 @@ private fun FilterChips(state: ContactsListUiState, actions: ContactsListActions
 private fun ContactList(state: ContactsListUiState, actions: ContactsListActions, listState: LazyListState) {
     val colors = PlimailTheme.colors
     // Room for « Nouveau contact » over the last row.
-    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize().reportsScroll(listState), contentPadding = PaddingValues(bottom = 96.dp)) {
         state.groups.forEachIndexed { g, (letter, people) ->
             item(key = "h:$letter") {
                 Text(

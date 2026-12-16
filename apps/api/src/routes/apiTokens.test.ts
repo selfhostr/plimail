@@ -324,6 +324,100 @@ describe('apiTokens.revoke', () => {
   });
 });
 
+describe('the tokens end with the sessions', () => {
+  const NEW_PASSWORD = 'password-456789';
+  const me = (cookie: string) => call('GET', '/api/auth/me', { cookie });
+  const alive = async (token: string) => (await call('GET', '/api/api-tokens/self', { token })).status;
+  const tokenRows = async (userId: string) =>
+    (await t.pool.query('SELECT count(*)::int AS n FROM api_tokens WHERE user_id = $1', [userId])).rows[0].n;
+
+  it("a password change by the user ends all their tokens and other sessions, keeps this one, and no one else's", async () => {
+    await tokensOn();
+    const ann = await user('ann');
+    const bob = await user('bob');
+    const a1 = await tokenOf(ann);
+    const a2 = await tokenOf(ann, ['mail:organize']);
+    const b1 = await tokenOf(bob);
+    const current = await cookieOf(ann);
+    const other = await cookieOf(ann);
+    const bobCookie = await cookieOf(bob);
+    expect(await alive(a1.token)).toBe(200);
+
+    const r = await call('POST', '/api/auth/password', {
+      cookie: current,
+      headers: XRW,
+      body: { currentPassword: PASSWORD, newPassword: NEW_PASSWORD },
+    });
+    expect(r).toMatchObject({ status: 200, body: { ok: true } });
+    expect(await alive(a1.token)).toBe(401);
+    expect(await alive(a2.token)).toBe(401);
+    expect(await tokenRows(ann)).toBe(0);
+    expect((await me(current)).status).toBe(200);
+    expect((await me(other)).status).toBe(401);
+    // Bob is untouched.
+    expect(await alive(b1.token)).toBe(200);
+    expect((await me(bobCookie)).status).toBe(200);
+  });
+
+  it('a wrong current password ends nothing', async () => {
+    await tokensOn();
+    const ann = await user('ann');
+    const a1 = await tokenOf(ann);
+    const r = await call('POST', '/api/auth/password', {
+      cookie: await cookieOf(ann),
+      headers: XRW,
+      body: { currentPassword: 'not-the-password', newPassword: NEW_PASSWORD },
+    });
+    expect(r.status).toBe(403);
+    expect(await alive(a1.token)).toBe(200);
+  });
+
+  it('an admin password set and an admin "revoke sessions" end every token of that user only', async () => {
+    await tokensOn();
+    const root = await user('root', { is_admin: true });
+    const ann = await user('ann');
+    const bob = await user('bob');
+    const admin = await loginCookie(deps, { userId: root, username: 'root', isAdmin: true, sessionEpoch: 0 });
+    const rootToken = await tokenOf(root);
+    const a1 = await tokenOf(ann);
+    const b1 = await tokenOf(bob);
+    const annCookie = await cookieOf(ann);
+
+    const set = await call('POST', `/api/admin/users/${ann}/password`, {
+      cookie: admin,
+      headers: XRW,
+      body: { password: NEW_PASSWORD },
+    });
+    expect(set).toMatchObject({ status: 200, body: { ok: true } });
+    expect(await alive(a1.token)).toBe(401);
+    expect((await me(annCookie)).status).toBe(401);
+    expect(await alive(b1.token)).toBe(200);
+
+    const revoke = await call('POST', `/api/admin/users/${bob}/sessions/revoke`, {
+      cookie: admin,
+      headers: XRW,
+    });
+    expect(revoke.status).toBe(200);
+    expect(await alive(b1.token)).toBe(401);
+    expect(await tokenRows(bob)).toBe(0);
+    // The admin keeps their own session and token.
+    expect((await me(admin)).status).toBe(200);
+    expect(await alive(rootToken.token)).toBe(200);
+  });
+
+  it('signing out the other sessions keeps the tokens (they are revoked one by one)', async () => {
+    await tokensOn();
+    const ann = await user('ann');
+    const a1 = await tokenOf(ann);
+    const current = await cookieOf(ann);
+    const other = await cookieOf(ann);
+    const r = await call('POST', '/api/auth/sessions/revoke-others', { cookie: current, headers: XRW });
+    expect(r.status).toBe(200);
+    expect((await me(other)).status).toBe(401);
+    expect(await alive(a1.token)).toBe(200);
+  });
+});
+
 describe('a request with an API token', () => {
   it('apiTokens.self names the token; without one it is 401', async () => {
     await tokensOn();

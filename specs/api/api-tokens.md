@@ -39,14 +39,16 @@ its tokens (foreign key). A backup does not carry them.
 A token ends:
 
 - when its owner revokes it (`apiTokens.revoke`) or it expires;
-- with all the user's tokens, on a password reset (`auth.resetPassword`), an admin's "revoke sessions" or an
-  admin turning off the user's two-factor;
+- with all the user's tokens, on a password change by the user (`auth.changePassword`), a password reset
+  (`auth.resetPassword`), an admin password set (`admin.setUserPassword`), an admin's "revoke sessions"
+  (`admin.revokeUserSessions`) or an admin turning off the user's two-factor;
 - the ones confirmed with two-factor, when the user turns two-factor off (`totp.disable`);
 - for as long as the sign-in policy forbids it: with `mfa_enforcement = required`, a token confirmed with a
   password answers 401; with `internal_auth_disabled = true`, every token does. This is checked at each use.
 
-A password change by the user does not end the tokens (as in the old backend): they are listed beside it and
-revoked one by one.
+New: the old backend kept the tokens on a password change by the user, so a token an intruder had made kept
+working after the victim changed the password. Signing out the other sessions (`auth.revokeOtherSessions`)
+still leaves the tokens: they are listed beside them and revoked one by one.
 
 ## Scopes
 

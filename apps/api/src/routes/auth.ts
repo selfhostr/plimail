@@ -1146,6 +1146,9 @@ export function registerAuthRoutes(api: Api): void {
       await trx.deleteFrom('email_otp_tokens').where('user_id', '=', userId).execute();
       // A device an intruder had marked as trusted must not keep skipping the second factor.
       await trx.deleteFrom('trusted_devices').where('user_id', '=', userId).execute();
+      // An API token an intruder made must not outlive the password change that answers the compromise
+      // (as on a reset or an admin password set). A token cannot call this route, so none is in use here.
+      await trx.deleteFrom('api_tokens').where('user_id', '=', userId).execute();
       // A recovery address still waiting for its link may be an intruder's: the new password voids it.
       await dropPendingRecoveryEmail(trx, userId);
       const epoch = await bumpSessionEpoch(trx, userId);

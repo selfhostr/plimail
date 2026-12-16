@@ -93,4 +93,11 @@
         <item quantity="many">%1$d jours avant</item>
         <item quantity="other">%1$d jours avant</item>
     </plurals>
+
+    <!-- Reminders -->
+    <string name="reminder_channel">Rappels d\'agenda</string>
+    <string name="reminder_channel_description">Les rappels des événements de l\'agenda.</string>
+    <string name="reminder_notification_public">Rappel d\'agenda</string>
+    <string name="reminder_notification_today">Aujourd\'hui</string>
+    <string name="reminder_notification_tomorrow">Demain</string>
 </resources>

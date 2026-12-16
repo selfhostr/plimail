@@ -18,6 +18,9 @@ object AgendaModule {
     @Provides
     @Singleton
     fun viewStore(@ApplicationContext context: Context): AgendaViewStore = SharedPreferencesAgendaViewStore(context)
+
+    @Provides
+    fun reminders(scheduler: AlarmReminderScheduler): ReminderScheduler = scheduler
 }
 
 /** A plain preference: which view (month, week, list) the agenda opens on. */

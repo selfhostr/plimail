@@ -29,8 +29,10 @@ data class PushState(
     val auth: String,
     /** "Sur ce téléphone". */
     val enabled: Boolean = false,
-    /** "Afficher l'expéditeur et l'objet". */
+    /** The instance puts the sender and the subject into the push (`previews` of `push.registerDevice`). */
     val previews: Boolean = false,
+    /** With [previews]: the notification shows the sender and leaves the subject out (« Expéditeur seulement »). */
+    val senderOnly: Boolean = false,
     val registration: PushRegistration? = null,
 ) {
     fun keys(): PushKeys = PushKeys.decode(unb64url(privateKey), unb64url(publicKey), unb64url(auth))

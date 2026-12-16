@@ -46,7 +46,7 @@ class PushSettingsScreenshotTest {
         }
 
     @Test
-    fun on() = screen(PushUiState(PushAvailability.Ready, enabled = true, previews = true))
+    fun on() = screen(PushUiState(PushAvailability.Ready, enabled = true, preview = io.selfhostr.plimail.core.push.NotificationPreview.Full))
 
     @Test
     fun off() = screen(PushUiState(PushAvailability.Ready))

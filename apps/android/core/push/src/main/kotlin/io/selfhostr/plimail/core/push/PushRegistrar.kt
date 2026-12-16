@@ -29,7 +29,31 @@ data class PushAppInfo(val version: String, val locale: String) {
 }
 
 /** The user's choices on this phone, read without the network. */
-data class PushChoice(val enabled: Boolean, val previews: Boolean)
+data class PushChoice(val enabled: Boolean, val previews: Boolean, val senderOnly: Boolean = false) {
+    val preview: NotificationPreview get() = NotificationPreview.of(previews, senderOnly)
+}
+
+/**
+ * What a new-mail notification shows (Réglages › Notifications › Aperçu des notifications, as on iOS): the sender
+ * and the subject, the sender only, or « Nouveau message ». Chosen on this phone. Only [Hidden] keeps the instance
+ * from putting the sender and the subject into the push; [Sender] drops the subject here.
+ */
+enum class NotificationPreview {
+    Full,
+    Sender,
+    Hidden,
+    ;
+
+    val asksServerForPreviews: Boolean get() = this != Hidden
+
+    companion object {
+        fun of(previews: Boolean, senderOnly: Boolean): NotificationPreview = when {
+            !previews -> Hidden
+            senderOnly -> Sender
+            else -> Full
+        }
+    }
+}
 
 /** Whether the instance can push to the apps at all (`push.config`). */
 enum class ServerPush { Ready, NotConfigured }
@@ -59,7 +83,7 @@ class PushRegistrar @Inject constructor(
 
     suspend fun choice(): PushChoice = io {
         val state = store.read()
-        PushChoice(enabled = state?.enabled == true && fcm.available, previews = state?.previews == true)
+        PushChoice(enabled = state?.enabled == true && fcm.available, previews = state?.previews == true, senderOnly = state?.senderOnly == true)
     }
 
     suspend fun serverPush(): ServerPush = io {
@@ -88,6 +112,19 @@ class PushRegistrar @Inject constructor(
         if (state.enabled && fcm.available) register(state.copy(previews = on), fcm.token())
         else store.write(state.copy(previews = on))
     }
+
+    /**
+     * Aperçu des notifications. The instance is registered again only when what it sends changes ([previews]);
+     * between Complet and Expéditeur seulement only this phone's choice moves.
+     */
+    suspend fun setPreview(preview: NotificationPreview): Unit = locked {
+        val state = store.read() ?: PushState.fresh()
+        val next = state.copy(previews = preview.asksServerForPreviews, senderOnly = preview == NotificationPreview.Sender)
+        if (next.previews != state.previews && state.enabled && fcm.available) register(next, fcm.token()) else store.write(next)
+    }
+
+    /** The choice the notifications follow, read at each push. */
+    fun preview(): NotificationPreview = readOrNull()?.let { NotificationPreview.of(it.previews, it.senderOnly) } ?: NotificationPreview.Hidden
 
     /** FCM rotated the token: the relay and the instance learn the new one. */
     suspend fun onNewToken(token: String): Unit = locked {

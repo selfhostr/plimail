@@ -1,7 +1,6 @@
 package io.selfhostr.plimail.feature.settings
 
 import android.content.Context
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.Module
@@ -34,9 +33,33 @@ data class LockSettingsUiState(
     /** The delay being saved. */
     val saving: Int? = null,
     val error: SettingsError? = null,
-)
+    /** « Nouveau code » and « Code actuel, s'il y en a un », typed in the page as on iOS. */
+    val newPin: String = "",
+    val currentPin: String = "",
+    val pinBusy: Boolean = false,
+    val pinError: PinFormError? = null,
+    val done: PinDone? = null,
+) {
+    val canSavePin: Boolean get() = newPin.length >= 4 && !pinBusy
+}
 
-/** Réglages > Verrouillage: the PIN (set, change, remove), the auto-lock delay, the biometric unlock. */
+/** « Code enregistré. » or « Code supprimé. » */
+enum class PinDone(val message: Int) {
+    Saved(R.string.settings_pin_saved),
+    Removed(R.string.settings_pin_removed),
+}
+
+enum class PinFormError(val message: Int) {
+    Format(R.string.settings_pin_error_format),
+    CurrentWrong(R.string.settings_pin_error_current),
+    Network(R.string.settings_error_network),
+    Failed(R.string.settings_error_save),
+}
+
+/**
+ * Réglages > Verrouillage (iOS LockSettingsView): « Verrouiller après », the PIN typed in the page (saved or
+ * removed with the current one), and the fingerprint or face, Android's own way to open the lock.
+ */
 @HiltViewModel
 class LockSettingsViewModel @Inject constructor(
     private val appLock: AppLock,
@@ -55,7 +78,7 @@ class LockSettingsViewModel @Inject constructor(
     }
 
     fun setAutoLock(minutes: Int) {
-        if (_state.value.saving != null || !_state.value.lock.hasPin) return
+        if (_state.value.saving != null || minutes == _state.value.lock.autoLockMinutes) return
         _state.update { it.copy(saving = minutes, error = null) }
         viewModelScope.launch {
             val error = try {
@@ -71,74 +94,39 @@ class LockSettingsViewModel @Inject constructor(
     }
 
     fun setBiometric(on: Boolean) = appLock.setBiometric(on)
-}
 
-@Module
-@InstallIn(SingletonComponent::class)
-object BiometricModule {
-    @Provides
-    fun biometricAvailability(@ApplicationContext context: Context): BiometricAvailability =
-        BiometricAvailability { BiometricSupport.available(context) }
-}
+    private fun digits(v: String) = v.filter(Char::isDigit).take(AppLock.PIN_MAX)
 
-enum class PinEditMode { Set, Change, Remove }
+    fun newPin(v: String) = _state.update { it.copy(newPin = digits(v), pinError = null, done = null) }
+    fun currentPin(v: String) = _state.update { it.copy(currentPin = digits(v), pinError = null, done = null) }
 
-enum class PinFormError(val message: Int) {
-    Format(R.string.settings_pin_error_format),
-    Mismatch(R.string.settings_pin_error_mismatch),
-    CurrentWrong(R.string.settings_pin_error_current),
-    Network(R.string.settings_error_network),
-    Failed(R.string.settings_error_save),
-}
-
-data class PinEditUiState(
-    val mode: PinEditMode = PinEditMode.Set,
-    val current: String = "",
-    val pin: String = "",
-    val confirm: String = "",
-    val saving: Boolean = false,
-    val error: PinFormError? = null,
-    val done: Boolean = false,
-)
-
-@HiltViewModel
-class PinEditViewModel @Inject constructor(
-    savedState: SavedStateHandle,
-    private val appLock: AppLock,
-) : ViewModel() {
-    // The field of [PinEditDestination], read by name so the JVM tests need no navigation runtime.
-    private val _state = MutableStateFlow(
-        PinEditUiState(mode = PinEditMode.entries.firstOrNull { it.name == savedState.get<String>("mode") } ?: PinEditMode.Set),
-    )
-    val state: StateFlow<PinEditUiState> = _state.asStateFlow()
-
-    private fun digits(v: String) = v.filter(Char::isDigit).take(6)
-
-    fun current(v: String) = _state.update { it.copy(current = digits(v), error = null) }
-    fun pin(v: String) = _state.update { it.copy(pin = digits(v), error = null) }
-    fun confirm(v: String) = _state.update { it.copy(confirm = digits(v), error = null) }
-
-    fun save() {
+    /** « Enregistrer le code »: sets the PIN, or changes it with the current one. */
+    fun savePin() {
         val s = _state.value
-        if (s.saving) return
-        val error = when {
-            s.mode != PinEditMode.Set && s.current.isEmpty() -> PinFormError.CurrentWrong
-            s.mode != PinEditMode.Remove && !AppLock.PIN.matches(s.pin) -> PinFormError.Format
-            s.mode != PinEditMode.Remove && s.pin != s.confirm -> PinFormError.Mismatch
-            else -> null
-        }
-        if (error != null) {
-            _state.update { it.copy(error = error) }
+        if (!s.canSavePin) return
+        if (!AppLock.PIN.matches(s.newPin)) {
+            _state.update { it.copy(pinError = PinFormError.Format, done = null) }
             return
         }
-        _state.update { it.copy(saving = true, error = null) }
+        pinCall(PinDone.Saved) { appLock.setPin(s.newPin, current = s.currentPin.ifEmpty { null }) }
+    }
+
+    /** « Supprimer le code »: needs the current one. */
+    fun removePin() {
+        val s = _state.value
+        if (s.pinBusy) return
+        if (s.currentPin.isEmpty()) {
+            _state.update { it.copy(pinError = PinFormError.CurrentWrong, done = null) }
+            return
+        }
+        pinCall(PinDone.Removed) { appLock.removePin(s.currentPin) }
+    }
+
+    private fun pinCall(done: PinDone, block: suspend () -> Unit) {
+        _state.update { it.copy(pinBusy = true, pinError = null, done = null) }
         viewModelScope.launch {
             val failed = try {
-                when (s.mode) {
-                    PinEditMode.Set -> appLock.setPin(s.pin, current = null)
-                    PinEditMode.Change -> appLock.setPin(s.pin, current = s.current)
-                    PinEditMode.Remove -> appLock.removePin(s.current)
-                }
+                block()
                 null
             } catch (e: CancellationException) {
                 throw e
@@ -150,7 +138,21 @@ class PinEditViewModel @Inject constructor(
                     PinError.Failed -> PinFormError.Failed
                 }
             }
-            _state.update { it.copy(saving = false, error = failed, done = failed == null) }
+            _state.update {
+                if (failed == null) {
+                    it.copy(pinBusy = false, newPin = "", currentPin = "", done = done)
+                } else {
+                    it.copy(pinBusy = false, pinError = failed)
+                }
+            }
         }
     }
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+object BiometricModule {
+    @Provides
+    fun biometricAvailability(@ApplicationContext context: Context): BiometricAvailability =
+        BiometricAvailability { BiometricSupport.available(context) }
 }

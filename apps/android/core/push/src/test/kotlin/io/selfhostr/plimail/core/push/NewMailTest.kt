@@ -25,6 +25,13 @@ class NewMailTest {
     }
 
     @Test
+    fun `the preview chosen on the phone leaves out the subject, or the sender too`() {
+        val p = NewMailPayload(1, "new_mail", "a1", "INBOX", 1, "m1", from = "Léa Martin", subject = "Réunion")
+        assertEquals(MailNotice("Léa Martin", 1, null), MailNotice.of(p, NotificationPreview.Sender))
+        assertEquals(MailNotice(null, 1, null), MailNotice.of(p, NotificationPreview.Hidden))
+    }
+
+    @Test
     fun `another version or type, or no JSON, is ignored`() {
         assertNull(NewMailPayload.parse("""{"v":2,"type":"new_mail","accountId":"a","folder":"INBOX","count":1,"messageId":"m"}""".encodeToByteArray()))
         assertNull(NewMailPayload.parse("""{"v":1,"type":"calendar","accountId":"a","folder":"INBOX","count":1,"messageId":"m"}""".encodeToByteArray()))

@@ -52,7 +52,12 @@ class SettingsScreenshotTest {
 
     @Test
     fun notifications() = shot("notifications") {
-        NotificationsScreen(AccountsUiState(accounts = accounts, loading = false), object : AccountsActions {})
+        NotificationsScreen(
+            AccountsUiState(accounts = accounts, loading = false),
+            object : AccountsActions {},
+            PushUiState(PushAvailability.Ready, enabled = true, preview = io.selfhostr.plimail.core.push.NotificationPreview.Sender),
+            quiet = QuietHoursUiState(QuietHours(enabled = true, start = "22:00", end = "07:00"), loaded = true),
+        )
     }
 
     private val signatureList = listOf(SignatureItem("s1", "Travail", "Noé, Atelier Martin"), SignatureItem("s2", "Perso", "Noé"))
@@ -130,8 +135,11 @@ class SettingsScreenshotTest {
     fun lockNoPin() = shot("lock_no_pin") { LockSettingsScreen(LockSettingsUiState(), object : LockSettingsActions {}) }
 
     @Test
-    fun pinChange() = shot("pin_change") {
-        PinEditScreen(PinEditUiState(mode = PinEditMode.Change, current = "1234", pin = "56", error = PinFormError.Format), object : PinEditActions {})
+    fun lockPinTyped() = shot("lock_pin_typed") {
+        LockSettingsScreen(
+            LockSettingsUiState(lock = io.selfhostr.plimail.core.auth.LockSettings(hasPin = true, autoLockMinutes = 5), newPin = "56", pinError = PinFormError.CurrentWrong),
+            object : LockSettingsActions {},
+        )
     }
 
     @Test

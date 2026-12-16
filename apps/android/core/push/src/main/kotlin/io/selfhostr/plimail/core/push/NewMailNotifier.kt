@@ -17,7 +17,7 @@ import androidx.core.content.ContextCompat
  * "Nouveaux messages" channel. A tap opens the app on the message ([EXTRA_OPEN_MESSAGE_ID]).
  */
 class NewMailNotifier(private val context: Context) {
-    fun show(payload: NewMailPayload) {
+    fun show(payload: NewMailPayload, preview: NotificationPreview = NotificationPreview.Full) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -25,7 +25,7 @@ class NewMailNotifier(private val context: Context) {
         }
         val manager = NotificationManagerCompat.from(context)
         ensureChannel()
-        val notice = MailNotice.of(payload)
+        val notice = MailNotice.of(payload, preview)
         val res = context.resources
         val countTitle = if (notice.count == 1) {
             res.getString(R.string.push_new_message)

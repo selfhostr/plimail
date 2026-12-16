@@ -49,10 +49,6 @@ data object AppearanceDestination
 @Serializable
 data object LockSettingsDestination
 
-/** [mode] is a [PinEditMode] name. */
-@Serializable
-data class PinEditDestination(val mode: String)
-
 /**
  * Sessions et appareils. [afterRefusal]: opened by "Ce n'était pas moi" on the approval screen of a browser
  * sign-in (the app navigates here from the QR scan), which adds a line on what to do next.
@@ -106,10 +102,7 @@ fun NavGraphBuilder.settingsGraph(
         composable<SignatureEditDestination> { SignatureEditRoute(onDone = back) }
         composable<NotificationsDestination> { NotificationsRoute(onBack = back) }
         composable<AppearanceDestination> { AppearanceRoute(onBack = back) }
-        composable<LockSettingsDestination> {
-            LockSettingsRoute(onBack = back, onEditPin = { navController.navigate(PinEditDestination(it.name)) })
-        }
-        composable<PinEditDestination> { PinEditRoute(onDone = back) }
+        composable<LockSettingsDestination> { LockSettingsRoute(onBack = back) }
         composable<DevicesDestination> { DevicesRoute(onBack = back) }
         composable<PgpDestination> { PgpRoute(onBack = back) }
     }

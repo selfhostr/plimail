@@ -210,7 +210,8 @@ describe('api.route', () => {
       });
     const param = await app.request('/api/demo/items/a%00b', { headers: { cookie } });
     expect(param.status).toBe(400);
-    expect(await param.json()).toEqual({ error: 'Invalid params: id: NUL character not allowed' });
+    // The schema speaks first: a NUL only gets its own message in what the schemas let through.
+    expect(await param.json()).toEqual({ error: 'Invalid params: id: Invalid UUID' });
     // A query key the schema ignores is refused too: a handler may read the raw query.
     for (const q of ['tag=a%00', 'tag=a&tag=b%00', 'x%00=1', 'other=%00']) {
       const res = await app.request(`/api/demo/items/${ID}?${q}`, { headers: { cookie } });

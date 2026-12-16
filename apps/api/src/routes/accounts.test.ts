@@ -482,7 +482,9 @@ describe('accounts', () => {
       expect(await put({ bogus: 1 })).toBe('No valid fields to update');
       expect(await put({ icon: 'x' })).toBe('icon must be a single emoji');
       expect(await put({ name: 'a\nb' })).toBe('Name cannot contain control characters');
-      expect(await put({ sender_name: 'a\0b' })).toBe('Sender name cannot contain control characters');
+      expect(await put({ sender_name: 'a\rb' })).toBe('Sender name cannot contain control characters');
+      // A NUL is refused for every route before the handler (route.ts): Postgres cannot store it.
+      expect(await put({ sender_name: 'a\0b' })).toBe('Invalid body: NUL character not allowed');
       expect(await put({ signature_enabled: 'x' })).toBe('signature_enabled must be a boolean');
       expect(await put({ auto_cc_addresses: ['Bob <b@x.co>'] })).toBe(
         'Automatic Cc: "Bob <b@x.co>" is not a single email address (use name@example.com)',

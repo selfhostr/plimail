@@ -154,15 +154,6 @@ export function createApi(app: Hono<AppEnv>, deps: AppDeps, opts: CreateApiOptio
             throw err;
           }
         }
-        // A raw JSON body (a route with its own 400 messages) is checked for NUL too; an upload is bytes.
-        const checked = { ...raw };
-        if (ropts.rawBody && contract.body !== BinaryBody) {
-          checked.body = await readJsonBody(c).catch(() => undefined);
-        }
-        for (const part of ['params', 'query', 'body'] as const) {
-          const path = nulPath(checked[part]);
-          if (path) return invalid(c, part, nulError(path));
-        }
         const input: Record<InputPart, unknown> = { params: undefined, query: undefined, body: undefined };
         for (const part of ['params', 'query', 'body'] as const) {
           const schema = contract[part];
@@ -173,6 +164,16 @@ export function createApi(app: Hono<AppEnv>, deps: AppDeps, opts: CreateApiOptio
           const parsed = schema.safeParse(raw[part]);
           if (!parsed.success) return invalid(c, part, parsed.error);
           input[part] = parsed.data;
+        }
+        // What the schemas let through must hold no NUL either (a schema that refuses control characters
+        // keeps its own message). A raw JSON body is checked too; an upload is bytes and is left alone.
+        const checked = { ...raw };
+        if (ropts.rawBody && contract.body !== BinaryBody) {
+          checked.body = await readJsonBody(c).catch(() => undefined);
+        }
+        for (const part of ['params', 'query', 'body'] as const) {
+          const path = nulPath(checked[part]);
+          if (path) return invalid(c, part, nulError(path));
         }
         // A raw-body route reads its body itself: a token's request is checked on the JSON it holds all the same.
         const refused = await apiTokenInputRefusal(c, contract.id, () =>

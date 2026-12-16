@@ -272,6 +272,8 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
     const { draft, initial } = form;
     setFormError(null);
     let eventId: string | null = draft.eventId;
+    // What the reminders and the rule are written for, after the event itself.
+    let followUp: Scope = scope;
     try {
       if (!initial) {
         const body = createBody(draft, zone);
@@ -286,7 +288,15 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
         if (!body) return;
         // A change of reminders alone has nothing for this route to write.
         const nothing = scope === 'all' && Object.keys(body).every((k) => k === 'lang' || k === 'scope');
-        if (!nothing) finishWrite(await update.mutateAsync({ eventId: draft.eventId, body }));
+        if (!nothing) {
+          const done = await update.mutateAsync({ eventId: draft.eventId, body });
+          finishWrite(done);
+          // "This and the following" split the series: the edited occurrences are the new one's, all of it.
+          if (scope === 'following') {
+            eventId = done.eventId ?? eventId;
+            followUp = 'all';
+          }
+        }
       }
     } catch (err) {
       setFormError(writeError(err));
@@ -302,8 +312,8 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
         await setReminders.mutateAsync({
           eventId,
           reminders: draft.reminders,
-          scope,
-          recurrenceId: scope === 'all' ? null : draft.recurrenceId,
+          scope: followUp,
+          recurrenceId: followUp === 'all' ? null : draft.recurrenceId,
         });
       } catch {
         setNotice(tr.extraFailed);
@@ -317,8 +327,8 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
         await setRecurrence.mutateAsync({
           eventId,
           rule: toWire(draft.recurrence, ruleStart),
-          scope,
-          recurrenceId: scope === 'all' ? null : draft.recurrenceId,
+          scope: followUp,
+          recurrenceId: followUp === 'all' ? null : draft.recurrenceId,
         });
       } catch {
         setNotice(trc.extraFailed);

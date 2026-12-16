@@ -228,7 +228,7 @@ const EventFields = {
 export const CreateEventBody = z.object({ calendarId: Uuid, ...EventFields });
 export const UpdateEventBody = z.object({
   ...EventFields,
-  /** `this`, anything else means the whole series. */
+  /** `this`, `following` or `all` (absent); anything else is refused with 400 `scope_unsupported`. */
   scope: z.string().optional(),
   recurrenceId: z.string().nullish(),
   calendarId: Uuid.optional(),
@@ -533,7 +533,7 @@ export const calendarRoutes = defineRoutes([
     params: EventParams,
     body: z.object({
       reminders: z.array(Reminder).max(5),
-      /** `this`, anything else means the whole series. */
+      /** `this` or `all` (absent); anything else is refused with 400 `scope_unsupported`. */
       scope: z.string().optional(),
       recurrenceId: z.string().nullish(),
     }),
@@ -575,7 +575,8 @@ export const calendarRoutes = defineRoutes([
     params: EventParams,
     body: UpdateEventBody,
     responses: {
-      200: z.object({ ok: z.literal(true), ...MailResult }),
+      /** `eventId`: the new series a `following` edit split off, where the edited occurrences now are. */
+      200: z.object({ ok: z.literal(true), eventId: Uuid.optional(), ...MailResult }),
       400: CodedError,
       401: ErrorBody,
       403: CodedError,

@@ -1043,15 +1043,27 @@ describe('editing and deleting events', () => {
     expect(this_.status).toBe(400);
   });
 
-  it('takes any scope but this as the whole series', async () => {
-    const { eventId } = await withEvent({ uid: 'scope' });
+  it('refuses a scope it does not know rather than read it as the whole series', async () => {
+    const { eventId, href } = await withEvent({ uid: 'scope', extra: ['RRULE:FREQ=DAILY;COUNT=3'] });
+    const from = kit.deps.calendar.seen.length;
+    const unknown = { error: 'Unknown scope', code: 'scope_unsupported' };
     const res = await kit.call('PATCH', `/api/calendar/events/${eventId}`, {
       scope: 'series',
       summary: 'Renamed',
     });
-    expect(res.status).toBe(200);
-    const del = await kit.call('DELETE', `/api/calendar/events/${eventId}?scope=everything`);
-    expect(del.status).toBe(200);
+    expect(res.status).toBe(400);
+    expect(await json(res)).toEqual(unknown);
+    for (const scope of ['everything', 'Following', '']) {
+      const del = await kit.call('DELETE', `/api/calendar/events/${eventId}?scope=${scope}`);
+      expect(del.status).toBe(400);
+      expect(await json(del)).toEqual(unknown);
+    }
+    expect(writesSince(kit, from)).toEqual([]);
+    expect(kit.dav.events.has(new URL(href).pathname)).toBe(true);
+    // `all` said out loud is the whole series, as no scope is.
+    const all = await kit.call('PATCH', `/api/calendar/events/${eventId}`, { scope: 'all', summary: 'All' });
+    expect(all.status).toBe(200);
+    expect(await json(all)).toEqual({ ok: true });
   });
 
   it('404s for an unknown event and 403s for a read-only calendar', async () => {

@@ -18,10 +18,10 @@ const R = Object.fromEntries(calendarRoutes.map((r) => [r.id, r])) as {
 const eventNotFound = (c: Context<AppEnv>) => c.json({ error: 'Event not found' }, 404);
 
 /**
- * What the server accepts. `following` ("this event and the ones after it") is not implemented: a client that
- * sends that scope would have it read as the whole series by `updateEvent`, so it is told not to.
+ * What the server accepts. `following` ("this event and the ones after it"): `calendar.updateEvent` splits the
+ * series there and `calendar.deleteEvent` ends it there. This route and `setEventReminders` take no such scope.
  */
-export const RECURRENCE_SUPPORT = { rules: true, following: false, exceptions: true } as const;
+export const RECURRENCE_SUPPORT = { rules: true, following: true, exceptions: true } as const;
 
 export const registerCalendarRecurrenceRoutes: RouteModule = (api: Api) => {
   const { deps } = api;

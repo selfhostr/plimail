@@ -34,10 +34,10 @@ const starts = async (from: string, to: string) =>
   );
 
 describe('calendar.recurrenceSupport', () => {
-  it('says what the server writes: rules and exceptions, not "this and the following"', async () => {
+  it('says what the server writes: rules, "this and the following" and exceptions', async () => {
     kit = await createKit();
     const res = await kit.call('GET', '/api/calendar/recurrence-support');
-    expect(await json(res)).toEqual({ rules: true, following: false, exceptions: true });
+    expect(await json(res)).toEqual({ rules: true, following: true, exceptions: true });
   });
 });
 

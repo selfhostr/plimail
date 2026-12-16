@@ -20,6 +20,8 @@ import {
   roleOf,
   searchEvents,
   setEventReminders,
+  splitSeries,
+  truncateSeries,
 } from '@plimail/calendar';
 import { calendarRoutes } from '@plimail/contract';
 import { decrypt, encrypt } from '@plimail/core';
@@ -89,6 +91,17 @@ const FALLBACK_NAME_MAX = 100;
 const notFound = (c: Context<AppEnv>) => c.json({ error: 'Not found' }, 404);
 const bad = (c: Context<AppEnv>, error: string) => c.json({ error }, 400);
 const fail = (c: Context<AppEnv>, f: Failure) => c.json(f.body, f.status);
+
+/**
+ * Which occurrences of a series a write reaches: one, it and the ones after it, or all (absent). Null for
+ * anything else, which is refused rather than read as the whole series: a client that meant fewer
+ * occurrences would otherwise delete or rewrite them all.
+ */
+type Scope = 'this' | 'following' | 'all';
+const scopeOf = (raw: string | undefined): Scope | null =>
+  raw === undefined || raw === 'all' ? 'all' : raw === 'this' || raw === 'following' ? raw : null;
+const unsupportedScope = (c: Context<AppEnv>) =>
+  c.json({ error: 'Unknown scope', code: 'scope_unsupported' }, 400);
 
 /** At most `max` hits per user and minute, counted in memory (one API process). */
 function searchLimiter(now: () => number = Date.now) {
@@ -713,7 +726,9 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       const event = await writes.event(userId, params.eventId);
       if (!event) return c.json({ error: 'Event not found' }, 404);
       if (event.read_only) return fail(c, readOnly());
-      const scope = body.scope === 'this' ? 'this' : 'all';
+      const scope = scopeOf(body.scope);
+      // The occurrences after one belong to the series `calendar.updateEvent` split off: set on that one.
+      if (scope === null || scope === 'following') return unsupportedScope(c);
       const recurrenceId = body.recurrenceId ?? null;
       if (recurrenceId !== null && !RID_RE.test(recurrenceId)) return bad(c, 'Invalid occurrence');
       if (scope === 'this' && !recurrenceId) return bad(c, 'Editing one occurrence needs its id');
@@ -918,11 +933,15 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       const parsed = eventInput(body, { requireDates: false });
       if (parsed.error) return c.json(parsed.error, 400);
       const input = parsed.input as NonNullable<typeof parsed.input>;
-      const scope = body.scope === 'this' ? 'this' : 'all';
+      const scope = scopeOf(body.scope);
+      if (scope === null) return unsupportedScope(c);
       const recurrenceId = body.recurrenceId ?? null;
       if (recurrenceId !== null && !RID_RE.test(recurrenceId)) return bad(c, 'Invalid occurrence');
       if (scope === 'this' && (!recurrenceId || input.start === undefined)) {
         return bad(c, 'Editing one occurrence needs its id and dates');
+      }
+      if (scope === 'following' && !recurrenceId) {
+        return bad(c, 'Editing the following occurrences needs the id of the first');
       }
       const moveTo = body.calendarId && body.calendarId !== event.calendar_id ? body.calendarId : null;
       let target: CalendarForWrite | null = null;
@@ -963,7 +982,66 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
         } else {
           creds = await writes.credentialsFor(event);
         }
-        const ical = applyEdit(event.ical, input, { scope, recurrenceId, asAttendee });
+        if (scope === 'following') {
+          // A split makes a new series for the attendees: only the organizer can.
+          if (asAttendee) {
+            return c.json(
+              { error: 'Only the organizer can change when this happens', code: 'not_organizer_time' },
+              403,
+            );
+          }
+          const split = splitSeries(event.ical, input, { recurrenceId: recurrenceId as string });
+          // Null: the occurrence is the first, so the following ones are the whole series, edited below.
+          if (split) {
+            const home = target ?? { id: event.calendar_id, user_id: event.user_id, url: event.calendar_url };
+            const etag = await writes.versionOf(event, creds);
+            const put = await rt.client.putEvent(writes.hrefFor(home.url, split.uid), split.after, creds, {
+              create: true,
+            });
+            try {
+              await writes.putKeepingMarkers(event.href, split.before, creds, etag);
+            } catch (err) {
+              // The old series is as it was: the new one would double its occurrences from the split on.
+              try {
+                const made = put.etag ?? (await rt.client.getEvent(put.url, creds))?.etag;
+                await rt.client.deleteEvent(put.url, creds, { etag: made });
+              } catch (undo) {
+                deps.log.warn({ err: undo }, 'calendar: could not remove the new series of a failed split');
+              }
+              throw err;
+            }
+            await writes.storeFromServer(event.calendar_id, event.user_id, event.href, split.before, creds);
+            const eventId = await writes.storeFromServer(
+              home.id,
+              home.user_id,
+              put.url,
+              split.after,
+              creds,
+              put.etag,
+            );
+            // The old series' guests get it shortened; the new series is an invitation of its own (RFC 5546
+            // has no "this and future" every client reads), an update for those who were invited already.
+            const guests = inviteInfo(split.after).attendees;
+            const kept = guests.filter((e) => before.attendees.includes(e));
+            const added = guests.filter((e) => !before.attendees.includes(e));
+            const mailed = await writes.mailAfterWrite(
+              userId,
+              plan,
+              [
+                { to: before.attendees, method: 'REQUEST', ics: split.before, kind: 'update' },
+                { to: kept, method: 'REQUEST', ics: split.after, kind: 'update' },
+                { to: added, method: 'REQUEST', ics: split.after, kind: 'invite' },
+              ],
+              mailOptions(body),
+            );
+            return c.json({ ok: true as const, eventId, ...mailed }, 200);
+          }
+        }
+        const ical = applyEdit(event.ical, input, {
+          scope: scope === 'this' ? 'this' : 'all',
+          recurrenceId,
+          asAttendee,
+        });
         // An attendee's copy at another time would no longer be the meeting the organizer holds.
         if (asAttendee && eventTimes(ical) !== eventTimes(event.ical)) {
           return c.json(
@@ -1014,9 +1092,11 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       const event = await writes.event(userId, params.eventId);
       if (!event) return c.json({ error: 'Event not found' }, 404);
       if (event.read_only) return fail(c, readOnly());
-      const { scope, recurrenceId } = query;
+      const { recurrenceId } = query;
+      const scope = scopeOf(query.scope);
+      if (scope === null) return unsupportedScope(c);
       if (badZone(body)) return bad(c, 'Invalid time zone');
-      if (scope === 'this' && (typeof recurrenceId !== 'string' || !RID_RE.test(recurrenceId))) {
+      if (scope !== 'all' && (typeof recurrenceId !== 'string' || !RID_RE.test(recurrenceId))) {
         return bad(c, 'Invalid occurrence');
       }
       try {
@@ -1035,9 +1115,18 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
         } else {
           creds = await writes.credentialsFor(event);
         }
-        const remaining = scope === 'this' ? removeOccurrence(event.ical, recurrenceId as string) : null;
+        // `following` ends the series before the occurrence; nothing is left when it is the first one.
+        const remaining =
+          scope === 'this'
+            ? removeOccurrence(event.ical, recurrenceId as string)
+            : scope === 'following'
+              ? truncateSeries(event.ical, recurrenceId as string)
+              : null;
         const etag = await writes.versionOf(event, creds);
-        const cancelled = remaining && plan ? occurrenceOnly(event.ical, recurrenceId as string) : event.ical;
+        const cancelled =
+          remaining && plan && scope === 'this'
+            ? occurrenceOnly(event.ical, recurrenceId as string)
+            : event.ical;
         if (remaining) {
           await rt.client.putEvent(event.href, remaining, creds, { etag });
           await writes.storeFromServer(event.calendar_id, event.user_id, event.href, remaining, creds);
@@ -1048,7 +1137,10 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
         const mailed = await writes.mailAfterWrite(
           userId,
           plan,
-          [{ to: inviteInfo(cancelled).attendees, method: 'CANCEL', ics: cancelled, kind: 'cancel' }],
+          // A shortened series is sent as the update it is: few clients read a CANCEL with RANGE=THISANDFUTURE.
+          remaining && scope === 'following'
+            ? [{ to: inviteInfo(remaining).attendees, method: 'REQUEST', ics: remaining, kind: 'update' }]
+            : [{ to: inviteInfo(cancelled).attendees, method: 'CANCEL', ics: cancelled, kind: 'cancel' }],
           mailOptions(body),
         );
         return c.json({ ok: true as const, ...mailed }, 200);

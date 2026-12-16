@@ -185,6 +185,15 @@ function patchRow(row: unknown, byId: Map<string, FlagChange>): unknown {
       next[key] = value;
     }
   }
+  // A reply, a reply to all or a forward that left marks its original. The rows carry these fields as optional
+  // (absent reads as false), so a row without them still takes a mark that is set.
+  for (const key of ['is_answered', 'is_replied_all', 'is_forwarded'] as const) {
+    const value = change[key];
+    if (typeof value === 'boolean' && (r[key] ?? false) !== value) {
+      next ??= { ...r };
+      next[key] = value;
+    }
+  }
   // A labelling (`labels.apply`) sends the message's whole label list; a row from a server without labels has
   // no `labels` key and is left as it is.
   if (Array.isArray(change.labels) && 'labels' in r && !sameList(r.labels, change.labels)) {

@@ -12,13 +12,18 @@ import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.ui.ToastText
 import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.feature.maillist.data.FailReason
+import io.selfhostr.plimail.feature.maillist.data.FaviconCache
+import io.selfhostr.plimail.feature.maillist.data.FaviconSource
 import io.selfhostr.plimail.feature.maillist.data.FolderKind
 import io.selfhostr.plimail.feature.maillist.data.MailAction
 import io.selfhostr.plimail.feature.maillist.data.MailFailure
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import io.selfhostr.plimail.feature.maillist.data.MailRow
 import io.selfhostr.plimail.feature.maillist.data.Mailbox
+import io.selfhostr.plimail.feature.maillist.data.faviconDomain
 import io.selfhostr.plimail.feature.maillist.data.kind
+import io.selfhostr.plimail.feature.maillist.data.ownAddresses
+import io.selfhostr.plimail.feature.maillist.data.sortedForDisplay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -40,17 +45,20 @@ fun interface MailClock {
     fun now(): ZonedDateTime
 }
 
-/** The list's title: « Toutes les boîtes », or the folder shown. */
+/** What the list shows, in small under the search (iOS `InboxView.title`). */
 sealed interface InboxTitle {
     data object Unified : InboxTitle
+
+    /** One account's inbox: its name. */
+    data class Account(val name: String) : InboxTitle
     data class Folder(val kind: FolderKind) : InboxTitle
 
     /** The messages of one label, in every account. */
     data class Label(val name: String) : InboxTitle
 }
 
-/** An account pill of the header (Inbox.dc.html): its two letters on its colour. */
-data class AccountChip(val id: String, val initials: String, val color: Long)
+/** An account of the header's chips (its name) and of the mailboxes (its two letters on its colour). */
+data class AccountChip(val id: String, val initials: String, val color: Long, val name: String = initials)
 
 /** A row of the list, ready to draw. */
 data class MessageItem(
@@ -72,9 +80,25 @@ data class MessageItem(
     val labelIds: List<String> = emptyList(),
     /** Those of them the user still has, to draw as chips. */
     val labels: List<LabelOption> = emptyList(),
+    /** What the row names: the sender, or who the user's own mail went to (iOS `listName`). */
+    val name: String = sender,
+    /** The row names the recipients: « À : … » and the first one's icon. */
+    val toRecipients: Boolean = false,
+    /** The domain whose icon the avatar shows; null draws the initial. */
+    val faviconDomain: String? = null,
+    val accountId: String = "",
 ) {
-    val initial: String get() = sender.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
+    val initial: String get() = name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
 }
+
+/** A folder the selection can move to. */
+data class MoveTarget(val accountId: String, val path: String, val kind: FolderKind)
+
+/** The folders of one account in the move picker; [header] names the account when several are listed. */
+data class MoveSection(val accountId: String, val header: String?, val targets: List<MoveTarget>)
+
+/** « Déplacer vers » (iOS `MoveSheet`): the selection's account first, then the user's other accounts. */
+data class MovePicker(val sections: List<MoveSection>, val loading: Boolean)
 
 /** A toast at the bottom of the list. */
 /** What the list says on its own (« Annuler » after an action is the app's `UndoCenter`). */
@@ -100,7 +124,19 @@ data class InboxUiState(
     val loadingMore: Boolean = false,
     val endReached: Boolean = true,
     val selection: Set<String> = emptySet(),
+    /** Selecting, maybe with nothing chosen (« Tout désélectionner » keeps the selection open, as on iOS). */
+    val selectionMode: Boolean = false,
     val notice: Notice? = null,
+    /** The phone has no network: the list is the one it kept. */
+    val offline: Boolean = false,
+    /** The server did not give a newer list: the one on screen is what was kept, or nothing. */
+    val stale: Boolean = false,
+    /** « Tout marquer comme lu » is offered: the list is one folder per account (not a label). */
+    val canMarkAll: Boolean = false,
+    /** The confirmation of « Tout marquer comme lu » is open. */
+    val confirmMarkAll: Boolean = false,
+    /** « Déplacer vers » is open. */
+    val movePicker: MovePicker? = null,
     /** The user's labels, for the picker. */
     val allLabels: List<LabelOption> = emptyList(),
     /** The labels picker is open: the label ids of each selected message. */
@@ -108,7 +144,13 @@ data class InboxUiState(
     /** The folder shown is a junk folder: the selection bar offers « Pas un spam » instead of « Indésirable ». */
     val inJunk: Boolean = false,
 ) {
-    val selecting: Boolean get() = selection.isNotEmpty()
+    val selecting: Boolean get() = selectionMode || selection.isNotEmpty()
+
+    /** Every row is selected: the header offers « Tout désélectionner ». */
+    val allSelected: Boolean get() = rows.isNotEmpty() && rows.all { it.id in selection }
+
+    /** « Déplacer » needs the selection in one account (its folders are listed first). */
+    val selectionOneAccount: Boolean get() = rows.filter { it.id in selection }.map { it.accountId }.distinct().size == 1
 
     /** The selection bar marks as read while any selected row is unread, else as unread. */
     val selectionHasUnread: Boolean get() = rows.any { it.id in selection && it.unread }
@@ -126,10 +168,20 @@ interface InboxActions {
     fun loadMore() {}
     fun open(item: MessageItem) {}
     fun toggleRead(id: String) {}
+    fun toggleStar(id: String) {}
     fun archive(id: String) {}
     fun trash(id: String) {}
+    fun junk(id: String) {}
+    fun notSpam(id: String) {}
     fun select(id: String) {}
+    fun toggleSelectAll() {}
     fun clearSelection() {}
+    fun askMarkAllRead() {}
+    fun confirmMarkAllRead() {}
+    fun dismissMarkAllRead() {}
+    fun moveSelection() {}
+    fun moveTo(target: MoveTarget) {}
+    fun closeMove() {}
     fun readSelection() {}
     fun starSelection() {}
     fun archiveSelection() {}
@@ -149,9 +201,20 @@ private data class Local(
     val loading: Boolean = false,
     val refreshing: Boolean = false,
     val loadingMore: Boolean = false,
-    val selection: Set<String> = emptySet(),
+    /** null: not selecting. */
+    val selection: Set<String>? = null,
     val notice: Notice? = null,
     val labelPicker: Boolean = false,
+    val stale: Boolean = false,
+    val confirmMarkAll: Boolean = false,
+    val moving: Boolean = false,
+)
+
+private data class Meta(
+    val accounts: List<AccountWithAliases>?,
+    val folders: Map<String, List<MailFolder>>,
+    val labels: List<MailLabel>,
+    val online: Boolean,
 )
 
 @HiltViewModel
@@ -159,7 +222,10 @@ class InboxViewModel @Inject constructor(
     private val repo: MailRepository,
     private val clock: MailClock,
     private val undoCenter: UndoCenter,
+    favicons: FaviconCache? = null,
 ) : ViewModel() {
+    /** Where the rows get their senders' icons. */
+    val favicons: FaviconSource? = favicons
     private val local = MutableStateFlow(Local())
     private var noticeJob: Job? = null
 
@@ -167,26 +233,37 @@ class InboxViewModel @Inject constructor(
         repo.current,
         repo.pages,
         combine(repo.hidden, undoCenter.hidden) { a, b -> a + b },
-        combine(repo.accounts, repo.folders, repo.labels, ::Triple),
+        combine(repo.accounts, repo.folders, repo.labels, repo.online, ::Meta),
         local,
-    ) { mailbox, pages, hidden, (accounts, folders, labels), l ->
+    ) { mailbox, pages, hidden, meta, l ->
+        val (accounts, folders, labels, online) = meta
         val page = pages[mailbox]
         val byId = labels.associate { it.id to it.toOption() }
-        val rows = page?.rows.orEmpty().filter { it.id !in hidden }.map { it.toItem(clock.now(), mailbox !is Mailbox.Folder, byId) }
+        val own = ownAddresses(accounts)
+        val sentBox = sentBox(mailbox, folders)
+        val rows = page?.rows.orEmpty().filter { it.id !in hidden }
+            .map { it.toItem(clock.now(), mailbox !is Mailbox.Folder, byId, own, sentBox) }
         val ids = rows.mapTo(HashSet()) { it.id }
+        val selection = l.selection?.filterTo(HashSet()) { it in ids }
         InboxUiState(
-            title = titleOf(mailbox, folders),
-            selectedAccount = (mailbox as? Mailbox.Folder)?.accountId,
+            title = titleOf(mailbox, folders, accounts),
+            selectedAccount = (mailbox as? Mailbox.Folder)?.takeIf { it.isInbox }?.accountId,
             accounts = accounts.orEmpty().map { it.toChip() },
             rows = rows,
             loading = l.loading && page == null,
             refreshing = l.refreshing,
             loadingMore = l.loadingMore,
             endReached = page?.endReached ?: true,
-            selection = l.selection.filterTo(HashSet()) { it in ids },
+            selection = selection.orEmpty(),
+            selectionMode = selection != null,
             notice = l.notice,
+            offline = !online,
+            stale = l.stale,
+            canMarkAll = mailbox !is Mailbox.Label,
+            confirmMarkAll = l.confirmMarkAll,
+            movePicker = if (l.moving && selection != null) movePicker(rows.filter { it.id in selection }, mailbox, accounts, folders) else null,
             allLabels = labels.map { it.toOption() },
-            labelPicker = if (l.labelPicker) rows.filter { it.id in l.selection }.map { it.labelIds } else null,
+            labelPicker = if (l.labelPicker) rows.filter { it.id in l.selection.orEmpty() }.map { it.labelIds } else null,
             inJunk = (mailbox as? Mailbox.Folder)?.let { f -> folders[f.accountId]?.find { it.path == f.path }?.kind() == FolderKind.Junk } == true,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, InboxUiState())
@@ -194,7 +271,7 @@ class InboxViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             repo.current.collectLatest { mailbox ->
-                local.update { it.copy(selection = emptySet(), loading = true) }
+                local.update { it.copy(selection = null, moving = false, confirmMarkAll = false, loading = true) }
                 load { repo.loadFirst(mailbox) }
                 local.update { it.copy(loading = false) }
             }
@@ -261,7 +338,14 @@ class InboxViewModel @Inject constructor(
         val mailbox = repo.current.value
         viewModelScope.launch {
             local.update { it.copy(loadingMore = true) }
-            load { repo.loadMore(mailbox) }
+            // A next page that does not come says so in a toast; the list on screen stays up to date.
+            try {
+                repo.loadMore(mailbox)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (repo.online.value) show(Notice.Offline)
+            }
             local.update { it.copy(loadingMore = false) }
         }
     }
@@ -280,15 +364,90 @@ class InboxViewModel @Inject constructor(
         undoCenter.offer(text) { viewModelScope.launch { repo.setRead(ids, !read) } }
     }
 
+    /** The star of one row, at once; a refusal puts it back and says so. */
+    fun toggleStar(id: String) {
+        val row = state.value.rows.find { it.id == id } ?: return
+        val starred = !row.starred
+        if (refusedOffline(if (starred) MailAction.Star else MailAction.Unstar, 1)) return
+        viewModelScope.launch { repo.setStarred(listOf(id), starred) }
+    }
+
     fun archive(id: String) = archive(listOf(id))
 
     fun trash(id: String) = trash(listOf(id))
 
-    fun select(id: String) = local.update {
-        it.copy(selection = if (id in it.selection) it.selection - id else it.selection + id)
+    fun junk(id: String) = junk(listOf(id))
+
+    fun notSpam(id: String) {
+        if (refusedOffline(MailAction.NotSpam, 1)) return
+        undoCenter.hold(ToastText(R.string.mail_done_not_spam_one, R.string.mail_done_not_spam_many, 1), listOf(id)) { repo.notSpam(listOf(id)) }
     }
 
-    fun clearSelection() = local.update { it.copy(selection = emptySet(), labelPicker = false) }
+    /** A long press or a tap on an avatar starts the selection with the row; then a tap adds or takes it out. */
+    fun select(id: String) = local.update {
+        val now = it.selection
+        it.copy(selection = when {
+            now == null -> setOf(id)
+            id in now -> now - id
+            else -> now + id
+        })
+    }
+
+    /** « Tout sélectionner », or « Tout désélectionner » when every row is: the selection stays open. */
+    fun toggleSelectAll() {
+        val s = state.value
+        local.update { it.copy(selection = if (s.allSelected) emptySet() else s.rows.mapTo(HashSet()) { r -> r.id }) }
+    }
+
+    fun clearSelection() = local.update { it.copy(selection = null, labelPicker = false, moving = false) }
+
+    fun askMarkAllRead() {
+        if (state.value.canMarkAll) local.update { it.copy(confirmMarkAll = true) }
+    }
+
+    fun dismissMarkAllRead() = local.update { it.copy(confirmMarkAll = false) }
+
+    /**
+     * « Tout marquer comme lu » (iOS `markAllRead`): the whole folders the list shows, one per account, not only the
+     * rows loaded. Those turn read at once and come back if no call took.
+     */
+    fun confirmMarkAllRead() {
+        local.update { it.copy(confirmMarkAll = false) }
+        if (refusedOffline(MailAction.MarkAllRead, 1)) return
+        val mailbox = repo.current.value
+        val targets = when (mailbox) {
+            Mailbox.Unified -> repo.accounts.value.orEmpty().map { it.id to "INBOX" }
+            is Mailbox.Folder -> listOf(mailbox.accountId to mailbox.path)
+            is Mailbox.Label -> return
+        }
+        local.update { it.copy(selection = null) }
+        viewModelScope.launch {
+            repo.markAllRead(mailbox, targets)
+            load { repo.loadFirst(mailbox) }
+        }
+    }
+
+    /** « Déplacer »: the picker lists the folders of the selection's account, then those of the other accounts. */
+    fun moveSelection() {
+        val s = state.value
+        if (s.selection.isEmpty() || !s.selectionOneAccount || refusedOffline(MailAction.Move, s.selection.size)) return
+        local.update { it.copy(moving = true) }
+        viewModelScope.launch {
+            repo.accounts.value.orEmpty().filter { it.id !in repo.folders.value }.forEach { a -> quietly { repo.refreshFolders(a.id) } }
+        }
+    }
+
+    fun closeMove() = local.update { it.copy(moving = false) }
+
+    /** Held for the undo window like an archive, then `mail.bulkMove` (or `bulkMoveToAccount` for another account). */
+    fun moveTo(target: MoveTarget) {
+        local.update { it.copy(moving = false) }
+        val ids = takeSelection() ?: return
+        if (refusedOffline(MailAction.Move, ids.size)) return
+        undoCenter.hold(ToastText(R.string.mail_done_moved_one, R.string.mail_done_moved_many, ids.size), ids) {
+            repo.move(ids, target.accountId, target.path)
+        }
+    }
 
     fun readSelection() {
         val ids = takeSelection() ?: return
@@ -330,7 +489,8 @@ class InboxViewModel @Inject constructor(
 
     /** « Étiquettes »: the picker opens on the selection, which stays until it is closed. */
     fun labelSelection() {
-        if (local.value.selection.isEmpty() || refusedOffline(MailAction.Label, local.value.selection.size)) return
+        val chosen = local.value.selection.orEmpty()
+        if (chosen.isEmpty() || refusedOffline(MailAction.Label, chosen.size)) return
         viewModelScope.launch { quietly { repo.refreshLabels() } }
         local.update { it.copy(labelPicker = true) }
     }
@@ -380,7 +540,7 @@ class InboxViewModel @Inject constructor(
     /** The selected ids in list order, and the selection cleared; null when nothing was selected. */
     private fun takeSelection(): List<String>? {
         // The selection as last set (not as last drawn), in list order.
-        val selected = local.value.selection
+        val selected = local.value.selection.orEmpty()
         val ids = state.value.rows.map { it.id }.filter { it in selected }
         clearSelection()
         return ids.ifEmpty { null }
@@ -395,16 +555,20 @@ class InboxViewModel @Inject constructor(
         }
     }
 
+    /** A read that failed leaves what was kept on screen, under the banner that says it is not up to date. */
     private suspend fun load(block: suspend () -> Unit) {
         try {
             block()
+            local.update { it.copy(stale = false) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            // Without network the banner already says so.
-            if (repo.online.value) show(Notice.Offline)
+            local.update { it.copy(stale = true) }
         }
     }
+
+    /** Pull to refresh after a failure, and « Réessayer » of the empty list. */
+    fun retry() = refresh()
 
     private suspend fun quietly(block: suspend () -> Unit) {
         try {
@@ -421,16 +585,50 @@ class InboxViewModel @Inject constructor(
     }
 }
 
-private fun titleOf(mailbox: Mailbox, folders: Map<String, List<MailFolder>>): InboxTitle = when (mailbox) {
+/** An account's INBOX stands for the account: its chip is lit and its name is the title, as iOS's `.account`. */
+private val Mailbox.Folder.isInbox: Boolean get() = path.equals("INBOX", ignoreCase = true)
+
+/** The list is a Sent or Drafts folder: every row names its recipients. */
+private fun sentBox(mailbox: Mailbox, folders: Map<String, List<MailFolder>>): Boolean {
+    val f = mailbox as? Mailbox.Folder ?: return false
+    val kind = folders[f.accountId]?.find { it.path == f.path }?.kind()
+    return kind == FolderKind.Sent || kind == FolderKind.Drafts
+}
+
+/** What the picker lists for [selected] (one account): its folders but the current one, then the other accounts'. */
+private fun movePicker(
+    selected: List<MessageItem>,
+    mailbox: Mailbox,
+    accounts: List<AccountWithAliases>?,
+    folders: Map<String, List<MailFolder>>,
+): MovePicker? {
+    val own = selected.firstOrNull()?.accountId ?: return null
+    val current = (mailbox as? Mailbox.Folder)?.path ?: "INBOX"
+    fun targets(accountId: String, skip: String?) = folders[accountId].orEmpty().sortedForDisplay()
+        .filter { it.synced != false && !it.noSelect && it.path != skip }
+        .map { MoveTarget(accountId, it.path, it.kind()) }
+    val others = accounts.orEmpty().filter { it.id != own }.mapNotNull { a ->
+        targets(a.id, null).takeIf { it.isNotEmpty() }?.let { MoveSection(a.id, a.header(), it) }
+    }
+    val ownAccount = accounts.orEmpty().find { it.id == own }
+    val first = MoveSection(own, if (others.isNotEmpty()) ownAccount?.header() else null, targets(own, current))
+    return MovePicker(listOf(first).filter { it.targets.isNotEmpty() } + others, loading = folders[own] == null)
+}
+
+private fun AccountWithAliases.header() = if (name.isBlank()) emailAddress else "$name · $emailAddress"
+
+private fun titleOf(mailbox: Mailbox, folders: Map<String, List<MailFolder>>, accounts: List<AccountWithAliases>?): InboxTitle = when (mailbox) {
     Mailbox.Unified -> InboxTitle.Unified
     is Mailbox.Label -> InboxTitle.Label(mailbox.name)
-    is Mailbox.Folder -> InboxTitle.Folder(
+    is Mailbox.Folder -> accounts?.find { it.id == mailbox.accountId }?.takeIf { mailbox.isInbox }
+        ?.let { InboxTitle.Account(it.name.ifBlank { it.emailAddress }) } ?: InboxTitle.Folder(
         folders[mailbox.accountId]?.find { it.path == mailbox.path }?.kind()
             ?: if (mailbox.path.equals("INBOX", ignoreCase = true)) FolderKind.Inbox else FolderKind.Other(mailbox.path),
     )
 }
 
-internal fun AccountWithAliases.toChip() = AccountChip(id, initialsOf(name.ifBlank { emailAddress }), parseColor(color) ?: DEFAULT_COLOR)
+internal fun AccountWithAliases.toChip() =
+    AccountChip(id, initialsOf(name.ifBlank { emailAddress }), parseColor(color) ?: DEFAULT_COLOR, name.ifBlank { emailAddress })
 
 /** `Noé Rochat` gives `NR`, `hello@exemple.ch` gives `HE`. */
 internal fun initialsOf(label: String): String {
@@ -446,9 +644,19 @@ internal fun MailLabel.toOption() = LabelOption(id, name, parseLabelColor(color)
 
 private const val DEFAULT_COLOR = 0xFF7DA9FFL
 
-/** A row ready to draw, at [now]; [unified] adds the account's colour (rows of several accounts mix). */
-internal fun MailRow.toItem(now: ZonedDateTime, unified: Boolean, labelsById: Map<String, LabelOption> = emptyMap()): MessageItem {
+/**
+ * A row ready to draw, at [now]; [unified] adds the account's colour (rows of several accounts mix). The user's own
+ * mail ([own] addresses, or any row of a Sent or Drafts folder, [sentBox]) names its recipients.
+ */
+internal fun MailRow.toItem(
+    now: ZonedDateTime,
+    unified: Boolean,
+    labelsById: Map<String, LabelOption> = emptyMap(),
+    own: Set<String> = emptySet(),
+    sentBox: Boolean = false,
+): MessageItem {
     val date = parseDate(date, now.zone)
+    val recipients = listRecipients(own, sentBox)
     return MessageItem(
         id = id,
         threadId = threadId,
@@ -464,5 +672,9 @@ internal fun MailRow.toItem(now: ZonedDateTime, unified: Boolean, labelsById: Ma
         accountColor = if (unified) parseColor(accountColor) else null,
         labelIds = labels,
         labels = labels.mapNotNull { labelsById[it] },
+        name = listName(own, sentBox),
+        toRecipients = recipients != null,
+        faviconDomain = faviconDomain(if (recipients != null) recipients.firstOrNull()?.email else fromEmail),
+        accountId = accountId,
     )
 }

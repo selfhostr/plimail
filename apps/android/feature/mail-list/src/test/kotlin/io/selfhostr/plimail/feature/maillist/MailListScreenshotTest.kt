@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
+import io.selfhostr.plimail.core.designsystem.LabelOption
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.feature.maillist.data.FolderKind
 import io.selfhostr.plimail.feature.maillist.data.Mailbox
@@ -35,10 +36,9 @@ class MailListScreenshotTest {
     }
 
     private val accounts = listOf(
-        AccountChip(ACCOUNT_A, "NO", 0xFF7DA9FF),
-        AccountChip(ACCOUNT_B, "HE", 0xFF2FD17C),
-        AccountChip("c", "AD", 0xFFF2B033),
-        AccountChip("d", "LA", 0xFFC9A8FF),
+        AccountChip(ACCOUNT_A, "NO", 0xFF7DA9FF, "Noé"),
+        AccountChip(ACCOUNT_B, "HE", 0xFF2FD17C, "Hello"),
+        AccountChip("c", "AD", 0xFFF2B033, "Admin"),
     )
 
     private fun item(
@@ -47,64 +47,70 @@ class MailListScreenshotTest {
         time: ListTime,
         subject: String,
         preview: String?,
-        today: Boolean,
         unread: Boolean = false,
         count: Int = 1,
         starred: Boolean = false,
         attachments: Boolean = false,
-        color: Long? = 0xFF7DA9FF,
-    ) = MessageItem(id, null, sender, subject, preview, time, today, unread, starred, attachments, count, color)
-
-    private val rows = listOf(
-        item("1", "Camille Rochat", ListTime.Clock("10:42"), "Réunion de jeudi", "Bonjour, je vous propose de décaler à 14 h…", true, unread = true, count = 3),
-        item("2", "Banque Raiffeisen", ListTime.Clock("09:15"), "Votre relevé de novembre", "Votre relevé est disponible dans l’e-banking.", true, unread = true, attachments = true, color = 0xFF2FD17C),
-        item("3", "Léa Martin", ListTime.Clock("08:03"), "Re: Photos du week-end", "Merci ! Je vous envoie le reste ce soir.", true, starred = true),
-        item("4", "Swiss Post", ListTime.Clock("07:30"), "Votre colis arrive demain", "Suivi de l’envoi 99.00.1234…", true, color = 0xFFF2B033),
-        item("5", "GitHub", ListTime.Yesterday, "[selfhostr/plimail] PR #430 prête", "Alex a demandé votre relecture.", false),
-        item("6", "Mathieu", ListTime.Day("Lun."), "Contrat QR code poussé", null, false),
+        account: String = ACCOUNT_A,
+        to: Boolean = false,
+    ) = MessageItem(
+        id, null, sender, subject, preview, time, today = true, unread = unread, starred = starred, attachments = attachments,
+        count = count, accountColor = null, toRecipients = to, accountId = account,
     )
 
-    private val inbox = InboxUiState(accounts = accounts, rows = rows, endReached = true)
+    private val rows = listOf(
+        item("1", "Camille Rochat", ListTime.Clock("10:42"), "Réunion de jeudi", "Bonjour, je vous propose de décaler à 14 h…", unread = true, count = 3),
+        item("2", "Banque Raiffeisen", ListTime.Clock("09:15"), "Votre relevé de novembre", "Votre relevé est disponible dans l’e-banking.", unread = true, attachments = true, account = ACCOUNT_B),
+        item("3", "Léa Martin", ListTime.Clock("08:03"), "Re: Photos du week-end", "Merci ! Je vous envoie le reste ce soir.", starred = true),
+        item("4", "Mathieu, Sophie +2", ListTime.Yesterday, "Ordre du jour", "Voici les points pour lundi.", to = true),
+        item("5", "GitHub", ListTime.Day("Lun."), "[selfhostr/plimail] PR #430 prête", "Alex a demandé votre relecture.", account = ACCOUNT_B),
+        item("6", "Swiss Post", ListTime.Day("12 nov."), "Votre colis arrive demain", "Suivi de l’envoi 99.00.1234…"),
+    )
+
+    private val inbox = InboxUiState(accounts = accounts, rows = rows, endReached = true, title = InboxTitle.Unified)
 
     @Test
     fun inbox() = shot("inbox") { InboxScreen(inbox, object : InboxActions {}) }
 
     @Test
-    fun inboxFolder() = shot("inbox_folder") {
+    fun inboxAccount() = shot("inbox_account") {
         InboxScreen(
-            inbox.copy(
-                title = InboxTitle.Folder(FolderKind.Inbox),
-                selectedAccount = ACCOUNT_A,
-                rows = rows.map { it.copy(accountColor = null) },
-                notice = Notice.SyncLimited,
-            ),
+            inbox.copy(title = InboxTitle.Account("Noé"), selectedAccount = ACCOUNT_A, stale = true, notice = Notice.SyncLimited),
             object : InboxActions {},
         )
     }
 
     @Test
     fun inboxSelection() = shot("inbox_selection") {
-        InboxScreen(inbox.copy(selection = setOf("1", "3")), object : InboxActions {})
+        InboxScreen(inbox.copy(selection = setOf("1", "3"), canMarkAll = true), object : InboxActions {})
     }
 
     @Test
     fun inboxEmpty() = shot("inbox_empty") { InboxScreen(InboxUiState(accounts = accounts.take(1)), object : InboxActions {}) }
 
     @Test
+    fun search() = shot("search") {
+        SearchScreen(
+            SearchUiState(query = "facture", results = rows.take(3), accounts = accounts, recents = listOf("loyer", "billets de train")),
+            onBack = {}, onQuery = {}, onSubmit = {}, onFilter = {}, onRecent = {}, onOpen = {},
+        )
+    }
+
+    @Test
     fun mailboxes() = shot("mailboxes") {
-        fun f(path: String, kind: FolderKind, unread: Int = 0, depth: Int = 0) = FolderItem(path, kind, unread, depth, true)
+        fun f(path: String, kind: FolderKind, unread: Int = 0) = FolderItem(path, kind, unread, 0, true)
         MailboxesScreen(
             MailboxesUiState(
                 unreadTotal = 5,
                 loading = false,
-                current = Mailbox.Unified,
+                current = Mailbox.Folder(ACCOUNT_A, "INBOX"),
                 sections = listOf(
                     AccountSection(
                         accounts[0], "noe@exemple.ch", error = false,
                         folders = listOf(
                             f("INBOX", FolderKind.Inbox, 3), f("Drafts", FolderKind.Drafts), f("Sent", FolderKind.Sent),
-                            f("Archive", FolderKind.Archive), f("Trash", FolderKind.Trash),
-                            f("Projets", FolderKind.Other("Projets")), f("Projets/2026", FolderKind.Other("2026"), 1, depth = 1),
+                            f("Archive", FolderKind.Archive), f("Junk", FolderKind.Junk), f("Trash", FolderKind.Trash),
+                            f("Projets", FolderKind.Other("Projets"), 1),
                         ),
                         hidden = listOf(f("Vieux", FolderKind.Other("Vieux")), f("Listes", FolderKind.Other("Listes"))),
                         showHidden = false, loading = false,
@@ -115,6 +121,7 @@ class MailListScreenshotTest {
                         hidden = emptyList(), showHidden = false, loading = false,
                     ),
                 ),
+                labels = listOf(LabelOption("l1", "Factures", 0xFFFF8800), LabelOption("l2", "Travail", 0xFF3366FF)),
             ),
             object : MailboxesActions {},
         )

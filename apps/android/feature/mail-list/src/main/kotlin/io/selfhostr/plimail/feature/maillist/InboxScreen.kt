@@ -1,42 +1,54 @@
 package io.selfhostr.plimail.feature.maillist
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -45,37 +57,35 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.selfhostr.plimail.core.designsystem.FontSize
-import io.selfhostr.plimail.core.designsystem.LabelChips
+import io.selfhostr.plimail.core.designsystem.FloatingButton
 import io.selfhostr.plimail.core.designsystem.LabelPickerSheet
+import io.selfhostr.plimail.core.designsystem.LocalShellChrome
 import io.selfhostr.plimail.core.designsystem.MainTab
-import io.selfhostr.plimail.core.designsystem.PlimailIcons
 import io.selfhostr.plimail.core.designsystem.MainTabBar
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
-import io.selfhostr.plimail.core.designsystem.Radius
-import io.selfhostr.plimail.core.designsystem.Size
-import io.selfhostr.plimail.core.designsystem.Space
+import io.selfhostr.plimail.core.designsystem.SearchCapsule
 import io.selfhostr.plimail.core.designsystem.Symbols
+import io.selfhostr.plimail.core.designsystem.reportsScroll
 import io.selfhostr.plimail.feature.maillist.data.FailReason
+import io.selfhostr.plimail.feature.maillist.data.FaviconSource
 import io.selfhostr.plimail.feature.maillist.data.MailAction
 
 /** A message the list opens: the reader takes the row's id, and its thread when it has several messages. */
@@ -101,12 +111,18 @@ fun InboxRoute(
         override fun open(item: MessageItem) {
             viewModel.opened(item.id)
             // The reader lists the conversation only when there is one, as the web does.
-            onOpenMessage(OpenMessage(item.id, item.threadId.takeIf { item.count > 1 }, unified = viewModel.state.value.selectedAccount == null))
+            val title = viewModel.state.value.title
+            val unified = title == InboxTitle.Unified || title is InboxTitle.Label
+            onOpenMessage(OpenMessage(item.id, item.threadId.takeIf { item.count > 1 }, unified = unified))
         }
         override fun toggleRead(id: String) = viewModel.toggleRead(id)
+        override fun toggleStar(id: String) = viewModel.toggleStar(id)
         override fun archive(id: String) = viewModel.archive(id)
         override fun trash(id: String) = viewModel.trash(id)
+        override fun junk(id: String) = viewModel.junk(id)
+        override fun notSpam(id: String) = viewModel.notSpam(id)
         override fun select(id: String) = viewModel.select(id)
+        override fun toggleSelectAll() = viewModel.toggleSelectAll()
         override fun clearSelection() = viewModel.clearSelection()
         override fun readSelection() = viewModel.readSelection()
         override fun starSelection() = viewModel.starSelection()
@@ -117,203 +133,203 @@ fun InboxRoute(
         override fun labelSelection() = viewModel.labelSelection()
         override fun applyLabels(add: List<String>, remove: List<String>) = viewModel.applyLabels(add, remove)
         override fun closeLabels() = viewModel.closeLabels()
+        override fun askMarkAllRead() = viewModel.askMarkAllRead()
+        override fun confirmMarkAllRead() = viewModel.confirmMarkAllRead()
+        override fun dismissMarkAllRead() = viewModel.dismissMarkAllRead()
+        override fun moveSelection() = viewModel.moveSelection()
+        override fun moveTo(target: MoveTarget) = viewModel.moveTo(target)
+        override fun closeMove() = viewModel.closeMove()
         override fun undo() = viewModel.undo()
         override fun dismissNotice() = viewModel.dismissNotice()
         override fun compose() = onCompose()
         override fun search() = onSearch()
     }
-    InboxScreen(state, actions, onTab)
+    InboxScreen(state, actions, onTab, viewModel.favicons)
 }
 
-/** The mail list of the mobile mockup Inbox, with the gestures of its README. */
+/**
+ * Courrier (iOS `InboxView`): the Gmail-like capsule (the menu opens Boîtes, a tap the search), what is shown in small
+ * under it, the account chips, then the rows. The capsule and the chips give way while the list is read downward,
+ * and always come back for a selection. « Nouveau message » and the bar are hidden while selecting, where the
+ * selection's bar takes the bottom. Pull down: sync.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun InboxScreen(state: InboxUiState, actions: InboxActions, onTab: (MainTab) -> Unit = {}) {
+fun InboxScreen(
+    state: InboxUiState,
+    actions: InboxActions,
+    onTab: (MainTab) -> Unit = {},
+    favicons: FaviconSource? = null,
+) {
     val colors = PlimailTheme.colors
+    val chrome = LocalShellChrome.current
+    val showsHeader = state.selecting || !chrome.scrolledDown
     BackHandler(enabled = state.selecting) { actions.clearSelection() }
     state.labelPicker?.let { current ->
         LabelPickerSheet(state.allLabels, current, onApply = actions::applyLabels, onDismiss = actions::closeLabels)
     }
-    Column(Modifier.fillMaxSize().background(colors.canvas)) {
-        Column(Modifier.statusBarsPadding()) {
-            if (state.selecting) SelectionBar(state, actions) else Header(state, actions)
+    if (state.confirmMarkAll) MarkAllDialog(titleText(state.title), actions::confirmMarkAllRead, actions::dismissMarkAllRead)
+    state.movePicker?.let { MoveSheet(it, actions) }
+    CompositionLocalProvider(LocalFavicons provides favicons) {
+        Scaffold(
+            containerColor = colors.canvas,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            bottomBar = {
+                if (state.selecting) SelectionBar(state, actions) else MainTabBar(selected = MainTab.Mail, onSelect = onTab)
+            },
+            floatingActionButton = {
+                if (!state.selecting) {
+                    val title = stringResource(R.string.mail_compose)
+                    FloatingButton(Symbols.Add, title, title, actions::compose)
+                }
+            },
+        ) { padding ->
+            Column(Modifier.padding(padding).fillMaxSize().statusBarsPadding()) {
+                AnimatedVisibility(
+                    visible = showsHeader,
+                    enter = expandVertically(tween(220)) + fadeIn(tween(220)),
+                    exit = shrinkVertically(tween(220)) + fadeOut(tween(220)),
+                ) {
+                    Header(state, actions)
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    // No sync button: a pull syncs, and screen readers get it as an action of the list.
+                    val syncLabel = stringResource(R.string.mail_sync)
+                    PullToRefreshBox(
+                        isRefreshing = state.refreshing,
+                        onRefresh = actions::refresh,
+                        modifier = Modifier.fillMaxSize().semantics {
+                            customActions = listOf(CustomAccessibilityAction(syncLabel) { actions.refresh(); true })
+                        },
+                    ) {
+                        MessageList(state, actions)
+                    }
+                    state.notice?.let { ListToast(noticeText(it), Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp)) }
+                }
+            }
         }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            // No sync button: a pull syncs, and screen readers get it as an action of the list.
-            val syncLabel = stringResource(R.string.mail_sync)
-            PullToRefreshBox(
-                isRefreshing = state.refreshing,
-                onRefresh = actions::refresh,
-                modifier = Modifier.fillMaxSize().semantics {
-                    customActions = listOf(CustomAccessibilityAction(syncLabel) { actions.refresh(); true })
-                },
-            ) {
-                MessageList(state, actions)
-            }
-            if (!state.selecting) {
-                ComposeButton(actions::compose, Modifier.align(Alignment.BottomEnd).padding(Space.s8))
-            }
-            state.notice?.let { notice ->
-                Toast(
-                    notice,
-                    actions,
-                    Modifier.align(Alignment.BottomCenter).padding(start = Space.s8, end = Space.s8, bottom = 84.dp),
-                )
-            }
-        }
-        MainTabBar(selected = MainTab.Mail, onSelect = onTab)
     }
 }
 
 @Composable
 private fun Header(state: InboxUiState, actions: InboxActions) {
     val colors = PlimailTheme.colors
-    Column(
-        Modifier.padding(start = Space.s8, end = Space.s8, top = Space.s4, bottom = Space.s4),
-        verticalArrangement = Arrangement.spacedBy(Space.s6),
-    ) {
-        // The title shares the top line with the mailboxes button (retour 86): no sync button, a pull on the
-        // list syncs.
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = actions::openMailboxes, modifier = Modifier.offset(x = (-10).dp).size(Size.touch)) {
-                Icon(PlimailIcons.Menu, stringResource(R.string.mail_mailboxes), tint = colors.ink, modifier = Modifier.size(24.dp))
-            }
-            val title = when (val t = state.title) {
-                InboxTitle.Unified -> stringResource(R.string.mail_unified)
-                is InboxTitle.Folder -> folderLabel(t.kind)
-                is InboxTitle.Label -> t.name
-            }
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (state.selecting) {
+            SelectionHeader(state, actions)
+        } else {
+            // One capsule, as in Gmail: the menu, then the search. The name of what is shown goes below, small.
+            SearchCapsule(
+                prompt = stringResource(R.string.mail_search_prompt),
+                text = "",
+                onTextChange = {},
+                active = false,
+                onMenu = actions::openMailboxes,
+                onOpen = actions::search,
+                onBack = {},
+                menuLabel = stringResource(R.string.mail_mailboxes),
+            )
             Text(
-                title,
-                style = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp),
-                color = colors.ink,
+                titleText(state.title),
+                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                color = colors.ink2,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).offset(x = (-4).dp).semantics { heading() },
+                modifier = Modifier.padding(horizontal = 20.dp).semantics { heading() },
             )
         }
-        if (state.accounts.size > 1) AccountPills(state, actions)
-        SearchField(actions::search)
+        when {
+            state.offline -> ListBanner(stringResource(R.string.mail_offline_banner), Symbols.Sync)
+            state.stale && state.rows.isNotEmpty() -> ListBanner(stringResource(R.string.mail_stale_banner), Symbols.Warning)
+        }
+        AccountChips(state, actions)
     }
 }
 
+/** « N sélectionné(s) », « Tout sélectionner », the « … » of « Tout marquer comme lu », « Terminé ». */
 @Composable
-private fun AccountPills(state: InboxUiState, actions: InboxActions) {
+private fun SelectionHeader(state: InboxUiState, actions: InboxActions) {
     val colors = PlimailTheme.colors
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.s4), verticalAlignment = Alignment.CenterVertically) {
-        item {
-            val all = state.selectedAccount == null
-            Box(
-                Modifier.clip(RoundedCornerShape(24.dp))
-                    .clickable(role = Role.Tab, onClick = actions::showAll)
-                    .semantics { selected = all }
-                    // The pill stays 32 dp tall; its touch target is the 48 dp around it.
-                    .minimumInteractiveComponentSize()
-                    .height(32.dp).clip(RoundedCornerShape(16.dp))
-                    .background(if (all) colors.ink else colors.surface2)
-                    .padding(horizontal = Space.s6),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    stringResource(R.string.mail_all),
-                    style = TextStyle(fontSize = FontSize.md, fontWeight = FontWeight.SemiBold),
-                    color = if (all) colors.canvas else colors.ink,
-                )
-            }
-        }
-        items(state.accounts, key = { it.id }) { chip ->
-            val current = state.selectedAccount == chip.id
-            val label = stringResource(R.string.mail_account_of, chip.initials)
-            AccountBadge(
-                chip,
-                size = 32.dp,
-                fontSize = FontSize.sm,
-                ringed = current,
-                modifier = Modifier.clip(CircleShape).clickable(role = Role.Tab) { actions.showAccount(chip.id) }
-                    .semantics {
-                        selected = current
-                        contentDescription = label
-                    }
-                    .minimumInteractiveComponentSize(),
-            )
-        }
-    }
-}
-
-@Composable
-private fun SearchField(onClick: () -> Unit) {
-    val colors = PlimailTheme.colors
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = Size.touch).clip(RoundedCornerShape(Radius.field)).background(colors.surface2)
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = Space.s6),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.s4),
-    ) {
-        Icon(PlimailIcons.Search, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(16.dp))
-        Text(stringResource(R.string.mail_search), style = TextStyle(fontSize = FontSize.lg), color = colors.ink2)
-    }
-}
-
-@Composable
-private fun SelectionBar(state: InboxUiState, actions: InboxActions) {
-    val colors = PlimailTheme.colors
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = Space.s4, vertical = Space.s4),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = actions::clearSelection, modifier = Modifier.size(Size.touch)) {
-            Icon(PlimailIcons.Close, stringResource(R.string.mail_cancel_selection), tint = colors.ink, modifier = Modifier.size(20.dp))
-        }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        // « Tout sélectionner » shrinks to 12 sp in 106 dp at most (iOS minimumScaleFactor(0.8)); the count takes the rest.
         Text(
-            pluralStringResource(R.plurals.mail_selected, state.selection.size, state.selection.size),
-            style = TextStyle(fontSize = FontSize.navTitle, fontWeight = FontWeight.SemiBold),
+            stringResource(R.string.mail_selected_count, state.selection.size),
+            style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold),
             color = colors.ink,
-            modifier = Modifier.weight(1f).padding(start = Space.s2),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 12.dp).weight(1f).semantics { heading() },
         )
-        BarAction(
-            if (state.selectionHasUnread) PlimailIcons.MarkRead else PlimailIcons.Mail,
-            stringResource(if (state.selectionHasUnread) R.string.mail_mark_read else R.string.mail_mark_unread),
-            actions::readSelection,
-        )
-        BarAction(
-            PlimailIcons.Star,
-            stringResource(if (state.selectionAllStarred) R.string.mail_unstar else R.string.mail_star),
-            actions::starSelection,
-        )
-        BarAction(PlimailIcons.Archive, stringResource(R.string.mail_archive), actions::archiveSelection)
-        var more by remember { mutableStateOf(false) }
-        Box {
-            BarAction(Symbols.MoreHoriz, stringResource(R.string.mail_more)) { more = true }
-            DropdownMenu(expanded = more, onDismissRequest = { more = false }, containerColor = colors.surfaceRaised) {
-                MoreItem(Symbols.Notes, stringResource(R.string.mail_labels)) { more = false; actions.labelSelection() }
-                if (state.inJunk) {
-                    MoreItem(Symbols.Inbox, stringResource(R.string.mail_not_spam)) { more = false; actions.notSpamSelection() }
-                } else {
-                    MoreItem(PlimailIcons.Warning, stringResource(R.string.mail_junk)) { more = false; actions.junkSelection() }
+        Box(Modifier.widthIn(max = 106.dp), contentAlignment = Alignment.CenterEnd) {
+            HeaderTextButton(
+                stringResource(if (state.allSelected) R.string.mail_deselect_all else R.string.mail_select_all),
+                actions::toggleSelectAll,
+                shrinks = true,
+            )
+        }
+        if (state.canMarkAll) {
+            var open by remember { mutableStateOf(false) }
+            val more = stringResource(R.string.mail_more)
+            Box {
+                Box(
+                    Modifier.size(48.dp).clickable(role = Role.Button) { open = true }.semantics { contentDescription = more },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Symbols.MoreHoriz, contentDescription = null, tint = colors.info, modifier = Modifier.size(22.dp))
+                }
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = colors.surfaceRaised) {
+                    MenuItem(Symbols.Drafts, stringResource(R.string.mail_mark_all_read)) {
+                        open = false
+                        actions.askMarkAllRead()
+                    }
                 }
             }
         }
-        BarAction(PlimailIcons.Trash, stringResource(R.string.mail_trash), actions::trashSelection)
+        Box(Modifier.padding(start = 8.dp, end = 12.dp)) { HeaderTextButton(stringResource(R.string.mail_done), actions::clearSelection) }
     }
-    HorizontalDivider(color = colors.line)
 }
 
 @Composable
-private fun MoreItem(icon: ImageVector, label: String, onClick: () -> Unit) {
-    val colors = PlimailTheme.colors
-    DropdownMenuItem(
-        text = { Text(label, style = TextStyle(fontSize = FontSize.input), color = colors.ink) },
-        leadingIcon = { Icon(icon, contentDescription = null, tint = colors.ink, modifier = Modifier.size(22.dp)) },
-        onClick = onClick,
-        modifier = Modifier.heightIn(min = Size.touch),
-    )
+private fun HeaderTextButton(text: String, onClick: () -> Unit, shrinks: Boolean = false) {
+    val color = PlimailTheme.colors.info
+    Box(
+        // 44 on iOS; 48, Android's smallest target.
+        Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (shrinks) {
+            BasicText(
+                text,
+                style = TextStyle(fontSize = 15.sp, color = color),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+                autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 15.sp),
+            )
+        } else {
+            Text(text, style = TextStyle(fontSize = 15.sp), color = color, maxLines = 1)
+        }
+    }
+}
+
+/** « Toutes », then each account by its name (iOS `chips`). */
+@Composable
+private fun AccountChips(state: InboxUiState, actions: InboxActions) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        item(key = "all") { FilterChip(stringResource(R.string.mail_all), state.selectedAccount == null && state.title == InboxTitle.Unified, actions::showAll) }
+        items(state.accounts, key = { it.id }) { chip ->
+            FilterChip(chip.name, state.selectedAccount == chip.id) { actions.showAccount(chip.id) }
+        }
+    }
 }
 
 @Composable
-private fun BarAction(icon: ImageVector, label: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(Size.touch)) {
-        Icon(icon, contentDescription = label, tint = PlimailTheme.colors.ink, modifier = Modifier.size(22.dp))
-    }
+private fun titleText(title: InboxTitle): String = when (title) {
+    InboxTitle.Unified -> stringResource(R.string.mail_unified)
+    is InboxTitle.Account -> title.name
+    is InboxTitle.Folder -> folderLabel(title.kind)
+    is InboxTitle.Label -> title.name
 }
 
 @Composable
@@ -330,210 +346,234 @@ private fun MessageList(state: InboxUiState, actions: InboxActions) {
     LaunchedEffect(nearEnd, state.rows.size, state.endReached) {
         if (nearEnd && !state.endReached) actions.loadMore()
     }
-    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize().reportsScroll(listState),
+        // Room for « Nouveau message » over the last row.
+        contentPadding = PaddingValues(bottom = 88.dp),
+    ) {
         if (state.loading) {
             item(key = "loading") { Spinner() }
             return@LazyColumn
         }
-        if (state.rows.isEmpty()) {
+        if (state.rows.isEmpty() && state.endReached) {
             item(key = "empty") {
-                Text(
-                    stringResource(R.string.mail_empty),
-                    style = TextStyle(fontSize = FontSize.base),
-                    color = colors.ink2,
-                    modifier = Modifier.fillMaxWidth().padding(Space.s12),
-                )
+                Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                    if (state.stale && !state.offline) {
+                        EmptyState(stringResource(R.string.mail_load_failed), Symbols.Warning, retry = actions::refresh)
+                    } else {
+                        EmptyState(stringResource(R.string.mail_empty), Symbols.Inbox)
+                    }
+                }
             }
             return@LazyColumn
         }
-        var group: Boolean? = null
-        state.rows.forEach { row ->
-            if (row.today != group) {
-                group = row.today
-                val label = if (row.today) R.string.mail_today else R.string.mail_older
-                item(key = "group-${row.id}", contentType = "group") { GroupLabel(stringResource(label), first = row.today) }
-            }
-            item(key = row.id, contentType = "row") {
-                val selected = row.id in state.selection
-                SwipeRow(
-                    unread = row.unread,
-                    enabled = !state.selecting,
-                    onToggleRead = { actions.toggleRead(row.id) },
-                    onArchive = { actions.archive(row.id) },
-                    onTrash = { actions.trash(row.id) },
-                ) {
-                    MessageRow(
-                        row,
-                        selected = selected,
-                        onClick = { if (state.selecting) actions.select(row.id) else actions.open(row) },
-                        onLongClick = { actions.select(row.id) },
-                    )
+        itemsIndexed(state.rows, key = { _, row -> row.id }, contentType = { _, _ -> "row" }) { index, row ->
+            ListRow(row, index, state, actions)
+        }
+        if (!state.endReached) {
+            item(key = "more") {
+                Box(Modifier.fillMaxWidth().heightIn(min = 56.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = colors.ink2)
                 }
             }
         }
-        if (state.loadingMore) item(key = "more") { Spinner() }
     }
 }
 
 @Composable
-private fun GroupLabel(text: String, first: Boolean) {
-    Text(
-        text,
-        style = TextStyle(fontSize = FontSize.md, fontWeight = FontWeight.Medium),
-        color = PlimailTheme.colors.ink2,
-        modifier = Modifier.fillMaxWidth().padding(start = Space.s8, end = Space.s8, top = if (first) Space.s5 else Space.s7, bottom = Space.s2)
-            .semantics { heading() },
-    )
+private fun ListRow(row: MessageItem, index: Int, state: InboxUiState, actions: InboxActions) {
+    val colors = PlimailTheme.colors
+    val selected = row.id in state.selection
+    val readLabel = stringResource(if (row.unread) R.string.mail_swipe_read else R.string.mail_swipe_unread)
+    val trash = stringResource(R.string.mail_trash)
+    val archive = stringResource(R.string.mail_archive)
+    val junk = stringResource(if (state.inJunk) R.string.mail_not_spam else R.string.mail_junk)
+    val open = stringResource(R.string.mail_open)
+    val star = stringResource(if (row.starred) R.string.mail_unstar else R.string.mail_star)
+    val select = stringResource(R.string.mail_select)
+    val junkAction = { if (state.inJunk) actions.notSpam(row.id) else actions.junk(row.id) }
+    SwipeRow(
+        enabled = !state.selecting,
+        leading = SwipeAction(if (row.unread) Symbols.Drafts else Symbols.MarkEmailUnread, readLabel, colors.info) { actions.toggleRead(row.id) },
+        trailing = listOf(
+            SwipeAction(Symbols.Delete, trash, colors.warning) { actions.trash(row.id) },
+            SwipeAction(Symbols.Archive, archive, colors.connector) { actions.archive(row.id) },
+            SwipeAction(if (state.inJunk) Symbols.MoveToInbox else Symbols.Report, junk, colors.ink3) { junkAction() },
+        ),
+        accessibility = listOf(
+            CustomAccessibilityAction(open) { actions.open(row); true },
+            CustomAccessibilityAction(readLabel) { actions.toggleRead(row.id); true },
+            CustomAccessibilityAction(star) { actions.toggleStar(row.id); true },
+            CustomAccessibilityAction(archive) { actions.archive(row.id); true },
+            CustomAccessibilityAction(trash) { actions.trash(row.id); true },
+            CustomAccessibilityAction(select) { actions.select(row.id); true },
+        ),
+    ) {
+        MessageRow(
+            row,
+            index = index,
+            selected = selected,
+            onClick = { if (state.selecting) actions.select(row.id) else actions.open(row) },
+            onLongClick = { if (!state.selecting) actions.select(row.id) },
+            onAvatarClick = { actions.select(row.id) },
+        )
+    }
 }
 
 @Composable
 internal fun Spinner() {
-    Box(Modifier.fillMaxWidth().padding(Space.s10), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp, color = PlimailTheme.colors.ink2)
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+/** The selection's bar at the bottom (iOS `selectionBar`): read, archive, move, trash, and « Plus ». */
 @Composable
-internal fun MessageRow(row: MessageItem, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun SelectionBar(state: InboxUiState, actions: InboxActions) {
     val colors = PlimailTheme.colors
-    val weight = if (row.unread) FontWeight.SemiBold else FontWeight.Normal
-    val unreadLabel = stringResource(R.string.mail_unread)
-    val selectLabel = stringResource(R.string.mail_select)
-    Column(Modifier.fillMaxWidth().background(if (selected) colors.selected else colors.canvas)) {
-        Row(
-            Modifier.fillMaxWidth()
-                .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = selectLabel)
-                .semantics {
-                    this.selected = selected
-                    if (row.unread) contentDescription = unreadLabel
+    val none = state.selection.isEmpty()
+    val allRead = !state.selectionHasUnread
+    Column(Modifier.fillMaxWidth().background(colors.canvas).navigationBarsPadding()) {
+        RowDivider()
+        Row(Modifier.fillMaxWidth().alpha(if (none) 0.4f else 1f), verticalAlignment = Alignment.CenterVertically) {
+            BarButton(
+                if (allRead) Symbols.MarkEmailUnread else Symbols.Drafts,
+                stringResource(if (allRead) R.string.mail_mark_unread else R.string.mail_mark_read),
+                enabled = !none,
+                onClick = actions::readSelection,
+            )
+            BarButton(Symbols.Archive, stringResource(R.string.mail_archive), enabled = !none, onClick = actions::archiveSelection)
+            BarButton(
+                Symbols.Folder,
+                stringResource(R.string.mail_move),
+                enabled = !none && state.selectionOneAccount,
+                onClick = actions::moveSelection,
+            )
+            BarButton(Symbols.Delete, stringResource(R.string.mail_trash), enabled = !none, onClick = actions::trashSelection)
+            var more by remember { mutableStateOf(false) }
+            Box(Modifier.weight(1f)) {
+                SelectionLabel(Symbols.MoreHoriz, stringResource(R.string.mail_more_short), enabled = !none) { more = true }
+                DropdownMenu(expanded = more, onDismissRequest = { more = false }, containerColor = colors.surfaceRaised) {
+                    MenuItem(
+                        if (state.selectionAllStarred) Symbols.Star else Symbols.StarFilled,
+                        stringResource(if (state.selectionAllStarred) R.string.mail_unstar else R.string.mail_star),
+                    ) { more = false; actions.starSelection() }
+                    if (state.inJunk) {
+                        MenuItem(Symbols.MoveToInbox, stringResource(R.string.mail_not_spam)) { more = false; actions.notSpamSelection() }
+                    } else {
+                        MenuItem(Symbols.Report, stringResource(R.string.mail_junk)) { more = false; actions.junkSelection() }
+                    }
+                    MenuItem(Symbols.Sell, stringResource(R.string.mail_labels)) { more = false; actions.labelSelection() }
                 }
-                .padding(horizontal = Space.s8, vertical = Space.s6),
-            horizontalArrangement = Arrangement.spacedBy(Space.s6),
-        ) {
-            Avatar(row, selected)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
-                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
-                        Text(
-                            row.sender.ifEmpty { stringResource(R.string.mail_unknown_sender) },
-                            style = TextStyle(fontSize = FontSize.lg, fontWeight = weight),
-                            color = colors.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (row.count > 1) {
-                            val countLabel = pluralStringResource(R.plurals.mail_thread_count, row.count, row.count)
+            }
+        }
+    }
+}
+
+/** An icon over its label (iOS `SelectionLabel`): 19 over 11, two lines at most. */
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.BarButton(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(Modifier.weight(1f)) { SelectionLabel(icon, label, enabled, onClick) }
+}
+
+@Composable
+private fun SelectionLabel(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    val colors = PlimailTheme.colors
+    Column(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).alpha(if (enabled) 1f else 0.4f)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+    ) {
+        Box(Modifier.height(24.dp), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = colors.ink, modifier = Modifier.size(22.dp))
+        }
+        Text(label, style = TextStyle(fontSize = 11.sp, textAlign = TextAlign.Center), color = colors.ink2, maxLines = 2)
+    }
+}
+
+@Composable
+private fun MenuItem(icon: ImageVector, label: String, onClick: () -> Unit) {
+    val colors = PlimailTheme.colors
+    DropdownMenuItem(
+        text = { Text(label, style = TextStyle(fontSize = 16.sp), color = colors.ink) },
+        leadingIcon = { Icon(icon, contentDescription = null, tint = colors.ink, modifier = Modifier.size(22.dp)) },
+        onClick = onClick,
+        modifier = Modifier.heightIn(min = 44.dp),
+    )
+}
+
+/** iOS's confirmation of « Tout marquer comme lu »: the whole folder, not only the rows on screen. */
+@Composable
+internal fun MarkAllDialog(title: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val colors = PlimailTheme.colors
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surfaceRaised,
+        title = { Text(stringResource(R.string.mail_mark_all_title, title), style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), color = colors.ink) },
+        text = { Text(stringResource(R.string.mail_mark_all_message), style = TextStyle(fontSize = 15.sp), color = colors.ink2) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(stringResource(R.string.mail_mark_all_read), style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), color = colors.info)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.mail_cancel), style = TextStyle(fontSize = 15.sp), color = colors.info) }
+        },
+    )
+}
+
+/** « Déplacer vers » (iOS `MoveSheet`): the folders of the selection's account, then those of the other accounts. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MoveSheet(picker: MovePicker, actions: InboxActions) {
+    val colors = PlimailTheme.colors
+    ModalBottomSheet(onDismissRequest = actions::closeMove, containerColor = colors.canvas) {
+        Column(Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.align(Alignment.CenterStart)) { HeaderTextButton(stringResource(R.string.mail_cancel), actions::closeMove) }
+                Text(
+                    stringResource(R.string.mail_move_to),
+                    style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
+                    color = colors.ink,
+                    modifier = Modifier.semantics { heading() },
+                )
+            }
+            when {
+                picker.loading && picker.sections.isEmpty() -> Spinner()
+                picker.sections.isEmpty() -> EmptyState(stringResource(R.string.mail_move_none), null, Modifier.fillMaxWidth())
+                else -> Column(
+                    Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    picker.sections.forEachIndexed { i, section ->
+                        section.header?.let {
                             Text(
-                                row.count.toString(),
-                                style = TextStyle(fontSize = FontSize.md),
+                                it,
+                                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
                                 color = colors.ink2,
-                                modifier = Modifier.semantics { contentDescription = countLabel },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = if (i > 0) 8.dp else 0.dp).semantics { heading() },
                             )
                         }
+                        val shape = RoundedCornerShape(14.dp)
+                        Column(Modifier.fillMaxWidth().clip(shape).background(colors.surfaceRaised).border(1.dp, colors.line, shape)) {
+                            section.targets.forEach { target ->
+                                Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { actions.moveTo(target) }) {
+                                    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
+                                        Text(folderLabel(target.kind), style = TextStyle(fontSize = 16.sp), color = colors.ink)
+                                    }
+                                    RowDivider()
+                                }
+                            }
+                        }
                     }
-                    row.accountColor?.let {
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(Color(it)))
-                    }
-                    Text(timeText(row.time), style = TextStyle(fontSize = FontSize.md), color = colors.ink2)
+                    Spacer(Modifier.height(16.dp))
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
-                    Text(
-                        row.subject ?: stringResource(R.string.mail_no_subject),
-                        style = TextStyle(fontSize = FontSize.base, fontWeight = weight),
-                        color = colors.inkBody,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (row.attachments) {
-                        Icon(PlimailIcons.Paperclip, stringResource(R.string.mail_attachment), tint = colors.ink2, modifier = Modifier.size(14.dp))
-                    }
-                    if (row.starred) {
-                        Icon(PlimailIcons.Star, stringResource(R.string.mail_starred), tint = colors.advisory, modifier = Modifier.size(14.dp))
-                    }
-                }
-                row.preview?.let {
-                    Text(
-                        it,
-                        style = TextStyle(fontSize = FontSize.md),
-                        color = colors.ink2,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                LabelChips(row.labels, Modifier.padding(top = Space.s1))
             }
         }
-        HorizontalDivider(color = colors.line)
-    }
-}
-
-@Composable
-private fun Avatar(row: MessageItem, selected: Boolean) {
-    val colors = PlimailTheme.colors
-    Box {
-        Box(
-            Modifier.size(40.dp).clip(CircleShape)
-                .background(
-                    when {
-                        selected -> colors.info
-                        row.sender.hashCode() % 2 == 0 -> colors.selected
-                        else -> colors.lineStrong
-                    },
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (selected) {
-                Icon(PlimailIcons.Check, contentDescription = null, tint = colors.canvas, modifier = Modifier.size(20.dp))
-            } else {
-                Text(row.initial, style = TextStyle(fontSize = FontSize.lg, fontWeight = FontWeight.SemiBold), color = colors.ink)
-            }
-        }
-        if (row.unread && !selected) {
-            Box(Modifier.offset(x = (-6).dp, y = 16.dp).size(8.dp).clip(CircleShape).background(colors.info))
-        }
-    }
-}
-
-@Composable
-private fun timeText(time: ListTime): String = when (time) {
-    is ListTime.Clock -> time.text
-    ListTime.Yesterday -> stringResource(R.string.mail_yesterday)
-    is ListTime.Day -> time.text
-    ListTime.Unknown -> ""
-}
-
-@Composable
-private fun ComposeButton(onClick: () -> Unit, modifier: Modifier) {
-    val colors = PlimailTheme.colors
-    Row(
-        modifier.height(Size.button).clip(RoundedCornerShape(26.dp)).background(colors.primary)
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = Space.s10),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.s4),
-    ) {
-        Icon(PlimailIcons.Compose, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(18.dp))
-        Text(stringResource(R.string.mail_compose), style = TextStyle(fontSize = FontSize.lg, fontWeight = FontWeight.SemiBold), color = colors.onPrimary)
-    }
-}
-
-@Composable
-private fun Toast(notice: Notice, actions: InboxActions, modifier: Modifier) {
-    val colors = PlimailTheme.colors
-    Row(
-        modifier.fillMaxWidth().heightIn(min = Size.touch).clip(RoundedCornerShape(Radius.field)).background(colors.ink)
-            .padding(start = Space.s8, end = Space.s2),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            noticeText(notice),
-            style = TextStyle(fontSize = FontSize.base),
-            color = colors.canvas,
-            modifier = Modifier.weight(1f).padding(vertical = Space.s5),
-        )
-        Spacer(Modifier.width(Space.s6))
     }
 }
 
@@ -560,6 +600,8 @@ private fun noticeText(notice: Notice): String = when (notice) {
                 MailAction.Junk -> R.string.mail_error_junk
                 MailAction.NotSpam -> R.string.mail_error_not_spam
                 MailAction.Label -> R.string.mail_error_label
+                MailAction.Move -> R.string.mail_error_move
+                MailAction.MarkAllRead -> R.string.mail_error_mark_all
             }
         },
     )
@@ -567,19 +609,3 @@ private fun noticeText(notice: Notice): String = when (notice) {
 
 /** Rows left before the end of what is loaded when the next page is asked for. */
 private const val LOAD_AHEAD = 10
-
-/** Custom accessibility actions for the swipes, for TalkBack and switch access. */
-@Composable
-internal fun swipeActions(unread: Boolean, onToggleRead: () -> Unit, onArchive: () -> Unit, onTrash: () -> Unit): List<CustomAccessibilityAction> {
-    val read = stringResource(if (unread) R.string.mail_mark_read else R.string.mail_mark_unread)
-    val archive = stringResource(R.string.mail_archive)
-    val trash = stringResource(R.string.mail_trash)
-    return listOf(
-        CustomAccessibilityAction(read) { onToggleRead(); true },
-        CustomAccessibilityAction(archive) { onArchive(); true },
-        CustomAccessibilityAction(trash) { onTrash(); true },
-    )
-}
-
-internal fun Modifier.swipeSemantics(actions: List<CustomAccessibilityAction>, enabled: Boolean) =
-    if (enabled) semantics { customActions = actions } else this

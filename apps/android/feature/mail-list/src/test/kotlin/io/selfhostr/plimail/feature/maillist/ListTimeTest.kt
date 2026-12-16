@@ -15,7 +15,8 @@ class ListTimeTest {
         assertEquals(ListTime.Clock("00:30"), at("2026-12-02T23:30:00Z"))
         assertEquals(ListTime.Day("Lun."), at("2026-11-30T10:00:00Z"))
         assertEquals(ListTime.Day("12 nov."), at("2026-11-12T10:00:00Z"))
-        assertEquals(ListTime.Day("5 juil. 2025"), at("2025-07-05T10:00:00Z"))
+        // As on iOS: never the year.
+        assertEquals(ListTime.Day("5 juil."), at("2025-07-05T10:00:00Z"))
         assertEquals(ListTime.Unknown, at("not a date"))
     }
 
@@ -29,10 +30,17 @@ class ListTimeTest {
     }
 
     @Test
-    fun `swipe thresholds`() {
-        assertEquals(SwipeOutcome.None, swipeOutcome(0.2f))
-        assertEquals(SwipeOutcome.ToggleRead, swipeOutcome(0.3f))
-        assertEquals(SwipeOutcome.Archive, swipeOutcome(-0.3f))
-        assertEquals(SwipeOutcome.Trash, swipeOutcome(-0.7f))
+    fun `a short swipe opens the buttons, a long one runs the outermost`() {
+        val width = 1000f
+        val one = 200f
+        val three = 600f
+        assertEquals(SwipeSettle.Close, swipeSettle(80f, width, one, three))
+        assertEquals(SwipeSettle.OpenLeading, swipeSettle(120f, width, one, three))
+        assertEquals(SwipeSettle.FullLeading, swipeSettle(650f, width, one, three))
+        assertEquals(SwipeSettle.Close, swipeSettle(-250f, width, one, three))
+        assertEquals(SwipeSettle.OpenTrailing, swipeSettle(-350f, width, one, three))
+        assertEquals(SwipeSettle.FullTrailing, swipeSettle(-650f, width, one, three))
+        // No buttons on that side: nothing opens.
+        assertEquals(SwipeSettle.Close, swipeSettle(-650f, width, one, 0f))
     }
 }

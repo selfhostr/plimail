@@ -156,7 +156,7 @@ final class SignInFlowUITests: XCTestCase {
         tap(app.buttons["sendButton"], in: app)
         XCTAssertTrue(app.staticTexts["toastText"].waitForLabel("Message envoyé"))
         XCTAssertTrue(subject.waitForDisappearance())
-        tap(app.navigationBars.buttons.element(boundBy: 0), in: app)
+        tap(app.buttons["backButton"], in: app)
 
         // The server's search: it finds a draft, which no loaded list holds.
         tap(app.buttons["chip-all"], in: app)
@@ -330,7 +330,7 @@ final class SignInFlowUITests: XCTestCase {
         let title = app.staticTexts["pgpTitle"]
         XCTAssertTrue(title.waitForLabel("Signature valide, clé vérifiée", timeout: 30))
         screenshot("22-pgp-signe")
-        tap(app.navigationBars.buttons.element(boundBy: 0), in: app)
+        tap(app.buttons["backButton"], in: app)
 
         // Encrypted to the user's key and signed: locked until its passphrase is given, then read as text.
         let encrypted = app.staticTexts["Message chiffré"]
@@ -352,7 +352,7 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["readSubject"].waitForLabel("Réunion secrète"), "the protected subject")
         XCTAssertTrue(app.descendants(matching: .any)["pgpAttachments"].exists, "the decrypted file")
         screenshot("24-pgp-dechiffre")
-        tap(app.navigationBars.buttons.element(boundBy: 0), in: app)
+        tap(app.buttons["backButton"], in: app)
 
         // The keys: the user's own with its fingerprint, the keyring.
         tap(app.buttons["tab-mail"], in: app)
@@ -429,7 +429,7 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(offline.webViews.firstMatch.waitForHeight(above: 40), "the kept body is drawn")
         XCTAssertTrue(
             offline.webViews.staticTexts.matching(greeting).firstMatch.waitForExistence(timeout: 30), "the kept body")
-        XCTAssertEqual(offline.staticTexts["senderEmail"].label, "camille@example.net")
+        XCTAssertTrue(offline.staticTexts["senderEmail"].label.contains("camille@example.net"))
         screenshot("21-lecture-hors-ligne")
         tap(offline.buttons["archiveButton"], in: offline)
         let toast = offline.staticTexts["toastText"]

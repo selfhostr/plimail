@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -26,7 +27,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -136,4 +140,79 @@ internal fun PickerRow(
             }
         }
     }
+}
+
+/**
+ * iOS `TextField` (or `TextEditor` when [minLines] is above 1) on a card: 16, the [placeholder] in ink3 while
+ * empty, 50 high at least, 14 in from the card. [description] names it for TalkBack when the placeholder is not enough.
+ */
+@Composable
+internal fun FieldRow(
+    value: String,
+    onChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    minLines: Int = 1,
+    enabled: Boolean = true,
+    monospace: Boolean = false,
+    description: String = placeholder,
+    keyboardOptions: androidx.compose.foundation.text.KeyboardOptions = androidx.compose.foundation.text.KeyboardOptions.Default,
+    line: Boolean = true,
+) {
+    val colors = PlimailTheme.colors
+    val style = TextStyle(
+        fontSize = if (monospace) 12.sp else 16.sp,
+        lineHeight = if (monospace) 16.sp else 22.sp,
+        fontFamily = if (monospace) androidx.compose.ui.text.font.FontFamily.Monospace else null,
+    )
+    Column(modifier.fillMaxWidth()) {
+        androidx.compose.foundation.text.BasicTextField(
+            value = value,
+            onValueChange = onChange,
+            enabled = enabled,
+            singleLine = minLines == 1,
+            minLines = minLines,
+            textStyle = style.copy(color = colors.ink),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.ink),
+            keyboardOptions = keyboardOptions,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 49.dp).semantics { contentDescription = description },
+            decorationBox = { field ->
+                Box(
+                    Modifier.fillMaxWidth().heightIn(min = 49.dp).padding(horizontal = 14.dp, vertical = if (minLines == 1) 0.dp else 12.dp),
+                    contentAlignment = if (minLines == 1) Alignment.CenterStart else Alignment.TopStart,
+                ) {
+                    if (value.isEmpty()) Text(placeholder, style = style, color = colors.ink3)
+                    field()
+                }
+            },
+        )
+        if (line) RowLine()
+    }
+}
+
+/** iOS `Stepper` in a row: the title, then minus and plus, each greyed at its bound of [range]. */
+@Composable
+internal fun StepperRow(title: String, value: Int, range: IntRange, line: Boolean = true, onChange: (Int) -> Unit) {
+    val colors = PlimailTheme.colors
+    PageRow(title, line = line) {
+        Row(
+            Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(colors.surface2),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StepButton("−", stringResource(R.string.settings_stepper_less), value > range.first) { onChange(value - 1) }
+            Box(Modifier.width(1.dp).height(18.dp).background(colors.line))
+            StepButton("+", stringResource(R.string.settings_stepper_more), value < range.last) { onChange(value + 1) }
+        }
+    }
+}
+
+@Composable
+private fun StepButton(glyph: String, description: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(width = 48.dp, height = 36.dp)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description }
+            .alpha(if (enabled) 1f else 0.35f),
+        contentAlignment = Alignment.Center,
+    ) { Text(glyph, style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Medium), color = PlimailTheme.colors.ink) }
 }

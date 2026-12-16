@@ -9,6 +9,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
@@ -17,7 +19,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.core.designsystem.FontSize
-import io.selfhostr.plimail.core.designsystem.FootNote
 import io.selfhostr.plimail.core.designsystem.PlimailTextField
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.SecondaryButton
@@ -33,12 +34,17 @@ fun RulesRoute(onBack: () -> Unit, onOpen: (String?) -> Unit, viewModel: RulesVi
     RulesScreen(state, onBack, onOpen, viewModel::setEnabled, viewModel::load)
 }
 
-/** Règles de tri, in the order the server applies them. A rule the form cannot edit is still listed and switched. */
+/**
+ * iOS RulesView: Règles de tri in the order the server applies them, each with its switch, « Nouvelle règle » at
+ * the end, the note, then the error. iOS deletes by swiping; Android deletes from the rule's page.
+ */
 @Composable
 internal fun RulesScreen(state: RulesUiState, onBack: () -> Unit, onOpen: (String?) -> Unit, onEnabled: (String, Boolean) -> Unit, onRetry: () -> Unit) {
     SettingsSubScreen(stringResource(R.string.settings_rules), onBack = onBack) {
-        if (state.rules.isEmpty() && (state.loading || state.error != null)) LoadingOrError(state.loading, state.error, onRetry)
-        else ErrorLine(state.error, state.detail)
+        if (state.rules.isEmpty() && (state.loading || state.error != null)) {
+            LoadingOrError(state.loading, state.error, onRetry)
+            return@SettingsSubScreen
+        }
         SettingsGroup {
             state.rules.forEach { r ->
                 SettingsRow(
@@ -56,9 +62,10 @@ internal fun RulesScreen(state: RulesUiState, onBack: () -> Unit, onOpen: (Strin
                 )
                 GroupDivider()
             }
-            SettingsRow(stringResource(R.string.settings_rule_new), icon = SettingsIcons.Add, onClick = { onOpen(null) })
+            SettingsRow(stringResource(R.string.settings_rule_new), modifier = Modifier.testTag("newRuleRow"), icon = SettingsIcons.Add, onClick = { onOpen(null) })
         }
-        FootNote(stringResource(R.string.settings_rules_note))
+        Footnote(stringResource(R.string.settings_rules_note))
+        ErrorLine(state.error, state.detail)
     }
 }
 
@@ -126,18 +133,15 @@ internal fun RuleEditScreen(state: RuleEditUiState, vm: RuleEditViewModel, onBac
     SettingsSubScreen(
         stringResource(if (state.isNew) R.string.settings_rule_new else R.string.settings_rule_edit),
         onBack = onBack,
-        action = { SaveAction(state.saving, enabled = !state.loading && state.error != SettingsError.NotFound, onClick = if (draft == null) vm::saveSwitch else vm::save) },
     ) {
-        if (state.loading || state.error == SettingsError.NotFound) {
+        if (state.loading || !state.loaded) {
             LoadingOrError(state.loading, state.error, vm::load)
             return@SettingsSubScreen
         }
-        ErrorLine(state.error, state.detail)
-        state.problem?.let { Text(stringResource(it.message), style = TextStyle(fontSize = FontSize.md), color = colors.warningInk) }
         if (draft == null) {
             // Something the form cannot show: the rule keeps what it has, and can be switched or deleted.
             Text(state.name, style = TextStyle(fontSize = FontSize.input), color = colors.ink)
-            FootNote(stringResource(R.string.settings_rule_locked))
+            Footnote(stringResource(R.string.settings_rule_locked))
             SettingsGroup { SwitchRow(stringResource(R.string.settings_rule_enabled), state.enabled, vm::setEnabled) }
         } else {
             PlimailTextField(draft.name, { v -> vm.edit { it.copy(name = v) } }, stringResource(R.string.settings_rule_name))
@@ -149,7 +153,7 @@ internal fun RuleEditScreen(state: RuleEditUiState, vm: RuleEditViewModel, onBac
             )
             SettingsGroup { SwitchRow(stringResource(R.string.settings_rule_enabled), draft.enabled, { v -> vm.edit { it.copy(enabled = v) } }) }
 
-            Text(stringResource(R.string.settings_rule_if), style = TextStyle(fontSize = FontSize.md), color = colors.ink2)
+            PageLabel(stringResource(R.string.settings_rule_if))
             PickerField(
                 stringResource(R.string.settings_rule_logic),
                 listOf(
@@ -191,7 +195,7 @@ internal fun RuleEditScreen(state: RuleEditUiState, vm: RuleEditViewModel, onBac
             }
             SecondaryButton(stringResource(R.string.settings_rule_add_condition), onClick = vm::addCondition)
 
-            Text(stringResource(R.string.settings_rule_then), style = TextStyle(fontSize = FontSize.md), color = colors.ink2)
+            PageLabel(stringResource(R.string.settings_rule_then))
             draft.actions.forEachIndexed { i, a ->
                 Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
                     PickerField(
@@ -221,13 +225,25 @@ internal fun RuleEditScreen(state: RuleEditUiState, vm: RuleEditViewModel, onBac
             SecondaryButton(stringResource(R.string.settings_rule_add_action), onClick = vm::addAction)
             SettingsGroup { SwitchRow(stringResource(R.string.settings_rule_stop), draft.stop, { v -> vm.edit { it.copy(stop = v) } }) }
         }
-        if (!state.isNew) SecondaryButton(stringResource(R.string.settings_rule_delete), onClick = vm::askDelete, enabled = !state.saving)
+        ErrorLine(state.error, state.detail)
+        state.problem?.let { Text(stringResource(it.message), style = TextStyle(fontSize = FontSize.md), color = colors.warningInk) }
+        PageButton(
+            stringResource(R.string.settings_save),
+            primary = true,
+            enabled = !state.saving,
+            busy = state.saving,
+            modifier = Modifier.testTag("saveRule"),
+            onClick = if (draft == null) vm::saveSwitch else vm::save,
+        )
+        if (!state.isNew) {
+            PageButton(stringResource(R.string.settings_rule_delete), primary = false, enabled = !state.saving, onClick = vm::askDelete)
+        }
     }
     if (state.confirmDelete) {
         AlertDialog(
             onDismissRequest = vm::cancelDelete,
             title = { Text(stringResource(R.string.settings_rule_delete_title)) },
-            confirmButton = { TextButton(onClick = vm::delete) { Text(stringResource(R.string.settings_delete), color = colors.warningInk) } },
+            confirmButton = { TextButton(onClick = vm::delete) { Text(stringResource(R.string.settings_rule_delete), color = colors.warningInk) } },
             dismissButton = { TextButton(onClick = vm::cancelDelete) { Text(stringResource(R.string.settings_cancel)) } },
         )
     }

@@ -27,6 +27,8 @@ data class OwnKeyItem(
     val accountId: String?,
     val auto: Boolean,
     val stale: Boolean,
+    /** `passphrase` or `login`. */
+    val protection: String = "passphrase",
 )
 
 data class KeyringItem(val email: String, val fingerprint: String, val source: String, val verified: Boolean)
@@ -38,6 +40,31 @@ sealed interface PgpConfirm {
     data class LinkOwn(val id: String) : PgpConfirm
 }
 
+/**
+ * The import page: the pasted text, what the phone finds wrong with it ([problem], a string resource), and the
+ * refusal of the server ([error], with its own sentence in [detail] when it gave one).
+ */
+data class PgpImport(
+    val text: String = "",
+    val problem: Int? = null,
+    val error: SettingsError? = null,
+    val detail: String? = null,
+    val saving: Boolean = false,
+) {
+    val ready: Boolean get() = text.isNotBlank() && problem == null && !saving
+}
+
+/**
+ * What the phone can tell of a pasted key without OpenPGP: a private key is refused here and never sent, and
+ * anything without a public key block is not a key. The server reads the key itself and refuses the rest.
+ */
+internal fun pgpImportProblem(text: String): Int? = when {
+    text.isBlank() -> null
+    text.contains("PGP PRIVATE KEY BLOCK") -> R.string.settings_pgp_import_private
+    !text.contains("-----BEGIN PGP PUBLIC KEY BLOCK-----") -> R.string.settings_pgp_import_not_key
+    else -> null
+}
+
 data class PgpUiState(
     val own: List<OwnKeyItem> = emptyList(),
     val keyring: List<KeyringItem> = emptyList(),
@@ -46,6 +73,7 @@ data class PgpUiState(
     val error: SettingsError? = null,
     val busy: Boolean = false,
     val confirm: PgpConfirm? = null,
+    val importing: PgpImport? = null,
 )
 
 /**
@@ -87,7 +115,7 @@ class PgpViewModel @Inject constructor(
     }
 
     private fun PgpOwnKey.toItem(accounts: List<MailAccount>) =
-        OwnKeyItem(id, fingerprint, emails, accounts.firstOrNull { it.id == accountId }?.name, accountId, auto, stale)
+        OwnKeyItem(id, fingerprint, emails, accounts.firstOrNull { it.id == accountId }?.name, accountId, auto, stale, protection)
 
     fun ask(confirm: PgpConfirm) = _state.update { it.copy(confirm = confirm) }
 
@@ -101,6 +129,37 @@ class PgpViewModel @Inject constructor(
     fun link(id: String, accountId: String?) = mutate { api.patchKey(id, PgpPatchKeyBody(accountId)).bodyOrThrow() }
 
     fun setVerified(fingerprint: String, verified: Boolean) = mutate { api.setVerified(fingerprint, PgpSetVerifiedBody(verified)).bodyOrThrow() }
+
+    fun openImport() = _state.update { it.copy(importing = PgpImport()) }
+
+    fun closeImport() = _state.update { it.copy(importing = null) }
+
+    fun onImportText(text: String) = _state.update { s -> s.copy(importing = s.importing?.copy(text = text, problem = pgpImportProblem(text), error = null, detail = null)) }
+
+    /** `pgp.addToKeyring`, then the list again; a refusal stays on the page with the server's sentence. */
+    fun submitImport() {
+        val current = _state.value.importing ?: return
+        if (!current.ready) return
+        _state.update { it.copy(importing = current.copy(saving = true, error = null, detail = null)) }
+        viewModelScope.launch {
+            attempt(SettingsError.Save) { api.addToKeyring(PgpAddToKeyringBody(current.text.trim(), source = "manual")).bodyOrThrow() }
+                .onSuccess {
+                    _state.update { it.copy(importing = null) }
+                    load()
+                }
+                .onFailure { e ->
+                    _state.update { s ->
+                        s.copy(
+                            importing = s.importing?.copy(
+                                saving = false,
+                                error = e.settingsError,
+                                detail = e.settingsDetail,
+                            ),
+                        )
+                    }
+                }
+        }
+    }
 
     private fun mutate(call: suspend () -> Unit) {
         if (_state.value.busy) return

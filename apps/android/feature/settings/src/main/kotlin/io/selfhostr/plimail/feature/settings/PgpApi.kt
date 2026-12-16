@@ -11,6 +11,7 @@ import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.PATCH
+import retrofit2.http.POST
 import retrofit2.http.Path
 
 /**
@@ -32,6 +33,9 @@ interface PgpApi {
     @GET("api/pgp/keyring")
     suspend fun listKeyring(): Response<PgpKeyringList>
 
+    @POST("api/pgp/keyring")
+    suspend fun addToKeyring(@Body body: PgpAddToKeyringBody): Response<PgpKeyringAdded>
+
     @PATCH("api/pgp/keyring/{fingerprint}")
     suspend fun setVerified(@Path("fingerprint") fingerprint: String, @Body body: PgpSetVerifiedBody): Response<PgpOk>
 
@@ -50,6 +54,8 @@ data class PgpOwnKey(
     val emails: List<String> = emptyList(),
     val auto: Boolean = false,
     val stale: Boolean = false,
+    /** `passphrase` or `login`: what opens the private key. */
+    val protection: String = "passphrase",
 )
 
 @Serializable
@@ -71,6 +77,13 @@ data class PgpKeyringList(val keys: List<PgpKeyringEntry> = emptyList())
 /** `accountId` null clears the link: the body is sent with [io.selfhostr.plimail.core.network.PlimailHttp.requestJson], which writes the null. */
 @Serializable
 data class PgpPatchKeyBody(val accountId: String?)
+
+/** `pgp.addToKeyring`: a correspondent's public key, pasted. */
+@Serializable
+data class PgpAddToKeyringBody(val armored: String, val source: String)
+
+@Serializable
+data class PgpKeyringAdded(val added: List<PgpKeyringEntry> = emptyList())
 
 @Serializable
 data class PgpSetVerifiedBody(val verified: Boolean)

@@ -1,12 +1,15 @@
 package io.selfhostr.plimail.feature.settings
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.SelectableDates
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.sp
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -19,17 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.selfhostr.plimail.core.designsystem.FontSize
-import io.selfhostr.plimail.core.designsystem.FootNote
-import io.selfhostr.plimail.core.designsystem.PlimailTextField
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
-import io.selfhostr.plimail.core.designsystem.Radius
-import io.selfhostr.plimail.core.designsystem.SecondaryButton
-import io.selfhostr.plimail.core.designsystem.Space
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -40,96 +35,112 @@ fun AutoReplyRoute(onBack: () -> Unit, viewModel: AutoReplyViewModel = hiltViewM
     AutoReplyScreen(state, viewModel, onBack)
 }
 
-/** Répondeur d'absence: pick the account, then its reply, with the dates it runs between. */
+/**
+ * iOS AutoReplyView: the account, then a card with « Répondre automatiquement », « Entre deux dates » (Du, Au) and
+ * the days between two replies to a sender, the server's reason under it; « Message » with the subject and the
+ * text; the error, then « Enregistrer », which reads « Enregistré » once saved and until the next change.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AutoReplyScreen(state: AutoReplyUiState, vm: AutoReplyViewModel, onBack: () -> Unit) {
-    val colors = PlimailTheme.colors
     val form = state.form
     var picking by rememberSaveable { mutableStateOf<String?>(null) }
-    SettingsSubScreen(
-        stringResource(R.string.settings_autoreply),
-        onBack = onBack,
-        action = { SaveAction(state.saving, enabled = form != null, onClick = vm::save) },
-    ) {
+    SettingsSubScreen(stringResource(R.string.settings_autoreply), onBack = onBack) {
         if (state.accounts.isEmpty()) {
             LoadingOrError(state.loading, state.error, vm::start)
-            if (!state.loading && state.error == null) FootNote(stringResource(R.string.settings_accounts_empty))
+            if (!state.loading && state.error == null) Footnote(stringResource(R.string.settings_accounts_empty))
             return@SettingsSubScreen
         }
-        PickerField(
-            stringResource(R.string.settings_autoreply_account),
-            state.accounts.map { it.id to it.email },
-            state.accountId,
-            { v -> v?.let(vm::select) },
-        )
+        IosCard {
+            PickerRow(
+                stringResource(R.string.settings_autoreply_account),
+                options = state.accounts.map { it.email },
+                selected = state.accounts.indexOfFirst { it.id == state.accountId }.takeIf { it >= 0 },
+                enabled = !state.saving,
+                line = false,
+            ) { vm.select(state.accounts[it].id) }
+        }
         if (form == null) {
-            LoadingOrError(state.loading, state.error, vm::start)
+            LoadingOrError(state.loading, state.error, { state.accountId?.let(vm::select) ?: vm.start() })
             return@SettingsSubScreen
         }
-        ErrorLine(state.error, state.detail)
-        if (state.saved) Text(stringResource(R.string.settings_autoreply_saved), style = TextStyle(fontSize = FontSize.md), color = colors.ink2)
-        SettingsGroup {
-            SwitchRow(stringResource(R.string.settings_autoreply_enabled), form.enabled, { v -> vm.edit { it.copy(enabled = v) } })
-            GroupDivider()
-            SwitchRow(stringResource(R.string.settings_autoreply_dates), state.useDates, vm::setUseDates)
+        IosCard {
+            ToggleRow(stringResource(R.string.settings_autoreply_enabled), form.enabled) { v -> vm.edit { it.copy(enabled = v) } }
+            ToggleRow(stringResource(R.string.settings_autoreply_dates), state.useDates, line = true, onChange = vm::setUseDates)
             if (state.useDates) {
-                GroupDivider()
-                SettingsRow(stringResource(R.string.settings_autoreply_from), value = form.startDate, onClick = { picking = "start" })
-                GroupDivider()
-                SettingsRow(stringResource(R.string.settings_autoreply_to), value = form.endDate, onClick = { picking = "end" })
+                DateRow(stringResource(R.string.settings_autoreply_from), form.startDate) { picking = "start" }
+                DateRow(stringResource(R.string.settings_autoreply_to), form.endDate) { picking = "end" }
             }
-        }
-        form.engineReason?.let { FootNote(it) }
-        PickerField(
-            stringResource(R.string.settings_autoreply_interval_label),
-            (1..30).map { it.toString() to pluralStringResource(R.plurals.settings_autoreply_interval, it, it) },
-            form.intervalDays.toString(),
-            { v -> vm.edit { it.copy(intervalDays = v?.toIntOrNull() ?: it.intervalDays) } },
-        )
-        PickerField(
-            stringResource(R.string.settings_autoreply_subject_mode),
-            listOf("custom" to stringResource(R.string.settings_autoreply_subject_custom), "reply" to stringResource(R.string.settings_autoreply_subject_reply)),
-            if (form.customSubject) "custom" else "reply",
-            { v -> vm.edit { it.copy(customSubject = v != "reply") } },
-        )
-        if (form.customSubject) {
-            PlimailTextField(form.subject, { v -> vm.edit { it.copy(subject = v) } }, stringResource(R.string.settings_autoreply_subject))
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-            Text(stringResource(R.string.settings_autoreply_message), style = TextStyle(fontSize = FontSize.md), color = colors.ink2)
-            OutlinedTextField(
-                value = form.bodyText,
-                onValueChange = { v -> vm.edit { it.copy(bodyText = v) } },
-                minLines = 5,
-                textStyle = TextStyle(fontSize = FontSize.input, color = colors.ink),
-                shape = RoundedCornerShape(Radius.field),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = colors.surface2,
-                    unfocusedContainerColor = colors.surface2,
-                    unfocusedBorderColor = colors.lineStrong,
-                    focusedBorderColor = colors.ink2,
-                ),
-                modifier = Modifier.fillMaxWidth(),
+            StepperRow(
+                pluralStringResource(R.plurals.settings_autoreply_interval, form.intervalDays, form.intervalDays),
+                form.intervalDays,
+                INTERVAL,
+                line = false,
+                onChange = vm::setInterval,
             )
         }
+        form.engineReason?.let { Footnote(it) }
+        PageLabel(stringResource(R.string.settings_autoreply_message_section))
+        IosCard {
+            PickerRow(
+                stringResource(R.string.settings_autoreply_subject_mode),
+                options = listOf(stringResource(R.string.settings_autoreply_subject_custom), stringResource(R.string.settings_autoreply_subject_reply)),
+                selected = if (form.customSubject) 0 else 1,
+            ) { i -> vm.edit { it.copy(customSubject = i == 0) } }
+            if (form.customSubject) {
+                FieldRow(form.subject, { v -> vm.edit { it.copy(subject = v) } }, stringResource(R.string.settings_autoreply_subject))
+            }
+            FieldRow(
+                form.bodyText,
+                { v -> vm.edit { it.copy(bodyText = v) } },
+                stringResource(R.string.settings_autoreply_message),
+                minLines = 5,
+                line = false,
+            )
+        }
+        ErrorLine(state.error, state.detail)
+        PageButton(
+            stringResource(if (state.saved) R.string.settings_autoreply_saved else R.string.settings_save),
+            primary = true,
+            enabled = !state.saving,
+            busy = state.saving,
+            modifier = Modifier.testTag("saveAutoReply"),
+            onClick = vm::save,
+        )
     }
     val which = picking
     if (which != null && form != null) {
         val current = (if (which == "start") form.startDate else form.endDate)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        val pickerState = rememberDatePickerState(initialSelectedDateMillis = current?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli())
+        // « Au » starts at « Du », as the iOS DatePicker `in: start...`.
+        val floor = if (which == "end") form.startDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() } else null
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = current?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli(),
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                    floor == null || !Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate().isBefore(floor)
+            },
+        )
         DatePickerDialog(
             onDismissRequest = { picking = null },
             confirmButton = {
                 TextButton(onClick = {
                     pickerState.selectedDateMillis?.let { ms ->
                         val day = Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate().toString()
-                        vm.edit { if (which == "start") it.copy(startDate = day) else it.copy(endDate = day) }
+                        if (which == "start") vm.setStart(day) else vm.setEnd(day)
                     }
                     picking = null
                 }) { Text(stringResource(R.string.settings_save)) }
             },
             dismissButton = { TextButton(onClick = { picking = null }) { Text(stringResource(R.string.settings_cancel)) } },
         ) { DatePicker(state = pickerState) }
+    }
+}
+
+/** « Du » or « Au »: the day in the phone's format, a tap opens the date picker. */
+@Composable
+private fun DateRow(title: String, day: String?, onClick: () -> Unit) {
+    val label = day?.let { runCatching { LocalDate.parse(it).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) }.getOrNull() ?: it }.orEmpty()
+    PageRow(title, modifier = Modifier.clickable(role = Role.Button, onClick = onClick)) {
+        Text(label, style = TextStyle(fontSize = 16.sp), color = PlimailTheme.colors.ink2)
     }
 }

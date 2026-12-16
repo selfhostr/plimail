@@ -1,6 +1,12 @@
 package io.selfhostr.plimail.feature.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import io.selfhostr.plimail.core.designsystem.Symbols
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.selection.selectable
@@ -10,13 +16,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,10 +34,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.FontSize
-import io.selfhostr.plimail.core.designsystem.FootNote
-import io.selfhostr.plimail.core.designsystem.PlimailTextField
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
-import io.selfhostr.plimail.core.designsystem.Radius
 import io.selfhostr.plimail.core.designsystem.SecondaryButton
 import io.selfhostr.plimail.core.designsystem.Space
 
@@ -68,52 +67,44 @@ fun SignaturesRoute(onBack: () -> Unit, onOpen: (String?) -> Unit, viewModel: Si
     )
 }
 
-/** The signature library of the user, and which signature each account (and alias) sends with. */
+/**
+ * iOS SignaturesView: a card of the signatures with « Nouvelle signature » at its end, then « Signature de chaque
+ * compte » once there is a signature to choose. Android also lists each alias (none: it sends with its account's).
+ */
 @Composable
 fun SignaturesScreen(state: SignaturesUiState, actions: SignaturesActions) {
-    SettingsSubScreen(
-        stringResource(R.string.settings_signatures),
-        onBack = actions::back,
-        action = {
-            IconButton(onClick = actions::create, modifier = Modifier.size(Size.touch)) {
-                Icon(SettingsIcons.Add, contentDescription = stringResource(R.string.settings_signature_new), tint = PlimailTheme.colors.ink)
-            }
-        },
-    ) {
-        ErrorLine(state.error.takeIf { state.signatures.isNotEmpty() })
-        if (state.targets.isNotEmpty() && state.signatures.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-                Text(stringResource(R.string.settings_signatures_per_account), style = TextStyle(fontSize = FontSize.md), color = PlimailTheme.colors.ink2)
-                SettingsGroup {
-                    state.targets.forEachIndexed { i, t ->
-                        if (i > 0) GroupDivider()
-                        val chosen = state.signatures.firstOrNull { it.id == t.signatureId }?.name
-                        SettingsRow(
-                            t.label,
-                            supporting = t.address,
-                            value = chosen ?: stringResource(if (t.aliasId == null) R.string.settings_signature_none else R.string.settings_signature_inherit),
-                            chevron = true,
-                            onClick = { actions.pick(t) },
-                        )
-                    }
-                }
-                FootNote(stringResource(R.string.settings_signatures_note))
-            }
-        }
-        if (state.signatures.isEmpty()) {
+    SettingsSubScreen(stringResource(R.string.settings_signatures), onBack = actions::back) {
+        if (state.signatures.isEmpty() && (state.loading || state.error != null)) {
             LoadingOrError(state.loading, state.error, actions::retry)
-            if (!state.loading && state.error == null) FootNote(stringResource(R.string.settings_signatures_empty))
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-                Text(stringResource(R.string.settings_signatures_library), style = TextStyle(fontSize = FontSize.md), color = PlimailTheme.colors.ink2)
-                SettingsGroup {
-                    state.signatures.forEachIndexed { i, s ->
-                        if (i > 0) GroupDivider()
-                        SettingsRow(s.name, supporting = s.preview.ifEmpty { null }, chevron = true, onClick = { actions.open(s.id) })
-                    }
+            return@SettingsSubScreen
+        }
+        IosCard {
+            state.signatures.forEach { s ->
+                SettingsLinkRow(Symbols.Signature, s.name, onClick = { actions.open(s.id) })
+            }
+            SettingsLinkRow(
+                SettingsIcons.Add,
+                stringResource(R.string.settings_signature_new),
+                modifier = Modifier.testTag("newSignatureRow"),
+                onClick = actions::create,
+            )
+        }
+        if (state.signatures.isNotEmpty() && state.targets.isNotEmpty()) {
+            PageLabel(stringResource(R.string.settings_signatures_per_account))
+            IosCard {
+                state.targets.forEachIndexed { i, t ->
+                    val chosen = state.signatures.firstOrNull { it.id == t.signatureId }?.name
+                    TargetRow(
+                        t,
+                        chosen ?: stringResource(if (t.aliasId == null) R.string.settings_signature_none else R.string.settings_signature_inherit),
+                        line = i < state.targets.lastIndex,
+                        enabled = !state.assigning,
+                    ) { actions.pick(t) }
                 }
             }
+            if (state.targets.any { it.aliasId != null }) Footnote(stringResource(R.string.settings_signatures_note))
         }
+        ErrorLine(state.error)
     }
     val picking = state.picking
     if (picking != null) {
@@ -130,6 +121,30 @@ fun SignaturesScreen(state: SignaturesUiState, actions: SignaturesActions) {
             confirmButton = {},
             dismissButton = { TextButton(onClick = { actions.pick(null) }) { Text(stringResource(R.string.settings_cancel)) } },
         )
+    }
+}
+
+/** iOS: the account's chip, its address, then the chosen signature; a tap lists the choices. */
+@Composable
+private fun TargetRow(target: SignatureTarget, value: String, line: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val colors = PlimailTheme.colors
+    Column(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.DropdownList, onClick = onClick)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            AccountChip(MailAccount(target.accountId, target.label, target.address, target.color), 28.dp)
+            Column(Modifier.weight(1f)) {
+                Text(target.address, style = TextStyle(fontSize = 15.sp), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (target.aliasId != null) {
+                    Text(target.label, style = TextStyle(fontSize = 13.sp), color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Text(value, style = TextStyle(fontSize = 15.sp), color = colors.ink2, maxLines = 1)
+            Icon(Symbols.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp), tint = colors.ink2)
+        }
+        if (line) RowLine()
     }
 }
 
@@ -179,18 +194,31 @@ fun SignatureEditRoute(onDone: () -> Unit, viewModel: SignatureEditViewModel = h
     )
 }
 
+/**
+ * iOS SignatureEditor: the name on a card, the text on a card, the delete button under them; « Enregistrer » in the
+ * bar, off while the name is empty. A signature with formatting or images is shown rendered: Android can still
+ * turn it into plain text after a warning, where iOS only renames it.
+ */
 @Composable
 fun SignatureEditScreen(state: SignatureEditUiState, actions: SignatureEditActions) {
     val colors = PlimailTheme.colors
     SettingsSubScreen(
-        stringResource(if (state.isNew) R.string.settings_signature_new else R.string.settings_signature_edit),
+        stringResource(if (state.isNew) R.string.settings_signature_new else R.string.settings_signature),
         onBack = actions::back,
         action = {
-            TextButton(onClick = actions::save, enabled = !state.saving && !state.loading, modifier = Modifier.heightIn(min = Size.touch)) {
+            TextButton(
+                onClick = actions::save,
+                enabled = !state.saving && !state.loading && state.name.isNotBlank(),
+                modifier = Modifier.heightIn(min = Size.touch).testTag("saveSignatureButton"),
+            ) {
                 if (state.saving) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 } else {
-                    Text(stringResource(R.string.settings_save), color = colors.info, style = TextStyle(fontSize = FontSize.input, fontWeight = FontWeight.SemiBold))
+                    Text(
+                        stringResource(R.string.settings_save),
+                        color = if (state.name.isNotBlank()) colors.info else colors.ink3,
+                        style = TextStyle(fontSize = FontSize.input, fontWeight = FontWeight.SemiBold),
+                    )
                 }
             }
         },
@@ -199,35 +227,36 @@ fun SignatureEditScreen(state: SignatureEditUiState, actions: SignatureEditActio
             LoadingOrError(loading = true, error = null, retry = {})
             return@SettingsSubScreen
         }
-        ErrorLine(state.error)
-        PlimailTextField(state.name, actions::onName, stringResource(R.string.settings_signature_name))
+        IosCard {
+            FieldRow(state.name, actions::onName, stringResource(R.string.settings_signature_name), Modifier.testTag("signatureNameField"), line = false)
+        }
         if (!state.editable) {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-                Text(stringResource(R.string.settings_signature_preview), style = TextStyle(fontSize = FontSize.md), color = colors.ink2)
-                SignaturePreview(state.previewHtml.orEmpty())
-                SecondaryButton(stringResource(R.string.settings_signature_edit_as_text), onClick = actions::askEditAsText, enabled = !state.saving)
-                FootNote(stringResource(R.string.settings_signature_formatted))
-            }
+            SignaturePreview(state.previewHtml.orEmpty())
+            Footnote(stringResource(R.string.settings_signature_formatted))
+            SecondaryButton(stringResource(R.string.settings_signature_edit_as_text), onClick = actions::askEditAsText, enabled = !state.saving)
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-                Text(stringResource(R.string.settings_signature_text), style = TextStyle(fontSize = FontSize.md), color = colors.ink2)
-                OutlinedTextField(
-                    value = state.text,
-                    onValueChange = actions::onText,
-                    minLines = 5,
-                    textStyle = TextStyle(fontSize = FontSize.input, color = colors.ink),
-                    shape = RoundedCornerShape(Radius.field),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.surface2,
-                        unfocusedContainerColor = colors.surface2,
-                        unfocusedBorderColor = colors.lineStrong,
-                        focusedBorderColor = colors.ink2,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
+            IosCard {
+                FieldRow(
+                    state.text,
+                    actions::onText,
+                    placeholder = "",
+                    modifier = Modifier.testTag("signatureTextField"),
+                    minLines = 7,
+                    description = stringResource(R.string.settings_signature_text),
+                    line = false,
                 )
             }
         }
-        if (!state.isNew) SecondaryButton(stringResource(R.string.settings_delete), onClick = actions::askDelete, enabled = !state.saving)
+        ErrorLine(state.error)
+        if (!state.isNew) {
+            PageButton(
+                stringResource(R.string.settings_signature_delete),
+                primary = false,
+                enabled = !state.saving,
+                modifier = Modifier.testTag("deleteSignatureButton"),
+                onClick = actions::askDelete,
+            )
+        }
     }
     if (state.confirmText) {
         AlertDialog(
@@ -242,7 +271,6 @@ fun SignatureEditScreen(state: SignatureEditUiState, actions: SignatureEditActio
         AlertDialog(
             onDismissRequest = actions::cancelDelete,
             title = { Text(stringResource(R.string.settings_signature_delete_title)) },
-            text = { Text(stringResource(R.string.settings_signature_delete_body)) },
             confirmButton = { TextButton(onClick = actions::delete) { Text(stringResource(R.string.settings_delete), color = colors.warningInk) } },
             dismissButton = { TextButton(onClick = actions::cancelDelete) { Text(stringResource(R.string.settings_cancel)) } },
         )

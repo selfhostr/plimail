@@ -558,6 +558,7 @@ class AgendaViewModel @Inject constructor(
             location = event.location.orEmpty(),
             notes = event.description.orEmpty(),
             attendees = event.attendees.mapNotNull { it.email },
+            color = event.color?.trim()?.lowercase(),
         )
         initialEditor = editor
         _state.update { it.copy(prompt = null, editor = editor) }
@@ -696,6 +697,7 @@ class AgendaViewModel @Inject constructor(
                 recurrence = e.repeat.toWire(),
                 attendees = e.attendees.map { CreateEventBodyAttendeesInner(email = it) }.ifEmpty { null },
                 reminderMinutes = if (full) null else e.reminders.firstMinutes(),
+                color = e.color,
             ),
         ).bodyOrThrow()
         if (full) api.calendarSetEventReminders(created.eventId, CalendarSetEventRemindersRequest(reminders = e.reminders.toWire())).bodyOrThrow()
@@ -729,6 +731,8 @@ class AgendaViewModel @Inject constructor(
             scope = e.scope.wire,
             recurrenceId = if (one) Patch.ofNotNull(event.recurrenceId) else Patch.Absent,
             calendarId = if (!one && e.calendarId != event.calendarId) e.calendarId else null,
+            // Null: the calendar's colour again (an explicit null); unchanged: not sent.
+            color = if (e.color != initial.color) Patch.of(e.color) else Patch.Absent,
         )
         api.calendarUpdateEvent(event.eventId, body).bodyOrThrow()
         if (full && e.reminders != initial.reminders) {
@@ -773,6 +777,7 @@ class AgendaViewModel @Inject constructor(
         e.status == 503 -> AgendaError.WritesOff
         e.status == 409 -> AgendaError.Conflict
         e.status == 403 && e.payload?.code == "read_only" -> AgendaError.ReadOnly
+        e.status == 400 && e.payload?.code == "color_unavailable" -> AgendaError.ColorUnavailable
         else -> AgendaError.Save
     }
 }

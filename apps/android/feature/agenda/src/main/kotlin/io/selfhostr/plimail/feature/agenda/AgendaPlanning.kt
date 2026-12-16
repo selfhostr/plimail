@@ -276,7 +276,7 @@ private fun FreeRun(block: PlanningBlock.Free) {
 private fun PlanningCard(state: AgendaUiState, event: Occurrence, day: java.time.LocalDate, actions: AgendaActions) {
     val colors = PlimailTheme.colors
     val dark = colors.canvas.luminance() < 0.5f
-    val tint = parseColor(state.calendar(event.calendarId)?.color, colors.info)
+    val tint = state.colorOf(event, colors.info)
     val pending = event.awaitsAnswer
     val wholeDay = event.wholeDay(day, state.zone)
     val ink = if (pending) colors.ink else planningText(dark)

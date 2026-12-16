@@ -23,6 +23,7 @@
     <string name="agenda_error_conflict">L\'événement a changé sur le serveur. Il a été rechargé, réessayez.</string>
     <string name="agenda_error_writes_off">Les modifications d\'agenda sont désactivées sur ce serveur pour le moment.</string>
     <string name="agenda_error_dates">La fin doit être après le début.</string>
+    <string name="agenda_error_color_unavailable">Cette couleur est déjà celle d\'un autre agenda : choisissez-en une autre.</string>
     <string name="agenda_error_attendee">Adresse e-mail invalide.</string>
     <string name="agenda_retry">Réessayer</string>
     <string name="calendars_done">OK</string>
@@ -140,6 +141,16 @@
     <string name="invitations_unverified">Expéditeur non vérifié</string>
 
     <!-- Reminders -->
+    <string name="editor_color">Couleur</string>
+    <string name="editor_calendar_color">Couleur de l\'agenda</string>
+    <string name="color_blue">Bleu</string>
+    <string name="color_green">Vert</string>
+    <string name="color_yellow">Jaune</string>
+    <string name="color_red">Rouge</string>
+    <string name="color_purple">Violet</string>
+    <string name="color_cyan">Turquoise</string>
+    <string name="color_pink">Rose</string>
+    <string name="color_gray">Gris</string>
     <string name="editor_reminders">Rappels</string>
     <string name="editor_add_reminder">Ajouter un rappel</string>
     <string name="editor_remove_reminder">Retirer le rappel %1$s</string>

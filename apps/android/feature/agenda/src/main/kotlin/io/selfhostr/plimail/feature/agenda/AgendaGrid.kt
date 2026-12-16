@@ -90,7 +90,7 @@ internal data class EventTint(val fill: Color, val solid: Color)
 
 @Composable
 internal fun tintOf(state: AgendaUiState, event: Occurrence): EventTint {
-    val solid = parseColor(state.calendar(event.calendarId)?.color, PlimailTheme.colors.info)
+    val solid = state.colorOf(event, PlimailTheme.colors.info)
     return EventTint(solid.copy(alpha = 0.22f), solid)
 }
 

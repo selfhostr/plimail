@@ -47,31 +47,43 @@ are compared in their ASCII form. The PRIVATE section is left out on purpose: wi
 would be a registrable domain of its own, a free per-recipient host; without it, it is `github.io`. There is
 no walk from one domain to another: the registrable domain is the only one ever fetched.
 
-**Resolving the registrable domain.** Every request goes through the outbound guard (`mail/outbound.ts`): https only,
-public addresses only on every hop (redirects re-checked, at most 5), socket pinned to the checked address,
-no cookie, no referrer. Each fetch must answer within 4 s and end within 5 s; one domain has 12 s in all. For the domain:
+**Resolving the registrable domain.** Every request goes through the outbound guard (`mail/outbound.ts`) in its
+lenient mode: public addresses only on every hop (redirects re-checked, at most 5, to any public host), socket
+pinned to the checked address, plain http and an invalid TLS certificate accepted, no cookie, no referrer.
+Each fetch must answer within 4 s and end within 5 s; one domain has 15 s in all. For the domain, then for
+`www.<domain>`, over https, and over plain http only when no request on https got an HTTP answer at all:
 
-- `https://<domain>/favicon.ico`;
-- unless the name does not resolve: the home page `https://<domain>/` (`text/html` or XHTML only, first
-  128 KiB read), and up to 3 of its `<link>` icons: `rel` holding `icon` (by `sizes` closest to 32 px,
-  unknown size in between, `any` late), then `apple-touch-icon`; `data:`, non-https URLs and SVG (by `type`
-  or `.svg` extension) are left out.
+- `/favicon.ico`;
+- unless the name does not resolve: the home page `/` (`text/html` or XHTML only, first 512 KiB read), up to
+  3 of its `<link>` icons (`rel` holding `icon`, by `sizes` closest to 32 px, unknown size in between, `any`
+  late, then `apple-touch-icon`), then up to 2 icons of the web app manifest it links (`<link rel="manifest">`,
+  first 64 KiB, smallest of 48 px or more first, `monochrome`-only left out); `data:` URLs and SVG (by `type`
+  or `.svg` extension) are left out;
+- `/apple-touch-icon.png`.
+
+A URL already asked in the resolution, or already reached by a redirect, is not asked again (`revolut.com`
+redirecting to `www.revolut.com` costs one round, not two).
 
 An icon is kept when the answer is `200`, the declared type does not mention SVG, the body is at most
-100 KiB, and its first bytes are PNG, ICO, JPEG, GIF or WebP. The declared type is otherwise ignored (many
-servers send `favicon.ico` as `application/octet-stream`; an HTML "soft 404" is refused by the sniff). The
-bytes are served as fetched, not re-encoded (no image library in the workspace); CSP, `nosniff` and the
-sniffed type make them inert.
+512 KiB, and its first bytes are PNG, ICO, JPEG, GIF or WebP. The declared type is otherwise ignored (many
+servers send `favicon.ico` as `application/octet-stream`; an HTML "soft 404" is refused by the sniff). An ICO
+is served as the PNG of its best entry (largest, then deepest color, that fits in 100 KiB): an embedded PNG
+entry as is, a bitmap entry redrawn (`mail/faviconIco.ts`, with `pngjs`); the iPhone app would otherwise show
+the first entry, often 16 px. An ICO this does not read is served as fetched. Whatever is served is at most
+100 KiB; CSP, `nosniff` and the sniffed type make it inert. SVG is never served: the iPhone app cannot decode
+it, and rasterizing it would take a new dependency.
 
 A miss is **transient** after a timeout, a network error other than an unknown name, an upstream `429` or
-5xx; otherwise (unknown name, refused address, 4xx, no usable image) it is **not found**.
+5xx; otherwise (unknown name, refused address, 4xx, no usable image) it is **not found**. The `404` carries
+`X-Favicon-Miss: transient` or `X-Favicon-Miss: not-found`: the iPhone app asks a transient miss again later
+in the session, and remembers a definitive one.
 
 **Cache.** In memory, shared by every user (a domain's icon is public), keyed by registrable domain: image 7 days, not
 found 6 hours, transient 5 minutes; at most 5000 domains and 16 MiB of images, oldest first out. One
 resolution per domain runs at a time (concurrent requests share it), and at most 4 cache misses per user
 are fetched at once. A restart empties the cache. Being shared, a hit must not answer faster than a miss
 would: the first time a user reads an entry they did not fetch, the answer waits as long as the fetch took
-(capped at the 12 s budget), else a user could probe a domain and learn that another user had mail from it.
+(capped at the 15 s budget), else a user could probe a domain and learn that another user had mail from it.
 Each entry remembers up to 256 readers; past that every other reader waits.
 
 **Front.** The new frontend asks it as an `<img src>` for the sender's domain, except the big personal

@@ -2,15 +2,20 @@
 // message list. The domain comes from a From address, so a sender chooses it: every fetch goes through
 // the outbound guard (mail/outbound.ts: public addresses on every hop, socket pinned to the checked address,
 // deadlines, byte caps), in its lenient mode: redirects are followed, plain http is allowed and a broken or
-// missing TLS certificate is accepted, because an icon is a public picture and many sites get TLS wrong. Only the domain's own server is asked by default; an icon service
-// as last fallback (PLIMAIL_FAVICON_PROVIDER) is opt-in, since it learns every correspondent's domain.
+// missing TLS certificate is accepted, because an icon is a public picture and many sites get TLS wrong.
+// Only the domain's own server is asked by default; an icon service as last fallback
+// (PLIMAIL_FAVICON_PROVIDER) is opt-in, since it learns every correspondent's domain.
 //
-// For a domain, then for `www.<domain>`: `/favicon.ico`, the `<link rel="icon">` and Apple touch icons of
-// its home page (first bytes of the HTML only), `/apple-touch-icon.png`; last, when the operator set one, an icon
-// service (the old backend always asked twenty-icons.com).
-// Only raster images recognized by their first bytes are kept (PNG, ICO, JPEG,
-// GIF, WebP; never SVG), at most FAVICON_MAX_BYTES. Results are cached in memory, the misses too, with a
-// TTL per kind, and one resolution per domain runs at a time.
+// For a domain, then for `www.<domain>` (https, then http when nothing answered on https):
+// `/favicon.ico`, the `<link rel="icon">` and Apple touch icons of its home page (first 512 KiB),
+// the icons of its web app manifest, `/apple-touch-icon.png`; last, when the operator set one, an icon
+// service (the old backend always asked twenty-icons.com). Redirects are followed to any public host, and
+// a URL a redirect already reached is not asked twice. Only raster images recognized by their first bytes
+// are kept (PNG, ICO, JPEG, GIF, WebP; never SVG); an ICO is served as the PNG of its best entry when it
+// can be read (mail/faviconIco.ts: the iPhone app shows the first entry of an ICO, often 16 px), so a
+// multi-size favicon.ico of up to FAVICON_FETCH_MAX_BYTES is read; what is served is at most
+// FAVICON_MAX_BYTES. Results are cached in memory, the misses too, with a TTL per kind, and one
+// resolution per domain runs at a time.
 //
 // Only the registrable domain (eTLD+1, ICANN section of the Public Suffix List) is ever fetched, never the
 // sender's subdomain: a sender who writes a per-recipient host (`victim42.track.evil.example`) in From
@@ -21,13 +26,18 @@
 import { isIP } from 'node:net';
 import { domainToASCII } from 'node:url';
 import { netMeter } from '@plimail/core';
+import { icoAsPng } from './faviconIco.ts';
 import { sniffImageType } from './imageProxy.ts';
 import { type GuardedResponse, guardedFetch, type Outbound, OutboundError } from './outbound.ts';
 import { ICANN_PUBLIC_SUFFIXES } from './publicSuffixList.ts';
 
+/** Largest icon served (and cached). */
 export const FAVICON_MAX_BYTES = 100 * 1024;
-/** The home page is read only this far: the icon links sit in `<head>`. */
-export const HOMEPAGE_MAX_BYTES = 128 * 1024;
+/** Largest icon file read: a multi-size favicon.ico is often bigger than the entry kept from it. */
+export const FAVICON_FETCH_MAX_BYTES = 512 * 1024;
+/** The home page is read this far: WordPress pages inline enough CSS to push the icon links past 200 KB. */
+export const HOMEPAGE_MAX_BYTES = 512 * 1024;
+const MANIFEST_MAX_BYTES = 64 * 1024;
 export const FAVICON_FETCH_TIMEOUT_MS = 5000;
 export const FAVICON_HEADERS_TIMEOUT_MS = 4000;
 /** The whole resolution of one domain. */
@@ -41,6 +51,8 @@ export const FAVICON_TTL_MS = {
 export const FAVICON_RATE = { max: 300, windowMs: 60_000 } as const;
 /** Icon links of the home page tried, at most. */
 const MAX_LINK_ICONS = 3;
+/** Icons of the web app manifest tried, at most. */
+const MAX_MANIFEST_ICONS = 2;
 const MAX_LABELS = 10;
 const CACHE_MAX_ENTRIES = 5000;
 const CACHE_MAX_BYTES = 16 * 1024 * 1024;
@@ -233,41 +245,84 @@ const statusMiss = (status: number): FaviconMiss => (status === 429 || status >=
 
 type Fetcher = (url: string, accept: string) => Promise<GuardedResponse>;
 
-async function fetchIcon(get: Fetcher, url: string): Promise<FaviconResult | Failure> {
-  let res: GuardedResponse;
-  try {
-    res = await get(url, 'image/png,image/x-icon,image/webp,image/gif,image/jpeg;q=0.9,image/*;q=0.5');
-  } catch (err) {
-    return failureOf(err);
+/**
+ * One domain's resolution: every URL asked, and every URL a redirect ended on, is asked once only
+ * (`revolut.com/favicon.ico` that redirects to `www.revolut.com/favicon.ico` is not asked again for `www.`).
+ * `answered` is set when any server answered with a status, whatever it was.
+ */
+class Visit {
+  readonly seen = new Set<string>();
+  answered = false;
+  private readonly get: Fetcher;
+
+  constructor(get: Fetcher) {
+    this.get = get;
   }
+
+  /** The answer, a failure, or null when the URL was already asked in this resolution. */
+  async fetch(url: string, accept: string): Promise<GuardedResponse | Failure | null> {
+    if (this.seen.has(url)) return null;
+    this.seen.add(url);
+    try {
+      const res = await this.get(url, accept);
+      this.answered = true;
+      this.seen.add(res.url);
+      return res;
+    } catch (err) {
+      return failureOf(err);
+    }
+  }
+}
+
+const isFailure = (r: GuardedResponse | Failure): r is Failure => 'kind' in r;
+
+/** The bytes as served: an ICO becomes the PNG of its best entry when it can be read, else stays as is. */
+function servedIcon(bytes: Uint8Array): FaviconImage | null {
+  const type = sniffImageType(bytes);
+  if (!type || !RASTER.has(type)) return null;
+  if (type === 'image/x-icon') {
+    const png = icoAsPng(bytes, FAVICON_MAX_BYTES);
+    if (png) return { kind: 'image', bytes: png, type: 'image/png' };
+  }
+  return bytes.byteLength <= FAVICON_MAX_BYTES ? { kind: 'image', bytes, type } : null;
+}
+
+async function fetchIcon(visit: Visit, url: string): Promise<FaviconResult | Failure | null> {
+  const res = await visit.fetch(
+    url,
+    'image/png,image/x-icon,image/webp,image/gif,image/jpeg;q=0.9,image/*;q=0.5',
+  );
+  if (!res || isFailure(res)) return res;
   if (res.status !== 200) {
     res.cancel();
     return statusMiss(res.status);
   }
   const declared = (res.headers.get('content-type') ?? '').toLowerCase();
   const length = Number(res.headers.get('content-length'));
-  if (declared.includes('svg') || (Number.isFinite(length) && length > FAVICON_MAX_BYTES)) {
+  if (declared.includes('svg') || (Number.isFinite(length) && length > FAVICON_FETCH_MAX_BYTES)) {
     res.cancel();
     return NOT_FOUND;
   }
   let bytes: Uint8Array;
   try {
-    bytes = await res.read(FAVICON_MAX_BYTES);
+    bytes = await res.read(FAVICON_FETCH_MAX_BYTES);
   } catch (err) {
     return failureOf(err);
   }
-  const type = sniffImageType(bytes);
   // The declared type is not trusted: an HTML "soft 404" or an SVG served as image/png is refused here.
-  return type && RASTER.has(type) ? { kind: 'image', bytes, type } : NOT_FOUND;
+  return servedIcon(bytes) ?? NOT_FOUND;
 }
 
-async function fetchHomepage(get: Fetcher, origin: string): Promise<{ html: string; url: string } | Failure> {
-  let res: GuardedResponse;
-  try {
-    res = await get(`${origin}/`, 'text/html,application/xhtml+xml;q=0.9');
-  } catch (err) {
-    return failureOf(err);
-  }
+/**
+ * The first HOMEPAGE_MAX_BYTES of the home page. Not cut at the first `</head>`: inline scripts carry that
+ * string well before the real end of the head (dyg.agency).
+ */
+async function fetchHomepage(
+  visit: Visit,
+  origin: string,
+): Promise<{ html: string; url: string } | Failure | null> {
+  const res = await visit.fetch(`${origin}/`, 'text/html,application/xhtml+xml;q=0.9');
+  if (!res || isFailure(res)) return res;
   const type = (res.headers.get('content-type') ?? '').toLowerCase();
   if (res.status !== 200 || !/text\/html|application\/xhtml\+xml/.test(type)) {
     res.cancel();
@@ -281,39 +336,119 @@ async function fetchHomepage(get: Fetcher, origin: string): Promise<{ html: stri
   }
 }
 
-/** The apple-touch-icon at the root: many sites declare no `<link>` but serve it. */
-const TOUCH_ICON_PATH = '/apple-touch-icon.png';
-
-/** One origin: favicon.ico, then the icons its home page links to, then the root apple-touch-icon. */
-async function fetchHostFavicon(get: Fetcher, origin: string): Promise<FaviconResult> {
-  const ico = `${origin}/favicon.ico`;
-  const first = await fetchIcon(get, ico);
-  if (first.kind === 'image') return first;
-  if ('host' in first) return NOT_FOUND;
-  let transient = first.reason === 'transient';
-  const page = await fetchHomepage(get, origin);
-  const tried = new Set([ico]);
-  const candidates: string[] = [];
-  if ('kind' in page) {
-    if (page.reason === 'transient') transient = true;
-  } else {
-    candidates.push(...iconLinks(page.html, page.url));
+/** The web app manifest a page links to (`<link rel="manifest">`), resolved against the page. */
+export function manifestLink(html: string, pageUrl: string): string | null {
+  for (const m of html.matchAll(/<link\b[^<>]*>/gi)) {
+    const attrs = attributes(m[0]);
+    if (!(attrs.get('rel') ?? '').toLowerCase().split(/\s+/).includes('manifest')) continue;
+    try {
+      const url = new URL((attrs.get('href') ?? '').trim(), pageUrl);
+      if (url.protocol === 'https:' || url.protocol === 'http:') return url.toString();
+    } catch {}
   }
-  candidates.push(`${origin}${TOUCH_ICON_PATH}`);
-  for (const url of candidates.filter((u) => !tried.has(u)).slice(0, MAX_LINK_ICONS + 1)) {
-    tried.add(url);
-    const icon = await fetchIcon(get, url);
-    if (icon.kind === 'image') return icon;
-    if (icon.reason === 'transient') transient = true;
-  }
-  return transient ? TRANSIENT : NOT_FOUND;
+  return null;
 }
 
 /**
- * One registrable domain, as the old backend did: the domain itself, then `www.` (many sites answer only
- * there), each over https and then plain http when https did not answer, then the optional icon service
- * (`provider`, an https origin serving `/<domain>/64`), which is the
- * only step that tells a third party which domain was looked up.
+ * The raster icons of a web app manifest, smallest that is still sharp (48 px or more) first; SVG, `data:`
+ * and monochrome-only icons left out.
+ */
+export function manifestIcons(json: string, manifestUrl: string): string[] {
+  let icons: unknown;
+  try {
+    icons = (JSON.parse(json) as { icons?: unknown })?.icons;
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(icons)) return [];
+  const found: { url: string; score: number }[] = [];
+  for (const icon of icons.slice(0, 50) as Array<Record<string, unknown>>) {
+    if (!icon || typeof icon.src !== 'string' || /^data:/i.test(icon.src)) continue;
+    if (typeof icon.type === 'string' && icon.type.toLowerCase().includes('svg')) continue;
+    if (typeof icon.purpose === 'string' && icon.purpose.trim().toLowerCase() === 'monochrome') continue;
+    let url: URL;
+    try {
+      url = new URL(icon.src, manifestUrl);
+    } catch {
+      continue;
+    }
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || /\.svgz?$/i.test(url.pathname)) continue;
+    const side = Math.max(
+      0,
+      ...String(icon.sizes ?? '')
+        .split(/\s+/)
+        .map((s) => Number(/^(\d+)x\d+$/i.exec(s)?.[1] ?? 0)),
+    );
+    found.push({ url: url.toString(), score: side >= 48 ? side : 10_000 - side });
+  }
+  found.sort((a, b) => a.score - b.score);
+  return [...new Set(found.map((f) => f.url))];
+}
+
+async function fetchManifestIcons(visit: Visit, url: string): Promise<string[]> {
+  const res = await visit.fetch(url, 'application/manifest+json,application/json;q=0.9,*/*;q=0.1');
+  if (!res || isFailure(res)) return [];
+  if (res.status !== 200) {
+    res.cancel();
+    return [];
+  }
+  try {
+    const body = await res.read(MANIFEST_MAX_BYTES);
+    return manifestIcons(new TextDecoder().decode(body), res.url);
+  } catch {
+    return [];
+  }
+}
+
+/** The apple-touch-icon at the root: many sites declare no `<link>` but serve it. */
+const TOUCH_ICON_PATH = '/apple-touch-icon.png';
+
+type HostResult = FaviconResult & { answered: boolean };
+
+/**
+ * One origin: favicon.ico, then the icons its home page links to, then those of its manifest, then the
+ * root apple-touch-icon. `answered`: some request on it got an HTTP answer.
+ */
+async function fetchHostFavicon(get: Fetcher, origin: string, seen: Set<string>): Promise<HostResult> {
+  const visit = new Visit(get);
+  for (const url of seen) visit.seen.add(url);
+  const done = (r: FaviconResult): HostResult => {
+    for (const url of visit.seen) seen.add(url);
+    return { ...r, answered: visit.answered };
+  };
+  let transient = false;
+  const first = await fetchIcon(visit, `${origin}/favicon.ico`);
+  if (first?.kind === 'image') return done(first);
+  if (first && 'host' in first) return done(NOT_FOUND);
+  if (first?.reason === 'transient') transient = true;
+  const page = await fetchHomepage(visit, origin);
+  const candidates: string[] = [];
+  if (page && 'kind' in page) {
+    if (page.reason === 'transient') transient = true;
+  } else if (page) {
+    candidates.push(
+      ...iconLinks(page.html, page.url)
+        .filter((u) => !visit.seen.has(u))
+        .slice(0, MAX_LINK_ICONS),
+    );
+    const manifest = manifestLink(page.html, page.url);
+    if (manifest)
+      candidates.push(...(await fetchManifestIcons(visit, manifest)).slice(0, MAX_MANIFEST_ICONS));
+  }
+  candidates.push(`${origin}${TOUCH_ICON_PATH}`);
+  for (const url of candidates) {
+    const icon = await fetchIcon(visit, url);
+    if (icon?.kind === 'image') return done(icon);
+    if (icon?.reason === 'transient') transient = true;
+  }
+  return done(transient ? TRANSIENT : NOT_FOUND);
+}
+
+/**
+ * One registrable domain: the domain itself, then `www.` (many sites answer only there), each over https
+ * and then over plain http when nothing answered on https at all, then the optional icon service
+ * (`provider`, an https origin serving `/<domain>/64`), which is the only step that tells a third party
+ * which domain was looked up. Redirects are followed by the fetcher, to another host too.
  */
 export async function fetchDomainFavicon(
   get: Fetcher,
@@ -321,23 +456,30 @@ export async function fetchDomainFavicon(
   provider?: string,
 ): Promise<FaviconResult> {
   let transient = false;
+  const seen = new Set<string>();
   for (const host of [domain, `www.${domain}`]) {
-    const found = await fetchHostFavicon(get, `https://${host}`);
-    if (found.kind === 'image') return found;
-    // A site with no https at all (nothing on 443) still often serves its icon over http.
-    if (found.reason === 'transient') {
-      const plain = await fetchHostFavicon(get, `http://${host}`);
-      if (plain.kind === 'image') return plain;
-      transient = true;
-    }
+    const found = await fetchHostFavicon(get, `https://${host}`, seen);
+    if (found.kind === 'image') return image(found);
+    // A site with no https at all (nothing on 443) still often serves its icon over http. One that answered
+    // on https, even with an error, is not asked again over http: that only spent the budget twice.
+    if (found.reason === 'transient' && !found.answered) {
+      const plain = await fetchHostFavicon(get, `http://${host}`, seen);
+      if (plain.kind === 'image') return image(plain);
+      if (plain.reason === 'transient') transient = true;
+    } else if (found.reason === 'transient') transient = true;
   }
   if (provider) {
-    const icon = await fetchIcon(get, `${provider.replace(/\/+$/, '')}/${encodeURIComponent(domain)}/64`);
-    if (icon.kind === 'image') return icon;
-    if (icon.reason === 'transient') transient = true;
+    const icon = await fetchIcon(
+      new Visit(get),
+      `${provider.replace(/\/+$/, '')}/${encodeURIComponent(domain)}/64`,
+    );
+    if (icon?.kind === 'image') return icon;
+    if (icon?.reason === 'transient') transient = true;
   }
   return transient ? TRANSIENT : NOT_FOUND;
 }
+
+const image = (r: FaviconImage): FaviconImage => ({ kind: 'image', bytes: r.bytes, type: r.type });
 
 /** Readers remembered per entry; past this, every other reader is treated as a first reader. */
 const MAX_READERS_PER_ENTRY = 256;

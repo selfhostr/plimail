@@ -10,6 +10,7 @@ import type { OutgoingMailbox, SendBookkeeping } from '../src/ports.ts';
 import { aad, open, seal } from '../src/scheduled/sealed.ts';
 import { ScheduledSender } from '../src/scheduled/sender.ts';
 import { storeScheduled, userUsage } from '../src/scheduled/store.ts';
+import { type SmtpMock, startSmtpMock } from '../src/testing/smtpMock.ts';
 import { sendWithRetry } from '../src/transport.ts';
 import { bySubject, smtpOptions, uniqueSubject } from './helpers.ts';
 
@@ -72,7 +73,10 @@ beforeEach(async () => {
 
 const html: HtmlTools = { sanitizeCompose: (h) => h, toText: (h) => h };
 
-function harness(found: number | null = null, extra: { sendingOff?: () => boolean } = {}) {
+function harness(
+  found: number | null = null,
+  { smtp, ...extra }: { sendingOff?: () => boolean; smtp?: SmtpMock } = {},
+) {
   const changes: string[] = [];
   const pushes: string[] = [];
   const appended: string[] = [];
@@ -121,7 +125,14 @@ function harness(found: number | null = null, extra: { sendingOff?: () => boolea
           send: (mail) =>
             sendWithRetry(
               { ...mail, envelope: built.envelope },
-              { addresses: [], host: lab.host, options: smtpOptions },
+              smtp
+                ? {
+                    addresses: ['127.0.0.1'],
+                    host: '127.0.0.1',
+                    options: { port: smtp.port, secure: false, ignoreTLS: true },
+                    socketTimeoutMs: 400,
+                  }
+                : { addresses: [], host: lab.host, options: smtpOptions },
             ),
           serverAutoSaves: false,
           sentMeta: sentRowMeta(built, '', false),
@@ -311,6 +322,55 @@ describe('ScheduledSender', () => {
     expect(new Date(row.due_at).getTime() - Date.now()).toBeGreaterThan(50_000);
     // A retriable failure stays silent until the last attempt.
     expect(pushes).toEqual([]);
+  });
+
+  it('marks uncertain a send whose connection drops or times out after DATA, and never sends it again', async () => {
+    const smtp = await startSmtpMock();
+    try {
+      for (const step of [{ drop: true }, { hang: true }] as const) {
+        smtp.script([step, { reply: 250 }]);
+        const before = smtp.bodies;
+        const id = await schedule(uniqueSubject('maybe-sent'));
+        const { sender, pushes } = harness(null, { smtp });
+        await sender.tick();
+        await sender.idle();
+        const row = await rowOf(id);
+        expect(row).toMatchObject({ status: 'uncertain', failure_code: 'connection_lost', attempts: 1 });
+        expect(row.smtp_started_at).not.toBeNull();
+        expect(pushes[0]).toMatch(/may or may not have been delivered/);
+        await sender.tick();
+        await sender.idle();
+        expect(smtp.bodies - before).toBe(1);
+        expect(smtp.accepted).toBe(0);
+        await sql`DELETE FROM scheduled_messages WHERE id = ${id}`.execute(db);
+      }
+    } finally {
+      await smtp.close();
+    }
+  });
+
+  it('retries a 421 after DATA, then sends it', async () => {
+    const smtp = await startSmtpMock([{ reply: 421 }, { reply: 250 }]);
+    try {
+      const id = await schedule(uniqueSubject('421-after-data'));
+      const { sender } = harness(null, { smtp });
+      await sender.tick();
+      await sender.idle();
+      expect(await rowOf(id)).toMatchObject({
+        status: 'scheduled',
+        failure_code: 'smtp_temporary',
+        smtp_started_at: null,
+      });
+      await sql`UPDATE scheduled_messages SET due_at = now() - interval '1 second' WHERE id = ${id}`.execute(
+        db,
+      );
+      await sender.tick();
+      await sender.idle();
+      expect(await rowOf(id)).toMatchObject({ status: 'sent', attempts: 2 });
+      expect(smtp.accepted).toBe(1);
+    } finally {
+      await smtp.close();
+    }
   });
 
   it('fails a payload that does not decrypt with this key', async () => {

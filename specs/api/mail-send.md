@@ -272,7 +272,11 @@ replica starts it at `sendAt`), then the send is taken as lost: the key is freed
 and delete on the exact never-started answer: of two retries at the same time only one frees it and
 sends, the other gets `409 This message is already being sent.` A concurrent request with the same key while delivery runs (an
 in-flight marker, 5 min TTL, taken just before delivery) gets `409`. A failure before delivery frees
-the key. The new backend keeps the keys in Postgres (table `send_idempotency`, migration 0062): a
+the key, and so does a definite refusal (a 4xx or 5xx reply, also to the end of the body). A failure that
+may have delivered the message keeps it: the server took DATA and then the connection dropped or the wait
+for the final reply timed out. The key then holds a "may have been sent" mark (24 h); an immediate send
+answers `500` with the `check_sent` error above, a held send ends `failed` with it, and any retry with the
+key gets `409 check_sent` and sends nothing. The user checks Sent; sending it again takes a new key. The new backend keeps the keys in Postgres (table `send_idempotency`, migration 0062): a
 deploy or a restart between two retries of the native app replays the answer instead of sending again,
 and two replicas share them (the reservation is one atomic statement). A held send delivered by a
 stopping process (graceful stop) is replayed as its result. The held-send status stays in process memory

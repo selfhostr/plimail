@@ -93,3 +93,17 @@ export function userSmtpMessage(err: unknown): string {
   for (const [re, text] of WORDING) if (re.test(msg)) return text;
   return 'Failed to send message. Please try again.';
 }
+
+/**
+ * Whether a failed send may still have delivered the message: the server took DATA (the body was handed
+ * over) and then no reply refused it (the connection dropped, or the wait for the final reply timed out). A 4xx or 5xx reply is a definite "not delivered". Such a send is never retried on its own:
+ * the user checks Sent and decides.
+ */
+export function mayHaveBeenDelivered(err: unknown): boolean {
+  const e = asSmtp(err instanceof DeliveryError ? err.cause : err) as SmtpErrorLike & {
+    smtpStage?: { bodyStarted?: boolean };
+  };
+  if (e.smtpStage?.bodyStarted !== true) return false;
+  const code = Number(e.responseCode) || 0;
+  return !(code >= 400 && code < 600);
+}

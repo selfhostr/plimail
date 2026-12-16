@@ -108,6 +108,8 @@ export type FailoverOptions = {
   sleep?: (ms: number) => Promise<void>;
   random?: () => number;
   onRetry?: (info: { reason: 'busy' | 'failover'; waitMs: number; error: string }) => void;
+  /** The socket idle timeout, SOCKET_IDLE_TIMEOUT_MS unless set (tests). */
+  socketTimeoutMs?: number;
 };
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -148,7 +150,7 @@ export async function sendWithRetry(
         transactionLog: true,
         connectionTimeout: timeout,
         greetingTimeout: timeout,
-        socketTimeout: SOCKET_IDLE_TIMEOUT_MS,
+        socketTimeout: opts.socketTimeoutMs ?? SOCKET_IDLE_TIMEOUT_MS,
       });
       try {
         return await transport.sendMail(mail);

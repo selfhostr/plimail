@@ -39,6 +39,8 @@ data class ReaderMessage(
     val canUnsubscribe: Boolean = false,
     /** The user already unsubscribed (`unsubscribed_at`). */
     val unsubscribed: Boolean = false,
+    /** The name of the mailbox that received it ("Perso"): said in place of the user's own address. */
+    val accountName: String = "",
 ) {
     /** The message sits in a junk folder: « Pas un spam » puts it back. */
     val inJunk: Boolean
@@ -111,8 +113,8 @@ data class ReadUiState(
     val error: ReadError? = null,
     /** The thread, newest first; just the message when it has no thread. */
     val thread: List<ReaderMessage> = emptyList(),
-    val expanded: Set<String> = emptySet(),
-    val detailsOpen: Set<String> = emptySet(),
+    /** The mail of the conversation shown (iOS `current`), picked in the conversation strip; null for the opened one. */
+    val selected: String? = null,
     val bodies: Map<String, BodyState> = emptyMap(),
     val downloads: Map<AttachmentKey, DownloadState> = emptyMap(),
     val thumbnails: Map<AttachmentKey, ImageBitmap> = emptyMap(),
@@ -129,6 +131,9 @@ data class ReadUiState(
     val confirmUnsubscribe: Boolean = false,
 ) {
     val message: ReaderMessage? get() = thread.firstOrNull { it.id == messageId }
+
+    /** The mail on screen: the one picked in the conversation, else the opened one. */
+    val shown: ReaderMessage? get() = selected?.let { id -> thread.firstOrNull { it.id == id } } ?: message
 
     /** The chips of the opened message: its labels the user still has. */
     val messageLabels: List<LabelOption>
@@ -153,13 +158,14 @@ internal fun MessageDetail.toReader() = ReaderMessage(
     fromName = fromName, fromEmail = fromEmail, to = toAddresses.addresses(), cc = ccAddresses.addresses(),
     replyTo = replyTo.addresses(), date = date.instant(), snippet = snippet, isRead = isRead, isStarred = isStarred,
     labelIds = labels.orEmpty(), canUnsubscribe = !listUnsubscribe.isNullOrBlank(), unsubscribed = unsubscribedAt != null,
+    accountName = accountName,
 )
 
 internal fun ThreadMessage.toReader() = ReaderMessage(
     id = id, accountId = accountId, accountEmail = accountEmail, folder = folder, subject = subject,
     fromName = fromName, fromEmail = fromEmail, to = toAddresses.addresses(), cc = ccAddresses.addresses(),
     replyTo = replyTo.addresses(), date = date.instant(), snippet = snippet, isRead = isRead, isStarred = isStarred,
-    isDraft = isDraft,
+    isDraft = isDraft, accountName = accountName,
 )
 
 internal fun AttachmentInfo.toReader() = Attachment(part, filename, type, propertySize.toLong().coerceAtLeast(0))

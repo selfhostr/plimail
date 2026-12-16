@@ -54,10 +54,11 @@ class BodyTest {
     }
 
     @Test
-    fun `the page carries a CSP that allows nothing but the proxy and inline styles`() {
+    fun `the page carries a CSP that allows nothing but the proxy and inline styles, and no script`() {
         val page = BodyDocument.build(body(), dark = true, dark, light)
         assertTrue(page.contains("""<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src http://plimail.invalid data:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'">"""))
-        assertTrue(page.contains("color-scheme:dark"))
+        // No script-src: default-src 'none' refuses the page's own scripts even when the darkening turns JavaScript on.
+        assertFalse(BodyDocument.csp.contains("script-src"))
         assertTrue(page.contains("<body><p>Salut</p></body>"))
         assertTrue(page.indexOf("Content-Security-Policy") < page.indexOf("<body>"))
     }
@@ -69,6 +70,48 @@ class BodyTest {
     }
 
     @Test
+    fun `an HTML mail without its own dark design is recoloured in the dark theme, as on iOS`() {
+        assertTrue(BodyDarkening.applies(body(), dark = true))
+        assertFalse(BodyDarkening.applies(body(), dark = false))
+        // A text mail is drawn with the theme's colours; nothing to recolour.
+        assertFalse(BodyDarkening.applies(body(html = null, text = "Salut"), dark = true))
+        // The sender's own dark design is used as it is...
+        assertFalse(BodyDarkening.applies(body(darkCss = "p{color:#fff}"), dark = true))
+        // ...unless it is unusable, or the mail asks to stay light (the web darkens those too).
+        assertTrue(BodyDarkening.applies(body(darkCss = "p{}</style><img src=x>"), dark = true))
+        assertTrue(BodyDarkening.applies(body(darkCss = ""), dark = true))
+        assertTrue(BodyDarkening.applies(body(lightOnly = true, darkCss = "p{color:#fff}"), dark = true))
+    }
+
+    @Test
+    fun `a recoloured page is laid out light and hidden, the dark styles waiting for the script`() {
+        val page = BodyDocument.build(body(), dark = true, dark, light)
+        assertTrue(page.contains("<meta name=\"color-scheme\" content=\"light\">"))
+        assertTrue(page.contains("<style id=\"pl-light\">html{color-scheme:light;background:transparent"))
+        assertTrue(page.contains("color:#262626"))
+        assertTrue(page.contains("<style id=\"pl-hide\">html{visibility:hidden}</style>"))
+        assertTrue(page.contains("<style id=\"pl-dark\" media=\"not all\">html{color-scheme:dark}body{color:#D4D7DC}a{color:#7DA9FF}blockquote{border-left-color:#23272E}"))
+        // The light theme, or a sender's dark design, needs no script: nothing is hidden.
+        assertFalse(BodyDocument.build(body(), dark = false, dark, light).contains("pl-hide"))
+        val own = BodyDocument.build(body(darkCss = "p{color:#fff}"), dark = true, dark, light)
+        assertFalse(own.contains("pl-hide"))
+        assertTrue(own.contains("<style>p{color:#fff}</style>"))
+        assertTrue(own.contains("color-scheme:dark"))
+    }
+
+    @Test
+    fun `the darkening script gets the theme's background and text, and the reveal shows the page`() {
+        val script = BodyDarkening.script(dark)
+        assertTrue(script.contains("hex('#07080A')"))
+        assertTrue(script.contains("hex('#D4D7DC')"))
+        assertFalse(script.contains("__BG__") || script.contains("__FG__"))
+        // Wrapped so that a failure still shows the page.
+        assertTrue(script.trimStart().startsWith("(function () {"))
+        assertTrue(script.contains("} finally {\n    reveal();"))
+        assertEquals("var h=document.getElementById('pl-hide');if(h)h.remove();", BodyDarkening.REVEAL)
+    }
+
+    @Test
     fun `dark CSS only in the dark theme, never one that closes its style`() {
         assertTrue(BodyDocument.build(body(darkCss = "p{color:#fff}"), dark = true, dark, light).contains("<style>p{color:#fff}</style>"))
         assertFalse(BodyDocument.build(body(darkCss = "p{color:#fff}"), dark = false, dark, light).contains("p{color:#fff}"))
@@ -76,11 +119,11 @@ class BodyTest {
     }
 
     @Test
-    fun `a light-only email is drawn light on white in the dark theme`() {
-        val page = BodyDocument.build(body(lightOnly = true, darkCss = "p{color:#fff}"), dark = true, dark, light)
+    fun `a light-only text email is drawn light on white in the dark theme`() {
+        val page = BodyDocument.build(body(html = null, text = "Salut", lightOnly = true), dark = true, dark, light)
         assertTrue(page.contains("color-scheme:light;background:#FFFFFF"))
         assertTrue(page.contains("color:#262626"))
-        assertFalse(page.contains("p{color:#fff}"))
+        assertFalse(page.contains("pl-hide"))
     }
 
     @Test

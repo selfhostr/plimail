@@ -86,7 +86,6 @@ class ComposeScreenshotTest {
             to = listOf(Recipient("luc@exemple.ch"), Recipient("pas-une-adresse")),
             body = TextFieldValue("Voici **l'ordre du jour** :\n- budget\n- _planning_"),
             rich = true,
-            showQuote = true,
             signatureRemoved = true,
             attachments = listOf(
                 ComposeAttachment.Upload("u1", "plan.pdf", 1_468_006, progress = 0.42f),
@@ -124,19 +123,19 @@ class ComposeScreenshotTest {
     }
 
     @Test
+    fun assistantMenu() = shot("ai_menu", reply.copy(aiReady = true, ai = AiDraftState()))
+
+    @Test
     fun assistant() = shot(
         "ai",
         reply.copy(
             aiReady = true,
-            ai = AiChatState(
-                turns = listOf(
-                    AiTurn(fromUser = true, text = "Propose une réponse polie"),
-                    AiTurn(fromUser = false, text = "Bonjour Camille,\n\nC'est noté pour jeudi 14 h, salle 2. À jeudi !"),
-                ),
-                input = "Plus court",
-            ),
+            ai = AiDraftState(action = DraftAction.Fix, text = "Bonjour Camille,\n\nC'est noté pour jeudi à 14 h, salle 2. À jeudi !"),
         ),
     )
+
+    @Test
+    fun noRecipient() = shot("no_recipient", ComposeUiState(loading = false, identities = listOf(noe), from = noe))
 
     @Test
     fun held() = shot("held", reply.copy(phase = SendPhase.Held("p", 8)))

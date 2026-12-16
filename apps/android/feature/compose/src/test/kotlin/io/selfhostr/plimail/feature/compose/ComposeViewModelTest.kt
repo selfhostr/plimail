@@ -80,13 +80,7 @@ class ComposeViewModelTest {
         ComposeRepository(mock.api(), mock.api(), mock.api(), mock.api(), mock.api(), mock.api(), client),
         HttpAttachmentUploader(client),
         ComposeTimings(autosaveMs = 3_000, suggestMs = 200, pollMs = 2_000, pollForMs = 10_000, now = { LocalTime.of(10, 42) }),
-        HttpAiChatClient(client),
     )
-
-    private fun onStream(route: String, events: String) {
-        routes.getOrPut(route) { ConcurrentLinkedQueue() }
-            .add(MockResponse().setResponseCode(200).setHeader("Content-Type", "text/event-stream").setBody(events))
-    }
 
     @AfterEach
     fun close() = mock.close()
@@ -590,54 +584,64 @@ class ComposeViewModelTest {
         "providers":[{"id":"mistral","label":"Mistral","local":false,"needsKey":true,"needsBaseUrl":false,"defaultModel":"mistral-small"}]}"""
 
     @Test
-    fun `the assistant streams an answer that is inserted into the message`() {
+    fun `Corriger runs on the text, and the answer replaces it only when asked`() {
         baseRoutes()
-        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111", 200, MESSAGE)
-        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/body", 200, BODY)
-        on("GET /api/mail/messages/11111111-1111-4111-8111-111111111111/reply-draft", 200, """{"draft":null}""")
         on("GET /api/ai/settings", 200, aiSettings)
-        onStream(
-            "POST /api/ai/chat",
-            "event: delta\ndata: {\"text\":\"Bonjour Camille,\"}\n\nevent: delta\ndata: {\"text\":\" c'est noté.\"}\n\nevent: done\ndata: {}\n\n",
-        )
-        vm.start(ComposeMode.Reply, "11111111-1111-4111-8111-111111111111")
+        on("POST /api/ai/run", 200, """{"action":"fix","text":"Bonjour Camille, c'est noté."}""")
+        vm.start(ComposeMode.New, null)
         until("ai ready") { !it.loading && it.aiReady }
-        vm.onBody(TextFieldValue("Brouillon", TextRange(9)))
+        vm.onBody(TextFieldValue("bonjour camille cest note", TextRange(25)))
         vm.openAi()
-        vm.onAiInput("Propose une réponse polie")
-        vm.askAi()
-        until("answer") { it.ai?.lastAnswer != null }
-        assertEquals("Bonjour Camille, c'est noté.", vm.state.value.ai!!.lastAnswer)
-        val request = sent("POST /api/ai/chat").single()
-        assertEquals("text/event-stream", request.getHeader("Accept"))
-        val chat = json(request)
-        val message = chat["messages"]!!.jsonArray.single().jsonObject
-        assertEquals("user", message["role"]!!.jsonPrimitive.content)
-        assertEquals("Propose une réponse polie", message["content"]!!.jsonPrimitive.content)
-        val context = chat["context"]!!.jsonObject
-        assertEquals("Brouillon", context["draft"]!!.jsonObject["text"]!!.jsonPrimitive.content)
-        assertEquals("11111111-1111-4111-8111-111111111111", context["replyTo"]!!.jsonObject["messageId"]!!.jsonPrimitive.content)
+        vm.runAi(DraftAction.Fix)
+        until("answer") { it.ai?.answer != null }
+        assertEquals("Bonjour Camille, c'est noté.", vm.state.value.ai!!.answer)
+        // Nothing changes in the message until "Remplacer mon texte".
+        assertEquals("bonjour camille cest note", vm.state.value.body.text)
+        val run = json(sent("POST /api/ai/run").single())
+        assertEquals("fix", run["action"]!!.jsonPrimitive.content)
+        assertEquals("bonjour camille cest note", run["text"]!!.jsonPrimitive.content)
+        assertNull(run["messageId"])
 
-        vm.insertAi()
+        vm.applyAi()
         assertNull(vm.state.value.ai)
-        assertTrue(vm.state.value.body.text.contains("Bonjour Camille, c'est noté."), vm.state.value.body.text)
+        assertEquals("Bonjour Camille, c'est noté.", vm.state.value.body.text)
     }
 
     @Test
-    fun `an assistant error is shown, and no assistant set up hides the button`() {
+    fun `Reformuler and Raccourcir send their actions, and nothing runs on an empty text`() {
         baseRoutes()
         on("GET /api/ai/settings", 200, aiSettings)
-        onStream("POST /api/ai/chat", "event: delta\ndata: {\"text\":\"Bon\"}\n\nevent: error\ndata: {\"error\":\"quota\",\"code\":\"ai_quota\"}\n\n")
+        on("POST /api/ai/run", 200, """{"action":"improve","text":"Mieux."}""")
         vm.start(ComposeMode.New, null)
         until("ai ready") { !it.loading && it.aiReady }
         vm.openAi()
-        vm.onAiInput("Résume")
-        vm.askAi()
+        vm.runAi(DraftAction.Improve)
+        assertNull(vm.state.value.ai!!.action)
+        assertTrue(sent("POST /api/ai/run").isEmpty())
+
+        vm.onBody(TextFieldValue("Un texte un peu long.", TextRange(0)))
+        vm.runAi(DraftAction.Improve)
+        until("improved") { it.ai?.answer == "Mieux." }
+        vm.runAi(DraftAction.Shorten)
+        until("shortened") { sent("POST /api/ai/run").size == 2 && it.ai?.running == false }
+        assertEquals(listOf("improve", "shorten"), sent("POST /api/ai/run").map { json(it)["action"]!!.jsonPrimitive.content })
+    }
+
+    @Test
+    fun `an assistant error is shown, and no answer is offered`() {
+        baseRoutes()
+        on("GET /api/ai/settings", 200, aiSettings)
+        on("POST /api/ai/run", 429, """{"error":"quota","code":"ai_quota","retryAfter":30}""")
+        vm.start(ComposeMode.New, null)
+        until("ai ready") { !it.loading && it.aiReady }
+        vm.onBody(TextFieldValue("Texte", TextRange(5)))
+        vm.openAi()
+        vm.runAi(DraftAction.Shorten)
         until("failure") { it.ai?.failure != null }
         assertEquals(AiFailure.Quota, vm.state.value.ai!!.failure)
-        // What came before the error stays in view, but a cut answer is not offered for insertion.
-        assertEquals("Bon", vm.state.value.ai!!.turns.last().text)
-        assertNull(vm.state.value.ai!!.lastAnswer)
+        assertNull(vm.state.value.ai!!.answer)
+        vm.applyAi()
+        assertEquals("Texte", vm.state.value.body.text)
     }
 
     @Test

@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.mailread
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -7,7 +8,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
+import io.selfhostr.plimail.core.designsystem.LocalAssistantAvailable
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
+import io.selfhostr.plimail.feature.assistant.MailAction
+import io.selfhostr.plimail.feature.assistant.MailAssistantPage
+import io.selfhostr.plimail.feature.assistant.MailAssistantState
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,6 +41,7 @@ class ReadScreenshotTest {
         subject = "Réunion de jeudi", fromName = "Camille Rochat", fromEmail = "camille.rochat@exemple.ch",
         to = listOf(Address("", "moi@exemple.ch")), cc = listOf(Address("Luc Favre", "luc.favre@exemple.ch")), replyTo = emptyList(),
         date = Instant.parse("2026-12-03T09:42:00Z"), snippet = "Bonjour, je vous propose de décaler la réunion", isRead = true, isStarred = false,
+        accountName = "Travail",
     )
     private val body = ReaderBody(
         html = "<p>…</p>",
@@ -48,16 +54,18 @@ class ReadScreenshotTest {
         imagesHidden = true,
     )
     private val loaded = ReadUiState(
-        messageId = MESSAGE, loading = false, thread = listOf(message), expanded = setOf(MESSAGE),
+        messageId = MESSAGE, loading = false, thread = listOf(message),
         bodies = mapOf(MESSAGE to BodyState.Ready(body)),
         downloads = mapOf(AttachmentKey(MESSAGE, "3") to DownloadState.Running(0.4f)),
     )
 
-    private fun shot(name: String, state: ReadUiState) {
+    private fun shot(name: String, state: ReadUiState) = shot(name) { ReadScreen(state, object : ReadActions {}) }
+
+    private fun shot(name: String, content: @Composable () -> Unit) {
         var dark by mutableStateOf(false)
         compose.setContent {
-            CompositionLocalProvider(LocalReadClock provides clock) {
-                PlimailTheme(dark = dark) { ReadScreen(state, object : ReadActions {}) }
+            CompositionLocalProvider(LocalReadClock provides clock, LocalAssistantAvailable provides true) {
+                PlimailTheme(dark = dark) { content() }
             }
         }
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/read_${name}_light.png")
@@ -69,8 +77,20 @@ class ReadScreenshotTest {
     @Test
     fun message() = shot("message", loaded)
 
+    /** The assistant's sheet as the reader opens it: the actions, then a written reply with its buttons. */
     @Test
-    fun details() = shot("details", loaded.copy(detailsOpen = setOf(MESSAGE), thread = listOf(message.copy(isStarred = true))))
+    fun assistantMenu() = shot("assistant_menu") { MailAssistantPage(MailAssistantState(), {}, {}, {}, {}, {}, {}, {}, {}) }
+
+    @Test
+    fun assistantAnswer() = shot("assistant_answer") {
+        MailAssistantPage(
+            MailAssistantState(
+                action = MailAction.Reply, done = true,
+                text = "Bonjour Camille,\n\nJeudi 14 h en salle 2 me convient très bien. Je prendrai le plan avec moi.\n\nBonne journée,\nNoé",
+            ),
+            {}, {}, {}, {}, {}, {}, {}, {},
+        )
+    }
 
     @Test
     fun thread() {
@@ -82,7 +102,7 @@ class ReadScreenshotTest {
         shot(
             "thread",
             loaded.copy(
-                thread = listOf(older, earlier, message),
+                thread = listOf(message, earlier, older),
                 bodies = mapOf(MESSAGE to BodyState.Ready(body.copy(imagesHidden = false, attachments = body.attachments.take(1)))),
             ),
         )

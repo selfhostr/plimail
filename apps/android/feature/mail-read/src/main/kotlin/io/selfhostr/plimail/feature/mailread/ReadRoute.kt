@@ -35,8 +35,7 @@ fun ReadRoute(onBack: () -> Unit, onCompose: (ComposeMode, String, String?) -> U
         object : ReadActions {
             override fun back() = back()
             override fun retry() = viewModel.load()
-            override fun toggleExpanded(id: String) = viewModel.toggleExpanded(id)
-            override fun toggleDetails(id: String) = viewModel.toggleDetails(id)
+            override fun select(id: String) = viewModel.select(id)
             override fun retryBody(id: String) = viewModel.retryBody(id)
             override fun showImages(id: String) = viewModel.showImages(id)
             override fun openAttachment(id: String, attachment: Attachment) = viewModel.openAttachment(id, attachment)

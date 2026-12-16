@@ -37,7 +37,7 @@ class ReadA11yTest {
         imagesHidden = true,
     )
     private val loaded = ReadUiState(
-        messageId = MESSAGE, loading = false, thread = listOf(message), expanded = setOf(MESSAGE),
+        messageId = MESSAGE, loading = false, thread = listOf(message),
         bodies = mapOf(MESSAGE to BodyState.Ready(body)),
     )
 
@@ -54,7 +54,7 @@ class ReadA11yTest {
     fun message() = check(loaded)
 
     @Test
-    fun details() = check(loaded.copy(detailsOpen = setOf(MESSAGE)))
+    fun thread() = check(loaded.copy(thread = listOf(message, message.copy(id = EARLIER, isRead = false))))
 
     @Test
     fun error() = check(ReadUiState(messageId = MESSAGE, loading = false, error = ReadError.Network))

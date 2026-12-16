@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,10 +33,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -99,7 +96,6 @@ import io.selfhostr.plimail.core.designsystem.MainTab
 import io.selfhostr.plimail.core.designsystem.MainTabBar
 import io.selfhostr.plimail.core.designsystem.FloatingButton
 import io.selfhostr.plimail.core.designsystem.LocalShellChrome
-import io.selfhostr.plimail.core.designsystem.reportsScroll
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Space
 import io.selfhostr.plimail.core.designsystem.MenuAction
@@ -266,7 +262,7 @@ fun AgendaHome(state: AgendaUiState, actions: AgendaActions, onTab: (MainTab) ->
                     PullToRefreshBox(isRefreshing = state.syncing, onRefresh = actions::sync, modifier = Modifier.fillMaxSize()) {
                         when {
                             state.calendars.isEmpty() && !state.loading && state.error == null -> Empty(stringResource(R.string.agenda_no_calendar))
-                            state.view == AgendaView.List -> UpcomingList(state, actions)
+                            state.view == AgendaView.List -> PlanningList(state, actions)
                             else -> AgendaContent(state, actions)
                         }
                     }
@@ -562,82 +558,6 @@ private fun WeekdayLetters() {
                 fontWeight = FontWeight.Medium,
                 color = if (day.isWeekend) colors.ink3 else colors.ink2,
             )
-        }
-    }
-}
-
-/** Every event of the next 30 days, by day, from the chosen day. */
-@Composable
-private fun UpcomingList(state: AgendaUiState, actions: AgendaActions) {
-    val days = (0L until ListDays).map { state.selected.plusDays(it) }
-        .map { it to state.events.on(it, state.zone) }
-        .filter { it.second.isNotEmpty() }
-    val list = androidx.compose.foundation.lazy.rememberLazyListState()
-    LazyColumn(
-        state = list,
-        modifier = Modifier.fillMaxSize().reportsScroll(list),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = Space.s8, end = Space.s8, top = Space.s4, bottom = 88.dp),
-        verticalArrangement = Arrangement.spacedBy(Space.s5),
-    ) {
-        if (days.isEmpty() && !state.loading) {
-            item { FootNote(stringResource(R.string.agenda_no_upcoming), modifier = Modifier.padding(top = Space.s4)) }
-        }
-        days.forEach { (day, events) ->
-            item(key = "day-$day") { DayHeader(dayTitle(day, state.today), Modifier.padding(top = Space.s4)) }
-            items(events, key = { "$day-${it.id}" }) { EventCard(state, it, actions) }
-        }
-    }
-}
-
-@Composable
-private fun DayHeader(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        modifier = modifier.semantics { heading() },
-        fontSize = FontSize.md,
-        fontWeight = FontWeight.Medium,
-        color = PlimailTheme.colors.ink2,
-    )
-}
-
-/** "09:00 – 09:30 · Salle 2". */
-@Composable
-internal fun eventSubtitle(event: Occurrence, state: AgendaUiState): String {
-    val time = event.timeRange(state.zone, uses24Hour()) ?: stringResource(R.string.agenda_all_day)
-    val location = event.location?.takeIf { it.isNotBlank() }
-    return if (location != null) "$time · $location" else time
-}
-
-@Composable
-private fun EventCard(state: AgendaUiState, event: Occurrence, actions: AgendaActions) {
-    val colors = PlimailTheme.colors
-    val color = parseColor(state.calendar(event.calendarId)?.color, colors.info)
-    val cancelled = event.status == "CANCELLED"
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Min)
-            .background(colors.surfaceRaised, RoundedCornerShape(14.dp))
-            .border(1.dp, colors.line, RoundedCornerShape(14.dp))
-            .clickable { actions.open(event) }
-            .padding(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(Modifier.width(4.dp).fillMaxHeight().background(color, RoundedCornerShape(2.dp)))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
-                event.summary.ifBlank { stringResource(R.string.event_untitled) },
-                fontSize = FontSize.lg,
-                fontWeight = FontWeight.Medium,
-                color = if (cancelled) colors.ink2 else colors.ink,
-                textDecoration = if (cancelled) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(eventSubtitle(event, state), fontSize = FontSize.md, color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (event.awaitsAnswer) {
-                AnswerButtons(selected = null, enabled = !state.busy, modifier = Modifier.padding(top = Space.s4)) { actions.answer(event, it) }
-            }
         }
     }
 }

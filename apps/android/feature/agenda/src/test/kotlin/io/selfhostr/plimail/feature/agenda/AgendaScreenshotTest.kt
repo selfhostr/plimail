@@ -196,7 +196,13 @@ class AgendaScreenshotTest {
 
     @Test
     fun touchTargetsAreAtLeast44() {
-        compose.setContent { PlimailTheme { AgendaScreen(base.copy(view = AgendaView.List), actions) } }
+        // The planning cards open the event: its answer buttons are on the detail.
+        var detail by mutableStateOf(false)
+        compose.setContent {
+            PlimailTheme { AgendaScreen(base.copy(view = AgendaView.List, detail = if (detail) Fixtures.event("e-jeudi") else null), actions) }
+        }
+        detail = true
+        compose.waitForIdle()
         listOf("Accepter", "Peut-être", "Refuser").forEach {
             compose.onNodeWithText(it).assertHeightIsAtLeast(48.dp).assertHasClickAction()
         }

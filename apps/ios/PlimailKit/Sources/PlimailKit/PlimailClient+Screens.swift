@@ -102,6 +102,42 @@ extension PlimailClient {
         }
     }
 
+    /// Sets the read state of many messages; returns the ids the server updated. The server takes 500 ids a request.
+    @discardableResult
+    public func setRead(messageIds: [String], _ read: Bool) async throws -> [String] {
+        var updated: [String] = []
+        var start = 0
+        while start < messageIds.count {
+            let chunk = Array(messageIds[start..<min(start + 500, messageIds.count)])
+            start += 500
+            do {
+                updated += try await signedIn {
+                    switch try await client.mailBulkRead(body: .json(.init(ids: chunk, read: read))) {
+                    case .ok(let ok): return try ok.body.json.updated
+                    case .unauthorized: throw PlimailError.unauthorized(nil)
+                    case let other: throw Self.rejection(other)
+                    }
+                }
+            } catch {
+                // Report what was done; the caller puts back the rest.
+                if updated.isEmpty { throw error }
+                break
+            }
+        }
+        return updated
+    }
+
+    /// Marks every message of `folder` (an IMAP path) read; the whole account when `folder` is nil.
+    public func markAllRead(accountId: String, folder: String?) async throws {
+        try await signedIn {
+            switch try await client.mailMarkAllRead(body: .json(.init(accountId: accountId, folder: folder))) {
+            case .ok: return
+            case .unauthorized: throw PlimailError.unauthorized(nil)
+            case let other: throw Self.rejection(other)
+            }
+        }
+    }
+
     public func setStarred(messageId: String, _ starred: Bool) async throws {
         try await signedIn {
             switch try await client.mailSetStar(path: .init(id: messageId), body: .json(.init(starred: starred))) {

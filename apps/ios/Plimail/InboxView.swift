@@ -114,6 +114,7 @@ struct InboxView: View {
     @State private var path: [MessageSummary] = []
     /// The long-press selection: nil when not selecting.
     @State private var selection: Set<String>?
+    @State private var confirmingMarkAll = false
     @State private var movingSelection = false
     @State private var labellingSelection = false
     @State private var moveTarget: Mailbox?
@@ -239,6 +240,15 @@ struct InboxView: View {
             }
         }
         .onChange(of: scope) { selection = nil }
+        .confirmationDialog(
+            String(localized: "Marquer tous les messages de « \(title) » comme lus ?"), isPresented: $confirmingMarkAll,
+            titleVisibility: .visible
+        ) {
+            Button("Tout marquer comme lu") { markAllRead() }.accessibilityIdentifier("confirmMarkAllRead")
+            Button("Annuler", role: .cancel) {}
+        } message: {
+            Text("Cela concerne tous les messages du dossier, y compris ceux qui ne sont pas affichés.")
+        }
         // A firm tap when a long press starts the selection.
         .sensoryFeedback(trigger: selection != nil) { was, now in
             if !was && now { return SensoryFeedback.impact(weight: .medium) }
@@ -258,13 +268,29 @@ struct InboxView: View {
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("listTitle")
                     Spacer(minLength: 0)
-                    Button(chosen.count == displayed.count ? "Aucun" : "Tous") {
-                        selection = chosen.count == displayed.count ? [] : Set(displayed.map(\.id))
+                    let everything = !displayed.isEmpty && chosen.count == displayed.count
+                    Button(everything ? "Tout désélectionner" : "Tout sélectionner") {
+                        selection = everything ? [] : Set(displayed.map(\.id))
                     }
                     .plimailFont(15)
                     .foregroundStyle(Color.info)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("selectAllButton")
+                    if !markAllTargets.isEmpty {
+                        Menu {
+                            Button { confirmingMarkAll = true } label: {
+                                Label("Tout marquer comme lu", systemImage: "envelope.open")
+                            }
+                            .accessibilityIdentifier("markAllReadButton")
+                        } label: {
+                            Image(systemName: "ellipsis").plimailFont(17).foregroundStyle(Color.info)
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Plus d'actions")
+                        .accessibilityIdentifier("selectionHeaderMore")
+                    }
                     Button("Terminé") { selection = nil }
                         .plimailFont(15)
                         .foregroundStyle(Color.info)
@@ -502,6 +528,43 @@ struct InboxView: View {
 
     // MARK: Selection
 
+    /// The folders « Tout marquer comme lu » reaches: what the list shows, one per account. Empty for a label,
+    /// which spans folders the server cannot mark in one call.
+    private var markAllTargets: [(accountId: String, path: String)] {
+        switch scope {
+        case .all: store.accounts.map { ($0.id, "INBOX") }
+        case .account(let id): [(id, "INBOX")]
+        case .mailbox(let mailbox): [(mailbox.accountId, mailbox.path)]
+        case .label: []
+        }
+    }
+
+    /// The whole folder, not only the loaded rows: the loaded ones turn read at once, and come back if no call took.
+    private func markAllRead() {
+        guard store.requireOnline() else { return }
+        let targets = markAllTargets
+        let unread = messages.filter { !$0.isRead }.map(\.id)
+        selection = nil
+        for id in unread { update(id) { $0.isRead = true } }
+        guard store.sample == nil else { return }
+        let store = self.store
+        let model = self.model
+        Task {
+            var failure: (any Error)?
+            var done = 0
+            for target in targets {
+                do {
+                    try await store.client.markAllRead(accountId: target.accountId, folder: target.path)
+                    done += 1
+                } catch { failure = error }
+            }
+            if done == 0 { for id in unread { update(id) { $0.isRead = false } } }
+            if let failure, let text = model.failure(failure) { store.show(text, isError: true) }
+            store.mailChanged()
+            await PushCenter.shared.refreshBadge(client: store.client)
+        }
+    }
+
     private var selectedMessages: [MessageSummary] {
         let chosen = selection ?? []
         return displayed.filter { chosen.contains($0.id) }
@@ -527,7 +590,7 @@ struct InboxView: View {
         return HStack(spacing: 0) {
             SelectionButton(
                 symbol: allRead ? "envelope.badge" : "envelope.open",
-                title: allRead ? String(localized: "Marquer non lu") : String(localized: "Marquer lu"), id: "selectionRead"
+                title: allRead ? String(localized: "Marquer comme non lu") : String(localized: "Marquer comme lu"), id: "selectionRead"
             ) { markSelection(read: !allRead) }
             SelectionButton(symbol: "archivebox", title: String(localized: "Archiver"), id: "selectionArchive") {
                 removeSelection(.archive)
@@ -611,11 +674,29 @@ struct InboxView: View {
         }
     }
 
+    /// The rows turn at once; those the server did not update, or all of them on an error, turn back.
     private func markSelection(read: Bool) {
         guard store.requireOnline() else { return }
         let ids = selectedMessages.filter { $0.isRead != read }.map(\.id)
         selection = nil
-        for id in ids { setRead(id, read, sendToServer: true) }
+        guard !ids.isEmpty else { return }
+        for id in ids { update(id) { $0.isRead = read } }
+        guard store.sample == nil else { return }
+        let store = self.store
+        let model = self.model
+        Task {
+            do {
+                let done = Set(try await store.client.setRead(messageIds: ids, read))
+                for id in ids where !done.contains(id) { update(id) { $0.isRead = !read } }
+                if done.count < ids.count {
+                    store.show(String(localized: "Certains messages n'ont pas pu être mis à jour."), isError: true)
+                }
+                await PushCenter.shared.refreshBadge(client: store.client)
+            } catch {
+                for id in ids { update(id) { $0.isRead = !read } }
+                if let text = model.failure(error) { store.show(text, isError: true) }
+            }
+        }
     }
 
     /// One toast for the whole selection: "Annuler" puts every message back, a failure puts back those the

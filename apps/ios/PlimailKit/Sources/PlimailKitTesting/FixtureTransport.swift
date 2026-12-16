@@ -261,6 +261,11 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
             return try reply(200, ["ok": true])
         case "POST /api/mail/messages/bulk-archive":
             return try reply(200, ["ok": true, "archived": json["ids"] ?? [], "noArchiveFolder": []])
+        case "POST /api/mail/messages/bulk-read":
+            return try reply(200, ["ok": true, "updated": json["ids"] ?? []])
+        case "POST /api/mail/mark-all-read":
+            guard json["accountId"] is String else { return try reply(400, ["error": "accountId required"]) }
+            return try reply(200, ["ok": true])
         case "POST /api/mail/messages/bulk-move":
             return try reply(200, ["ok": true, "moved": json["ids"] ?? []])
         case "POST /api/mail/send":

@@ -179,25 +179,15 @@ struct ComposeView: View {
     }
 
     private var header: some View {
-        HStack {
-            // Always there: closing with something written offers to keep the draft.
-            Button {
-                if hasContent { confirmingDiscard = true } else { dismiss() }
-            } label: {
-                Image(systemName: "xmark")
-                    .plimailFont(16, weight: .semibold)
-                    .foregroundStyle(Color.ink)
-                    .frame(width: 36, height: 36)
-                    .background(Color.surface2, in: Circle())
-                    .frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("Fermer")
-            .accessibilityIdentifier("cancelComposeButton")
-            Spacer()
+        // Always there: closing with something written offers to keep the draft.
+        EditorHeader(
+            close: { if hasContent { confirmingDiscard = true } else { dismiss() } },
+            closeIdentifier: "cancelComposeButton", confirmSymbol: "arrow.up",
+            confirmLabel: String(localized: "Envoyer"), confirmIdentifier: "sendButton", canConfirm: hasRecipient,
+            busy: sending, confirm: { Task { await send() } }
+        ) {
             VStack(spacing: 1) {
-                Text(draft.inReplyTo == nil ? "Nouveau message" : "Réponse")
-                    .plimailFont(17, weight: .semibold)
-                    .foregroundStyle(Color.ink)
+                EditorTitle(text: draft.inReplyTo == nil ? String(localized: "Nouveau message") : String(localized: "Réponse"))
                 if saving || (saved != nil && savedContent == content) {
                     Text(saving ? "Enregistrement…" : "Brouillon enregistré")
                         .plimailFont(12)
@@ -205,29 +195,7 @@ struct ComposeView: View {
                         .accessibilityIdentifier("draftStatus")
                 }
             }
-            Spacer()
-            Button {
-                Task { await send() }
-            } label: {
-                Group {
-                    if sending {
-                        ProgressView().tint(Color.onPrimary)
-                    } else {
-                        Image(systemName: "arrow.up").plimailFont(18, weight: .semibold)
-                    }
-                }
-                .foregroundStyle(Color.onPrimary)
-                .frame(width: 44, height: 44)
-                .background(Color.primaryFill, in: Circle())
-            }
-            .disabled(sending || !hasRecipient)
-            .opacity(hasRecipient ? 1 : 0.4)
-            .accessibilityLabel("Envoyer")
-            .accessibilityIdentifier("sendButton")
         }
-        .padding(.horizontal, 8)
-        .padding(.top, 12)
-        .padding(.bottom, 6)
     }
 
     private var fromRow: some View {

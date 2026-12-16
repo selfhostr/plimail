@@ -430,3 +430,121 @@ struct SearchCapsule: View {
         .padding(.top, 4)
     }
 }
+
+/// The bar at the top of the full-screen editors (a message, an event, a contact): the round cross that closes on
+/// the left, the title in the middle, the filled round button that sends or saves on the right. One component, so
+/// the three look and sit the same.
+struct EditorHeader<Center: View>: View {
+    let close: () -> Void
+    var closeIdentifier = "closeEditorButton"
+    /// "arrow.up" to send, "checkmark" to save.
+    let confirmSymbol: String
+    let confirmLabel: String
+    let confirmIdentifier: String
+    /// False while the editor lacks what it needs (a recipient, a title): the button is dimmed and off.
+    let canConfirm: Bool
+    /// The send or the save is under way: a spinner in place of the symbol.
+    let busy: Bool
+    let confirm: () -> Void
+    @ViewBuilder let center: Center
+
+    var body: some View {
+        HStack {
+            Button(action: close) {
+                Image(systemName: "xmark")
+                    .plimailFont(16, weight: .semibold)
+                    .foregroundStyle(Color.ink)
+                    .frame(width: 36, height: 36)
+                    .background(Color.surface2, in: Circle())
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Fermer")
+            .accessibilityIdentifier(closeIdentifier)
+            Spacer()
+            center
+            Spacer()
+            Button(action: confirm) {
+                Group {
+                    if busy {
+                        ProgressView().tint(Color.onPrimary)
+                    } else {
+                        Image(systemName: confirmSymbol).plimailFont(18, weight: .semibold)
+                    }
+                }
+                .foregroundStyle(Color.onPrimary)
+                .frame(width: 44, height: 44)
+                .background(Color.primaryFill, in: Circle())
+            }
+            .disabled(busy || !canConfirm)
+            .opacity(canConfirm ? 1 : 0.4)
+            .accessibilityLabel(confirmLabel)
+            .accessibilityIdentifier(confirmIdentifier)
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 12)
+        .padding(.bottom, 6)
+    }
+}
+
+extension EditorHeader where Center == EditorTitle {
+    init(
+        title: String, close: @escaping () -> Void, closeIdentifier: String = "closeEditorButton",
+        confirmSymbol: String = "checkmark", confirmLabel: String, confirmIdentifier: String, canConfirm: Bool,
+        busy: Bool, confirm: @escaping () -> Void
+    ) {
+        self.init(
+            close: close, closeIdentifier: closeIdentifier, confirmSymbol: confirmSymbol, confirmLabel: confirmLabel,
+            confirmIdentifier: confirmIdentifier, canConfirm: canConfirm, busy: busy, confirm: confirm
+        ) { EditorTitle(text: title) }
+    }
+}
+
+/// The title in the middle of an editor's bar.
+struct EditorTitle: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .plimailFont(17, weight: .semibold)
+            .foregroundStyle(Color.ink)
+            .lineLimit(1)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A row of an editor, as in the composer: the label in grey on the left, the field, a line under it.
+struct EditorRow<Content: View>: View {
+    var label: String?
+    var labelWidth: CGFloat = 44
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if let label {
+                Text(label)
+                    .plimailFont(15)
+                    .foregroundStyle(Color.ink2)
+                    .frame(minWidth: labelWidth, alignment: .leading)
+                    .accessibilityHidden(true)
+            }
+            content
+        }
+        .frame(minHeight: 48)
+        .overlay(alignment: .bottom) { RowDivider() }
+    }
+}
+
+/// A plain text field of an editor row: the app's font and ink, the prompt in the faint ink.
+struct EditorTextField: View {
+    let prompt: String
+    @Binding var text: String
+    var size: CGFloat = 15
+    var weight: Font.Weight = .regular
+
+    var body: some View {
+        TextField("", text: $text, prompt: Text(prompt).foregroundStyle(Color.ink3))
+            .plimailFont(size, weight: weight)
+            .foregroundStyle(Color.ink)
+            .accessibilityLabel(prompt)
+    }
+}

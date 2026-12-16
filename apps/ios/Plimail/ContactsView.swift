@@ -435,46 +435,49 @@ private struct ContactFormSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Nom", text: $name)
-                        .textContentType(.name)
-                        .accessibilityIdentifier("contactNameField")
-                    TextField("Organisation", text: $organization)
-                        .textContentType(.organizationName)
-                        .accessibilityIdentifier("contactOrganizationField")
+        VStack(spacing: 0) {
+            EditorHeader(
+                title: editing == nil ? String(localized: "Nouveau contact") : String(localized: "Modifier le contact"),
+                close: { dismiss() }, closeIdentifier: "cancelContactButton",
+                confirmLabel: editing == nil ? String(localized: "Ajouter") : String(localized: "Enregistrer"),
+                confirmIdentifier: "saveContactButton", canConfirm: canSave, busy: saving,
+                confirm: { Task { await save() } })
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    EditorRow(label: String(localized: "Nom"), labelWidth: 100) {
+                        EditorTextField(prompt: String(localized: "Nom"), text: $name)
+                            .textContentType(.name)
+                            .accessibilityIdentifier("contactNameField")
+                    }
+                    EditorRow(label: String(localized: "Organisation"), labelWidth: 100) {
+                        EditorTextField(prompt: String(localized: "Organisation"), text: $organization)
+                            .textContentType(.organizationName)
+                            .accessibilityIdentifier("contactOrganizationField")
+                    }
+                    EditorRow(label: String(localized: "E-mail"), labelWidth: 100) {
+                        EditorTextField(prompt: String(localized: "Adresse e-mail"), text: $email)
+                            .keyboardType(.emailAddress)
+                            .textContentType(.emailAddress)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .accessibilityIdentifier("contactEmailField")
+                    }
+                    EditorRow(label: String(localized: "Téléphone"), labelWidth: 100) {
+                        EditorTextField(prompt: String(localized: "Téléphone"), text: $phone)
+                            .keyboardType(.phonePad)
+                            .textContentType(.telephoneNumber)
+                            .accessibilityIdentifier("contactPhoneField")
+                    }
+                    if let failure {
+                        ErrorText(message: failure).padding(.vertical, 12)
+                    }
                 }
-                Section {
-                    TextField("Adresse e-mail", text: $email)
-                        .keyboardType(.emailAddress)
-                        .textContentType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .accessibilityIdentifier("contactEmailField")
-                    TextField("Téléphone", text: $phone)
-                        .keyboardType(.phonePad)
-                        .textContentType(.telephoneNumber)
-                }
-                if let failure {
-                    Section { ErrorText(message: failure) }
-                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
             }
-            .scrollContentBackground(.hidden)
-            .background(Color.canvas)
-            .navigationTitle(editing == nil ? "Nouveau contact" : "Modifier le contact")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Annuler") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(editing == nil ? "Ajouter" : "Enregistrer") { Task { await save() } }
-                        .disabled(saving || !canSave)
-                        .accessibilityIdentifier("saveContactButton")
-                }
-            }
+            .scrollDismissesKeyboard(.interactively)
         }
+        .background(Color.canvas.ignoresSafeArea())
         .tint(Color.ink)
         .presentationBackground(Color.canvas)
     }

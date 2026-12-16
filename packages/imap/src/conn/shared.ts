@@ -9,9 +9,8 @@
 // with a fresh login from time to time, so a password changed on the server ends the session for all.
 import { createHmac, randomBytes } from 'node:crypto';
 import { type Logger, scrubEmails } from '@plimail/core';
-import type { ImapFlow } from 'imapflow';
 import { defaultTimings } from './constants.ts';
-import { extractImapError, failureClass } from './errors.ts';
+import { extractImapError, failureClass, fromImapServer, sessionFailure } from './errors.ts';
 import type { ConnectionManager, ConnectionManagerOptions } from './manager.ts';
 import { withTimeout } from './pool.ts';
 import type {
@@ -891,28 +890,4 @@ function mergeCreds(a: ImapCredentials, b: ImapCredentials): ImapCredentials {
 
 function notConnected(): Error {
   return new Error('IMAP account is not connected');
-}
-
-/** What an IMAP server said (imapflow's errors), as opposed to the database, SMTP or anything else. */
-function fromImapServer(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const e = err as Record<string, unknown>;
-  // nodemailer's SMTP errors carry a numeric responseCode; imapflow's never do
-  if (typeof e.responseCode === 'number') return false;
-  return (
-    e.authenticationFailed === true ||
-    typeof e.responseText === 'string' ||
-    typeof e.serverResponseCode === 'string' ||
-    typeof e.responseStatus === 'string'
-  );
-}
-
-/**
- * A failure of the session itself: it no longer works, or the IMAP server refused a login or the
- * connection. Anything else (a timeout of one account's work, a pool that had no session free, an
- * auth-looking text from another protocol) is that account's own.
- */
-function sessionFailure(err: unknown, client: ImapFlow): boolean {
-  if (!client.usable) return true;
-  return fromImapServer(err) && failureClass(extractImapError(err)) !== 'other';
 }

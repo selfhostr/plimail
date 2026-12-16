@@ -134,6 +134,7 @@ describe('ConnectionManager on Dovecot', () => {
       tickTimeoutMs: 2_000,
       connectTimeoutMs: 2_000,
       poolStallTimeoutMs: 1_500,
+      persistentCommandTimeoutMs: 1_000,
     };
     const { m, events } = manager(proxied, timings, async (client) => {
       if (probe) await client.noop();
@@ -152,10 +153,11 @@ describe('ConnectionManager on Dovecot', () => {
     await expect(m.withClient(USER, async (c) => c.noop())).rejects.toBeInstanceOf(StallError);
     expect(Date.now() - t0).toBeLessThan(4_000);
 
-    // the persistent tick hits the wall clock; the session is force-closed at once. The interval tick's
-    // first run is jittered over up to 30 s and may start after the freeze: syncNow then finds it running
-    // and returns at once, and that tick, started no later than t1, is the one cut.
-    const cutBy = timings.tickTimeoutMs + 1_500;
+    // the persistent tick hits the wall clock; the session, which no longer answers a NOOP either, is
+    // force-closed once that NOOP times out. The interval tick's first run is jittered over up to 30 s and
+    // may start after the freeze: syncNow then finds it running and returns at once, and that tick, started
+    // no later than t1, is the one cut.
+    const cutBy = timings.tickTimeoutMs + timings.persistentCommandTimeoutMs + 1_500;
     const t1 = Date.now();
     await m.syncNow(USER);
     await until(
@@ -163,8 +165,8 @@ describe('ConnectionManager on Dovecot', () => {
       cutBy,
       'the wall-clock cut',
     );
+    await until(() => !m.health(USER).connected, cutBy, 'the force-close');
     expect(Date.now() - t1).toBeLessThan(cutBy);
-    expect(m.health(USER).connected).toBe(false);
 
     await proxy.heal();
     probe = false;

@@ -14,6 +14,7 @@ import {
   imapErrorForLog,
   isThrottled,
   ProviderRefusingError,
+  sessionFailure,
 } from './errors.ts';
 import { collectFlagsPush, type FlagsPush } from './flagsPush.ts';
 import {
@@ -115,6 +116,10 @@ type Account = {
   idleBaseline: (IdleBaseline & { client: ImapFlow }) | null;
   idleProbeRunning: boolean;
   idleProbe: IdleProbeHealth;
+  /** Probe misses of the current persistent session (idleProbe.misses counts since the start). */
+  sessionIdleMisses: number;
+  /** When a deaf session was last replaced; null before the first. */
+  deafReplacedAt: number | null;
   tickTimer: Timer | null;
   flagsTimer: Timer | null;
   expungeTimer: Timer | null;
@@ -470,7 +475,7 @@ export class ConnectionManager {
       problem,
       mode: a?.mode ?? 'stopped',
       connected: a ? this.live(a) : false,
-      idling: Boolean(a?.client?.idling),
+      idling: idling(a?.client),
       idleExpected: a ? this.idleExpected(a) : false,
       idleMissStreak: a?.idleMissStreak ?? 0,
       idleProbe: a ? { ...a.idleProbe } : emptyIdleProbeHealth(),
@@ -504,7 +509,7 @@ export class ConnectionManager {
         continue;
       }
       if (this.stable(a, now)) this.resetReconnects(a, true);
-      if (this.idleExpected(a) && !a.client.idling) {
+      if (this.idleExpected(a) && !idling(a.client)) {
         a.idleMissStreak++;
         if (a.idleMissStreak === this.t.idleMissWarnStreak) {
           this.warn(a, 'idle_not_running', 'IDLE-capable account is not idling: push degraded to polling');
@@ -528,7 +533,7 @@ export class ConnectionManager {
    */
   private async probeIdleAccount(a: Account): Promise<void> {
     const client = a.client;
-    if (a.idleProbeRunning || !client || !this.idleExpected(a) || !client.idling || a.syncing) return;
+    if (a.idleProbeRunning || !client || !this.idleExpected(a) || !idling(client) || a.syncing) return;
     if (mailboxPath(client) !== 'INBOX') return;
     const gen = a.generation;
     const same = () => gen === a.generation && a.client === client;
@@ -537,11 +542,11 @@ export class ConnectionManager {
       let server: InboxStatus;
       try {
         // only on a session that is already idle: a probe never logs in, nor keeps a session open, by itself
-        const got = await withTimeout(
-          a.pool.withIdle((c) => inboxStatus(c)),
-          this.t.idleProbeTimeoutMs,
-          'IDLE probe STATUS timed out',
-        );
+        // an expired probe closes its pooled session: left busy, it would block a pool of one for minutes
+        const got = await a.pool.withIdle((c) => inboxStatus(c), {
+          timeoutMs: this.t.idleProbeTimeoutMs,
+          message: 'IDLE probe STATUS timed out',
+        });
         if (!got) {
           if (same()) a.idleProbe.skippedNoSession++;
           return;
@@ -563,7 +568,8 @@ export class ConnectionManager {
         await new Promise((r) => setTimeout(r, this.t.idleProbeGraceMs));
         if (!same()) return;
         // a tick that ran meanwhile fetched the mail, and its own EXISTS proves nothing about IDLE
-        if (!a.syncing && client.idling && idleMissed(server, view(), base)) this.idleDeaf(a, server, view());
+        if (!a.syncing && idling(client) && idleMissed(server, view(), base))
+          this.idleDeaf(a, client, server, view());
       }
       a.idleBaseline = { client, uidNext: server.uidNext, heard: a.existsHeard };
     } finally {
@@ -571,8 +577,14 @@ export class ConnectionManager {
     }
   }
 
-  private idleDeaf(a: Account, server: InboxStatus, view: { exists: number; heard: number }): void {
+  private idleDeaf(
+    a: Account,
+    client: ImapFlow,
+    server: InboxStatus,
+    view: { exists: number; heard: number },
+  ): void {
     a.idleProbe.misses++;
+    a.sessionIdleMisses++;
     a.idleProbe.lastMissAt = new Date().toISOString();
     const message =
       'IDLE missed new mail: the server holds INBOX mail the idling session was not told about ' +
@@ -590,7 +602,27 @@ export class ConnectionManager {
       message,
     );
     this.emit({ type: 'warning', accountId: a.id, kind: 'idle_deaf', message });
+    if (this.replaceDeaf(a, client)) return;
     void this.runTick(a, 'new_mail');
+  }
+
+  /**
+   * A session that missed mail idleDeafReplaceAfter times is replaced: closed, then a tick logs in a new one
+   * (through the reconnect ladder) and fetches the mail. At most once per idleDeafReplaceEveryMs, so a server
+   * whose every session is deaf (Dovecot out of inotify instances) costs one login per period, not one per probe.
+   */
+  private replaceDeaf(a: Account, client: ImapFlow): boolean {
+    if (a.client !== client || a.sessionIdleMisses < this.t.idleDeafReplaceAfter) return false;
+    const now = Date.now();
+    if (a.deafReplacedAt !== null && now - a.deafReplacedAt < this.t.idleDeafReplaceEveryMs) return false;
+    a.deafReplacedAt = now;
+    this.log?.warn(
+      { accountId: a.id, kind: 'idle_deaf', misses: a.sessionIdleMisses },
+      'IDLE session keeps missing new mail: replacing it',
+    );
+    this.dropPersistent(a, client, 'IDLE session deaf to new mail');
+    void this.runTick(a, 'new_mail');
+    return true;
   }
 
   private account(accountId: string): Account {
@@ -629,6 +661,8 @@ export class ConnectionManager {
       idleBaseline: null,
       idleProbeRunning: false,
       idleProbe: emptyIdleProbeHealth(),
+      sessionIdleMisses: 0,
+      deafReplacedAt: null,
       tickTimer: null,
       flagsTimer: null,
       expungeTimer: null,
@@ -762,6 +796,7 @@ export class ConnectionManager {
       a.client = client;
       a.connectedAt = Date.now();
       a.idleMissStreak = 0;
+      a.sessionIdleMisses = 0;
       return client;
     } finally {
       a.connecting = false;
@@ -886,8 +921,8 @@ export class ConnectionManager {
         if (cls === 'auth') this.cooldowns.auth(a.id);
         if (cls === 'refusal') this.cooldowns.refusal(a.id);
         if (cls !== 'other') this.recordError(a, text, err);
-        // a wedged or dead session: the next tick or the health check reconnects
-        this.dropPersistent(a, client, text);
+        if (sessionFailure(err, client)) this.dropPersistent(a, client, text);
+        else await this.dropIfDead(a, client, gen, text);
       }
     } finally {
       a.syncing = false;
@@ -900,6 +935,29 @@ export class ConnectionManager {
         });
       }
     }
+  }
+
+  /**
+   * The tick runs on pooled sessions (rule 14): unless the IMAP server refused the account (sessionFailure),
+   * its failure (an exhausted pool, our own refusal ladder, a slow folder) says nothing about the IDLE
+   * session. Only a session that is gone or does not answer a NOOP is wedged or dead and dropped (the next
+   * tick or the health check reconnects); a live one keeps idling.
+   */
+  private async dropIfDead(a: Account, client: ImapFlow, gen: number, reason: string): Promise<void> {
+    if (a.client === client && client.usable) {
+      try {
+        await withTimeout(
+          client.noop(),
+          this.t.persistentCommandTimeoutMs,
+          'NOOP on the persistent connection timed out',
+        );
+        if (client.usable) return;
+      } catch {
+        // wedged: dropped below
+      }
+    }
+    if (gen !== a.generation) return;
+    this.dropPersistent(a, client, reason);
   }
 
   private dropPersistent(a: Account, client: ImapFlow, reason: string): void {
@@ -1118,7 +1176,9 @@ export class ConnectionManager {
     // A floor near the warning threshold would paint every quiet account red between two ticks.
     const stale = lastSyncAgeMs > Math.max(this.t.staleSyncWarnMs, 2 * this.syncIntervalFloorMs);
     const idleMissed =
-      this.idleExpected(a) && !a.client?.idling && a.idleMissStreak >= this.t.idleMissWarnStreak;
+      this.idleExpected(a) && !idling(a.client) && a.idleMissStreak >= this.t.idleMissWarnStreak;
+    // a deaf session not replaced (yet, or again within idleDeafReplaceEveryMs): push is down to the probe
+    const deaf = Boolean(a.client) && a.sessionIdleMisses >= this.t.idleDeafReplaceAfter;
     const problem = a.reconnectFailing
       ? `reconnects keep failing: ${a.reconnectAttempts} attempts without a stable session`
       : lastError
@@ -1127,12 +1187,15 @@ export class ConnectionManager {
           ? `no successful sync for ${Math.round(lastSyncAgeMs / 60_000)} min`
           : idleMissed
             ? `IDLE-capable account not idling for ${a.idleMissStreak} health checks`
-            : null;
+            : deaf
+              ? `IDLE missed new mail ${a.sessionIdleMisses} times on this session`
+              : null;
     let state: ConnState;
     if (a.reconnectFailing || lastError || stale) state = 'failed';
     else if (a.mode === 'poll-only') state = 'polling';
     else if (!a.client) state = 'reconnecting';
-    else if (a.client.idling) state = 'idle';
+    else if (deaf) state = 'polling';
+    else if (idling(a.client)) state = 'idle';
     else if (this.idleExpected(a)) state = idleMissed ? 'polling' : 'syncing';
     else state = 'polling';
     return { state, problem };
@@ -1189,4 +1252,12 @@ function mailboxPath(client: ImapFlow): string | null {
 function mailboxExists(client: ImapFlow): number {
   const box = client.mailbox;
   return box && typeof box.exists === 'number' ? box.exists : 0;
+}
+
+/**
+ * The session really idles: imapflow keeps `idling` set while it polls with NOOP instead, once the server
+ * refused IDLE (`skipIdle`, not in its types), and such a session hears of new mail only at each NOOP.
+ */
+function idling(client: ImapFlow | null | undefined): boolean {
+  return Boolean(client?.idling) && (client as { skipIdle?: boolean }).skipIdle !== true;
 }

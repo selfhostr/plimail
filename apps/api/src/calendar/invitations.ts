@@ -3,6 +3,7 @@
 import {
   eventLoopYielder,
   expandResourceAsync,
+  fromOrganizer,
   type Invitation,
   type InviteReplyRow,
   invitations,
@@ -12,8 +13,10 @@ import {
   mergeInvite,
   nextOccurrence,
   publicInvitation,
+  replyingAttendee,
   replyMessage,
   roleOf,
+  sameOrganizer,
   setInviteReply,
 } from '@plimail/calendar';
 import { sql } from 'kysely';
@@ -147,7 +150,7 @@ export class InvitationService {
     const message = await db
       .selectFrom('messages as m')
       .innerJoin('email_accounts as a', 'a.id', 'm.account_id')
-      .select(['m.id', 'm.account_id', 'a.email_address', 'a.name'])
+      .select(['m.id', 'm.account_id', 'm.from_email', 'm.sender_email', 'a.email_address', 'a.name'])
       .where('m.id', '=', messageId)
       .where('a.user_id', '=', userId)
       .where('m.is_deleted', '=', false)
@@ -173,15 +176,28 @@ export class InvitationService {
     if (!ev?.uid) return null;
     const uid = ev.uid;
     const mine = new Set(myEmails.map((e) => e.toLowerCase()));
+    // Who may send this (RFC 5546 3.2, RFC 6047 3): the ORGANIZER for a REQUEST or CANCEL, the
+    // answering ATTENDEE for a REPLY. A mismatch is shown as unverified and linked to nothing.
+    const replier = method === 'REPLY' ? replyingAttendee(message, ev) : null;
+    const senderOk = method === 'REPLY' ? Boolean(replier) : fromOrganizer(message, ev);
 
     // A REQUEST still open is the one the invitations list shows, with its answer and its calendar copy.
     let base: Record<string, unknown> | null = null;
     let conflicts: { summary: string; start: string; end: string }[] = [];
     if (method === 'REQUEST') {
       const all = await this.load(userId);
+      // The list holds this mail only when it was taken into account; a mail it ignored (another
+      // sender, a UID run by someone else) is not shown as the meeting the list knows.
       const inv =
         all.find((i) => i.messageIds.includes(messageId)) ??
-        all.find((i) => i.uid === uid && (i.recurrenceId || null) === (ev.recurrenceId || null));
+        (senderOk
+          ? all.find(
+              (i) =>
+                i.uid === uid &&
+                (i.recurrenceId || null) === (ev.recurrenceId || null) &&
+                i.organizer.email === ev.organizer?.email,
+            )
+          : undefined);
       if (inv) {
         base = publicInvitation(inv);
         conflicts = await this.conflictsOf(userId, inv, mine);
@@ -191,15 +207,19 @@ export class InvitationService {
       // Read from the mail itself: a cancellation, a reply, or a request whose meeting is over.
       const occ = readOccurrence(row.ical, ev.recurrenceId, nowMs);
       if (!occ) return null;
-      const copy = await db
+      const copies = await db
         .selectFrom('calendar_events as e')
         .innerJoin('calendars as c', 'c.id', 'e.calendar_id')
-        .select(['e.id', 'e.calendar_id', 'c.read_only'])
+        .select(['e.id', 'e.calendar_id', 'e.ical', 'c.read_only'])
         .where('e.user_id', '=', userId)
         .where('e.uid', '=', uid)
         .where('c.ignored', '=', false)
         .orderBy('c.read_only')
-        .executeTakeFirst();
+        .execute();
+      // A copy with this UID is this meeting only when the same organizer runs it: a mail reusing
+      // the UID of someone else's event is not linked to it.
+      const copy = copies.find((c) => sameCopyOrganizer(c.ical, uid, ev));
+      const collides = copies.length > 0 && !copy;
       const answer = await db
         .selectFrom('calendar_invite_replies')
         .select(['partstat', 'answered_at', 'sequence'])
@@ -234,18 +254,22 @@ export class InvitationService {
         eventId: copy?.id ?? null,
         calendarId: copy?.calendar_id ?? null,
         readOnly: Boolean(copy?.read_only),
+        verified: senderOk && !collides,
       };
       if (method === 'REPLY') {
-        const replier =
-          occ.attendees.find((a) => a.email && !mine.has(a.email.toLowerCase())) ?? occ.attendees[0];
+        // The attendee who sent it, else (unverified) the first one not the user's, as it claims.
+        const claimed =
+          (replier && occ.attendees.find((a) => a.email?.toLowerCase() === replier.email)) ??
+          occ.attendees.find((a) => a.email && !mine.has(a.email.toLowerCase())) ??
+          occ.attendees[0];
         return {
           ...base,
           conflicts,
           method,
           updated: false,
           previousStart: null,
-          replier: replier?.email
-            ? { name: replier.name, email: replier.email, status: replier.status ?? 'NEEDS-ACTION' }
+          replier: claimed?.email
+            ? { name: claimed.name, email: claimed.email, status: claimed.status ?? 'NEEDS-ACTION' }
             : null,
         };
       }
@@ -274,7 +298,11 @@ export class InvitationService {
             .where('uid', '=', uid)
             .executeTakeFirst();
       const earlier = older?.ical ?? copy?.ical ?? null;
-      if (earlier && sequenceOf(earlier, uid, ev.recurrenceId) < ev.sequence) {
+      if (
+        earlier &&
+        sameCopyOrganizer(earlier, uid, ev) &&
+        sequenceOf(earlier, uid, ev.recurrenceId) < ev.sequence
+      ) {
         previousStart = readOccurrence(earlier, ev.recurrenceId, nowMs)?.start ?? null;
       }
     }
@@ -508,6 +536,15 @@ function readOccurrence(ical: string, recurrenceId: string | null, nowMs: number
     }
   }
   return null;
+}
+
+/** Whether a stored object with this UID is run by the same ORGANIZER as a mailed one. */
+function sameCopyOrganizer(ical: string, uid: string, ev: Parameters<typeof sameOrganizer>[0]): boolean {
+  try {
+    return itipObjects(ical).events.some((e) => e.uid === uid && sameOrganizer(e, ev));
+  } catch {
+    return false;
+  }
 }
 
 /** A cancelled object read as if it were not, so a CANCEL still shows what it cancels. */

@@ -27,13 +27,23 @@ async function mailAccount(k: Kit) {
   return row.id;
 }
 
-/** A mailed iTIP object: message row, `mail_invites` row, and the part bytes the engine would read. */
-async function mailed(k: Kit, accountId: string, method: string, o: Parameters<typeof ics>[0]) {
+/**
+ * A mailed iTIP object: message row, `mail_invites` row, and the part bytes the engine would read. `from`
+ * is the mail's From: by default the organizer, or for a REPLY the attendee answering.
+ */
+async function mailed(
+  k: Kit,
+  accountId: string,
+  method: string,
+  o: Parameters<typeof ics>[0],
+  from: string | null = method === 'REPLY' ? (o.attendees?.[0]?.email ?? null) : (o.organizer ?? null),
+) {
   const msg = await k.pg.db
     .insertInto('messages')
     .values({
       account_id: accountId,
       folder: 'INBOX',
+      from_email: from,
       uid: String(++seq),
       message_id: `<${o.uid}-${seq}@x>`,
       date: new Date(),
@@ -77,6 +87,7 @@ describe('calendar.getMessageInvitation', () => {
       updated: false,
       previousStart: null,
       replier: null,
+      verified: true,
       conflicts: [{ summary: 'Clash' }],
     });
     expect(invitation).not.toHaveProperty('ical');
@@ -132,7 +143,98 @@ describe('calendar.getMessageInvitation', () => {
       method: 'REPLY',
       summary: 'Review',
       replier: { email: 'guest@example.org', status: 'ACCEPTED' },
+      verified: true,
     });
+  });
+
+  // RFC 5546 3.2 and RFC 6047 3: only the organizer revises or cancels, an attendee answers only for
+  // themselves, and a UID in the user's calendar is not taken over by another organizer's mail.
+  it('flags a cancellation not sent by the organizer, and the invitation stays open', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    const request = await mailed(kit, account, 'REQUEST', meeting);
+    const spoof = await mailed(
+      kit,
+      account,
+      'CANCEL',
+      { ...meeting, sequence: 5, extra: ['STATUS:CANCELLED'] },
+      'mallory@evil.example',
+    );
+    expect((await card(spoof)).invitation).toMatchObject({ method: 'CANCEL', verified: false });
+    const { invitations } = await json(await kit.call('GET', '/api/calendar/invitations'));
+    expect(invitations).toMatchObject([{ uid: 'm1', verified: true, sequence: 0, messageIds: [request] }]);
+    // The organizer's own cancellation does withdraw it.
+    await mailed(kit, account, 'CANCEL', { ...meeting, sequence: 1, extra: ['STATUS:CANCELLED'] });
+    expect((await json(await kit.call('GET', '/api/calendar/invitations'))).invitations).toEqual([]);
+  });
+
+  it('flags a revision not sent by the organizer and does not show it as the meeting', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    await mailed(kit, account, 'REQUEST', meeting);
+    await kit.call('GET', '/api/calendar/invitations');
+    const moved = { ...meeting, sequence: 3, start: '20990305T090000Z', end: '20990305T100000Z' };
+    const spoof = await mailed(kit, account, 'REQUEST', moved, 'mallory@evil.example');
+    const { invitation } = await card(spoof);
+    expect(invitation).toMatchObject({ verified: false, sequence: 3, messageIds: [spoof] });
+    const { invitations } = await json(await kit.call('GET', '/api/calendar/invitations'));
+    expect(invitations).toMatchObject([{ sequence: 0, start: '2099-03-01T09:00:00.000Z', verified: true }]);
+  });
+
+  it('flags a reply in which the sender answers for another attendee', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    const id = await mailed(
+      kit,
+      account,
+      'REPLY',
+      {
+        uid: 'mine',
+        summary: 'Review',
+        organizer: ME,
+        attendees: [{ email: 'guest@example.org', partstat: 'DECLINED' }],
+      },
+      'other@example.org',
+    );
+    expect((await card(id)).invitation).toMatchObject({
+      method: 'REPLY',
+      verified: false,
+      replier: { email: 'guest@example.org', status: 'DECLINED' },
+    });
+  });
+
+  it("never links or lists a mail reusing the UID of the user's own event", async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    const cal = await kit.seedCalendar();
+    await kit.seedEvent(
+      cal,
+      'own.ics',
+      ics({ uid: 'own', summary: 'Mine', organizer: ME, attendees: [{ email: 'bob@example.org' }] }),
+    );
+    const hijack = await mailed(kit, account, 'REQUEST', {
+      uid: 'own',
+      summary: 'Taken over',
+      sequence: 9,
+      organizer: 'boss@example.org',
+      attendees: [{ email: ME }],
+    });
+    const { invitation } = await card(hijack);
+    expect(invitation).toMatchObject({ verified: false, eventId: null, calendarId: null, updated: false });
+    expect((await json(await kit.call('GET', '/api/calendar/invitations'))).invitations).toEqual([]);
+    const res = await kit.call('POST', '/api/calendar/invitations/reply', { uid: 'own', status: 'ACCEPTED' });
+    expect(res.status).toBe(404);
+    expect(kit.deps.calendar.seen.filter((r) => r.method === 'PUT')).toEqual([]);
+    expect(kit.deps.calendar.sent).toEqual([]);
+  });
+
+  it('shows an invitation sent through a service as unverified, still answerable as new', async () => {
+    kit = await createKit();
+    const account = await mailAccount(kit);
+    const id = await mailed(kit, account, 'REQUEST', meeting, 'no-reply@service.example');
+    const { invitations } = await json(await kit.call('GET', '/api/calendar/invitations'));
+    expect(invitations).toMatchObject([{ uid: 'm1', verified: false, eventId: null, messageIds: [id] }]);
+    expect((await card(id)).invitation).toMatchObject({ verified: false });
   });
 
   it('answers null for a mail without an invitation, 404 for an unknown or foreign mail', async () => {

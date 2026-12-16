@@ -749,6 +749,14 @@ Rules: higher SEQUENCE wins, then DTSTAMP; at equal revision CANCEL beats REQUES
 dropped when it is at least as new as the calendar's copy; own organized meetings, read-only copies, past
 meetings and meetings with the user not invited are dropped.
 
+Sender checks (RFC 5546 3.2, RFC 6047 3): a mailed REQUEST or CANCEL counts as a revision of a meeting only
+when the message's From or Sender is the ORGANIZER's address or its `SENT-BY`, and, when the calendars hold
+a copy with that UID, when the copy has the same ORGANIZER (a mail reusing the UID of another organizer's
+event, or of the user's own, never revises, cancels or takes it over). Mail failing either is ignored
+whenever the meeting is otherwise known. A meeting known only from such mail is still listed, with
+`verified: false`, built from that mail alone; an unverified CANCEL withdraws nothing. No
+Authentication-Results verdict is stored for messages, so DKIM is not part of the check.
+
 Response 200:
 
 ```json
@@ -764,7 +772,8 @@ events overlapping (declined and the meeting's own copy excluded), computed for 
 `allDay`, `start`, `end`, `timezone`, `isRecurring`, `organizer` (`{name,email}`), `invitedAs`, `messageId`
 (uuid or null), `messageIds` (every visible copy), `accountId`, `accountEmail`, `accountName` (of the mail
 account the message is in, null for calendar-only), `eventId`, `calendarId` (the calendar copy, null if none),
-`readOnly`. The raw objects (`ical`, `calendarIcal`) are removed before sending.
+`readOnly`, `verified` (see the sender checks above). The raw objects (`ical`, `calendarIcal`) are removed
+before sending.
 
 Errors: 500 `{ "error": "Could not load invitations" }`. Source: `routes/calendar.js` 789-870 (`loadInvitations` 792, `conflictsOf` 811);
 `services/calendarInbox.js`; `services/mailInvites.js`; `services/inviteParts.js`.
@@ -787,8 +796,13 @@ part that reads as an iMIP `REQUEST`, `CANCEL` or `REPLY` with a UID.
 - `updated`, `previousStart`: for a `REQUEST`, `updated` is true when an earlier revision of the same UID
   is known (another mail of the user with a lower SEQUENCE, else the calendar's copy with a lower one), and
   `previousStart` is the start of that revision; otherwise `false` and `null`.
-- `replier`: for a `REPLY` (the user organizes), the attendee who answered `{ name, email, status }`;
-  otherwise `null`.
+- `replier`: for a `REPLY` (the user organizes), the attendee who answered `{ name, email, status }`:
+  the one whose address or `SENT-BY` is the mail's From or Sender, else (unverified) the first attendee not
+  the user; otherwise `null`. A REPLY is only shown: nothing writes its PARTSTAT anywhere.
+- `verified`: a `REQUEST` or `CANCEL` sent by its ORGANIZER (From, Sender or `SENT-BY`) and not reusing the
+  UID of a calendar copy run by another organizer; a `REPLY` sent by the attendee it answers for. When
+  false the card is read from the mail alone: it is linked to no calendar copy and no earlier revision, and
+  is not taken for the meeting the list shows unless the list holds this very mail.
 
 An open `REQUEST` is the entry `calendar.listInvitations` shows (same answer, calendar copy and
 `messageIds`), with its conflicts. Otherwise (a `CANCEL`, a `REPLY`, a request whose meeting is over or

@@ -296,6 +296,7 @@ describe('an .ics file in a mail', () => {
         eventId: null,
         calendarId: null,
         readOnly: false,
+        verified: true,
         conflicts: [],
         method: 'REQUEST',
         updated: false,

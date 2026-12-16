@@ -17,6 +17,9 @@ export type MailInviteRow = {
   account_name?: string | null;
   special_use?: string | null;
   date?: Date | string | null;
+  /** The message's From and Sender addresses: who mailed it, matched against ORGANIZER. */
+  from_email?: string | null;
+  sender_email?: string | null;
 };
 
 /** A `calendar_events` row with its calendar's `read_only`. */
@@ -62,6 +65,12 @@ export type Invitation = {
   eventId: string | null;
   calendarId: string | null;
   readOnly: boolean;
+  /**
+   * False when the mailed object did not come from its ORGANIZER (RFC 6047 3: From or Sender is
+   * neither the ORGANIZER nor its SENT-BY). Such a mail is shown but never updates, cancels or
+   * takes over a meeting already known.
+   */
+  verified: boolean;
   /** What the answer is written over: the mailed object, or the calendar's copy. Never sent to the browser. */
   ical: string;
   calendarIcal: string | null;
@@ -79,6 +88,51 @@ const hiddenFolder = (row: { special_use?: string | null }): number =>
 
 export const inviteKey = (uid: string, recurrenceId: string | null | undefined): string =>
   `${uid}\n${recurrenceId || ''}`;
+
+/** The addresses a message was mailed by: its From and Sender, lowercased. */
+export function mailSenders(row: { from_email?: string | null; sender_email?: string | null }): Set<string> {
+  const out = new Set<string>();
+  for (const a of [row.from_email, row.sender_email]) {
+    const e = String(a || '')
+      .trim()
+      .toLowerCase();
+    if (e) out.add(e);
+  }
+  return out;
+}
+
+/**
+ * Whether a mailed REQUEST or CANCEL comes from the meeting's ORGANIZER (RFC 6047 3, RFC 5546 3.2):
+ * From or Sender is the ORGANIZER's address or its SENT-BY. A mail with no sender known is not.
+ */
+export function fromOrganizer(
+  row: { from_email?: string | null; sender_email?: string | null },
+  ev: Pick<ItipEvent, 'organizer' | 'organizerSentBy'>,
+): boolean {
+  const senders = mailSenders(row);
+  const org = ev.organizer?.email;
+  return Boolean((org && senders.has(org)) || (ev.organizerSentBy && senders.has(ev.organizerSentBy)));
+}
+
+/**
+ * The attendee a mailed REPLY speaks for (RFC 5546 3.2.3): the one whose address, or SENT-BY, is the
+ * mail's From or Sender. Null when no attendee of the reply sent it: an answer given for someone else.
+ */
+export function replyingAttendee(
+  row: { from_email?: string | null; sender_email?: string | null },
+  ev: Pick<ItipEvent, 'attendees'>,
+): ItipEvent['attendees'][number] | null {
+  const senders = mailSenders(row);
+  return (
+    ev.attendees.find((a) => senders.has(a.email)) ??
+    ev.attendees.find((a) => a.sentBy && senders.has(a.sentBy)) ??
+    null
+  );
+}
+
+/** Two objects with the same UID are the same meeting only when the same ORGANIZER runs them. */
+export const sameOrganizer = (a: Pick<ItipEvent, 'organizer'>, b: Pick<ItipEvent, 'organizer'>): boolean =>
+  Boolean(a.organizer?.email && a.organizer.email === b.organizer?.email);
 
 type MailEntry = { row: MailInviteRow; ev: ItipEvent; method: string };
 type CopyEntry = { row: CalendarCopyRow; ev: ItipEvent };
@@ -169,11 +223,21 @@ export function invitations({
   const answers = new Map(replies.map((r) => [inviteKey(r.uid, r.recurrence_id), r]));
 
   const out: Invitation[] = [];
-  for (const [key, { mail: mails, calendar: copies }] of groups) {
-    mails.sort(newerMail);
+  for (const [key, { mail: received, calendar: copies }] of groups) {
     copies.sort(newerCopy);
-    const latest = mails[0] ?? null;
     const copy = copies[0] ?? null;
+    // Only the organizer revises or cancels a meeting, and a UID already in a calendar belongs to that
+    // event's organizer: a mail failing either is no revision of it (RFC 5546 3.2, RFC 6047 3).
+    const trusted = received.filter(
+      (m) => fromOrganizer(m.row, m.ev) && (!copy || sameOrganizer(m.ev, copy.ev)),
+    );
+    // Unverified mail alone is still shown, flagged, when nothing else knows the meeting: a new
+    // invitation forwarded or sent through a service. It is never merged with anything, and an
+    // unverified CANCEL withdraws nothing.
+    const verified = Boolean(copy || trusted.length);
+    const mails = verified ? trusted : received.filter((m) => m.method !== 'CANCEL');
+    mails.sort(newerMail);
+    const latest = mails[0] ?? null;
     const cancelled = Boolean(latest && (latest.method === 'CANCEL' || latest.ev.cancelled));
     if (latest && cancelled && (!copy || latest.ev.sequence >= copy.ev.sequence)) continue;
     // The newest request the user can see. A newer revision in the bin is not shown at all.
@@ -224,6 +288,7 @@ export function invitations({
       eventId: copy?.row.id ?? null,
       calendarId: copy?.row.calendar_id ?? null,
       readOnly: copy ? Boolean(copy.row.read_only) : false,
+      verified,
       ical: source.row.ical,
       calendarIcal: copy?.row.ical ?? null,
     });

@@ -15211,6 +15211,9 @@
                         "readOnly": {
                           "type": "boolean"
                         },
+                        "verified": {
+                          "type": "boolean"
+                        },
                         "conflicts": {
                           "type": "array",
                           "items": {
@@ -15286,6 +15289,7 @@
                         "eventId",
                         "calendarId",
                         "readOnly",
+                        "verified",
                         "conflicts",
                         "method",
                         "updated",
@@ -38735,6 +38739,9 @@
           },
           "readOnly": {
             "type": "boolean"
+          },
+          "verified": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -38762,7 +38769,8 @@
           "accountName",
           "eventId",
           "calendarId",
-          "readOnly"
+          "readOnly",
+          "verified"
         ]
       },
       "InvitationConflict": {
@@ -41053,6 +41061,9 @@
           "readOnly": {
             "type": "boolean"
           },
+          "verified": {
+            "type": "boolean"
+          },
           "conflicts": {
             "type": "array",
             "items": {
@@ -41086,6 +41097,7 @@
           "eventId",
           "calendarId",
           "readOnly",
+          "verified",
           "conflicts"
         ]
       },

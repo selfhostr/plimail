@@ -180,6 +180,7 @@ describe('calendar contract', () => {
       eventId: null,
       calendarId: null,
       readOnly: false,
+      verified: true,
       conflicts: [{ summary: 'Lunch', start: '2026-03-04T08:30:00.000Z', end: '2026-03-04T09:30:00.000Z' }],
     };
     expect(PendingInvitation.safeParse(inv).success).toBe(true);

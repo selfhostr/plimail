@@ -71,7 +71,10 @@ class AgendaSnapshotReader(private val api: CalendarApi) {
             return mine + others
         }
 
-        /** The occurrences not over at [now], by start, [AgendaSnapshot.EVENT_LIMIT] at most, with their calendar's colour. */
+        /**
+         * The occurrences not over at [now], by start, [AgendaSnapshot.EVENT_LIMIT] at most, with their own colour
+         * when they have one (`#rrggbb`), else their calendar's.
+         */
         fun snapshotEvents(occurrences: List<Occurrence>, calendars: List<WidgetCalendar>, now: Long, zone: ZoneId): List<WidgetEvent> {
             val colors = calendars.associate { it.id to it.color }
             return occurrences.filter { it.status != "CANCELLED" }.mapNotNull { o ->
@@ -83,12 +86,14 @@ class AgendaSnapshotReader(private val api: CalendarApi) {
                     start = start,
                     end = end,
                     allDay = o.allDay,
-                    color = colors[o.calendarId],
+                    color = o.color?.trim()?.takeIf { OwnColor.matches(it) } ?: colors[o.calendarId],
                     calendarId = o.calendarId,
                 )
             }
                 .let { AgendaSnapshot(now, it, null).upcoming(now, AgendaSnapshot.EVENT_LIMIT) }
         }
+
+        private val OwnColor = Regex("#[0-9a-fA-F]{6}")
 
         /** Start and end in epoch milliseconds: an all-day event from its first midnight in [zone]. */
         private fun Occurrence.span(zone: ZoneId): Pair<Long, Long>? = runCatching {

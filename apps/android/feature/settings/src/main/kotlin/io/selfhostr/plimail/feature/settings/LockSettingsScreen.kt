@@ -72,8 +72,8 @@ fun LockSettingsRoute(onBack: () -> Unit, viewModel: LockSettingsViewModel = hil
 /**
  * iOS LockSettingsView: « Verrouiller après » in a card, then « Code PIN »: the new code and the current one typed
  * in the page, « Enregistrer le code » and « Supprimer le code ». The fingerprint or face row is Android's: iOS
- * offers Face ID on the lock screen by itself, Android needs a Keystore key made here first. No Widgets section:
- * the Android app has no widgets.
+ * offers Face ID on the lock screen by itself, Android needs a Keystore key made here first. No Widgets section
+ * yet: iOS's « masquer le contenu des widgets » is not ported, so the agenda widgets show their events while locked.
  */
 @Composable
 fun LockSettingsScreen(state: LockSettingsUiState, actions: LockSettingsActions) {

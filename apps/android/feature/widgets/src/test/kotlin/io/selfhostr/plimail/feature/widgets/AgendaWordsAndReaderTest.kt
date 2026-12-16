@@ -94,6 +94,19 @@ class AgendaWordsAndReaderTest {
         assertEquals(true, result[1].allDay)
     }
 
+    @Test
+    fun anEventOfItsOwnColourKeepsIt() {
+        val events = json.decodeFromString<CalendarListEvents200Response>(
+            """{"events":[
+              ${occurrence("rouge", "c-work", "2026-12-16T12:00:00.000Z", "2026-12-16T13:00:00.000Z", ""","color":"#e5484d"""")},
+              ${occurrence("faux", "c-work", "2026-12-16T14:00:00.000Z", "2026-12-16T15:00:00.000Z", ""","color":"rouge"""")}
+            ]}""",
+        ).events
+        val calendars = AgendaSnapshotReader.widgetCalendars(json.decodeFromString(calendarsJson), null)
+        val result = AgendaSnapshotReader.snapshotEvents(events, calendars, now, zone)
+        assertEquals(listOf("#e5484d", "#7da9ff"), result.map { it.color })
+    }
+
     private fun occurrence(id: String, calendar: String, start: String, end: String, extra: String = "") =
         """{"id":"$id","eventId":"$id","calendarId":"$calendar","readOnly":false,"summary":"$id","allDay":${start.length == 10},
         "start":"$start","end":"$end","attendees":[],"isRecurring":false,"recurrenceCustom":false,"organizerIsMe":true,"myStatus":null$extra}"""

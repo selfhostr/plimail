@@ -39,7 +39,7 @@ data class WidgetEvent(
     val start: Long,
     val end: Long,
     val allDay: Boolean,
-    /** The calendar's `#rrggbb`. */
+    /** The event's own `#rrggbb`, else its calendar's. */
     val color: String? = null,
     /** The calendar it is in. */
     val calendarId: String? = null,

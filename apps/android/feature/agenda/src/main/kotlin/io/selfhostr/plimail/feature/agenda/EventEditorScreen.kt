@@ -1,5 +1,10 @@
 package io.selfhostr.plimail.feature.agenda
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,7 +50,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -84,7 +92,8 @@ fun EventEditorScreen(state: AgendaUiState, editor: EditorState, actions: Agenda
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.s6),
             ) {
-                RoundIconButton(AgendaIcons.Close, stringResource(R.string.event_cancel), actions::closeEditor)
+                // The cross and the check of the iOS sheet: close without saving, save.
+                RoundIconButton(AgendaIcons.Close, stringResource(R.string.editor_close), actions::closeEditor)
                 Text(
                     stringResource(if (editor.isNew) R.string.editor_new else R.string.editor_edit),
                     modifier = Modifier.weight(1f).semantics { heading() },
@@ -93,19 +102,22 @@ fun EventEditorScreen(state: AgendaUiState, editor: EditorState, actions: Agenda
                     color = colors.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
+                val canSave = !editor.saving && editor.calendarId.isNotEmpty() && editor.title.isNotBlank()
+                val saveLabel = stringResource(R.string.editor_save)
                 Box(
                     modifier = Modifier
-                        .heightIn(min = Size.touch)
-                        .background(colors.primary, RoundedCornerShape(10.dp))
-                        .clickable(enabled = !editor.saving && editor.calendarId.isNotEmpty(), role = Role.Button) { actions.save() }
-                        .padding(horizontal = Space.s7, vertical = Space.s4),
+                        .size(Size.touch)
+                        .background(if (canSave) colors.primary else colors.surface2, CircleShape)
+                        .clickable(enabled = canSave, role = Role.Button, onClickLabel = saveLabel) { actions.save() }
+                        .semantics { contentDescription = saveLabel },
                     contentAlignment = Alignment.Center,
                 ) {
                     if (editor.saving) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.onPrimary)
                     } else {
-                        Text(stringResource(R.string.editor_save), fontSize = FontSize.base, fontWeight = FontWeight.SemiBold, color = colors.onPrimary)
+                        Icon(AgendaIcons.Check, contentDescription = null, tint = if (canSave) colors.onPrimary else colors.ink3, modifier = Modifier.size(22.dp))
                     }
                 }
             }
@@ -160,10 +172,7 @@ fun EventEditorScreen(state: AgendaUiState, editor: EditorState, actions: Agenda
                         }
                     }
                 }
-                val reminders = (ReminderChoices + listOfNotNull(editor.reminder)).distinct()
-                Chooser(stringResource(R.string.event_reminder), reminderLabel(editor.reminder), options = reminders.map { reminderLabel(it) to null }) { i ->
-                    actions.updateEditor { it.copy(reminder = reminders[i]) }
-                }
+                Reminders(editor, actions)
 
                 PlimailTextField(
                     value = editor.location,
@@ -261,16 +270,17 @@ private fun DateTimeRow(label: String, value: LocalDateTime, allDay: Boolean, er
 /** A field that opens a menu of [options] (label, optional colour dot); no options: shown, not editable. */
 @Composable
 private fun Chooser(
-    label: String,
+    label: String?,
     value: String,
     dot: androidx.compose.ui.graphics.Color? = null,
     options: List<Pair<String, androidx.compose.ui.graphics.Color?>>,
+    modifier: Modifier = Modifier,
     onPick: (Int) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     val colors = PlimailTheme.colors
-    Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-        FieldLabel(label)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+        if (label != null) FieldLabel(label)
         Box {
             FieldBox(Modifier.fillMaxWidth(), onClick = if (options.isEmpty()) null else ({ open = true })) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s5)) {
@@ -294,6 +304,66 @@ private fun Chooser(
         }
     }
 }
+
+/** Up to five reminders, each its own line with a cross; "Ajouter un rappel" under them. */
+@Composable
+private fun Reminders(editor: EditorState, actions: AgendaActions) {
+    val colors = PlimailTheme.colors
+    // The reminders ring as notifications: asked for when the first one is added (Android 13 and later).
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val context = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+        FieldLabel(stringResource(R.string.editor_reminders))
+        editor.reminders.forEachIndexed { index, reminder ->
+            val label = when (reminder) {
+                is EventReminder.Before -> reminderLabel(reminder.minutes)
+                is EventReminder.At -> stringResource(R.string.reminder_at, absoluteLabel(reminder.instant))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+                when (reminder) {
+                    is EventReminder.Before -> {
+                        val choices = (ReminderChoices + reminder.minutes).distinct().sorted()
+                        Chooser(null, label, options = choices.map { reminderLabel(it) to null }, modifier = Modifier.weight(1f)) { i ->
+                            actions.setReminder(index, choices[i])
+                        }
+                    }
+                    is EventReminder.At -> FieldBox(Modifier.weight(1f), onClick = null) {
+                        Text(label, fontSize = FontSize.input, color = colors.ink2)
+                    }
+                }
+                IconButton(onClick = { actions.removeReminder(index) }, modifier = Modifier.size(Size.touch)) {
+                    Icon(AgendaIcons.Close, contentDescription = stringResource(R.string.editor_remove_reminder, label), tint = colors.ink2, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+        if (editor.reminders.size < MaxReminders) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = Size.touch)
+                    .clickable(role = Role.Button) {
+                        if (editor.reminders.isEmpty() && Build.VERSION.SDK_INT >= 33 &&
+                            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                        actions.addReminder()
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.s4),
+            ) {
+                Icon(AgendaIcons.Plus, contentDescription = null, tint = colors.ink, modifier = Modifier.size(20.dp))
+                Text(stringResource(R.string.editor_add_reminder), fontSize = FontSize.input, color = colors.ink)
+            }
+        }
+    }
+}
+
+private val absoluteFormat = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM yyyy HH:mm", French)
+
+/** A fixed reminder, in the device's zone. */
+private fun absoluteLabel(instant: String): String =
+    runCatching { absoluteFormat.format(Instant.parse(instant).atZone(java.time.ZoneId.systemDefault())) }.getOrDefault(instant)
 
 @Composable
 private fun Attendees(editor: EditorState, actions: AgendaActions) {

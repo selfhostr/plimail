@@ -182,4 +182,60 @@ class SignaturesPgpTest {
         assertEquals(1, s.own.size)
         assertEquals(SettingsError.Save, s.error)
     }
+
+    @Test
+    fun `a key reads what protects it`() = runTest {
+        routes.on("GET /api/pgp/keys", 200, own.replace("\"passphrase\"", "\"login\""))
+        routes.on("GET /api/pgp/keyring", 200, ring)
+        routes.on("GET /api/accounts", 200, "[]")
+        assertEquals("login", pgp().state.until { !it.loading }.own.single().protection)
+    }
+
+    @Test
+    fun `a pasted private key or a text that is no key is refused on the phone and never sent`() {
+        assertNull(pgpImportProblem(""))
+        assertEquals(R.string.settings_pgp_import_private, pgpImportProblem("-----BEGIN PGP PRIVATE KEY BLOCK-----\nabc"))
+        assertEquals(R.string.settings_pgp_import_not_key, pgpImportProblem("bonjour"))
+        assertNull(pgpImportProblem("-----BEGIN PGP PUBLIC KEY BLOCK-----\nabc\n-----END PGP PUBLIC KEY BLOCK-----"))
+        assertFalse(PgpImport(text = "x", problem = R.string.settings_pgp_import_not_key).ready)
+    }
+
+    @Test
+    fun `importing a public key posts it to the keyring, closes the page and reloads`() = runTest {
+        routes.on("GET /api/pgp/keys", 200, """{"keys":[]}""")
+        routes.on("GET /api/pgp/keyring", 200, ring)
+        routes.on("GET /api/accounts", 200, "[]")
+        routes.on("POST /api/pgp/keyring", 201, """{"added":[]}""")
+        val vm = pgp()
+        vm.state.until { !it.loading }
+        vm.openImport()
+        vm.onImportText("-----BEGIN PGP PRIVATE KEY BLOCK-----")
+        vm.submitImport()
+        assertTrue(routes.calls("POST /api/pgp/keyring").isEmpty())
+        val key = "-----BEGIN PGP PUBLIC KEY BLOCK-----\nabc\n-----END PGP PUBLIC KEY BLOCK-----"
+        vm.onImportText("  $key\n")
+        assertTrue(vm.state.value.importing!!.ready)
+        vm.submitImport()
+        vm.state.until { it.importing == null && routes.calls("GET /api/pgp/keyring").size == 2 }
+        val sent = Json.parseToJsonElement(routes.calls("POST /api/pgp/keyring").single().body.readUtf8()).jsonObject
+        assertEquals(key, sent["armored"]!!.jsonPrimitive.content)
+        assertEquals("manual", sent["source"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `a key the server refuses stays on the import page with its sentence`() = runTest {
+        routes.on("GET /api/pgp/keys", 200, """{"keys":[]}""")
+        routes.on("GET /api/pgp/keyring", 200, """{"keys":[]}""")
+        routes.on("GET /api/accounts", 200, "[]")
+        routes.on("POST /api/pgp/keyring", 400, """{"error":"Clé illisible","code":"invalid_key"}""")
+        val vm = pgp()
+        vm.state.until { !it.loading }
+        vm.openImport()
+        vm.onImportText("-----BEGIN PGP PUBLIC KEY BLOCK-----\nzz")
+        vm.submitImport()
+        val imp = vm.state.until { it.importing?.saving == false && it.importing?.detail != null }.importing!!
+        assertEquals("Clé illisible", imp.detail)
+        assertTrue(imp.ready)
+    }
 }
+

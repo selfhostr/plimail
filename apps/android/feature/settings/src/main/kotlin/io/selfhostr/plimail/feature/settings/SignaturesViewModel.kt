@@ -30,6 +30,8 @@ data class SignatureTarget(
     val label: String,
     val address: String,
     val signatureId: String?,
+    /** The account's colour, for its chip. */
+    val color: String = "",
 )
 
 data class SignaturesUiState(
@@ -87,8 +89,8 @@ class SignaturesViewModel @Inject constructor(
 }
 
 private fun AccountWithAliases.toTargets(): List<SignatureTarget> =
-    listOf(SignatureTarget(id, null, name, emailAddress, signatureId)) +
-        aliases.map { SignatureTarget(id, it.id, it.name.ifBlank { it.email }, it.email, it.signatureId) }
+    listOf(SignatureTarget(id, null, name, emailAddress, signatureId, color)) +
+        aliases.map { SignatureTarget(id, it.id, it.name.ifBlank { it.email }, it.email, it.signatureId, color) }
 
 data class SignatureEditUiState(
     val isNew: Boolean = true,

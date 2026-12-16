@@ -125,6 +125,21 @@ class AutoReplyViewModel @Inject constructor(
         }
     }
 
+    /** « Du »: an end before the new start moves with it, as the iOS end picker starts at the start. */
+    fun setStart(day: String) = edit { f ->
+        val end = f.endDate?.takeIf { e -> runCatching { LocalDate.parse(e) >= LocalDate.parse(day) }.getOrDefault(true) } ?: day
+        f.copy(startDate = day, endDate = end)
+    }
+
+    /** « Au »: never before « Du ». */
+    fun setEnd(day: String) = edit { f ->
+        val start = f.startDate
+        val later = if (start != null && runCatching { LocalDate.parse(day) < LocalDate.parse(start) }.getOrDefault(false)) start else day
+        f.copy(endDate = later)
+    }
+
+    fun setInterval(days: Int) = edit { it.copy(intervalDays = days.coerceIn(INTERVAL)) }
+
     fun save() {
         val s = _state.value
         val id = s.accountId ?: return
@@ -138,3 +153,6 @@ class AutoReplyViewModel @Inject constructor(
         }
     }
 }
+
+/** The days between two replies to one sender, as the iOS stepper and the server allow them. */
+internal val INTERVAL = 1..30

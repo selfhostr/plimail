@@ -147,7 +147,7 @@ private fun PinField(prompt: String, value: String, onChange: (String) -> Unit, 
 
 /** The two buttons of the PIN: filled (`primary`, 16 semibold) or on the raised surface in `warningInk`; 50 high, 16 corners. */
 @Composable
-private fun PageButton(
+internal fun PageButton(
     label: String,
     primary: Boolean,
     enabled: Boolean,

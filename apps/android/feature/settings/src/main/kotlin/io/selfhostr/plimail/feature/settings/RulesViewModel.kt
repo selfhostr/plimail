@@ -210,6 +210,8 @@ data class RuleEditUiState(
     val enabled: Boolean = true,
     val accounts: List<Pair<String, String>> = emptyList(),
     val loading: Boolean = false,
+    /** The rule (or, for a new one, the accounts) came back: until then the page shows loading or the error. */
+    val loaded: Boolean = false,
     val saving: Boolean = false,
     val confirmDelete: Boolean = false,
     val problem: RuleProblem? = null,
@@ -252,6 +254,7 @@ class RuleEditViewModel @Inject constructor(
                                 enabled = found?.enabled ?: true,
                                 accounts = list,
                                 loading = false,
+                                loaded = true,
                             )
                         }
                     }

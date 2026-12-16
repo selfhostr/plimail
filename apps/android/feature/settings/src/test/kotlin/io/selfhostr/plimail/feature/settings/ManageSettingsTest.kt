@@ -311,4 +311,34 @@ class ManageSettingsTest {
         assertEquals("custom", sent["subjectMode"]!!.jsonPrimitive.content)
         assertNotNull(sent["intervalDays"])
     }
+
+    @Test
+    fun `the end of the reply never goes before its start, and the interval stays between 1 and 30`() = runTest {
+        routes.on("GET /api/accounts", 200, "[${acct("a")}]")
+        routes.on("GET /api/autoreply/a", 200, reply(true, "2026-12-20", "2026-12-27"))
+        val vm = AutoReplyViewModel(mock.api<AutoreplyApi>(), mock.api<AccountsApi>())
+        vm.state.until { it.form != null }
+        vm.setStart("2026-12-30")
+        assertEquals("2026-12-30", vm.state.value.form!!.endDate)
+        vm.setEnd("2026-12-25")
+        assertEquals("2026-12-30", vm.state.value.form!!.endDate)
+        vm.setEnd("2027-01-04")
+        assertEquals("2027-01-04", vm.state.value.form!!.endDate)
+        vm.setStart("2026-12-31")
+        assertEquals("2027-01-04", vm.state.value.form!!.endDate)
+        vm.setInterval(0)
+        assertEquals(1, vm.state.value.form!!.intervalDays)
+        vm.setInterval(31)
+        assertEquals(30, vm.state.value.form!!.intervalDays)
+    }
+
+    @Test
+    fun `a rule that fails to load shows the error, not an empty form`() = runTest {
+        routes.on("GET /api/accounts", 200, "[]")
+        routes.on("GET /api/rules", 500, """{"error":"boom"}""")
+        val s = rule("r1").state.until { !it.loading }
+        assertFalse(s.loaded)
+        assertEquals(SettingsError.Load, s.error)
+    }
 }
+

@@ -65,8 +65,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.core.designsystem.FontSize
-import io.selfhostr.plimail.core.designsystem.MainTab
-import io.selfhostr.plimail.core.designsystem.MainTabBar
 import io.selfhostr.plimail.core.designsystem.PlimailIcons
 import io.selfhostr.plimail.core.designsystem.PlimailTextField
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
@@ -97,7 +95,7 @@ interface TasksActions {
 }
 
 @Composable
-fun TasksRoute(onTab: (MainTab) -> Unit = {}, viewModel: TasksViewModel = hiltViewModel()) {
+fun TasksRoute(onBack: () -> Unit = {}, viewModel: TasksViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val actions = remember(viewModel) {
         object : TasksActions {
@@ -113,28 +111,36 @@ fun TasksRoute(onTab: (MainTab) -> Unit = {}, viewModel: TasksViewModel = hiltVi
             override fun save() = viewModel.save()
         }
     }
-    TasksScreen(state, actions, onTab)
+    TasksScreen(state, actions, onBack)
 }
 
-/** The tasks, or the editor over them. */
+/** The tasks, or the editor over them. Opened from Réglages (iOS TasksView): a back arrow, no tab bar. */
 @Composable
-fun TasksScreen(state: TasksUiState, actions: TasksActions, onTab: (MainTab) -> Unit = {}) {
+fun TasksScreen(state: TasksUiState, actions: TasksActions, onBack: () -> Unit = {}) {
     val editor = state.editor
     if (editor != null) {
         BackHandler { actions.closeEditor() }
         TaskEditorScreen(state, editor, actions)
     } else {
-        TasksHome(state, actions, onTab)
+        TasksHome(state, actions, onBack)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TasksHome(state: TasksUiState, actions: TasksActions, onTab: (MainTab) -> Unit) {
+private fun TasksHome(state: TasksUiState, actions: TasksActions, onBack: () -> Unit) {
     val colors = PlimailTheme.colors
     Surface(modifier = Modifier.fillMaxSize(), color = colors.canvas) {
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.statusBarsPadding()) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                    Box(
+                        Modifier.size(Size.touch).clickable(role = Role.Button, onClick = onBack),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Symbols.ChevronLeft, contentDescription = stringResource(R.string.tasks_back), modifier = Modifier.size(26.dp), tint = colors.ink)
+                    }
+                }
                 Header(state, actions)
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -150,7 +156,6 @@ private fun TasksHome(state: TasksUiState, actions: TasksActions, onTab: (MainTa
                     }
                 }
             }
-            MainTabBar(selected = MainTab.Tasks, onSelect = onTab)
         }
     }
 }
@@ -172,7 +177,12 @@ private fun Header(state: TasksUiState, actions: TasksActions) {
                 overflow = TextOverflow.Ellipsis,
             )
             if (state.writableLists.isNotEmpty()) {
-                RoundIconButton(Symbols.Add, stringResource(R.string.tasks_new), actions::newTask)
+                Box(
+                    Modifier.size(Size.touch).clickable(role = Role.Button, onClick = actions::newTask),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Symbols.Add, contentDescription = stringResource(R.string.tasks_new), modifier = Modifier.size(22.dp), tint = colors.ink)
+                }
             }
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.s4)) {

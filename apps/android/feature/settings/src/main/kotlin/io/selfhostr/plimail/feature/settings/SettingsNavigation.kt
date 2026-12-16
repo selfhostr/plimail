@@ -4,22 +4,18 @@ import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.navigation
-import io.selfhostr.plimail.core.designsystem.MainTab
 import kotlinx.serialization.Serializable
 
-/** The settings tab (the mobile mockup Settings) and its screens. */
+/** Réglages (iOS SettingsView), opened from the Boîtes page, and its screens. */
 @Serializable
 data object SettingsGraph
 
 @Serializable
 data object SettingsDestination
 
+/** An account's form: the phone edits and removes accounts, it does not add one. */
 @Serializable
-data object AccountsDestination
-
-/** [id] null: a new account. */
-@Serializable
-data class AccountEditDestination(val id: String? = null)
+data class AccountEditDestination(val id: String)
 
 @Serializable
 data object RulesDestination
@@ -64,27 +60,24 @@ data class PinEditDestination(val mode: String)
 @Serializable
 data class DevicesDestination(val afterRefusal: Boolean = false)
 
-@Serializable
-data object AboutDestination
-
 /**
  * Sign-out goes through `SessionRepository`: the app's NavHost sees the state turn `SignedOut` and shows the
- * sign-in. [appVersion] is the app's `versionName`, shown under À propos. [onScanQr] opens the QR scan of the
- * sign-in module (the app wires it, a feature does not depend on another). [onTab]: the bottom bar.
+ * sign-in. [onScanQr] opens the QR scan of the sign-in module and [onOpenTasks] the Tâches screen (the app wires
+ * them, a feature does not depend on another).
  */
 fun NavGraphBuilder.settingsGraph(
     navController: NavController,
-    appVersion: String,
     onScanQr: () -> Unit = {},
-    onTab: (MainTab) -> Unit = {},
+    onOpenTasks: () -> Unit = {},
 ) {
     val back: () -> Unit = { navController.popBackStack() }
     navigation<SettingsGraph>(startDestination = SettingsDestination) {
         composable<SettingsDestination> {
             SettingsRoute(
+                onBack = back,
+                onOpenAccount = { navController.navigate(AccountEditDestination(it)) },
                 onOpen = { entry ->
                     val destination: Any? = when (entry) {
-                        SettingsEntry.Accounts -> AccountsDestination
                         SettingsEntry.Signatures -> SignaturesDestination
                         SettingsEntry.Rules -> RulesDestination
                         SettingsEntry.Labels -> LabelsDestination
@@ -93,16 +86,17 @@ fun NavGraphBuilder.settingsGraph(
                         SettingsEntry.Appearance -> AppearanceDestination
                         SettingsEntry.Lock -> LockSettingsDestination
                         SettingsEntry.Devices -> DevicesDestination()
-                        SettingsEntry.ScanQr -> null
-                        SettingsEntry.About -> AboutDestination
                         SettingsEntry.Pgp -> PgpDestination
+                        SettingsEntry.ScanQr, SettingsEntry.Tasks -> null
                     }
-                    if (destination != null) navController.navigate(destination) else onScanQr()
+                    when {
+                        destination != null -> navController.navigate(destination)
+                        entry == SettingsEntry.Tasks -> onOpenTasks()
+                        else -> onScanQr()
+                    }
                 },
-                onTab = onTab,
             )
         }
-        composable<AccountsDestination> { AccountsRoute(onBack = back, onOpen = { navController.navigate(AccountEditDestination(it)) }) }
         composable<AccountEditDestination> { AccountFormRoute(onDone = back) }
         composable<RulesDestination> { RulesRoute(onBack = back, onOpen = { navController.navigate(RuleEditDestination(it)) }) }
         composable<RuleEditDestination> { RuleEditRoute(onDone = back) }
@@ -118,6 +112,5 @@ fun NavGraphBuilder.settingsGraph(
         composable<PinEditDestination> { PinEditRoute(onDone = back) }
         composable<DevicesDestination> { DevicesRoute(onBack = back) }
         composable<PgpDestination> { PgpRoute(onBack = back) }
-        composable<AboutDestination> { AboutRoute(onBack = back, appVersion = appVersion) }
     }
 }

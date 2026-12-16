@@ -6,12 +6,9 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.endpoints.PushApi
-import io.selfhostr.plimail.api.endpoints.SystemApi
 import io.selfhostr.plimail.api.models.AuthDevice
 import io.selfhostr.plimail.api.models.AuthSession
 import io.selfhostr.plimail.api.models.PushDevice
-import io.selfhostr.plimail.core.auth.AuthState
-import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import io.selfhostr.plimail.core.push.PushStore
 import kotlinx.coroutines.async
@@ -152,30 +149,5 @@ class DevicesViewModel @Inject constructor(
         // A 404: someone else (another screen, the web) signed it out already; the list says what is left.
         _state.update { it.copy(revoking = null, error = e.settingsError) }
         if (e.settingsError == SettingsError.NotFound) load()
-    }
-}
-
-data class AboutUiState(
-    val appVersion: String = "",
-    val server: String = "",
-    val serverVersion: String? = null,
-    val serverError: Boolean = false,
-)
-
-/** À propos: the app's version, the server's (`system.version`) and where the code is. */
-@HiltViewModel
-class AboutViewModel @Inject constructor(
-    private val api: SystemApi,
-    sessions: SessionRepository,
-) : ViewModel() {
-    private val _state = MutableStateFlow(AboutUiState(server = (sessions.state.value as? AuthState.SignedIn)?.session?.serverUrl.orEmpty()))
-    val state: StateFlow<AboutUiState> = _state.asStateFlow()
-
-    init {
-        viewModelScope.launch {
-            attempt(SettingsError.Load) { api.systemVersion().bodyOrThrow() }
-                .onSuccess { v -> _state.update { it.copy(serverVersion = v.version) } }
-                .onFailure { _state.update { it.copy(serverError = true) } }
-        }
     }
 }

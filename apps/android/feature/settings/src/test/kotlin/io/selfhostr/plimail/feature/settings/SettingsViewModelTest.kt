@@ -59,20 +59,48 @@ class SettingsViewModelTest {
     private fun settings() = SettingsViewModel(sessions, mock.api<AuthApi>(), mock.api<AccountsApi>(), InMemoryAppearanceStore(ThemeMode.Dark), AppLock(InMemoryLockPrefs(), sessions, mock.api<AuthApi>(), Clock.systemUTC()))
 
     @Test
-    fun `the card and the counts come from the session and the server`() = runTest {
+    fun `the accounts, the server and the device count come from the session and the server`() = runTest {
         routes.on("GET /api/accounts", 200, "[${account("a", false)},${account("b", true)}]")
         routes.on("GET /api/auth/devices", 200, """{"devices":[{"id":"d1","name":"Pixel 8","platform":"android","createdAt":"2026-12-01T10:00:00Z","current":true}]}""")
         routes.on("GET /api/auth/sessions", 200, """{"sessions":[$browser]}""")
         val vm = settings()
         vm.refresh()
-        val s = vm.state.until { it.accountCount != null && it.deviceCount != null }
-        assertEquals("noe", s.username)
+        val s = vm.state.until { it.accounts != null && it.deviceCount != null }
         assertEquals("mail.exemple.ch", s.server)
-        assertEquals(2, s.accountCount)
-        assertEquals(1, s.notifiedCount)
-        // Sessions et appareils: one app and one browser.
+        assertEquals(listOf("a@exemple.ch", "b@exemple.ch"), s.accounts!!.map { it.email })
+        // Appareils connectés: one app and one browser.
         assertEquals(2, s.deviceCount)
         assertEquals(ThemeMode.Dark, s.theme)
+    }
+
+    @Test
+    fun `the time format is read from the preferences, saved there, and goes back when the server refuses`() = runTest {
+        routes.on("GET /api/auth/preferences", 200, """{"timeFormat":"24"}""")
+        routes.on("PATCH /api/auth/preferences", 200, """{}""")
+        val vm = AppearanceViewModel(InMemoryAppearanceStore(ThemeMode.Dark), mock.api<AuthApi>())
+        assertEquals(TimeFormat.TwentyFourHour, vm.state.until { it.timeFormat != null }.timeFormat)
+        vm.select(TimeFormat.TwelveHour)
+        assertEquals(TimeFormat.TwelveHour, vm.state.value.timeFormat)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            kotlinx.coroutines.withTimeout(5_000) { while (routes.calls("PATCH /api/auth/preferences").isEmpty()) kotlinx.coroutines.delay(10) }
+        }
+        val body = Json.parseToJsonElement(routes.calls("PATCH /api/auth/preferences").single().body.readUtf8()).jsonObject
+        assertEquals("12", body["timeFormat"]!!.jsonPrimitive.content)
+
+        routes.reset("PATCH /api/auth/preferences")
+        routes.on("PATCH /api/auth/preferences", 500, """{"error":"boom"}""")
+        vm.select(TimeFormat.Auto)
+        val back = vm.state.until { it.error != null }
+        assertEquals(TimeFormat.TwelveHour, back.timeFormat)
+    }
+
+    @Test
+    fun `an unknown or missing time format is the phone's`() {
+        assertEquals(TimeFormat.Auto, TimeFormat.of(null))
+        assertEquals(TimeFormat.Auto, TimeFormat.of("13"))
+        assertEquals(TimeFormat.TwelveHour, TimeFormat.of("12"))
+        assertEquals("2:30 PM", TimeFormat.Auto.example(phone24 = false))
+        assertEquals("14:30", TimeFormat.TwentyFourHour.example(phone24 = false))
     }
 
     @Test

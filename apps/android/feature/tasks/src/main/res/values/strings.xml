@@ -2,6 +2,7 @@
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
     <!-- Tâches (as the web and the iOS Tâches screen) -->
     <string name="tasks_title">Tâches</string>
+    <string name="tasks_back">Retour</string>
     <string name="tasks_new">Nouvelle tâche</string>
     <string name="tasks_edit">Modifier la tâche</string>
     <string name="tasks_filter_all">Toutes</string>

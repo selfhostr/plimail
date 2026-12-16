@@ -63,6 +63,8 @@ export type ScheduledPayload = {
   readReceipt?: boolean;
   composeFont?: { family?: string; size?: string; color?: string };
   compose?: Record<string, unknown>;
+  /** The original this message answers or forwards: marked once the message actually left. */
+  handled?: { messageId: string; kind: 'reply' | 'replyAll' | 'forward' };
   /** V1.1 (PGP): a payload with `pgp: true` is not sendable here. */
   pgp?: boolean;
 };

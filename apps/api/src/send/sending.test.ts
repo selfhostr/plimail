@@ -394,17 +394,31 @@ describe('markHandled: the original of a reply or a forward', () => {
     uid_validity: 1,
     message_id: '<o@x>',
   };
-  const setup = (found: unknown, fail = false) => {
+  const setup = (found: unknown, opts: { fail?: boolean; keeps?: boolean } = {}) => {
     const flags: string[] = [];
-    const store = { message: vi.fn(async () => found) } as unknown as SendStore;
+    const rowFlags: Array<[string, string[]]> = [];
+    const events: unknown[] = [];
+    const store = {
+      message: vi.fn(async () => found),
+      addRowFlags: vi.fn(async (id: string, f: string[]) => void rowFlags.push([id, f])),
+    } as unknown as SendStore;
+    const add = (flag: string) => {
+      if (opts.fail) throw new Error('imap down');
+      flags.push(flag);
+    };
     const mailbox = {
-      addFlag: vi.fn(async (_ref: unknown, flag: string) => {
-        if (fail) throw new Error('imap down');
-        flags.push(flag);
+      addFlag: vi.fn(async (_ref: unknown, flag: string) => add(flag)),
+      addKeyword: vi.fn(async (_ref: unknown, flag: string) => {
+        if (opts.keeps === false) return false;
+        add(flag);
+        return true;
       }),
     } as unknown as Parameters<typeof markHandled>[1];
-    return { store, mailbox, flags, log: quiet() };
+    const push = (_userId: string, event: unknown) => void events.push(event);
+    return { store, mailbox, push, flags, rowFlags, events, log: quiet() };
   };
+  const run = (t: ReturnType<typeof setup>, messageId: string, kind: 'reply' | 'replyAll' | 'forward') =>
+    markHandled(t.store, t.mailbox, t.push, t.log as never, 'u', { messageId, kind });
 
   it('sets \\Answered for a reply, plus $ReplyAll for a reply to all, and $Forwarded for a forward', async () => {
     for (const [kind, want] of [
@@ -413,19 +427,51 @@ describe('markHandled: the original of a reply or a forward', () => {
       ['forward', ['$Forwarded']],
     ] as const) {
       const t = setup(row);
-      await markHandled(t.store, t.mailbox, t.log as never, 'u', { messageId: 'm1', kind });
+      await run(t, 'm1', kind);
       expect(t.flags).toEqual(want);
     }
   });
 
+  it('writes the kept flags to the cached row and tells the clients in a message_flags event', async () => {
+    const t = setup(row);
+    await run(t, 'm1', 'replyAll');
+    expect(t.rowFlags).toEqual([['m1', ['\\Answered', '$ReplyAll']]]);
+    expect(t.events).toEqual([
+      {
+        type: 'message_flags',
+        accountId: ACCOUNT,
+        changes: [{ id: 'm1', is_answered: true, is_replied_all: true }],
+      },
+    ]);
+    const f = setup(row);
+    await run(f, 'm1', 'forward');
+    expect(f.events).toEqual([
+      { type: 'message_flags', accountId: ACCOUNT, changes: [{ id: 'm1', is_forwarded: true }] },
+    ]);
+  });
+
+  it('a keyword the folder cannot keep (PERMANENTFLAGS) is neither cached nor announced', async () => {
+    const fwd = setup(row, { keeps: false });
+    await run(fwd, 'm1', 'forward');
+    expect(fwd.rowFlags).toEqual([]);
+    expect(fwd.events).toEqual([]);
+    const all = setup(row, { keeps: false });
+    await run(all, 'm1', 'replyAll');
+    expect(all.rowFlags).toEqual([['m1', ['\\Answered']]]);
+    expect(all.events).toEqual([
+      { type: 'message_flags', accountId: ACCOUNT, changes: [{ id: 'm1', is_answered: true }] },
+    ]);
+  });
+
   it('leaves a message that is not the user’s alone, and never throws', async () => {
     const none = setup(null);
-    await markHandled(none.store, none.mailbox, none.log as never, 'u', { messageId: 'x', kind: 'reply' });
+    await run(none, 'x', 'reply');
     expect(none.flags).toEqual([]);
-    const down = setup(row, true);
-    await expect(
-      markHandled(down.store, down.mailbox, down.log as never, 'u', { messageId: 'm1', kind: 'reply' }),
-    ).resolves.toBeUndefined();
+    expect(none.events).toEqual([]);
+    const down = setup(row, { fail: true });
+    await expect(run(down, 'm1', 'reply')).resolves.toBeUndefined();
     expect(down.log.warn).toHaveBeenCalled();
+    expect(down.rowFlags).toEqual([]);
+    expect(down.events).toEqual([]);
   });
 });

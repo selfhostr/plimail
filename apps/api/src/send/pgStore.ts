@@ -119,6 +119,13 @@ export class PgSendStore implements SendTables {
     return row ?? null;
   }
 
+  async addRowFlags(id: string, flags: string[]): Promise<void> {
+    if (!isUuid(id) || flags.length === 0) return;
+    const current = sql`(CASE WHEN jsonb_typeof(flags) = 'array' THEN flags ELSE '[]'::jsonb END)`;
+    await sql`UPDATE messages SET flags = (${current} - ${flags}::text[]) || to_jsonb(${flags}::text[])
+      WHERE id = ${id}::uuid`.execute(this.db);
+  }
+
   async folderRole(accountId: string, folder: string): Promise<string> {
     const r = await this.db
       .selectFrom('folders')

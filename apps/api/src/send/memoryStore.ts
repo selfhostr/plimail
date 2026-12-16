@@ -82,6 +82,11 @@ export class MemorySendStore implements SendTables {
     return this.owners(m.account_id) === userId ? m : null;
   }
 
+  async addRowFlags(id: string, flags: string[]) {
+    const m = this.messages.get(id);
+    if (m) m.flags = [...m.flags.filter((f) => !flags.includes(f)), ...flags];
+  }
+
   async folderRole(accountId: string, folder: string) {
     const f = this.folders.find((x) => x.accountId === accountId && x.path === folder);
     return String(f?.specialUse ?? '')

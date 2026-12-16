@@ -56,7 +56,7 @@ export type ReminderPusherDeps = {
    * The native apps, through the relay. Absent unless `REMINDER_PUSH_MOBILE` is on: the apps schedule their
    * own local notifications for reminders, so they get none from here by default.
    */
-  mobile?: (userId: string, due: DueForPush) => Promise<void>;
+  mobile?: (userId: string, due: DueForPush) => Promise<unknown>;
   env?: NodeJS.ProcessEnv;
   intervalMs?: number;
   now?: () => number;

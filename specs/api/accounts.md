@@ -85,12 +85,12 @@ value stored before the sanitizer tightened is still safe.
 request (`GET /api/accounts`, and the account `POST` and `PUT` return): nothing is stored, so after a restart
 it is empty until the engine has tried the account.
 
-| Field                | Type                  | Notes                                                                                       |
-| -------------------- | --------------------- | ------------------------------------------------------------------------------------------- |
-| `last_success_at`    | ISO timestamp or null | the engine's last successful sync; the stored `last_sync` until it has one                  |
-| `last_error_at`      | ISO timestamp or null | the latest failure behind the error (a repeat of the same error moves it); null if unknown  |
-| `last_error_reason`  | reason code or null   | see below; null when there is no error                                                      |
-| `last_error_message` | string or null        | the fixed English message of the reason, never the server's text                            |
+| Field                | Type                  | Notes                                                                                      |
+| -------------------- | --------------------- | ------------------------------------------------------------------------------------------ |
+| `last_success_at`    | ISO timestamp or null | the engine's last successful sync; the stored `last_sync` until it has one                 |
+| `last_error_at`      | ISO timestamp or null | the latest failure behind the error (a repeat of the same error moves it); null if unknown |
+| `last_error_reason`  | reason code or null   | see below; null when there is no error                                                     |
+| `last_error_message` | string or null        | the fixed English message of the reason, never the server's text                           |
 
 The error fields clear when the engine clears its error, at the next successful sync (for IMAP, of a session
 that held). The message carries no address, login or password: it is chosen from the reason, never copied

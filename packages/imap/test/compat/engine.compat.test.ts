@@ -568,7 +568,9 @@ describe.skipIf(!url)(`MailEngine on ${server.name}`, () => {
       const blocked = await serverState('INBOX');
       expect(blocked.uids).toContain(uid);
       expect(blocked.uids).toContain(bystanderUid);
-      report.notes.push('no UIDPLUS: permanent delete waits until no other \\Deleted message is in the folder');
+      report.notes.push(
+        'no UIDPLUS: permanent delete waits until no other \\Deleted message is in the folder',
+      );
       return;
     }
     expect(await engine.remove([ref])).toEqual([{ ref, outcome: 'removed' }]);

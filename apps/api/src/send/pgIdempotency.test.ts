@@ -5,6 +5,7 @@ import {
   type Delivery,
   HELD_LOST_AFTER_MS,
   type HtmlTools,
+  MAYBE_SENT_MARK,
   Outbox,
   type OutgoingMailbox,
   type SendBookkeeping,
@@ -141,6 +142,17 @@ describe('PgIdempotencyKeys', () => {
     await keys.store(a, 'h', { ok: true });
     expect(await keys.releaseLost(a, 'h', 'p-1')).toBe(false);
     expect(await keys.get(a, 'h')).toEqual({ ok: true });
+  });
+
+  it('keeps the "may have been sent" mark of a send that may have gone out, and never frees it as lost', async () => {
+    const keys = new PgIdempotencyKeys(t.db);
+    const a = await user();
+    expect(await keys.reserve(a, 'm')).toBe(true);
+    await keys.store(a, 'm', MAYBE_SENT_MARK);
+    expect(await keys.get(a, 'm')).toEqual({ ok: false, maybeSent: true });
+    expect(await keys.reserve(a, 'm')).toBe(false);
+    expect(await keys.releaseLost(a, 'm', 'p-1')).toBe(false);
+    expect(await keys.get(a, 'm')).toEqual(MAYBE_SENT_MARK);
   });
 });
 

@@ -128,6 +128,7 @@ describe.skipIf(!url)('INV-06: a ref of the old UIDVALIDITY is refused (Dovecot)
       applied: [],
       gone: [],
       refused: old.map((ref) => ({ ref, reason: 'uidvalidity_changed' })),
+      skipped: [],
     });
     const moved = await engine.move(old, TARGET);
     expect(moved.moved).toEqual([]);

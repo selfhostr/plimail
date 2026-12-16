@@ -42,10 +42,27 @@ object Fixtures {
       ${occ("e-dentiste", "c-home", "Dentiste", "2026-12-01T07:00:00.000Z", "2026-12-01T08:00:00.000Z")}
     ]}"""
 
+    private fun invite(key: String, summary: String, start: String, end: String, calendar: String?, extra: String = "") =
+        """{"key":"$key","uid":"$key","recurrenceId":null,"sequence":0,"source":"calendar","status":"NEEDS-ACTION","answeredAt":null,
+        "summary":"$summary","location":null,"description":null,"allDay":false,"start":"$start","end":"$end","timezone":"Europe/Zurich",
+        "isRecurring":false,"organizer":{"name":"Ann Martin","email":"ann@exemple.ch"},"invitedAs":"alice@exemple.ch","messageId":null,
+        "messageIds":[],"accountId":null,"accountEmail":null,"accountName":null,"eventId":null,"calendarId":${calendar?.let { "\"$it\"" } ?: "null"},
+        "readOnly":false,"verified":true,"conflicts":[]$extra}"""
+
+    val INVITATIONS = """{"invitations":[
+      ${invite("uid-1", "Revue de sprint", "2026-12-04T09:00:00.000Z", "2026-12-04T10:00:00.000Z", null,
+        ""","conflicts":[{"summary":"Dentiste","start":"2026-12-04T09:00:00.000Z","end":"2026-12-04T09:30:00.000Z"}]""")},
+      ${invite("uid-2", "Déjeuner d'équipe", "2026-12-08T11:30:00.000Z", "2026-12-08T13:00:00.000Z", "c-work")}
+    ],"answered":[]}"""
+
     val calendars: List<Calendar> = PlimailHttp.json.decodeFromString(CALENDARS)
     val events: List<Occurrence> = PlimailHttp.json.decodeFromString<io.selfhostr.plimail.api.models.CalendarListEvents200Response>(EVENTS).events
 
+    val invitations: List<io.selfhostr.plimail.api.models.PendingInvitation> =
+        PlimailHttp.json.decodeFromString<io.selfhostr.plimail.api.models.CalendarListInvitations200Response>(INVITATIONS).invitations
+
     fun event(id: String): Occurrence = events.first { it.id == id }
 
-    fun state(): AgendaUiState = AgendaUiState(today = now.toLocalDate(), zone = zone, calendars = calendars, events = events)
+    fun state(): AgendaUiState =
+        AgendaUiState(today = now.toLocalDate(), zone = zone, calendars = calendars, events = events, now = now.toLocalDateTime())
 }

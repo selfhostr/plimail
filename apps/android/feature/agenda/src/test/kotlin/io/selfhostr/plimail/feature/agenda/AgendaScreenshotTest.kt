@@ -13,6 +13,8 @@ import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import org.junit.Assert.assertEquals
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
@@ -46,14 +48,32 @@ class AgendaScreenshotTest {
 
     private fun screen(name: String, state: AgendaUiState) = shot(name) { AgendaScreen(state, actions) }
 
-    @Test
-    fun week() = screen("week", base)
+    private val withBell = base.copy(invitations = Fixtures.invitations)
 
     @Test
-    fun month() = screen("month", base.copy(view = AgendaView.Month))
+    fun day() = screen("day", withBell)
 
     @Test
-    fun list() = screen("list", base.copy(view = AgendaView.List, selected = LocalDate.of(2026, 12, 1)))
+    fun threeDays() = screen("three_days", withBell.copy(view = AgendaView.ThreeDays, selected = LocalDate.of(2026, 12, 3)))
+
+    @Test
+    fun threeDaysWeekend() = screen("three_days_weekend", withBell.copy(view = AgendaView.ThreeDays, selected = LocalDate.of(2026, 12, 5)))
+
+    @Test
+    fun month() = screen("month", withBell.copy(view = AgendaView.Month))
+
+    @Test
+    fun year() = screen("year", withBell.copy(view = AgendaView.Year))
+
+    @Test
+    fun list() = screen("list", withBell.copy(view = AgendaView.List, gridView = AgendaView.Day, selected = LocalDate.of(2026, 12, 1)))
+
+    @Test
+    fun invitations() = shot("invitations") {
+        Surface(color = PlimailTheme.colors.surface) {
+            Box { InvitationsPanel(withBell.copy(later = setOf("uid-2")), actions) }
+        }
+    }
 
     @Test
     fun undoBar() = screen("undo", base.copy(pending = PendingChange.Delete(Fixtures.event("e-sport"), EditScope.All)))
@@ -62,14 +82,32 @@ class AgendaScreenshotTest {
     fun noCalendarsIsScrollable() = screen("no_calendars", base.copy(calendars = emptyList(), events = emptyList()))
 
     @Test
-    fun viewSwitchIsVisible() {
-        compose.setContent { PlimailTheme { AgendaScreen(base, actions) } }
-        listOf("Mois", "Semaine", "Liste").forEach { compose.onNodeWithText(it).assertHeightIsAtLeast(48.dp).assertHasClickAction() }
+    fun headerButtonsAreReachable() {
+        compose.setContent { PlimailTheme { AgendaScreen(withBell, actions) } }
+        listOf("2 invitations en attente", "Liste", "Agendas").forEach {
+            compose.onNodeWithContentDescription(it).assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).assertHasClickAction()
+        }
         compose.onNodeWithText("Décembre").assertExists()
     }
 
     @Test
     fun emptyDay() = screen("empty_day", base.copy(selected = LocalDate.of(2026, 12, 5)))
+
+    @Test
+    fun eventsOnTheGridOpen() {
+        var opened: String? = null
+        compose.setContent {
+            PlimailTheme {
+                AgendaScreen(base, object : AgendaActions {
+                    override fun open(event: io.selfhostr.plimail.api.models.Occurrence) {
+                        opened = event.id
+                    }
+                })
+            }
+        }
+        compose.onNodeWithContentDescription("Point hebdo, 09:00 – 09:30").performClick()
+        compose.runOnIdle { assertEquals("e-hebdo:2026-12-03T09:00:00", opened) }
+    }
 
     @Test
     fun error() = screen("error", base.copy(events = emptyList(), error = AgendaError.Network))
@@ -101,7 +139,16 @@ class AgendaScreenshotTest {
         val start = LocalDate.of(2026, 12, 3).atTime(11, 0)
         screen(
             "editor_new",
-            base.copy(editor = EditorState(calendarId = "c-work", start = start, end = start.plusHours(1), attendees = listOf("bob@exemple.ch"))),
+            base.copy(
+                editor = EditorState(
+                    calendarId = "c-work",
+                    title = "Revue",
+                    start = start,
+                    end = start.plusHours(1),
+                    attendees = listOf("bob@exemple.ch"),
+                    reminders = listOf(EventReminder.Before(15)),
+                ),
+            ),
         )
     }
 
@@ -119,7 +166,7 @@ class AgendaScreenshotTest {
                     start = start,
                     end = start.plusDays(1),
                     repeat = Repeat.Yearly,
-                    reminder = 1440,
+                    reminders = listOf(EventReminder.Before(1440), EventReminder.Before(10), EventReminder.At("2026-12-06T17:00:00.000Z")),
                     error = AgendaError.Conflict,
                 ),
             ),
@@ -128,12 +175,24 @@ class AgendaScreenshotTest {
 
     @Test
     fun touchTargetsAreAtLeast44() {
-        compose.setContent { PlimailTheme { AgendaScreen(base.copy(view = AgendaView.Month), actions) } }
+        compose.setContent { PlimailTheme { AgendaScreen(base.copy(view = AgendaView.List), actions) } }
         listOf("Accepter", "Peut-être", "Refuser", "Aujourd'hui").forEach {
             compose.onNodeWithText(it).assertHeightIsAtLeast(48.dp).assertHasClickAction()
         }
-        // A day of the month grid (no letter above) and of the week strip.
-        compose.onNodeWithContentDescription("Mercredi 16 décembre").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+    }
+
+    @Test
+    fun monthDayTouchTarget() {
+        compose.setContent { PlimailTheme { AgendaScreen(base.copy(view = AgendaView.Month), actions) } }
+        compose.onNodeWithContentDescription("Mercredi 16 décembre").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).assertHasClickAction()
+    }
+
+    @Test
+    fun editorButtons() {
+        val start = LocalDate.of(2026, 12, 3).atTime(11, 0)
+        compose.setContent { PlimailTheme { AgendaScreen(base.copy(editor = EditorState(calendarId = "c-work", title = "Revue", start = start, end = start.plusHours(1))), actions) } }
+        listOf("Fermer", "Enregistrer").forEach { compose.onNodeWithContentDescription(it).assertHeightIsAtLeast(48.dp).assertHasClickAction() }
+        compose.onNodeWithText("Ajouter un rappel").assertHasClickAction()
     }
 
     @Test

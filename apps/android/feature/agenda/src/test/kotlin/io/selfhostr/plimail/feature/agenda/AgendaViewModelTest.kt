@@ -41,6 +41,7 @@ class AgendaViewModelTest {
             "GET /api/calendar/calendars" to (200 to Fixtures.CALENDARS),
             "GET /api/calendar/events" to (200 to Fixtures.EVENTS),
             "POST /api/calendar/events" to (200 to """{"ok":true,"eventId":"new-1"}"""),
+            "GET /api/calendar/invitations" to (200 to Fixtures.INVITATIONS),
         ),
     )
 
@@ -56,7 +57,9 @@ class AgendaViewModelTest {
     }
 
     private val store = InMemoryAgendaViewStore()
-    private val vm by lazy { AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store).also { it.undoWindowMs = Long.MAX_VALUE } }
+    private var rescheduled = 0
+    private val scheduler = ReminderScheduler { rescheduled++ }
+    private val vm by lazy { AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store, scheduler).also { it.undoWindowMs = Long.MAX_VALUE } }
 
     @AfterEach
     fun close() = mock.close()
@@ -106,10 +109,14 @@ class AgendaViewModelTest {
         loaded()
         val before = requests.count { it.first.requestUrl!!.encodedPath == "/api/calendar/events" }
         vm.shift(forward = true)
-        assertEquals(LocalDate.of(2026, 12, 10), vm.state.value.selected)
+        assertEquals(LocalDate.of(2026, 12, 4), vm.state.value.selected)
+        vm.setView(AgendaView.ThreeDays)
+        vm.shift(forward = true)
+        assertEquals(LocalDate.of(2026, 12, 7), vm.state.value.selected)
         assertEquals(before, requests.count { it.first.requestUrl!!.encodedPath == "/api/calendar/events" })
         vm.setView(AgendaView.Month)
         vm.shift(forward = true)
+        assertEquals(LocalDate.of(2027, 1, 1), vm.state.value.visibleMonth)
         until { !it.loading && it.loaded?.start == LocalDate.of(2026, 12, 28) }
         assertEquals(before + 1, requests.count { it.first.requestUrl!!.encodedPath == "/api/calendar/events" })
         vm.today()
@@ -147,7 +154,7 @@ class AgendaViewModelTest {
         val e = vm.state.value.editor!!
         assertEquals("c-work", e.calendarId)
         assertEquals(LocalDate.of(2026, 12, 3).atTime(11, 0), e.start)
-        vm.updateEditor { it.copy(title = " Revue ", repeat = Repeat.Weekly, reminder = 10, location = "Salle 1") }
+        vm.updateEditor { it.copy(title = " Revue ", repeat = Repeat.Weekly, reminders = listOf(EventReminder.Before(10)), location = "Salle 1") }
         vm.onAttendeeInput("pas-une-adresse")
         vm.save()
         assertTrue(vm.state.value.editor!!.attendeeError)
@@ -201,8 +208,8 @@ class AgendaViewModelTest {
         vm.edit(EditScope.All)
         val e = vm.state.value.editor!!
         assertEquals(Repeat.Weekly, e.repeat)
-        assertEquals(10, e.reminder)
-        vm.updateEditor { it.copy(title = "Point hebdo (équipe)", reminder = null) }
+        assertEquals(listOf(EventReminder.Before(10)), e.reminders)
+        vm.updateEditor { it.copy(title = "Point hebdo (équipe)", reminders = emptyList()) }
         vm.save()
         until { it.editor == null }
         val body = json(sent("PATCH", "/api/calendar/events/e-hebdo").second)
@@ -220,7 +227,7 @@ class AgendaViewModelTest {
         loaded()
         vm.open(Fixtures.event("e-hebdo:2026-12-03T09:00:00"))
         vm.edit(EditScope.All)
-        vm.updateEditor { it.copy(repeat = Repeat.None, location = " ", reminder = 15) }
+        vm.updateEditor { it.copy(repeat = Repeat.None, location = " ", reminders = listOf(EventReminder.Before(15))) }
         vm.save()
         until { it.editor == null }
         val body = json(sent("PATCH", "/api/calendar/events/e-hebdo").second)
@@ -344,7 +351,7 @@ class AgendaViewModelTest {
         loaded()
         vm.setView(AgendaView.List)
         assertEquals(AgendaView.List, store.view)
-        val again = AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store)
+        val again = AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store, scheduler)
         assertEquals(AgendaView.List, again.state.value.view)
     }
 
@@ -353,5 +360,112 @@ class AgendaViewModelTest {
         routes["GET /api/calendar/calendars"] = 500 to """{"error":"boom"}"""
         val s = until { it.error != null }
         assertEquals(AgendaError.Load, s.error)
+    }
+
+    @Test
+    fun `a pinch steps along day, three days, month and year, and back on the day under the fingers`() = runTest {
+        loaded()
+        assertEquals(AgendaView.Day, vm.state.value.view)
+        assertFalse(vm.zoom(out = false))
+        assertTrue(vm.zoom(out = true))
+        assertEquals(AgendaView.ThreeDays, vm.state.value.view)
+        assertTrue(vm.zoom(out = true))
+        assertEquals(AgendaView.Month, vm.state.value.view)
+        assertEquals(LocalDate.of(2026, 12, 1), vm.state.value.visibleMonth)
+        assertTrue(vm.zoom(out = true))
+        assertEquals(AgendaView.Year, vm.state.value.view)
+        assertEquals(2026, vm.state.value.visibleYear)
+        assertFalse(vm.zoom(out = true))
+        assertTrue(vm.zoom(out = false, target = LocalDate.of(2026, 3, 1)))
+        assertEquals(AgendaView.Month, vm.state.value.view)
+        assertEquals(LocalDate.of(2026, 3, 1), vm.state.value.visibleMonth)
+        assertTrue(vm.zoom(out = false, target = LocalDate.of(2026, 3, 18)))
+        assertEquals(AgendaView.ThreeDays, vm.state.value.view)
+        assertEquals(LocalDate.of(2026, 3, 18), vm.state.value.selected)
+        assertTrue(vm.zoom(out = false, target = LocalDate.of(2026, 3, 19)))
+        assertEquals(AgendaView.Day, vm.state.value.view)
+        assertEquals(LocalDate.of(2026, 3, 19), vm.state.value.selected)
+        assertEquals(AgendaView.Day, store.view)
+    }
+
+    @Test
+    fun `the list button goes to the list and back to the view it came from`() = runTest {
+        loaded()
+        vm.setView(AgendaView.Month)
+        vm.toggleList()
+        assertEquals(AgendaView.List, vm.state.value.view)
+        assertFalse(vm.zoom(out = true))
+        vm.toggleList()
+        assertEquals(AgendaView.Month, vm.state.value.view)
+    }
+
+    @Test
+    fun `a long press on the grid starts an event at that half hour`() = runTest {
+        loaded()
+        vm.newAt(LocalDate.of(2026, 12, 5).atTime(14, 30))
+        val e = vm.state.value.editor!!
+        assertEquals(LocalDate.of(2026, 12, 5).atTime(14, 30), e.start)
+        assertEquals(LocalDate.of(2026, 12, 5).atTime(15, 30), e.end)
+        vm.closeEditor()
+        vm.newOn(LocalDate.of(2026, 12, 9))
+        assertEquals(LocalDate.of(2026, 12, 9).atTime(9, 0), vm.state.value.editor!!.start)
+    }
+
+    @Test
+    fun `several reminders are written by setEventReminders after the create`() = runTest {
+        loaded()
+        vm.newEvent()
+        vm.updateEditor { it.copy(title = "Revue") }
+        vm.addReminder()
+        vm.addReminder()
+        vm.setReminder(1, 1440)
+        assertEquals(listOf(EventReminder.Before(15), EventReminder.Before(1440)), vm.state.value.editor!!.reminders)
+        val before = rescheduled
+        vm.save()
+        until { it.editor == null }
+        val body = json(sent("POST", "/api/calendar/events").second)
+        assertNull(body["reminderMinutes"])
+        val put = json(sent("PUT", "/api/calendar/events/new-1/reminders").second)
+        assertEquals("""[{"kind":"relative","minutes":15},{"kind":"relative","minutes":1440}]""", put["reminders"].toString())
+        assertTrue(rescheduled > before)
+    }
+
+    @Test
+    fun `editing reads every reminder, and one left goes back to reminderMinutes only when it was alone`() = runTest {
+        routes["GET /api/calendar/events/e-hebdo/reminders"] = 200 to
+            """{"reminders":[{"kind":"relative","minutes":10},{"kind":"absolute","at":"2026-12-03T07:00:00.000Z"}]}"""
+        loaded()
+        vm.open(Fixtures.event("e-hebdo:2026-12-03T09:00:00"))
+        vm.edit(EditScope.All)
+        val e = until { it.editor?.reminders?.size == 2 }.editor!!
+        assertEquals(EventReminder.At("2026-12-03T07:00:00.000Z"), e.reminders[1])
+        vm.removeReminder(1)
+        vm.save()
+        until { it.editor == null }
+        val patch = json(sent("PATCH", "/api/calendar/events/e-hebdo").second)
+        assertNull(patch["reminderMinutes"])
+        val put = json(sent("PUT", "/api/calendar/events/e-hebdo/reminders").second)
+        assertEquals("""[{"kind":"relative","minutes":10}]""", put["reminders"].toString())
+        assertEquals("all", put["scope"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `the bell counts the invitations, answers them, and puts one off for a day`() = runTest {
+        val s = until { it.invitations.isNotEmpty() }
+        assertEquals(2, s.bellCount)
+        val first = s.invitations.first()
+        vm.later(first)
+        assertEquals(1, vm.state.value.bellCount)
+        assertTrue(first.key in store.later)
+        // Another start of the screen still has it put off.
+        val again = AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store, scheduler)
+        assertTrue(first.key in again.state.value.later)
+        val second = s.invitations[1]
+        vm.answerInvitation(second, Answer.Accepted)
+        until { it.invitations.size == 1 && it.answering == null }
+        val body = json(sent("POST", "/api/calendar/invitations/reply").second)
+        assertEquals("uid-2", body["uid"]!!.jsonPrimitive.content)
+        assertEquals("ACCEPTED", body["status"]!!.jsonPrimitive.content)
+        assertEquals("c-work", body["calendarId"]!!.jsonPrimitive.content)
     }
 }

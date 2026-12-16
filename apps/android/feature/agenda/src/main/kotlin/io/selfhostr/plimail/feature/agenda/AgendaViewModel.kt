@@ -6,11 +6,17 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.api.endpoints.CalendarApi
 import io.selfhostr.plimail.api.models.CalendarDeleteEventRequest
 import io.selfhostr.plimail.api.models.CalendarReplyEventRequest
+import io.selfhostr.plimail.api.models.CalendarReplyInvitationRequest
+import io.selfhostr.plimail.api.models.CalendarSetEventRemindersRequest
 import io.selfhostr.plimail.api.models.CalendarUpdateCalendarRequest
 import io.selfhostr.plimail.api.models.CreateEventBody
 import io.selfhostr.plimail.api.models.CreateEventBodyAttendeesInner
 import io.selfhostr.plimail.api.models.CreateEventBodyRecurrence
 import io.selfhostr.plimail.api.models.Occurrence
+import io.selfhostr.plimail.api.models.PendingInvitation
+import io.selfhostr.plimail.api.models.Reminder
+import io.selfhostr.plimail.api.models.ReminderAbsolute
+import io.selfhostr.plimail.api.models.ReminderRelative
 import io.selfhostr.plimail.api.models.UpdateEventBody
 import io.selfhostr.plimail.api.models.UpdateEventBodyRecurrence
 import io.selfhostr.plimail.core.network.ApiException
@@ -42,9 +48,12 @@ class AgendaViewModel @Inject constructor(
     private val api: CalendarApi,
     private val clock: AgendaClock,
     private val viewStore: AgendaViewStore,
+    private val reminders: ReminderScheduler,
 ) : ViewModel() {
     private val _state = MutableStateFlow(
-        clock.now().let { AgendaUiState(today = it.toLocalDate(), zone = it.zone, view = viewStore.view) },
+        clock.now().let {
+            AgendaUiState(today = it.toLocalDate(), zone = it.zone, view = viewStore.view, now = it.toLocalDateTime(), later = laterKeys(it.toInstant().toEpochMilli()))
+        },
     )
     val state: StateFlow<AgendaUiState> = _state.asStateFlow()
 
@@ -67,36 +76,91 @@ class AgendaViewModel @Inject constructor(
         ensureLoaded()
     }
 
-    /** "Aujourd'hui": back to the current day (which may have changed since the screen opened). */
+    /** "Aujourd'hui": back to the current day (which may have changed since the screen opened), in every view. */
     fun today() {
-        val now = clock.now().toLocalDate()
-        _state.update { it.copy(today = now) }
-        select(now)
+        val now = clock.now()
+        val day = now.toLocalDate()
+        _state.update {
+            it.copy(
+                today = day,
+                now = now.toLocalDateTime(),
+                selected = day,
+                visibleMonth = day.withDayOfMonth(1),
+                visibleYear = day.year,
+                scrollRequest = it.scrollRequest + 1,
+            )
+        }
+        ensureLoaded()
+    }
+
+    /** The minute changed: the line across today moves (and the day, past midnight). */
+    fun tick() {
+        val now = clock.now()
+        _state.update { it.copy(today = now.toLocalDate(), now = now.toLocalDateTime()) }
     }
 
     fun setView(view: AgendaView) {
         viewStore.view = view
-        _state.update { it.copy(view = view) }
+        _state.update { it.copy(view = view, gridView = if (view == AgendaView.List) it.gridView else view) }
         ensureLoaded()
     }
 
-    /** Previous or next week, month, or 30 days, depending on the view. */
+    /** The list button: to the list, and back to the view it was opened from. */
+    fun toggleList() {
+        val s = _state.value
+        setView(if (s.view == AgendaView.List) s.gridView else AgendaView.List)
+    }
+
+    /** One step of the pinch (or of the zoom accessibility actions); false at the end of the chain. */
+    fun zoom(out: Boolean, target: LocalDate? = null): Boolean {
+        val step = _state.value.zoomStep(out, target) ?: return false
+        apply(step)
+        return true
+    }
+
+    /** A day of the month view was tapped: that day, alone. */
+    fun openDay(day: LocalDate) = apply(ZoomStep(AgendaView.Day, day, day.withDayOfMonth(1), day.year))
+
+    /** A month of the year view was tapped. */
+    fun openMonth(month: LocalDate) = apply(_state.value.monthStep(month))
+
+    private fun apply(step: ZoomStep) {
+        viewStore.view = step.view
+        _state.update {
+            it.copy(view = step.view, gridView = step.view, selected = step.selected, visibleMonth = step.visibleMonth, visibleYear = step.visibleYear)
+        }
+        ensureLoaded()
+    }
+
+    /** The month scroll moved to another month: the title follows and its events are loaded. */
+    fun showMonth(month: LocalDate) {
+        val first = month.withDayOfMonth(1)
+        if (first == _state.value.visibleMonth) return
+        _state.update { it.copy(visibleMonth = first) }
+        ensureLoaded()
+    }
+
+    /** The year scroll moved to another year: the title follows. */
+    fun showYear(year: Int) = _state.update { it.copy(visibleYear = year) }
+
+    /** Previous or next day, three days, month, year or 30 days, depending on the view. */
     fun shift(forward: Boolean) {
         val s = _state.value
         val sign = if (forward) 1L else -1L
-        select(
-            when (s.view) {
-                AgendaView.Week -> s.selected.plusWeeks(sign)
-                AgendaView.Month -> s.selected.plusMonths(sign)
-                AgendaView.List -> s.selected.plusDays(sign * ListDays)
-            },
-        )
+        when (s.view) {
+            AgendaView.Day -> select(s.selected.plusDays(sign))
+            AgendaView.ThreeDays -> select(s.selected.plusDays(3 * sign))
+            AgendaView.Month -> showMonth(s.visibleMonth.plusMonths(sign))
+            AgendaView.Year -> showYear(s.visibleYear + sign.toInt())
+            AgendaView.List -> select(s.selected.plusDays(sign * ListDays))
+        }
     }
 
     private fun ensureLoaded() {
         val s = _state.value
         val loaded = s.loaded
-        if (loaded == null || neededRange(s.view, s.selected) !in loaded) loadEvents()
+        val needed = neededRange(s.view, s.selected, s.visibleMonth)
+        if (loaded == null || (needed != null && needed !in loaded)) loadEvents()
     }
 
     // ---- Loading ----------------------------------------------------------------------------------------
@@ -109,7 +173,9 @@ class AgendaViewModel @Inject constructor(
             try {
                 val calendars = api.calendarListCalendars().bodyOrThrow()
                 _state.update { it.copy(calendars = calendars) }
+                loadInvitations()
                 fetchEvents()
+                reminders.reschedule()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -134,7 +200,7 @@ class AgendaViewModel @Inject constructor(
 
     private suspend fun fetchEvents() {
         val s = _state.value
-        val range = fetchRange(s.view, s.selected)
+        val range = fetchRange(s.view, s.selected, s.visibleMonth)
         val from = range.start.atStartOfDay(s.zone).toInstant().toString()
         val to = range.end.plusDays(1).atStartOfDay(s.zone).toInstant().toString()
         val loaded = api.calendarListEvents(from, to, s.zone.id).bodyOrThrow().events
@@ -168,6 +234,68 @@ class AgendaViewModel @Inject constructor(
     }
 
     fun dismissError() = _state.update { it.copy(error = null) }
+
+    // ---- Invitations (the bell) ---------------------------------------------------------------------------
+
+    /** The invitations not answered yet; the bell keeps what it had when the list cannot be read. */
+    private suspend fun loadInvitations() {
+        try {
+            val list = api.calendarListInvitations().bodyOrThrow().invitations.filter { it.status == PendingInvitation.Status.NEEDS_ACTION }
+            _state.update { it.copy(invitations = list) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The bell is extra: the agenda shows without it.
+        }
+    }
+
+    fun showInvitations(show: Boolean) = _state.update { it.copy(showInvitations = show) }
+
+    /** Accepter or Refuser from the bell: sent at once, then the invitation leaves the bell and the agenda reloads. */
+    fun answerInvitation(invitation: PendingInvitation, answer: Answer) {
+        if (_state.value.answering != null) return
+        _state.update { it.copy(answering = invitation.key, error = null) }
+        viewModelScope.launch {
+            try {
+                api.calendarReplyInvitation(
+                    CalendarReplyInvitationRequest(
+                        uid = invitation.uid,
+                        status = CalendarReplyInvitationRequest.Status.valueOf(answer.wire),
+                        recurrenceId = invitation.recurrenceId,
+                        calendarId = invitation.calendarId,
+                        timezone = _state.value.zone.id,
+                    ),
+                ).bodyOrThrow()
+                forgetLater(invitation.key)
+                _state.update { s -> s.copy(answering = null, invitations = s.invitations.filterNot { it.key == invitation.key }) }
+                fetchEvents()
+                reminders.reschedule()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(answering = null, error = writeError(e)) }
+            }
+        }
+    }
+
+    /** "Plus tard": off the bell's count for a day, still in its list. */
+    fun later(invitation: PendingInvitation) {
+        val until = clock.now().toInstant().toEpochMilli() + LaterMillis
+        viewStore.later = viewStore.later + (invitation.key to until)
+        _state.update { it.copy(later = it.later + invitation.key) }
+    }
+
+    private fun forgetLater(key: String) {
+        if (key in viewStore.later) viewStore.later = viewStore.later - key
+        _state.update { it.copy(later = it.later - key) }
+    }
+
+    /** The invitations still put off at [now]; the others are dropped from the store. */
+    private fun laterKeys(now: Long): Set<String> {
+        val kept = viewStore.later.filterValues { it > now }
+        if (kept.size != viewStore.later.size) viewStore.later = kept
+        return kept.keys
+    }
 
     // ---- Calendars --------------------------------------------------------------------------------------
 
@@ -262,6 +390,7 @@ class AgendaViewModel @Inject constructor(
                     is PendingChange.Reply -> sendReply(change)
                 }
                 fetchEvents()
+                reminders.reschedule()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -307,14 +436,22 @@ class AgendaViewModel @Inject constructor(
     // ---- Editor -----------------------------------------------------------------------------------------
 
     /** The "+" button: a one-hour event on the selected day, at the next hour when it is today. */
-    fun newEvent() {
-        val s = _state.value
+    fun newEvent() = newOn(_state.value.selected)
+
+    /** A long press on a day of the month view: a new event that day. */
+    fun newOn(day: LocalDate) {
         val now = clock.now()
-        val start = if (s.selected == now.toLocalDate()) {
+        val start = if (day == now.toLocalDate()) {
             now.toLocalDateTime().truncatedTo(ChronoUnit.HOURS).plusHours(1)
         } else {
-            s.selected.atTime(9, 0)
+            day.atTime(9, 0)
         }
+        newAt(start)
+    }
+
+    /** A long press on the hour grid: a one-hour event from the half hour pressed. */
+    fun newAt(start: LocalDateTime) {
+        val s = _state.value
         val calendar = s.writableCalendars.firstOrNull { it.visible } ?: s.writableCalendars.firstOrNull()
         val editor = EditorState(calendarId = calendar?.id.orEmpty(), start = start, end = start.plusHours(1))
         initialEditor = editor
@@ -353,13 +490,48 @@ class AgendaViewModel @Inject constructor(
             end = end,
             repeat = repeat,
             customRepeat = event.isRecurring && !simple,
-            reminder = event.reminderMinutes,
+            reminders = listOfNotNull(event.reminderMinutes?.let { EventReminder.Before(it) }),
             location = event.location.orEmpty(),
             notes = event.description.orEmpty(),
             attendees = event.attendees.mapNotNull { it.email },
         )
         initialEditor = editor
         _state.update { it.copy(prompt = null, editor = editor) }
+        loadReminders(event, scope)
+    }
+
+    /** The event carries only its first reminder: the others are read for the editor. */
+    private fun loadReminders(event: Occurrence, scope: EditScope) {
+        viewModelScope.launch {
+            try {
+                val recurrenceId = if (scope == EditScope.This) event.recurrenceId else null
+                val list = api.calendarGetEventReminders(event.eventId, recurrenceId).bodyOrThrow().reminders.map { it.toEditor() }
+                val opened = initialEditor ?: return@launch
+                if (opened.occurrence?.id != event.id) return@launch
+                initialEditor = opened.copy(reminders = list)
+                // Untouched since it opened: the full list replaces the first reminder.
+                _state.update { s -> s.editor?.takeIf { it.reminders == opened.reminders }?.let { s.copy(editor = it.copy(reminders = list)) } ?: s }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The first reminder stays; a save sends only reminderMinutes then.
+            }
+        }
+    }
+
+    fun addReminder() = updateEditor { e ->
+        if (e.reminders.size >= MaxReminders) return@updateEditor e
+        val used = e.reminders.filterIsInstance<EventReminder.Before>().map { it.minutes }.toSet()
+        val next = (listOf(15) + ReminderChoices).firstOrNull { it !in used } ?: return@updateEditor e
+        e.copy(reminders = e.reminders + EventReminder.Before(next))
+    }
+
+    fun setReminder(index: Int, minutes: Int) = updateEditor { e ->
+        if (index !in e.reminders.indices) e else e.copy(reminders = e.reminders.toMutableList().also { it[index] = EventReminder.Before(minutes) })
+    }
+
+    fun removeReminder(index: Int) = updateEditor { e ->
+        if (index !in e.reminders.indices) e else e.copy(reminders = e.reminders.filterIndexed { i, _ -> i != index })
     }
 
     fun closeEditor() {
@@ -417,6 +589,7 @@ class AgendaViewModel @Inject constructor(
                 val occurrence = e.occurrence
                 if (occurrence == null) create(e) else update(occurrence, e)
                 initialEditor = null
+                reminders.reschedule()
                 _state.update { s ->
                     val target = e.start.toLocalDate()
                     s.copy(editor = null, detail = null, selected = if (occurrence == null) target else s.selected)
@@ -445,7 +618,8 @@ class AgendaViewModel @Inject constructor(
 
     private suspend fun create(e: EditorState) {
         val (start, end) = wireDates(e)
-        api.calendarCreateEvent(
+        val full = !e.reminders.fitsMinutes()
+        val created = api.calendarCreateEvent(
             CreateEventBody(
                 calendarId = e.calendarId,
                 summary = e.title.trim(),
@@ -457,9 +631,10 @@ class AgendaViewModel @Inject constructor(
                 timezone = if (e.allDay) null else _state.value.zone.id,
                 recurrence = e.repeat.toWire(),
                 attendees = e.attendees.map { CreateEventBodyAttendeesInner(email = it) }.ifEmpty { null },
-                reminderMinutes = e.reminder,
+                reminderMinutes = if (full) null else e.reminders.firstMinutes(),
             ),
         ).bodyOrThrow()
+        if (full) api.calendarSetEventReminders(created.eventId, CalendarSetEventRemindersRequest(reminders = e.reminders.toWire())).bodyOrThrow()
     }
 
     /** Sends only what changed; a cleared field is an explicit `null` ([Patch.Null]). */
@@ -473,6 +648,8 @@ class AgendaViewModel @Inject constructor(
             return if (t == before.trim()) Patch.Absent else Patch.of(t.ifEmpty { null })
         }
         val repeatChanged = !one && !e.customRepeat && e.repeat != initial.repeat
+        // Several reminders, or a fixed one, before or after: the whole list goes by calendar.setEventReminders.
+        val full = !e.reminders.fitsMinutes() || !initial.reminders.fitsMinutes()
         val attendeesChanged = !one && event.organizerIsMe && e.attendees != initial.attendees
         val body = UpdateEventBody(
             timezone = if (datesChanged && !e.allDay) Patch.Value(_state.value.zone.id) else Patch.Absent,
@@ -484,12 +661,39 @@ class AgendaViewModel @Inject constructor(
             end = if (datesChanged) end else null,
             recurrence = if (repeatChanged) Patch.of(e.repeat.toUpdateWire()) else Patch.Absent,
             attendees = if (attendeesChanged) e.attendees.map { CreateEventBodyAttendeesInner(email = it) } else null,
-            reminderMinutes = if (e.reminder != initial.reminder) Patch.of(e.reminder) else Patch.Absent,
+            reminderMinutes = if (!full && e.reminders != initial.reminders) Patch.of(e.reminders.firstMinutes()) else Patch.Absent,
             scope = e.scope.wire,
             recurrenceId = if (one) Patch.ofNotNull(event.recurrenceId) else Patch.Absent,
             calendarId = if (!one && e.calendarId != event.calendarId) e.calendarId else null,
         )
         api.calendarUpdateEvent(event.eventId, body).bodyOrThrow()
+        if (full && e.reminders != initial.reminders) {
+            api.calendarSetEventReminders(
+                event.eventId,
+                CalendarSetEventRemindersRequest(
+                    reminders = e.reminders.toWire(),
+                    scope = e.scope.wire,
+                    recurrenceId = if (one) event.recurrenceId else null,
+                ),
+            ).bodyOrThrow()
+        }
+    }
+
+    /** None, or one reminder before the start: what `reminderMinutes` can say alone. */
+    private fun List<EventReminder>.fitsMinutes(): Boolean = isEmpty() || (size == 1 && first() is EventReminder.Before)
+
+    private fun List<EventReminder>.firstMinutes(): Int? = (firstOrNull() as? EventReminder.Before)?.minutes
+
+    private fun List<EventReminder>.toWire(): List<Reminder> = distinct().map {
+        when (it) {
+            is EventReminder.Before -> Reminder.RelativeWrapper(ReminderRelative(ReminderRelative.Kind.RELATIVE, it.minutes))
+            is EventReminder.At -> Reminder.AbsoluteWrapper(ReminderAbsolute(ReminderAbsolute.Kind.ABSOLUTE, it.instant))
+        }
+    }
+
+    private fun Reminder.toEditor(): EventReminder = when (this) {
+        is Reminder.RelativeWrapper -> EventReminder.Before(value.minutes)
+        is Reminder.AbsoluteWrapper -> EventReminder.At(value.at)
     }
 
     private fun Repeat.toUpdateWire(): UpdateEventBodyRecurrence? =

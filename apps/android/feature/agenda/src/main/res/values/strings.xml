@@ -93,4 +93,46 @@
         <item quantity="many">%1$d jours avant</item>
         <item quantity="other">%1$d jours avant</item>
     </plurals>
+
+    <!-- Views, pinch, list -->
+    <string name="agenda_view_day">Jour</string>
+    <string name="agenda_view_three_days">3 jours</string>
+    <string name="agenda_view_year">Année</string>
+    <string name="agenda_zoom_out">Dézoomer</string>
+    <string name="agenda_zoom_in">Zoomer</string>
+    <string name="agenda_list">Liste</string>
+    <string name="agenda_all_day_short">Jour</string>
+    <string name="agenda_all_day_row">journée</string>
+    <string name="agenda_next_day">Jour suivant</string>
+    <string name="agenda_previous_day">Jour précédent</string>
+    <string name="agenda_next_days">3 jours suivants</string>
+    <string name="agenda_previous_days">3 jours précédents</string>
+    <string name="agenda_new_event_at">Nouvel événement à %1$s</string>
+
+    <!-- Invitations (the bell) -->
+    <string name="invitations_title">Invitations</string>
+    <string name="invitations_bell">Invitations</string>
+    <plurals name="invitations_bell_count">
+        <item quantity="one">%1$d invitation en attente</item>
+        <item quantity="many">%1$d invitations en attente</item>
+        <item quantity="other">%1$d invitations en attente</item>
+    </plurals>
+    <string name="invitations_empty">Aucune invitation en attente.</string>
+    <string name="invitations_later">Plus tard</string>
+    <string name="invitations_later_section">Mises de côté</string>
+    <string name="invitations_from">De %1$s</string>
+    <string name="invitations_conflict">En même temps que : %1$s</string>
+    <string name="invitations_unverified">Expéditeur non vérifié</string>
+
+    <!-- Reminders -->
+    <string name="editor_reminders">Rappels</string>
+    <string name="editor_add_reminder">Ajouter un rappel</string>
+    <string name="editor_remove_reminder">Retirer le rappel %1$s</string>
+    <string name="editor_close">Fermer</string>
+    <string name="reminder_at">Le %1$s</string>
+    <string name="reminder_channel">Rappels d\'agenda</string>
+    <string name="reminder_channel_description">Les rappels des événements de l\'agenda.</string>
+    <string name="reminder_notification_public">Rappel d\'agenda</string>
+    <string name="reminder_notification_today">Aujourd\'hui</string>
+    <string name="reminder_notification_tomorrow">Demain</string>
 </resources>

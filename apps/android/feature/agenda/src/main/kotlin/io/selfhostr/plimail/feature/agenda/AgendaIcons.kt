@@ -19,4 +19,6 @@ internal object AgendaIcons {
     val Bell: ImageVector get() = Symbols.Notifications
     val Repeat: ImageVector get() = Symbols.Repeat
     val Notes: ImageVector get() = Symbols.Notes
+    val List: ImageVector get() = Symbols.FormatListBulleted
+    val Check: ImageVector get() = Symbols.Check
 }

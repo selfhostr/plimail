@@ -341,6 +341,7 @@ describe.skipIf(!url)('MailEngine on Dovecot and Postgres', () => {
         applied: [],
         gone: [],
         refused: [{ ref: someoneElse, reason: 'mismatch' }],
+        skipped: [],
       });
       expect((await server('INBOX')).seen).not.toContain(uid);
 

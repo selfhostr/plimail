@@ -200,3 +200,37 @@ describe('the page of a navigation', () => {
     await expect(shellPage(Promise.reject(new TypeError('offline')), undefined)).rejects.toThrow('offline');
   });
 });
+
+describe('a calendar reminder', () => {
+  const now = new Date(2026, 11, 16, 8, 0, 0);
+  const at = (h: number, m = 0, d = 16) => new Date(2026, 11, d, h, m, 0).toISOString();
+  const base = {
+    kind: 'reminder',
+    title: 'Standup',
+    body: 'In 15 min',
+    icon: '/icon-512.png',
+    badge: '/badge-96.png',
+    url: '/calendar?view=day&week=2026-12-16&open=ev1',
+    reminderKey: 'ev1||123',
+    location: 'Room 4',
+  };
+
+  it('shows the title, the time left and the place, and opens the agenda on the event', () => {
+    const card = cardFor({ ...base, start: at(8, 15), allDay: false }, { hideContent: false }, { now, locale: 'en' });
+    expect(card.title).toBe('Standup');
+    expect(card.options.body).toMatch(/^in 15 minutes \(.*\) - Room 4$/);
+    expect(card.options.tag).toBe('reminder:ev1||123');
+    expect(card.options.data.path).toBe('/calendar?view=day&week=2026-12-16&open=ev1');
+  });
+
+  it('says tomorrow with the hour, and now for an event that starts', () => {
+    expect(cardFor({ ...base, location: null, start: at(9, 0, 17), allDay: false }, { hideContent: false }, { now, locale: 'en' }).options.body).toMatch(/^tomorrow, /);
+    expect(cardFor({ ...base, location: null, start: at(8, 0), allDay: false }, { hideContent: false }, { now, locale: 'en' }).options.body).toBe('now');
+  });
+
+  it('hides the event with the content preference and is not the new mail card', () => {
+    const card = cardFor({ ...base, start: at(8, 15), allDay: false }, { hideContent: true }, { now, locale: 'en' });
+    expect(card.title).toBe('Plimail');
+    expect(card.options.body).not.toContain('Room');
+  });
+});

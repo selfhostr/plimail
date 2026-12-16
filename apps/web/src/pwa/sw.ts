@@ -34,7 +34,7 @@ type Scope = {
     openWindow(url: string): Promise<unknown>;
   };
   skipWaiting(): Promise<void>;
-  navigator: { setAppBadge?(n: number): Promise<void>; clearAppBadge?(): Promise<void> };
+  navigator: { language?: string; setAppBadge?(n: number): Promise<void>; clearAppBadge?(): Promise<void> };
   addEventListener(type: string, listener: (event: never) => void): void;
 };
 const sw = self as unknown as Scope;
@@ -152,7 +152,7 @@ sw.addEventListener('push', ((event: { data: { text(): string } | null } & Ev) =
       }
       const windows = await sw.clients.matchAll({ type: 'window', includeUncontrolled: true });
       if (appIsInForeground(windows)) return;
-      const card = cardFor(data, await readPrefs());
+      const card = cardFor(data, await readPrefs(), { now: new Date(), locale: sw.navigator.language });
       await sw.registration.showNotification(card.title, card.options);
     })().catch((err) => console.error('push: not shown', err)),
   );

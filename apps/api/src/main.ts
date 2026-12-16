@@ -8,6 +8,7 @@ import {
   changesMailState,
   createMailChangedPusher,
   createNewMailNotifier,
+  fanOutToDevices,
   loadVapid,
   PushDeviceStore,
   PushStore,
@@ -76,6 +77,7 @@ import { PgPgpDirectory } from './pgpDirectory.ts';
 import { PgSessionStore } from './pgSessionStore.ts';
 import { pushDisabled } from './push/guard.ts';
 import { startBusPush } from './push/notifier.ts';
+import { reminderMobileOn, startReminderPusher } from './push/reminderPush.ts';
 import { scheduledPush } from './push/scheduledPush.ts';
 import { addressBookRuntime } from './routes/addressBooks.ts';
 import { categoryTasks, exportBuilds, mailRuntime } from './routes/index.ts';
@@ -451,6 +453,36 @@ const autoreply = startAutoreplyResponder({
   bus,
 });
 const snoozeWaker = startSnoozeWaker({ db, engine, log, notify: (userId, event) => hub.send(userId, event) });
+// Calendar reminders as Web Push, so they ring with the tab closed. The native apps schedule their own local
+// notifications, so they get none through the relay unless REMINDER_PUSH_MOBILE is on.
+const reminderPusher = vapid
+  ? startReminderPusher({
+      db,
+      log,
+      push: scheduledPush({ store: new PushStore(db), send: webPushSender(vapid, relay), log }),
+      ...(relay && reminderMobileOn(process.env)
+        ? {
+            mobile: (userId, due) =>
+              fanOutToDevices(
+                { devices: new PushDeviceStore(db), send: webPushSender(vapid, relay), log },
+                userId,
+                () =>
+                  JSON.stringify({
+                    v: 1,
+                    type: 'calendar_reminder',
+                    eventId: due.eventId,
+                    recurrenceId: due.recurrenceId,
+                    at: due.at,
+                    start: due.start,
+                    allDay: due.allDay,
+                    summary: due.summary.slice(0, 120),
+                    location: due.location?.slice(0, 120) ?? null,
+                  }),
+              ),
+          }
+        : {}),
+    })
+  : null;
 const signatureImageCleanup = startSignatureImageCleanup(db, log);
 const uploadPurge = startUploadPurge(db, log);
 
@@ -529,6 +561,7 @@ shutdown = createShutdown({
     autoreply.halt();
     for (const t of housekeeping) clearInterval(t);
     signatureImageCleanup.stop();
+    void reminderPusher?.stop();
     uploadPurge.stop();
     calendar.sync.stop();
     void calendarFeeds.stop();
@@ -560,6 +593,7 @@ shutdown = createShutdown({
       log.warn({ pending: categoryTasks.pendingCount }, 'category tasks still running, closing the engine');
   },
   closeEngine: async () => {
+    await reminderPusher?.stop().catch((err) => log.error({ err }, 'reminder push did not stop cleanly'));
     await snoozeWaker.stop().catch((err) => log.error({ err }, 'snooze waker did not stop cleanly'));
     // bounded: a reply stuck in an SMTP retry must not eat the engine's shutdown budget
     if (!(await autoreply.stop(AUTOREPLY_STOP_MS).catch(() => false)))

@@ -10,13 +10,19 @@ public struct CalendarInfo: Sendable, Hashable, Identifiable {
     /// `#rrggbb`.
     public var color: String
     public var readOnly: Bool
+    /// The colours an event of it may be given (`eventColors`), in palette order; nil from a server that does not
+    /// know event colours, where the editor offers none.
+    public var eventColors: [String]?
 
-    public init(id: String, accountId: String, name: String, color: String, readOnly: Bool = false) {
+    public init(
+        id: String, accountId: String, name: String, color: String, readOnly: Bool = false, eventColors: [String]? = nil
+    ) {
         self.id = id
         self.accountId = accountId
         self.name = name
         self.color = color
         self.readOnly = readOnly
+        self.eventColors = eventColors
     }
 }
 
@@ -44,10 +50,13 @@ public struct CalendarEvent: Sendable, Hashable, Identifiable {
     public var awaitsAnswer: Bool
     /// One occurrence of a series: the form edits the whole series.
     public var isRecurring: Bool
+    /// Its own colour, `#rrggbb`; nil when it wears its calendar's.
+    public var color: String?
 
     public init(
         id: String, eventId: String, calendarId: String, summary: String, location: String? = nil, allDay: Bool = false,
-        start: Date, end: Date, readOnly: Bool = false, awaitsAnswer: Bool = false, isRecurring: Bool = false
+        start: Date, end: Date, readOnly: Bool = false, awaitsAnswer: Bool = false, isRecurring: Bool = false,
+        color: String? = nil
     ) {
         self.isRecurring = isRecurring
         self.id = id
@@ -60,6 +69,12 @@ public struct CalendarEvent: Sendable, Hashable, Identifiable {
         self.end = end
         self.readOnly = readOnly
         self.awaitsAnswer = awaitsAnswer
+        self.color = color
+    }
+
+    /// The colour it is drawn with: its own, else its calendar's (nil when the calendar is not known).
+    public func displayColor(in calendars: [CalendarInfo]) -> String? {
+        color ?? calendars.first { $0.id == calendarId }?.color
     }
 
     /// Whether any part of it falls on `day` (the day of that date, in `calendar`'s zone).
@@ -101,14 +116,20 @@ public struct NewEvent: Sendable, Hashable {
     public var allDay: Bool
     public var start: Date
     public var end: Date
+    /// What the request says of the event's own colour.
+    public var colorChange: ColorChange
 
-    public init(calendarId: String, summary: String, location: String = "", allDay: Bool, start: Date, end: Date) {
+    public init(
+        calendarId: String, summary: String, location: String = "", allDay: Bool, start: Date, end: Date,
+        colorChange: ColorChange = .unchanged
+    ) {
         self.calendarId = calendarId
         self.summary = summary
         self.location = location
         self.allDay = allDay
         self.start = start
         self.end = end
+        self.colorChange = colorChange
     }
 
     /// `start` and `end` as the API takes them: ISO instants, or `YYYY-MM-DD` with an exclusive end day.

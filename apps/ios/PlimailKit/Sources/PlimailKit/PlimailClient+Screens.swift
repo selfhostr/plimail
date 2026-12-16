@@ -456,12 +456,13 @@ extension PlimailClient {
 
     public func calendars() async throws -> [CalendarInfo] {
         try await signedIn {
-            switch try await client.calendarListCalendars() {
+            let (output, colors) = try await withEventColors { try await client.calendarListCalendars() }
+            switch output {
             case .ok(let ok):
                 return try ok.body.json.filter { $0.visible && !$0.ignored }.map {
                     CalendarInfo(
                         id: $0.id, accountId: $0.accountId, name: $0.displayName?.nilIfEmpty ?? $0.serverName.nilIfEmpty ?? $0.name, color: $0.color,
-                        readOnly: $0.readOnly)
+                        readOnly: $0.readOnly, eventColors: colors.eventColors[$0.id])
                 }
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case let other: throw Self.rejection(other)
@@ -477,10 +478,16 @@ extension PlimailClient {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         return try await signedIn {
-            switch try await client.calendarListEvents(query: query) {
+            let (output, colors) = try await withEventColors { try await client.calendarListEvents(query: query) }
+            switch output {
             case .ok(let ok):
-                return try ok.body.json.events.compactMap { CalendarEvent($0, calendar: calendar) }
-                    .sorted { ($0.allDay ? 0 : 1, $0.start) < ($1.allDay ? 0 : 1, $1.start) }
+                let rows = try ok.body.json.events
+                return rows.compactMap { row -> CalendarEvent? in
+                    var event = CalendarEvent(row, calendar: calendar)
+                    event?.color = colors.colors[row.id]
+                    return event
+                }
+                .sorted { ($0.allDay ? 0 : 1, $0.start) < ($1.allDay ? 0 : 1, $1.start) }
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
             case let other: throw Self.rejection(other)
@@ -517,11 +524,14 @@ extension PlimailClient {
             start: dates.start,
             end: dates.end
         )
+        // On a new event null and absent are the same: nothing is sent for the calendar's colour.
+        let change: NewEvent.ColorChange = event.colorChange == .calendar ? .unchanged : event.colorChange
         return try await signedIn {
-            switch try await client.calendarCreateEvent(body: .json(body)) {
+            let (output, _) = try await withEventColors(change) { try await client.calendarCreateEvent(body: .json(body)) }
+            switch output {
             case .ok(let ok): return try ok.body.json.eventId
             case .unauthorized: throw PlimailError.unauthorized(nil)
-            case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
+            case .badRequest(let r): throw Self.eventRejection(try? r.body.json)
             case .forbidden(let r): throw PlimailError.rejected("forbidden", message: try? r.body.json.error)
             case let other: throw Self.rejection(other)
             }
@@ -542,16 +552,27 @@ extension PlimailClient {
             calendarId: event.calendarId
         )
         try await signedIn {
-            switch try await client.calendarUpdateEvent(path: .init(eventId: eventId), body: .json(body)) {
+            let (output, _) = try await withEventColors(event.colorChange) {
+                try await client.calendarUpdateEvent(path: .init(eventId: eventId), body: .json(body))
+            }
+            switch output {
             case .ok: return
             case .unauthorized: throw PlimailError.unauthorized(nil)
-            case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
+            case .badRequest(let r): throw Self.eventRejection(try? r.body.json)
             case .forbidden(let r): throw PlimailError.rejected("forbidden", message: try? r.body.json.error)
             case .notFound(let r): throw PlimailError.rejected("notFound", message: try? r.body.json.error)
             case .conflict(let r): throw PlimailError.rejected("conflict", message: try? r.body.json.error)
             case let other: throw Self.rejection(other)
             }
         }
+    }
+
+    /// A 400 of a create or an update: `colorUnavailable` for a colour the calendar does not offer (any more).
+    private static func eventRejection(_ failure: Components.Schemas.CodedError?) -> PlimailError {
+        if failure?.code == "color_unavailable" {
+            return .rejected(PlimailError.colorUnavailable, message: failure?.error)
+        }
+        return .rejected("badRequest", message: failure?.error)
     }
 
     public func deleteEvent(eventId: String) async throws {

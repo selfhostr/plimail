@@ -55,7 +55,7 @@ extension PlimailClient {
                 events = coming.prefix(WidgetSnapshot.eventLimit).map {
                     WidgetSnapshot.Event(
                         id: $0.id, title: $0.summary, location: $0.location, start: $0.start, end: $0.end,
-                        allDay: $0.allDay, color: colors[$0.calendarId])
+                        allDay: $0.allDay, color: $0.color ?? colors[$0.calendarId])
                 }
             } else {
                 events = kept?.events

@@ -73,9 +73,15 @@ struct SampleData {
             attachments: [Attachment(part: "2", filename: "Plan-salle-2.pdf", type: "application/pdf", size: 188_416)],
             remoteImagesBlocked: true)
         let calendars = [
-            CalendarInfo(id: "c1", accountId: "k", name: "Travail", color: "#7da9ff"),
-            CalendarInfo(id: "c2", accountId: "k", name: "Réunions", color: "#f2b033"),
-            CalendarInfo(id: "c3", accountId: "k", name: "Sport", color: "#2fd17c"),
+            CalendarInfo(
+                id: "c1", accountId: "k", name: "Travail", color: "#7da9ff",
+                eventColors: ["#4b6bff", "#ef5b5b", "#a36bff", "#2cc4d6", "#ff7ab8", "#c9cdd3"]),
+            CalendarInfo(
+                id: "c2", accountId: "k", name: "Réunions", color: "#f2b033",
+                eventColors: ["#4b6bff", "#f2b033", "#ef5b5b", "#a36bff", "#2cc4d6", "#ff7ab8", "#c9cdd3"]),
+            CalendarInfo(
+                id: "c3", accountId: "k", name: "Sport", color: "#2fd17c",
+                eventColors: ["#4b6bff", "#2fd17c", "#ef5b5b", "#a36bff", "#2cc4d6", "#ff7ab8", "#c9cdd3"]),
         ]
         let events = [
             CalendarEvent(
@@ -86,7 +92,7 @@ struct SampleData {
                 start: today.addingTimeInterval(14 * hour), end: today.addingTimeInterval(15 * hour), awaitsAnswer: true),
             CalendarEvent(
                 id: "e3", eventId: "e3", calendarId: "c3", summary: "Sport",
-                start: today.addingTimeInterval(18.5 * hour), end: today.addingTimeInterval(19.5 * hour)),
+                start: today.addingTimeInterval(18.5 * hour), end: today.addingTimeInterval(19.5 * hour), color: "#ff7ab8"),
             CalendarEvent(
                 id: "e4", eventId: "e4", calendarId: "c1", summary: "Revue du trimestre",
                 start: today.addingTimeInterval(33 * hour), end: today.addingTimeInterval(34 * hour)),

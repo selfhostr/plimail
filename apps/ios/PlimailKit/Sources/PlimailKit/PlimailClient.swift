@@ -34,7 +34,8 @@ public final class PlimailClient: Sendable {
             serverURL: serverURL,
             configuration: Configuration(dateTranscoder: FlexibleISO8601Transcoder()),
             transport: transport,
-            middlewares: [AuthMiddleware(store: store)]
+            // The colours first: they read the answer the credential's retry, if any, ended with.
+            middlewares: [EventColorMiddleware(), AuthMiddleware(store: store)]
         )
     }
 

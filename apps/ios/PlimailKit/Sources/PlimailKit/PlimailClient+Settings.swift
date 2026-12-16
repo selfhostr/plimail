@@ -23,12 +23,64 @@ public struct MailSignature: Sendable, Hashable, Identifiable {
     /// Whether the app can edit it without losing anything: paragraphs and breaks only, no image, link or style.
     public var isSimple: Bool { HTMLText.isSimple(html) }
 
+    /// The signature as it reads in the message, its images where they stand: what the composer shows under the
+    /// text (the web's `signatureParts`). Only the images a preview may draw are kept (`SignatureImageSource`).
+    public var parts: [SignaturePart] { HTMLText.parts(html) }
+
     /// The HTML the API stores for text typed on the phone.
     public static func html(fromPlain text: String) -> String {
         text.split(separator: "\n", omittingEmptySubsequences: false)
             .map { "<div>" + (($0.isEmpty) ? "<br>" : HTMLText.escape(String($0))) + "</div>" }
             .joined()
     }
+}
+
+/// Where a signature image comes from: one of this server's uploads (`/api/signature-images/<uuid>`, loaded with
+/// the app's credential), a raster `data:` picture kept in the HTML, or an `https:` address. The server sends
+/// all three with the message; anything else is left out of the signature, here as on the web.
+public enum SignatureImageSource: Sendable, Hashable {
+    case uploaded(id: String)
+    case data(Data)
+    case remote(URL)
+
+    public init?(src: String) {
+        let src = src.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = src.lowercased()
+        let uploaded = "/api/signature-images/"
+        if lower.hasPrefix(uploaded) {
+            let id = String(src.dropFirst(uploaded.count))
+            guard Self.isUUID(id) else { return nil }
+            self = .uploaded(id: id.lowercased())
+        } else if lower.hasPrefix("data:") {
+            // Raster kinds only, never SVG (it can carry script), as `isRasterDataUrl` on the web.
+            guard let comma = src.firstIndex(of: ","),
+                src[..<comma].lowercased().range(
+                    of: "^data:image/(png|jpe?g|gif|webp);base64$", options: .regularExpression) != nil,
+                let data = Data(base64Encoded: String(src[src.index(after: comma)...]), options: .ignoreUnknownCharacters),
+                !data.isEmpty
+            else { return nil }
+            self = .data(data)
+        } else if lower.hasPrefix("https://"), !src.contains(where: \.isWhitespace), let url = URL(string: src),
+            url.host()?.isEmpty == false
+        {
+            self = .remote(url)
+        } else {
+            return nil
+        }
+    }
+
+    static func isUUID(_ text: String) -> Bool {
+        text.range(
+            of: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            options: .regularExpression) != nil
+    }
+}
+
+/// A piece of a signature as the composer shows it: lines of text, or an image at the size it goes at.
+public enum SignaturePart: Sendable, Hashable {
+    case text(String)
+    /// `width` and `height` are the pixels its attributes give, nil when they give none.
+    case image(SignatureImageSource, alt: String, width: Int?, height: Int?)
 }
 
 /// The hours when the user wants no notification (`QuietHours`).
@@ -276,6 +328,64 @@ enum HTMLText {
         text = unescape(text)
         while text.hasSuffix("\n") { text.removeLast() }
         return text
+    }
+
+    /// Stands for an image in the text while its lines are read; the signature's own are dropped first.
+    static let slot = "\u{FFFC}"
+
+    /// The signature's text with its images where they stand: each image the preview may draw becomes a slot,
+    /// the others vanish, the text is read as `plain`, then cut at the slots.
+    static func parts(_ html: String) -> [SignaturePart] {
+        let source = html.replacingOccurrences(of: slot, with: "")
+        guard let tags = try? NSRegularExpression(pattern: "<img\\b[^>]*>", options: .caseInsensitive) else {
+            return [.text(plain(source))]
+        }
+        var images: [SignaturePart] = []
+        var marked = ""
+        var last = source.startIndex
+        for match in tags.matches(in: source, range: NSRange(source.startIndex..., in: source)) {
+            guard let range = Range(match.range, in: source) else { continue }
+            marked += source[last..<range.lowerBound]
+            last = range.upperBound
+            let tag = String(source[range])
+            guard let src = attribute("src", of: tag), let image = SignatureImageSource(src: unescape(src)) else {
+                continue
+            }
+            images.append(
+                .image(
+                    image, alt: unescape(attribute("alt", of: tag) ?? ""), width: pixels(attribute("width", of: tag)),
+                    height: pixels(attribute("height", of: tag))))
+            marked += slot
+        }
+        marked += source[last...]
+        var out: [SignaturePart] = []
+        for (index, piece) in plain(marked).components(separatedBy: slot).enumerated() {
+            if index > 0, index - 1 < images.count { out.append(images[index - 1]) }
+            let text = piece.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty { out.append(.text(text)) }
+        }
+        return out
+    }
+
+    /// The value of `name` in one tag: double-quoted, single-quoted or bare.
+    static func attribute(_ name: String, of tag: String) -> String? {
+        let pattern = "\\s" + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))"
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
+            let match = regex.firstMatch(in: tag, range: NSRange(tag.startIndex..., in: tag))
+        else { return nil }
+        for group in 1...3 {
+            if let range = Range(match.range(at: group), in: tag) { return String(tag[range]) }
+        }
+        return nil
+    }
+
+    /// A `width` or `height` attribute as the pixels it gives (`120`, `120px`), nil when it gives none.
+    static func pixels(_ value: String?) -> Int? {
+        guard let value else { return nil }
+        var digits = value.trimmingCharacters(in: .whitespaces)
+        if digits.lowercased().hasSuffix("px") { digits.removeLast(2) }
+        guard digits.count <= 4, let n = Int(digits), n > 0 else { return nil }
+        return n
     }
 
     /// Only div, p and br without attributes: nothing the text editor would drop.

@@ -1,9 +1,10 @@
 // Registers a route from its RouteContract (packages/contract/src/route.ts): guard from `auth`,
-// zod validation of params, query and body (400 `{ error }`), and optionally a check of the response
-// against the documented schema (tests). Each domain registers its routes from `routes/<domain>.ts`.
-import type { RouteContract } from '@plimail/contract';
+// refusal of U+0000 anywhere in the input (Postgres cannot store it), zod validation of params, query and body
+// (400 `{ error }`), and optionally a check of the response against the documented schema (tests). Each domain
+// registers its routes from `routes/<domain>.ts`.
+import { BinaryBody, type RouteContract } from '@plimail/contract';
 import type { Context, Hono, MiddlewareHandler } from 'hono';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { apiTokenGate, apiTokenInputRefusal } from './auth/apiTokenAllowlist.ts';
 import type { AppDeps, AppEnv } from './env.ts';
 import { requireAdmin, requireAuth } from './guards.ts';
@@ -66,6 +67,42 @@ function readQuery(c: Context): Record<string, string | string[]> {
 
 class BadJson extends Error {}
 
+/**
+ * Where the first U+0000 sits in a request part (a string, or an object key, at any depth), or null.
+ * Postgres refuses NUL in text and jsonb, so a value holding one would fail as a 500 deep in a handler;
+ * it is refused as a 400 up front instead. Walks with its own stack: a deeply nested body cannot overflow.
+ */
+export function nulPath(value: unknown): PropertyKey[] | null {
+  type Step = { key: PropertyKey; up: Step | null };
+  const at = (step: Step | null): PropertyKey[] => {
+    const path: PropertyKey[] = [];
+    for (let s = step; s; s = s.up) path.push(s.key);
+    return path.reverse();
+  };
+  const stack: [unknown, Step | null][] = [[value, null]];
+  while (stack.length) {
+    const [v, step] = stack.pop() as [unknown, Step | null];
+    if (typeof v === 'string') {
+      if (v.includes('\u0000')) return at(step);
+    } else if (Array.isArray(v)) {
+      for (let i = v.length - 1; i >= 0; i--) stack.push([v[i], { key: i, up: step }]);
+    } else if (v && typeof v === 'object' && !(v instanceof Uint8Array)) {
+      const entries = Object.entries(v);
+      for (const [k] of entries) if (k.includes('\u0000')) return at({ key: k, up: step });
+      for (let i = entries.length - 1; i >= 0; i--) {
+        const [k, child] = entries[i] as [string, unknown];
+        stack.push([child, { key: k, up: step }]);
+      }
+    }
+  }
+  return null;
+}
+
+/** The refusal of a NUL as a zod error, so a route's own `onInvalid` shapes the 400 as for any bad input. */
+function nulError(path: PropertyKey[]): z.ZodError {
+  return new z.ZodError([{ code: 'custom', path, message: 'NUL character not allowed', input: undefined }]);
+}
+
 /** Like express.json(): a JSON body is parsed, anything else (or nothing) reads as `{}`. */
 async function readJsonBody(c: Context): Promise<unknown> {
   if (!WITH_BODY.has(c.req.method)) return undefined;
@@ -116,6 +153,15 @@ export function createApi(app: Hono<AppEnv>, deps: AppDeps, opts: CreateApiOptio
             if (err instanceof BadJson) return c.json({ error: 'Invalid JSON body' }, 400);
             throw err;
           }
+        }
+        // A raw JSON body (a route with its own 400 messages) is checked for NUL too; an upload is bytes.
+        const checked = { ...raw };
+        if (ropts.rawBody && contract.body !== BinaryBody) {
+          checked.body = await readJsonBody(c).catch(() => undefined);
+        }
+        for (const part of ['params', 'query', 'body'] as const) {
+          const path = nulPath(checked[part]);
+          if (path) return invalid(c, part, nulError(path));
         }
         const input: Record<InputPart, unknown> = { params: undefined, query: undefined, body: undefined };
         for (const part of ['params', 'query', 'body'] as const) {

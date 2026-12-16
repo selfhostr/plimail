@@ -1,7 +1,7 @@
-import { defineRoutes, ErrorBody } from '@plimail/contract';
+import { BinaryBody, defineRoutes, ErrorBody } from '@plimail/contract';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import type { RouteModule } from './route.ts';
+import { nulPath, type RouteModule } from './route.ts';
 import { createTestApp, createTestDeps, loginCookie } from './testing.ts';
 
 const XRW = { 'X-Requested-With': 'Plimail' };
@@ -54,9 +54,27 @@ const demoRoutes = defineRoutes([
     responses: { 200: z.object({ ok: z.literal(true) }) },
     spec: 'specs/api/demo.md#demowrong',
   },
+  {
+    id: 'demo.upload',
+    method: 'POST',
+    path: '/api/demo/upload',
+    auth: 'session',
+    body: BinaryBody,
+    responses: { 200: z.object({ bytes: z.number() }), 400: ErrorBody },
+    spec: 'specs/api/demo.md#demoupload',
+  },
+  {
+    id: 'demo.raw',
+    method: 'POST',
+    path: '/api/demo/raw',
+    auth: 'session',
+    body: z.object({ name: z.string() }),
+    responses: { 200: z.object({ name: z.unknown() }), 400: ErrorBody },
+    spec: 'specs/api/demo.md#demoraw',
+  },
 ] as const);
 
-const [get, create, pub, admin, wrong] = demoRoutes;
+const [get, create, pub, admin, wrong, upload, rawJson] = demoRoutes;
 
 const demo: RouteModule = (api) => {
   api.route(get, (c, { params, query }) => c.json({ id: params.id, tag: query.tag }));
@@ -66,6 +84,12 @@ const demo: RouteModule = (api) => {
   api.route(pub, (c) => c.json({ ok: true as const }));
   api.route(admin, (c) => c.json({ ok: true as const }), { guard: 'admin' });
   api.route(wrong, (c) => c.json({ ok: 'nope' }));
+  api.route(upload, async (c) => c.json({ bytes: (await c.req.arrayBuffer()).byteLength }), {
+    rawBody: true,
+  });
+  api.route(rawJson, async (c) => c.json({ name: ((await c.req.json()) as { name: unknown }).name }), {
+    rawBody: true,
+  });
 };
 
 const ID = '6f1c1a54-8c7e-4c55-9d43-1b1f0b6a7f10';
@@ -174,6 +198,63 @@ describe('api.route', () => {
     } finally {
       clone.mockRestore();
     }
+  });
+
+  it('refuses a NUL in params, query and every string or key of the JSON body (Postgres cannot store it)', async () => {
+    const { app, cookie } = await setup();
+    const post = (path: string, body: string) =>
+      app.request(path, {
+        method: 'POST',
+        headers: { ...XRW, cookie, 'content-type': 'application/json' },
+        body,
+      });
+    const param = await app.request('/api/demo/items/a%00b', { headers: { cookie } });
+    expect(param.status).toBe(400);
+    expect(await param.json()).toEqual({ error: 'Invalid params: id: NUL character not allowed' });
+    // A query key the schema ignores is refused too: a handler may read the raw query.
+    for (const q of ['tag=a%00', 'tag=a&tag=b%00', 'x%00=1', 'other=%00']) {
+      const res = await app.request(`/api/demo/items/${ID}?${q}`, { headers: { cookie } });
+      expect(res.status, q).toBe(400);
+      expect(((await res.json()) as { error: string }).error, q).toMatch(/^Invalid query: .*NUL character/);
+    }
+    // The route's own onInvalid still shapes the answer.
+    expect(await (await post('/api/demo/items', '{"name":"a\\u0000"}')).json()).toEqual({
+      error: 'Name required',
+    });
+    for (const body of ['{"name":"x","deep":{"list":[1,{"k":"\\u0000"}]}}', '{"name":"x","a\\u0000":1}']) {
+      const res = await post('/api/demo/items', body);
+      expect(res.status, body).toBe(400);
+    }
+    // An escaped backslash before u0000 is no NUL.
+    expect(await (await post('/api/demo/items', '{"name":"\\\\u0000"}')).json()).toEqual({ name: '\\u0000' });
+  });
+
+  it('checks a raw JSON body for NUL but leaves a binary upload alone', async () => {
+    const { app, cookie } = await setup();
+    const send = (path: string, body: string | Uint8Array, type: string) =>
+      app.request(path, { method: 'POST', headers: { ...XRW, cookie, 'content-type': type }, body });
+    const raw = await send('/api/demo/raw', '{"name":"a\\u0000"}', 'application/json');
+    expect(raw.status).toBe(400);
+    expect(await raw.json()).toEqual({ error: 'Invalid body: name: NUL character not allowed' });
+    expect(await (await send('/api/demo/raw', '{"name":"a"}', 'application/json')).json()).toEqual({
+      name: 'a',
+    });
+    // Bytes with NUL in them, even sent as JSON (an uploaded .json file), reach the handler.
+    const bytes = new Uint8Array([0x7b, 0x00, 0x22, 0x5c, 0x75, 0x30, 0x30, 0x30, 0x30, 0x22, 0x7d]);
+    for (const type of ['application/octet-stream', 'application/json']) {
+      const res = await send('/api/demo/upload', bytes, type);
+      expect(res.status, type).toBe(200);
+      expect(await res.json()).toEqual({ bytes: bytes.length });
+    }
+  });
+
+  it('finds the first NUL at any depth without recursion', () => {
+    expect(nulPath({ a: ['x', { b: 'y\u0000' }] })).toEqual(['a', 1, 'b']);
+    expect(nulPath(['ok', 1, null, true])).toBeNull();
+    expect(nulPath('\u0000')).toEqual([]);
+    let deep: unknown = 'end\u0000';
+    for (let i = 0; i < 200_000; i++) deep = [deep];
+    expect(nulPath(deep)).toHaveLength(200_000);
   });
 
   it('refuses to register the same route twice', () => {

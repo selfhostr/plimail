@@ -10,6 +10,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -175,8 +177,15 @@ class AgendaScreenshotTest {
 
     @Test
     fun touchTargetsAreAtLeast44() {
-        compose.setContent { PlimailTheme { AgendaScreen(base.copy(view = AgendaView.List), actions) } }
-        listOf("Accepter", "Peut-être", "Refuser", "Aujourd'hui").forEach {
+        // The planning cards open the event: its answer buttons are on the detail, the header's "Aujourd'hui" stays.
+        var detail by mutableStateOf(false)
+        compose.setContent {
+            PlimailTheme { AgendaScreen(base.copy(view = AgendaView.List, detail = if (detail) Fixtures.event("e-jeudi") else null), actions) }
+        }
+        compose.onNode(hasText("Aujourd'hui") and hasClickAction()).assertHeightIsAtLeast(48.dp)
+        detail = true
+        compose.waitForIdle()
+        listOf("Accepter", "Peut-être", "Refuser").forEach {
             compose.onNodeWithText(it).assertHeightIsAtLeast(48.dp).assertHasClickAction()
         }
     }

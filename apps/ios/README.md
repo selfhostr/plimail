@@ -22,19 +22,19 @@ joue le test UI contre `MockServer/`.
 ## Widgets
 
 L'extension `Widgets/` (cible `PlimailWidgets`, identifiant `<PLIMAIL_BUNDLE_ID>.widgets`, embarquée dans l'app)
-ajoute quatre widgets, à poser depuis l'écran d'accueil ou l'écran verrouillé (appui long › Modifier › Ajouter un
-widget › Plimail) :
+ajoute deux widgets d'agenda, petit et moyen, à poser depuis l'écran d'accueil (appui long › Modifier › Ajouter un
+widget › Plimail) ; un tap ouvre l'Agenda :
 
-- **Non lus** (petit, et écran verrouillé : rond, rectangle, ligne) : le nombre de messages non lus des boîtes de
-  réception, toutes ou une seule (appui long sur le widget › Modifier le widget › Boîte).
-- **Derniers mails** (moyen : 3, grand : 5) : les derniers non lus, expéditeur, objet et heure ; un tap ouvre le
-  message dans l'app (lien `plimail-widget://message/<compte>/<message>`, traité comme le tap d'une notification).
-  Même choix de boîte.
-- **À venir** (petit, moyen, grand, rectangle de l'écran verrouillé) : les prochains événements des 7 jours qui
-  viennent, avec l'heure, le titre et la couleur du calendrier ; un tap ouvre l'Agenda.
-- **À faire** (petit, moyen, grand, rectangle de l'écran verrouillé) : les tâches ouvertes des listes CalDAV
-  (`tasks.listLists`, `tasks.listTasks`), en retard et à échéance d'abord, avec la couleur de la liste ; les tâches
-  sans échéance peuvent être masquées (Modifier le widget). L'app relit les tâches au plus toutes les 5 minutes.
+- **Aujourd'hui** : la date dans un disque, puis les prochains événements en cartes de la couleur de leur calendrier
+  (petit : 2, à côté de la date en moyen : 3).
+- **Semaine** : les 7 prochains jours en colonnes, une barre par événement à ses heures (les événements simultanés
+  côte à côte, ceux de toute la journée dans une bande en haut), puis la carte du prochain événement (moyen : le
+  prochain et le suivant côte à côte).
+
+Un même événement présent dans deux calendriers (même UID à la même heure, ou même titre, début et fin) ne fait
+qu'une carte, coupée en diagonale dans les deux couleurs. Appui long sur le widget › Modifier le widget : les comptes
+(Tous ou Certains) et les calendriers à cocher, ceux partagés avec vous dans leur propre section ; sans calendrier
+coché, tous ceux des comptes choisis et les partagés.
 
 Les widgets ne vont jamais sur le réseau : ils lisent un instantané (`PlimailKit/Sources/PlimailWidgetData`,
 `widget-snapshot.json`) que l'app écrit dans le conteneur du groupe d'apps `group.<PLIMAIL_BUNDLE_ID>`
@@ -43,7 +43,7 @@ pendant qu'elle tourne, puis elle demande à iOS de redessiner les widgets. Avec
 notification ajoute aussi le nouveau mail à l'instantané sans attendre l'app. Le code PIN de l'app ne masque rien :
 iOS cache déjà les widgets de l'écran verrouillé quand l'iPhone est verrouillé si on le lui demande (Réglages ›
 Face ID et code). Avec Réglages › Verrouillage › « Masquer le contenu des widgets » (désactivé par défaut), les
-widgets n'affichent que les nombres, jamais un expéditeur, un objet, un événement ou une tâche. À la déconnexion,
+widgets n'affichent plus aucun événement. À la déconnexion,
 l'instantané est effacé.
 
 Le partage passe par le groupe d'apps, une capability à signer :

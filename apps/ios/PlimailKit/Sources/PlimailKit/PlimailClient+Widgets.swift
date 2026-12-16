@@ -45,17 +45,21 @@ extension PlimailClient {
             }
         }
         var events: [WidgetSnapshot.Event]?
+        var agendaCalendars = kept?.calendars
         if !hidesContent {
             let end = now.addingTimeInterval(TimeInterval(max(days, 1)) * 86_400)
             if let found = try? await self.events(from: now, to: end) {
-                let calendars = (try? await calendars()) ?? []
+                let calendars = await widgetCalendars() ?? kept?.calendars ?? []
+                agendaCalendars = calendars
                 let colors = Dictionary(calendars.map { ($0.id, $0.color) }, uniquingKeysWith: { first, _ in first })
                 let coming = found.filter { $0.end > now || ($0.end <= $0.start && $0.start >= now) }
                     .sorted { ($0.start, $0.allDay ? 0 : 1) < ($1.start, $1.allDay ? 0 : 1) }
+                // The API gives no iCalendar UID: the widgets match duplicates by title, start and end.
                 events = coming.prefix(WidgetSnapshot.eventLimit).map {
                     WidgetSnapshot.Event(
                         id: $0.id, title: $0.summary, location: $0.location, start: $0.start, end: $0.end,
-                        allDay: $0.allDay, color: $0.color ?? colors[$0.calendarId])
+                        allDay: $0.allDay, color: $0.color ?? colors[$0.calendarId] ?? nil,
+                        calendarId: $0.calendarId)
                 }
             } else {
                 events = kept?.events
@@ -71,7 +75,25 @@ extension PlimailClient {
         }
         return WidgetSnapshot(
             updatedAt: now, accounts: rows, messages: messages.sorted(by: WidgetSnapshot.newestFirst), events: events,
-            todos: todos, todosReadAt: todosReadAt, hidesContent: hidesContent, pushed: previous?.pushed ?? [])
+            calendars: agendaCalendars, todos: todos, todosReadAt: todosReadAt, hidesContent: hidesContent, pushed: previous?.pushed ?? [])
+    }
+
+    /// The calendars the agenda shows, for the widgets' configuration: the accounts' own calendars and the
+    /// subscriptions, then the accepted shares in their own section. When the full list cannot be read, the list
+    /// the agenda reads (without telling the shares apart); nil when neither can.
+    private func widgetCalendars() async -> [WidgetSnapshot.AgendaCalendar]? {
+        if let entries = try? await calendarEntries() {
+            return entries.filter { !$0.pending && ($0.visible || $0.kind == .shared) }.map {
+                WidgetSnapshot.AgendaCalendar(
+                    id: $0.id, name: $0.name, color: $0.color, accountId: $0.kind == .shared ? nil : $0.accountId,
+                    accountName: $0.kind == .shared ? nil : $0.accountName, shared: $0.kind == .shared, owner: $0.owner)
+            }
+        }
+        guard let calendars = try? await calendars() else { return nil }
+        return calendars.map {
+            WidgetSnapshot.AgendaCalendar(
+                id: $0.id, name: $0.name, color: $0.color, accountId: $0.accountId, accountName: nil, shared: false)
+        }
     }
 
     /// The open tasks of the first lists, in the widget's order; nil when the lists cannot be read. A list that

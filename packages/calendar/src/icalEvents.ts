@@ -1876,6 +1876,211 @@ export function removeOccurrence(ics: string, recurrenceId: string): string | nu
   return root.toString();
 }
 
+// ── This occurrence and the ones after it (scope `following`) ───────────────────
+
+// RFC 5545 has no "this and future" edit of a series outside iTIP's RANGE=THISANDFUTURE, which few clients
+// read. A series is split instead, as Google, Apple and Thunderbird do: the old one ends before the occurrence
+// (its RRULE gets an UNTIL), and a new series, with a UID of its own, starts at it.
+
+const msOf = (time: Time, tzid: string | null, zones: Zones): number =>
+  time.isDate ? dateToMs(isoDate(time)) : toUtcMs(time, tzid, zones);
+
+type SplitPoint = {
+  master: Component;
+  overrides: Component[];
+  b: Bounds;
+  /** The occurrence's original start, as an instant. */
+  ms: number;
+  /** That start as the series writes its DTSTART (a date, a wall clock in its zone, or UTC). */
+  slot: Time;
+  /** The start of the last occurrence before it; null when it is the first one. */
+  previous: Time | null;
+};
+
+function splitPoint(root: Component, recurrenceId: string, zones: Zones): SplitPoint {
+  const { master, overrides } = masterAndOverrides(root);
+  const b = master ? bounds(master, zones) : null;
+  if (!master || !b || !isSeries(master)) throw new CalendarNotFoundError('Occurrence not found');
+  const key = ridKey(recurrenceId, b, zones);
+  const target = typeof key === 'number' ? key : dateToMs(key);
+  const it = new ICAL.Event(master).iterator();
+  let previous: Time | null = null;
+  let n = 0;
+  for (let next = it.next(); next && ++n <= MAX_ITERATIONS; next = it.next()) {
+    if (occurrenceKey(next, b.tzid, zones) === key) {
+      return { master, overrides, b, ms: target, slot: next.clone(), previous };
+    }
+    if (msOf(next, b.tzid, zones) > target) break;
+    previous = next.clone();
+  }
+  throw new CalendarNotFoundError('Occurrence not found');
+}
+
+const valueMs = (value: unknown, tzid: string | null, zones: Zones): number | null => {
+  const time = value instanceof ICAL.Period ? value.start : value;
+  return time instanceof ICAL.Time ? msOf(time, tzid, zones) : null;
+};
+
+// Keeps the EXDATE and RDATE values on one side of the split, dropping a property left empty.
+function keepDates(master: Component, b: Bounds, zones: Zones, keep: (ms: number) => boolean): void {
+  for (const name of ['exdate', 'rdate']) {
+    for (const prop of master.getAllProperties(name)) {
+      const tz = tzidOf(prop) || b.tzid;
+      const values = prop.getValues().filter((v) => {
+        const ms = valueMs(v, tz, zones);
+        return ms === null || keep(ms);
+      });
+      if (values.length) prop.setValues(values);
+      else master.removeProperty(prop);
+    }
+  }
+}
+
+function overrideMs(o: Component, zones: Zones): number | null {
+  const prop = o.getFirstProperty('recurrence-id');
+  const rid = timeValue(prop);
+  return rid ? msOf(rid, tzidOf(prop), zones) : null;
+}
+
+// UNTIL is the start of the last occurrence kept (see setRecurrence), in the form RFC 5545 3.3.10 asks: a
+// date for a series of dates, a floating time for a floating series, else UTC.
+function untilAt(previous: Time, b: Bounds, zones: Zones): Time {
+  if (previous.isDate) return ICAL.Time.fromDateString(isoDate(previous));
+  const floating = !isUtc(b.start) && !b.tzid;
+  if (floating) {
+    const { year, month, day, hour, minute, second } = previous;
+    return newTime({ year, month, day, hour, minute, second, isDate: false });
+  }
+  return ICAL.Time.fromJSDate(new Date(toUtcMs(previous, b.tzid, zones)), true);
+}
+
+/** The series made to end before the split point. Its occurrences from there on, and what names them, go. */
+function endSeriesBefore(root: Component, p: SplitPoint, zones: Zones): void {
+  const { master, overrides, b } = p;
+  const previous = p.previous as Time;
+  const until = untilAt(previous, b, zones);
+  const untilMs = msOf(until, b.tzid, zones);
+  for (const prop of master.getAllProperties('rrule')) {
+    const rule = prop.getFirstValue();
+    if (!(rule instanceof ICAL.Recur)) continue;
+    if (rule.until && msOf(rule.until, b.tzid, zones) <= untilMs) continue;
+    // COUNT and UNTIL may not go together; every occurrence COUNT allowed before the split is still kept.
+    rule.count = null as unknown as number;
+    rule.until = until.clone();
+    prop.setValue(rule);
+  }
+  keepDates(master, b, zones, (ms) => ms < p.ms);
+  for (const o of overrides) {
+    const ms = overrideMs(o, zones);
+    if (ms !== null && ms >= p.ms) root.removeSubcomponent(o);
+  }
+  touch(master);
+}
+
+/**
+ * The series without the occurrence `recurrenceId` and the ones after it (`calendar.deleteEvent` with scope
+ * `following`): its rules end at the occurrence before, and the exclusions, extra dates and exceptions from
+ * there on are dropped. Null when the occurrence is the first: nothing is left of the resource. Throws
+ * CalendarNotFoundError for an occurrence the series does not have.
+ */
+export function truncateSeries(ics: string, recurrenceId: string): string | null {
+  const root = parseRoot(ics);
+  const zones = zonesOf(root);
+  const point = splitPoint(root, recurrenceId, zones);
+  if (!point.previous) return null;
+  endSeriesBefore(root, point, zones);
+  return root.toString();
+}
+
+// The new series of a split: the same resource, starting at the split point, with its own UID.
+function seriesFrom(root: Component, p: SplitPoint, zones: Zones, uid: string): void {
+  const { master, overrides, b } = p;
+  const startProp = master.getFirstProperty('dtstart') as Property;
+  const duration = new ICAL.Event(master).duration;
+  // Each COUNT goes on with what it had left: the occurrences of the rule before the split are spent.
+  for (const prop of master.getAllProperties('rrule')) {
+    const rule = prop.getFirstValue();
+    if (!(rule instanceof ICAL.Recur) || !rule.count) continue;
+    const it = rule.iterator(b.start);
+    let spent = 0;
+    for (let next = it.next(); next && spent <= MAX_ITERATIONS; next = it.next()) {
+      if (msOf(next, b.tzid, zones) >= p.ms) break;
+      spent++;
+    }
+    if (spent >= rule.count) master.removeProperty(prop);
+    else {
+      rule.count -= spent;
+      prop.setValue(rule);
+    }
+  }
+  const start = newTime({
+    year: p.slot.year,
+    month: p.slot.month,
+    day: p.slot.day,
+    hour: p.slot.hour,
+    minute: p.slot.minute,
+    second: p.slot.second,
+    isDate: p.slot.isDate,
+  });
+  if (isUtc(b.start)) start.zone = utcZone();
+  startProp.setValue(start);
+  if (master.hasProperty('dtend')) {
+    master.removeAllProperties('dtend');
+    const end = new ICAL.Property('dtend');
+    if (start.isDate) end.resetType('date');
+    else if (b.tzid) end.setParameter('tzid', b.tzid);
+    const endTime = start.clone();
+    endTime.addDuration(duration);
+    end.setValue(endTime);
+    master.addProperty(end);
+  }
+  keepDates(master, b, zones, (ms) => ms >= p.ms);
+  for (const o of overrides) {
+    const ms = overrideMs(o, zones);
+    if (ms !== null && ms < p.ms) root.removeSubcomponent(o);
+  }
+  const now = ICAL.Time.fromJSDate(new Date(), true);
+  for (const v of [master, ...masterAndOverrides(root).overrides]) {
+    v.updatePropertyWithValue('uid', uid);
+    v.updatePropertyWithValue('sequence', 0);
+    v.updatePropertyWithValue('created', now);
+    v.updatePropertyWithValue('dtstamp', now);
+  }
+}
+
+export type SeriesSplit = {
+  /** The old series, ending before the occurrence; same UID, SEQUENCE bumped. */
+  before: string;
+  /** The new series from the occurrence on, with the edit applied. */
+  after: string;
+  uid: string;
+};
+
+/**
+ * Applies the event form to the occurrence `recurrenceId` and the ones after it (`calendar.updateEvent` with
+ * scope `following`). The series is split at the occurrence: the old one ends before it, and a new series,
+ * with a new UID, starts there, takes the exclusions, extra dates and exceptions from there on, and gets the
+ * edit as an edit of the whole series would. Null when the occurrence is the first: the edit is then one of
+ * the whole series. Throws CalendarNotFoundError for an occurrence the series does not have.
+ */
+export function splitSeries(
+  ics: string,
+  input: EventInput,
+  { recurrenceId, asAttendee = false }: { recurrenceId: string; asAttendee?: boolean },
+): SeriesSplit | null {
+  const root = parseRoot(ics);
+  const zones = zonesOf(root, input.timezone);
+  const point = splitPoint(root, recurrenceId, zones);
+  if (!point.previous) return null;
+  const next = parseRoot(ics);
+  const nextZones = zonesOf(next, input.timezone);
+  const uid = randomUUID();
+  seriesFrom(next, splitPoint(next, recurrenceId, nextZones), nextZones, uid);
+  editSeries(next, input, recurrenceId, nextZones, { asAttendee });
+  endSeriesBefore(root, point, zones);
+  return { before: root.toString(), after: next.toString(), uid };
+}
+
 // ── Received invitations (iTIP, RFC 5546) ────────────────────────────────────
 
 // One occurrence's RECURRENCE-ID as the same string whoever wrote it: a date, or the UTC instant.

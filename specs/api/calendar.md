@@ -22,7 +22,9 @@ Source root of the old backend: `backend/src/` of the reference clone. Line numb
   wrong JSON type is a 400 even where the old code ignored or coerced it (`updateAccount { name: 5 }`,
   `updateCalendar { visible: null }`, a numeric `lang`), and a body error wins over the 404 of an unknown
   calendar or event and over the 503 of `CALDAV_READ_ONLY`. The front always sends the documented types.
-  Exceptions kept lenient on purpose: `scope` (any string) and the search `q` (length checked after the trim).
+  Exceptions kept lenient on purpose: `scope` (any string for zod; the routes refuse a value they do not know
+  with `400 { error: "Unknown scope", code: "scope_unsupported" }`) and the search `q` (length checked after the
+  trim).
   A malformed `:id` or `:eventId` is still the `404 Not found` of the old router, answered before any body
   error. An attendee that is not an object with a string `email` is `400 Invalid attendee address` (code
   `bad_attendee`), as in the old route, not `Invalid attendees`.
@@ -599,8 +601,10 @@ Errors: 404. Source: none in the old backend (new route).
 calls it after `createEvent`/`updateEvent` only when the reminders do not fit in `reminderMinutes` (several,
 or an absolute one), or when the event had several before.
 
-Body: `reminders` (array of at most 5 `Reminder`, required; `[]` removes them all), `scope` (`this` or anything
-else for the whole series), `recurrenceId` (string or null, required for scope `this`).
+Body: `reminders` (array of at most 5 `Reminder`, required; `[]` removes them all), `scope` (`this`, or `all` or
+absent for the whole series; anything else, `following` included, is 400 `scope_unsupported` before anything is
+written: after a `following` edit the occurrences are the new series', set with `all` on it), `recurrenceId`
+(string or null, required for scope `this`).
 
 - Replaces the editable VALARMs (as listed by `calendar.getEventReminders`) of the series, or with scope `this`
   of one occurrence: its override, made from the series as `calendar.updateEvent` would (same start and
@@ -659,11 +663,27 @@ not the user's (or is ignored) 404 `Calendar not found` (INV-24). Source: none i
 `PATCH /api/calendar/events/:eventId`. Auth: session. Partial update: only sent fields change.
 
 Body: the fields of `calendar.createEvent` (all optional; `start` and `end` go together, via `allDay`), plus
-`scope` (`this` or `all`, anything else is `all`), `recurrenceId` (required for scope `this`, with `start`/`end`),
-`calendarId` (move to another calendar of the same account).
+`scope` (`this`, `following`, or `all` or absent; anything else is 400 `scope_unsupported`, nothing written),
+`recurrenceId` (required for scopes `this` and `following`, with `start`/`end` for `this`), `calendarId` (move to
+another calendar of the same account).
 
 - Scope `this`: edits one occurrence by writing or updating a RECURRENCE-ID override. Without `recurrenceId` or
   `start`: 400 `Editing one occurrence needs its id and dates`. Cannot be combined with a move: 400.
+- Scope `following`: the occurrence and the ones after it. The series is split there (RFC 5545 has no
+  "this and future" edit that clients read): the old resource keeps its UID and ends before the occurrence
+  (every RRULE gets an `UNTIL` at the start of the last occurrence kept, replacing `COUNT`; written as a date,
+  a floating time or UTC as RFC 5545 3.3.10 asks; the EXDATEs, RDATEs and overrides from the occurrence on are
+  dropped; SEQUENCE bumped), and a new resource with a new UID starts at the occurrence's original slot, keeps
+  what is left of each `COUNT`, takes those EXDATEs, RDATEs and overrides, and gets the edit as scope `all`
+  would (moving its start shifts it and them on its own wall clock). The new resource is created first
+  (`If-None-Match: *`, in the target calendar for a move), then the old one is written with `If-Match`; if that
+  fails (409 `conflict`...) the new one is deleted again. Response 200 adds `eventId`, the new series'. When the
+  occurrence is the first one, the following ones are the whole series: it is edited as scope `all`, and no
+  `eventId` is returned. Without `recurrenceId`: 400 `Editing the following occurrences needs the id of the
+  first`; an occurrence the series does not have (or an excluded one): 404 `Occurrence not found`. An attendee's
+  copy cannot be split: 403 `not_organizer_time`. Mails: `REQUEST` of the shortened series (kind `update`) to
+  its attendees, and of the new series to its attendees (kind `update` for those already invited, `invite` for
+  the added ones).
 - Scope `all`: edits the series; moving the start shifts the series and keeps its exceptions and exclusions
   (re-sent if the server dropped them, `putKeepingMarkers`).
 - Move: 404 `Calendar not found`; 403 read-only target; 400 `An event cannot move to a calendar on another
@@ -684,15 +704,20 @@ answering, so the front's refetch shows the server's version. Source: `routes/ca
 
 ## calendar.deleteEvent
 
-`DELETE /api/calendar/events/:eventId?scope=all|this&recurrenceId=<id>`. Auth: session.
+`DELETE /api/calendar/events/:eventId?scope=all|this|following&recurrenceId=<id>`. Auth: session.
 
-`scope` other than `this` is treated as `all`. Scope `this` needs `recurrenceId` matching the shape above, else
-400 `Invalid occurrence`; it adds an EXDATE (or marks the override CANCELLED) and keeps the series; if that
-leaves no occurrence the resource is deleted. The **body is optional JSON** (the front sends it on DELETE):
+`scope` absent or `all` deletes the resource; any value other than `all`, `this` and `following` is 400
+`scope_unsupported` and nothing is written. Scopes `this` and `following` need `recurrenceId` matching the shape
+above, else 400 `Invalid occurrence`. `this` adds an EXDATE (or marks the override CANCELLED) and keeps the
+series; if that leaves no occurrence the resource is deleted. `following` ends the series before the occurrence,
+as the split of `calendar.updateEvent` does to the old series (UNTIL, later EXDATEs, RDATEs and overrides
+dropped, SEQUENCE bumped), written with `If-Match`; when the occurrence is the first the resource is deleted. An
+occurrence the series does not have: 404 `Occurrence not found`. The **body is optional JSON** (the front sends it on DELETE):
 `timezone`, `lang`, `mailLabels` for the cancellation mail; an invalid `timezone` gives 400 `Invalid time zone`.
 
 Response 200 `{ "ok": true, ...mail result }`. The organizer's attendees get a `CANCEL` (for scope `this`, only
-that occurrence's cancel object). Errors: 404 `Event not found`; 403 `read_only`; 409 `conflict`; 502; 503
+that occurrence's cancel object; for scope `following` with occurrences left, a `REQUEST` of the shortened
+series, kind `update`, which every client reads, rather than a `CANCEL` with `RANGE=THISANDFUTURE`). Errors: 404 `Event not found`; 403 `read_only`; 409 `conflict`; 502; 503
 `caldav_read_only` (checked first, see [Calendar writes switched off](#calendar-writes-switched-off-caldav_read_only)).
 The deletion is guarded by `If-Match`; a 404/410 from the server is treated as already deleted.
 Source: `routes/calendar.js` 715-768.
@@ -937,9 +962,8 @@ before the length check: `429 { error }` with `Retry-After`.
 ## calendar.recurrenceSupport
 
 `GET /api/calendar/recurrence-support`, session required. What the server writes of the recurrence the web can
-edit: `{ rules: true, following: false, exceptions: true }`. `following` is false: "this event and the ones
-after it" is not implemented, so a client must not send `scope: 'following'` (`calendar.updateEvent` and
-`calendar.deleteEvent` read any scope other than `this` as the whole series). A 404 reads as nothing.
+edit: `{ rules: true, following: true, exceptions: true }`. `following`: `calendar.updateEvent` and
+`calendar.deleteEvent` take `scope: 'following'` ("this event and the ones after it"). A 404 reads as nothing.
 
 ## calendar.getEventRecurrence
 

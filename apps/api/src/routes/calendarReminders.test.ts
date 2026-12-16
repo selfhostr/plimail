@@ -157,6 +157,21 @@ describe('reminders of one event', () => {
     ]);
   });
 
+  it('refuses a scope other than this or all', async () => {
+    const { eventId } = await withEvent(['RRULE:FREQ=DAILY;COUNT=3']);
+    const before = kit.deps.calendar.seen.filter((r) => r.method === 'PUT').length;
+    for (const scope of ['following', 'series']) {
+      const res = await kit.call('PUT', `/api/calendar/events/${eventId}/reminders`, {
+        reminders: [{ kind: 'relative', minutes: 60 }],
+        scope,
+        recurrenceId: '2099-03-02T09:00:00Z',
+      });
+      expect(res.status).toBe(400);
+      expect(await json(res)).toEqual({ error: 'Unknown scope', code: 'scope_unsupported' });
+    }
+    expect(kit.deps.calendar.seen.filter((r) => r.method === 'PUT').length).toBe(before);
+  });
+
   it('refuses a bad body, a read-only calendar, a moved server version and calendar writes off', async () => {
     const { eventId, href } = await withEvent();
     const path = `/api/calendar/events/${eventId}/reminders`;

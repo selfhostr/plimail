@@ -1,24 +1,26 @@
-// PushStore and the notifier against a PostgreSQL holding the production schema.
-// Skipped unless PLIMAIL_TEST_DATABASE_URL is set. Creates its own user and account and removes them.
+// PushStore and the notifier of @plimail/push against a real PostgreSQL holding the production schema: the
+// dump plus our migrations (createTestDb), so the tables they add (account_notification_folders) are there.
+// Skipped unless PLIMAIL_TEST_DATABASE_URL is set; the Lab workflow sets it. See test/README.md.
 import { randomUUID } from 'node:crypto';
-import { createDb, createLogger } from '@plimail/core';
+import { createLogger } from '@plimail/core';
+import { createNewMailNotifier, MAX_PUSH_SUBSCRIPTIONS, PushStore } from '@plimail/push';
 import { afterAll, describe, expect, it } from 'vitest';
-import { createNewMailNotifier } from '../src/notify.ts';
-import { MAX_PUSH_SUBSCRIPTIONS, PushStore } from '../src/store.ts';
+import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
 
-const url = process.env.PLIMAIL_TEST_DATABASE_URL;
+const url = testDatabaseUrl();
+// Top-level await: the database is needed while the suite is being declared. Skipped without a server.
+const testDb: TestDb = url ? await createTestDb() : ({} as TestDb);
 
 describe.skipIf(!url)('push store (postgres)', () => {
   const log = createLogger({ logLevel: 'silent' });
-  const { db, pool } = createDb({ databaseUrl: url as string }, log);
+  const { db } = testDb;
   const store = new PushStore(db);
   const userId = randomUUID();
   const accountId = randomUUID();
   const stamp = userId.slice(0, 8);
 
   afterAll(async () => {
-    await db.deleteFrom('users').where('id', '=', userId).execute(); // cascades to accounts, messages, subscriptions
-    await pool.end();
+    await testDb.close();
   });
 
   it('upserts, lists, refreshes keys and removes subscriptions', async () => {

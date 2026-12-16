@@ -8,8 +8,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --passWithNoTests",
-    "test:db": "vitest run --config vitest.db.config.ts"
+    "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
     "@noble/post-quantum": "0.7.1",

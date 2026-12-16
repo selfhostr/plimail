@@ -818,6 +818,8 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   carddav_cards: 'cache of remote address books: resynced',
   calendar_public_links: 'public links are made again',
   calendar_subscription_events: 'copy of the subscribed feeds: fetched again from their address',
+  calendar_event_search: 'search text of the events: rewritten by its trigger as the restore inserts them',
+  calendar_reminder_pushes: 'reminders this instance already pushed (send guard, pruned after two days)',
   secure_messages: 'removed feature',
   secure_message_replies: 'removed feature',
   ai_conversations: 'chat history of the assistant: private to each user, not part of a backup',

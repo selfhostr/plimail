@@ -42,13 +42,16 @@ failing quietly.
 ```yml
 services:
   plimail:
-    image: ghcr.io/selfhostr/plimail:latest   # or codefloe.com/selfhostr/plimail:latest
+    image: ghcr.io/selfhostr/plimail:latest # or codefloe.com/selfhostr/plimail:latest
     restart: unless-stopped
+    # On stop, plimail first delivers the sends still held for undo: Docker's 10 s default can cut it off.
+    stop_grace_period: 30s
     env_file: .env
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
     ports:
-      - '127.0.0.1:3000:3000'
+      - "127.0.0.1:3000:3000"
 
   postgres:
     image: postgres:16
@@ -59,9 +62,17 @@ services:
       POSTGRES_DB: plimail
     volumes:
       - ./pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U plimail -d plimail"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 ```
 
-And a `.env` file next to it:
+The full example, with a read-only container and its own health check, is
+[docker-compose.example.yml](docker-compose.example.yml).
+
+And a `.env` file next to your docker-compose.yml:
 
 ```bash
 SESSION_SECRET=   # openssl rand -hex 32

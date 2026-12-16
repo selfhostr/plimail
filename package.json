@@ -1,5 +1,6 @@
 {
   "name": "plimail",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.25.1",
@@ -14,6 +15,7 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "check": "biome check . && turbo run typecheck test --affected",
+    "licenses:check": "node scripts/licenses.mjs check",
     "lab:up": "docker compose -f lab/compose.yml up -d --wait",
     "lab:down": "docker compose -f lab/compose.yml down -v",
     "lab:testdb": "scripts/lab-testdb.sh",

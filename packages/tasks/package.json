@@ -1,5 +1,6 @@
 {
   "name": "@plimail/tasks",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "exports": {

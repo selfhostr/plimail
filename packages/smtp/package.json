@@ -1,5 +1,6 @@
 {
   "name": "@plimail/smtp",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "exports": {

@@ -1,5 +1,6 @@
 {
   "name": "@plimail/e2e-api-soak",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {

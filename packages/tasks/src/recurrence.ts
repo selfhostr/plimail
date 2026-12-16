@@ -2,8 +2,8 @@
 // (or, for clients that write none, its DUE): completing the current instance moves the series on
 // to its next instance, rather than closing every instance at once. So the anchor moves to the next
 // instance the RRULE, RDATE and EXDATE give, the other date keeps its distance to it (the instance
-// duration, 3.8.5.3), and the task goes back to NEEDS-ACTION. A COUNT is decremented, as the series
-// now starts one instance later. With no next instance, the task is completed for good.
+// duration, 3.8.5.3), and the task goes back to NEEDS-ACTION. A COUNT loses the instances the series
+// moved past, as it now starts later. With no next instance, the task is completed for good.
 //
 // The next instance follows the current one, not the completion date: a daily task completed three
 // days late is due the day after its previous due date, as every instance has to be done.
@@ -11,6 +11,7 @@
 import ICAL from 'ical.js';
 import {
   guard,
+  guardedIterator,
   keepsToRule,
   NEVER_TEXT,
   nextInstance,
@@ -39,6 +40,20 @@ export type CompletionResult = {
 };
 
 const utcNow = (now: Date): Time => ICAL.Time.fromJSDate(now, true);
+
+// The instances of `rule` started at `anchor` that come before `next`, the anchor itself included.
+// The walk to `next` already ran under the rule budget and ended there, so this one ends too.
+function passedInstances(rule: InstanceType<typeof ICAL.Recur>, anchor: Time, next: Time): number {
+  try {
+    const it = guardedIterator(withHorizon(rule, anchor), anchor, ruleBudget());
+    let n = 0;
+    for (let t = it.next(); t && t.compare(next) < 0; t = it.next()) n++;
+    return n;
+  } catch (err) {
+    if (err instanceof RecurrenceRuleError) throw err;
+    throw new RecurrenceRuleError(NEVER_TEXT, { cause: err });
+  }
+}
 
 /** The task in `ics`, completed at `now`: a recurring one moves to its next instance. */
 export function completeTask(ics: string, now: Date = new Date()): CompletionResult {
@@ -112,14 +127,21 @@ export function completeTask(ics: string, now: Date = new Date()): CompletionRes
     if (other.isDate) moved.isDate = true;
     otherProp.setValue(moved);
   }
-  anchorProp.setValue(next);
-  if (rruleProp) {
-    const rule = rruleProp.getFirstValue() as InstanceType<typeof ICAL.Recur>;
-    if (rule.count) {
-      rule.count -= 1;
-      rruleProp.setValue(rule);
+  // A COUNT loses every instance the series moved past, the ones an EXDATE hides included: COUNT
+  // counts the instances of the rule, before EXDATE removes some (RFC 5545 3.8.5.3). A rule with none
+  // left goes, the task then only has what its RDATEs give.
+  for (const p of todo.getAllProperties('rrule')) {
+    const rule = p.getFirstValue() as InstanceType<typeof ICAL.Recur>;
+    if (!rule.count) continue;
+    const left = rule.count - passedInstances(rule, anchor, next);
+    if (left > 0) {
+      rule.count = left;
+      p.setValue(rule);
+    } else {
+      todo.removeProperty(p);
     }
   }
+  anchorProp.setValue(next);
   todo.updatePropertyWithValue('status', 'NEEDS-ACTION');
   todo.removeAllProperties('completed');
   todo.removeAllProperties('percent-complete');

@@ -15,9 +15,11 @@ type Timezone = InstanceType<typeof ICAL.Timezone>;
 type Recur = InstanceType<typeof ICAL.Recur>;
 type RecurParts = Record<string, (string | number)[] | undefined>;
 
-// Expansion walks a series from its first occurrence, so this has to cover a daily series of
-// decades. The walk gives the event loop back as it goes (expandResourceAsync) and the work behind
-// it is bounded in steps below, so the cap is about correctness, not about a hostile calendar.
+// Occurrences walked for one series in one window. The walk starts near the window, not at DTSTART
+// (seriesIterator), so a series of decades costs what its window holds; only the series that cannot
+// be moved on (a COUNT with BYxxx parts, several RRULEs) walk from their first occurrence. The walk
+// gives the event loop back as it goes (expandResourceAsync) and the work behind it is bounded in
+// steps below, so the cap is about correctness, not about a hostile calendar.
 export const MAX_ITERATIONS = 20000;
 // resourceInfo only needs where a series ends, which it walks for at most this many occurrences.
 const RANGE_SCAN_LIMIT = 1000;
@@ -312,39 +314,6 @@ const rulesOf = (vevent: Component): Recur[] =>
     .map((p) => p.getFirstValue())
     .filter((r): r is Recur => r instanceof ICAL.Recur);
 
-/**
- * Where to start walking a series so that a window far from its start does not cost one step per occurrence
- * since DTSTART (ical.js cannot seek: a daily series from 2018 is 3 000 steps, 100 ms, per window). A rule
- * that repeats DAILY or WEEKLY, with no COUNT, looks the same shifted by whole multiples of 7 x INTERVAL
- * days, so the walk can begin that far on, a week or more before the window; the days of the first week
- * before the new DTSTART, which a shifted BYDAY would miss, are all before the window too. Anything else
- * (COUNT, RDATE, months, years, several rules) starts at DTSTART as before.
- */
-function seekStart(master: Component, fromMs: number, duration: number): Time | undefined {
-  const rules = rulesOf(master);
-  const rule = rules[0];
-  if (rules.length !== 1 || !rule || master.hasProperty('rdate') || rule.count) return undefined;
-  if (rule.freq !== 'DAILY' && rule.freq !== 'WEEKLY') return undefined;
-  const dtstart = master.getFirstPropertyValue('dtstart');
-  if (!(dtstart instanceof ICAL.Time)) return undefined;
-  const period = 7 * Math.max(1, rule.interval || 1);
-  const wallMs = Date.UTC(
-    dtstart.year,
-    dtstart.month - 1,
-    dtstart.day,
-    dtstart.hour,
-    dtstart.minute,
-    dtstart.second,
-  );
-  // 8 days of margin: a time zone offset, the length of the occurrence, and the week BYDAY is read in.
-  const days = Math.floor((fromMs - duration - 8 * DAY_MS - wallMs) / DAY_MS);
-  const shift = Math.floor(days / period) * period;
-  if (shift <= 0) return undefined;
-  const start = dtstart.clone();
-  start.adjust(shift, 0, 0, 0);
-  return start;
-}
-
 // The end of a series' last occurrence: read from UNTIL where every rule has one, walked for only a
 // short COUNT. Null for a series that never ends or would take too long to walk, which only makes
 // its row match more date ranges.
@@ -544,7 +513,7 @@ export type ExpandOptions = {
   floatingTz?: string | null;
   /** Stop once this many occurrences are found. */
   limit?: number;
-  /** Occurrences a series may produce before it is cut off. Defaults to MAX_ITERATIONS. */
+  /** Occurrences a series may walk for one window before it is cut off. Defaults to MAX_ITERATIONS. */
   maxIterations?: number;
   /** Told when a series stops expanding at `maxIterations`. */
   onWarning?: (message: string) => void;
@@ -587,6 +556,118 @@ export async function expandResourceAsync(
     if (r.done) return r.value;
     await pause();
   }
+}
+
+// ── Starting a series near a window ──────────────────────────────────────────
+
+const UNIT_SECONDS: Record<string, number> = {
+  SECONDLY: 1,
+  MINUTELY: 60,
+  HOURLY: 3600,
+  DAILY: 86400,
+  WEEKLY: 7 * 86400,
+};
+
+// The shortest a period of a frequency lasts, for turning a distance into a number of periods.
+const minPeriodMs = (freq: string): number =>
+  freq === 'MONTHLY' ? 28 * DAY_MS : freq === 'YEARLY' ? 365 * DAY_MS : (UNIT_SECONDS[freq] ?? 0) * 1000;
+
+// `start` moved on by `n` periods of `freq` on its wall clock, the way ical.js steps a rule: whole
+// seconds to weeks, or whole months and years landing on the same day of the month. Null when that
+// day does not exist in the month reached (the 31st, 29 February).
+function stepWall(start: Time, freq: string, n: number): Time | null {
+  const t = start.clone();
+  if (freq === 'MONTHLY' || freq === 'YEARLY') {
+    const months = t.year * 12 + t.month - 1 + (freq === 'YEARLY' ? 12 * n : n);
+    const year = Math.floor(months / 12);
+    const month = (months % 12) + 1;
+    if (t.day > ICAL.Time.daysInMonth(month, year)) return null;
+    t.year = year;
+    t.month = month;
+    return t;
+  }
+  const unit = UNIT_SECONDS[freq];
+  if (!unit) return null;
+  const d = new Date(Date.UTC(t.year, t.month - 1, t.day, t.hour, t.minute, t.second) + n * unit * 1000);
+  t.year = d.getUTCFullYear();
+  t.month = d.getUTCMonth() + 1;
+  t.day = d.getUTCDate();
+  if (!t.isDate) {
+    t.hour = d.getUTCHours();
+    t.minute = d.getUTCMinutes();
+    t.second = d.getUTCSeconds();
+  }
+  return t;
+}
+
+// True when a rule gives exactly one instance per period, the first at DTSTART: no BYxxx part, and a
+// DTSTART day every month (or year) has. Only then is a COUNT consumed one per period skipped.
+function onePerPeriod(rule: Recur, start: Time): boolean {
+  if (Object.values(rule.parts as RecurParts).some((v) => v?.length)) return false;
+  if (rule.freq === 'MONTHLY') return start.day <= 28;
+  if (rule.freq === 'YEARLY') return !(start.month === 2 && start.day === 29);
+  return true;
+}
+
+type Expansion = InstanceType<typeof ICAL.RecurExpansion>;
+
+/**
+ * The occurrences of a series in order, starting near `fromMs` rather than at DTSTART: a series of
+ * decades is not walked from its first occurrence to reach this month. A single RRULE is moved on by
+ * whole periods of its INTERVAL, on the wall clock and keeping what ical.js reads from DTSTART (time
+ * of day, weekday, day and month), to the last start whose occurrence still ends before the window;
+ * that leaves every instance from there on as the full walk gives it, whatever the BYxxx parts,
+ * UNTIL, BYSETPOS or WKST. The walk may give that start itself first, before the window. A COUNT is
+ * only skipped where each period holds exactly one instance; other COUNT rules, several RRULEs and
+ * RDATE-only series walk from DTSTART. RDATE and EXDATE are kept by the expansion either way.
+ */
+function seriesIterator(
+  master: Component,
+  b: Bounds,
+  zones: Zones,
+  fromMs: number,
+): { it: Expansion; skipped: boolean } {
+  const walk = () => ({ it: new ICAL.Event(master).iterator(), skipped: false });
+  const rules = rulesOf(master);
+  if (rules.length !== 1) return walk();
+  const rule = rules[0] as Recur;
+  const freq = String(rule.freq);
+  const interval = Math.max(1, rule.interval || 1);
+  const periodMs = minPeriodMs(freq) * interval;
+  if (!periodMs || (b.start.isDate && minPeriodMs(freq) < DAY_MS)) return walk();
+  if (rule.count && !onePerPeriod(rule, b.start)) return walk();
+  const duration = b.endMs - b.startMs;
+  // An occurrence at or after this start can overlap the window (see `overlaps`).
+  const limitMs = fromMs - (b.allDay ? DAY_MS : 0) - duration - 1;
+  const reach = limitMs - b.startMs;
+  if (reach <= 2 * periodMs) return walk();
+  let k = Math.floor(reach / periodMs);
+  if (rule.count) k = Math.min(k, rule.count - 1);
+  // The estimate uses the shortest period and the UTC clock: step back while the start lands on a day
+  // the month lacks, or an offset change (DST, a zone moving) puts it inside the window.
+  for (let tries = 0; k > 0 && tries < 64; tries++) {
+    const start = stepWall(b.start, freq, k * interval);
+    if (!start) {
+      k -= 1;
+      continue;
+    }
+    const startMs = start.isDate ? dateToMs(isoDate(start)) : toUtcMs(start, b.tzid, zones);
+    if (startMs > limitMs) {
+      k -= Math.max(1, Math.ceil((startMs - limitMs) / periodMs));
+      continue;
+    }
+    if (!rule.count) return { it: new ICAL.Event(master).iterator(start), skipped: true };
+    // The instances before `start` are k of the COUNT: the series from there holds the rest.
+    const it = new ICAL.Event(master).iterator(start);
+    const left = rule.clone();
+    left.count = rule.count - k;
+    const ruleIt = left.iterator(start);
+    ruleIt.next();
+    // ruleIterators is public in ical.js but typed private; the expansion made one per RRULE.
+    (it as unknown as { ruleIterators: unknown[] }).ruleIterators = [ruleIt];
+    return { it, skipped: true };
+  }
+  return walk();
 }
 
 // Yields once per occurrence walked, returns the occurrences.
@@ -676,7 +757,7 @@ function* expansion(
     }
   }
   const { recurrence, custom } = seriesRule;
-  const it = new ICAL.Event(master).iterator(seekStart(master, fromMs, duration));
+  const { it } = seriesIterator(master, b, zones, fromMs);
   let n = 0;
   for (let next = it.next(); next; next = it.next()) {
     if (++n > maxIterations) {
@@ -1325,7 +1406,8 @@ function assertOccurs(
   zones: Zones,
 ): asserts master is Component {
   if (!master || !b) throw new CalendarNotFoundError('Occurrence not found');
-  const it = new ICAL.Event(master).iterator();
+  // Walked from near the occurrence, so one years into an old series is still found.
+  const { it } = seriesIterator(master, b, zones, typeof key === 'number' ? key : dateToMs(key));
   let n = 0;
   for (let next = it.next(); next && ++n <= MAX_ITERATIONS; next = it.next()) {
     const k = next.isDate ? isoDate(next) : toUtcMs(next, b.tzid, zones);

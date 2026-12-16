@@ -25,7 +25,7 @@ import type { WsHub } from './ws/hub.ts';
 /** Settings of apps/api that are not in @plimail/core's Config (they are web concerns). */
 export type ApiConfig = {
   sessionSecret: string;
-  /** `APP_URL`: the public origin. The WebSocket accepts browser connections from it only. */
+  /** `APP_URL` as its origin (`https://host[:port]`, no trailing slash). The WebSocket accepts browsers from it only. */
   appUrl: string | null;
   /** CORS origin: `FRONTEND_URL`, else `APP_URL`, else the Vite dev server. */
   corsOrigin: string;
@@ -36,7 +36,7 @@ export type ApiConfig = {
   /** `TRUST_PROXY_FROM`: `X-Forwarded-For` is read only from a socket in these addresses or ranges (all if empty). */
   trustProxyFrom?: readonly string[];
   production: boolean;
-  /** `FRONTEND_URL` as given (the Vite dev server); passkeys also accept its origin on the same host. */
+  /** `FRONTEND_URL` as its origin (the Vite dev server); passkeys also accept it on the same host. */
   frontendUrl: string | null;
   /** `ENCRYPTION_KEY` (64 hex): TOTP secrets and the system email password are stored encrypted with it. */
   encryptionKey: string;

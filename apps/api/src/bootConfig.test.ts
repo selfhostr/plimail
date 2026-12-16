@@ -18,8 +18,8 @@ import {
 import { PUSH_DISABLED_BOOT_LINE } from './push/guard.ts';
 import { SIEVE_READ_ONLY_BOOT_LINE } from './sieve/readOnly.ts';
 
-const SESSION_SECRET = 's'.repeat(40);
-const ENCRYPTION_KEY = 'ab'.repeat(32);
+const SESSION_SECRET = 'session-secret-0123456789abcdefghij';
+const ENCRYPTION_KEY = '0123456789abcdef'.repeat(4);
 const HEALTH_TOKEN = 'h'.repeat(32);
 const valid = {
   SESSION_SECRET,
@@ -97,6 +97,66 @@ describe('readBootConfig', () => {
   it('does not need APP_URL outside production', () => {
     expect(issuesOf({ ...valid, NODE_ENV: 'development', APP_URL: undefined })).toEqual([]);
   });
+
+  it.each([
+    ['no scheme', 'secret-host.test', /^APP_URL must be an absolute http\(s\) URL/],
+    ['a path', 'https://secret-host.test/mail', /^APP_URL must be an origin only/],
+    ['plain http in production', 'http://secret-host.test', /^APP_URL must be https in production/],
+  ])('refuses an APP_URL with %s, without echoing it', (_name, value, expected) => {
+    const issues = issuesOf({ ...valid, APP_URL: value });
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatch(expected);
+    expect(issues[0]).not.toContain('secret-host');
+  });
+
+  it('counts a blank APP_URL as missing in production', () => {
+    expect(issuesOf({ ...valid, APP_URL: '  ' })).toEqual([APP_URL_REQUIRED]);
+  });
+
+  it('keeps the origin of APP_URL, the one the WebSocket compares', () => {
+    expect(readBootConfig({ ...valid, APP_URL: 'https://Mail.Example.test/' }).api.appUrl).toBe(
+      'https://mail.example.test',
+    );
+  });
+
+  it('accepts plain http on localhost in production (the image smoke test)', () => {
+    expect(issuesOf({ ...valid, APP_URL: 'http://127.0.0.1:3000' })).toEqual([]);
+  });
+
+  it('refuses the optional variables other modules would drop without a word', () => {
+    const issues = issuesOf({
+      ...valid,
+      IMAP_IDLE_PROBE_SECONDS: 'thirty',
+      IMAP_SHARED_CONNECTIONS: 'flase',
+      BACKUP_MAX_BYTES: '50MB',
+      FRONTEND_URL: 'localhost:5173',
+    });
+    expect(issues.map((l) => l.split(' ')[0])).toEqual([
+      'FRONTEND_URL',
+      'BACKUP_MAX_BYTES',
+      'IMAP_SHARED_CONNECTIONS',
+      'IMAP_IDLE_PROBE_SECONDS',
+    ]);
+  });
+
+  it('refuses weak or shared secrets in production, without a value', () => {
+    const issues = issuesOf({ ...valid, ENCRYPTION_KEY: '0'.repeat(64), SESSION_SECRET: ENCRYPTION_KEY });
+    expect(issues).toEqual([
+      'ENCRYPTION_KEY is one repeated character (an all-zero key, for instance): generate one with openssl rand -hex 32',
+    ]);
+    const same = issuesOf({ ...valid, SESSION_SECRET: ENCRYPTION_KEY });
+    expect(same).toEqual([
+      'SESSION_SECRET and ENCRYPTION_KEY are the same value: give each its own (generate one with openssl rand -hex 32)',
+    ]);
+    expect(same.join()).not.toContain(ENCRYPTION_KEY);
+  });
+
+  it('only warns about weak secrets outside production', () => {
+    const boot = readBootConfig({ ...valid, NODE_ENV: 'development', ENCRYPTION_KEY: '0'.repeat(64) });
+    expect(boot.warnings).toEqual([
+      'ENCRYPTION_KEY is one repeated character (an all-zero key, for instance): generate one with openssl rand -hex 32',
+    ]);
+  });
 });
 
 describe('readBootConfig push relay', () => {
@@ -158,6 +218,21 @@ describe('runConfigCheck', () => {
 
   it('prints one line and returns 0 when the configuration is valid', () => {
     expect(run(valid)).toEqual({ code: 0, out: ['config ok'], err: '' });
+  });
+
+  it('prints the warnings of the boot config and still passes', () => {
+    expect(run({ ...valid, PLIMAIL_BODY_BACKFILL: 'yes' })).toEqual({
+      code: 0,
+      out: ['config ok'],
+      err: 'warning: PLIMAIL_BODY_BACKFILL is read as off (only 1 or true turn it on)',
+    });
+  });
+
+  it('fails on an APP_URL with a path, the one that would refuse every WebSocket', () => {
+    const r = run({ ...valid, APP_URL: 'https://mail.example.test/app' });
+    expect(r.code).toBe(1);
+    expect(r.out).toEqual([]);
+    expect(r.err).toMatch(/APP_URL must be an origin only/);
   });
 
   it('returns 1 with the messages and never a secret value', () => {
@@ -231,7 +306,10 @@ describe('cutover mode', () => {
     const r = run({ ...valid, [name]: 'Yes-secret-ish' }, 'cutover');
     expect(r.code).toBe(1);
     expect(r.out).toEqual([]);
-    expect(r.err).toMatch(/^Not ready for the cutover:\n {2}- /);
+    // A value that is no switch word is a warning first: the safeguard stays on, as documented.
+    expect(r.err).toMatch(
+      new RegExp(`^warning: ${name} is read as on .*\nNot ready for the cutover:\n {2}- `),
+    );
     expect(r.err).toContain(name);
     expect(r.err).not.toContain('Yes-secret-ish');
   });

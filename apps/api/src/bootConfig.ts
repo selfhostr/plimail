@@ -5,8 +5,9 @@ import { type Config, ConfigError, parseConfig } from '@plimail/core';
 import { loadPushRelay, loadVapid, type PushRelay } from '@plimail/push';
 import { type AiConfig, aiConfigFromEnv } from './ai/config.ts';
 import { shadowGuardLines } from './bootGuards.ts';
-import { apiConfigFromEnv, envFlag } from './config.ts';
+import { ApiConfigError, apiConfigFromEnv, envFlag } from './config.ts';
 import type { ApiConfig } from './env.ts';
+import { optionalFindings, secretFindings } from './envChecks.ts';
 import { unknownEnvWarnings } from './knownEnv.ts';
 import { type OAuthClients, oauthClientsFromEnv } from './oauth/tokens.ts';
 import { type SystemInfo, systemInfoFromEnv } from './systemInfo.ts';
@@ -26,15 +27,23 @@ export type BootConfig = {
   shadowGuards: string[];
   /** The AI assistant's providers and limits (`AI_*`); no provider: off. */
   ai: AiConfig;
+  /**
+   * What is valid but worth a word: a switch read by its old rule, a weak secret outside production. The boot
+   * logs them, `--check-config` prints them as `warning:` lines. Never values.
+   */
+  warnings: string[];
 };
 
 /** Thrown by `readBootConfig` with every problem found, never with a value. */
 export class BootConfigError extends Error {
   override name = 'BootConfigError';
   readonly issues: string[];
-  constructor(issues: string[]) {
+  /** The warnings of the same run (see `BootConfig.warnings`). */
+  readonly warnings: string[];
+  constructor(issues: string[], warnings: string[] = []) {
     super(`Invalid configuration:\n${issues.map((l) => `  - ${l}`).join('\n')}`);
     this.issues = issues;
+    this.warnings = warnings;
   }
 }
 
@@ -61,10 +70,11 @@ export function readBootConfig(env: Record<string, string | undefined>): BootCon
   try {
     api = apiConfigFromEnv(env, config?.sessionSecret ?? '', config?.encryptionKey ?? '');
   } catch (err) {
-    issues.push(message(err));
+    if (err instanceof ApiConfigError) issues.push(...err.issues);
+    else issues.push(message(err));
   }
   // Read from the environment the way apiConfigFromEnv does, so it is reported even when that one threw.
-  if (env.NODE_ENV === 'production' && !env.APP_URL) issues.push(APP_URL_REQUIRED);
+  if (env.NODE_ENV === 'production' && !env.APP_URL?.trim()) issues.push(APP_URL_REQUIRED);
   let system: SystemInfo | undefined;
   try {
     system = systemInfoFromEnv(env);
@@ -87,10 +97,20 @@ export function readBootConfig(env: Record<string, string | undefined>): BootCon
   } catch (err) {
     issues.push(message(err));
   }
+  const warnings: string[] = [];
+  const optional = optionalFindings(env);
+  issues.push(...optional.issues);
+  warnings.push(...optional.warnings);
+  // Only once the secrets have the right form, so a short secret is not reported twice.
+  if (config) {
+    const secrets = secretFindings(env, env.NODE_ENV === 'production');
+    issues.push(...secrets.issues);
+    warnings.push(...secrets.warnings);
+  }
   const oauth = oauthClientsFromEnv(env);
   const shadowGuards = shadowGuardLines(env);
-  if (issues.length > 0 || !config || !api || !system || !ai) throw new BootConfigError(issues);
-  return { config, api, system, oauth, pushRelay, shadowGuards, ai };
+  if (issues.length > 0 || !config || !api || !system || !ai) throw new BootConfigError(issues, warnings);
+  return { config, api, system, oauth, pushRelay, shadowGuards, ai, warnings };
 }
 
 /** The shadow-run safeguards, in the order of `the cutover gates`. Every one fails closed. */
@@ -179,7 +199,8 @@ export const CHECK_CONFIG_USAGE =
  * `cutover` mode it fails the check. In `shadow` mode a guard that is off fails the check (the guards being
  * on is the point, so they are not warned about). `schema` mode checks as `start` does (main.ts then reads the
  * database). Opens nothing. Variables that look like typos
- * (`unknownEnvWarnings`) are `warning:` lines on stderr too and never change the exit code.
+ * (`unknownEnvWarnings`) and the warnings of `readBootConfig` are `warning:` lines on stderr too and never change
+ * the exit code.
  */
 export function runConfigCheck(
   env: Record<string, string | undefined>,
@@ -193,9 +214,10 @@ export function runConfigCheck(
   for (const w of unknownEnvWarnings(env)) out.stderr(`warning: ${w}`);
   let failed = false;
   try {
-    readBootConfig(env);
+    for (const w of readBootConfig(env).warnings) out.stderr(`warning: ${w}`);
   } catch (err) {
     if (!(err instanceof BootConfigError)) throw err;
+    for (const w of err.warnings) out.stderr(`warning: ${w}`);
     out.stderr(err.message);
     failed = true;
   }

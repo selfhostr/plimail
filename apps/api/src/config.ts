@@ -18,7 +18,7 @@ export function parseTrustProxyHops(raw: string | undefined): number {
 }
 
 /**
- * How an on/off environment variable is read. One helper, four rules, each the legacy rule of the
+ * How an on/off environment variable is read at run time. One helper, four rules, each the legacy rule of the
  * variables that use it (documented in the configuration reference (https://selfhostr.io/plimail/docs/configuration/), "Boolean switches"):
  * - `strict`: on only for exactly `1` or `true` (`ALLOW_PRIVATE_IMAP_HOSTS`, `ALLOW_NONSTANDARD_PORTS`,
  *   `PLIMAIL_CHECK_CONFIG`).
@@ -27,6 +27,8 @@ export function parseTrustProxyHops(raw: string | undefined): number {
  * - `words`: on for `1`, `true`, `yes` or `on` (any case, no trimming) (`UPDATE_CHECK_DISABLED`).
  * - `defaultOn`: off only for `0` or `false` (trimmed, any case); unset or anything else is on
  *   (`INVITE_CATCHUP`).
+ * The boot check (`switchFindings` in envChecks.ts) holds every value to one rule and warns when these read a
+ * word otherwise.
  */
 export type EnvFlagRule = 'strict' | 'failClosed' | 'words' | 'defaultOn';
 
@@ -70,31 +72,91 @@ export function parseTrustProxyFrom(raw: string | undefined): string[] {
   return entries;
 }
 
-/** Reads the web settings the old backend took from the environment (APP_URL, FRONTEND_URL, ...). */
+/** Every problem `apiConfigFromEnv` found, one line each, never with a value. */
+export class ApiConfigError extends Error {
+  override name = 'ApiConfigError';
+  readonly issues: string[];
+  constructor(issues: string[]) {
+    super(issues.join('\n'));
+    this.issues = issues;
+  }
+}
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * `APP_URL` or `FRONTEND_URL`: the origin of an address (`https://mail.example.com`), with no trailing slash.
+ * Unset or blank is null. Refused: anything that is not an absolute `http:` or `https:` URL, a user name or
+ * password, a path other than `/`, a query or a fragment (plimail is served at the root of its host, and the
+ * WebSocket, CORS and passkeys compare origins exactly). With `requireHttps`, plain `http:` is refused except
+ * on localhost, 127.0.0.1 and [::1]. Messages name the variable, never the value.
+ */
+export function parseOriginUrl(name: string, raw: string | undefined, requireHttps = false): string | null {
+  const text = (raw ?? '').trim();
+  if (text === '') return null;
+  const shape = `${name} must be an absolute http(s) URL such as https://mail.example.com`;
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    throw new Error(shape);
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error(shape);
+  if (url.username || url.password) throw new Error(`${name} must not hold a user name or password`);
+  if (url.pathname !== '/' || url.search !== '' || url.hash !== '' || /[?#]/.test(text)) {
+    throw new Error(
+      `${name} must be an origin only (scheme, host, optional port), with no path, query or fragment: plimail is served at the root of its host`,
+    );
+  }
+  if (requireHttps && url.protocol === 'http:' && !LOOPBACK_HOSTS.has(url.hostname)) {
+    throw new Error(`${name} must be https in production (plain http only on localhost, 127.0.0.1 or [::1])`);
+  }
+  return url.origin;
+}
+
+/**
+ * Reads the web settings the old backend took from the environment (APP_URL, FRONTEND_URL, ...). Throws an
+ * ApiConfigError with every problem found.
+ */
 export function apiConfigFromEnv(
   env: Record<string, string | undefined>,
   sessionSecret: string,
   encryptionKey = '',
 ): ApiConfig {
-  const appUrl = env.APP_URL || null;
-  const trustProxyHops = parseTrustProxyHops(env.TRUST_PROXY_HOPS);
+  const issues: string[] = [];
+  const read = <T>(fn: () => T, fallback: T): T => {
+    try {
+      return fn();
+    } catch (err) {
+      issues.push(err instanceof Error ? err.message : String(err));
+      return fallback;
+    }
+  };
+  const production = env.NODE_ENV === 'production';
+  const appUrl = read(() => parseOriginUrl('APP_URL', env.APP_URL, production), null);
+  const frontendUrl = read(() => parseOriginUrl('FRONTEND_URL', env.FRONTEND_URL), null);
+  const trustProxyHops = read(() => parseTrustProxyHops(env.TRUST_PROXY_HOPS), 1);
+  const trustProxyFrom = read(() => parseTrustProxyFrom(env.TRUST_PROXY_FROM), []);
+  const deviceLifetimes = read(() => deviceLifetimesFromEnv(env), null);
+  const backupMax = read(() => backupMaxBytes(env.BACKUP_MAX_BYTES), BACKUP_MAX_BYTES_DEFAULT);
+  if (issues.length > 0 || !deviceLifetimes) throw new ApiConfigError(issues);
   // Trimmed like packages/push `loadVapid`, so a blank value does not count as a key.
   const vapidPublic = env.VAPID_PUBLIC_KEY?.trim();
   const vapidPrivate = env.VAPID_PRIVATE_KEY?.trim();
   return {
     sessionSecret,
     appUrl,
-    corsOrigin: env.FRONTEND_URL || appUrl || 'http://localhost:5173',
+    corsOrigin: frontendUrl || appUrl || 'http://localhost:5173',
     trustProxy: trustProxyHops > 0,
     trustProxyHops,
-    trustProxyFrom: parseTrustProxyFrom(env.TRUST_PROXY_FROM),
-    production: env.NODE_ENV === 'production',
-    frontendUrl: env.FRONTEND_URL || null,
+    trustProxyFrom,
+    production,
+    frontendUrl,
     encryptionKey,
     vapidPublicKey: vapidPublic && vapidPrivate ? vapidPublic : null,
     pushRelayOrigin: relayOrigin(env.PUSH_RELAY_URL),
-    deviceLifetimes: deviceLifetimesFromEnv(env),
-    backupMaxBytes: backupMaxBytes(env.BACKUP_MAX_BYTES),
+    deviceLifetimes,
+    backupMaxBytes: backupMax,
   };
 }
 
@@ -110,11 +172,19 @@ function relayOrigin(value: string | undefined): string | null {
   }
 }
 
-/** `BACKUP_MAX_BYTES`: a whole number of bytes from 1 MiB to 2 GiB; unset, blank or anything else is 50 MiB. */
+/**
+ * `BACKUP_MAX_BYTES`: a whole number of bytes from 1 MiB to 2 GiB; unset or blank is 50 MiB. Anything else
+ * is refused (it used to fall back to the default without a word).
+ */
 export const BACKUP_MAX_BYTES_DEFAULT = 50 * 1024 * 1024;
 export function backupMaxBytes(raw: string | undefined): number {
   const text = (raw ?? '').trim();
-  if (!/^\d+$/.test(text)) return BACKUP_MAX_BYTES_DEFAULT;
-  const n = Number(text);
-  return n >= 1024 * 1024 && n <= 2 * 1024 * 1024 * 1024 ? n : BACKUP_MAX_BYTES_DEFAULT;
+  if (text === '') return BACKUP_MAX_BYTES_DEFAULT;
+  const n = /^\d+$/.test(text) ? Number(text) : Number.NaN;
+  if (!(n >= 1024 * 1024 && n <= 2 * 1024 * 1024 * 1024)) {
+    throw new Error(
+      'BACKUP_MAX_BYTES must be a whole number of bytes from 1048576 (1 MiB) to 2147483648 (2 GiB)',
+    );
+  }
+  return n;
 }

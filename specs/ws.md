@@ -46,6 +46,11 @@ ever sends a ping.
 | `APP_URL` unset, `NODE_ENV=production`, `Origin` present                                                                          | close `1008` `Forbidden`               |
 | no `Origin` header (non-browser client)                                                                                           | accepted, goes on to the session check |
 
+`APP_URL` is checked at boot and by `--check-config` (`parseOriginUrl` in `apps/api/src/config.ts`): an
+absolute `http:` or `https:` origin with no path, query, fragment or user info (a trailing `/` is dropped),
+and `https:` in production except on `localhost`, `127.0.0.1` and `[::1]`. Anything else stops the start, so
+the server never runs with an `APP_URL` whose origin no browser can send.
+
 **Session check.** The upgrade request is run through the same session middleware as `/api` (cookie
 `connect.sid`). The new backend keeps sessions in Postgres, but the rules are the same:
 

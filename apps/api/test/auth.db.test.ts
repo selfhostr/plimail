@@ -988,8 +988,9 @@ describe('admin settings, invites and system email', () => {
     expect(settings).toMatchObject({ registration_open: 'true', auth_max_attempts: '20' });
     expect(settings.mfa_device_trust).toBeUndefined();
     expect(settings.custom_css).toBeUndefined();
-    expect((await b.req('PATCH', '/api/admin/settings', { custom_css: 'a\0b' })).status).toBe(200);
-    expect((await b.get('/api/admin/settings')).body.settings.custom_css).toBe('ab');
+    // A NUL anywhere in a request body is refused before the handler (route.ts, nulPath).
+    expect((await b.req('PATCH', '/api/admin/settings', { custom_css: 'a\0b' })).status).toBe(400);
+    expect((await b.get('/api/admin/settings')).body.settings.custom_css).toBeUndefined();
   });
 
   it('applies a new sign-in budget at once', async () => {

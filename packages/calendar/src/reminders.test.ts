@@ -41,6 +41,19 @@ describe('remindersBetween', () => {
     ]);
   });
 
+  it('rings for a daily series started decades ago', async () => {
+    const ics = cal(
+      vevent(
+        ['DTSTART;TZID=Europe/Zurich:19900101T090000', 'DURATION:PT15M', 'RRULE:FREQ=DAILY'],
+        [['TRIGGER:-PT10M']],
+      ),
+    );
+    expect(await at(ics, '2026-12-16T00:00:00Z', '2026-12-18T00:00:00Z')).toEqual([
+      '2026-12-16T07:50:00.000Z',
+      '2026-12-17T07:50:00.000Z',
+    ]);
+  });
+
   it('keeps the window half-open and finds a reminder whose event is past the window', async () => {
     const ics = cal(vevent(ONE, [['TRIGGER:-P2D']]));
     expect(await at(ics, '2099-02-27T09:00:00Z', '2099-02-27T09:01:00Z')).toEqual([

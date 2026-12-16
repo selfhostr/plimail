@@ -136,20 +136,18 @@ describe('expandResource', () => {
     ).toThrow(CostlyRecurrenceError);
   });
 
-  it('stops a series after maxIterations occurrences and warns', () => {
+  it('stops a series after maxIterations occurrences in the window and warns', () => {
     const warnings: string[] = [];
     const occ = expandResource(
       fixture('endless-daily.ics'),
       at('2026-01-01T00:00:00Z'),
       at('2026-02-01T00:00:00Z'),
-      {
-        // A small cap: walking the real 20000 takes seconds on a loaded CI runner and tests nothing more.
-        maxIterations: 200,
-        onWarning: (m) => warnings.push(m),
-      },
+      { maxIterations: 10, onWarning: (m) => warnings.push(m) },
     );
-    expect(occ).toEqual([]);
-    expect(warnings).toEqual(['series endless-daily stopped expanding after 200 occurrences']);
+    // The walk starts a day or two before the window, so the cap counts the window, not the years.
+    expect(occ.length).toBeGreaterThanOrEqual(7);
+    expect(occ[0]?.start).toBe('2026-01-01T08:00:00.000Z');
+    expect(warnings).toEqual(['series endless-daily stopped expanding after 10 occurrences']);
   });
 
   it('gives the event loop back in the async variant and returns the same', async () => {
@@ -167,6 +165,206 @@ describe('expandResource', () => {
     expect(
       expandResource(weekly, at('2026-03-01T00:00:00Z'), at('2026-05-01T00:00:00Z'), { limit: 2 }),
     ).toHaveLength(2);
+  });
+});
+
+describe('expandResource on old series', () => {
+  const series = (rule: string, dtstart: string, extra: string[] = []) =>
+    [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Example//EN',
+      'BEGIN:VEVENT',
+      'UID:old-series',
+      'DTSTAMP:20160101T000000Z',
+      'SUMMARY:Old',
+      dtstart,
+      'DURATION:PT1H',
+      `RRULE:${rule}`,
+      ...extra,
+      'END:VEVENT',
+      'END:VCALENDAR',
+      '',
+    ].join('\r\n');
+  const starts = (ics: string, from: string, to: string) =>
+    expandResource(ics, at(from), at(to)).map((o) => o.start);
+  const december = (ics: string) => starts(ics, '2026-12-01T00:00:00Z', '2027-01-01T00:00:00Z');
+
+  it('expands a daily series of 1970 in December 2026', () => {
+    const occ = expandResource(
+      fixture('endless-daily.ics'),
+      at('2026-12-01T00:00:00Z'),
+      at('2027-01-01T00:00:00Z'),
+    );
+    expect(occ).toHaveLength(31);
+    expect(occ[0]).toMatchObject({ start: '2026-12-01T08:00:00.000Z', recurrenceId: '2026-12-01T08:00:00Z' });
+    expect(occ[30]?.start).toBe('2026-12-31T08:00:00.000Z');
+    // Editing one finds it too, without walking from 1970.
+    expect(removeOccurrence(fixture('endless-daily.ics'), '2026-12-16T08:00:00Z')).toContain(
+      'EXDATE:20261216T080000Z',
+    );
+  });
+
+  it('expands an hourly series of 2024 in a day of December 2026', () => {
+    const hourly = series('FREQ=HOURLY', 'DTSTART;TZID=Europe/Zurich:20240101T000000');
+    expect(starts(hourly, '2026-12-16T00:00:00Z', '2026-12-17T00:00:00Z')).toHaveLength(24);
+  });
+
+  it('expands ten-year-old daily, weekly, monthly and yearly series in this month', () => {
+    const zurich = 'DTSTART;TZID=Europe/Zurich:20161231T093000';
+    expect(december(series('FREQ=DAILY;INTERVAL=3', zurich))).toHaveLength(10);
+    expect(december(series('FREQ=DAILY;INTERVAL=3', zurich))[0]).toBe('2026-12-03T08:30:00.000Z');
+    // 31 December 2016 was a Saturday.
+    expect(december(series('FREQ=WEEKLY', zurich))).toEqual(
+      ['05', '12', '19', '26'].map((d) => `2026-12-${d}T08:30:00.000Z`),
+    );
+    expect(december(series('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,SA', zurich))).toEqual(
+      ['05', '14', '19', '28'].map((d) => `2026-12-${d}T08:30:00.000Z`),
+    );
+    // The 31st every month: months without one are skipped, as from DTSTART.
+    expect(starts(series('FREQ=MONTHLY', zurich), '2026-09-01T00:00:00Z', '2027-01-01T00:00:00Z')).toEqual([
+      '2026-10-31T08:30:00.000Z',
+      '2026-12-31T08:30:00.000Z',
+    ]);
+    expect(december(series('FREQ=YEARLY', zurich))).toEqual(['2026-12-31T08:30:00.000Z']);
+    expect(december(series('FREQ=YEARLY;INTERVAL=4', zurich))).toEqual([]);
+    // ical.js gives 1 March in common years; moved on, the series gives what its walk does.
+    const leap = series('FREQ=YEARLY', 'DTSTART:20160229T120000Z');
+    expect(starts(leap, '2027-01-01T00:00:00Z', '2029-01-01T00:00:00Z')).toEqual(
+      starts(leap, '2016-01-01T00:00:00Z', '2029-01-01T00:00:00Z').filter((d) => d >= '2027'),
+    );
+    expect(starts(leap, '2028-01-01T00:00:00Z', '2029-01-01T00:00:00Z')).toEqual([
+      '2028-02-29T12:00:00.000Z',
+    ]);
+  });
+
+  it('expands an all-day series of 2010 with EXDATE and RDATE', () => {
+    const ics = series('FREQ=MONTHLY;BYMONTHDAY=1,15', 'DTSTART;VALUE=DATE:20100101', [
+      'EXDATE;VALUE=DATE:20261215',
+      'RDATE;VALUE=DATE:20261224',
+    ]).replace('DURATION:PT1H', 'DURATION:P1D');
+    // All-day dates are read with a day of slack either side, as their zone is the viewer's.
+    expect(december(ics)).toEqual(['2026-12-01', '2026-12-24', '2027-01-01']);
+  });
+
+  it('keeps UNTIL, inside and before the window', () => {
+    expect(december(series('FREQ=DAILY;UNTIL=20261203T235959Z', 'DTSTART:20140101T100000Z'))).toEqual([
+      '2026-12-01T10:00:00.000Z',
+      '2026-12-02T10:00:00.000Z',
+      '2026-12-03T10:00:00.000Z',
+    ]);
+    expect(december(series('FREQ=WEEKLY;UNTIL=20261130T000000Z', 'DTSTART:20140101T100000Z'))).toEqual([]);
+  });
+
+  it('counts a COUNT series from its DTSTART', () => {
+    // 4000 days from 1 January 2016: the last is 3999 days later, 13 December 2026.
+    const daily = series('FREQ=DAILY;COUNT=4000', 'DTSTART:20160101T070000Z');
+    expect(december(daily)).toHaveLength(13);
+    expect(december(daily).at(-1)).toBe('2026-12-13T07:00:00.000Z');
+    // Monthly on the 5th from January 2016: the 132nd is December 2026, the 131st November.
+    expect(december(series('FREQ=MONTHLY;COUNT=132', 'DTSTART:20160105T070000Z'))).toEqual([
+      '2026-12-05T07:00:00.000Z',
+    ]);
+    expect(december(series('FREQ=MONTHLY;COUNT=131', 'DTSTART:20160105T070000Z'))).toEqual([]);
+    // With BYxxx parts a COUNT cannot be skipped and is walked: the 24th first Monday is December 2017.
+    const firstMondays = series('FREQ=MONTHLY;COUNT=24;BYDAY=1MO', 'DTSTART:20160104T070000Z');
+    expect(starts(firstMondays, '2017-12-01T00:00:00Z', '2018-02-01T00:00:00Z')).toEqual([
+      '2017-12-04T07:00:00.000Z',
+    ]);
+    expect(december(firstMondays)).toEqual([]);
+  });
+
+  it('expands BYDAY with BYSETPOS on an old series', () => {
+    const lastWorkday = series('FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1', 'DTSTART:20150130T160000Z');
+    expect(starts(lastWorkday, '2026-10-01T00:00:00Z', '2027-01-01T00:00:00Z')).toEqual([
+      '2026-10-30T16:00:00.000Z',
+      '2026-11-30T16:00:00.000Z',
+      '2026-12-31T16:00:00.000Z',
+    ]);
+    const secondWeekendDay = series(
+      'FREQ=MONTHLY;INTERVAL=2;BYDAY=SA,SU;BYSETPOS=2',
+      'DTSTART:20150201T090000Z',
+    );
+    // February 2015 + 11 * 2 months is December 2026: its first weekend is the 5th and 6th.
+    expect(december(secondWeekendDay)).toEqual(['2026-12-06T09:00:00.000Z']);
+  });
+
+  it('keeps the wall clock across DST on a series of 2012', () => {
+    const ics = series('FREQ=WEEKLY;BYDAY=SU', 'DTSTART;TZID=Europe/Zurich:20120101T020000');
+    // 29 March 2026: 02:00 does not exist in Zurich, 25 October: it happens twice.
+    expect(starts(ics, '2026-03-20T00:00:00Z', '2026-04-06T00:00:00Z')).toEqual([
+      '2026-03-22T01:00:00.000Z',
+      '2026-03-29T01:00:00.000Z',
+      '2026-04-05T00:00:00.000Z',
+    ]);
+    expect(starts(ics, '2026-10-18T00:00:00Z', '2026-11-02T00:00:00Z')).toEqual([
+      '2026-10-18T00:00:00.000Z',
+      '2026-10-25T01:00:00.000Z',
+      '2026-11-01T01:00:00.000Z',
+    ]);
+    // Hours step on the wall clock, as the walk from DTSTART does.
+    const hourly = series('FREQ=HOURLY;INTERVAL=5', 'DTSTART;TZID=Europe/Zurich:20200101T000000');
+    const from = at('2026-03-28T12:00:00Z');
+    const to = at('2026-03-30T00:00:00Z');
+    const walked = expandResource(hourly, at('2020-01-01T00:00:00Z'), to, { maxIterations: 1e9 });
+    expect(expandResource(hourly, from, to)).toEqual(walked.filter((o) => Date.parse(o.end) > from));
+    expect(expandResource(hourly, from, to)).toHaveLength(8);
+  });
+
+  it('hides overridden and excluded occurrences of an old series', () => {
+    const ics = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Example//EN',
+      'BEGIN:VEVENT',
+      'UID:old-weekly',
+      'DTSTAMP:20160101T000000Z',
+      'DTSTART:20110103T090000Z',
+      'DURATION:PT1H',
+      'RRULE:FREQ=WEEKLY',
+      'EXDATE:20261207T090000Z',
+      'END:VEVENT',
+      'BEGIN:VEVENT',
+      'UID:old-weekly',
+      'DTSTAMP:20160101T000000Z',
+      'RECURRENCE-ID:20261214T090000Z',
+      'DTSTART:20261215T100000Z',
+      'DURATION:PT1H',
+      'END:VEVENT',
+      'END:VCALENDAR',
+      '',
+    ].join('\r\n');
+    expect(december(ics)).toEqual([
+      '2026-12-15T10:00:00.000Z',
+      '2026-12-21T09:00:00.000Z',
+      '2026-12-28T09:00:00.000Z',
+    ]);
+    expect(removeOccurrence(ics, '2026-12-21T09:00:00Z')).toContain('EXDATE:20261221T090000Z');
+  });
+
+  it('gives what the walk from DTSTART gives, rule by rule', () => {
+    const rules = [
+      'FREQ=DAILY;BYDAY=MO,WE,FR',
+      'FREQ=DAILY;BYMONTH=3,10',
+      'FREQ=WEEKLY;INTERVAL=3;BYDAY=SU,MO;WKST=SU',
+      'FREQ=MONTHLY;BYMONTHDAY=-1',
+      'FREQ=MONTHLY;BYDAY=-1FR',
+      'FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU',
+      'FREQ=YEARLY;BYWEEKNO=13;BYDAY=MO',
+      'FREQ=YEARLY;BYYEARDAY=88,-1',
+      'FREQ=MINUTELY;INTERVAL=997',
+      'FREQ=WEEKLY;COUNT=400',
+    ];
+    const from = at('2026-03-25T00:00:00Z');
+    const to = at('2026-04-05T00:00:00Z');
+    for (const rule of rules) {
+      const ics = series(rule, 'DTSTART;TZID=America/New_York:20220331T013000');
+      // A window opening before DTSTART walks the whole series; only then filter to the window.
+      const walked = expandResource(ics, at('2022-01-01T00:00:00Z'), to, { maxIterations: 1e9 }).filter(
+        (o) => Date.parse(o.end) > from,
+      );
+      expect(expandResource(ics, from, to), rule).toEqual(walked);
+    }
   });
 });
 

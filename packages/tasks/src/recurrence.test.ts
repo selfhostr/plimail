@@ -72,6 +72,33 @@ describe('completeTask', () => {
     expect(last.task.due?.value).toBe('2026-12-02');
   });
 
+  it('counts an instance an EXDATE hides against the COUNT', () => {
+    const first = completeTask(
+      todo('DUE;VALUE=DATE:20261201', 'RRULE:FREQ=DAILY;COUNT=3', 'EXDATE;VALUE=DATE:20261202'),
+      NOW,
+    );
+    expect(first.task.due?.value).toBe('2026-12-03');
+    expect(first.task.rrule).toBe('FREQ=DAILY;COUNT=1');
+    const last = completeTask(first.ical, NOW);
+    expect(last.advanced).toBe(false);
+    expect(last.task.due?.value).toBe('2026-12-03');
+  });
+
+  it('drops a COUNT rule all of whose instances were passed, keeping the RDATEs', () => {
+    const { task, advanced, ical } = completeTask(
+      todo(
+        'DUE;VALUE=DATE:20261201',
+        'RRULE:FREQ=DAILY;COUNT=2',
+        'EXDATE;VALUE=DATE:20261202',
+        'RDATE;VALUE=DATE:20261220',
+      ),
+      NOW,
+    );
+    expect(advanced).toBe(true);
+    expect(task.due?.value).toBe('2026-12-20');
+    expect(ical).not.toContain('RRULE');
+  });
+
   it('completes the task once an UNTIL is passed', () => {
     const { advanced, task } = completeTask(
       todo('DUE;VALUE=DATE:20261201', 'RRULE:FREQ=WEEKLY;UNTIL=20261205'),

@@ -962,3 +962,29 @@ describe('0072_calendar_event_search', () => {
     expect((await q('SELECT count(*)::int AS n FROM calendar_event_search')).rows[0]?.n).toBe(1);
   });
 });
+
+describe('0073_calendar_reminder_pushes', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('keeps one row per user and reminder, and goes with the user', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const user = (await q("INSERT INTO users (username) VALUES ('rp') RETURNING id")).rows[0]?.id;
+    const claim = async () =>
+      (
+        await q(
+          `INSERT INTO calendar_reminder_pushes (user_id, key, due_at) VALUES ($1, 'e|r|1', now())
+           ON CONFLICT DO NOTHING RETURNING key`,
+          [user],
+        )
+      ).rows.length;
+    expect(await claim()).toBe(1);
+    expect(await claim()).toBe(0);
+    // Running the migrations again keeps the rows.
+    await applyMigrations(t.db);
+    expect((await q('SELECT count(*)::int AS n FROM calendar_reminder_pushes')).rows[0]?.n).toBe(1);
+    await q('DELETE FROM users WHERE id = $1', [user]);
+    expect((await q('SELECT count(*)::int AS n FROM calendar_reminder_pushes')).rows[0]?.n).toBe(0);
+  });
+});

@@ -876,6 +876,23 @@ const APP_MIGRATIONS: Migration[] = [
         ON CONFLICT (event_id) DO NOTHING`,
     ],
   },
+  {
+    // The reminders already pushed (specs/api/calendar.md#reminder-push): one row per user and reminder
+    // (`key` is the one of `calendar.dueReminders`: event, occurrence, minute). The pusher claims a reminder
+    // with INSERT ... ON CONFLICT DO NOTHING before sending, so a restart or a second API process never
+    // sends it twice. `due_at` is only for the pruning. Nothing else changes; the old backend ignores it.
+    name: '0073_calendar_reminder_pushes',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS calendar_reminder_pushes (
+        user_id  UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        key      TEXT NOT NULL,
+        due_at   TIMESTAMPTZ NOT NULL,
+        sent_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (user_id, key)
+      )`,
+      'CREATE INDEX IF NOT EXISTS calendar_reminder_pushes_due_at_idx ON calendar_reminder_pushes (due_at)',
+    ],
+  },
 ];
 
 /**

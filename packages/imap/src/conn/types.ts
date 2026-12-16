@@ -1,5 +1,6 @@
 import type { ImapFlow, ImapFlowOptions } from 'imapflow';
 import type { AccountErrorCode } from './errors.ts';
+import type { FlagsPush } from './flagsPush.ts';
 import type { IdleProbeHealth } from './idleProbe.ts';
 
 /**
@@ -84,8 +85,11 @@ export type ConnEvent =
   | { type: 'account_connected'; accountId: string }
   | { type: 'account_error'; accountId: string; error: string; code: AccountErrorCode }
   | { type: 'exists_hint'; accountId: string; delta: number }
-  /** Debounced flag push on the persistent INBOX: run a flag-range sync. */
-  | { type: 'flags_changed'; accountId: string }
+  /**
+   * Debounced flag push on the persistent INBOX, with the changes heard (`push`, absent when none could
+   * be read): applied as they are, or a sync of the folder when they cannot be.
+   */
+  | { type: 'flags_changed'; accountId: string; push?: FlagsPush }
   /** Debounced expunge push on the persistent INBOX: reconcile deletes. */
   | { type: 'expunged'; accountId: string }
   | { type: 'disconnected'; accountId: string; reason: string }

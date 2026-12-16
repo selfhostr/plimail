@@ -206,40 +206,79 @@ export async function prepareFolder(
         .execute();
     }
 
-    // One UPDATE per distinct flag set: a mark-all-read elsewhere is thousands of rows, few sets.
-    const bySet = new Map<string, { flags: readonly string[]; uids: string[] }>();
-    for (const u of input.flagUpdates) {
-      const key = JSON.stringify([...u.flags].sort());
-      const group = bySet.get(key) ?? { flags: u.flags, uids: [] };
-      group.uids.push(String(u.uid));
-      bySet.set(key, group);
-    }
-    // Counted: rows whose read or starred state changed. A flag the user does not see (\Recent, the
-    // \Seen of a local change the queue just pushed) is stored but is no reason to reload the list.
-    let flagsChanged = 0;
-    for (const { flags, uids } of bySet.values()) {
-      const res = await tx
-        .updateTable('messages as m')
-        .from('messages as prev')
-        .set({
-          flags: JSON.stringify(flags),
-          is_read: sql`CASE WHEN m.read_changed_at > now() - make_interval(secs => ${LOCAL_WINS_SECONDS})
-                            THEN m.is_read ELSE ${flags.includes(SEEN)}::boolean END`,
-          is_starred: sql`CASE WHEN m.star_changed_at > now() - make_interval(secs => ${LOCAL_WINS_SECONDS})
-                               THEN m.is_starred ELSE ${flags.includes('\\Flagged')}::boolean END`,
-        })
-        .whereRef('prev.id', '=', 'm.id')
-        .where('m.account_id', '=', accountId)
-        .where('m.folder', '=', path)
-        .where('m.uid', '=', sql<string>`ANY(${uids}::bigint[])`)
-        .returning(
-          sql<boolean>`m.is_read IS DISTINCT FROM prev.is_read
-                       OR m.is_starred IS DISTINCT FROM prev.is_starred`.as('visible'),
-        )
-        .execute();
-      flagsChanged += res.filter((r) => r.visible).length;
-    }
+    const flagsChanged = await applyFlagUpdatesIn(tx, accountId, path, input.flagUpdates);
     return { deleted, flagsChanged };
+  });
+}
+
+/**
+ * Server flags onto cached rows, except a read/star the user changed within the last 30 seconds.
+ * Returns the rows whose read or starred state changed.
+ */
+async function applyFlagUpdatesIn(
+  tx: Database,
+  accountId: string,
+  path: string,
+  updates: readonly FlagUpdate[],
+): Promise<number> {
+  // One UPDATE per distinct flag set: a mark-all-read elsewhere is thousands of rows, few sets.
+  const bySet = new Map<string, { flags: readonly string[]; uids: string[] }>();
+  for (const u of updates) {
+    const key = JSON.stringify([...u.flags].sort());
+    const group = bySet.get(key) ?? { flags: u.flags, uids: [] };
+    group.uids.push(String(u.uid));
+    bySet.set(key, group);
+  }
+  // Counted: rows whose read or starred state changed. A flag the user does not see (\Recent, the
+  // \Seen of a local change the queue just pushed) is stored but is no reason to reload the list.
+  let flagsChanged = 0;
+  for (const { flags, uids } of bySet.values()) {
+    const res = await tx
+      .updateTable('messages as m')
+      .from('messages as prev')
+      .set({
+        flags: JSON.stringify(flags),
+        is_read: sql`CASE WHEN m.read_changed_at > now() - make_interval(secs => ${LOCAL_WINS_SECONDS})
+                          THEN m.is_read ELSE ${flags.includes(SEEN)}::boolean END`,
+        is_starred: sql`CASE WHEN m.star_changed_at > now() - make_interval(secs => ${LOCAL_WINS_SECONDS})
+                             THEN m.is_starred ELSE ${flags.includes('\\Flagged')}::boolean END`,
+      })
+      .whereRef('prev.id', '=', 'm.id')
+      .where('m.account_id', '=', accountId)
+      .where('m.folder', '=', path)
+      .where('m.uid', '=', sql<string>`ANY(${uids}::bigint[])`)
+      .returning(
+        sql<boolean>`m.is_read IS DISTINCT FROM prev.is_read
+                     OR m.is_starred IS DISTINCT FROM prev.is_starred`.as('visible'),
+      )
+      .execute();
+    flagsChanged += res.filter((r) => r.visible).length;
+  }
+  return flagsChanged;
+}
+
+/**
+ * Flags a server pushed (an IDLE FETCH) or answered for a few messages, applied outside a sync. Only
+ * while the folder row is still of `uidValidity`: a UID of another epoch names another message. Returns
+ * the rows whose read or starred state changed, or null when the epoch differs or the folder is unknown.
+ */
+export async function applyServerFlags(
+  db: Database,
+  accountId: string,
+  path: string,
+  uidValidity: number,
+  updates: readonly FlagUpdate[],
+): Promise<number | null> {
+  return db.transaction().execute(async (tx) => {
+    const folder = await tx
+      .selectFrom('folders')
+      .select('uid_validity')
+      .where('account_id', '=', accountId)
+      .where('path', '=', path)
+      .forShare()
+      .executeTakeFirst();
+    if (!folder || folder.uid_validity === null || Number(folder.uid_validity) !== uidValidity) return null;
+    return applyFlagUpdatesIn(tx, accountId, path, updates);
   });
 }
 

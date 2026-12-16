@@ -2,7 +2,7 @@
 // per account (or a poll-only timer past the per-host budget), a bounded command pool, the ticks
 // that run the sync layer, the backoff ladders and the health checks.
 import { type Logger, scrubEmails } from '@plimail/core';
-import { type ExistsEvent, ImapFlow } from 'imapflow';
+import { type ExistsEvent, type FlagsEvent, ImapFlow } from 'imapflow';
 import { readOnlyClient } from '../readonly.ts';
 import { AccountErrors } from './accountErrors.ts';
 import { Cooldowns, reconnectDelayMs } from './backoff.ts';
@@ -15,6 +15,7 @@ import {
   isThrottled,
   ProviderRefusingError,
 } from './errors.ts';
+import { collectFlagsPush, type FlagsPush } from './flagsPush.ts';
 import {
   emptyIdleProbeHealth,
   type IdleBaseline,
@@ -783,12 +784,16 @@ export class ConnectionManager {
       if (a.syncing) a.pendingNewMail = true;
       else void this.runTick(a, 'new_mail');
     });
-    client.on('flags', () => {
+    let pushed: FlagsPush | null = null;
+    client.on('flags', (ev: FlagsEvent) => {
       if (a.client !== client) return;
+      pushed = collectFlagsPush(pushed, client, ev);
       if (a.flagsTimer) clearTimeout(a.flagsTimer);
       a.flagsTimer = setTimeout(() => {
         a.flagsTimer = null;
-        this.emit({ type: 'flags_changed', accountId: a.id });
+        const push = pushed;
+        pushed = null;
+        this.emit({ type: 'flags_changed', accountId: a.id, ...(push ? { push } : {}) });
       }, this.t.flagsDebounceMs);
     });
     client.on('expunge', () => {

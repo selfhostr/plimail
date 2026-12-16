@@ -4,6 +4,8 @@ import { EMPTY, FakeMailbox, runSync } from './fakeMailbox.testkit.ts';
 import {
   type CachedFolder,
   type CachedMessage,
+  type FlagResyncState,
+  NO_FLAG_RESYNC,
   planFolderSync,
   planSyncQueries,
   type ServerCapabilities,
@@ -353,6 +355,86 @@ describe('server without CONDSTORE', () => {
       },
     );
     expect(big.flagScan).toBe('8:10');
+  });
+
+  describe('flag resync with a kept state', () => {
+    const MIN = 60_000;
+    const options = {
+      batchSize: 100,
+      flagWindow: 50,
+      fullFlagScanMax: 2000,
+      flagSlice: 5000,
+      recentFlagEveryMs: 10 * MIN,
+      fullFlagEveryMs: 6 * 60 * MIN,
+    };
+    const messages = new Map<number, CachedMessage>(
+      Array.from({ length: 12000 }, (_, i): [number, CachedMessage] => [i + 1, { flags: [], modseq: null }]),
+    );
+    const server: ServerFolder = { uidValidity: 7, uidNext: 12001, exists: 12000, highestModSeq: null };
+    const at = (now: number, state: FlagResyncState) =>
+      planSyncQueries(
+        cache({ highestModSeq: null, messages, lastMembershipCheckAt: now - 1000 }),
+        server,
+        PLAIN,
+        now,
+        options,
+        state,
+      );
+
+    it('walks the whole folder a slice per sync, keeping the newest fresh, then rests', () => {
+      const first = at(NOW, NO_FLAG_RESYNC);
+      expect(first.flagScan).toBe('7001:12000');
+      expect(first.flagResync).toEqual({ recentAt: NOW, fullBelow: 7001, fullAt: NOW });
+      const second = at(NOW + MIN, first.flagResync as FlagResyncState);
+      expect(second.flagScan).toBe('2001:7000,11951:12000');
+      expect(second.flagResync).toEqual({ recentAt: NOW, fullBelow: 2001, fullAt: NOW });
+      const third = at(NOW + 2 * MIN, second.flagResync as FlagResyncState);
+      expect(third.flagScan).toBe('1:2000,11951:12000');
+      expect(third.flagResync).toEqual({ recentAt: NOW, fullBelow: null, fullAt: NOW });
+      // between passes: the newest window each sync, the newest slice every ten minutes
+      const quiet = at(NOW + 3 * MIN, third.flagResync as FlagResyncState);
+      expect(quiet.flagScan).toBe('11951:12000');
+      expect(quiet.flagResync).toEqual(third.flagResync);
+      const recent = at(NOW + 11 * MIN, quiet.flagResync as FlagResyncState);
+      expect(recent.flagScan).toBe('7001:12000');
+      expect(recent.flagResync).toEqual({ recentAt: NOW + 11 * MIN, fullBelow: null, fullAt: NOW });
+      const again = at(NOW + 6 * 60 * MIN, recent.flagResync as FlagResyncState);
+      expect(again.flagScan).toBe('7001:12000');
+      expect(again.flagResync).toMatchObject({ fullBelow: 7001, fullAt: NOW + 6 * 60 * MIN });
+    });
+
+    it('ends a pass whose remaining rows are gone, and keeps no state without one or with a modseq', () => {
+      const gone = at(NOW + MIN, { recentAt: NOW, fullBelow: 1, fullAt: NOW });
+      expect(gone.flagScan).toBe('11951:12000');
+      expect(gone.flagResync).toEqual({ recentAt: NOW, fullBelow: null, fullAt: NOW });
+      const none = planSyncQueries(cache({ highestModSeq: null, messages }), server, PLAIN, NOW, options);
+      expect(none).toMatchObject({ flagScan: '11951:12000', flagResync: null });
+      const modseq = planSyncQueries(
+        cache({ highestModSeq: 5n, messages }),
+        { ...server, highestModSeq: 6n },
+        CONDSTORE,
+        NOW,
+        options,
+        NO_FLAG_RESYNC,
+      );
+      expect(modseq).toMatchObject({ flagScan: null, flagResync: null, changedSince: 5n });
+    });
+
+    it('picks up a star set elsewhere on old mail within one pass', () => {
+      const box = new FakeMailbox();
+      for (let i = 0; i < 300; i++) box.append();
+      const small = { ...options, flagWindow: 5, flagSlice: 100, fullFlagScanMax: 10 };
+      let run = runSync(EMPTY, box, PLAIN, NOW, small);
+      let state: FlagResyncState = NO_FLAG_RESYNC;
+      box.setFlags(3, ['\\Flagged']);
+      const seen: number[] = [];
+      for (let i = 1; i <= 3; i++) {
+        run = runSync(run.cache, box, PLAIN, NOW + i * MIN, small, { flagState: state });
+        state = run.queries.flagResync as FlagResyncState;
+        if (run.cache.messages.get(3)?.flags.includes('\\Flagged')) seen.push(i);
+      }
+      expect(seen).toEqual([3]);
+    });
   });
 
   it('ignores a modseq the server reports when CONDSTORE is not enabled', () => {

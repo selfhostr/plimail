@@ -19,12 +19,26 @@ export const AccountHealthReport = z.object({
 });
 
 /**
+ * One remote CardDAV or CalDAV account (address books, calendars) as the health check sees it. Same rule as
+ * the mail accounts: `problem` is absent when it is fine.
+ */
+export const DavAccountHealthReport = z.object({
+  accountId: z.string(),
+  kind: z.enum(['carddav', 'caldav']),
+  lastSyncAt: z.string().nullable(),
+  lastError: z.string().nullable(),
+  problem: z.string().optional(),
+});
+
+/**
  * `status` is `ok` or `degraded`; the front reads only the HTTP status, monitors read `status`. `accounts`
  * is present only for an unlocked admin session or a request carrying the `HEALTH_TOKEN` bearer token.
  */
 export const HealthBody = z.object({
   status: z.string(),
   accounts: z.array(AccountHealthReport).optional(),
+  /** With `accounts`, and under the same rule: the remote CardDAV and CalDAV accounts. */
+  davAccounts: z.array(DavAccountHealthReport).optional(),
 });
 
 export const VersionBody = z.object({ version: z.string(), sha: z.string() });

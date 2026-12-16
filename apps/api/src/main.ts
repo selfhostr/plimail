@@ -8,6 +8,7 @@ import { createNewMailNotifier, loadVapid, PushDeviceStore, PushStore, webPushSe
 import { FLUSH_MS, FORCE_EXIT_MS, flushHeld, flushSends, ScheduledSender, smtpDisabled } from '@plimail/smtp';
 import { anyPortFromEnv, createAccountsDeps } from './accounts/deps.ts';
 import { PgAccountStore } from './accounts/pgStore.ts';
+import { CarddavRefresher } from './addressBooks/refresher.ts';
 import { createAiServices } from './ai/services.ts';
 import { createApp } from './app.ts';
 import { ACCOUNT_DELETION_TICK_MS, runDueAccountDeletions } from './auth/accountDeletion.ts';
@@ -32,6 +33,7 @@ import { SubscriptionRefresher, subscriptionDeps } from './calendar/subscription
 import { createCalendarServices } from './calendar/wire.ts';
 import { systemCategoryListDeps } from './categories/sources.ts';
 import { installCrashHandlers, installSignalHandlers } from './crash.ts';
+import { listDavAccounts } from './davHealth.ts';
 import { type BootRun, enabledAccounts, startAccounts } from './engineBoot.ts';
 import { createEngineWithHooks, createWsHub, engineHostPolicy } from './engineWiring.ts';
 import type { AppDeps } from './env.ts';
@@ -54,6 +56,7 @@ import { PgPgpDirectory } from './pgpDirectory.ts';
 import { PgSessionStore } from './pgSessionStore.ts';
 import { startBusPush } from './push/notifier.ts';
 import { scheduledPush } from './push/scheduledPush.ts';
+import { addressBookRuntime } from './routes/addressBooks.ts';
 import { categoryTasks, mailRuntime } from './routes/index.ts';
 import { notificationsOf } from './routes/notifications.ts';
 import { createEngineRulesRunner } from './rules/runner.ts';
@@ -316,6 +319,7 @@ const deps: AppDeps = {
         .execute();
       return rows.map((r) => r.id);
     },
+    listDav: () => listDavAccounts(db),
   },
   system,
   db,
@@ -360,6 +364,10 @@ calendar.sync.start();
 // Calendars subscribed to by URL: fetched again every hour (specs/api/calendar.md#calendarsubscribeics).
 const calendarFeeds = new SubscriptionRefresher(subscriptionDeps(deps));
 calendarFeeds.start();
+// Remote CardDAV address books: synced again every 15 minutes, with backoff on failures
+// (specs/api/address-books.md#periodic-sync). Through the routes' AddressBookSync, so its process-wide gate holds.
+const addressBookFeeds = new CarddavRefresher({ db, sync: addressBookRuntime(deps).sync, log });
+addressBookFeeds.start();
 // Plimail's own out-of-office replies, for accounts whose server cannot run the Sieve one (autoreply/responder.ts).
 /** How long the shutdown waits for a reply in flight (within closeEngine's budget). */
 const AUTOREPLY_STOP_MS = 2_000;
@@ -466,6 +474,7 @@ shutdown = createShutdown({
     uploadPurge.stop();
     calendar.sync.stop();
     void calendarFeeds.stop();
+    void addressBookFeeds.stop();
   },
   cancelBoot: () => {
     accountsBoot?.cancel();
@@ -511,6 +520,8 @@ shutdown = createShutdown({
       calendar.idle(),
       categoryTasks.close(CATEGORY_CLOSE_MS),
       calendarFeeds.stop(),
+      addressBookFeeds.stop(),
+      addressBookRuntime(deps).idle(),
     ]);
     if (!categories)
       log.error({ pending: categoryTasks.pendingCount }, 'category tasks abandoned at shutdown');

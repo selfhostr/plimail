@@ -47,6 +47,39 @@ describe('system routes', () => {
     expect(body.accounts[0].problem).toBeUndefined();
   });
 
+  it('reports a failing or stale remote CardDAV or CalDAV account like a mail account', async () => {
+    const { app, deps } = build();
+    deps.users.add('admin', true);
+    const fresh = new Date().toISOString();
+    deps.accounts.dav.push(
+      { accountId: 'card-ok', kind: 'carddav', intervalMs: 60_000, lastSyncAt: fresh, lastError: null },
+      { accountId: 'cal-ok', kind: 'caldav', intervalMs: 60_000, lastSyncAt: fresh, lastError: null },
+    );
+    expect(await jsonOf(await app.request('/api/health'))).toEqual({ status: 'ok' });
+    deps.accounts.dav.push({
+      accountId: 'card-bad',
+      kind: 'carddav',
+      intervalMs: 60_000,
+      lastSyncAt: fresh,
+      lastError: 'Unauthorized',
+    });
+    expect(await jsonOf(await app.request('/api/health'))).toEqual({ status: 'degraded' });
+    const cookie = await loginCookie(deps, { userId: 'admin' });
+    const body = await jsonOf(await app.request('/api/health', { headers: { cookie } }));
+    expect(body.accounts).toEqual([]);
+    expect(body.davAccounts).toEqual([
+      { accountId: 'card-ok', kind: 'carddav', lastSyncAt: fresh, lastError: null },
+      { accountId: 'cal-ok', kind: 'caldav', lastSyncAt: fresh, lastError: null },
+      {
+        accountId: 'card-bad',
+        kind: 'carddav',
+        lastSyncAt: fresh,
+        lastError: 'Unauthorized',
+        problem: 'error: Unauthorized',
+      },
+    ]);
+  });
+
   it('withholds the detail from a non-admin user and from a locked admin', async () => {
     const { app, deps } = build();
     deps.users.add('u1');

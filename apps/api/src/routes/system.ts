@@ -6,7 +6,7 @@ import { rateLimitAddress } from '../auth/limits.ts';
 import { clientAddress } from '../clientAddress.ts';
 import type { AppEnv } from '../env.ts';
 import { sessionUser } from '../guards.ts';
-import { aggregateHealth, type ReportedHealth } from '../health.ts';
+import { aggregateHealth, davHealth, type ReportedHealth } from '../health.ts';
 import type { Api } from '../route.ts';
 
 const [health, version, update] = systemRoutes;
@@ -51,24 +51,32 @@ export function registerSystemRoutes(api: Api, now: () => number = Date.now): vo
   // polls `response.ok`), so monitors read `status`; every degraded check is also logged.
   api.route(health, async (c) => {
     const ids = await accounts.listEnabledIds();
-    const report = aggregateHealth(
+    const at = now();
+    const mail = aggregateHealth(
       ids.map((accountId) => ({ accountId, health: engine.health(accountId) as ReportedHealth })),
-      now(),
+      at,
       startedAt,
     );
-    if (report.status === 'degraded') {
+    // Remote address books and calendars, under the same rule (their schedulers: addressBooks/refresher.ts
+    // and @plimail/calendar's CaldavSync).
+    const dav = davHealth((await accounts.listDav?.()) ?? [], at, startedAt);
+    const status = mail.status === 'degraded' || dav.some((a) => a.problem) ? 'degraded' : 'ok';
+    if (status === 'degraded') {
       log.warn(
         {
-          accounts: report.accounts
+          accounts: mail.accounts
             .filter((a) => a.problem)
             .map((a) => ({ id: a.accountId, problem: a.problem })),
+          davAccounts: dav
+            .filter((a) => a.problem)
+            .map((a) => ({ id: a.accountId, kind: a.kind, problem: a.problem })),
         },
         'health check: degraded',
       );
     }
     // Without a session or token only `status` leaves: `lastError` is raw engine text (internal hosts, server replies).
-    if (!(await mayReadDetail(c))) return c.json({ status: report.status }, 200);
-    return c.json(report, 200);
+    if (!(await mayReadDetail(c))) return c.json({ status }, 200);
+    return c.json({ status, accounts: mail.accounts, davAccounts: dav }, 200);
   });
 
   api.route(version, (c) => c.json({ version: system.version, sha: system.sha }, 200));

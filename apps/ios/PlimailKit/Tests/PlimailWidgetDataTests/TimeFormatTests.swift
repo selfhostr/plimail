@@ -77,8 +77,7 @@ private func event(_ id: String, start: Double, end: Double, allDay: Bool = fals
 
 private func agenda(_ events: [WidgetSnapshot.Event]) -> WidgetSnapshot {
     WidgetSnapshot(
-        updatedAt: afternoon, accounts: [], messages: [], events: events, todos: nil, todosReadAt: nil,
-        hidesContent: false)
+        updatedAt: afternoon, events: events, hidesContent: false)
 }
 
 @Suite struct AgendaDays {

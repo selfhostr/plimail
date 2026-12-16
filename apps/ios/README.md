@@ -11,7 +11,7 @@ joue le test UI contre `MockServer/`.
 3. Changez `PLIMAIL_BUNDLE_ID` pour un identifiant à vous, un par équipe Apple (un `Local.xcconfig` d'avant les
    notifications qui change `PRODUCT_BUNDLE_IDENTIFIER` doit passer à `PLIMAIL_BUNDLE_ID` : l'extension de
    notification prend `<PLIMAIL_BUNDLE_ID>.notifications`, celle des widgets `<PLIMAIL_BUNDLE_ID>.widgets`, et Xcode
-   refuse une extension hors de l'identifiant de l'app). Pour que les widgets affichent vos mails, ajoutez
+   refuse une extension hors de l'identifiant de l'app). Pour que les widgets affichent votre agenda, ajoutez
    `PLIMAIL_USE_APP_GROUP = YES` (voir « Widgets » plus bas).
 4. `brew install go xcodegen && scripts/build-pgpcore.sh && xcodegen generate`, puis ouvrez `Plimail.xcodeproj` et
    choisissez votre iPhone (`scripts/build-pgpcore.sh` construit l'OpenPGP de l'app, voir plus bas ; à relancer
@@ -38,9 +38,9 @@ coché, tous ceux des comptes choisis et les partagés.
 
 Les widgets ne vont jamais sur le réseau : ils lisent un instantané (`PlimailKit/Sources/PlimailWidgetData`,
 `widget-snapshot.json`) que l'app écrit dans le conteneur du groupe d'apps `group.<PLIMAIL_BUNDLE_ID>`
-(`Plimail/WidgetFeed.swift`) quand elle s'ouvre, quand elle passe en arrière-plan et quand une notification arrive
-pendant qu'elle tourne, puis elle demande à iOS de redessiner les widgets. Avec les notifications, l'extension de
-notification ajoute aussi le nouveau mail à l'instantané sans attendre l'app. Le code PIN de l'app ne masque rien :
+(`Plimail/WidgetFeed.swift`) quand elle s'ouvre et quand elle passe en arrière-plan, puis elle demande à iOS de
+redessiner les widgets. L'instantané ne contient que les événements à venir et les calendriers : ni mail, ni tâche.
+Le code PIN de l'app ne masque rien :
 iOS cache déjà les widgets de l'écran verrouillé quand l'iPhone est verrouillé si on le lui demande (Réglages ›
 Face ID et code). Avec Réglages › Verrouillage › « Masquer le contenu des widgets » (désactivé par défaut), les
 widgets n'affichent plus aucun événement. À la déconnexion,
@@ -61,7 +61,7 @@ Le partage passe par le groupe d'apps, une capability à signer :
 Une Personal Team gratuite accepte en général les App Groups (pas les notifications). Si Xcode refuse quand même
 (« Personal development teams … do not support the App Groups capability »), remettez
 `PLIMAIL_USE_APP_GROUP = NO` : l'app s'installe comme avant et les widgets affichent « Ouvrez Plimail » au lieu de
-vos mails. Avec une Personal Team, chaque extension compte comme un identifiant d'app (10 par semaine au plus).
+votre agenda. Avec une Personal Team, chaque extension compte comme un identifiant d'app (10 par semaine au plus).
 
 ## OpenPGP
 

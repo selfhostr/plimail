@@ -11,8 +11,8 @@ let package = Package(
         // What the Notification Service Extension needs, and nothing else (it runs in 24 MB): the Web Push decryption,
         // the push keys in the shared Keychain and the notification's wording.
         .library(name: "PlimailPush", targets: ["PlimailPush"]),
-        // What the widgets show (a snapshot in the App Group's container) and their links into the app: no dependency,
-        // for the widget extension and the Notification Service Extension.
+        // What the agenda widgets show (a snapshot in the App Group's container) and their link into the app: no
+        // dependency, for the widget extension.
         .library(name: "PlimailWidgetData", targets: ["PlimailWidgetData"]),
     ],
     dependencies: [

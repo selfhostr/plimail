@@ -49,9 +49,9 @@ final class AppModel {
     private(set) var lockSettings: LockSettings?
     /// The mail opened on the kept session because the server could not be reached: it is checked once it can.
     private var unconfirmed = false
-    /// Réglages › Verrouillage › Masquer le contenu des widgets: the widgets then show counts, never a sender, a
-    /// subject, an event or a task. Off by default, PIN or not: iOS hides the lock screen's widgets while the phone
-    /// is locked when the user asks it to, and that choice is the user's.
+    /// Réglages › Verrouillage › Masquer le contenu des widgets: the agenda widgets then show no event. Off by
+    /// default, PIN or not: iOS hides the lock screen's widgets while the phone is locked when the user asks it to,
+    /// and that choice is the user's.
     private(set) var widgetsHideContent = false
 
     private let defaults: UserDefaults
@@ -374,7 +374,7 @@ final class AppModel {
     func didLeave() {
         guard case .mail = screen else { return }
         defaults.set(try? JSONEncoder().encode(Departure()), forKey: Self.leftKey)
-        // What was read in the app leaves the widgets' counts.
+        // What was changed in the agenda reaches the widgets.
         refreshWidgets(force: true)
     }
 

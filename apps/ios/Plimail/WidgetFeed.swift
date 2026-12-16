@@ -1,20 +1,18 @@
 import Foundation
 import Observation
 import PlimailKit
-import PlimailPush
 import PlimailWidgetData
 import UIKit
 import WidgetKit
 
-/// Keeps the widgets' snapshot (WidgetSnapshot) up to date: the app reads the server when it opens, when it leaves
-/// the screen (after mail was read) and when a notification comes in while it runs, writes the snapshot into the App
-/// Group's container and asks WidgetKit to draw the widgets again. Without the App Group (a build signed without it)
+/// Keeps the agenda widgets' snapshot (WidgetSnapshot) up to date: the app reads the server when it opens and when it
+/// leaves the screen, writes the snapshot into the App Group's container and asks WidgetKit to draw the widgets again. Without the App Group (a build signed without it)
 /// nothing is read: the widgets ask to open Plimail.
 @MainActor
 final class WidgetFeed {
     static let shared = WidgetFeed()
 
-    /// No more than one read of the server in this time, unless something new came in.
+    /// No more than one read of the server in this time, unless forced.
     private static let minimumInterval: TimeInterval = 30
 
     private let store = WidgetSnapshotStore.main
@@ -22,11 +20,11 @@ final class WidgetFeed {
     /// Which read `running` is: a cancelled one must not clear the handle of the next.
     private var generation = 0
     private var lastRead: Date?
-    /// The signed-in client and the content choice, as AppModel last gave them: what a notification's refresh reads with.
+    /// The signed-in client and the content choice, as AppModel last gave them.
     private var source: (client: PlimailClient, hidesContent: Bool)?
 
     /// Reads the server and writes the snapshot. `hidesContent`: the user hides the widgets' content (Réglages ›
-    /// Verrouillage), so no sender, subject, event or task leaves the app. A read already under way, or one made less
+    /// Verrouillage), so no event leaves the app. A read already under way, or one made less
     /// than 30 seconds ago (unless `force`), is enough, unless it was made with the other choice.
     func refresh(client: PlimailClient, hidesContent: Bool, force: Bool = false) {
         // A read under way for the other choice must not write its snapshot.
@@ -69,23 +67,6 @@ final class WidgetFeed {
         generation += 1
     }
 
-    /// A new mail came in, or one was marked read from its notification, while the app runs.
-    func mailChanged() {
-        guard let source else { return }
-        refresh(client: source.client, hidesContent: source.hidesContent, force: true)
-    }
-
-    /// A task was ticked, added, edited or deleted in the app: the widgets read the tasks again now, rather than
-    /// after their own interval.
-    func tasksChanged() {
-        guard let source else { return }
-        if var snapshot = store.load(), snapshot.todosReadAt != nil {
-            snapshot.todosReadAt = nil
-            try? store.save(snapshot)
-        }
-        refresh(client: source.client, hidesContent: source.hidesContent, force: true)
-    }
-
     /// On sign-out: the widgets forget the account at once.
     func clear() {
         source = nil
@@ -122,8 +103,7 @@ private final class BackgroundTime {
     }
 }
 
-/// A tap on a widget (WidgetLink): the tab it asks for, and the message to open, which goes the way of a tapped
-/// notification (PushCenter.opening, read by InboxView).
+/// A tap on a widget (WidgetLink): the tab it asks for.
 @MainActor @Observable
 final class WidgetRoute {
     static let shared = WidgetRoute()
@@ -134,13 +114,7 @@ final class WidgetRoute {
     func open(_ url: URL) {
         guard let link = WidgetLink(url: url) else { return }
         switch link {
-        case .inbox:
-            tab = .mail
-        case .agenda:
-            tab = .agenda
-        case .message(let accountId, let messageId):
-            tab = .mail
-            if let mail = MailLink(accountId: accountId, messageId: messageId) { PushCenter.shared.opening = mail }
+        case .agenda: tab = .agenda
         }
     }
 }

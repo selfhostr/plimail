@@ -1087,7 +1087,7 @@ export class ImapMailEngine implements MailEngine {
         );
         if (!msg) return 'gone' as const;
         if (!msg.flags?.has('\\Draft')) return 'not_a_draft' as const;
-        await guardedExpunge(client, [uid]);
+        await guardedExpunge(client, { accountId, folder }, [uid]);
         const still = await client.search({ uid: String(uid) }, { uid: true });
         if (!Array.isArray(still) || still.length > 0)
           throw new Error(`expunge of draft ${uid} not confirmed`);

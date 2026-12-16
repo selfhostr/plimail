@@ -1,4 +1,5 @@
 import type { ImapFlow } from 'imapflow';
+import { withDestructiveLock } from './expunge.ts';
 import { ActionError, chunk, sleep, uidSet, type WithClient } from './types.ts';
 
 function isAlreadyExists(error: unknown): boolean {
@@ -121,16 +122,22 @@ export async function emptyFolder(withClient: WithClient, accountId: string, pat
       const all = await client.search({ all: true }, { uid: true });
       if (!Array.isArray(all)) throw new ActionError('search_failed', `could not list ${path}`);
       let done = 0;
-      for (const part of chunk(all, 500)) {
-        let ok = await client.messageDelete(uidSet(part), { uid: true }).catch(() => false);
-        if (!ok) {
-          await sleep(500);
-          ok = await client.messageDelete(uidSet(part), { uid: true }).catch(() => false);
+      // Same per-folder order as every other expunge of this process: none may interleave with this one.
+      await withDestructiveLock({ accountId, folder: path }, async () => {
+        for (const part of chunk(all, 500)) {
+          let ok = await client.messageDelete(uidSet(part), { uid: true }).catch(() => false);
+          if (!ok) {
+            await sleep(500);
+            ok = await client.messageDelete(uidSet(part), { uid: true }).catch(() => false);
+          }
+          if (!ok)
+            throw new ActionError(
+              'chunk_unconfirmed',
+              `emptied ${done} of ${all.length} messages of ${path}`,
+            );
+          done += part.length;
         }
-        if (!ok)
-          throw new ActionError('chunk_unconfirmed', `emptied ${done} of ${all.length} messages of ${path}`);
-        done += part.length;
-      }
+      });
       return done;
     } finally {
       lock.release();

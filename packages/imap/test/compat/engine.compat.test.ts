@@ -562,6 +562,15 @@ describe.skipIf(!url)(`MailEngine on ${server.name}`, () => {
     expect(await engine.remove([renumbered])).toEqual([{ ref: renumbered, outcome: 'uidvalidity_changed' }]);
     expect((await serverState('INBOX')).uids).toContain(uid);
 
+    if (!has('UIDPLUS')) {
+      // a plain EXPUNGE would take the bystander: nothing is expunged while it carries \Deleted
+      expect(await engine.remove([ref])).toEqual([{ ref, outcome: 'failed' }]);
+      const blocked = await serverState('INBOX');
+      expect(blocked.uids).toContain(uid);
+      expect(blocked.uids).toContain(bystanderUid);
+      report.notes.push('no UIDPLUS: permanent delete waits until no other \\Deleted message is in the folder');
+      return;
+    }
     expect(await engine.remove([ref])).toEqual([{ ref, outcome: 'removed' }]);
     expect(await engine.remove([ref])).toEqual([{ ref, outcome: 'gone' }]);
     const after = await serverState('INBOX');

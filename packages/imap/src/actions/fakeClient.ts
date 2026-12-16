@@ -23,6 +23,14 @@ export type FakeOptions = {
   uidValidity?: Record<string, number>;
   /** PERMANENTFLAGS per folder, exposed as `client.mailbox.permanentFlags`; absent: the server sent none. */
   permanentFlags?: Record<string, string[]>;
+  /** What messageDelete answers; `false` leaves the mailbox as it was (the EXPUNGE failed). */
+  deleteResult?: boolean;
+  /** An accepted MOVE leaves the source untouched (a server that answers OK without moving). */
+  moveKeepsSource?: boolean;
+  /** Called after a `\\Deleted` STORE was applied: lets a test act as another client in between. */
+  afterFlagsAdd?: (uids: number[]) => void;
+  /** Each search, STORE and expunge yields this long first, so concurrent sessions interleave. */
+  latencyMs?: number;
 };
 
 export function fakeClient(options: FakeOptions) {
@@ -31,6 +39,7 @@ export function fakeClient(options: FakeOptions) {
   let selected = '';
   const parse = (set: string) => set.split(',').map(Number);
   const record = (name: string, ...args: unknown[]) => calls.push({ name, args });
+  const tick = () => new Promise<void>((resolve) => setTimeout(resolve, options.latencyMs ?? 0));
   const toFetch = (m: FakeMessage) => ({
     uid: m.uid,
     size: m.size ?? 100,
@@ -64,6 +73,7 @@ export function fakeClient(options: FakeOptions) {
     },
     async search(query: Record<string, unknown>) {
       record('search', query);
+      if (options.latencyMs) await tick();
       const list = folders[selected] ?? [];
       if (typeof query.uid === 'string') {
         if (query.uid.includes(':')) {
@@ -81,7 +91,15 @@ export function fakeClient(options: FakeOptions) {
     },
     async messageMove(set: string, dest: string) {
       record('messageMove', set, dest);
-      return options.onMove ? options.onMove(parse(set), dest) : { path: selected, destination: dest };
+      const answer = options.onMove
+        ? options.onMove(parse(set), dest)
+        : { path: selected, destination: dest };
+      // An accepted MOVE takes the messages out of the source (unless the test's server says otherwise).
+      if (answer && !options.moveKeepsSource) {
+        const moved = new Set(parse(set));
+        folders[selected] = (folders[selected] ?? []).filter((m) => !moved.has(m.uid));
+      }
+      return answer;
     },
     async messageCopy(set: string, dest: string) {
       record('messageCopy', set, dest);
@@ -89,6 +107,8 @@ export function fakeClient(options: FakeOptions) {
     },
     async messageDelete(set: string) {
       record('messageDelete', set);
+      if (options.latencyMs) await tick();
+      if (options.deleteResult === false) return false;
       const gone = new Set(parse(set));
       const list = folders[selected] ?? [];
       // plain EXPUNGE semantics without UIDPLUS: every \Deleted goes
@@ -99,12 +119,15 @@ export function fakeClient(options: FakeOptions) {
     },
     async messageFlagsAdd(set: string, flags: string[]) {
       record('flagsAdd', set, flags);
+      if (options.latencyMs) await tick();
       for (const m of folders[selected] ?? [])
         if (parse(set).includes(m.uid) && flags.includes('\\Deleted')) m.deleted = true;
+      options.afterFlagsAdd?.(parse(set));
       return true;
     },
     async messageFlagsRemove(set: string, flags: string[]) {
       record('flagsRemove', set, flags);
+      if (options.latencyMs) await tick();
       for (const m of folders[selected] ?? [])
         if (parse(set).includes(m.uid) && flags.includes('\\Deleted')) m.deleted = false;
       return true;

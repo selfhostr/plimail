@@ -18,6 +18,8 @@ import {
   sanitizeEmail,
   splitDarkScheme,
   storeBody,
+  stripTrackingLinks,
+  trackerImageCount,
   withoutCidMarker,
 } from '@plimail/mime';
 import { sql } from 'kysely';
@@ -525,19 +527,25 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
   let darkCss: string | null = null;
   let lightOnly = false;
   let hasBlocked = false;
-  let trackers = 0;
+  let pixels = 0;
+  let links = 0;
   const stored = withoutCidMarker(row.body_html);
   if (stored) {
     // Local references go first (a body stored before the sanitizer dropped them), then remote images
-    // are blocked or proxied, on the whole body: its dark-scheme CSS gets the same treatment.
-    const local = dropLocalImageRefs(stored);
+    // are blocked or proxied, on the whole body: its dark-scheme CSS gets the same treatment. Links
+    // lose their click-tracking parameters, which touches no image.
+    const linkStats: { links?: number } = {};
+    const local = stripTrackingLinks(dropLocalImageRefs(stored), linkStats);
+    links = linkStats.links ?? 0;
     let shown: string;
     if (blocked) {
+      // Tracking images are blocked with the rest: counted on the body before blocking.
+      pixels = trackerImageCount(local);
       shown = blockRemoteImages(local);
     } else {
       const stats: { trackers?: number } = {};
       shown = proxyRemoteImages(local, (raw, width) => imageProxyPath(row.id, raw, width, opts.sign), stats);
-      trackers = stats.trackers ?? 0;
+      pixels = stats.trackers ?? 0;
     }
     const parts = splitDarkScheme(shown);
     html = parts.html;
@@ -559,7 +567,8 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
     hasBlockedRemoteImages: hasBlocked,
     remoteImagesBlocked: blocked,
     remoteImagesProxied: !blocked,
-    trackersBlocked: trackers,
+    trackersBlocked: pixels + links,
+    trackersBlockedByKind: { pixels, links },
     senderEmail: sender ? row.sender_email : null,
     senderName: sender ? row.sender_name : null,
     forwardedFromEmail: row.forwarded_from_email,

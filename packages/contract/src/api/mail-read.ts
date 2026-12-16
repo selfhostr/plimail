@@ -350,7 +350,14 @@ export const MessageBody = z.object({
   hasBlockedRemoteImages: z.boolean(),
   remoteImagesBlocked: z.boolean(),
   remoteImagesProxied: z.boolean(),
+  /** Trackers kept from the reader: `trackersBlockedByKind.pixels` + `.links`. */
   trackersBlocked: z.int().min(0),
+  /**
+   * The split of `trackersBlocked`: distinct open-tracking images (never loaded, whether remote images
+   * are blocked or proxied) and links stripped of click-tracking parameters (utm_*, gclid, ...).
+   * Optional for older servers.
+   */
+  trackersBlockedByKind: z.object({ pixels: z.int().min(0), links: z.int().min(0) }).optional(),
   senderEmail: z.string().nullable(),
   senderName: z.string().nullable(),
   forwardedFromEmail: z.string().nullable(),

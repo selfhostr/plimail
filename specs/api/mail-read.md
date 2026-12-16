@@ -468,7 +468,7 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
                       "encoding": "base64", "size": 48213, "disposition": "attachment" }],
     "pgp": null,
     "hasBlockedRemoteImages": true, "remoteImagesBlocked": true, "remoteImagesProxied": false,
-    "trackersBlocked": 0,
+    "trackersBlocked": 3, "trackersBlockedByKind": { "pixels": 1, "links": 2 },
     "senderEmail": null, "senderName": null,
     "forwardedFromEmail": null, "forwardedFromName": null, "forwardedVia": null,
     "bccAddresses": []
@@ -483,7 +483,12 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
   - `hasBlockedRemoteImages`: blocking removed something from this HTML.
     `remoteImagesBlocked`: blocking applies to this message (the frame then forbids remote loads).
     `remoteImagesProxied`: the opposite of `remoteImagesBlocked`.
-    `trackersBlocked`: tracking images dropped while proxying (0 when blocked).
+    `trackersBlocked`: trackers kept from the reader, `pixels + links` of `trackersBlockedByKind`:
+    `pixels` the distinct open-tracking images (2x2 px or less, or a known tracking address), which
+    never load whether remote images are blocked or proxied; `links` the links whose click-tracking
+    query parameters (`utm_*`, `gclid`, `fbclid`, `mc_eid`, `_hsenc`, `mkt_tok`, ...) were removed,
+    the rest of each href kept as written. Computed when the body is served, never stored.
+    `trackersBlockedByKind` is optional (absent from older servers).
   - `senderEmail`, `senderName`: the `Sender` header when it differs from `From` (null otherwise).
     `forwardedFromEmail`, `forwardedFromName`, `forwardedVia`: the original sender of a message
     forwarded by a service, and which service. All null when unknown.

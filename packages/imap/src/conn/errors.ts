@@ -177,3 +177,27 @@ export function failureClass(text: string): 'auth' | 'refusal' | 'other' {
   if (isConnectionRefusal(text)) return 'refusal';
   return 'other';
 }
+
+/** What an IMAP server said (imapflow's errors), as opposed to the database, SMTP or anything else. */
+export function fromImapServer(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as Record<string, unknown>;
+  // nodemailer's SMTP errors carry a numeric responseCode; imapflow's never do
+  if (typeof e.responseCode === 'number') return false;
+  return (
+    e.authenticationFailed === true ||
+    typeof e.responseText === 'string' ||
+    typeof e.serverResponseCode === 'string' ||
+    typeof e.responseStatus === 'string'
+  );
+}
+
+/**
+ * A failure of the session itself: it no longer works, or the IMAP server refused a login or the
+ * connection. Anything else (a timeout of one account's work, a pool that had no session free, an
+ * auth-looking text from another protocol) is that account's own.
+ */
+export function sessionFailure(err: unknown, client: { usable: boolean }): boolean {
+  if (!client.usable) return true;
+  return fromImapServer(err) && failureClass(extractImapError(err)) !== 'other';
+}

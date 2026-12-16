@@ -90,9 +90,14 @@ export class AccountPool {
    * Runs `fn` on a session that is already idle, for checks that must cost no connection of their own
    * (the IDLE deafness probe, SPEC rule 37a): never logs in, never waits, never takes a session a caller
    * is queued for, and leaves the session's idle TTL where the last real lease put it, so the check
-   * alone never keeps a session open. Null when no session is idle; a failed `fn` closes the session.
+   * alone never keeps a session open. Null when no session is idle; a failed `fn` closes the session, and so
+   * does one still running after `timeoutMs` (a TimeoutError with `message`): left busy, it would hold the
+   * session until the socket timeout.
    */
-  async withIdle<T>(fn: (client: ImapFlow) => Promise<T>): Promise<{ value: T } | null> {
+  async withIdle<T>(
+    fn: (client: ImapFlow) => Promise<T>,
+    opts: { timeoutMs?: number; message?: string } = {},
+  ): Promise<{ value: T } | null> {
     for (;;) {
       if (this.waiters.length > 0) return null;
       const entry = this.entries.find((e) => !e.busy && e.client.usable);
@@ -103,7 +108,10 @@ export class AccountPool {
       if (!(await this.refresh(entry))) continue;
       let value: T;
       try {
-        value = await fn(entry.client);
+        value =
+          opts.timeoutMs === undefined
+            ? await fn(entry.client)
+            : await withTimeout(fn(entry.client), opts.timeoutMs, opts.message ?? 'Pooled command timed out');
       } catch (err) {
         this.release(entry.client, true);
         throw err;

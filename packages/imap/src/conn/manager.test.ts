@@ -1,6 +1,7 @@
 import type { ImapFlow } from 'imapflow';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WithClient } from '../status/index.ts';
+import { PoolExhaustedError, ProviderRefusingError } from './errors.ts';
 import { asFake, type ConnectBehaviour, fakeFactory, serverError } from './fakeImap.ts';
 import {
   ConnectionManager,
@@ -244,7 +245,7 @@ describe('ConnectionManager', () => {
     await m.shutdown();
   });
 
-  it('a tick that hangs is cut at 55 s, its connection force-closed without LOGOUT, then reconnected', async () => {
+  it('a tick that hangs on a wedged session is cut at 55 s, the session force-closed without LOGOUT, then reconnected', async () => {
     let hang = false;
     const { m, created, ofType } = setup({
       tick: async ({ client }) => {
@@ -253,10 +254,14 @@ describe('ConnectionManager', () => {
     });
     await m.start('a1');
     hang = true;
+    const first = persistent(created)[0];
+    // wedged: the NOOP that checks it queues behind the hung command, as imapflow's would
+    if (first) first.noopBehaviour = 'hang';
     const sync = m.syncNow('a1');
     await vi.advanceTimersByTimeAsync(55_000);
+    expect(first?.closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(5_000);
     await sync;
-    const first = persistent(created)[0];
     expect(first?.closed).toBe(true);
     expect(first?.logoutCalls).toBe(0);
     expect(ofType('warning').map((w) => w.message)).toContain('Sync wall-clock timeout (55s)');
@@ -265,6 +270,38 @@ describe('ConnectionManager', () => {
     await vi.advanceTimersByTimeAsync(90_000);
     expect(persistent(created)).toHaveLength(2);
     expect(m.health('a1').connected).toBe(true);
+    await m.shutdown();
+  });
+
+  it('a tick failure unrelated to the IDLE session leaves it idling: no reconnect, no reconnect_failing', async () => {
+    let fail: Error | null = null;
+    const { m, created, ofType } = setup({
+      tick: async () => {
+        if (fail) throw fail;
+      },
+    });
+    await m.start('a1');
+    const failures = [
+      new PoolExhaustedError(),
+      new ProviderRefusingError(Date.now() + 1_000),
+      new Error('Sync wall-clock timeout (55s)'),
+    ];
+    for (let i = 0; i < 6; i++) {
+      fail = failures[i % failures.length] ?? null;
+      await m.syncNow('a1');
+    }
+    expect(ofType('warning').filter((w) => w.kind === 'tick_failed')).toHaveLength(6);
+    expect(ofType('disconnected')).toHaveLength(0);
+    expect(ofType('warning').filter((w) => w.kind === 'reconnect_failing')).toHaveLength(0);
+    expect(persistent(created)).toHaveLength(1);
+    expect(persistent(created)[0]?.noopCalls).toBe(6);
+    expect(m.health('a1')).toMatchObject({ connected: true, idling: true, reconnectAttempts: 1 });
+    // a session the IMAP server refused is dropped as before
+    fail = Object.assign(serverError('Authentication failed.', 'AUTHENTICATIONFAILED'), {
+      authenticationFailed: true,
+    });
+    await m.syncNow('a1');
+    expect(persistent(created)[0]?.closed).toBe(true);
     await m.shutdown();
   });
 

@@ -178,4 +178,67 @@ describe('ConnectionManager IDLE deafness probe', () => {
     expect(created.every((x) => x.statusCalls === 0)).toBe(true);
     await m.shutdown();
   });
+
+  it('an expired probe closes its pooled session: a pool of one is not held for minutes', async () => {
+    const { m, inbox, pooled } = await started();
+    const [session] = pooled();
+    inbox.hang = true;
+    const run = m.probeIdle();
+    await vi.advanceTimersByTimeAsync(10_000);
+    await run;
+    expect(m.health('a1').idleProbe.lastError).toContain('IDLE probe STATUS timed out');
+    expect(session?.closed).toBe(true);
+    expect(m.health('a1').pool).toMatchObject({ size: 0, idle: 0 });
+    inbox.hang = false;
+    await expect(m.withClient('a1', async () => 'ok')).resolves.toBe('ok');
+    await m.shutdown();
+  });
+
+  it('a session that keeps missing mail is replaced, at most once per period', async () => {
+    const { m, inbox, c, events, live, ticks } = await started();
+    const probe = async () => {
+      // the probe needs an idle pooled session, as real work leaves one
+      await m.withClient('a1', async () => {});
+      const run = m.probeIdle();
+      await vi.advanceTimersByTimeAsync(5_000);
+      await run;
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    inbox.messages = 4;
+    inbox.uidNext = 5;
+    await probe();
+    expect(c.closed).toBe(false);
+    await probe();
+    expect(c.closed).toBe(true);
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'disconnected', reason: 'IDLE session deaf to new mail' }),
+    );
+    expect(ticks.at(-1)).toBe('new_mail');
+    const next = live();
+    expect(next).toBeDefined();
+    expect(next).not.toBe(c);
+    expect(m.health('a1')).toMatchObject({ connected: true, state: 'idle', problem: null });
+    // the new one is deaf too: within the period it is kept, reported, and the probe still fetches
+    if (next?.mailbox) next.mailbox.exists = 3;
+    await probe();
+    await probe();
+    expect(next?.closed).toBe(false);
+    expect(m.health('a1')).toMatchObject({ state: 'polling', idleProbe: { misses: 4 } });
+    expect(m.health('a1').problem).toBe('IDLE missed new mail 2 times on this session');
+    await m.shutdown();
+  });
+
+  it('a session imapflow polls with NOOP after the server refused IDLE is not idling', async () => {
+    const { m, inbox, c, created, events } = await started();
+    (c as unknown as { skipIdle: boolean }).skipIdle = true;
+    expect(c.idling).toBe(true);
+    expect(m.health('a1')).toMatchObject({ idling: false, idleExpected: true });
+    expect(m.health('a1').state).not.toBe('idle');
+    inbox.messages = 9;
+    await m.probeIdle();
+    expect(created.every((x) => x.statusCalls === 0)).toBe(true);
+    for (let i = 0; i < 3; i++) m.checkHealth();
+    expect(events).toContainEqual(expect.objectContaining({ type: 'warning', kind: 'idle_not_running' }));
+    await m.shutdown();
+  });
 });

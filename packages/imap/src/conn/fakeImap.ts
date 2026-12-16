@@ -5,7 +5,7 @@ import type { ImapFlow, ImapFlowOptions } from 'imapflow';
 export type ConnectBehaviour = 'ok' | 'hang' | Error;
 
 /** What STATUS INBOX answers, shared by every client of one factory (they all see one server). */
-export type FakeInbox = { messages: number; uidNext: number; fail?: Error };
+export type FakeInbox = { messages: number; uidNext: number; fail?: Error; hang?: boolean };
 
 export class FakeImap extends EventEmitter {
   readonly options: ImapFlowOptions;
@@ -62,6 +62,7 @@ export class FakeImap extends EventEmitter {
   async status(path: string): Promise<{ path: string; messages: number; uidNext: number }> {
     this.statusCalls++;
     if (this.inbox.fail) throw this.inbox.fail;
+    if (this.inbox.hang) return this.hang();
     return { path, messages: this.inbox.messages, uidNext: this.inbox.uidNext };
   }
 

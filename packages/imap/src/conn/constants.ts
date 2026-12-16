@@ -52,6 +52,10 @@ export const defaultTimings = {
   idleProbeGraceMs: 5_000,
   /** The probe's STATUS, pool lease included. */
   idleProbeTimeoutMs: 10_000,
+  /** Probe misses after which the persistent session is deaf and replaced (one login). */
+  idleDeafReplaceAfter: 2,
+  /** At most one deaf session replaced per this long: a server whose every session is deaf is not hammered. */
+  idleDeafReplaceEveryMs: 30 * 60_000,
   flagsDebounceMs: 500,
   expungeDebounceMs: 1_500,
   defaultConnectStaggerMs: 200,

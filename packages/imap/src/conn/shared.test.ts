@@ -371,7 +371,13 @@ describe('SharedConnections', () => {
     });
     await s.conn.start('a');
     const [session] = s.persistent();
+    // a session that still answers NOOP keeps idling; a wedged one is dropped
     await s.conn.syncNow('a');
+    expect(session?.closed).toBe(false);
+    if (session) session.noopBehaviour = 'hang';
+    const p = s.conn.syncNow('a');
+    await vi.advanceTimersByTimeAsync(5_000);
+    await p;
     expect(session?.closed).toBe(true);
     await s.conn.shutdown();
   });

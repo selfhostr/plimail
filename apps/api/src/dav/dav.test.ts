@@ -1,8 +1,10 @@
+import { bindCredentials, CarddavClient, CarddavConflictError, type SyncState } from '@plimail/carddav';
 import { davRoutes } from '@plimail/contract';
 import bcrypt from 'bcryptjs';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { MemoryRateLimiter } from '../auth/limits.ts';
 import { addUser } from '../calendar/testDb.ts';
+import { deleteContact } from '../contacts/store.ts';
 import { createKit, type Kit } from '../contacts/testkit.ts';
 import { registerAuthRoutes } from '../routes/auth.ts';
 import { createTestApp } from '../testing.ts';
@@ -237,12 +239,52 @@ describe('cards', () => {
     expect(await kit.pg.db.selectFrom('contacts').select('id').execute()).toEqual([]);
   });
 
-  test('DELETE removes the card, 404 when absent, no If-Match needed', async () => {
-    await dav('PUT', cardPath('d1'), { body: card('d1', 'd@example.org') });
+  test('DELETE removes the card, 404 when absent; a stale If-Match is 412 and keeps it', async () => {
+    const etag = (await dav('PUT', cardPath('d1'), { body: card('d1', 'd@example.org') })).headers.get(
+      'etag',
+    );
     const t = await token();
-    expect((await dav('DELETE', cardPath('d1'))).status).toBe(204);
+    expect((await dav('DELETE', cardPath('d1'), { headers: { 'if-match': '"stale"' } })).status).toBe(412);
+    expect(await token()).toBe(t);
+    expect((await dav('DELETE', cardPath('d1'), { headers: { 'if-match': etag ?? '' } })).status).toBe(204);
     expect(await token()).not.toBe(t);
     expect((await dav('DELETE', cardPath('d1'))).status).toBe(404);
+    expect((await dav('DELETE', cardPath('d1'), { headers: { 'if-match': etag ?? '' } })).status).toBe(404);
+    await dav('PUT', cardPath('d2'), { body: card('d2', 'd2@example.org') });
+    expect((await dav('DELETE', cardPath('d2'))).status).toBe(204);
+  });
+
+  test('If-None-Match: * creates only; If-Match on a missing card is 412 and never brings it back', async () => {
+    const create = { body: card('n1', 'n@example.org'), headers: { 'if-none-match': '*' } };
+    const first = await dav('PUT', cardPath('n1'), create);
+    expect(first.status).toBe(201);
+    expect((await dav('PUT', cardPath('n1'), create)).status).toBe(412);
+    const etag = first.headers.get('etag') ?? '';
+    expect((await dav('DELETE', cardPath('n1'))).status).toBe(204);
+    const t = await token();
+    for (const ifMatch of [etag, '*']) {
+      const res = await dav('PUT', cardPath('n1'), {
+        body: card('n1', 'n@example.org'),
+        headers: { 'if-match': ifMatch },
+      });
+      expect(res.status).toBe(412);
+    }
+    expect(await token()).toBe(t);
+    expect(await kit.pg.db.selectFrom('contacts').select('uid').execute()).toEqual([]);
+  });
+
+  test('two updates from the same etag: the second is 412 (no lost update)', async () => {
+    const etag =
+      (await dav('PUT', cardPath('r1'), { body: card('r1', 'r@example.org') })).headers.get('etag') ?? '';
+    const [a, b] = await Promise.all(
+      ['NOTE:a\r\n', 'NOTE:b\r\n'].map((note) =>
+        dav('PUT', cardPath('r1'), {
+          body: card('r1', 'r@example.org', note),
+          headers: { 'if-match': etag },
+        }),
+      ),
+    );
+    expect([a?.status, b?.status].sort()).toEqual([204, 412]);
   });
 
   test('a stored card with a photo reaches photo_data', async () => {
@@ -388,5 +430,209 @@ describe('login budget shared with the web sign-in', () => {
   test('the username is matched like the web does: case and spaces ignored', async () => {
     const res = await dav('PROPFIND', '/carddav/', { auth: basic(' Ann ', 's3cret') });
     expect(res.status).toBe(207);
+  });
+});
+
+describe('sync-collection (RFC 6578) and multiget', () => {
+  const bookUrl = () => `/carddav/${kit.userId}/${bookId}/`;
+  const syncBody = (t: string, prefix = 'D') =>
+    `<?xml version="1.0"?><${prefix}:sync-collection xmlns:${prefix}="DAV:"><${prefix}:sync-token>${t}</${prefix}:sync-token>` +
+    `<${prefix}:sync-level>1</${prefix}:sync-level><${prefix}:prop><${prefix}:getetag/></${prefix}:prop></${prefix}:sync-collection>`;
+  const sync = (t: string, prefix = 'D') => dav('REPORT', bookUrl(), { body: syncBody(t, prefix) });
+  const tokenOf = (xmlText: string) =>
+    /<D:sync-token>([^<]*)<\/D:sync-token><\/D:multistatus>$/.exec(xmlText)?.[1] ?? '';
+  const hrefsOf = (xmlText: string) =>
+    [...xmlText.matchAll(/<D:href>([^<]*)<\/D:href>/g)].map((m) => m[1] ?? '');
+  const put = (uid: string, extra = '') =>
+    dav('PUT', cardPath(uid), { body: card(uid, `${uid}@example.org`, extra) });
+
+  /** What a DAVx5 or iOS client does: incremental sync, and a full one when the token is refused. */
+  async function clientSync(state: { token: string; cards: Set<string> }) {
+    let res = await sync(state.token);
+    if (res.status === 403) {
+      expect(await res.text()).toContain('<D:valid-sync-token/>');
+      res = await sync('');
+      const text = await res.text();
+      state.cards = new Set(hrefsOf(text));
+      state.token = tokenOf(text);
+      return;
+    }
+    expect(res.status).toBe(207);
+    const text = await res.text();
+    for (const href of hrefsOf(text)) state.cards.add(href);
+    state.token = tokenOf(text);
+  }
+
+  test('an initial sync (empty or self-closing token) lists every card with the current token', async () => {
+    await put('s1');
+    await put('s2');
+    for (const body of [
+      syncBody(''),
+      '<D:sync-collection xmlns:D="DAV:"><D:sync-token/><D:sync-level>1</D:sync-level></D:sync-collection>',
+    ]) {
+      const res = await dav('REPORT', bookUrl(), { body });
+      const text = await res.text();
+      expect(res.status).toBe(207);
+      expect(hrefsOf(text).sort()).toEqual([cardPath('s1'), cardPath('s2')]);
+      expect(tokenOf(text)).toBe(await token());
+    }
+  });
+
+  test('the current token answers an empty diff with the same token', async () => {
+    await put('s1');
+    const t = await token();
+    const res = await sync(t);
+    const text = await res.text();
+    expect(res.status).toBe(207);
+    expect(hrefsOf(text)).toEqual([]);
+    expect(tokenOf(text)).toBe(t);
+  });
+
+  test('an old, unknown or foreign token fails DAV:valid-sync-token (403), whatever the prefix', async () => {
+    await put('s1');
+    const old = await token();
+    await put('s2');
+    for (const [t, prefix] of [
+      [old, 'D'],
+      [old, 'd'],
+      ['http://example.org/not-ours', 'D'],
+    ] as const) {
+      const res = await sync(t, prefix);
+      expect(res.status).toBe(403);
+      expect(res.headers.get('content-type')).toContain('application/xml');
+      expect(await res.text()).toMatch(/<D:error xmlns:D="DAV:"><D:valid-sync-token\/><\/D:error>$/);
+    }
+  });
+
+  test('add, update and delete, then a sync with the old token: the client ends with the server set', async () => {
+    await put('keep');
+    await put('change');
+    await put('remove');
+    const state = { token: '', cards: new Set<string>() };
+    await clientSync(state);
+    expect([...state.cards].sort()).toEqual([cardPath('change'), cardPath('keep'), cardPath('remove')]);
+
+    await put('added');
+    await put('change', 'NOTE:new\r\n');
+    expect((await dav('DELETE', cardPath('remove'))).status).toBe(204);
+    // A delete through the REST API (the web) reaches DAV clients too.
+    const keep = await kit.pg.db
+      .selectFrom('contacts')
+      .select('id')
+      .where('uid', '=', 'keep')
+      .executeTakeFirstOrThrow();
+    expect(await deleteContact(kit.pg.db, kit.userId, keep.id)).toBe(true);
+
+    await clientSync(state);
+    expect([...state.cards].sort()).toEqual([cardPath('added'), cardPath('change')]);
+    expect(state.token).toBe(await token());
+    // Nothing changed since: the next sync is an empty diff.
+    const again = await sync(state.token);
+    expect(again.status).toBe(207);
+    expect(hrefsOf(await again.text())).toEqual([]);
+  });
+
+  test('a token is only handed out with the cards it covers (book read before cards)', async () => {
+    await put('s1');
+    const res = await sync('');
+    const text = await res.text();
+    const handed = tokenOf(text);
+    await put('s2');
+    // The token from before the second write cannot be taken for the newer state.
+    expect(handed).not.toBe(await token());
+    expect((await sync(handed)).status).toBe(403);
+  });
+
+  test('addressbook-multiget returns the asked cards only, and 404 for a gone one', async () => {
+    await put('m1');
+    await put('m2');
+    await put('m3');
+    expect((await dav('DELETE', cardPath('m3'))).status).toBe(204);
+    const absolute = `https://mail.example.org${cardPath('m2')}`;
+    const body =
+      '<C:addressbook-multiget xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:carddav">' +
+      `<D:prop><D:getetag/><C:address-data/></D:prop><D:href>${cardPath('m1')}</D:href>` +
+      `<D:href>${absolute}</D:href><D:href>${cardPath('m3')}</D:href></C:addressbook-multiget>`;
+    const res = await dav('REPORT', bookUrl(), { body });
+    const text = await res.text();
+    expect(res.status).toBe(207);
+    expect(hrefsOf(text)).toEqual([cardPath('m1'), absolute, cardPath('m3')]);
+    expect(text).toContain('UID:m1');
+    expect(text).toContain('UID:m2');
+    expect(text).toContain(
+      `<D:response><D:href>${cardPath('m3')}</D:href><D:status>HTTP/1.1 404 Not Found</D:status></D:response>`,
+    );
+  });
+});
+
+describe('a real CardDAV client (@plimail/carddav, the DAVx5 flow) against this server', () => {
+  const ORIGIN = 'http://dav.test';
+  const client = new CarddavClient({
+    fetch: async (url, init) => kit.app.request(url, init),
+    validateHost: async () => null,
+  });
+  const creds = () => bindCredentials(ORIGIN, { username: 'ann', password: 's3cret', allowPrivate: true });
+  const bookUrl = () => `${ORIGIN}/carddav/${kit.userId}/${bookId}/`;
+  const url = (uid: string) => `${ORIGIN}${cardPath(uid)}`;
+  const names = (urls: string[]) => urls.map((u) => u.replace(/^.*\/([^/]+)\.vcf$/, '$1')).sort();
+
+  test('sync, then add, update and delete on the server: the next sync sees all three', async () => {
+    await dav('PUT', cardPath('a'), { body: card('a', 'a@example.org') });
+    await dav('PUT', cardPath('b'), { body: card('b', 'b@example.org') });
+    await dav('PUT', cardPath('c'), { body: card('c', 'c@example.org') });
+    const first = await client.syncAddressBook(bookUrl(), null, creds());
+    expect(first.method).toBe('sync-collection');
+    expect(names(first.changed.map((x) => x.url))).toEqual(['a', 'b', 'c']);
+    expect(first.removed).toEqual([]);
+
+    // Nothing changed: an empty diff.
+    const idle = await client.syncAddressBook(bookUrl(), first.state, creds());
+    expect(idle.changed).toEqual([]);
+    expect(idle.removed).toEqual([]);
+
+    await dav('PUT', cardPath('d'), { body: card('d', 'd@example.org') });
+    await dav('PUT', cardPath('b'), { body: card('b', 'b@example.org', 'NOTE:new\r\n') });
+    await dav('DELETE', cardPath('c'));
+    const next = await client.syncAddressBook(bookUrl(), idle.state, creds());
+    expect(next.method).toBe('sync-collection');
+    expect(names(next.changed.map((x) => x.url))).toEqual(['b', 'd']);
+    expect(names(next.removed)).toEqual(['c']);
+    expect(next.changed.find((x) => x.url.endsWith('/b.vcf'))?.vcard).toContain('NOTE:new');
+    expect(Object.keys(next.state.cards).length).toBe(3);
+  });
+
+  test('client writes are conditional: a stale update or delete is a conflict, a create never replaces', async () => {
+    const created = await client.createCard(bookUrl(), card('w1', 'w@example.org'), creds(), { uid: 'w1' });
+    const stale = created.etag ?? '';
+    await dav('PUT', cardPath('w1'), { body: card('w1', 'w@example.org', 'NOTE:other device\r\n') });
+    await expect(
+      client.updateCard(url('w1'), card('w1', 'w@example.org', 'NOTE:mine\r\n'), stale, creds()),
+    ).rejects.toBeInstanceOf(CarddavConflictError);
+    await expect(client.deleteCard(url('w1'), stale, creds())).rejects.toBeInstanceOf(CarddavConflictError);
+    await expect(
+      client.createCard(bookUrl(), card('w1', 'w@example.org'), creds(), { uid: 'w1' }),
+    ).rejects.toThrow();
+    const got = await dav('GET', cardPath('w1'));
+    expect(await got.text()).toContain('NOTE:other device');
+  });
+
+  test('a card deleted on the web leaves the client, and its stale edit cannot bring it back', async () => {
+    await dav('PUT', cardPath('x'), { body: card('x', 'x@example.org') });
+    await dav('PUT', cardPath('y'), { body: card('y', 'y@example.org') });
+    const first = await client.syncAddressBook(bookUrl(), null, creds());
+    const state: SyncState = first.state;
+    const x = await kit.pg.db
+      .selectFrom('contacts')
+      .select(['id', 'etag'])
+      .where('uid', '=', 'x')
+      .executeTakeFirstOrThrow();
+    expect(await deleteContact(kit.pg.db, kit.userId, x.id)).toBe(true);
+    await expect(
+      client.updateCard(url('x'), card('x', 'x@example.org', 'NOTE:late\r\n'), x.etag, creds()),
+    ).rejects.toThrow();
+    expect(await kit.pg.db.selectFrom('contacts').select('uid').where('uid', '=', 'x').execute()).toEqual([]);
+    const next = await client.syncAddressBook(bookUrl(), state, creds());
+    expect(names(next.removed)).toEqual(['x']);
+    expect(names(Object.keys(next.state.cards))).toEqual(['y']);
   });
 });

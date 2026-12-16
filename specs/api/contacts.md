@@ -206,12 +206,22 @@ username, `password` the account password.
 
 ## carddav.report
 
-`REPORT /carddav/<userId>/<bookId>/` (l. 347-394). Body read raw (max 50 MiB, else 413). If the body contains
-the text `sync-collection`, the answer is a multistatus without the `CS` namespace that ends with
-`<D:sync-token>` (book's token); otherwise a plain multistatus (addressbook-query / multiget). Both ignore any
-filter and **always return every card** of the book with `getetag`, `getcontenttype` and `C:address-data`
-(the stored vCard text, XML-escaped). Sharp edge: no incremental sync, the token only tells the client that
-something changed.
+`REPORT /carddav/<userId>/<bookId>/` (l. 347-394). Body read raw (max 50 MiB, else 413). The book (and its
+token) is read before the cards; every writer bumps the token after its change (the CardDAV PUT and DELETE in
+the same transaction), so a token handed out never covers a change missing from the cards sent with it.
+
+- Body containing `sync-collection` (RFC 6578): the answer is a multistatus without the `CS` namespace that ends
+  with `<D:sync-token>` (the book's token). The server keeps no change history (no tombstones), so:
+  - empty or absent `sync-token` (initial sync): every card;
+  - the book's current token: no response, the same token;
+  - any other token (older, unknown, foreign): **403** with
+    `<D:error xmlns:D="DAV:"><D:valid-sync-token/></D:error>`. DAVx5 and iOS then sync from scratch and drop
+    the cards they no longer see, which is how a card deleted elsewhere (web, another device) leaves them.
+- Body containing `addressbook-multiget`: one response per `D:href` sent, in order and as sent (absolute URL or
+  path): the card, or a bare `HTTP/1.1 404 Not Found` status when it is gone.
+- Otherwise (addressbook-query): a plain multistatus with every card of the book; filters are ignored.
+
+Cards come with `getetag`, `getcontenttype` and `C:address-data` (the stored vCard text, XML-escaped).
 
 ## carddav.getCard
 
@@ -226,8 +236,13 @@ anything verbatim). The card is **stored verbatim**; the columns are filled from
 last name, emails, phones, organization, notes, photo, categories). `primary_email` = first email lowercased.
 The etag is the md5 of the body.
 
-- Existing `uid`: `If-Match` other than `*` must equal the stored etag, else 412; update, answer **204** with
-  `ETag`. New `uid`: answer **201** with `ETag`. In both cases `is_auto = false` and the sync token is bumped.
+- Conditions (RFC 9110 section 13), checked under a row lock in the transaction that writes and bumps the token:
+  - existing `uid`: `If-None-Match: *` (or naming its etag) is 412; `If-Match` other than `*` must name the
+    stored etag, else 412; update, answer **204** with `ETag`;
+  - new `uid`: any `If-Match` (even `*`) is 412, so a stale client never brings back a card deleted elsewhere;
+    insert, answer **201** with `ETag`. Two creates of the same `uid` at once: the loser is 412 when it sent
+    `If-None-Match: *`, else 409.
+  - In both write cases `is_auto = false` and the sync token is bumped.
 - Duplicate primary email in the book: 409.
 - `KIND:group` card: handled by the groups code (V1.1). V1 contract: accept it and answer 201/204 without
   creating a contact, or refuse with 409; it must never 500 and never create a contact from it.
@@ -236,4 +251,5 @@ The etag is the md5 of the body.
 ## carddav.deleteCard
 
 `DELETE /carddav/<userId>/<bookId>/<uid>.vcf` (l. 529-566). 204 and token bump on success; 404 if no such card
-(a group card is deleted first and alone, V1.1). **No `If-Match` check** on delete.
+(a group card is deleted first and alone, V1.1), whatever the conditions. An `If-Match` that names neither `*`
+nor the current etag is 412 and keeps the card; the check, the delete and the token bump are one transaction.

@@ -111,6 +111,57 @@ describe('generateScript', () => {
     expect(requiredExtensions(off)).toEqual(['vacation']);
   });
 
+  it('leaves a reply that is off out when the server has no vacation', () => {
+    const off = {
+      rules: [],
+      vacation: {
+        ...(filters.vacation as NonNullable<SieveFilters['vacation']>),
+        enabled: false,
+        start: null,
+      },
+    };
+    expect(generateScript(off, { extensions: ['fileinto'] })).not.toContain('vacation');
+    expect(requiredExtensions(off, ['fileinto'])).toEqual([]);
+    // turned on, it still needs the extension
+    expect(() =>
+      generateScript({ ...off, vacation: { ...off.vacation, enabled: true } }, { extensions: [] }),
+    ).toThrow(SieveScriptError);
+  });
+
+  it('uses return and fileinto :create when the server has include and mailbox', () => {
+    const out = generateScript(filters, { extensions: [...ALL, 'include', 'mailbox'] });
+    expect(out).toContain(
+      'require ["copy", "date", "fileinto", "imap4flags", "include", "mailbox", "relational", "vacation"];',
+    );
+    expect(out).toContain('  fileinto :create "Work/Boss";\r\n  return;\r\n}');
+    expect(out).not.toContain('stop;');
+    expect(requiredExtensions(filters, [...ALL, 'INCLUDE'])).toContain('include');
+    // no stopping rule, no fileinto: neither is required
+    const plain = { rules: [filters.rules[1] as SieveFilters['rules'][number]], vacation: null };
+    expect(requiredExtensions(plain, ['include', 'mailbox'])).toEqual([]);
+  });
+
+  it("refuses a rule with more redirects than the server's MAXREDIRECTS", () => {
+    const two = {
+      rules: [
+        {
+          ...(filters.rules[1] as SieveFilters['rules'][number]),
+          name: 'fan',
+          actions: [
+            { type: 'redirect' as const, address: 'a@b.cd', copy: false },
+            { type: 'redirect' as const, address: 'e@f.gh', copy: false },
+          ],
+        },
+      ],
+      vacation: null,
+    };
+    expect(() => generateScript(two, { extensions: [], maxRedirects: 1 })).toThrow(
+      expect.objectContaining({ code: 'invalid' }),
+    );
+    expect(generateScript(two, { extensions: [], maxRedirects: 2 })).toContain('redirect "e@f.gh";');
+    expect(generateScript(two, { extensions: [], maxRedirects: null })).toContain('redirect "e@f.gh";');
+  });
+
   it('refuses what the server cannot run, naming the missing extensions', () => {
     const err = (() => {
       try {

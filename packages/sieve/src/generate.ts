@@ -39,17 +39,37 @@ export function sieveString(value: string): string {
 /** `value` as literal text in a :matches pattern (RFC 5228 2.7.1): `*`, `?` and `\` escaped. */
 export const matchLiteral = (value: string) => value.replace(/[\\*?]/g, (c) => `\\${c}`);
 
-/** The Sieve extensions a script for `filters` requires, sorted. */
-export function requiredExtensions(filters: SieveFilters): string[] {
+// How the script is written, from the extensions the server has:
+// - `include`: a rule that stops ends with `return`, not `stop`. Once the script is included in the
+//   user's own (RFC 6609), `stop` would end the user's script too (3.2), `return` only Plimail's; in
+//   a script that is not included, `return` acts as `stop` (3.3);
+// - `mailbox`: `fileinto :create`, so a folder that does not exist yet is made (RFC 5490 3.2)
+//   rather than the message staying in the inbox;
+// - no `vacation`: a reply that is off is left out, since it is not run anyway.
+type Style = { ret: boolean; create: boolean; vacation: boolean };
+
+function styleOf(filters: SieveFilters, extensions: readonly string[] | undefined): Style {
+  if (!extensions) return { ret: false, create: false, vacation: true };
+  const have = new Set(extensions.map((e) => e.toLowerCase()));
+  return {
+    ret: have.has('include'),
+    create: have.has('mailbox'),
+    vacation: filters.vacation?.enabled === true || have.has('vacation'),
+  };
+}
+
+function needed(filters: SieveFilters, style: Style): string[] {
   const need = new Set<string>();
   for (const rule of filters.rules) {
     for (const a of rule.actions) {
       if (a.type === 'fileinto') need.add('fileinto');
+      if (a.type === 'fileinto' && style.create) need.add('mailbox');
       if (a.type === 'addflag') need.add('imap4flags');
       if (a.type === 'redirect' && a.copy) need.add('copy');
     }
+    if (rule.stop && style.ret) need.add('include');
   }
-  const v = filters.vacation;
+  const v = style.vacation ? filters.vacation : null;
   if (v) {
     need.add('vacation');
     if (v.start || v.end) {
@@ -58,6 +78,15 @@ export function requiredExtensions(filters: SieveFilters): string[] {
     }
   }
   return [...need].sort();
+}
+
+/**
+ * The Sieve extensions a script for `filters` requires, sorted. Without `extensions`, the least
+ * the script can be written with; with them, what the script written for that server requires
+ * (`include` and `mailbox` when the server has them and they are used).
+ */
+export function requiredExtensions(filters: SieveFilters, extensions?: readonly string[]): string[] {
+  return needed(filters, styleOf(filters, extensions));
 }
 
 const HEADERS: Record<Exclude<SieveCondition['field'], 'header'>, string> = {
@@ -87,10 +116,10 @@ function conditionTest(c: SieveCondition): string {
   }
 }
 
-function actionLine(a: SieveAction): string {
+function actionLine(a: SieveAction, style: Style): string {
   switch (a.type) {
     case 'fileinto':
-      return `fileinto ${sieveString(a.folder)};`;
+      return `fileinto ${style.create ? ':create ' : ''}${sieveString(a.folder)};`;
     case 'addflag':
       return `addflag ${sieveString(a.flag)};`;
     case 'discard':
@@ -100,10 +129,10 @@ function actionLine(a: SieveAction): string {
   }
 }
 
-function ruleLines(rule: SieveRule): string[] {
+function ruleLines(rule: SieveRule, style: Style): string[] {
   const tests = rule.conditions.map(conditionTest).join(', ');
-  const body = rule.actions.map(actionLine);
-  if (rule.stop) body.push('stop;');
+  const body = rule.actions.map((a) => actionLine(a, style));
+  if (rule.stop) body.push(style.ret ? 'return;' : 'stop;');
   return [
     `${RULE_PREFIX}${JSON.stringify(rule.name)}`,
     `if ${rule.logic === 'any' ? 'anyof' : 'allof'} (${tests}) {`,
@@ -131,10 +160,15 @@ function vacationLines(v: Vacation): string[] {
 
 /**
  * Plimail's script for `filters` (already validated), CRLF line ends. Throws `extension_missing`
- * when the server lacks an extension it needs. The server should still CHECKSCRIPT it.
+ * when the server lacks an extension it needs, and `invalid` when one rule redirects more often
+ * than the server's `maxRedirects` allows. The server should still CHECKSCRIPT it.
  */
-export function generateScript(filters: SieveFilters, opts: { extensions: readonly string[] }): string {
-  const need = requiredExtensions(filters);
+export function generateScript(
+  filters: SieveFilters,
+  opts: { extensions: readonly string[]; maxRedirects?: number | null },
+): string {
+  const style = styleOf(filters, opts.extensions);
+  const need = needed(filters, style);
   const have = new Set(opts.extensions.map((e) => e.toLowerCase()));
   const missing = need.filter((e) => !have.has(e));
   if (missing.length) {
@@ -142,9 +176,21 @@ export function generateScript(filters: SieveFilters, opts: { extensions: readon
       missing,
     });
   }
+  const max = opts.maxRedirects;
+  if (max != null) {
+    // one rule's redirects all run on the same message (RFC 5804 1.7, MAXREDIRECTS)
+    const over = filters.rules.find((r) => r.actions.filter((a) => a.type === 'redirect').length > max);
+    if (over) {
+      throw new SieveScriptError(
+        'invalid',
+        `The server allows at most ${max} redirects per message; the rule "${over.name}" has more`,
+      );
+    }
+  }
   const lines = [SCRIPT_HEADER];
   if (need.length) lines.push(`require [${need.map(sieveString).join(', ')}];`);
-  if (filters.vacation) lines.push('', ...vacationLines(filters.vacation));
-  for (const rule of filters.rules) lines.push('', ...ruleLines(rule));
+  const vacation = style.vacation ? filters.vacation : null;
+  if (vacation) lines.push('', ...vacationLines(vacation));
+  for (const rule of filters.rules) lines.push('', ...ruleLines(rule, style));
   return `${lines.join(NL)}${NL}`;
 }

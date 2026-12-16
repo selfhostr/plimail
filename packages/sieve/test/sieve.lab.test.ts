@@ -168,7 +168,44 @@ describe('ManageSieve against Dovecot Pigeonhole', () => {
     });
     expect(await messageCount(imap, FILED)).toBe(1);
     expect(await messageCount(imap, MINE_FOLDER)).toBe(2);
+    // Plimail's stopping rule ends with `return`, not `stop`: a mail both match is filed by both
+    // (RFC 6609 3.2: `stop` in the included script would have ended the user's script too)
+    await deliver(USER, mail('[mine-lab] [sieve-lab] "q" \\ * both'), { port: lmtpPort });
+    expect(await messageCount(imap, FILED)).toBe(2);
+    expect(await messageCount(imap, MINE_FOLDER)).toBe(3);
     expect(await messageCount(imap, 'INBOX')).toBe(inboxBefore);
+  });
+
+  it('files into a folder that does not exist yet (fileinto :create, RFC 5490)', async () => {
+    const created = `${PARENT}/New ${Math.random().toString(36).slice(2, 8)}`;
+    const make: SieveFilters = {
+      rules: [
+        {
+          name: 'create',
+          logic: 'all',
+          conditions: [{ field: 'subject', operator: 'contains', value: '[sieve-create]' }],
+          actions: [{ type: 'fileinto', folder: created }],
+          stop: true,
+        },
+      ],
+      vacation: null,
+    };
+    try {
+      await withManageSieve(opts, async (s) => {
+        expect(s.canCheckScript).toBe(true);
+        expect(s.capabilities.sieve).toEqual(expect.arrayContaining(['mailbox', 'include']));
+        await s.setActive(null);
+        await saveFilters(s, make);
+        const own = await s.getScript(PLIMAIL_SCRIPT);
+        expect(own).toContain('fileinto :create ');
+        expect(own).toContain('  return;\r\n');
+        expect((await readFilters(s)).status).toBe('managed');
+      });
+      await deliver(USER, mail('[sieve-create] hi'), { port: lmtpPort });
+      expect(await messageCount(imap, created)).toBe(1);
+    } finally {
+      await imap.mailboxDelete(created).catch(() => null);
+    }
   });
 
   it('activates its own script when none is active', async () => {
@@ -178,7 +215,7 @@ describe('ManageSieve against Dovecot Pigeonhole', () => {
       expect(await s.listScripts()).toContainEqual({ name: PLIMAIL_SCRIPT, active: true });
     });
     await deliver(USER, mail('[sieve-lab] "q" \\ * again'), { port: lmtpPort });
-    expect(await messageCount(imap, FILED)).toBe(2);
+    expect(await messageCount(imap, FILED)).toBe(3);
   });
 
   it('Sieve is on for u5 as for u1..u3, and still off for u4', async () => {

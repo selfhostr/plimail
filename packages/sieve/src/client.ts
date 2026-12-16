@@ -15,6 +15,7 @@ import {
   checkScriptName,
   encodeString,
   parseCapabilities,
+  parseLine,
   parseResponse,
   type Response,
 } from './protocol.ts';
@@ -54,11 +55,18 @@ const defaultLookup: Lookup = (host) => dnsLookup(host, { all: true, verbatim: t
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
+/** A SASL continuation: the server wants more data before it answers AUTHENTICATE. */
+type Challenge = { challenge: string };
+
 /** Reads responses from one socket (then from its TLS replacement after STARTTLS). */
 class Wire {
   socket: Socket;
   private buf: Buffer = Buffer.alloc(0);
-  private waiter: { resolve: (r: Response) => void; reject: (e: SieveError) => void } | null = null;
+  private waiter: {
+    resolve: (r: Response | Challenge) => void;
+    reject: (e: SieveError) => void;
+    sasl: boolean;
+  } | null = null;
   private failure: SieveError | null = null;
   private readonly maxBytes: number;
   private readonly onData = (chunk: Buffer) => this.data(chunk);
@@ -118,6 +126,18 @@ class Wire {
     }
     let res: Response | null;
     try {
+      if (this.waiter.sasl) {
+        // during AUTHENTICATE a line that is only a string is a SASL continuation (RFC 5804 2.1)
+        const line = parseLine(this.buf, 0, this.maxBytes);
+        const [only, ...more] = line?.tokens ?? [];
+        if (line && only?.kind === 'string' && more.length === 0) {
+          this.buf = this.buf.subarray(line.next);
+          const w = this.waiter;
+          this.waiter = null;
+          w.resolve({ challenge: only.value });
+          return;
+        }
+      }
       res = parseResponse(this.buf, this.maxBytes);
     } catch (err) {
       this.fail(err instanceof SieveError ? err : new SieveError('protocol', errText(err)));
@@ -145,8 +165,17 @@ class Wire {
 
   /** The next response, or a SieveError; a deadline that passes destroys the connection. */
   read(timeoutMs: number): Promise<Response> {
+    return this.wait(timeoutMs, false) as Promise<Response>;
+  }
+
+  /** The answer to AUTHENTICATE: its final response, or a continuation from the server. */
+  readAuth(timeoutMs: number): Promise<Response | Challenge> {
+    return this.wait(timeoutMs, true);
+  }
+
+  private wait(timeoutMs: number, sasl: boolean): Promise<Response | Challenge> {
     if (this.failure) return Promise.reject(this.failure);
-    return new Promise<Response>((resolve, reject) => {
+    return new Promise<Response | Challenge>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.fail(
           new SieveError(
@@ -164,6 +193,7 @@ class Wire {
           clearTimeout(timer);
           reject(e);
         },
+        sasl,
       };
       this.pump();
     });
@@ -260,6 +290,14 @@ export class ManageSieveSession {
     checkScriptName(name);
     const res = await this.command(['PUTSCRIPT', encodeString(name), literalOf(content)], 'PUTSCRIPT');
     return { warnings: res.code === 'WARNINGS' ? res.text : null };
+  }
+
+  /**
+   * Whether the server has CHECKSCRIPT: it came with RFC 5804, which servers announce with VERSION.
+   * An older server answers it with NO; PUTSCRIPT still refuses an invalid script there.
+   */
+  get canCheckScript(): boolean {
+    return this.caps.version !== null;
   }
 
   /** Checks a script without storing it; an invalid one throws `rejected` with the server's error. */
@@ -527,14 +565,29 @@ export async function openManageSieve(opts: ManageSieveOptions): Promise<ManageS
     wire.write(
       Buffer.concat([Buffer.from('AUTHENTICATE "PLAIN" '), encodeString(token), Buffer.from('\r\n')]),
     );
-    const auth = await wire.read(timeoutMs);
+    const auth = await wire.readAuth(timeoutMs);
+    if ('challenge' in auth) {
+      // PLAIN sends everything in the initial response, so there is nothing to answer: cancel
+      // (RFC 5804 2.1) and fail now rather than wait for the deadline
+      wire.write(Buffer.from('"*"\r\n'));
+      await wire.readAuth(Math.min(timeoutMs, 2000)).catch(() => {});
+      throw new SieveError(
+        'auth_failed',
+        `${opts.host} asked for more SASL data than PLAIN carries; the login was cancelled`,
+      );
+    }
     if (auth.status !== 'OK') {
       throw new SieveError('auth_failed', auth.text || 'The ManageSieve server refused the login', {
         serverCode: auth.code,
       });
     }
     const session = new ManageSieveSession(wire, caps, timeoutMs);
-    await session.capability();
+    try {
+      await session.capability();
+    } catch (err) {
+      // a server older than RFC 5804 (no VERSION) may not know CAPABILITY: the greeting's stand
+      if (caps.version !== null || !(err instanceof SieveError) || err.code !== 'rejected') throw err;
+    }
     return session;
   } catch (err) {
     wire.fail(err instanceof SieveError ? err : new SieveError('protocol', errText(err), { cause: err }));

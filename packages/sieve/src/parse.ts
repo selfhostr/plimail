@@ -4,7 +4,7 @@
 // spaces, a comment) still counts as one.
 
 import { type FilterRule, validateFilterRules } from './filterRules.ts';
-import { generateScript, RULE_PREFIX, requiredExtensions } from './generate.ts';
+import { generateScript, RULE_PREFIX } from './generate.ts';
 import { lex, type SieveToken } from './lexer.ts';
 import {
   type ConditionField,
@@ -206,7 +206,8 @@ function toAction(c: Command): SieveAction {
   const [arg] = c.args;
   const one = c.args.length === 1 && typeof arg === 'string' ? arg : null;
   if (c.word === 'discard' && c.args.length === 0 && c.tags.length === 0) return { type: 'discard' };
-  if (one !== null && c.tags.length === 0 && c.word === 'fileinto') return { type: 'fileinto', folder: one };
+  const create = c.tags.length === 0 || (c.tags.length === 1 && c.tags[0] === ':create');
+  if (one !== null && c.word === 'fileinto' && create) return { type: 'fileinto', folder: one };
   if (one !== null && c.tags.length === 0 && c.word === 'addflag') return { type: 'addflag', flag: one };
   if (one !== null && c.word === 'redirect' && c.tags.every((t) => t === ':copy'))
     return { type: 'redirect', address: one, copy: c.tags.length > 0 };
@@ -217,7 +218,12 @@ function toRule(c: Command & { kind: 'if' }): SieveRule {
   if (c.test.kind !== 'allof' && c.test.kind !== 'anyof') throw new ParseError('unsupported rule test');
   const body = [...c.body];
   const last = body.at(-1);
-  const stop = last?.kind === 'action' && last.word === 'stop' && last.args.length === 0;
+  // `return` when the server has `include`, see generate.ts
+  const stop =
+    last?.kind === 'action' &&
+    (last.word === 'stop' || last.word === 'return') &&
+    last.args.length === 0 &&
+    last.tags.length === 0;
   if (stop) body.pop();
   return {
     name: c.name ?? '',
@@ -261,10 +267,18 @@ function toVacation(c: Command, tests: Test[]): Vacation {
 
 /** Rules and reply of a script in Plimail's format. Throws on anything else. */
 export function parseScript(src: string): SieveFilters {
+  return parseWithRequires(src).filters;
+}
+
+function parseWithRequires(src: string): { filters: SieveFilters; requires: string[] } {
   const rules: SieveRule[] = [];
+  const requires: string[] = [];
   let vacation: Vacation | null = null;
   for (const c of new Parser(src).commands()) {
-    if (c.kind === 'action' && c.word === 'require') continue;
+    if (c.kind === 'action' && c.word === 'require') {
+      for (const a of c.args) if (typeof a !== 'number') requires.push(...[a].flat());
+      continue;
+    }
     if (c.kind === 'action' && c.word === 'vacation' && !vacation && !rules.length) {
       vacation = toVacation(c, []);
       continue;
@@ -286,7 +300,7 @@ export function parseScript(src: string): SieveFilters {
   }
   const checked = validateFilters({ rules, vacation });
   if (!checked.ok) throw new ParseError(checked.error);
-  return checked.value;
+  return { filters: checked.value, requires };
 }
 
 export type ScriptStatus = 'absent' | 'managed' | 'edited' | 'legacy';
@@ -323,12 +337,20 @@ function readLegacy(src: string): ScriptRead | null {
 /** What Plimail's script on the server holds; `null` when there is none. */
 export function readScript(src: string | null): ScriptRead {
   if (src === null) return { status: 'absent', filters: null };
-  let filters: SieveFilters;
+  let read: { filters: SieveFilters; requires: string[] };
   try {
-    filters = parseScript(src);
+    read = parseWithRequires(src);
   } catch {
     return readLegacy(src) ?? { status: 'edited', filters: null };
   }
-  const again = generateScript(filters, { extensions: requiredExtensions(filters) });
+  const { filters, requires } = read;
+  // regenerated with the extensions the script itself requires, so it is written the same way
+  // (`return` or `stop`, `fileinto :create` or not) as when Plimail wrote it
+  let again: string | null;
+  try {
+    again = generateScript(filters, { extensions: requires });
+  } catch {
+    again = null;
+  }
   return { status: again === src ? 'managed' : 'edited', filters };
 }

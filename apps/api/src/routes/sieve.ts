@@ -177,8 +177,9 @@ export function registerSieveRoutes(api: Api): void {
         body: { error: `"${active}" is the active script`, code: 'other_active', active },
       };
     }
-    const { warnings } = await session.checkScript(opts.content);
-    await session.putScript(opts.name, opts.content);
+    const checked = session.canCheckScript ? await session.checkScript(opts.content) : null;
+    const put = await session.putScript(opts.name, opts.content);
+    const warnings = checked ? checked.warnings : put.warnings;
     if (opts.activate && active !== opts.name) await session.setActive(opts.name);
     return { status: 200, body: { ok: true, warnings, active: opts.activate ? opts.name : active } };
   }
@@ -218,9 +219,11 @@ export function registerSieveRoutes(api: Api): void {
         body: { ok: true, warnings: null, active: placed.active, placement: placed.placement },
       };
     }
-    const content = generateScript(filters, { extensions: session.capabilities.sieve });
-    const { warnings } = await session.checkScript(content);
-    await session.putScript(PLIMAIL_SIEVE_SCRIPT, content);
+    const { sieve: extensions, maxRedirects } = session.capabilities;
+    const content = generateScript(filters, { extensions, maxRedirects });
+    const checked = session.canCheckScript ? await session.checkScript(content) : null;
+    const put = await session.putScript(PLIMAIL_SIEVE_SCRIPT, content);
+    const warnings = checked ? checked.warnings : put.warnings;
     if (opts.activate && active !== PLIMAIL_SIEVE_SCRIPT) await session.setActive(PLIMAIL_SIEVE_SCRIPT);
     return {
       status: 200,

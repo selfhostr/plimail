@@ -105,6 +105,34 @@ describe('parseScript / readScript', () => {
     }
   });
 
+  it('reads back the include and mailbox forms (return, fileinto :create) as managed', () => {
+    const more = [...ALL, 'include', 'mailbox'];
+    for (let seed = 1; seed <= 100; seed++) {
+      const filters = randomFilters(seed);
+      const script = generateScript(filters, { extensions: more });
+      expect(readScript(script), `seed ${seed}`).toEqual({ status: 'managed', filters });
+      expect(generateScript(filters, { extensions: requiredExtensions(filters, more) })).toBe(script);
+    }
+    const one = {
+      rules: [
+        {
+          name: 'a',
+          logic: 'all' as const,
+          conditions: [{ field: 'subject' as const, operator: 'equals' as const, value: 'x' }],
+          actions: [{ type: 'fileinto' as const, folder: 'News' }],
+          stop: true,
+        },
+      ],
+      vacation: null,
+    };
+    const script = generateScript(one, { extensions: more });
+    // a form Plimail never mixes still counts as an edit
+    expect(readScript(script.replace('return;', 'stop;')).status).toBe('edited');
+    expect(readScript(script.replace(':create ', '')).status).toBe('edited');
+    // a script written before (stop, no :create) stays managed on such a server
+    expect(readScript(generateScript(one, { extensions: ALL })).status).toBe('managed');
+  });
+
   it('reads an empty set of filters', () => {
     const script = generateScript({ rules: [], vacation: null }, { extensions: [] });
     expect(readScript(script)).toEqual({ status: 'managed', filters: { rules: [], vacation: null } });

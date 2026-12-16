@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
+    <!-- Home screen widgets (the agenda), as on iOS -->
+    <string name="widget_today_name">Aujourd\'hui</string>
+    <string name="widget_today_description">La date du jour et vos prochains événements, dans la couleur de leur calendrier.</string>
+    <string name="widget_week_name">Semaine</string>
+    <string name="widget_week_description">Les sept prochains jours d\'un coup d\'œil, puis ce qui vient ensuite.</string>
+    <string name="widget_open_app">Ouvrez Plimail</string>
+    <string name="widget_sign_in">Connectez-vous dans l\'app pour afficher votre agenda ici.</string>
+    <string name="widget_unread">L\'agenda n\'a pas encore pu être lu.</string>
+    <string name="widget_nothing">Rien de prévu</string>
+    <string name="widget_nothing_detail">dans les 7 prochains jours</string>
+    <string name="widget_loading">Chargement…</string>
+
+    <!-- Configuration of a widget -->
+    <string name="widget_config_title">Agenda</string>
+    <string name="widget_config_cancel">Annuler</string>
+    <string name="widget_config_save">Enregistrer</string>
+    <string name="widget_config_accounts">Comptes</string>
+    <string name="widget_config_all">Tous</string>
+    <string name="widget_config_some">Certains</string>
+    <string name="widget_config_calendars">Calendriers</string>
+    <string name="widget_config_calendars_note">Aucun coché : tous les calendriers des comptes choisis, et ceux partagés avec vous.</string>
+    <string name="widget_config_shared">Partagés avec moi</string>
+    <string name="widget_config_loading">Chargement des calendriers…</string>
+    <string name="widget_config_none">Ouvrez Plimail et connectez-vous pour choisir vos calendriers.</string>
+    <string name="widget_config_no_account">Choisissez au moins un compte.</string>
+</resources>

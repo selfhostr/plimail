@@ -116,6 +116,14 @@ fun PlimailNavHost(
         }
     }
 
+    // A tapped agenda widget: the Agenda tab.
+    val openingAgenda by app.openAgenda.collectAsStateWithLifecycle()
+    LaunchedEffect(openingAgenda, signedIn) {
+        if (!openingAgenda) return@LaunchedEffect
+        if (signedIn) onTab(MainTab.Agenda)
+        app.agendaOpened()
+    }
+
     // Réglages > Tâches on the web: the tab exists only while the user turned tasks on. Asked again on each
     // return to the foreground and after a sign-in; back to the inbox when it goes off under the tab.
     val tasksOn by tasksTab.enabled.collectAsStateWithLifecycle()

@@ -40,6 +40,7 @@ import io.selfhostr.plimail.core.ui.OfflineBanner
 import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.feature.lock.LockRoute
 import io.selfhostr.plimail.feature.settings.AppearanceStore
+import io.selfhostr.plimail.feature.widgets.EXTRA_OPEN_AGENDA
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -81,6 +82,8 @@ class MainActivity : FragmentActivity() {
 
     private fun openFromNotification(intent: Intent?) {
         intent?.getStringExtra(EXTRA_OPEN_MESSAGE_ID)?.takeIf { it.isNotBlank() }?.let(app::openMessage)
+        // A tapped agenda widget.
+        if (intent?.getBooleanExtra(EXTRA_OPEN_AGENDA, false) == true) app.openAgenda()
     }
 
     private fun secureWindow(on: Boolean) {

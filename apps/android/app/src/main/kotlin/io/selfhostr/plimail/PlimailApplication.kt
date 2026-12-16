@@ -11,6 +11,7 @@ import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.push.PushFirebase
 import io.selfhostr.plimail.core.push.PushRegistrar
 import io.selfhostr.plimail.core.ui.UndoCenter
+import io.selfhostr.plimail.feature.widgets.AgendaWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -42,6 +43,8 @@ class PlimailApplication : Application() {
         PushFirebase.initialize(this)
         // Before the first frame: signed in or not, from the encrypted store.
         sessions.restore()
+        // The agenda widgets: emptied at sign-out, read again at sign-in.
+        AgendaWidgets.follow(this, sessions.state, scope)
         // The whole app (not one screen, not a rotation) going to the background and back.
         ProcessLifecycleOwner.get().lifecycle.addObserver(
             object : DefaultLifecycleObserver {
@@ -54,6 +57,8 @@ class PlimailApplication : Application() {
                     }
                     // A token FCM rotated while the app was not running, or a registration left unfinished.
                     scope.launch { runCatching { push.refresh() } }
+                    // What the app may have changed in the agenda, on the home screen.
+                    AgendaWidgets.refresh(this@PlimailApplication)
                 }
 
                 override fun onStop(owner: LifecycleOwner) {

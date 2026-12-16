@@ -113,6 +113,19 @@ class AppViewModel @Inject constructor(
         _openMessage.value = null
     }
 
+    private val _openAgenda = MutableStateFlow(false)
+
+    /** The Agenda to show, from a tapped widget; the NavHost opens the tab, then [agendaOpened]. */
+    val openAgenda: StateFlow<Boolean> = _openAgenda.asStateFlow()
+
+    fun openAgenda() {
+        _openAgenda.value = true
+    }
+
+    fun agendaOpened() {
+        _openAgenda.value = false
+    }
+
     private companion object {
         const val PUSH_SIGN_OUT_MS = 5_000L
     }

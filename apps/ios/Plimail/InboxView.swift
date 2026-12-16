@@ -1270,26 +1270,74 @@ struct SenderAvatar: View {
         .accessibilityHidden(true)
         .task(id: domain) {
             guard let domain, let client else { image = nil; return }
-            image = await FaviconCache.shared.image(for: domain, client: client)
+            // While the row is on screen, a failed icon is asked again once its retry delay has passed.
+            while !Task.isCancelled {
+                if let found = await FaviconCache.shared.image(for: domain, client: client) {
+                    image = found
+                    return
+                }
+                image = nil
+                guard let wait = await FaviconCache.shared.wait(for: domain), wait.isFinite else { return }
+                try? await Task.sleep(for: .seconds(wait + 1))
+            }
         }
     }
 }
 
-/// The icons already asked for, found or not: a domain is fetched once per launch.
+/// The icons of the session: images kept in memory, misses remembered by `FaviconMisses` (a 404 for the session,
+/// a failure only for a minute, then ten). One request per domain at a time, and at most four at once: the
+/// server fetches four misses per user at a time, and a longer queue there ran past the 30 s request timeout.
+/// A fetch is not tied to the row that asked: a row scrolled away does not cancel it, so its answer is kept.
 actor FaviconCache {
     static let shared = FaviconCache()
+    private static let maxConcurrent = 4
+
     private var images: [String: UIImage] = [:]
-    private var missing: Set<String> = []
+    private var misses = FaviconMisses()
+    private var inflight: [String: Task<UIImage?, Never>] = [:]
+    private var running = 0
+    private var queue: [CheckedContinuation<Void, Never>] = []
 
     func image(for domain: String, client: PlimailClient) async -> UIImage? {
         if let hit = images[domain] { return hit }
-        if missing.contains(domain) { return nil }
-        guard let data = await client.senderFavicon(domain: domain), let decoded = UIImage(data: data) else {
-            missing.insert(domain)
-            return nil
+        if let pending = inflight[domain] { return await pending.value }
+        if misses.wait(for: domain) != nil { return nil }
+        let task = Task { await self.fetch(domain, client: client) }
+        inflight[domain] = task
+        return await task.value
+    }
+
+    /// nil when the domain may be asked now, else the seconds to wait (infinite for a definitive miss).
+    func wait(for domain: String) -> TimeInterval? {
+        images[domain] != nil ? nil : misses.wait(for: domain)
+    }
+
+    private func fetch(_ domain: String, client: PlimailClient) async -> UIImage? {
+        await acquire()
+        var result = await client.senderFavicon(domain: domain)
+        release()
+        var decoded: UIImage?
+        if case .image(let data) = result {
+            decoded = UIImage(data: data)
+            if decoded == nil { result = .missing }
         }
-        images[domain] = decoded
+        misses.record(result, for: domain)
+        if let decoded { images[domain] = decoded }
+        inflight[domain] = nil
         return decoded
+    }
+
+    private func acquire() async {
+        if running < Self.maxConcurrent {
+            running += 1
+            return
+        }
+        await withCheckedContinuation { queue.append($0) }
+    }
+
+    /// The slot goes straight to the next waiter, if any.
+    private func release() {
+        if queue.isEmpty { running -= 1 } else { queue.removeFirst().resume() }
     }
 }
 

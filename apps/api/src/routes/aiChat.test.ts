@@ -9,6 +9,7 @@ import { aiConfigFromEnv } from '../ai/config.ts';
 import {
   anthropicStream,
   type FakeProvider,
+  openaiAnswer,
   openaiStream,
   sendJson,
   sendSse,
@@ -239,17 +240,22 @@ describe('ai.chat: reading', () => {
     const w = await world();
     await enable(w);
     const id = await seedMessage(w);
-    fake.handler = (_req, res) => sendSse(res, openaiStream(['Un ', 'résumé']));
+    // With the mail tools: one round, not streamed by the provider, the answer as one delta.
+    fake.handler = (_req, res) => sendJson(res, 200, openaiAnswer('Un résumé'));
     const res = await chat(w, {
       messages: [{ role: 'user', content: 'Résume ce fil' }],
       context: { draft: null, replyTo: null, message: { messageId: id } },
     });
     expect(await events(res)).toEqual([
-      { event: 'delta', data: { text: 'Un ' } },
-      { event: 'delta', data: { text: 'résumé' } },
+      { event: 'delta', data: { text: 'Un résumé' } },
       { event: 'done', data: {} },
     ]);
     const sent = sentBody();
+    expect(sent.stream).toBe(false);
+    expect(sent.tools.map((x: { function: { name: string } }) => x.function.name)).toEqual([
+      'search_mail',
+      'read_mail',
+    ]);
     expect(sent.messages[0].content).toContain('reading their mail');
     expect(sent.messages[0].content).not.toContain('is writing an email');
     const last = sent.messages.at(-1).content as string;

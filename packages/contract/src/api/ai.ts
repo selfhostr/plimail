@@ -267,6 +267,15 @@ export const AI_SEARCH_MAX_FIELD = 200;
 /** Messages of the `found` event at most. */
 export const AI_SEARCH_MAX_SHOWN = 20;
 
+// ── ai.chat without a draft: the Assistant of Courrier's tools ──
+
+/** Messages the assistant may read whole (`read_mail`) for one message of the user, at most. */
+export const AI_ASSISTANT_MAX_READS = 3;
+/** Characters of the text of one message `read_mail` gives the model, at most. */
+export const AI_ASSISTANT_READ_MAX_CHARS = 8_000;
+/** Calls of the model for one message of the user, at most (with tools; the last one answers in text). */
+export const AI_ASSISTANT_MAX_ROUNDS = 6;
+
 /** A message the search found, from the user's own rows (never from the model): what the list shows. */
 export const AiFoundMessage = z.object({
   /** The message row id, as `mail.getMessage` takes it. */
@@ -296,7 +305,8 @@ export const SseChatError = SseError.extend({ retryAfter: z.number().int().nulla
 /**
  * The 200 of `ai.chat` is `text/event-stream`: `event: delta` (`SseDelta`) any number of times, then one
  * `event: done` (`SseDone`), or one `event: error` (`SseChatError`) instead. In search mode, `event: search`
- * (`SseSearch`) for each search run, then one `event: found` (`SseFound`) just before `done`. This schema is
+ * (`SseSearch`) for each search run, then one `event: found` (`SseFound`) just before `done`. Without a
+ * draft (the Assistant of Courrier), `event: search` for each search the model runs, no `found`. This schema is
  * the raw text.
  */
 export const AiChatStream = z.string();

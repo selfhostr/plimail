@@ -8,16 +8,20 @@ export class AiFailure extends Error {
   readonly status: 400 | 403 | 404 | 409 | 429 | 502;
   readonly code: AiErrorCode | 'invalid_request' | null;
   readonly retryAfter: number | null;
+  /** The provider's own HTTP status when it answered with one (never sent back: ours is `status`). */
+  readonly upstream: number | null;
   constructor(
     status: AiFailure['status'],
     code: AiFailure['code'],
     message: string,
     retryAfter: number | null = null,
+    upstream: number | null = null,
   ) {
     super(message);
     this.status = status;
     this.code = code;
     this.retryAfter = retryAfter;
+    this.upstream = upstream;
   }
 
   /** The JSON body of the answer. */
@@ -50,6 +54,7 @@ export function failureOfStatus(status: number, headers: Headers): AiFailure {
       'ai_quota',
       'The AI provider refused: quota or rate limit reached',
       retryAfterSeconds(headers.get('retry-after')),
+      429,
     );
   }
   if (status === 401 || status === 403) {
@@ -65,7 +70,13 @@ export function failureOfStatus(status: number, headers: Headers): AiFailure {
       'The AI provider redirected the request; check its address',
     );
   }
-  return new AiFailure(502, 'ai_provider_error', `The AI provider answered with an error (${status})`);
+  return new AiFailure(
+    502,
+    'ai_provider_error',
+    `The AI provider answered with an error (${status})`,
+    null,
+    status,
+  );
 }
 
 /** A transport failure as our answer. */

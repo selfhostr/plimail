@@ -2,8 +2,9 @@
 // `ai.chat`. Off unless the instance offers an account (its own, or providers for a user's own) and the user
 // turns it on; until then nothing leaves the server. No key and no mail text is logged or sent back.
 import {
+  AI_ASSISTANT_MAX_ROUNDS,
+  AI_ASSISTANT_READ_MAX_CHARS,
   AI_SEARCH_MAX_SEARCHES,
-  type AiChatMessage,
   type AiInstanceSettingsData,
   type AiProvider,
   type AiResult,
@@ -36,7 +37,7 @@ import {
   saveInstance,
 } from '../ai/instance.ts';
 import { type AiKeyTarget, openAiKey, sealAiKey } from '../ai/key.ts';
-import { threadText } from '../ai/mailText.ts';
+import { messageText, threadText } from '../ai/mailText.ts';
 import {
   buildChat,
   buildChatConversation,
@@ -45,8 +46,18 @@ import {
   parseEvent,
   parseTasks,
 } from '../ai/prompts.ts';
-import { complete, completeRound, deltas, open, type Target, toolResults } from '../ai/providers.ts';
-import { SEARCH_TOOLS, SearchSession } from '../ai/search.ts';
+import {
+  type Chat,
+  complete,
+  completeRound,
+  deltas,
+  open,
+  type Target,
+  type ToolDef,
+  type ToolRound,
+  toolResults,
+} from '../ai/providers.ts';
+import { ASSISTANT_TOOLS, SEARCH_TOOLS, SearchSession } from '../ai/search.ts';
 import type { AiServices } from '../ai/services.ts';
 import { loadAiState, type StoredAiSettings, saveAiSettings, type UserAiState } from '../ai/store.ts';
 import { logAuthEvent } from '../auth/events.ts';
@@ -549,38 +560,66 @@ export function registerAiRoutes(api: Api): void {
   /** Model calls of one search message at most: the searches, `show_results`, then the answer. */
   const SEARCH_ROUNDS = AI_SEARCH_MAX_SEARCHES + 2;
 
-  // Search mode (specs/api/ai.md#search-mode): rounds with tools, not streamed by the provider. The first one
-  // is played before the stream opens, so that its failures are JSON like those of a plain chat.
-  async function searchChat(
+  /**
+   * A provider (or a model) that does not take tools refuses the request itself: the Assistant of Courrier then
+   * chats without them (specs/api/ai.md#mail-tools). 400 and 422 are what Ollama and the compatible servers
+   * answer to `tools` they do not know; 501, a server without function calling.
+   */
+  const toolsRefused = (err: AiFailure) =>
+    err.code === 'ai_provider_error' &&
+    (err.upstream === 400 || err.upstream === 422 || err.upstream === 501);
+
+  // Rounds with tools (specs/api/ai.md#search-mode, #mail-tools), not streamed by the provider. The first one
+  // is played before the stream opens, so that its failures are JSON like those of a plain chat; a refusal
+  // of the tools there goes to `fallback` when there is one.
+  async function toolChat(
     c: Context<AppEnv>,
-    userId: string,
-    target: Target,
-    services: AiServices,
-    run: Admitted,
-    messages: AiChatMessage[],
+    o: {
+      target: Target;
+      services: AiServices;
+      run: Admitted;
+      chat: Chat;
+      tools: ToolDef[];
+      session: SearchSession;
+      rounds: number;
+      action: 'search' | 'chat';
+      /** Search mode: the `found` event before `done`. */
+      found: boolean;
+      fallback?: () => Promise<Response>;
+    },
   ): Promise<Response> {
+    const { target, services, run, chat, session } = o;
     let handedToStream = false;
-    const logFailure = logFailureOf(target, 'search', Date.now());
+    const logFailure = logFailureOf(target, o.action, Date.now());
     try {
-      const chat = buildChatConversation({ messages, draft: null, search: services.now() });
-      const session = new SearchSession({ db: deps.db, log: deps.log, userId });
       const exchange: unknown[] = [];
       const round = (last: boolean) =>
         completeRound(
           services.http,
           target,
           chat,
-          { tools: SEARCH_TOOLS, choice: last ? 'none' : 'auto', exchange },
+          { tools: o.tools, choice: last ? 'none' : 'auto', exchange },
           run.signal,
         );
-      const first = await round(false);
+      let first: ToolRound;
+      try {
+        first = await round(false);
+      } catch (err) {
+        if (!(o.fallback && err instanceof AiFailure && toolsRefused(err))) throw err;
+        deps.log.info(
+          { provider: target.provider.id, status: err.upstream },
+          'ai tools refused, chat without them',
+        );
+        handedToStream = true;
+        return o.fallback();
+      }
       handedToStream = true;
       return streamSSE(c, async (stream) => {
         stream.onAbort(() => run.abort.abort());
         try {
           let res = first;
           let played = 1;
-          while (res.calls.length > 0 && played < SEARCH_ROUNDS) {
+          while (res.calls.length > 0 && played < o.rounds) {
             exchange.push(res.assistant);
             const results: string[] = [];
             for (const call of res.calls) {
@@ -592,11 +631,13 @@ export function registerAiRoutes(api: Api): void {
             }
             exchange.push(...toolResults(target, res.calls, results));
             played += 1;
-            res = await round(played >= SEARCH_ROUNDS);
+            res = await round(played >= o.rounds);
           }
           const text = res.text.trim();
           if (text) await stream.writeSSE({ event: 'delta', data: JSON.stringify({ text }) });
-          await stream.writeSSE({ event: 'found', data: JSON.stringify({ messages: session.found() }) });
+          if (o.found) {
+            await stream.writeSSE({ event: 'found', data: JSON.stringify({ messages: session.found() }) });
+          }
           await stream.writeSSE({ event: 'done', data: '{}' });
         } catch (err) {
           const f = streamFailure(err);
@@ -617,8 +658,60 @@ export function registerAiRoutes(api: Api): void {
     }
   }
 
+  /** A chat streamed by the provider, piece by piece (no tools). */
+  async function streamedChat(
+    c: Context<AppEnv>,
+    target: Target,
+    services: AiServices,
+    run: Admitted,
+    chat: Chat,
+  ): Promise<Response> {
+    let handedToStream = false;
+    const logFailure = logFailureOf(target, 'chat', Date.now());
+    try {
+      // Errors up to here (refused, unreachable, quota) are JSON: the stream starts only on a 2xx.
+      const res = await open(services.http, target, chat, true, run.signal);
+      handedToStream = true;
+      return streamSSE(c, async (stream) => {
+        stream.onAbort(() => run.abort.abort());
+        try {
+          for await (const piece of deltas(target, res)) {
+            await stream.writeSSE({ event: 'delta', data: JSON.stringify({ text: piece }) });
+          }
+          await stream.writeSSE({ event: 'done', data: '{}' });
+        } catch (err) {
+          const f = streamFailure(err);
+          logFailure(f);
+          if (!stream.aborted) {
+            await stream.writeSSE({ event: 'error', data: JSON.stringify(f.body()) });
+          }
+        } finally {
+          run.done();
+        }
+      });
+    } catch (err) {
+      if (!(err instanceof AiFailure)) throw err;
+      logFailure(err);
+      return failure(c, err);
+    } finally {
+      if (!handedToStream) run.done();
+    }
+  }
+
+  const readMessage = (userId: string, messageId: string) =>
+    messageText(
+      deps.db,
+      new MailOps(deps.engine, deps.log),
+      deps.log,
+      userId,
+      messageId,
+      // Room for the cut marker within the cap.
+      AI_ASSISTANT_READ_MAX_CHARS - 8,
+    );
+
   // A conversation about the mail being written or read (specs/api/ai.md#aichat): always a stream. The context
   // (the draft, the message answered or open) comes with every request and the server reads that message itself.
+  // Without a draft the model has the mail tools (search, read) over the user's own mail.
   api.route(
     ai.chat,
     async (c, { body }) => {
@@ -648,51 +741,53 @@ export function registerAiRoutes(api: Api): void {
 
       const run = admit(c, services, userId);
       if (run instanceof Response) return run;
-      if (search) return searchChat(c, userId, target, services, run, body.messages);
-      let handedToStream = false;
-      const logFailure = logFailureOf(target, 'chat', Date.now());
+      if (search) {
+        return toolChat(c, {
+          target,
+          services,
+          run,
+          chat: buildChatConversation({ messages: body.messages, draft: null, search: services.now() }),
+          tools: SEARCH_TOOLS,
+          session: new SearchSession({ db: deps.db, log: deps.log, userId }),
+          rounds: SEARCH_ROUNDS,
+          action: 'search',
+          found: true,
+        });
+      }
+      // Read again on every message, from the user's own rows: a message of someone else is a 404.
+      let mail: string | undefined;
       try {
-        // Read again on every message, from the user's own rows: a message of someone else is a 404.
-        let mail: string | undefined;
         if (mailRef) {
           mail = await readThread(userId, mailRef.messageId);
           if (mail === undefined) {
             run.refund();
+            run.done();
             return c.json({ error: 'Message not found' }, 404);
           }
         }
-        const chat = buildChatConversation({
-          messages: body.messages,
-          draft,
-          mail,
-        });
-        // Errors up to here (refused, unreachable, quota) are JSON: the stream starts only on a 2xx.
-        const res = await open(services.http, target, chat, true, run.signal);
-        handedToStream = true;
-        return streamSSE(c, async (stream) => {
-          stream.onAbort(() => run.abort.abort());
-          try {
-            for await (const piece of deltas(target, res)) {
-              await stream.writeSSE({ event: 'delta', data: JSON.stringify({ text: piece }) });
-            }
-            await stream.writeSSE({ event: 'done', data: '{}' });
-          } catch (err) {
-            const f = streamFailure(err);
-            logFailure(f);
-            if (!stream.aborted) {
-              await stream.writeSSE({ event: 'error', data: JSON.stringify(f.body()) });
-            }
-          } finally {
-            run.done();
-          }
-        });
       } catch (err) {
-        if (!(err instanceof AiFailure)) throw err;
-        logFailure(err);
-        return failure(c, err);
-      } finally {
-        if (!handedToStream) run.done();
+        run.done();
+        throw err;
       }
+      const plain = buildChatConversation({ messages: body.messages, draft, mail });
+      if (draft) return streamedChat(c, target, services, run, plain);
+      return toolChat(c, {
+        target,
+        services,
+        run,
+        chat: buildChatConversation({ messages: body.messages, draft: null, mail, tools: services.now() }),
+        tools: ASSISTANT_TOOLS,
+        session: new SearchSession({
+          db: deps.db,
+          log: deps.log,
+          userId,
+          read: (id) => readMessage(userId, id),
+        }),
+        rounds: AI_ASSISTANT_MAX_ROUNDS,
+        action: 'chat',
+        found: false,
+        fallback: () => streamedChat(c, target, services, run, plain),
+      });
     },
     { onInvalid: invalidRequest },
   );

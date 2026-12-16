@@ -68,6 +68,12 @@ Shared schemas (`ErrorBody`, `CodedErrorBody`, `OkBody`, `BinaryBody`) live in `
   JSON body. The old backend answered `500 { "error": "Internal server error" }` (its error handler ignored
   the parser's status). Intended: bad input is a `400`, never a `500` (e2e/diff/explained.ts, Errors).
   Source: `backend/src/index.js:235-238` (error handler); new code in `apps/api/src/route.ts` (`readJsonBody`).
+- **NUL characters.** A U+0000 in a path param, a query value or key, or any string or key of a JSON body
+  (raw JSON bodies included, binary uploads excepted) is refused before the handler runs, as the route's
+  usual answer to invalid input: by default `400 { "error": "Invalid <part>: <field>: NUL character not
+  allowed" }`, or the route's own message (some answer a malformed id with their `404`). Postgres cannot
+  store NUL in text or jsonb, so such input used to fail as a `500`. Source: `apps/api/src/route.ts`
+  (`nulPath`); test: `apps/api/src/nulInput.test.ts` (every route).
 - **Limits.** JSON bodies are capped at 1 MB on auth routes; the larger limits for send and import are
   per route (`413 { "error": ... }`).
 

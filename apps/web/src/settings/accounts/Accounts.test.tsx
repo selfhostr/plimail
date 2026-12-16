@@ -39,8 +39,55 @@ describe('mail accounts list', () => {
     expect(within(rowOf(list, 'Perso')).getByText(/^Synchronisé /)).toBeTruthy();
     const proton = rowOf(list, 'Proton');
     expect(within(proton).getByText('Erreur de synchro')).toBeTruthy();
-    expect(within(proton).getByText(/Invalid credentials/).textContent).toMatch(/Identifiants refusés/);
+    // The engine's fixed reason, in French: never the server's own text.
+    expect(
+      within(proton).getByText(
+        /^Dernière erreur \(.+\) : Le serveur a refusé la connexion : vérifiez le nom d'utilisateur et le mot de passe\.$/,
+      ),
+    ).toBeTruthy();
+    expect(within(proton).getByText(/^Dernière synchronisation réussie : /)).toBeTruthy();
+    expect(within(proton).queryByText(/Invalid credentials/)).toBeNull();
     expect(within(rowOf(list, 'Association')).getByText('Désactivé')).toBeTruthy();
+  });
+
+  it('shows the error of sync_status even without a stored error, and the old error line without sync_status', async () => {
+    const [perso, second] = fx.accounts;
+    if (!perso || !second) throw new Error('fixture');
+    server.use(
+      http.get('*/api/accounts', () =>
+        HttpResponse.json([
+          {
+            ...perso,
+            aliases: [],
+            sync_status: {
+              last_success_at: null,
+              last_error_at: null,
+              last_error_reason: 'tls',
+              last_error_message: 'The secure connection failed: TLS certificate or protocol error.',
+            },
+          },
+          {
+            ...second,
+            aliases: [],
+            sync_error: 'Invalid credentials (Failure)',
+            sync_error_code: 'auth_failed',
+          },
+        ]),
+      ),
+    );
+    const { list } = await open();
+    const row = rowOf(list, perso.name);
+    expect(within(row).getByText('Erreur de synchro')).toBeTruthy();
+    expect(
+      within(row).getByText(
+        'Dernière erreur : La connexion sécurisée a échoué : erreur de certificat ou de protocole TLS.',
+      ),
+    ).toBeTruthy();
+    expect(within(row).getByText("Aucune synchronisation réussie pour l'instant")).toBeTruthy();
+    expect(within(row).queryByText(/secure connection/)).toBeNull();
+    // An older server without sync_status: the stored error, as before.
+    const old = rowOf(list, second.name);
+    expect(within(old).getByText(/Invalid credentials/).textContent).toMatch(/Identifiants refusés/);
   });
 
   it('says why an address is unverified and offers a Vérifier button next to it', async () => {

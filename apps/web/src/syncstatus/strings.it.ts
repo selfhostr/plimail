@@ -143,6 +143,20 @@ export const ts: Shape<typeof fr> = {
     },
   },
 
+  reasons: {
+    auth_refused: "Il server ha rifiutato l'accesso: controlla nome utente e password.",
+    oauth_sign_in: "L'accesso con il provider non funziona più: accedi di nuovo.",
+    oauth_app: "Il provider rifiuta l'app stessa: un amministratore deve correggerne la configurazione.",
+    imap_disabled: "Il provider ha accettato l'accesso, ma l'accesso IMAP è disattivato per questa casella.",
+    unreachable:
+      'Il server non è raggiungibile: host sconosciuto, connessione rifiutata o rete non raggiungibile.',
+    connection_lost: 'La connessione al server è stata chiusa o interrotta.',
+    timeout: 'Il server non ha risposto in tempo.',
+    tls: 'La connessione sicura non è riuscita: errore di certificato o di protocollo TLS.',
+    server_busy: 'Il server rifiuta la connessione per ora: troppe connessioni o un limite di frequenza.',
+    unknown: 'La sincronizzazione non è riuscita per un altro motivo.',
+  },
+
   notices: {
     button: 'Notifiche',
     unreadSuffix: (count: number) => `, ${count} non lett${count === 1 ? 'a' : 'e'}`,

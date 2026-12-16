@@ -77,6 +77,12 @@ export function accountsAt(now: Date): In<typeof AccountWithAliases>[] {
         last_sync: minutes(now, 95),
         sync_error: AUTH_ERROR,
         sync_error_code: 'auth_failed',
+        sync_status: {
+          last_success_at: minutes(now, 95),
+          last_error_at: minutes(now, 3),
+          last_error_reason: 'auth_refused',
+          last_error_message: 'The server refused the login: check the user name and password.',
+        },
       };
     }
     if (a.id === PROTON) return { ...fresh, last_sync: minutes(now, 190) };

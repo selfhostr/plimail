@@ -35,6 +35,12 @@ function seed() {
     proton.sync_error = 'Invalid credentials (Failure)';
     proton.sync_error_code = 'auth_failed';
     proton.last_sync = '2026-11-29T09:00:00.000Z';
+    proton.sync_status = {
+      last_success_at: '2026-11-29T09:00:00.000Z',
+      last_error_at: '2026-11-30T07:40:00.000Z',
+      last_error_reason: 'auth_refused',
+      last_error_message: 'The server refused the login: check the user name and password.',
+    };
   }
   const asso = mail[4];
   if (asso) asso.enabled = false;
@@ -163,12 +169,24 @@ export const accountsHandlers: RequestHandler[] = [
     if (passwords[acc.id] === 'wrong') {
       acc.sync_error = 'Invalid credentials (Failure)';
       acc.sync_error_code = 'auth_failed';
+      acc.sync_status = {
+        last_success_at: acc.last_sync,
+        last_error_at: new Date().toISOString(),
+        last_error_reason: 'auth_refused',
+        last_error_message: 'The server refused the login: check the user name and password.',
+      };
       return { ok: true, connection: 'failed', code: 'auth_failed', error: 'Invalid credentials (Failure)' };
     }
     if ((acc.imap_host ?? '').startsWith('slow')) return { ok: true, connection: 'connecting' };
     acc.sync_error = null;
     acc.sync_error_code = null;
     acc.last_sync = new Date().toISOString();
+    acc.sync_status = {
+      last_success_at: acc.last_sync,
+      last_error_at: null,
+      last_error_reason: null,
+      last_error_message: null,
+    };
     return { ok: true, connection: 'connected' };
   }),
   // Saves nothing. The password "wrong" is refused by IMAP; a host that starts with "slow" is unreachable; an

@@ -81,6 +81,70 @@ describe('accountHealth', () => {
     expect(h.cause?.action).toBe('password');
   });
 
+  it('is red with the French sentence of the sync_status reason, even without a stored error', () => {
+    const h = accountHealth(
+      input({
+        account: {
+          sync_status: {
+            last_success_at: ago(3_600_000),
+            last_error_at: ago(60_000),
+            last_error_reason: 'tls',
+            last_error_message: 'The secure connection failed: TLS certificate or protocol error.',
+          },
+        },
+      }),
+    );
+    expect(h.level).toBe('error');
+    expect(h.label).toBe('La connexion sécurisée a échoué : erreur de certificat ou de protocole TLS.');
+    expect(h.cause?.action).toBe('reconnect');
+    const auth = accountHealth(
+      input({
+        account: {
+          sync_status: {
+            last_success_at: null,
+            last_error_at: null,
+            last_error_reason: 'auth_refused',
+            last_error_message: 'x',
+          },
+        },
+      }),
+    );
+    expect(auth.cause?.action).toBe('password');
+    // With a stored code, its short title stays the label.
+    const both = accountHealth(
+      input({
+        account: {
+          sync_error: 'x',
+          sync_error_code: 'auth_failed',
+          sync_status: {
+            last_success_at: null,
+            last_error_at: null,
+            last_error_reason: 'auth_refused',
+            last_error_message: 'x',
+          },
+        },
+      }),
+    );
+    expect(both.label).toBe('Mot de passe refusé');
+  });
+
+  it('reads the last success of sync_status before the stored last sync, and stays green without a reason', () => {
+    const h = accountHealth(
+      input({
+        account: {
+          last_sync: ago(3 * 3_600_000),
+          sync_status: {
+            last_success_at: ago(60_000),
+            last_error_at: null,
+            last_error_reason: null,
+            last_error_message: null,
+          },
+        },
+      }),
+    );
+    expect(h).toEqual({ level: 'ok', label: 'Synchronisé il y a 1 min', cause: null });
+  });
+
   it('is red when the engine says failed, with the code of its latest error', () => {
     const h = accountHealth(
       input({

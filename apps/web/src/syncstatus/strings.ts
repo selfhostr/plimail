@@ -142,6 +142,21 @@ export const ts = defineStrings('syncstatus.strings.ts', {
     },
   },
 
+  /** The fixed reason of the last sync error (`sync_status.last_error_reason`), never the server's text. */
+  reasons: {
+    auth_refused: "Le serveur a refusé la connexion : vérifiez le nom d'utilisateur et le mot de passe.",
+    oauth_sign_in: 'La connexion avec le fournisseur ne fonctionne plus : reconnectez-vous.',
+    oauth_app:
+      "Le fournisseur refuse l'application elle-même : un administrateur doit corriger sa configuration.",
+    imap_disabled: "Le fournisseur accepte la connexion, mais l'accès IMAP est désactivé pour cette boîte.",
+    unreachable: 'Le serveur est injoignable : hôte inconnu, connexion refusée ou réseau inaccessible.',
+    connection_lost: 'La connexion au serveur a été fermée ou interrompue.',
+    timeout: "Le serveur n'a pas répondu à temps.",
+    tls: 'La connexion sécurisée a échoué : erreur de certificat ou de protocole TLS.',
+    server_busy: "Le serveur refuse la connexion pour l'instant : trop de connexions ou limite de débit.",
+    unknown: 'La synchronisation a échoué pour une autre raison.',
+  },
+
   notices: {
     button: 'Notifications',
     unreadSuffix: (count: number) => `, ${count} non lue${count > 1 ? 's' : ''}`,

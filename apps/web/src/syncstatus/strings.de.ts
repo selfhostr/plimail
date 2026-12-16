@@ -144,6 +144,21 @@ export const ts: Shape<typeof fr> = {
     },
   },
 
+  reasons: {
+    auth_refused: 'Der Server hat die Anmeldung abgelehnt: Prüfen Sie Benutzername und Passwort.',
+    oauth_sign_in: 'Die Anmeldung beim Anbieter funktioniert nicht mehr: Melden Sie sich erneut an.',
+    oauth_app: 'Der Anbieter lehnt die App selbst ab: Ein Administrator muss ihre Konfiguration korrigieren.',
+    imap_disabled:
+      'Der Anbieter hat die Anmeldung akzeptiert, aber der IMAP-Zugriff ist für dieses Postfach deaktiviert.',
+    unreachable:
+      'Der Server ist nicht erreichbar: unbekannter Host, Verbindung abgelehnt oder Netzwerk nicht erreichbar.',
+    connection_lost: 'Die Verbindung zum Server wurde geschlossen oder zurückgesetzt.',
+    timeout: 'Der Server hat nicht rechtzeitig geantwortet.',
+    tls: 'Die sichere Verbindung ist fehlgeschlagen: TLS-Zertifikat- oder Protokollfehler.',
+    server_busy: 'Der Server lehnt die Verbindung vorerst ab: zu viele Verbindungen oder ein Ratenlimit.',
+    unknown: 'Die Synchronisierung ist aus einem anderen Grund fehlgeschlagen.',
+  },
+
   notices: {
     button: 'Benachrichtigungen',
     unreadSuffix: (count: number) => `, ${count} ungelesen`,

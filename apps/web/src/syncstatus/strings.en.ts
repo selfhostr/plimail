@@ -141,6 +141,19 @@ export const ts: Shape<typeof fr> = {
     },
   },
 
+  reasons: {
+    auth_refused: 'The server refused the login: check the user name and password.',
+    oauth_sign_in: 'The sign-in with the provider no longer works: sign in again.',
+    oauth_app: 'The provider refused the app itself: an administrator must fix its configuration.',
+    imap_disabled: 'The provider accepted the sign-in but IMAP access is turned off for this mailbox.',
+    unreachable: 'The server could not be reached: unknown host, connection refused or network unreachable.',
+    connection_lost: 'The connection to the server was closed or reset.',
+    timeout: 'The server did not answer in time.',
+    tls: 'The secure connection failed: TLS certificate or protocol error.',
+    server_busy: 'The server refused the connection for now: too many connections or a rate limit.',
+    unknown: 'The sync failed for another reason.',
+  },
+
   notices: {
     button: 'Notifications',
     unreadSuffix: (count: number) => `, ${count} unread`,

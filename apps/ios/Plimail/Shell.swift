@@ -1,3 +1,4 @@
+import PlimailKit
 import SwiftUI
 import UIKit
 
@@ -10,10 +11,9 @@ final class ShellChrome {
     var scrolledDown = false
     /// Courrier's badge: the unread messages of the inboxes.
     var unread = 0
-    /// Agenda's badge: today's events, plus the invitations waiting for an answer.
-    var todayEvents = 0
-    /// The invitations waiting for an answer: the agenda's bell, and part of its tab's badge.
-    var pendingInvitations = 0
+    /// The invitations waiting for an answer: the list of "À traiter", and the count on the agenda's bell and on its
+    /// tab. One list, so the three always agree; nothing else is counted there, as nothing else waits for the user.
+    var invitations: [PendingInvitation] = []
     /// Screens drawn over the bar (a message, a search, a contact): each names itself while it is up.
     private(set) var covers: Set<String> = []
 
@@ -170,7 +170,8 @@ extension Color {
 struct ShellBar: View {
     @Binding var tab: MainView.Tab
     let unread: Int
-    let todayEvents: Int
+    /// The invitations waiting for an answer, as on the agenda's bell.
+    let agendaPending: Int
 
     static let contentHeight: CGFloat = 58
 
@@ -185,7 +186,7 @@ struct ShellBar: View {
     var body: some View {
         let items = [
             Item(tab: .mail, symbol: "envelope", label: String(localized: "Courrier"), badge: unread),
-            Item(tab: .agenda, symbol: "calendar", label: String(localized: "Agenda"), badge: todayEvents),
+            Item(tab: .agenda, symbol: "calendar", label: String(localized: "Agenda"), badge: agendaPending),
             Item(tab: .contacts, symbol: "person.2", label: String(localized: "Contacts"), badge: 0),
         ]
         HStack(spacing: 0) {

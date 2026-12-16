@@ -230,8 +230,7 @@ final class SignInFlowUITests: XCTestCase {
         screenshot("12b-contact-modifie")
         XCTAssertTrue(tap(app.buttons["contactMenu"], in: app, until: app.buttons["deleteContactButton"]))
         tap(app.buttons["deleteContactButton"], in: app)
-        // The dialog's button is found by its label: an action sheet does not keep the identifier.
-        let confirm = app.sheets.buttons["Supprimer"].firstMatch
+        let confirm = app.buttons["confirmDeleteContact"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 15))
         tap(confirm, in: app)
         // Quickly, as for the archive above: the toast goes after a few seconds and the server is then told.

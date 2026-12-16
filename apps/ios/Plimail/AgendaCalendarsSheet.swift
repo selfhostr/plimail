@@ -43,12 +43,18 @@ struct AgendaCalendarsSheet: View {
                             ForEach(Array(group.entries.enumerated()), id: \.element.id) { index, entry in
                                 if index > 0 { Rectangle().fill(Color.line).frame(height: 1) }
                                 row(entry)
-                                    .contextMenu {
-                                        if entry.kind == .subscription {
-                                            Button("Se désabonner", role: .destructive) { Task { await unsubscribe(entry) } }
-                                        } else if entry.kind == .shared, !entry.pending {
-                                            Button("Ne plus suivre", role: .destructive) { Task { await leave(entry) } }
-                                        }
+                                    .themedContextMenu(
+                                        isEnabled: entry.kind == .subscription || (entry.kind == .shared && !entry.pending)
+                                    ) {
+                                        let action =
+                                            entry.kind == .subscription
+                                            ? MenuAction(title: String(localized: "Se désabonner"), symbol: "minus.circle", role: .destructive) {
+                                                Task { await unsubscribe(entry) }
+                                            }
+                                            : MenuAction(title: String(localized: "Ne plus suivre"), symbol: "minus.circle", role: .destructive) {
+                                                Task { await leave(entry) }
+                                            }
+                                        return [MenuSection([action])]
                                     }
                             }
                         }

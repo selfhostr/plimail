@@ -31,7 +31,7 @@ struct MainView: View {
         .background(Color.canvas.ignoresSafeArea())
         .overlay(alignment: .bottom) {
             if chrome.barVisible {
-                ShellBar(tab: $tab, unread: chrome.unread, todayEvents: chrome.todayEvents + chrome.pendingInvitations)
+                ShellBar(tab: $tab, unread: chrome.unread, agendaPending: chrome.invitations.count)
                     .transition(.move(edge: .bottom))
             }
         }
@@ -126,14 +126,12 @@ struct MainView: View {
         return [.mail, .agenda, .contacts].contains(tab) ? tab : .mail
     }
 
-    /// The badges of the bar: the unread messages of the inboxes, today's events.
+    /// The badges of the bar: the unread messages of the inboxes, the invitations waiting for an answer.
     private func refreshBadges() async {
         let store = self.store
         guard scenePhase == .active || store.sample != nil else { return }
-        let calendar = Calendar.current
         if let sample = store.sample {
             chrome.unread = sample.mailboxes.values.flatMap { $0 }.filter { $0.role == .inbox }.map { $0.unreadCount ?? 0 }.reduce(0, +)
-            chrome.todayEvents = DayTimeline.count(sample.events, on: .now)
             return
         }
         // After the list's own first reads: the badges can wait.
@@ -147,14 +145,8 @@ struct MainView: View {
             total += boxes.first { $0.role == .inbox }?.unreadCount ?? 0
         }
         if read { chrome.unread = total }
-        let start = calendar.startOfDay(for: .now)
-        if let end = calendar.date(byAdding: .day, value: 1, to: start),
-            let events = try? await store.client.events(from: start, to: end)
-        {
-            chrome.todayEvents = DayTimeline.count(events, on: start)
-        }
         if let invitations = try? await store.client.pendingInvitations() {
-            chrome.pendingInvitations = invitations.count
+            chrome.invitations = invitations
         }
     }
 

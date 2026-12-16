@@ -2,9 +2,9 @@ import PlimailKit
 import PlimailWidgetData
 import SwiftUI
 
-/// "À traiter", from the bell of the agenda: the invitations waiting for an answer, then the reminders of the next
-/// 24 hours. A tap on an invitation offers Accepter, Refuser and Plus tard; "Plus tard" only closes the choice, the
-/// invitation stays open. A tap on a reminder opens its event.
+/// "À traiter", from the bell of the agenda: the invitations waiting for an answer, each on a card with its three
+/// answers, then the reminders of the next 24 hours. "Plus tard" leaves the invitation open and closes the sheet. A tap
+/// on a reminder opens its event.
 struct AgendaInboxSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
@@ -17,7 +17,6 @@ struct AgendaInboxSheet: View {
     let answered: () -> Void
     @State private var reminders: [DueReminder] = []
     @State private var remindersLoaded = false
-    @State private var chosen: String?
     @State private var replying: String?
 
     var body: some View {
@@ -40,32 +39,40 @@ struct AgendaInboxSheet: View {
             .frame(height: 56)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    sectionTitle(String(localized: "Invitations"))
-                    if invitations.isEmpty {
-                        empty(String(localized: "Aucune invitation en attente."))
-                    } else {
-                        card {
-                            ForEach(Array(invitations.enumerated()), id: \.element.id) { index, invitation in
-                                if index > 0 { Rectangle().fill(Color.line).frame(height: 1) }
-                                invitationRow(invitation)
-                            }
+                    if !invitations.isEmpty {
+                        sectionTitle(String(localized: "Invitations"), count: invitations.count)
+                        VStack(spacing: 10) {
+                            ForEach(invitations) { invitationCard($0) }
                         }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 22)
                     }
-                    sectionTitle(String(localized: "Prochains rappels"))
-                    if !remindersLoaded {
-                        ProgressView().tint(Color.ink2).frame(maxWidth: .infinity).padding(.bottom, 24)
-                    } else if reminders.isEmpty {
-                        empty(String(localized: "Aucun rappel dans les prochaines 24 heures."))
-                    } else {
-                        card {
+                    if !reminders.isEmpty {
+                        sectionTitle(String(localized: "Rappels"), count: nil)
+                        Card {
                             ForEach(Array(reminders.enumerated()), id: \.element.id) { index, reminder in
-                                if index > 0 { Rectangle().fill(Color.line).frame(height: 1) }
+                                if index > 0 { RowDivider().padding(.leading, 14) }
                                 reminderRow(reminder)
                             }
                         }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 22)
                     }
                 }
                 .padding(.top, 4)
+                .animation(.snappy(duration: 0.25), value: invitations.map(\.id))
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .overlay {
+                if invitations.isEmpty && reminders.isEmpty {
+                    if remindersLoaded {
+                        EmptyState(text: String(localized: "Rien à traiter"), symbol: "checkmark.circle")
+                            .padding(.bottom, 40)
+                            .accessibilityIdentifier("agendaInboxEmpty")
+                    } else {
+                        ProgressView().tint(Color.ink2)
+                    }
+                }
             }
             .accessibilityIdentifier("agendaInbox")
         }
@@ -75,87 +82,69 @@ struct AgendaInboxSheet: View {
         .task { await loadReminders() }
     }
 
-    private func sectionTitle(_ text: String) -> some View {
-        Text(text)
-            .plimailFont(13, weight: .medium)
-            .foregroundStyle(Color.ink2)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 8)
-            .accessibilityAddTraits(.isHeader)
-    }
-
-    private func empty(_ text: String) -> some View {
-        Text(text)
-            .plimailFont(15)
-            .foregroundStyle(Color.ink2)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 24)
-    }
-
-    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        VStack(spacing: 0, content: content)
-            .background(Color.surface2, in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.line, lineWidth: 1))
-            .padding(.horizontal, 16)
-            .padding(.bottom, 24)
+    private func sectionTitle(_ text: String, count: Int?) -> some View {
+        HStack(spacing: 6) {
+            Text(text).plimailFont(13, weight: .semibold).foregroundStyle(Color.ink2)
+            if let count {
+                Text("\(count)").plimailFont(13, weight: .semibold, digits: true).foregroundStyle(Color.ink3)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 8)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 
     // MARK: Invitations
 
-    @ViewBuilder private func invitationRow(_ invitation: PendingInvitation) -> some View {
-        let open = chosen == invitation.id
-        VStack(alignment: .leading, spacing: 10) {
-            Button {
-                withAnimation(.snappy(duration: 0.25)) { chosen = open ? nil : invitation.id }
-            } label: {
-                VStack(alignment: .leading, spacing: 3) {
-                    if !invitation.organizer.isEmpty {
-                        Text(invitation.organizer)
-                            .plimailFont(13)
-                            .foregroundStyle(Color.ink2)
-                            .lineLimit(1)
-                    }
-                    Text(invitation.summary.isEmpty ? String(localized: "(sans titre)") : invitation.summary)
-                        .plimailFont(16, weight: .semibold)
-                        .foregroundStyle(Color.ink)
-                        .multilineTextAlignment(.leading)
-                    Text(when(invitation))
-                        .plimailFont(14, digits: true)
-                        .foregroundStyle(Color.ink2)
-                    if let place = invitation.location?.trimmingCharacters(in: .whitespacesAndNewlines), !place.isEmpty {
-                        Label(place, systemImage: "mappin.and.ellipse")
-                            .plimailFont(14)
-                            .foregroundStyle(Color.ink2)
-                            .lineLimit(1)
-                    }
+    private func invitationCard(_ invitation: PendingInvitation) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(invitation.summary.isEmpty ? String(localized: "(sans titre)") : invitation.summary)
+                    .plimailFont(16, weight: .semibold)
+                    .foregroundStyle(Color.ink)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                detail(when(invitation), symbol: "clock")
+                if !invitation.organizer.isEmpty {
+                    detail(invitation.organizer, symbol: "person")
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+                if let place = invitation.location?.trimmingCharacters(in: .whitespacesAndNewlines), !place.isEmpty {
+                    detail(place, symbol: "mappin.and.ellipse")
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityHint(open ? "" : String(localized: "Répondre"))
+            .accessibilityElement(children: .combine)
             .accessibilityIdentifier("invitationRow")
-            if open {
-                HStack(spacing: 8) {
-                    if replying == invitation.id {
-                        ProgressView().tint(Color.ink2).frame(maxWidth: .infinity, minHeight: 44)
-                    } else {
-                        choice(String(localized: "Accepter"), filled: true, tint: .onPrimary, id: "acceptInvitationButton") {
-                            Task { await reply(invitation, .accepted) }
-                        }
-                        choice(String(localized: "Refuser"), filled: false, tint: .warningInk, id: "declineInvitationButton") {
-                            Task { await reply(invitation, .declined) }
-                        }
-                        choice(String(localized: "Plus tard"), filled: false, tint: .ink, id: "laterInvitationButton") {
-                            withAnimation(.snappy(duration: 0.25)) { chosen = nil }
-                        }
+            HStack(spacing: 8) {
+                if replying == invitation.id {
+                    ProgressView().tint(Color.ink2).frame(maxWidth: .infinity, minHeight: 44)
+                } else {
+                    choice(String(localized: "Accepter"), filled: true, tint: .onPrimary, id: "acceptInvitationButton") {
+                        Task { await reply(invitation, .accepted) }
+                    }
+                    choice(String(localized: "Refuser"), filled: false, tint: .warningInk, id: "declineInvitationButton") {
+                        Task { await reply(invitation, .declined) }
+                    }
+                    choice(String(localized: "Plus tard"), filled: false, tint: .ink2, id: "laterInvitationButton") {
+                        dismiss()
                     }
                 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.line, lineWidth: 1))
+        .transition(.asymmetric(insertion: .opacity, removal: .opacity.combined(with: .scale(scale: 0.96))))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("invitationCard")
+    }
+
+    private func detail(_ text: String, symbol: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: symbol).plimailFont(12, weight: .medium).foregroundStyle(Color.ink3).frame(width: 16)
+            Text(text).plimailFont(14, digits: true).foregroundStyle(Color.ink2).lineLimit(2)
+        }
     }
 
     private func choice(
@@ -164,12 +153,11 @@ struct AgendaInboxSheet: View {
         Button(action: action) {
             Text(title)
                 .plimailFont(14, weight: .semibold)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
                 .foregroundStyle(tint)
                 .frame(maxWidth: .infinity, minHeight: 40)
-                .background(filled ? Color.primaryFill : Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 10))
-                .overlay {
-                    if !filled { RoundedRectangle(cornerRadius: 10).stroke(Color.lineStrong, lineWidth: 1) }
-                }
+                .background(filled ? Color.primaryFill : Color.surface2, in: RoundedRectangle(cornerRadius: 11))
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -194,7 +182,6 @@ struct AgendaInboxSheet: View {
             if store.sample == nil { try await store.client.reply(to: invitation, answer) }
             withAnimation(.snappy(duration: 0.25)) {
                 invitations.removeAll { $0.id == invitation.id }
-                chosen = nil
             }
             store.show(answer == .accepted ? String(localized: "Invitation acceptée") : String(localized: "Invitation refusée"))
             answered()

@@ -37,45 +37,63 @@ final class AgendaRemindersUITests: XCTestCase {
     }
 
     @MainActor
+    private func wait(for element: XCUIElement, value: String, timeout: TimeInterval = 10) -> Bool {
+        let predicate = NSPredicate(format: "value == %@", value)
+        return XCTWaiter().wait(for: [expectation(for: predicate, evaluatedWith: element)], timeout: timeout) == .completed
+    }
+
+    /// The tab's badge counts what the bell counts, the invitations, and nothing else: the fixtures' events of today
+    /// are not on it.
+    @MainActor
     func testTheBellCountsTheInvitationsAndAnswersThem() throws {
         let app = launchOnTheAgenda()
         let bell = app.buttons["agendaInboxButton"]
+        let tab = app.buttons["tab-agenda"]
         XCTAssertTrue(bell.waitForExistence(timeout: 15))
-        let counted = NSPredicate(format: "value CONTAINS %@", "2 invitations")
-        XCTAssertEqual(XCTWaiter().wait(for: [expectation(for: counted, evaluatedWith: bell)], timeout: 10), .completed)
+        XCTAssertTrue(wait(for: bell, value: "2 invitations en attente"), String(describing: bell.value))
+        XCTAssertTrue(wait(for: tab, value: "2"), "the tab counts the invitations only: \(String(describing: tab.value))")
         screenshot("agenda-cloche")
         bell.tap()
 
-        XCTAssertTrue(app.staticTexts["Prochains rappels"].waitForExistence(timeout: 5))
-        let rows = app.buttons.matching(identifier: "invitationRow")
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
-        XCTAssertEqual(rows.count, 2)
+        // Each invitation on its card, its three answers on it.
+        let cards = app.descendants(matching: .any).matching(identifier: "invitationCard")
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(cards.count, 2)
+        XCTAssertEqual(app.buttons.matching(identifier: "acceptInvitationButton").count, 2)
+        XCTAssertEqual(app.buttons.matching(identifier: "declineInvitationButton").count, 2)
         XCTAssertTrue(app.staticTexts["Sophie Bernard"].exists, "the organizer")
         XCTAssertTrue(app.staticTexts["Déjeuner d'équipe"].exists)
         sleep(1)
         screenshot("a-traiter")
 
-        // Plus tard closes the choice and leaves the invitation open, without asking the server.
-        rows.element(boundBy: 1).tap()
-        let later = app.buttons["laterInvitationButton"]
-        XCTAssertTrue(later.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["acceptInvitationButton"].exists)
-        XCTAssertTrue(app.buttons["declineInvitationButton"].exists)
-        screenshot("a-traiter-choix")
-        later.tap()
-        XCTAssertTrue(later.waitForDisappearance(timeout: 5))
-        XCTAssertEqual(rows.count, 2)
+        // Plus tard closes the sheet and leaves the invitation open, without asking the server.
+        app.buttons.matching(identifier: "laterInvitationButton").element(boundBy: 1).tap()
+        XCTAssertTrue(cards.firstMatch.waitForDisappearance(timeout: 5))
+        XCTAssertTrue(wait(for: bell, value: "2 invitations en attente"))
+        bell.tap()
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(cards.count, 2)
 
-        // Accepter answers and takes it off the list; the bell follows.
-        rows.element(boundBy: 0).tap()
-        let accept = app.buttons["acceptInvitationButton"]
-        XCTAssertTrue(accept.waitForExistence(timeout: 5))
-        accept.tap()
-        XCTAssertTrue(accept.waitForDisappearance(timeout: 10))
-        XCTAssertEqual(rows.count, 1)
+        // Accepter answers and takes it off the list; the bell and the tab follow.
+        app.buttons.matching(identifier: "acceptInvitationButton").element(boundBy: 0).tap()
+        let one = app.buttons.matching(identifier: "acceptInvitationButton")
+        XCTAssertEqual(XCTWaiter().wait(for: [expectation(for: NSPredicate(format: "count == 1"), evaluatedWith: one)], timeout: 10), .completed)
+        XCTAssertEqual(cards.count, 1)
         app.buttons["agendaInboxDoneButton"].tap()
-        let one = NSPredicate(format: "value CONTAINS %@", "1 invitation en attente")
-        XCTAssertEqual(XCTWaiter().wait(for: [expectation(for: one, evaluatedWith: bell)], timeout: 10), .completed)
+        XCTAssertTrue(wait(for: bell, value: "1 invitation en attente"))
+        XCTAssertTrue(wait(for: tab, value: "1"))
+
+        // The last one answered: no badge, and a quiet sheet.
+        bell.tap()
+        app.buttons.matching(identifier: "declineInvitationButton").element(boundBy: 0).tap()
+        XCTAssertTrue(cards.firstMatch.waitForDisappearance(timeout: 10))
+        sleep(1)
+        screenshot("a-traiter-sans-invitation")
+        app.buttons["agendaInboxDoneButton"].tap()
+        let none = NSPredicate(format: "value == nil OR value == ''")
+        XCTAssertEqual(
+            XCTWaiter().wait(for: [expectation(for: none, evaluatedWith: tab)], timeout: 10), .completed,
+            "no badge once nothing waits")
     }
 
     @MainActor

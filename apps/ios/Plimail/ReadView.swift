@@ -127,10 +127,8 @@ struct ReadView: View {
                 }
             }
         }
-        .confirmationDialog(
-            "Supprimer définitivement ce message ?", isPresented: $confirmingDelete, titleVisibility: .visible
-        ) {
-            Button("Supprimer", role: .destructive) { remove(.trash) }
+        .themedConfirmation(String(localized: "Supprimer définitivement ce message ?"), isPresented: $confirmingDelete) {
+            [MenuAction(title: String(localized: "Supprimer"), role: .destructive, identifier: "confirmDeleteMessage") { remove(.trash) }]
         }
         .quickLookPreview($preview)
         .sheet(item: $shared) { file in ActivitySheet(url: file.url).presentationDetents([.medium, .large]) }
@@ -139,12 +137,11 @@ struct ReadView: View {
                 Task { await applyLabels(add: add, remove: remove) }
             }
         }
-        .confirmationDialog(
-            "Se désabonner de cette liste ?", isPresented: $confirmingUnsubscribe, titleVisibility: .visible
+        .themedConfirmation(
+            String(localized: "Se désabonner de cette liste ?"), isPresented: $confirmingUnsubscribe,
+            message: String(localized: "L'expéditeur sera prévenu que vous ne souhaitez plus recevoir ses mails.")
         ) {
-            Button("Se désabonner") { Task { await unsubscribe() } }
-        } message: {
-            Text("L'expéditeur sera prévenu que vous ne souhaitez plus recevoir ses mails.")
+            [MenuAction(title: String(localized: "Se désabonner"), identifier: "confirmUnsubscribe") { Task { await unsubscribe() } }]
         }
         .sheet(isPresented: $snoozing) {
             SnoozeSheet { date in remove(.snooze(date)) }
@@ -348,6 +345,53 @@ struct ReadView: View {
         }
     }
 
+    /// "Plus": the state of the message, then where it goes and what is done with it.
+    private func moreSections() -> [MenuSection] {
+        let read = detail?.isRead == true
+        let starred = detail?.isStarred == true
+        var state = [
+            MenuAction(
+                title: read ? String(localized: "Marquer non lu") : String(localized: "Marquer lu"),
+                symbol: read ? "envelope.badge" : "envelope.open", identifier: "readToggleButton"
+            ) { Task { await setRead(!read) } },
+            MenuAction(
+                title: starred ? String(localized: "Retirer l'étoile") : String(localized: "Étoile"),
+                symbol: starred ? "star.slash" : "star", identifier: "starToggleButton"
+            ) { Task { await toggleStar() } },
+        ]
+        if detail?.folder.lowercased() == "snoozed" {
+            state.append(
+                MenuAction(
+                    title: String(localized: "Remettre dans la boîte maintenant"), symbol: "tray.and.arrow.down",
+                    identifier: "wakeButton"
+                ) { remove(.wake) })
+        } else {
+            state.append(MenuAction(title: String(localized: "Plus tard…"), symbol: "clock", identifier: "snoozeButton") { snoozing = true })
+        }
+        var more: [MenuAction] = []
+        if AIAvailability.shared.ready {
+            more.append(MenuAction(title: String(localized: "Assistant"), symbol: "sparkles", identifier: "aiButton") { assisting = true })
+        }
+        more.append(
+            MenuAction(title: String(localized: "Étiquettes…"), symbol: "tag", identifier: "labelsButton") {
+                if store.requireOnline() { labelling = true }
+            })
+        more.append(
+            MenuAction(
+                title: inJunk ? String(localized: "Pas indésirable") : String(localized: "Indésirable"),
+                symbol: inJunk ? "tray.and.arrow.down" : "xmark.bin", identifier: "junkButton"
+            ) { remove(inJunk ? .notSpam : .spam) })
+        if detail?.listUnsubscribe?.isEmpty == false {
+            let done = detail?.unsubscribed == true
+            more.append(
+                MenuAction(
+                    title: done ? String(localized: "Désabonné") : String(localized: "Se désabonner"),
+                    symbol: "envelope.badge.shield.half.filled", enabled: !done, identifier: "unsubscribeButton"
+                ) { confirmingUnsubscribe = true })
+        }
+        return [MenuSection(state), MenuSection(more)]
+    }
+
     private var actionBar: some View {
         HStack(spacing: 0) {
             ActionButton(symbol: "archivebox", title: String(localized: "Archiver")) { remove(.archive) }
@@ -359,59 +403,23 @@ struct ReadView: View {
             ActionButton(symbol: "folder", title: String(localized: "Déplacer")) { if store.requireOnline() { moving = true } }
                 .accessibilityIdentifier("moveButton")
             // One "Répondre" that offers the three answers, as Apple Mail does.
-            Menu {
-                Button { answer(.reply) } label: { Label("Répondre", systemImage: "arrowshape.turn.up.left") }
-                    .accessibilityIdentifier("replyMenuReply")
-                Button { answer(.replyAll) } label: { Label("Répondre à tous", systemImage: "arrowshape.turn.up.left.2") }
-                    .accessibilityIdentifier("replyMenuAll")
-                Button { answer(.forward) } label: { Label("Transférer", systemImage: "arrowshape.turn.up.right") }
-                    .accessibilityIdentifier("replyMenuForward")
-            } label: {
+            ThemedMenu(actions: {
+                [
+                    MenuAction(title: String(localized: "Répondre"), symbol: "arrowshape.turn.up.left", identifier: "replyMenuReply") {
+                        answer(.reply)
+                    },
+                    MenuAction(
+                        title: String(localized: "Répondre à tous"), symbol: "arrowshape.turn.up.left.2", identifier: "replyMenuAll"
+                    ) { answer(.replyAll) },
+                    MenuAction(
+                        title: String(localized: "Transférer"), symbol: "arrowshape.turn.up.right", identifier: "replyMenuForward"
+                    ) { answer(.forward) },
+                ]
+            }) {
                 ActionLabel(symbol: "arrowshape.turn.up.left", title: String(localized: "Répondre"))
             }
             .accessibilityIdentifier("replyButton")
-            Menu {
-                Button { Task { await setRead(detail?.isRead != true) } } label: {
-                    Label(
-                        detail?.isRead == true ? "Marquer non lu" : "Marquer lu",
-                        systemImage: detail?.isRead == true ? "envelope.badge" : "envelope.open")
-                }
-                Button { Task { await toggleStar() } } label: {
-                    Label(
-                        detail?.isStarred == true ? "Retirer l'étoile" : "Étoile",
-                        systemImage: detail?.isStarred == true ? "star.slash" : "star")
-                }
-                if detail?.folder.lowercased() == "snoozed" {
-                    Button { remove(.wake) } label: {
-                        Label("Remettre dans la boîte maintenant", systemImage: "tray.and.arrow.down")
-                    }
-                    .accessibilityIdentifier("wakeButton")
-                } else {
-                    Button { snoozing = true } label: { Label("Plus tard…", systemImage: "clock") }
-                        .accessibilityIdentifier("snoozeButton")
-                }
-                if AIAvailability.shared.ready {
-                    Button { assisting = true } label: { Label("Assistant", systemImage: "sparkles") }
-                        .accessibilityIdentifier("aiButton")
-                }
-                Button { if store.requireOnline() { labelling = true } } label: {
-                    Label("Étiquettes…", systemImage: "tag")
-                }
-                .accessibilityIdentifier("labelsButton")
-                Button { remove(inJunk ? .notSpam : .spam) } label: {
-                    Label(inJunk ? "Pas indésirable" : "Indésirable", systemImage: inJunk ? "tray.and.arrow.down" : "xmark.bin")
-                }
-                .accessibilityIdentifier("junkButton")
-                if detail?.listUnsubscribe?.isEmpty == false {
-                    Button { confirmingUnsubscribe = true } label: {
-                        Label(
-                            detail?.unsubscribed == true ? "Désabonné" : "Se désabonner",
-                            systemImage: "envelope.badge.shield.half.filled")
-                    }
-                    .disabled(detail?.unsubscribed == true)
-                    .accessibilityIdentifier("unsubscribeButton")
-                }
-            } label: {
+            ThemedMenu(sections: moreSections) {
                 ActionLabel(symbol: "ellipsis.circle", title: String(localized: "Plus"))
             }
             .accessibilityIdentifier("moreButton")

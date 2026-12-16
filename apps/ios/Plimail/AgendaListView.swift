@@ -16,6 +16,8 @@ struct AgendaListView: View {
     let atEnd: Bool
     /// Bumped by "Aujourd'hui": back to the top.
     let scrollRequest: Int
+    /// Today, the first day, is at the top of the screen.
+    @Binding var atTop: Bool
     let color: (CalendarEvent) -> Color
     let calendarName: (CalendarEvent) -> String?
     let open: (CalendarEvent) -> Void
@@ -54,6 +56,8 @@ struct AgendaListView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
                     Color.clear.frame(height: 0).id(Top.top)
+                        .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY > -24 } action: { atTop = $0 }
+                        .onDisappear { atTop = false }
                     ForEach(days) { day in
                         Section {
                             ForEach(day.events) { event in row(event, on: day.date) }

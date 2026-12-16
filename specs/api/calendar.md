@@ -564,6 +564,32 @@ Response 200 `{ "reminders": [DueReminder] }`: every reminder whose instant `at`
 Errors: 400 `Invalid date range`, `Date range too large`. Source: none in the old backend (new route); the
 expansion is the one of `calendar.listEvents` (`services/icalEvents.js` 334-441).
 
+### Reminder push
+
+Not a route: a background task of the API (`apps/api/src/push/reminderPush.ts`) that sends the same reminders
+as Web Push, so they ring with the tab closed or the PWA in the background. The web page keeps its toast; the
+service worker shows nothing while one of its windows is visible and focused, so the two do not double up.
+
+- Every `REMINDER_PUSH_TICK_MS` (60 s) it reads, for the users with a browser subscription (`push_subscriptions`),
+  the events of visible, non-ignored calendars and computes the reminders due in `[now - 15 min, now)` with the
+  expansion of `calendar.dueReminders` (recurrences, overrides, absolute triggers, `ACKNOWLEDGED`), floating times
+  in the user's `calendarTimezone` (else UTC). Events only: tasks live on the CalDAV servers and are not
+  expanded here. A reminder of a timed event already over is dropped.
+- Once per user and reminder, across restarts and API processes: the reminder (`key` as above) is claimed in
+  `calendar_reminder_pushes (user_id, key, due_at, sent_at)` (migration `0073`) with `INSERT ... ON CONFLICT DO
+  NOTHING`, and only the process whose insert took it sends. A crash between claim and send loses that reminder
+  (at most once, never twice). Claims older than 2 days are deleted.
+- Catch-up is bounded: a reminder due up to 15 minutes ago is sent after a restart or a stall, older ones never.
+- Nothing is sent or claimed while `PUSH_DISABLED` / `IMAP_READ_ONLY` is on, or without VAPID keys.
+- Payload (JSON, on top of `push.md#payload`): `kind: "reminder"`, `title` (event title), `body` (English
+  fallback), `url` (`/calendar?view=day&week=<day in the user's zone>&open=<eventId>`), `reminderKey`, `start`,
+  `allDay`, `location`. The service worker rewrites the body in the browser's language ("in 15 minutes (9:15 AM)",
+  "tomorrow, 9:00") plus the location, tags the notification `reminder:<key>`, and opens the agenda on the event
+  on a click. With "hide content" on it shows only the time.
+- The native apps get nothing: they schedule local notifications. `REMINDER_PUSH_MOBILE=1` also sends, through
+  the relay, `{ "v": 1, "type": "calendar_reminder", eventId, recurrenceId, at, start, allDay, summary,
+  location }` to every install (default off; no shipped app reads it yet).
+
 ## calendar.getEventReminders
 
 `GET /api/calendar/events/:eventId/reminders?recurrenceId=<id>`. Auth: session. New in V1 (no old route): asked

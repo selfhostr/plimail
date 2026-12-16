@@ -104,6 +104,13 @@ export type PushData = {
   unreadCount?: unknown;
   /** Messages the push is about (#275); older servers only said it in `body` ("3 new messages"). */
   count?: unknown;
+  /** `'reminder'` for a calendar reminder (apps/api/src/push/reminderPush.ts); anything else is new mail. */
+  kind?: unknown;
+  reminderKey?: unknown;
+  /** The occurrence's start, ISO (all-day: `YYYY-MM-DD...`). */
+  start?: unknown;
+  allDay?: unknown;
+  location?: unknown;
 };
 
 export function parsePush(text: string | null): PushData {
@@ -144,7 +151,8 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== 
  * The notification for a push. The sender and the subject are all it shows; with `hideContent` neither is, only
  * that something arrived. A tag per message means the same message never shows twice.
  */
-export function cardFor(data: PushData, prefs: NotifyPrefs): Card {
+export function cardFor(data: PushData, prefs: NotifyPrefs, ctx: { now?: Date; locale?: string } = {}): Card {
+  if (data.kind === 'reminder') return reminderCard(data, prefs, ctx.now ?? new Date(), ctx.locale);
   const messageId = str(data.messageId);
   const body = str(data.body) ?? '';
   const said = /^(\d+) new messages?$/.exec(body);
@@ -166,6 +174,48 @@ export function cardFor(data: PushData, prefs: NotifyPrefs): Card {
       // One message: never shown twice. Several: the newest batch replaces the last one instead of piling up.
       ...(messageId && !several ? { tag: `msg:${messageId}` } : several ? { tag: 'new-mail' } : {}),
       data: { path: targetPath(data.url), ...(messageId ? { messageId } : {}) },
+    },
+  };
+}
+
+/** "in 15 minutes (9:15 AM)", "tomorrow, 9:00", "started 5 minutes ago": from the start, in the browser's language and zone. */
+export function reminderWhen(data: PushData, now: Date, locale?: string): string | undefined {
+  const startMs =
+    typeof data.start === 'string'
+      ? Date.parse(data.allDay === true ? `${data.start.slice(0, 10)}T00:00:00` : data.start)
+      : Number.NaN;
+  if (!Number.isFinite(startMs)) return undefined;
+  const start = new Date(startMs);
+  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
+  const clock = (d: Date) =>
+    new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(d);
+  const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((dayStart(start) - dayStart(now)) / 86_400_000);
+  if (data.allDay === true) {
+    return days >= -1 && days <= 1
+      ? rtf.format(days, 'day')
+      : new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long' }).format(start);
+  }
+  const minutes = Math.round((startMs - now.getTime()) / 60_000);
+  if (minutes >= -1 && minutes <= 1) return rtf.format(0, 'second');
+  if (minutes < 0) return rtf.format(minutes, 'minute');
+  if (minutes < 60) return `${rtf.format(minutes, 'minute')} (${clock(start)})`;
+  return days === 0 ? clock(start) : `${rtf.format(days, 'day')}, ${clock(start)}`;
+}
+
+function reminderCard(data: PushData, prefs: NotifyPrefs, now: Date, locale?: string): Card {
+  const key = str(data.reminderKey);
+  const hidden = prefs.hideContent;
+  const when = reminderWhen(data, now, locale) ?? str(data.body) ?? '';
+  const where = str(data.location);
+  return {
+    title: hidden ? 'Plimail' : (str(data.title) ?? 'Plimail'),
+    options: {
+      body: hidden ? when : [when, where].filter(Boolean).join(' - '),
+      icon: str(data.icon),
+      badge: str(data.badge),
+      ...(key ? { tag: `reminder:${key}` } : {}),
+      data: { path: targetPath(data.url) },
     },
   };
 }

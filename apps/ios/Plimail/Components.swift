@@ -248,32 +248,65 @@ private struct TitleWidthKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
-/// The message at the bottom of the screen, with "Annuler" when the action can be undone.
+/// The message at the bottom of the screen, with "Annuler" when the action can be undone. Dark on a light
+/// screen and light on a dark one, like a snackbar, so it reads apart from the list under it; a swipe down sends
+/// it away at once.
 struct ToastView: View {
     let toast: MailStore.Toast
     let undo: () -> Void
+    var dismiss: () -> Void = {}
+
+    @State private var drag: CGFloat = 0
 
     var body: some View {
         HStack(spacing: 12) {
+            if toast.isError {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .plimailFont(17)
+                    .foregroundStyle(Color.warning)
+                    .accessibilityHidden(true)
+            }
             Text(toast.text)
-                .plimailFont(14)
-                .foregroundStyle(toast.isError ? Color.warningInk : Color.ink)
+                .plimailFont(15)
+                .foregroundStyle(Color.onPrimary)
+                .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("toastText")
             if toast.canUndo {
-                Button("Annuler", action: undo)
-                    .plimailFont(14, weight: .semibold)
-                    .foregroundStyle(Color.info)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .accessibilityIdentifier("toastUndo")
+                Button(action: undo) {
+                    Text("Annuler")
+                        .plimailFont(15, weight: .semibold)
+                        .foregroundStyle(Color.onPrimary)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 34)
+                        .background(Color.onPrimary.opacity(0.14), in: Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("toastUndo")
             }
         }
-        .padding(.horizontal, 16)
-        .frame(minHeight: 48)
-        .background(Color.surface2, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.lineStrong, lineWidth: 1))
-        .padding(.horizontal, 16)
+        .padding(.leading, 18)
+        .padding(.trailing, toast.canUndo ? 8 : 18)
+        .frame(minHeight: 52)
+        .background(Color.primaryFill, in: RoundedRectangle(cornerRadius: 16))
+        .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
+        .padding(.horizontal, 12)
         .padding(.bottom, 8)
+        .offset(y: max(drag, 0))
+        .opacity(1 - Double(min(max(drag, 0) / 120, 0.6)))
+        .gesture(
+            DragGesture(minimumDistance: 6)
+                .onChanged { drag = $0.translation.height }
+                .onEnded { value in
+                    if value.translation.height > 36 || value.predictedEndTranslation.height > 90 {
+                        dismiss()
+                    } else {
+                        withAnimation(.spring(duration: 0.25)) { drag = 0 }
+                    }
+                })
+        .accessibilityAction(named: "Fermer") { dismiss() }
     }
 }
 

@@ -59,7 +59,7 @@ struct MainView: View {
         }
         .overlay(alignment: .bottom) {
             if let toast = store.toast {
-                ToastView(toast: toast) { store.undoToast() }
+                ToastView(toast: toast, undo: { store.undoToast() }, dismiss: { store.dismissToast() })
                     // Above the bar while it is shown, never over it.
                     .padding(.bottom, chrome.barVisible ? ShellBar.contentHeight + 8 : 8)
                     .transition(.move(edge: .bottom).combined(with: .opacity))

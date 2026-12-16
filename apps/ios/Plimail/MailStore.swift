@@ -254,6 +254,13 @@ final class MailStore {
         }
     }
 
+    /// Swiped away: the toast goes now, and what it was waiting to do is done now rather than lost.
+    func dismissToast() {
+        guard let current = toast else { return }
+        toast = nil
+        if let pending = current.commit { Task { await pending() } }
+    }
+
     func undoToast() {
         guard let current = toast else { return }
         toast = nil

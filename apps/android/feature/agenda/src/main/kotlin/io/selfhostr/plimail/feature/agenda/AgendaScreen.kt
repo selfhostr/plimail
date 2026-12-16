@@ -590,7 +590,7 @@ internal fun eventSubtitle(event: Occurrence, state: AgendaUiState): String {
 @Composable
 private fun EventCard(state: AgendaUiState, event: Occurrence, actions: AgendaActions) {
     val colors = PlimailTheme.colors
-    val color = parseColor(state.calendar(event.calendarId)?.color, colors.info)
+    val color = state.colorOf(event, colors.info)
     val cancelled = event.status == "CANCELLED"
     Row(
         modifier = Modifier
@@ -680,6 +680,7 @@ internal fun errorText(error: AgendaError): String = stringResource(
         AgendaError.Conflict -> R.string.agenda_error_conflict
         AgendaError.WritesOff -> R.string.agenda_error_writes_off
         AgendaError.Dates -> R.string.agenda_error_dates
+        AgendaError.ColorUnavailable -> R.string.agenda_error_color_unavailable
     },
 )
 

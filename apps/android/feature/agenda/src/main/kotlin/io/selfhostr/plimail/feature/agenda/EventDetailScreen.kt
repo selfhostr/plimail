@@ -83,7 +83,7 @@ private fun statusLabel(status: String?): String = stringResource(
 fun EventDetailScreen(state: AgendaUiState, event: Occurrence, actions: AgendaActions) {
     val colors = PlimailTheme.colors
     val calendar = state.calendar(event.calendarId)
-    val color = parseColor(calendar?.color, colors.info)
+    val color = state.colorOf(event, colors.info)
     val zone = state.zone
     Surface(modifier = Modifier.fillMaxSize(), color = colors.canvas) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -139,7 +139,7 @@ fun EventDetailScreen(state: AgendaUiState, event: Occurrence, actions: AgendaAc
                 event.location?.takeIf { it.isNotBlank() }?.let { InfoRow(AgendaIcons.Pin, stringResource(R.string.event_location), it) }
                 calendar?.let { cal ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
-                        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { Box(Modifier.size(12.dp).background(color, CircleShape)) }
+                        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { Box(Modifier.size(12.dp).background(parseColor(cal.color, colors.info), CircleShape)) }
                         Column {
                             Label(stringResource(R.string.event_calendar))
                             Text(cal.label, fontSize = FontSize.lg, color = colors.ink)

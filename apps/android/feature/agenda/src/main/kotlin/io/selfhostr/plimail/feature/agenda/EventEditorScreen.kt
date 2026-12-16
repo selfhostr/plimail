@@ -8,10 +8,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,6 +54,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -121,7 +127,10 @@ fun EventEditorScreen(state: AgendaUiState, editor: EditorState, actions: Agenda
                         value = current?.label.orEmpty(),
                         dot = parseColor(current?.color, colors.info),
                         options = calendars.map { it.label to parseColor(it.color, colors.info) },
-                    ) { i -> actions.updateEditor { it.copy(calendarId = calendars[i].id) } }
+                    ) { i -> actions.updateEditor { it.withCalendar(calendars[i].id, state) } }
+                }
+                if (state.calendar(editor.calendarId) != null) {
+                    ColorRow(state, editor) { c -> actions.updateEditor { it.copy(color = c) } }
                 }
 
                 SwitchRow(stringResource(R.string.editor_all_day), editor.allDay, actions::setAllDay)
@@ -278,6 +287,60 @@ private fun Chooser(
                             onPick(i)
                         },
                     )
+                }
+            }
+        }
+    }
+}
+
+/** The palette colours a calendar offers, by name for TalkBack; any other hex is read as it is. */
+@Composable
+private fun colorName(hex: String): String = when (hex) {
+    "#4b6bff" -> stringResource(R.string.color_blue)
+    "#2fd17c" -> stringResource(R.string.color_green)
+    "#f2b033" -> stringResource(R.string.color_yellow)
+    "#ef5b5b" -> stringResource(R.string.color_red)
+    "#a36bff" -> stringResource(R.string.color_purple)
+    "#2cc4d6" -> stringResource(R.string.color_cyan)
+    "#ff7ab8" -> stringResource(R.string.color_pink)
+    "#c9cdd3" -> stringResource(R.string.color_gray)
+    else -> hex
+}
+
+/**
+ * "Couleur": the calendar's colour first (null), then the colours the calendar offers (`eventColors`), as round
+ * swatches; the one on has a check. Refreshed with the calendar, since each one offers its own.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ColorRow(state: AgendaUiState, editor: EditorState, onPick: (String?) -> Unit) {
+    val colors = PlimailTheme.colors
+    val calendarColor = parseColor(state.calendar(editor.calendarId)?.color, colors.info)
+    val chosen = state.chosenColor(editor)
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+        FieldLabel(stringResource(R.string.editor_color))
+        FlowRow(Modifier.fillMaxWidth().selectableGroup()) {
+            state.colorChoices(editor.calendarId).forEach { hex ->
+                val fill = if (hex == null) calendarColor else parseColor(hex, colors.info)
+                val label = if (hex == null) stringResource(R.string.editor_calendar_color) else colorName(hex)
+                val on = hex == chosen
+                Box(
+                    modifier = Modifier
+                        .size(Size.touch)
+                        .selectable(selected = on, role = Role.RadioButton) { onPick(hex) }
+                        .semantics { contentDescription = label },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .then(if (on) Modifier.border(2.dp, colors.ink, CircleShape) else Modifier)
+                            .padding(if (on) 3.dp else 0.dp)
+                            .background(fill, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (on) Icon(Symbols.Check, contentDescription = null, tint = if (fill.luminance() > 0.5f) Color.Black else Color.White, modifier = Modifier.size(16.dp))
+                    }
                 }
             }
         }

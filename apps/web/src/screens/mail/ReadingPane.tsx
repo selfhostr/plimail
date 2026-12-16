@@ -111,6 +111,7 @@ import {
 import { scansByPart, useAttachmentScan } from './safety/scan.ts';
 import { scanText } from './safety/strings.ts';
 import { SnoozePopover } from './snooze.tsx';
+import { TrackersBlocked } from './trackers/TrackersBlocked.tsx';
 import { useHiddenIds } from './undo.ts';
 
 type Props = {
@@ -980,6 +981,7 @@ function MessageContent({
           {mark ? <AccountTag account={mark} /> : null}
           {/* Inside the fold button a link would nest two controls: the files are under the header anyway. */}
           {onFold ? null : <AttachmentJump messageId={m.id} count={attachments.length} />}
+          {onFold ? null : <TrackersBlocked body={loaded} />}
           <time className={s.date} dateTime={m.date ?? undefined} title={fullDate(m.date)}>
             {readingDate(m.date, now)}
           </time>

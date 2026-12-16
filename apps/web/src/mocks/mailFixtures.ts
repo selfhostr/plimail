@@ -52,6 +52,8 @@ export type Mail = {
   attachments?: { part: string; filename: string; type: string; size: number }[];
   /** The body has remote images, blocked until asked for. */
   remoteImages?: boolean;
+  /** The open-tracking images and tracking links the server kept from the reader. */
+  trackers?: { pixels: number; links: number };
   /** The sender offers a one-click `List-Unsubscribe`. */
   unsubscribe?: boolean;
   /** A body of its own instead of the paragraphs (links, for the safety signs). */
@@ -176,6 +178,7 @@ export const mails: Mail[] = [
     ),
     remoteImages: true,
     unsubscribe: true,
+    trackers: { pixels: 2, links: 1 },
   },
   single(
     7104,
@@ -590,7 +593,8 @@ export function body(m: Mail): In<typeof MessageBody> {
     hasBlockedRemoteImages: !!m.remoteImages,
     remoteImagesBlocked: true,
     remoteImagesProxied: false,
-    trackersBlocked: 0,
+    trackersBlocked: m.trackers ? m.trackers.pixels + m.trackers.links : 0,
+    ...(m.trackers ? { trackersBlockedByKind: m.trackers } : {}),
     senderEmail: m.remoteImages ? m.fromEmail : null,
     senderName: null,
     forwardedFromEmail: null,

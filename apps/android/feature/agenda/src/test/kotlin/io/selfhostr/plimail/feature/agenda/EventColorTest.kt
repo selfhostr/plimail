@@ -36,7 +36,7 @@ class EventColorTest {
     }
 
     @Test
-    fun `an older server: the palette minus the other calendars' colours`() {
+    fun `an older server gets the palette minus the other calendars' colours`() {
         assertEquals(listOf("#4b6bff", "#2fd17c", "#ef5b5b", "#a36bff", "#2cc4d6", "#ff7ab8", "#c9cdd3"), Fixtures.state().eventColorsOf("c-home"))
     }
 

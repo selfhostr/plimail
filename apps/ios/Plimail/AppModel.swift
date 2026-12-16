@@ -62,8 +62,10 @@ final class AppModel {
         self.store = store
         widgetsHideContent = WidgetPrivacy.hidesContent(in: defaults)
         if ProcessInfo.processInfo.arguments.contains("-reset") {
-            // The tab of the last run too: a test that ended on the Agenda must not start the next one there.
+            // The tab and the mail view of the last run too: a test that ended on the Agenda, or on another account or
+            // folder, must not start the next one there.
             for key in [Self.serverKey, Self.refreshedKey, Self.leftKey, "startTab"] { defaults.removeObject(forKey: key) }
+            SavedMailView.forget(in: defaults)
             store.save(nil)
             MailCache.purge(root: MailCache.root)
             WidgetFeed.shared.clear()

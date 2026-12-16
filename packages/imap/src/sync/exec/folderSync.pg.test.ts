@@ -261,12 +261,13 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
     for (let i = 1; i <= 3; i++) box.add(`m${i}`);
     await syncFolder(deps, accountId, 'INBOX', opts());
     box.msgs.delete(1);
-    const fresh = box.add('new');
-    // the stale index still lists the expunged message and not the new one
+    const first = box.add('new 1');
+    const fresh = box.add('new 2');
+    // the stale index still lists the expunged message and none of the new ones: 3 UIDs for EXISTS 4
     box.searchAllOverride = () => [1, 2, 3];
     const res = await syncFolder(deps, accountId, 'INBOX', opts());
-    expect(res).toMatchObject({ complete: true, inserted: 1, deleted: 1 });
-    expect((await rows()).map((r) => r.uid)).toEqual([2, 3, fresh]);
+    expect(res).toMatchObject({ complete: true, inserted: 2, deleted: 1 });
+    expect((await rows()).map((r) => r.uid)).toEqual([2, 3, first, fresh]);
     expect(Number((await folderRow()).status_synced_uid_next)).toBe(fresh + 1);
   });
 

@@ -76,6 +76,29 @@ extension PlimailClient {
         }
     }
 
+    /// One of the user's uploaded signature images (`mailSend.getSignatureImage`), `id` being the uuid of its
+    /// `/api/signature-images/<uuid>` path: the composer shows it under the text, as the server will send it.
+    public func signatureImage(id: String) async throws -> Data {
+        guard SignatureImageSource.isUUID(id) else { throw PlimailError.rejected("badImageId", message: nil) }
+        let operation = "mailSend_getSignatureImage"
+        let path = "/api/signature-images/" + id.lowercased()
+        return try await signedIn {
+            let request = HTTPRequest(method: .get, scheme: nil, authority: nil, path: path)
+            let (response, body) = try await AuthMiddleware(store: store).intercept(
+                request, body: nil, baseURL: serverURL, operationID: operation
+            ) { request, body, baseURL in
+                try await transport.send(request, body: body, baseURL: baseURL, operationID: operation)
+            }
+            switch response.status.code {
+            case 200:
+                guard let body else { throw PlimailError.rejected("emptyImage", message: nil) }
+                return try await Data(collecting: body, upTo: 6 << 20)
+            case 401: throw PlimailError.unauthorized(nil)
+            default: throw PlimailError.rejected("status\(response.status.code)", message: nil)
+            }
+        }
+    }
+
     /// Percent-encodes a query name or value: everything but the unreserved characters.
     static func queryEscape(_ text: String) -> String {
         let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")

@@ -1,6 +1,7 @@
 import PhotosUI
 import PlimailKit
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 /// docs/design/mobile/Compose.dc.html: De, À (Cc, Cci on demand), Objet, the text, and the bar at the bottom
@@ -421,11 +422,9 @@ struct ComposeView: View {
                 .padding(.bottom, 8)
             } else {
                 HStack(alignment: .top, spacing: 8) {
-                    Text(MailSignature(id: "", name: "", html: html).plainText)
-                        .plimailFont(14)
-                        .foregroundStyle(Color.ink2)
-                        .lineSpacing(3)
+                    SignaturePreview(parts: MailSignature(id: "", name: "", html: html).parts)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityElement(children: .combine)
                         .accessibilityLabel("Signature")
                     Button { signatureOff = true } label: {
                         Image(systemName: "xmark").plimailFont(12, weight: .semibold).foregroundStyle(Color.ink2)
@@ -981,6 +980,82 @@ struct FlowLayout: Layout {
         let natural = subview.sizeThatFits(.unspecified)
         guard natural.width > width else { return natural }
         return subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+    }
+}
+
+/// The signature under the text as it will go out: its lines, and its images where they stand (the web's
+/// preview). The server adds the signature itself on send and puts its images in the message; this only shows it.
+private struct SignaturePreview: View {
+    let parts: [SignaturePart]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                switch part {
+                case .text(let text):
+                    Text(text)
+                        .plimailFont(14)
+                        .foregroundStyle(Color.ink2)
+                        .lineSpacing(3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                case .image(let source, let alt, let width, let height):
+                    SignatureImageView(source: source, alt: alt, width: width, height: height)
+                }
+            }
+        }
+    }
+}
+
+/// One image of the signature: an upload through the app's credential, a `data:` picture as is, an `https:` one
+/// with an ephemeral session (no cookie, nothing kept). Its `width` and `height` attributes bound it, as in the
+/// message; without them it goes at its own size, at most 300 points wide, never wider than the screen.
+private struct SignatureImageView: View {
+    @Environment(MailStore.self) private var store
+    let source: SignatureImageSource
+    let alt: String
+    let width: Int?
+    let height: Int?
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: maxWidth(image), maxHeight: height.map { CGFloat($0) }, alignment: .leading)
+                    .accessibilityLabel(alt.isEmpty ? "Image" : alt)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: source) { image = await load() }
+    }
+
+    private func maxWidth(_ image: UIImage) -> CGFloat {
+        if let width { return CGFloat(width) }
+        // Only a height given: the aspect ratio gives the width.
+        if let height, image.size.height > 0 { return CGFloat(height) * image.size.width / image.size.height }
+        return min(image.size.width, 300)
+    }
+
+    private func load() async -> UIImage? {
+        switch source {
+        case .data(let data):
+            return UIImage(data: data)
+        case .uploaded(let id):
+            guard store.sample == nil, let data = try? await store.client.signatureImage(id: id) else { return nil }
+            return UIImage(data: data)
+        case .remote(let url):
+            guard store.sample == nil else { return nil }
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+            request.httpShouldHandleCookies = false
+            let session = URLSession(configuration: .ephemeral)
+            defer { session.finishTasksAndInvalidate() }
+            guard let answer = try? await session.data(for: request),
+                (answer.1 as? HTTPURLResponse)?.statusCode == 200, answer.0.count <= 6 << 20
+            else { return nil }
+            return UIImage(data: answer.0)
+        }
     }
 }
 

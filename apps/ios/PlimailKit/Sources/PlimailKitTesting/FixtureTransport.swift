@@ -456,6 +456,11 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
         if request.method == .delete, parts.count == 4, parts[1] == "mail", parts[2] == "draft" {
             return try reply(200, ["ok": true])
         }
+        if request.method == .get, parts.count == 3, parts[1] == "signature-images" {
+            var fields = HTTPFields()
+            fields[.contentType] = "image/png"
+            return (HTTPResponse(status: .ok, headerFields: fields), HTTPBody(Self.pixel))
+        }
         if parts.count >= 4, parts[1] == "mail", parts[2] == "messages" {
             return try message(parts[3], action: parts.dropFirst(4).joined(separator: "/"), method: request.method, json)
         }
@@ -500,7 +505,7 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
         }
     }
 
-    /// A 1×1 PNG, the answer of the image proxy and of an attachment download.
+    /// A 1×1 PNG, the answer of the image proxy, of a signature image and of an attachment download.
     public static let pixel = Data(
         base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=")!
 

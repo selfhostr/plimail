@@ -143,6 +143,51 @@ private var utc: Calendar {
     @Test func typedTextBecomesBlocks() {
         #expect(MailSignature.html(fromPlain: "A <b>\n\nB") == "<div>A &lt;b&gt;</div><div><br></div><div>B</div>")
     }
+
+    /// The composer shows the signature's images where they stand, as the web does: an upload, a raster
+    /// `data:` picture and an `https:` one; any other image (a relative path, SVG) is left out.
+    @Test func partsKeepTheImagesThePreviewMayDraw() throws {
+        let id = "0b5c7a3e-1f2d-4c6b-9a8e-7d6c5b4a3f21"
+        let png = FixtureTransport.pixel.base64EncodedString()
+        let html = "<div>Noé Martin</div><div><img src=\"/api/signature-images/\(id.uppercased())\" alt=\"Logo\" "
+            + "width=\"120px\"></div><div>+41 79 &amp; co</div><p><img src='data:image/png;base64,\(png)' height=40>"
+            + "<img src=\"https://example.org/a.png?x=1&amp;y=2\"><img src=\"/x.png\">"
+            + "<img src=\"data:image/svg+xml;base64,PHN2Zz4=\"></p>"
+        let parts = MailSignature(id: "s", name: "", html: html).parts
+        #expect(parts.count == 5)
+        #expect(parts.first == .text("Noé Martin"))
+        #expect(parts[1] == .image(.uploaded(id: id), alt: "Logo", width: 120, height: nil))
+        #expect(parts[2] == .text("+41 79 & co"))
+        #expect(parts[3] == .image(.data(FixtureTransport.pixel), alt: "", width: nil, height: 40))
+        let remote = try #require(URL(string: "https://example.org/a.png?x=1&y=2"))
+        #expect(parts[4] == .image(.remote(remote), alt: "", width: nil, height: nil))
+    }
+
+    @Test func aSignatureWithoutImagesIsItsText() {
+        let parts = MailSignature(id: "s", name: "", html: "<div>Alex</div><div><br></div><div>+41 79</div>").parts
+        #expect(parts == [.text("Alex\n\n+41 79")])
+        #expect(MailSignature(id: "s", name: "", html: "<img src=\"http://e.org/a.png\">").parts.isEmpty)
+    }
+
+    @Test func imageSourcesAreCheckedLikeTheWeb() {
+        #expect(SignatureImageSource(src: "/api/signature-images/not-a-uuid") == nil)
+        #expect(SignatureImageSource(src: "/api/signature-images/0b5c7a3e-1f2d-4c6b-9a8e-7d6c5b4a3f21/x") == nil)
+        #expect(SignatureImageSource(src: "//cdn.example.org/a.png") == nil)
+        #expect(SignatureImageSource(src: "javascript:alert(1)") == nil)
+        #expect(SignatureImageSource(src: "data:text/html;base64,PGI+") == nil)
+    }
+
+    /// An uploaded image is fetched with the app's credential, at its own path.
+    @Test func signatureImageIsFetchedWithTheCredential() async throws {
+        let (client, transport) = try await signedIn()
+        let data = try await client.signatureImage(id: "0B5C7A3E-1F2D-4C6B-9A8E-7D6C5B4A3F21")
+        #expect(data == FixtureTransport.pixel)
+        let request = try #require(transport.requests.last)
+        #expect(request.method == .get)
+        #expect(request.path == "/api/signature-images/0b5c7a3e-1f2d-4c6b-9a8e-7d6c5b4a3f21")
+        #expect(request.headerFields[.cookie]?.hasPrefix("connect.sid=") == true)
+        await #expect(throws: PlimailError.self) { try await client.signatureImage(id: "../mail/messages") }
+    }
 }
 
 @Suite struct Writing {

@@ -34,6 +34,51 @@ describe('withoutTrackingParams', () => {
   });
 });
 
+describe('signed links', () => {
+  const signed = [
+    // Laravel signed route
+    'https://app.example/unsubscribe/7?expires=1767225600&utm_source=mail&signature=4b1c9e',
+    // S3 presigned (SigV4)
+    'https://bucket.s3.amazonaws.com/f.pdf?utm_campaign=x&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AK%2F20261216&X-Amz-Expires=3600&X-Amz-Signature=abc123',
+    // S3 presigned (SigV2)
+    'https://bucket.s3.amazonaws.com/f.pdf?AWSAccessKeyId=AK&Expires=1767225600&Signature=abc%3D&utm_medium=email',
+    // CloudFront signed URL
+    'https://d1.cloudfront.net/v.mp4?utm_source=n&Expires=1767225600&Signature=abc~&Key-Pair-Id=K2JCJMDEHXQW5F',
+    // CloudFront custom policy
+    'https://d1.cloudfront.net/v.mp4?Policy=eyJ9&Signature=abc&Key-Pair-Id=K2&gclid=1',
+    // GCS signed URL (V4)
+    'https://storage.googleapis.com/b/o?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=sa%40p&X-Goog-Signature=0a1b&utm_source=x',
+    // Generic sig, token and hmac parameters, any case
+    'https://a.example/d?utm_source=x&SIG=1',
+    'https://a.example/d?token=t&fbclid=2',
+    'https://a.example/d?mc_eid=1&Hmac=f',
+    'https://a.example/d?utm_term=1&x%2Damz%2Dsignature=s',
+  ];
+
+  it('never strips anything from a link whose query carries a signature parameter', () => {
+    for (const href of signed) expect(withoutTrackingParams(href)).toBeNull();
+  });
+
+  it('leaves signed links untouched and does not count them', () => {
+    const html = signed.map((href) => `<a href="${href.replace(/&/g, '&amp;')}">x</a>`).join('');
+    const stats: { links?: number } = {};
+    expect(stripTrackingLinks(html, stats)).toBe(html);
+    expect(stats.links).toBe(0);
+  });
+
+  it('only looks at the query: a fragment or a value named like a signature does not count', () => {
+    expect(withoutTrackingParams('https://a.example/p?utm_source=1&id=2#signature=x')).toBe(
+      'https://a.example/p?id=2#signature=x',
+    );
+    expect(withoutTrackingParams('https://a.example/p?utm_source=signature&q=token')).toBe(
+      'https://a.example/p?q=token',
+    );
+    expect(withoutTrackingParams('https://a.example/p?signatures=1&utm_source=x')).toBe(
+      'https://a.example/p?signatures=1',
+    );
+  });
+});
+
 describe('stripTrackingLinks', () => {
   it('cleans a newsletter and counts the links it changed', () => {
     const stored = sanitizeEmail(NEWSLETTER, { onWarning: () => {} });

@@ -487,7 +487,11 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
     `pixels` the distinct open-tracking images (2x2 px or less, or a known tracking address), which
     never load whether remote images are blocked or proxied; `links` the links whose click-tracking
     query parameters (`utm_*`, `gclid`, `fbclid`, `mc_eid`, `_hsenc`, `mkt_tok`, ...) were removed,
-    the rest of each href kept as written. Computed when the body is served, never stored.
+    the rest of each href kept as written. A signed link (its query carries `sig`, `signature`,
+    `token`, `hmac`, `expires`, `policy`, `key-pair-id`, `awsaccesskeyid`, `x-amz-signature`,
+    `x-amz-credential`, `x-amz-security-token`, `x-goog-signature` or `x-goog-credential`, any case)
+    is left whole and not counted, since its signature may cover those parameters. Computed when the
+    body is served, never stored.
     `trackersBlockedByKind` is optional (absent from older servers).
   - `senderEmail`, `senderName`: the `Sender` header when it differs from `From` (null otherwise).
     `forwardedFromEmail`, `forwardedFromName`, `forwardedVia`: the original sender of a message

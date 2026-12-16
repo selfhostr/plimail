@@ -84,6 +84,12 @@ final class AgendaPinchUITests: XCTestCase {
     @MainActor
     func testListOpensFromTheHeaderAndPinchesBack() throws {
         let app = launchOnTheDay()
+        // The chosen day's disc, on a day of two digits, then back to today.
+        app.buttons["weekDay-4"].tap()
+        sleep(1)
+        screenshot("agenda-jour-vendredi")
+        app.buttons["todayButton"].tap()
+        sleep(1)
         screenshot("agenda-jour")
         // The day ends at 24:00: scrolled to the end, the last hour sits just above the bar.
         let day = view("agendaDay", in: app)
@@ -98,10 +104,10 @@ final class AgendaPinchUITests: XCTestCase {
         for _ in 0..<4 { three.swipeUp(velocity: .fast) }
         sleep(1)
         screenshot("agenda-3jours-fin")
-        // The next three days, with the weekend's wash.
-        three.swipeLeft()
+        // Days before, with a weekend's wash.
+        three.swipeRight()
         sleep(1)
-        screenshot("agenda-3jours-suivants")
+        screenshot("agenda-3jours-weekend")
         three.pinch(withScale: 0.5, velocity: -1)
         XCTAssertTrue(view("agendaMonth", in: app).waitForExistence(timeout: 5))
         sleep(1)

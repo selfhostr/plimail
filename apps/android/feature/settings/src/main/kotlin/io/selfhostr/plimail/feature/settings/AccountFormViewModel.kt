@@ -133,7 +133,11 @@ internal fun AccountForm.toTestBody(accountId: String?): TestAccountBody {
 data class ConnectionResult(val ok: Boolean, val message: String? = null)
 
 internal fun TestAccountResult.toResult(): ConnectionResult {
-    val failures = listOfNotNull(imap, smtp).mapNotNull { (it as? ConnectionProbe.ConnectionProbeFailedValue)?.value }
+    val probes = when (this) {
+        is TestAccountResult.ImapTestResultValue -> listOfNotNull(value.imap, value.smtp)
+        is TestAccountResult.JmapTestResultValue -> listOf(value.jmap)
+    }
+    val failures = probes.mapNotNull { (it as? ConnectionProbe.ConnectionProbeFailedValue)?.value }
     return if (failures.isEmpty()) ConnectionResult(true) else ConnectionResult(false, failures.first().error.ifBlank { null })
 }
 

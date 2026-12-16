@@ -243,6 +243,19 @@ export function proxyRemoteImages(
   return out;
 }
 
+// The distinct open-tracking images in the HTML, counted as proxyRemoteImages counts them: blocking
+// keeps them from loading too, so the reader reports them either way.
+export function trackerImageCount(html: string): number {
+  if (!html) return 0;
+  const isTracker = trackerCheck(html);
+  const trackers = new Set<string>();
+  rewriteRemoteRefs(html, (raw, url) => {
+    if (isTracker(raw, url)) trackers.add(url);
+    return raw;
+  });
+  return trackers.size;
+}
+
 // The remote image references in the HTML, as written, with what each loads: the only URLs the
 // image proxy will fetch for this message. Trackers are left out.
 export function remoteImageRefs(html: string): Map<string, string> {

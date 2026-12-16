@@ -90,6 +90,42 @@ describe('image proxy', () => {
     expect(shown.html).toContain(`.hero{background:url(${imageProxyPath(A, ref, null, sign)}) center}`);
   });
 
+  it('counts the trackers it keeps from the reader, by kind, whether images are blocked or proxied', () => {
+    const stored = sanitizeEmail(
+      '<p><a href="https://shop.example/sale?utm_source=nl&amp;utm_campaign=w&amp;id=7">Sale</a> ' +
+        '<a href="https://shop.example/cart?mc_eid=e1">Cart</a> <a href="https://shop.example/about">About</a></p>' +
+        '<img src="https://cdn.example/hero.jpg" width="600" height="300">' +
+        '<img src="https://t.example/o.gif" width="1" height="1"><img src="https://l.example/track/open.php?u=1">',
+      { onWarning: () => {} },
+    );
+    const row = {
+      id: A,
+      body_html: stored,
+      body_text: null,
+      snippet: null,
+      attachments: [],
+      bcc_addresses: [],
+      from_email: 'news@sender.example',
+      sender_email: null,
+    } as unknown as BodyRow;
+    const prefs = { block: true, addresses: [], domains: [] };
+    for (const remoteImages of [false, true]) {
+      const served = serveBody(row, prefs, { remoteImages, original: false, sign });
+      expect(served.trackersBlocked).toBe(4);
+      expect(served.trackersBlockedByKind).toEqual({ pixels: 2, links: 2 });
+      expect(served.html).toContain('href="https://shop.example/sale?id=7"');
+      expect(served.html).toContain('href="https://shop.example/cart"');
+      expect(served.html).not.toContain('utm_');
+    }
+    const plain = serveBody({ ...row, body_html: sanitizeEmail('<p>Hi</p>') }, prefs, {
+      remoteImages: false,
+      original: false,
+      sign,
+    });
+    expect(plain.trackersBlocked).toBe(0);
+    expect(plain.trackersBlockedByKind).toEqual({ pixels: 0, links: 0 });
+  });
+
   it('builds proxy URLs that survive a CSS url() (parentheses and quotes encoded)', () => {
     expect(imageProxyPath('id', "https://x.example/a(1)'.png", 300, sign)).toBe(
       '/api/mail/messages/id/image?u=https%3A%2F%2Fx.example%2Fa%281%29%27.png&w=300&s=id-sig',

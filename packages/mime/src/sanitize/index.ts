@@ -63,6 +63,10 @@
 // - proxyRemoteImages: every remote reference goes through the image proxy (the caller builds the
 //   URL from the reference as written), except open-tracking images (2x2 px or less, or a known
 //   tracking address), which become a transparent GIF and are counted.
+// - stripTrackingLinks (./trackingLinks.ts): known click-tracking query parameters (utm_*, gclid,
+//   fbclid, mc_eid, _hsenc, mkt_tok, ...) are removed from every <a href>, the rest of the href kept
+//   as written. The body route reports `trackersBlocked`: the distinct open-tracking images (blocked
+//   or replaced, see above) plus the links changed, with the split in `trackersBlockedByKind`.
 // - dropLocalImageRefs: the local-URL rule above applied to a body stored before it (a
 //   protocol-relative reference stays, for blocking or proxying). The body routes run it before
 //   either pass above, on the whole stored body, dark-scheme CSS included.
@@ -89,4 +93,6 @@ export {
   proxyRemoteImages,
   remoteImageRefs,
   TRACKER_REPLACEMENT,
+  trackerImageCount,
 } from './remoteImages.ts';
+export { stripTrackingLinks, withoutTrackingParams } from './trackingLinks.ts';

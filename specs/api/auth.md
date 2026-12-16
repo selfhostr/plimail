@@ -1472,7 +1472,8 @@ Body: `{ currentPassword: string, newPassword: string, pgpKeys?: array }`.
   when given (PGP is V1.1: the field is accepted and ignored until then, see open questions), set the
   new hash, delete the user's reset tokens and email codes.
   New in the same transaction: delete the user's trusted devices (the old backend kept them, so a
-  device an intruder had marked kept skipping the second factor) and bump the
+  device an intruder had marked kept skipping the second factor) and API tokens (the old backend kept
+  them too, so a token an intruder had made outlived the change; a token cannot call this route) and bump the
   [session epoch](#session-epoch); this session takes the new epoch.
 - After commit: end every **other** session of the user and their sockets; `password_changed` event.
 

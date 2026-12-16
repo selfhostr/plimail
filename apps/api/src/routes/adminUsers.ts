@@ -342,9 +342,11 @@ export function registerAdminUserRoutes(api: Api): void {
       if (!before) return c.json({ error: 'User not found' }, 404);
       // The epoch makes a session that is loading right now fail its next check; destroyUser removes the rows.
       // The trusted devices go too: otherwise a stolen browser would sign in again without the second factor.
+      // So do the API tokens (specs/api/api-tokens.md): they do not follow the epoch, they are checked by hash.
       await deps.db.transaction().execute(async (trx) => {
         await bumpSessionEpoch(trx, id);
         await trx.deleteFrom('trusted_devices').where('user_id', '=', id).execute();
+        await trx.deleteFrom('api_tokens').where('user_id', '=', id).execute();
       });
       const gone = await deps.sessions.destroyUser(id);
       deps.hub.closeUser(id);

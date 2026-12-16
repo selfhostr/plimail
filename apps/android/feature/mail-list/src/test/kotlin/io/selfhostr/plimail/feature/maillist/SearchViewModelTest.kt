@@ -69,22 +69,29 @@ class SearchViewModelTest {
     }
 
     @Test
-    fun `an account's inbox searches every folder of the account, another folder only itself`() = runBlocking<Unit> {
+    fun `everything is searched by default, Dans narrows to the account or the folder shown`() = runBlocking<Unit> {
         routes.on("GET /api/search", 200, """{"messages":[],"query":"facture"}""")
-        repo.select(Mailbox.inbox(ACCOUNT_A))
+        repo.select(Mailbox.Folder(ACCOUNT_A, "Archive"))
         val vm = vm()
+        assertEquals(listOf(SearchIn.Folder, SearchIn.Account, SearchIn.All), vm.state.value.withinOptions)
         vm.onQuery("facture")
         main.dispatcher.scheduler.advanceTimeBy(400)
-        val first = routes.take("GET /api/search").requestUrl!!
-        assertEquals(ACCOUNT_A, first.queryParameter("accountId"))
-        assertEquals(null, first.queryParameter("folder"))
+        val all = routes.take("GET /api/search").requestUrl!!
+        assertEquals(null, all.queryParameter("accountId"))
+        assertEquals(null, all.queryParameter("folder"))
 
-        repo.select(Mailbox.Folder(ACCOUNT_A, "Archive"))
-        vm.onQuery("factures")
+        vm.setWithin(SearchIn.Account)
         main.dispatcher.scheduler.advanceTimeBy(400)
-        val second = routes.take("GET /api/search").requestUrl!!
-        assertEquals(ACCOUNT_A, second.queryParameter("accountId"))
-        assertEquals("Archive", second.queryParameter("folder"))
+        val account = routes.take("GET /api/search").requestUrl!!
+        assertEquals(ACCOUNT_A, account.queryParameter("accountId"))
+        assertEquals(null, account.queryParameter("folder"))
+
+        vm.setWithin(SearchIn.Folder)
+        main.dispatcher.scheduler.advanceTimeBy(400)
+        val folder = routes.take("GET /api/search").requestUrl!!
+        assertEquals(ACCOUNT_A, folder.queryParameter("accountId"))
+        assertEquals("Archive", folder.queryParameter("folder"))
+        assertEquals(SearchIn.Folder, vm.state.await { it.within == SearchIn.Folder }.within)
     }
 
     @Test

@@ -45,6 +45,9 @@ data class SearchUiState(
     /** The words searched for, newest first, kept on this phone (four are shown). */
     val recents: List<String> = emptyList(),
     val notice: SearchNotice? = null,
+    /** « Dans : … »: where the server searches, and the choices offered for the list shown. */
+    val within: SearchIn = SearchIn.All,
+    val withinOptions: List<SearchIn> = listOf(SearchIn.All),
 ) {
     /** Two letters at least: the results show. */
     val typed: Boolean get() = query.trim().length >= MIN_QUERY
@@ -85,12 +88,29 @@ fun localMatches(rows: List<MailRow>, query: String): List<MailRow> {
 }
 
 /**
- * Where the server searches for the list shown (iOS `search()`): every account, one account (all its folders), or
- * one folder. An account's INBOX stands for the account, as its chip does.
+ * « Dans : » of the search (asked by Noé, not in iOS 0.1.16): the folder shown, every folder of the account shown,
+ * or every account. [All] by default.
  */
-internal fun searchScope(mailbox: Mailbox): Pair<String?, String?> = when (mailbox) {
-    Mailbox.Unified, is Mailbox.Label -> null to null
-    is Mailbox.Folder -> mailbox.accountId to mailbox.path.takeUnless { it.equals("INBOX", ignoreCase = true) }
+enum class SearchIn { Folder, Account, All }
+
+/**
+ * The choices that make sense for the list shown: no « ce dossier » in the unified list or a label's, and no « toute
+ * la boîte » there either unless the user has one account (which is then the one meant).
+ */
+fun searchOptions(mailbox: Mailbox, accounts: List<String>): List<SearchIn> = when (mailbox) {
+    is Mailbox.Folder -> listOf(SearchIn.Folder, SearchIn.Account, SearchIn.All)
+    Mailbox.Unified, is Mailbox.Label -> if (accounts.size == 1) listOf(SearchIn.Account, SearchIn.All) else listOf(SearchIn.All)
+}
+
+/** The account and folder the server searches (`search.messages`); a choice that does not apply searches everything. */
+fun searchScope(mailbox: Mailbox, within: SearchIn, accounts: List<String>): Pair<String?, String?> {
+    if (within !in searchOptions(mailbox, accounts)) return null to null
+    val folder = mailbox as? Mailbox.Folder
+    return when (within) {
+        SearchIn.All -> null to null
+        SearchIn.Account -> (folder?.accountId ?: accounts.single()) to null
+        SearchIn.Folder -> folder!!.accountId to folder.path
+    }
 }
 
 internal fun SearchFilter.matches(row: MessageItem): Boolean = when (this) {
@@ -116,6 +136,7 @@ class SearchViewModel @Inject constructor(
     val favicons: FaviconSource? = favicons
     private val query = MutableStateFlow("")
     private val filter = MutableStateFlow<SearchFilter>(SearchFilter.All)
+    private val within = MutableStateFlow(SearchIn.All)
     private val results = MutableStateFlow<List<MailRow>?>(null)
     private val notice = MutableStateFlow<SearchNotice?>(null)
     private val recents = MutableStateFlow(recentStore.load())
@@ -123,12 +144,12 @@ class SearchViewModel @Inject constructor(
     private var noticeJob: Job? = null
 
     val state: StateFlow<SearchUiState> = combine(
-        combine(query, filter, results, ::Triple),
+        combine(query, filter, results, within) { q, f, r, w -> Asked(q, f, r, w) },
         mail.accounts,
         mail.folders,
         recents,
         notice,
-    ) { (q, f, found), accounts, folders, recent, n ->
+    ) { (q, f, found, w), accounts, folders, recent, n ->
         val now = clock.now()
         val own = ownAddresses(accounts)
         val current = mail.current.value
@@ -141,6 +162,8 @@ class SearchViewModel @Inject constructor(
             accounts = accounts.orEmpty().map { it.toChip() },
             recents = recent,
             notice = n,
+            within = w,
+            withinOptions = searchOptions(current, accounts.orEmpty().map { it.id }),
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, SearchUiState(recents = recents.value))
 
@@ -157,7 +180,7 @@ class SearchViewModel @Inject constructor(
         results.value = localMatches(mail.pages.value[mailbox]?.rows.orEmpty(), trimmed)
         job = viewModelScope.launch {
             delay(DEBOUNCE_MS)
-            val (accountId, folder) = searchScope(mailbox)
+            val (accountId, folder) = searchScope(mailbox, within.value, mail.accounts.value.orEmpty().map { it.id })
             try {
                 results.value = search.messages(trimmed, accountId, folder)
             } catch (e: CancellationException) {
@@ -168,6 +191,13 @@ class SearchViewModel @Inject constructor(
                 if (mail.online.value) show(SearchNotice.ServerFailed)
             }
         }
+    }
+
+    /** « Dans : … » changed: the words are searched again there. */
+    fun setWithin(next: SearchIn) {
+        if (within.value == next) return
+        within.value = next
+        onQuery(query.value)
     }
 
     fun setFilter(next: SearchFilter) {
@@ -198,6 +228,8 @@ class SearchViewModel @Inject constructor(
         const val NOTICE_MS = 4_000L
     }
 }
+
+private data class Asked(val query: String, val filter: SearchFilter, val results: List<MailRow>?, val within: SearchIn)
 
 private const val MIN_QUERY = 2
 private const val MAX_RECENTS = 8

@@ -121,6 +121,10 @@
     <string name="search_results">Résultats</string>
     <string name="search_none">Aucun résultat.</string>
     <string name="search_unread">Non lus</string>
+    <string name="search_in">Dans : %1$s</string>
+    <string name="search_in_folder">ce dossier</string>
+    <string name="search_in_account">toute la boîte</string>
+    <string name="search_in_all">toutes les boîtes</string>
     <string name="search_attachments">Pièces jointes</string>
     <string name="search_too_many">Trop de recherches. Réessayez dans un instant.</string>
     <string name="search_server_failed">Recherche impossible sur le serveur : résultats du courrier chargé.</string>

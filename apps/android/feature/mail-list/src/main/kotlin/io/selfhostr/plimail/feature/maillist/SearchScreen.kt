@@ -18,11 +18,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -51,6 +56,7 @@ fun SearchRoute(
         onQuery = viewModel::onQuery,
         onSubmit = viewModel::remember,
         onFilter = viewModel::setFilter,
+        onWithin = viewModel::setWithin,
         onRecent = viewModel::useRecent,
         // A search hit is one message: the reader opens it alone, not its conversation.
         onOpen = {
@@ -75,6 +81,7 @@ fun SearchScreen(
     onRecent: (String) -> Unit,
     onOpen: (MessageItem) -> Unit,
     favicons: FaviconSource? = null,
+    onWithin: (SearchIn) -> Unit = {},
 ) {
     val colors = PlimailTheme.colors
     CompositionLocalProvider(LocalFavicons provides favicons) {
@@ -90,7 +97,7 @@ fun SearchScreen(
                     onBack = onBack,
                     onSubmit = onSubmit,
                 )
-                Filters(state, onFilter)
+                Filters(state, onFilter, onWithin)
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
                     if (state.recents.isNotEmpty()) {
                         item(key = "recents") { SectionLabel(stringResource(R.string.search_recents), top = 4) }
@@ -125,8 +132,9 @@ fun SearchScreen(
 }
 
 @Composable
-private fun Filters(state: SearchUiState, onFilter: (SearchFilter) -> Unit) {
+private fun Filters(state: SearchUiState, onFilter: (SearchFilter) -> Unit, onWithin: (SearchIn) -> Unit) {
     LazyRow(Modifier.padding(top = 4.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        item(key = "within") { WithinChip(state, onWithin) }
         item(key = "all") { FilterChip(stringResource(R.string.mail_all), state.filter == SearchFilter.All) { onFilter(SearchFilter.All) } }
         item(key = "unread") { FilterChip(stringResource(R.string.search_unread), state.filter == SearchFilter.Unread) { onFilter(SearchFilter.Unread) } }
         item(key = "attachments") {
@@ -148,5 +156,41 @@ private fun Recent(text: String, onClick: () -> Unit) {
     ) {
         Icon(Symbols.Schedule, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(18.dp))
         Text(text, style = TextStyle(fontSize = 15.sp), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun withinLabel(within: SearchIn): String = stringResource(
+    when (within) {
+        SearchIn.Folder -> R.string.search_in_folder
+        SearchIn.Account -> R.string.search_in_account
+        SearchIn.All -> R.string.search_in_all
+    },
+)
+
+/** « Dans : … »: a chip that opens the choices that make sense for the list shown. */
+@Composable
+private fun WithinChip(state: SearchUiState, onWithin: (SearchIn) -> Unit) {
+    val colors = PlimailTheme.colors
+    var open by remember { mutableStateOf(false) }
+    Box {
+        FilterChip(stringResource(R.string.search_in, withinLabel(state.within)), selected = state.within != SearchIn.All) {
+            if (state.withinOptions.size > 1) open = true
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = colors.surfaceRaised) {
+            state.withinOptions.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(withinLabel(option), style = TextStyle(fontSize = 16.sp), color = colors.ink) },
+                    trailingIcon = {
+                        if (option == state.within) Icon(Symbols.Check, contentDescription = null, tint = colors.ink, modifier = Modifier.size(20.dp))
+                    },
+                    onClick = {
+                        open = false
+                        onWithin(option)
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
+            }
+        }
     }
 }

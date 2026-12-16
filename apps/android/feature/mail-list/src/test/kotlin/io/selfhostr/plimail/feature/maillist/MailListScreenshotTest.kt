@@ -91,7 +91,10 @@ class MailListScreenshotTest {
     @Test
     fun search() = shot("search") {
         SearchScreen(
-            SearchUiState(query = "facture", results = rows.take(3), accounts = accounts, recents = listOf("loyer", "billets de train")),
+            SearchUiState(
+                query = "facture", results = rows.take(3), accounts = accounts, recents = listOf("loyer", "billets de train"),
+                within = SearchIn.All, withinOptions = listOf(SearchIn.Folder, SearchIn.Account, SearchIn.All),
+            ),
             onBack = {}, onQuery = {}, onSubmit = {}, onFilter = {}, onRecent = {}, onOpen = {},
         )
     }

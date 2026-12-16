@@ -128,5 +128,15 @@ export default defineFixtures({
       expectStatus: 404,
     },
   ],
-  'dav.deleteCard': { params: card, expectStatus: 204 },
+  // In order: the stale If-Match first, while the card is still there (a gone card is 404 whatever the
+  // conditions), then the delete.
+  'dav.deleteCard': [
+    {
+      name: 'stale If-Match',
+      params: card,
+      headers: { 'if-match': '"stale-etag"' },
+      expectStatus: 412,
+    },
+    { name: 'delete', params: card, expectStatus: 204 },
+  ],
 });

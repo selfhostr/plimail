@@ -16,7 +16,6 @@ import { AddressBookSync, type SyncOutcome } from './sync.ts';
 
 const KEY = 'a'.repeat(64);
 const vcard = (uid: string) => serializeVCard({ ...emptyContact(uid), formattedName: uid });
-const T0 = Date.parse('2026-12-16T10:00:00Z');
 
 let pg: PgliteDb;
 beforeAll(async () => {
@@ -27,6 +26,9 @@ afterAll(() => pg.close());
 describe('CarddavRefresher', () => {
   let dav: FakeRemoteDav;
   let userId: string;
+  // The test clock starts at the real time: the sync stamps `last_sync_at` with the real clock, and the
+  // refresher compares it with its own. Never a fixed calendar date.
+  let T0: number;
   let clock: number;
   let sync: AddressBookSync;
 
@@ -63,6 +65,7 @@ describe('CarddavRefresher', () => {
     await pg.pool.query('DELETE FROM carddav_accounts');
     dav = fakeRemoteDav();
     userId = await addUser(pg.db);
+    T0 = Date.now();
     clock = T0;
     sync = new AddressBookSync({
       db: pg.db,

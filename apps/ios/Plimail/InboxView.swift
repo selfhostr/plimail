@@ -258,11 +258,14 @@ struct InboxView: View {
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("listTitle")
                     Spacer(minLength: 0)
-                    Button(chosen.count == displayed.count ? "Aucun" : "Tous") {
-                        selection = chosen.count == displayed.count ? [] : Set(displayed.map(\.id))
+                    let everything = !displayed.isEmpty && chosen.count == displayed.count
+                    Button(everything ? "Tout désélectionner" : "Tout sélectionner") {
+                        selection = everything ? [] : Set(displayed.map(\.id))
                     }
                     .plimailFont(15)
                     .foregroundStyle(Color.info)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("selectAllButton")
                     Button("Terminé") { selection = nil }
@@ -527,7 +530,7 @@ struct InboxView: View {
         return HStack(spacing: 0) {
             SelectionButton(
                 symbol: allRead ? "envelope.badge" : "envelope.open",
-                title: allRead ? String(localized: "Marquer non lu") : String(localized: "Marquer lu"), id: "selectionRead"
+                title: allRead ? String(localized: "Marquer comme non lu") : String(localized: "Marquer comme lu"), id: "selectionRead"
             ) { markSelection(read: !allRead) }
             SelectionButton(symbol: "archivebox", title: String(localized: "Archiver"), id: "selectionArchive") {
                 removeSelection(.archive)
@@ -611,11 +614,29 @@ struct InboxView: View {
         }
     }
 
+    /// The rows turn at once; those the server did not update, or all of them on an error, turn back.
     private func markSelection(read: Bool) {
         guard store.requireOnline() else { return }
         let ids = selectedMessages.filter { $0.isRead != read }.map(\.id)
         selection = nil
-        for id in ids { setRead(id, read, sendToServer: true) }
+        guard !ids.isEmpty else { return }
+        for id in ids { update(id) { $0.isRead = read } }
+        guard store.sample == nil else { return }
+        let store = self.store
+        let model = self.model
+        Task {
+            do {
+                let done = Set(try await store.client.setRead(messageIds: ids, read))
+                for id in ids where !done.contains(id) { update(id) { $0.isRead = !read } }
+                if done.count < ids.count {
+                    store.show(String(localized: "Certains messages n'ont pas pu être mis à jour."), isError: true)
+                }
+                await PushCenter.shared.refreshBadge(client: store.client)
+            } catch {
+                for id in ids { update(id) { $0.isRead = !read } }
+                if let text = model.failure(error) { store.show(text, isError: true) }
+            }
+        }
     }
 
     /// One toast for the whole selection: "Annuler" puts every message back, a failure puts back those the

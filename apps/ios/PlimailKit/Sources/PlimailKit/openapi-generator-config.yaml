@@ -35,6 +35,8 @@ filter:
     - mail_setStar
     - mail_deleteMessage
     - mail_bulkArchive
+    - mail_bulkRead
+    - mail_markAllRead
     - mail_bulkMove
     - mail_bulkMoveToAccount
     - mail_getThread

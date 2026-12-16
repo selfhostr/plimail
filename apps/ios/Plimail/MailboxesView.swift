@@ -17,6 +17,7 @@ struct MailboxesSheet: View {
     @State private var nameText = ""
     @State private var deleting: Mailbox?
     @State private var moving: Mailbox?
+    @State private var markingRead: Mailbox?
     /// What the last folder change says: the toast of the app is behind this sheet.
     @State private var notice: Notice?
 
@@ -124,6 +125,17 @@ struct MailboxesSheet: View {
         } message: {
             Text(deleteMessage)
         }
+        .confirmationDialog(
+            String(localized: "Marquer tous les messages de « \(markingRead?.title ?? "") » comme lus ?"),
+            isPresented: Binding(get: { markingRead != nil }, set: { if !$0 { markingRead = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Tout marquer comme lu") { Task { await confirmMarkAllRead() } }
+                .accessibilityIdentifier("confirmMarkAllRead")
+            Button("Annuler", role: .cancel) {}
+        } message: {
+            Text("Cela concerne tous les messages du dossier, y compris ceux qui ne sont pas affichés.")
+        }
         .sheet(item: $moving) { folder in
             MoveFolderSheet(folder: folder, list: mailboxes[folder.accountId] ?? [], email: store.account(folder.accountId)?.email ?? "") {
                 target in
@@ -227,6 +239,8 @@ struct MailboxesSheet: View {
                     quiet: true
                 ) { choose(.mailbox(mailbox)) }
                 .contextMenu {
+                    Button { markingRead = mailbox } label: { Label("Tout marquer comme lu…", systemImage: "envelope.open") }
+                        .accessibilityIdentifier("markAllRead-\(mailbox.path)")
                     Button { ask(NameRequest(accountId: account.id, parent: mailbox)) } label: {
                         Label("Nouveau sous-dossier", systemImage: "folder.badge.plus")
                     }
@@ -338,6 +352,25 @@ struct MailboxesSheet: View {
                     error, fallback: request.rename == nil
                         ? String(localized: "Le dossier n'a pas pu être créé.") : String(localized: "Le dossier n'a pas pu être renommé.")),
                 isError: true)
+        }
+    }
+
+    private func confirmMarkAllRead() async {
+        guard let folder = markingRead else { return }
+        markingRead = nil
+        guard store.requireOnline() else { return }
+        let store = self.store
+        do {
+            if store.sample == nil { try await store.client.markAllRead(accountId: folder.accountId, folder: folder.path) }
+            if let index = mailboxes[folder.accountId]?.firstIndex(where: { $0.id == folder.id }) {
+                mailboxes[folder.accountId]?[index].unreadCount = 0
+            }
+            // The open list reads again, and the app badge follows.
+            store.mailChanged()
+            if store.sample == nil { await PushCenter.shared.refreshBadge(client: store.client) }
+            notice = Notice(text: String(localized: "Dossier « \(folder.title) » marqué comme lu."))
+        } catch {
+            notice = Notice(text: failureText(error, fallback: String(localized: "Le dossier n'a pas pu être marqué comme lu.")), isError: true)
         }
     }
 

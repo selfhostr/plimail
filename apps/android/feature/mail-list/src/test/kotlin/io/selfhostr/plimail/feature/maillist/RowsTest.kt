@@ -92,10 +92,27 @@ class RowsTest {
     }
 
     @Test
-    fun `the search asks every account, one account, or one folder`() {
-        assertEquals(null to null, searchScope(Mailbox.Unified))
-        assertEquals(null to null, searchScope(Mailbox.Label("l", "Factures")))
-        assertEquals(ACCOUNT_A to null, searchScope(Mailbox.inbox(ACCOUNT_A)))
-        assertEquals(ACCOUNT_A to "Archive", searchScope(Mailbox.Folder(ACCOUNT_A, "Archive")))
+    fun `Dans offers only what makes sense for the list shown`() {
+        val two = listOf(ACCOUNT_A, ACCOUNT_B)
+        val one = listOf(ACCOUNT_A)
+        assertEquals(listOf(SearchIn.All), searchOptions(Mailbox.Unified, two))
+        assertEquals(listOf(SearchIn.All), searchOptions(Mailbox.Label("l", "Factures"), two))
+        assertEquals(listOf(SearchIn.Account, SearchIn.All), searchOptions(Mailbox.Unified, one))
+        assertEquals(listOf(SearchIn.Folder, SearchIn.Account, SearchIn.All), searchOptions(Mailbox.inbox(ACCOUNT_A), two))
+    }
+
+    @Test
+    fun `Dans asks every account, one account, or one folder`() {
+        val two = listOf(ACCOUNT_A, ACCOUNT_B)
+        val archive = Mailbox.Folder(ACCOUNT_A, "Archive")
+        assertEquals(null to null, searchScope(archive, SearchIn.All, two))
+        assertEquals(ACCOUNT_A to null, searchScope(archive, SearchIn.Account, two))
+        assertEquals(ACCOUNT_A to "Archive", searchScope(archive, SearchIn.Folder, two))
+        assertEquals(ACCOUNT_A to "INBOX", searchScope(Mailbox.inbox(ACCOUNT_A), SearchIn.Folder, two))
+        // One account: « toute la boîte » from the unified list is that account.
+        assertEquals(ACCOUNT_A to null, searchScope(Mailbox.Unified, SearchIn.Account, listOf(ACCOUNT_A)))
+        // A choice that does not apply (left over from another list) searches everything.
+        assertEquals(null to null, searchScope(Mailbox.Unified, SearchIn.Folder, two))
+        assertEquals(null to null, searchScope(Mailbox.Label("l", "Factures"), SearchIn.Account, two))
     }
 }

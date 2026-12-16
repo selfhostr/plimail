@@ -13,7 +13,8 @@ described, never copied.
 Every `/api` request goes through these steps, in this order
 (Source: `backend/src/middleware/apiChain.js:14-23`, `backend/src/index.js:142-161`):
 
-1. CORS: origin `FRONTEND_URL`, else `APP_URL`, else `http://localhost:5173`, with credentials.
+1. CORS: origin `FRONTEND_URL`, else `APP_URL`, else `http://localhost:5173`, with credentials. Both are
+   read as origins (no trailing slash; a path stops the start, see `specs/ws.md`).
 2. Security headers on every response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
    `Referrer-Policy: same-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`, a
    `Content-Security-Policy`, and `Strict-Transport-Security: max-age=63072000` when the request

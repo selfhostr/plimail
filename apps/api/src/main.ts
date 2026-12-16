@@ -234,6 +234,7 @@ try {
   process.exit(1);
 }
 for (const line of boot.shadowGuards) log.warn(line);
+for (const line of boot.warnings) log.warn(`configuration: ${line}`);
 logPostQuantumTls(log);
 const sessions = new PgSessionStore(db);
 const auth = createAuthServices(

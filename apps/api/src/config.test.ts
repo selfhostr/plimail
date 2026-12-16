@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { apiConfigFromEnv, type EnvFlagRule, envFlag, parseTrustProxyHops } from './config.ts';
+import {
+  ApiConfigError,
+  apiConfigFromEnv,
+  BACKUP_MAX_BYTES_DEFAULT,
+  backupMaxBytes,
+  type EnvFlagRule,
+  envFlag,
+  parseOriginUrl,
+  parseTrustProxyHops,
+} from './config.ts';
 
 describe('TRUST_PROXY_HOPS', () => {
   it('defaults to one proxy, also when set but empty', () => {
@@ -158,5 +167,102 @@ describe('push relay origin', () => {
     expect(apiConfigFromEnv({ PUSH_RELAY_URL: 'http://push.example.org' }, 's').pushRelayOrigin).toBeNull();
     expect(apiConfigFromEnv({ PUSH_RELAY_URL: 'nope' }, 's').pushRelayOrigin).toBeNull();
     expect(apiConfigFromEnv({}, 's').pushRelayOrigin).toBeNull();
+  });
+});
+
+describe('parseOriginUrl (APP_URL, FRONTEND_URL)', () => {
+  it.each([
+    ['https://mail.example.com', 'https://mail.example.com'],
+    ['https://mail.example.com/', 'https://mail.example.com'],
+    [' https://Mail.Example.com:8443 ', 'https://mail.example.com:8443'],
+    ['https://mail.example.com:443', 'https://mail.example.com'],
+    ['http://mail.example.com', 'http://mail.example.com'],
+  ])('keeps the origin of %s', (raw, origin) => {
+    expect(parseOriginUrl('APP_URL', raw)).toBe(origin);
+  });
+
+  it('reads unset and blank as null', () => {
+    expect(parseOriginUrl('APP_URL', undefined)).toBeNull();
+    expect(parseOriginUrl('APP_URL', '  ')).toBeNull();
+  });
+
+  it.each([
+    ['secret-host.test', /absolute http\(s\) URL/],
+    ['secret-host.test:443', /absolute http\(s\) URL/],
+    ['ftp://secret-host.test', /absolute http\(s\) URL/],
+    ['wss://secret-host.test', /absolute http\(s\) URL/],
+    ['https://user:pw@secret-host.test', /user name or password/],
+    ['https://secret-host.test/plimail', /origin only/],
+    ['https://secret-host.test/plimail/', /origin only/],
+    ['https://secret-host.test?x=1', /origin only/],
+    ['https://secret-host.test/#top', /origin only/],
+  ])('refuses %s without echoing it', (raw, message) => {
+    let thrown: unknown;
+    try {
+      parseOriginUrl('APP_URL', raw);
+    } catch (err) {
+      thrown = err;
+    }
+    expect((thrown as Error).message).toMatch(/^APP_URL /);
+    expect((thrown as Error).message).toMatch(message);
+    expect((thrown as Error).message).not.toContain('secret-host');
+  });
+
+  it('requires https in production except on loopback hosts', () => {
+    expect(() => parseOriginUrl('APP_URL', 'http://mail.example.com', true)).toThrow(/must be https/);
+    expect(parseOriginUrl('APP_URL', 'http://localhost:3000', true)).toBe('http://localhost:3000');
+    expect(parseOriginUrl('APP_URL', 'http://127.0.0.1:3000', true)).toBe('http://127.0.0.1:3000');
+    expect(parseOriginUrl('APP_URL', 'http://[::1]:3000', true)).toBe('http://[::1]:3000');
+    expect(parseOriginUrl('APP_URL', 'https://mail.example.com', true)).toBe('https://mail.example.com');
+  });
+
+  it('gives apiConfigFromEnv the origins, so CORS and the WebSocket compare them exactly', () => {
+    const c = apiConfigFromEnv(
+      { APP_URL: 'https://mail.example.com/', FRONTEND_URL: 'http://localhost:5173/' },
+      's',
+    );
+    expect(c.appUrl).toBe('https://mail.example.com');
+    expect(c.frontendUrl).toBe('http://localhost:5173');
+    expect(c.corsOrigin).toBe('http://localhost:5173');
+    expect(apiConfigFromEnv({ APP_URL: 'https://mail.example.com/' }, 's').corsOrigin).toBe(
+      'https://mail.example.com',
+    );
+  });
+
+  it('lists every problem of apiConfigFromEnv at once', () => {
+    let thrown: unknown;
+    try {
+      apiConfigFromEnv(
+        {
+          APP_URL: 'mail.example.com',
+          FRONTEND_URL: 'localhost:5173',
+          TRUST_PROXY_HOPS: 'x',
+          BACKUP_MAX_BYTES: '1',
+        },
+        's',
+      );
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(ApiConfigError);
+    expect((thrown as ApiConfigError).issues.map((l) => l.split(' ')[0])).toEqual([
+      'APP_URL',
+      'FRONTEND_URL',
+      'TRUST_PROXY_HOPS',
+      'BACKUP_MAX_BYTES',
+    ]);
+  });
+});
+
+describe('backupMaxBytes', () => {
+  it('reads unset and blank as the default', () => {
+    expect(backupMaxBytes(undefined)).toBe(BACKUP_MAX_BYTES_DEFAULT);
+    expect(backupMaxBytes(' ')).toBe(BACKUP_MAX_BYTES_DEFAULT);
+    expect(backupMaxBytes(' 1048576 ')).toBe(1048576);
+    expect(backupMaxBytes('2147483648')).toBe(2147483648);
+  });
+
+  it.each(['50MB', '-1', '1.5e7', '1048575', '2147483649'])('refuses %s', (raw) => {
+    expect(() => backupMaxBytes(raw)).toThrow(/^BACKUP_MAX_BYTES must be a whole number of bytes/);
   });
 });

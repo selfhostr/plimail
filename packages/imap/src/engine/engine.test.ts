@@ -42,6 +42,7 @@ const health = (over: Partial<ConnHealth> = {}): ConnHealth => ({
   reconnectAfter: null,
   lastError: null,
   lastErrorCode: null,
+  lastErrorAt: null,
   cooldownUntil: null,
   pool: { size: 0, idle: 0, waiting: 0 },
   ...over,

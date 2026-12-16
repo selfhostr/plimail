@@ -12,6 +12,7 @@ export {
   PoolExhaustedError,
   ProviderRefusingError,
   StallError,
+  syncErrorReason,
 } from './errors.ts';
 export {
   emptyIdleProbeHealth,

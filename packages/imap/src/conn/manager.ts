@@ -485,6 +485,7 @@ export class ConnectionManager {
       reconnectAfter: a && a.retryAt > now ? new Date(a.retryAt).toISOString() : null,
       lastError: shown?.text ?? null,
       lastErrorCode: shown?.code ?? null,
+      lastErrorAt: isoOrNull(shown ? this.errors.shownAt(accountId) : null),
       cooldownUntil: until ? new Date(until).toISOString() : null,
       pool: a?.pool.stats() ?? { size: 0, idle: 0, waiting: 0 },
     };
@@ -1261,3 +1262,5 @@ function mailboxExists(client: ImapFlow): number {
 function idling(client: ImapFlow | null | undefined): boolean {
   return Boolean(client?.idling) && (client as { skipIdle?: boolean }).skipIdle !== true;
 }
+
+const isoOrNull = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString());

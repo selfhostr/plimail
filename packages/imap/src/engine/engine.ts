@@ -126,6 +126,10 @@ export type EngineHealth = AccountHealth & {
   parseWarnings: ParseWarningCounts;
   /** Parse-warning logs dropped by the per-minute cap since start, all accounts. */
   parseWarningLogsSuppressed: number;
+  /** The stable code of `lastError` (`AccountErrorCode`), null with it. */
+  lastErrorCode: string | null;
+  /** ISO time of the latest failure behind `lastError`, null with it. */
+  lastErrorAt: string | null;
 };
 
 /** A setFlags with refused refs: their UID may name another message, so they were never touched. */
@@ -645,6 +649,8 @@ export class ImapMailEngine implements MailEngine {
             : null,
       lastSyncAt: h.lastSyncAt,
       lastError: h.lastError,
+      lastErrorCode: h.lastErrorCode,
+      lastErrorAt: h.lastErrorAt,
       cooldownUntil: h.cooldownUntil,
     };
   }

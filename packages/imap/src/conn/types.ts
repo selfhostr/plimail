@@ -118,6 +118,8 @@ export type ConnHealth = {
   reconnectAfter: string | null;
   lastError: string | null;
   lastErrorCode: AccountErrorCode | null;
+  /** ISO time of the latest failure behind `lastError` (a repeat of the same error moves it); null with it. */
+  lastErrorAt: string | null;
   /** ISO time until which connects are refused by a backoff ladder. */
   cooldownUntil: string | null;
   pool: { size: number; idle: number; waiting: number };

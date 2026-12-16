@@ -42,6 +42,7 @@ What `GET`, `POST` and `PUT` return (the old `SAFE_FIELDS`). Credentials and OAu
 | `last_sync`                               | ISO timestamp or null         |                                                                                                                                                                                                          |
 | `sync_error`                              | string or null                | raw error text of the last failed connection                                                                                                                                                             |
 | `sync_error_code`                         | string or null                | stable code, see Error codes                                                                                                                                                                             |
+| `sync_status`                             | object                        | live sync state from the engine, see Sync status                                                                                                                                                         |
 | `sort_order`                              | integer                       | 0 for the first account in the sidebar                                                                                                                                                                   |
 | `folder_mappings`                         | object                        | role to folder path, `{}` by default (`sent`, `drafts`, `trash`, ... as the engine defines)                                                                                                              |
 | `signature`                               | string or null                | sanitized HTML copy of the assigned library signature, see `signatures.md`                                                                                                                               |
@@ -77,6 +78,37 @@ value stored before the sanitizer tightened is still safe.
   bytes, or whose tag does not verify (wrong key after a rotation, tampering) reads as null and is logged.
   Callers treat null as "corrupted credential" and report a connection error instead of crashing.
 - The decrypted password goes only to the account's own IMAP and SMTP hosts, see Password and hosts.
+
+## Sync status
+
+`sync_status` is the engine's live view of the account's sync, read from its in-memory health on each
+request (`GET /api/accounts`, and the account `POST` and `PUT` return): nothing is stored, so after a restart
+it is empty until the engine has tried the account.
+
+| Field                | Type                  | Notes                                                                                       |
+| -------------------- | --------------------- | ------------------------------------------------------------------------------------------- |
+| `last_success_at`    | ISO timestamp or null | the engine's last successful sync; the stored `last_sync` until it has one                  |
+| `last_error_at`      | ISO timestamp or null | the latest failure behind the error (a repeat of the same error moves it); null if unknown  |
+| `last_error_reason`  | reason code or null   | see below; null when there is no error                                                      |
+| `last_error_message` | string or null        | the fixed English message of the reason, never the server's text                            |
+
+The error fields clear when the engine clears its error, at the next successful sync (for IMAP, of a session
+that held). The message carries no address, login or password: it is chosen from the reason, never copied
+from the server (`sync_error` keeps the raw text). The reason is `syncErrorReason(code, text)` (packages/imap
+`conn/errors.ts`), first match wins:
+
+| Reason            | When                                                             | Message                                                                                   |
+| ----------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `imap_disabled`   | code `ms_imap_disabled_personal` or `ms_imap_disabled_work`      | The provider accepted the sign-in but IMAP access is turned off for this mailbox.         |
+| `oauth_sign_in`   | code `oauth_reauth`                                              | The sign-in with the provider no longer works: sign in again.                             |
+| `oauth_app`       | code `oauth_app_config`                                          | The provider refused the app itself: an administrator must fix its configuration.         |
+| `auth_refused`    | code `auth_failed`, or a login refusal in the text               | The server refused the login: check the user name and password.                           |
+| `tls`             | certificate, self-signed, TLS or SSL error, wrong version number | The secure connection failed: TLS certificate or protocol error.                          |
+| `timeout`         | ETIMEDOUT, timed out, timeout                                    | The server did not answer in time.                                                        |
+| `unreachable`     | ENOTFOUND, EAI_AGAIN, ECONNREFUSED, EHOSTUNREACH, ENETUNREACH    | The server could not be reached: unknown host, connection refused or network unreachable. |
+| `connection_lost` | ECONNRESET, EPIPE, connection closed or reset                    | The connection to the server was closed or reset.                                         |
+| `server_busy`     | a provider refusal (too many connections, rate limit, try again) | The server refused the connection for now: too many connections or a rate limit.          |
+| `unknown`         | anything else                                                    | The sync failed for another reason.                                                       |
 
 ## Error codes
 

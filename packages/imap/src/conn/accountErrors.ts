@@ -6,7 +6,8 @@ import {
   isConnectionRefusal,
 } from './errors.ts';
 
-type State = { shown: { code: AccountErrorCode; text: string } | null; streak: number };
+/** `at`: epoch ms of the latest failure that kept `shown` (a repeat of the same error moves it). */
+type State = { shown: { code: AccountErrorCode; text: string } | null; streak: number; at: number | null };
 
 export type AccountErrorChange =
   | { kind: 'error'; code: AccountErrorCode; text: string }
@@ -32,6 +33,7 @@ export class AccountErrors {
     const classified = classifyAccountError(text, ctx);
     if (classified.code === 'connection' && isConnectionRefusal(text) && s.streak < this.minStreak)
       return null;
+    s.at = Date.now();
     if (s.shown && s.shown.code === classified.code && s.shown.text === classified.text) return null;
     s.shown = classified;
     return { kind: 'error', ...classified };
@@ -56,10 +58,16 @@ export class AccountErrors {
     return this.state.get(accountId)?.shown ?? null;
   }
 
+  /** Epoch ms of the latest failure behind the shown error, or null when none is shown. */
+  shownAt(accountId: string): number | null {
+    const s = this.state.get(accountId);
+    return s?.shown ? s.at : null;
+  }
+
   private get(accountId: string): State {
     let s = this.state.get(accountId);
     if (!s) {
-      s = { shown: null, streak: 0 };
+      s = { shown: null, streak: 0, at: null };
       this.state.set(accountId, s);
     }
     return s;

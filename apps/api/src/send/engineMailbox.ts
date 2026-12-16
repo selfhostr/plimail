@@ -15,7 +15,12 @@ export interface SendMailbox extends DraftMailbox {
    */
   fetchHeadersAndFlags(ref: EngineRef): Promise<{ block: Uint8Array; flags: string[] }>;
   fetchPart(ref: EngineRef, partId: string): Promise<{ data: Uint8Array; contentType: string } | null>;
-  addFlag(ref: EngineRef, flag: string): Promise<void>;
+  /**
+   * Stores a flag and says whether the server took it: false when the message is gone from its UID, so
+   * nothing was stored. Throws when the ref was refused (UIDVALIDITY changed, another message at the UID)
+   * or on a failure.
+   */
+  addFlag(ref: EngineRef, flag: string): Promise<boolean>;
   removeFlag(ref: EngineRef, flag: string): Promise<void>;
   /**
    * Adds an IMAP keyword (`$Forwarded`, `$ReplyAll`) and says whether the server kept it: false when the
@@ -23,6 +28,15 @@ export interface SendMailbox extends DraftMailbox {
    */
   addKeyword(ref: EngineRef, keyword: string): Promise<boolean>;
 }
+
+/** The per-ref flag report of the IMAP engine (`setFlagsReport`), when it has one. */
+type FlagReportEngine = MailEngine & {
+  setFlagsReport?(
+    refs: MessageRef[],
+    flags: string[],
+    mode: 'add',
+  ): Promise<{ applied: MessageRef[]; refused: Array<{ reason: string }> }>;
+};
 
 /** The keyword extra of the engine (mail/engine.ts EngineExtras), when it has one. */
 type KeywordEngine = MailEngine & {
@@ -65,7 +79,18 @@ export function engineMailbox(engine: MailEngine): SendMailbox {
       return part ? { data: part.data, contentType: part.contentType } : null;
     },
 
-    addFlag: (ref, flag) => engine.setFlags([ref], [flag], 'add'),
+    async addFlag(ref, flag) {
+      const { setFlagsReport } = engine as FlagReportEngine;
+      // Without the extra, setFlags throws on a refused ref and answers nothing more: a plain STORE.
+      if (typeof setFlagsReport !== 'function') {
+        await engine.setFlags([ref], [flag], 'add');
+        return true;
+      }
+      const report = await setFlagsReport.call(engine, [ref], [flag], 'add');
+      const [refused] = report.refused;
+      if (refused) throw new Error(`flag not stored: the ref was refused (${refused.reason})`);
+      return report.applied.length > 0;
+    },
     removeFlag: (ref, flag) => engine.setFlags([ref], [flag], 'remove'),
 
     async addKeyword(ref, keyword) {

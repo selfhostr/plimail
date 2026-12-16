@@ -537,8 +537,8 @@ const HANDLED_FIELD = {
 
 /**
  * Flags the user's own message as answered or forwarded, once the mail left. `\Answered` is a system flag;
- * a keyword (`$ReplyAll`, `$Forwarded`) is stored only where the folder's PERMANENTFLAGS can keep it. The flags
- * the server kept go into the row's synced flags and a `message_flags` event, so the list and the reader show
+ * a keyword (`$ReplyAll`, `$Forwarded`) is stored only where the folder's PERMANENTFLAGS can keep it. Only the
+ * flags the server kept go into the row's synced flags and a `message_flags` event, so the list and the reader show
  * them before the next sync. A message that is not theirs is left alone; never throws.
  */
 export async function markHandled(
@@ -555,8 +555,14 @@ export async function markHandled(
     const ref = refOf(row);
     const kept: Array<keyof typeof HANDLED_FIELD> = [];
     for (const flag of HANDLED_FLAGS[handled.kind]) {
+      // Only what the server took goes into the row and the event: a ref the engine refused or found gone
+      // (UIDVALIDITY changed, message expunged) stored nothing, and the next sync brings the truth.
       if (flag === '\\Answered') {
-        await mailbox.addFlag(ref, flag);
+        if (!(await mailbox.addFlag(ref, flag))) {
+          // Gone from its UID: `$ReplyAll` alone would say nothing true either.
+          log.info({}, 'original: no message at its UID any more, nothing marked');
+          return;
+        }
         kept.push(flag);
       } else if (await mailbox.addKeyword(ref, flag)) kept.push(flag);
       else log.info({ flag }, 'original: the server does not keep this keyword here');

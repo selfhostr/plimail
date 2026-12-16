@@ -394,7 +394,10 @@ describe('markHandled: the original of a reply or a forward', () => {
     uid_validity: 1,
     message_id: '<o@x>',
   };
-  const setup = (found: unknown, opts: { fail?: boolean; keeps?: boolean } = {}) => {
+  const setup = (
+    found: unknown,
+    opts: { fail?: boolean; keeps?: boolean; stored?: boolean; refused?: boolean } = {},
+  ) => {
     const flags: string[] = [];
     const rowFlags: Array<[string, string[]]> = [];
     const events: unknown[] = [];
@@ -407,7 +410,12 @@ describe('markHandled: the original of a reply or a forward', () => {
       flags.push(flag);
     };
     const mailbox = {
-      addFlag: vi.fn(async (_ref: unknown, flag: string) => add(flag)),
+      addFlag: vi.fn(async (_ref: unknown, flag: string) => {
+        if (opts.refused) throw new Error('flag not stored: the ref was refused (uidvalidity_changed)');
+        if (opts.stored === false) return false;
+        add(flag);
+        return true;
+      }),
       addKeyword: vi.fn(async (_ref: unknown, flag: string) => {
         if (opts.keeps === false) return false;
         add(flag);
@@ -461,6 +469,18 @@ describe('markHandled: the original of a reply or a forward', () => {
     expect(all.events).toEqual([
       { type: 'message_flags', accountId: ACCOUNT, changes: [{ id: 'm1', is_answered: true }] },
     ]);
+  });
+
+  it('caches and announces no \\Answered the engine did not store (stale UIDVALIDITY, gone message)', async () => {
+    for (const opts of [{ refused: true }, { stored: false }]) {
+      for (const kind of ['reply', 'replyAll'] as const) {
+        const t = setup(row, opts);
+        await expect(run(t, 'm1', kind)).resolves.toBeUndefined();
+        expect(t.flags).toEqual([]);
+        expect(t.rowFlags).toEqual([]);
+        expect(t.events).toEqual([]);
+      }
+    }
   });
 
   it('leaves a message that is not the user’s alone, and never throws', async () => {

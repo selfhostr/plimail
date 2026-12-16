@@ -59,17 +59,14 @@ function block(h: Header, text: string): string {
   return `From: ${from}\nDate: ${date}\nSubject: ${h.subject ?? ''}\n\n${text}`;
 }
 
-/**
- * The thread as text, oldest first, the message itself last; undefined when the message is not one of the
- * user's (the route answers 404 and nothing is sent).
- */
-export async function threadText(
+/** The user's message with its body (fetched when not stored yet); undefined when it is not theirs. */
+async function loadRow(
   db: Database,
   ops: MailOps,
   log: Logger,
   userId: string,
   messageId: string,
-): Promise<string | undefined> {
+): Promise<BodyRow | undefined> {
   if (!LOOSE_UUID.test(messageId)) return undefined;
   let row: BodyRow | undefined = await bodyRow(db, userId, messageId);
   if (!row) return undefined;
@@ -81,6 +78,39 @@ export async function threadText(
       log.warn({ err, messageId }, 'ai: body not fetched, the request goes without it');
     }
   }
+  return row;
+}
+
+/**
+ * The plain text of one message of the user, cut to `max` characters (`read_mail` of the assistant's
+ * tools); undefined when the message is not one of the user's.
+ */
+export async function messageText(
+  db: Database,
+  ops: MailOps,
+  log: Logger,
+  userId: string,
+  messageId: string,
+  max: number,
+): Promise<string | undefined> {
+  const row = await loadRow(db, ops, log, userId, messageId);
+  if (!row) return undefined;
+  return cap(textOf(row), max);
+}
+
+/**
+ * The thread as text, oldest first, the message itself last; undefined when the message is not one of the
+ * user's (the route answers 404 and nothing is sent).
+ */
+export async function threadText(
+  db: Database,
+  ops: MailOps,
+  log: Logger,
+  userId: string,
+  messageId: string,
+): Promise<string | undefined> {
+  const row = await loadRow(db, ops, log, userId, messageId);
+  if (!row) return undefined;
   const own = cap(textOf(row), AI_MAX_MAIL_CHARS);
   let budget = AI_MAX_MAIL_CHARS - own.length;
 

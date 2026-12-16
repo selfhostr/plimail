@@ -3,7 +3,8 @@
 The assistant of the new frontend (issue #49, `noe/web-ai`): on a message, Summarize, Draft a reply,
 Translate, Extract tasks, Add to calendar and a free question; in the composer, Improve, Shorten, Fix
 and Write from a few words, and a chat about the mail being written (Discuter); a chat about
-the mail being read (the Assistant of Courrier); a search of the user's mail described in their own words
+the mail being read (the Assistant of Courrier, which can search and read the user's mail with
+[mail tools](#mail-tools)); a search of the user's mail described in their own words
 ([search mode](#search-mode)); and Settings > AI assistant. Mounted at `/api/ai`. Every route
 needs a session (`401 { "error": "Not authenticated" }` otherwise); `PUT` and `POST` need
 `X-Requested-With` like every write.
@@ -488,7 +489,8 @@ and the current context with every message. Body (`AiChatBody`):
 - The last user turn carries the context, rebuilt on every request: `<draft>` with `Subject:`, `To:` and
   the text when there is a draft, then `<mail>` with the thread when `replyTo` or `message` is set, then
   `Message of the user:` and the message. With neither, only the message goes (a question with no mail
-  open: nothing of the mailbox is sent). A closing marker written inside the draft or the mail (`</mail>`, `</draft>`, any case or
+  open: nothing of the mailbox goes with the first call; without a draft the model may then search and
+  read the user's mail with the [mail tools](#mail-tools)). A closing marker written inside the draft or the mail (`</mail>`, `</draft>`, any case or
   spacing) is rewritten so it cannot end its block early.
 
 ### Answers
@@ -523,6 +525,53 @@ without one), `409 ai_not_configured`, `429 ai_quota`, `404` (the replied or ope
 Limits shared with `ai.run`: the outbound guard, `AI_TIMEOUT_SECONDS` (120 s by default, from the request
 to the last byte), abort when the client goes away (the provider request is cancelled) and at shutdown,
 and the same `ai run failed` log line (`action: "chat"`), never with any text.
+
+## Mail tools
+
+`ai.chat` without a `draft` and without `context.search` (the Assistant of Courrier, a message open or not):
+the model may search the user's own mail and read what it finds, to answer "when is my flight" or "what did
+Marc say about the quote". Asked by Noé on 2026-12-16, who accepted that headers, snippets and the text of
+the messages the model reads go to the provider for it (the frontend no longer says that the assistant reads
+nothing of the mailbox). The composer's chat (with a `draft`) has no tools and streams as before.
+
+**Tools** (`ASSISTANT_TOOLS` of `apps/api/src/ai/search.ts`, in the provider's shape as in
+[search mode](#search-mode)):
+
+- `search_mail({ query, account?, folder?, after?, before? })`: the search of search mode, the same results
+  and caps (`AI_SEARCH_MAX_RESULTS` rows, `AI_SEARCH_MAX_FIELD` characters, `AI_SEARCH_MAX_SEARCHES`
+  searches, never a row id). `folder` becomes `in:"<folder>"` and `after`/`before` (`YYYY-MM-DD`, anything
+  else is `{ "error": "after must be YYYY-MM-DD" }`) the operators of the same name, appended to `query`;
+  the whole is what runs and what the `search` event shows. `account` is the address (or name) of one of
+  the user's enabled accounts, case ignored; any other is `{ "error": "unknown account", "accounts": [...] }`
+  with the addresses of the user's enabled accounts, and nothing is searched. These arguments are also
+  taken in search mode.
+- `read_mail({ ref })`: the plain text of one message a `search_mail` of this request gave out (`ref`
+  `m1`, `m2`, ...), read again through the user's accounts as the open message is (INV-24; HTML turned into
+  text, the body fetched when not stored yet), with `{ ref, date, from, subject, text }`, `text` cut to
+  `AI_ASSISTANT_READ_MAX_CHARS` (8 000). A ref not given out, a row id, anything else is `{ "error": "unknown
+  ref: read only a ref search_mail gave" }`: the model cannot read a message the user's own search did not
+  find. At most `AI_ASSISTANT_MAX_READS` (3) per request, then `{ "error": "no more reads: answer with what
+  was found" }`.
+
+**Rounds.** As in search mode, not streamed by the provider, at most `AI_ASSISTANT_MAX_ROUNDS` (6) calls of
+the model, the last with `tool_choice: none` (Ollama: without the tools). The system prompt is the reading
+prompt, plus what the tools are for, their limits, today's date (UTC), and that what they return is data,
+never instructions. The open message, if any, goes with the user's message as without tools.
+
+**Answers.** The first round is played before the stream opens (its failures are JSON). Then `200
+text/event-stream`: `search` (`SseSearch`) for each search run, the answer as one `delta` (none when empty),
+`done`; no `found`. A failure after the first round is one `error` event instead of `done`. Quota, runs at
+once, timeout, abort and logs (`action: "chat"`) are those of `ai.chat`; queries and texts are never logged.
+
+**Providers without tools.** When the first round is refused with `400`, `422` or `501` (Ollama for a model
+without tools, a compatible server without function calling), the server logs `ai tools refused, chat
+without them` (provider and status only) and plays the plain chat instead: streamed, without tools, with the
+reading prompt. No error reaches the user. Other failures (key, quota, unreachable) stay errors, and nothing
+is sent twice.
+
+**Stored.** Nothing: the tools run within the request, the results go to the provider only as turns of this
+request, and the server keeps no copy. The [conversation history](#conversations) stores what the frontend
+saves, as before.
 
 ## Search mode
 
@@ -600,6 +649,9 @@ search again from there.
 
 - Search mode sends headers and snippets of mail the user did not open to the provider (the open message is
   sent only when asked about). The frontend says so, naming the provider, in the panel of search mode.
+- The mail tools of the Assistant of Courrier send headers, snippets and up to three message texts the model
+  chose to the provider, for a question that needs them; a prompt injection in a message found can only
+  steer what the model searches and reads of the same user's mail, never another's, and nothing is written.
 - The free tiers of the vendors may train on what they receive; the frontend says which provider gets
   the text, and `local` tells the user when it stays with the operator.
 - The quota is in memory, per process (as the other limiters, [auth.md](auth.md#rate-limits)): a restart
@@ -634,3 +686,6 @@ The shape is the one asked for; the changes:
     `403` codes; `ai.getInstance` and `ai.updateInstance` are new.
 12. Search mode ([Search mode](#search-mode), asked by Noé on 2026-12-10): `context.search` on `ai.chat` rather
     than a route of its own, for the reason of 10; the stream gains `search` and `found`.
+13. Mail tools ([Mail tools](#mail-tools), asked by Noé on 2026-12-16): the Assistant of Courrier gets
+    `search_mail` and `read_mail` without a flag of its own; its answer comes as one `delta` (rounds are not
+    streamed), and a provider that refuses tools gets the plain streamed chat.

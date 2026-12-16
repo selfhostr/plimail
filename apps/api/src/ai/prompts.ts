@@ -5,7 +5,7 @@ import type { AiAction, ProposedEvent, ProposedTask } from '@plimail/contract';
 import { z } from 'zod';
 import { unusableAnswer } from './errors.ts';
 import type { Chat, Turn } from './providers.ts';
-import { searchTask } from './search.ts';
+import { assistantToolsTask, searchTask } from './search.ts';
 
 export type PromptInput = {
   action: AiAction;
@@ -89,6 +89,8 @@ export type ChatInput = {
   mail?: string;
   /** Search mode (no draft, no mail): the current time, for "last month". */
   search?: Date;
+  /** The Assistant of Courrier with its mail tools (no draft): the current time, for "last month". */
+  tools?: Date;
 };
 
 const CHAT_TASK = [
@@ -140,7 +142,13 @@ export function buildChatConversation(i: ChatInput): Chat {
   }
   if (i.mail !== undefined) parts.push(`<mail>\n${defuse(i.mail, 'mail')}\n</mail>`);
   parts.push(`Message of the user:\n${last}`);
-  const task = i.draft ? CHAT_TASK : i.search ? searchTask(i.search) : READ_CHAT_TASK;
+  const task = i.draft
+    ? CHAT_TASK
+    : i.search
+      ? searchTask(i.search)
+      : i.tools
+        ? `${READ_CHAT_TASK} ${assistantToolsTask(i.tools)}`
+        : READ_CHAT_TASK;
   return { system: `${BASE} ${task}`, history: kept, user: parts.join('\n\n'), json: false };
 }
 

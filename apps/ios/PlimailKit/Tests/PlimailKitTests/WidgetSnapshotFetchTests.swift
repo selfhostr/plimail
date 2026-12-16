@@ -55,6 +55,15 @@ private func freshDefaults() -> UserDefaults {
         #expect(!shot.hidesContent)
     }
 
+    @Test func keepsEachEventsCalendarAndTheCalendarsTheConfigurationOffers() async throws {
+        let (client, _) = try await signedIn()
+        let shot = try #require(await client.widgetSnapshot(previous: nil, hidesContent: false, now: now))
+        // The ignored "Archives" is left out; the fixtures have no share, so every calendar is the account's.
+        #expect(shot.calendars?.map(\.name) == ["Travail", "Réunions", "Sport"])
+        #expect(shot.calendars?.allSatisfy { !$0.shared && $0.accountId == "ca000001-0000-4000-8000-000000000001" } == true)
+        #expect(shot.upcoming(at: now, limit: 1).first?.calendarId == "cc000002-0000-4000-8000-000000000002")
+    }
+
     @Test func readsTheOpenTasksOfEveryListDueFirstWithTheirListColour() async throws {
         let (client, _) = try await signedIn()
         let shot = try #require(await client.widgetSnapshot(previous: nil, hidesContent: false, now: now, calendar: utc))

@@ -10,8 +10,8 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
     public static let currentVersion = 1
     /// The unread messages kept per account: the widgets show five at most, whichever account is chosen.
     public static let messagesPerAccount = 5
-    /// The events kept, by start.
-    public static let eventLimit = 20
+    /// The events kept, by start: enough for the "Semaine" widget's seven days.
+    public static let eventLimit = 60
     /// The open tasks kept, in the order the widget shows them.
     public static let todoLimit = 20
     /// The pushes remembered, so that a push delivered twice is not counted twice.
@@ -65,8 +65,15 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
         public var allDay: Bool
         /// The calendar's `#rrggbb`.
         public var color: String?
+        /// The calendar it is in; nil in a snapshot of an older build.
+        public var calendarId: String?
+        /// The iCalendar UID, when the server gives it: the same event in two calendars shares it.
+        public var uid: String?
 
-        public init(id: String, title: String, location: String?, start: Date, end: Date, allDay: Bool, color: String?) {
+        public init(
+            id: String, title: String, location: String?, start: Date, end: Date, allDay: Bool, color: String?,
+            calendarId: String? = nil, uid: String? = nil
+        ) {
             self.id = id
             self.title = title
             self.location = location
@@ -74,6 +81,36 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
             self.end = end
             self.allDay = allDay
             self.color = color
+            self.calendarId = calendarId
+            self.uid = uid
+        }
+    }
+
+    /// A calendar the agenda widgets can show, for their configuration.
+    public struct AgendaCalendar: Codable, Sendable, Equatable, Identifiable {
+        public var id: String
+        public var name: String
+        /// `#rrggbb`.
+        public var color: String?
+        /// The CalDAV account it belongs to; nil for a calendar someone shares with the user.
+        public var accountId: String?
+        public var accountName: String?
+        /// Someone else's calendar, shared with the user: its own section, outside the accounts.
+        public var shared: Bool
+        /// Who shares it.
+        public var owner: String?
+
+        public init(
+            id: String, name: String, color: String?, accountId: String?, accountName: String?, shared: Bool,
+            owner: String? = nil
+        ) {
+            self.id = id
+            self.name = name
+            self.color = color
+            self.accountId = accountId
+            self.accountName = accountName
+            self.shared = shared
+            self.owner = owner
         }
     }
 
@@ -113,6 +150,8 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
     public var messages: [Message]
     /// The coming events, by start; nil while the agenda could not be read.
     public var events: [Event]?
+    /// The calendars shown in the agenda, which the widgets' configuration offers; nil in an older snapshot.
+    public var calendars: [AgendaCalendar]?
     /// The open tasks, overdue and due first; nil while they could not be read.
     public var todos: [Todo]?
     /// When `todos` was read from the server: tasks are read live from CalDAV, so not at every refresh.
@@ -124,14 +163,15 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
     public var pushed: [String]
 
     public init(
-        updatedAt: Date, accounts: [Account], messages: [Message], events: [Event]?, todos: [Todo]? = nil,
-        todosReadAt: Date? = nil, hidesContent: Bool, pushed: [String] = []
+        updatedAt: Date, accounts: [Account], messages: [Message], events: [Event]?, calendars: [AgendaCalendar]? = nil,
+        todos: [Todo]? = nil, todosReadAt: Date? = nil, hidesContent: Bool, pushed: [String] = []
     ) {
         version = Self.currentVersion
         self.updatedAt = updatedAt
         self.accounts = accounts
         self.messages = hidesContent ? [] : messages
         self.events = hidesContent ? nil : events
+        self.calendars = hidesContent ? nil : calendars
         self.todos = hidesContent ? nil : todos
         self.todosReadAt = hidesContent ? nil : todosReadAt
         self.hidesContent = hidesContent

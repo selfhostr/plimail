@@ -60,8 +60,8 @@ targets:
       base:
         INFOPLIST_FILE: NotificationService/Info.plist
         TARGETED_DEVICE_FAMILY: "1,2"
-  # The home and lock screen widgets (Widgets/): Non lus, Derniers mails, À venir. They read the snapshot the app
-  # writes into the App Group's container (PlimailWidgetData), never the network.
+  # The home screen widgets (Widgets/): the agenda's Aujourd'hui and Semaine. They read the snapshot the app writes
+  # into the App Group's container (PlimailWidgetData), never the network.
   PlimailWidgets:
     type: app-extension
     platform: iOS

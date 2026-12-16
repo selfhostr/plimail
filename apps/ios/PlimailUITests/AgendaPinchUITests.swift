@@ -3,14 +3,14 @@ import XCTest
 /// The agenda's views are reached by pinching, as on Calendar: closing the fingers goes Jour, 3 jours, Mois, Année,
 /// opening them comes back, one step a gesture. Runs against `MockServer/server.mjs`, signed in by a pairing QR.
 final class AgendaPinchUITests: XCTestCase {
-    private var mockURL: String {
-        ProcessInfo.processInfo.environment["PLIMAIL_MOCK_URL"] ?? "http://localhost:8787"
-    }
+    private var mockURL: String { MockServerControl.url }
 
     private static let chain = ["agendaDay", "agendaThreeDays", "agendaMonth", "agendaYear"]
 
     override func setUp() {
         continueAfterFailure = false
+        // The mock's state as at launch: what an earlier test answered or imported is not this one's.
+        XCTAssertTrue(MockServerControl.reset(), "the mock API answers \(MockServerControl.url)/__mock/reset")
     }
 
     /// Signed in by the pairing QR, on the agenda's day view.

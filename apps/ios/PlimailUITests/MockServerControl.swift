@@ -1,0 +1,32 @@
+import Foundation
+
+/// The switches of `MockServer/server.mjs` (`GET /__mock/...`), outside the app: a fresh start for each test, and the
+/// network cut of the offline test.
+enum MockServerControl {
+    /// Where the workflow started the mock API.
+    static var url: String {
+        ProcessInfo.processInfo.environment["PLIMAIL_MOCK_URL"] ?? "http://localhost:8787"
+    }
+
+    /// Back to the fixtures, with no device token, no pairing and the network on: what an earlier test answered,
+    /// imported or muted does not reach the next one. Every test class calls it in `setUp`.
+    static func reset() -> Bool { call("reset") }
+
+    /// Cuts (`false`) or restores the network: every request but these switches loses its connection.
+    static func setOnline(_ online: Bool) -> Bool { call(online ? "online" : "offline") }
+
+    private static func call(_ path: String) -> Bool {
+        guard let url = URL(string: "\(url)/__mock/\(path)") else { return false }
+        let done = DispatchSemaphore(value: 0)
+        let answer = Answer()
+        URLSession.shared.dataTask(with: url) { _, response, _ in
+            answer.ok = (response as? HTTPURLResponse)?.statusCode == 200
+            done.signal()
+        }.resume()
+        return done.wait(timeout: .now() + 10) == .success && answer.ok
+    }
+
+    private final class Answer: @unchecked Sendable {
+        var ok = false
+    }
+}

@@ -8,7 +8,8 @@ data class BodyPalette(val text: String, val link: String, val quote: String, va
 /**
  * The page a message body is shown in. The HTML is already sanitized by the server (spec mail.getBody); the
  * page adds a Content-Security-Policy that allows nothing but inline styles, `data:` images and the image
- * proxy on the placeholder host (see [BodyResources]), and the WebView runs without JavaScript.
+ * proxy on the placeholder host (see [BodyResources]). The page's own scripts never run: the policy has no
+ * `script-src`, so `default-src 'none'` refuses every one; only the app's [BodyDarkening] script is evaluated.
  */
 object BodyDocument {
     val baseUrl: String = ServerUrlInterceptor.PLACEHOLDER_BASE
@@ -18,19 +19,22 @@ object BodyDocument {
         "form-action 'none'; base-uri 'none'"
 
     /**
-     * [dark] is the app's theme; an email that declares itself light only is drawn light on [light]'s
-     * background, in its own card.
+     * [dark] is the app's theme. An HTML email without a dark design of its own is laid out as sent (light, hidden)
+     * and recoloured by [BodyDarkening] once it is, as on iOS; a text email that declares itself light only is drawn
+     * light on [light]'s background, in its own card.
      */
     fun build(body: ReaderBody, dark: Boolean, darkPalette: BodyPalette, lightPalette: BodyPalette): String {
-        val useDark = dark && !body.lightOnly
+        val recolor = BodyDarkening.applies(body, dark)
+        val useDark = dark && !body.lightOnly && !recolor
         val p = if (useDark) darkPalette else lightPalette
-        val background = if (dark && body.lightOnly) p.background else "transparent"
-        val darkCss = body.darkCss?.takeIf { useDark && !it.contains("</style", ignoreCase = true) }
+        val background = if (dark && body.lightOnly && !recolor) p.background else "transparent"
+        val darkCss = if (useDark) BodyDarkening.usableDarkCss(body) else null
         val content = when {
             body.html != null -> body.html
             body.text != null -> "<div class=\"plimail-text\">${escape(body.text)}</div>"
             else -> ""
         }
+        val scheme = if (useDark) "dark" else "light"
         return buildString {
             append("<!doctype html><html><head><meta charset=\"utf-8\">")
             append("<meta http-equiv=\"Content-Security-Policy\" content=\"").append(csp).append("\">")
@@ -38,17 +42,18 @@ object BodyDocument {
             // HTML: no initial scale, so the WebView's overview mode zooms a mail wider than the screen (a 600 px
             // newsletter) out to fit it whole, and pinching zooms back in (retour 91). Text always fits.
             append("<meta name=\"viewport\" content=\"").append(if (body.html != null) HTML_VIEWPORT else TEXT_VIEWPORT).append("\">")
-            append("<meta name=\"color-scheme\" content=\"").append(if (useDark) "dark" else "light").append("\">")
-            append("<style>")
-            append("html{color-scheme:").append(if (useDark) "dark" else "light").append(";background:").append(background)
+            append("<meta name=\"color-scheme\" content=\"").append(scheme).append("\">")
+            append("<style id=\"pl-light\">")
+            append("html{color-scheme:").append(scheme).append(";background:").append(background)
             append(";-webkit-text-size-adjust:100%}")
             append("body{margin:0;padding:").append(if (background == "transparent") "0" else "12px")
             append(";color:").append(p.text).append(";font:16px/1.55 system-ui,Roboto,sans-serif;overflow-wrap:anywhere}")
-            append("img{max-width:100%;height:auto}table{max-width:100%}a{color:").append(p.link).append("}")
+            append("img{max-width:100%!important;height:auto!important}table{max-width:100%!important}a{color:").append(p.link).append("}")
             append("blockquote{margin:0 0 0 4px;padding-left:12px;border-left:2px solid ").append(p.quote).append("}")
             append("pre,.plimail-text{white-space:pre-wrap}")
             append("</style>")
             if (darkCss != null) append("<style>").append(darkCss).append("</style>")
+            if (recolor) append(BodyDarkening.styles(darkPalette))
             append("</head><body>").append(content).append("</body></html>")
         }
     }

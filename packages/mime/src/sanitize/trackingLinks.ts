@@ -1,7 +1,9 @@
 // Serve time, on a stored (sanitized) body: click-tracking parameters taken out of links. Never
 // written back. Only the query parameters below go; the rest of each href is kept byte for byte
 // (no URL re-serialization), and a link whose host is itself a click-tracking redirect is left as it
-// is, since its destination is not in the URL.
+// is, since its destination is not in the URL. A signed link (one whose query carries a signature
+// or expiry parameter) is never touched either: the signature may cover the tracking parameters, so
+// removing them would break the link (Laravel signed routes, S3, CloudFront and GCS presigned URLs).
 import { type AttrEdit, editTag, scanTags } from './tags.ts';
 import { decodeAttr, encodeAttr } from './text.ts';
 
@@ -53,6 +55,25 @@ const isTrackingParam = (name: string): boolean => {
   return n.startsWith('utm_') || TRACKING_PARAMS.has(n);
 };
 
+// Parameters that mark a signed URL. Matched on the decoded name, case-insensitively.
+const SIGNATURE_PARAMS = new Set([
+  'sig',
+  'signature',
+  'token',
+  'hmac',
+  'expires',
+  'policy',
+  'key-pair-id',
+  'awsaccesskeyid',
+  'x-amz-signature',
+  'x-amz-credential',
+  'x-amz-security-token',
+  'x-goog-signature',
+  'x-goog-credential',
+]);
+
+const isSignatureParam = (name: string): boolean => SIGNATURE_PARAMS.has(name.toLowerCase());
+
 const paramName = (pair: string): string => {
   const raw = pair.split('=', 1)[0] ?? '';
   try {
@@ -62,7 +83,8 @@ const paramName = (pair: string): string => {
   }
 };
 
-// `href` without its tracking parameters, or null when it has none (or is not an http(s) URL).
+// `href` without its tracking parameters, or null when it has none, is signed, or is not an
+// http(s) URL.
 export function withoutTrackingParams(href: string): string | null {
   if (!/^\s*https?:/i.test(href)) return null;
   const hash = href.indexOf('#');
@@ -71,7 +93,9 @@ export function withoutTrackingParams(href: string): string | null {
   const q = beforeHash.indexOf('?');
   if (q === -1) return null;
   const pairs = beforeHash.slice(q + 1).split('&');
-  const kept = pairs.filter((pair) => pair === '' || !isTrackingParam(paramName(pair)));
+  const names = pairs.map(paramName);
+  if (names.some(isSignatureParam)) return null;
+  const kept = pairs.filter((pair, i) => pair === '' || !isTrackingParam(names[i] ?? ''));
   if (kept.length === pairs.length) return null;
   const query = kept.filter((pair) => pair !== '').join('&');
   return `${beforeHash.slice(0, q)}${query ? `?${query}` : ''}${fragment}`;

@@ -24,7 +24,11 @@ ARG BUILDKIT_SBOM_SCAN_STAGE=true
 COPY tsconfig.base.json ./
 COPY apps apps
 COPY packages packages
+COPY scripts/licenses.mjs scripts/
 RUN pnpm build
+# The notices of every bundled package (server and web app), with the source of the exact version for the MPL
+# and LGPL ones. Fails on a license outside the allowlist of scripts/licenses.mjs.
+RUN node scripts/licenses.mjs notices THIRD_PARTY_LICENSES @plimail/api @plimail/web
 
 # The web app (apps/web): static files, so also built once on the build machine. Its workspace packages export
 # their TypeScript source and need no build of their own.
@@ -38,12 +42,16 @@ RUN pnpm --filter @plimail/web build
 FROM deps AS relay-build
 COPY tsconfig.base.json ./
 COPY apps/push-relay apps/push-relay
-RUN pnpm --filter @plimail/push-relay build
+COPY scripts/licenses.mjs scripts/
+RUN pnpm --filter @plimail/push-relay build \
+ && node scripts/licenses.mjs notices THIRD_PARTY_LICENSES @plimail/push-relay
 
 FROM ${NODE_IMAGE} AS push-relay
 ENV NODE_ENV=production PORT=3001 RELAY_DB=/data/relay.sqlite
 WORKDIR /app
 COPY --from=relay-build /repo/apps/push-relay/dist/relay.mjs ./relay.mjs
+COPY --from=relay-build /repo/THIRD_PARTY_LICENSES ./
+COPY LICENSE ./
 RUN mkdir /data && chown node:node /data
 USER node
 VOLUME /data
@@ -69,6 +77,8 @@ WORKDIR /app
 COPY --from=web-build /repo/apps/web/dist ./public
 COPY --from=build /repo/apps/api/dist/*.mjs ./dist/
 COPY --from=build /repo/apps/api/dist/baseline.sql ./dist/
+COPY --from=build /repo/THIRD_PARTY_LICENSES ./
+COPY LICENSE ./
 # Read-only at run time: the code is root's and the process writes nothing to disk, so `read_only: true` works.
 USER 1000:1000
 EXPOSE 3000

@@ -12,6 +12,8 @@ on:
       - .dockerignore
       - .github/workflows/image.yml
       - scripts/image-smoke.sh
+      - scripts/licenses.mjs
+      - LICENSE
       - apps/**
       - "!apps/android/**"
       - packages/**

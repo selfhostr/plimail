@@ -1,5 +1,6 @@
 {
   "name": "@plimail/core",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "exports": {

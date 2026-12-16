@@ -1,5 +1,6 @@
 {
   "name": "@plimail/e2e-diff",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "exports": {

@@ -1,5 +1,6 @@
 {
   "name": "@plimail/soak",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {

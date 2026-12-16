@@ -1,5 +1,6 @@
 {
   "name": "@plimail/sieve",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "exports": {

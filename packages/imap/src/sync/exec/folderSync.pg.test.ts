@@ -3,10 +3,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { WsEvent } from '../../events/index.ts';
 import type { NewMessagesEvent } from './calendarParts.ts';
 import { FakeImap, type Msg } from './fakeImap.testkit.ts';
-import { syncFolder } from './folderSync.ts';
+import { applyPushedFlags, syncFolder } from './folderSync.ts';
 import { RecentlyGone } from './gone.ts';
 import { recordCheckpoint } from './store.ts';
-import type { FolderSyncOptions, SyncDeps } from './types.ts';
+import type { FlagResyncStore, FolderSyncOptions, SyncDeps } from './types.ts';
 
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
 const silent = {
@@ -82,6 +82,66 @@ describe.skipIf(!url)('syncFolder against a scripted server (postgres)', () => {
   });
   afterAll(async () => {
     await pool.end();
+  });
+
+  it('applies a flag push by UID, and reads back one that names only its sequence number', async () => {
+    for (let i = 1; i <= 4; i++) box.add(`m${i}`);
+    await syncFolder(deps, accountId, 'INBOX', opts());
+    box.msgs.delete(1);
+    (box.msgs.get(2) as Msg).flags = ['\\Flagged'];
+    (box.msgs.get(4) as Msg).flags = ['\\Seen', '$Work'];
+    events = [];
+    // after the expunge of UID 1, sequence number 3 is UID 4
+    const done = await applyPushedFlags(deps, accountId, {
+      path: 'INBOX',
+      uidValidity: box.uidValidity,
+      changes: [
+        { seq: 1, uid: 2, flags: ['\\Flagged', '\\Recent'] },
+        { seq: 3, flags: [] },
+        { seq: 99, flags: ['\\Seen'] },
+      ],
+    });
+    expect(done).toEqual({ updates: 2, flagsChanged: 2 });
+    expect((await rows()).filter((r) => r.uid === 2 || r.uid === 4)).toMatchObject([
+      { uid: 2, is_starred: true, is_read: false },
+      { uid: 4, is_starred: false, is_read: true },
+    ]);
+    const flags = await db
+      .selectFrom('messages')
+      .select('flags')
+      .where('account_id', '=', accountId)
+      .where('uid', '=', '4')
+      .executeTakeFirstOrThrow();
+    expect(typeof flags.flags === 'string' ? JSON.parse(flags.flags) : flags.flags).toEqual([
+      '\\Seen',
+      '$Work',
+    ]);
+    expect(events.map((e) => e.type)).toEqual(['flags_synced']);
+  });
+
+  it('refuses a flag push of another epoch, so the caller syncs instead', async () => {
+    box.add('m1');
+    await syncFolder(deps, accountId, 'INBOX', opts());
+    const push = {
+      path: 'INBOX',
+      uidValidity: box.uidValidity + 1,
+      changes: [{ seq: 1, uid: 1, flags: ['\\Seen'] }],
+    };
+    expect(await applyPushedFlags(deps, accountId, push)).toBeNull();
+    expect(await applyPushedFlags(deps, accountId, { ...push, uidValidity: null })).toBeNull();
+    expect((await rows())[0]).toMatchObject({ is_read: false });
+  });
+
+  it('without a modseq, a star set elsewhere on old mail shows within a full flag pass', async () => {
+    deps.flagResync = new Map() as FlagResyncStore;
+    for (let i = 1; i <= 300; i++) box.add(`m${i}`);
+    await syncFolder(deps, accountId, 'INBOX', opts());
+    (box.msgs.get(3) as Msg).flags = ['\\Flagged'];
+    // the first sync after the fill reads the whole folder of 300 in one 5000-UID slice
+    const res = await syncFolder(deps, accountId, 'INBOX', opts({ serverUnseen: 300 }));
+    expect(res).toMatchObject({ complete: true, flagsChanged: 1 });
+    expect((await rows()).find((r) => r.uid === 3)).toMatchObject({ is_starred: true });
+    expect(deps.flagResync.get(`${accountId}\u0000INBOX`)?.state).toMatchObject({ fullBelow: null });
   });
 
   it('sees new mail on a pooled session that still has the folder selected', async () => {

@@ -69,6 +69,7 @@ import {
 import { MovedRowCarry } from '../categories/carry.ts';
 import type { MailCategory } from '../categories/classify.ts';
 import { CategorySettingsCache, movedRowState, recategorize, setCategory } from '../categories/store.ts';
+import type { FlagsPush } from '../conn/flagsPush.ts';
 import type { IdleProbeHealth } from '../conn/idleProbe.ts';
 import type { ConnectionManager } from '../conn/manager.ts';
 import { type ProviderProfile, providerProfile } from '../conn/profiles.ts';
@@ -87,6 +88,8 @@ import { createStatusStore, StatusScheduler, type StatusStore, type WithClient }
 import { RecentlyGone } from '../sync/exec/gone.ts';
 import type { BackfillTuning } from '../sync/exec/types.ts';
 import {
+  applyPushedFlags,
+  type FlagResyncStore,
   type FolderSyncOptions,
   type FolderSyncResult,
   type NewMessagesHook,
@@ -186,7 +189,12 @@ export type ConnLike = Pick<
   Partial<Pick<ConnectionManager, 'syncNow'>>;
 
 /** The sync entry points; tests hand in fakes. */
-export type SyncOps = { syncFolder: typeof syncFolder; syncFolderList: typeof syncFolderList };
+export type SyncOps = {
+  syncFolder: typeof syncFolder;
+  syncFolderList: typeof syncFolderList;
+  /** Without it a flag push resyncs the folder. */
+  applyPushedFlags?: typeof applyPushedFlags;
+};
 
 export type ImapMailEngineDeps = {
   db: Database;
@@ -319,6 +327,8 @@ export class ImapMailEngine implements MailEngine {
   /** What only Plimail knew about rows a move dropped, until the destination's sync files them again. */
   private readonly carry = new MovedRowCarry();
   private readonly gone = new RecentlyGone();
+  /** Where the flag resync of each folder without a usable modseq stands (SPEC 42.8). */
+  private readonly flagResync: FlagResyncStore = new Map();
 
   private readonly started = new Set<string>();
   private readonly owners = new Map<string, string>();
@@ -354,7 +364,7 @@ export class ImapMailEngine implements MailEngine {
     this.log = deps.log;
     this.store = deps.store;
     this.bus = deps.bus;
-    this.sync = deps.sync ?? { syncFolder, syncFolderList };
+    this.sync = deps.sync ?? { syncFolder, syncFolderList, applyPushedFlags };
     this.readOnly = deps.readOnly ?? false;
     this.backfill = deps.backfill;
     this.prefetchBodies = deps.prefetchBodies ?? true;
@@ -1386,6 +1396,7 @@ export class ImapMailEngine implements MailEngine {
       emit: (accountId, e) => this.onSyncEvent(accountId, e),
       moveGuard: this.moveGuards,
       gone: this.gone,
+      flagResync: this.flagResync,
       categories: {
         classifier: (accountId) => this.categorySettings.classifier(accountId),
         take: (accountId, folder, messageId, date) => this.carry.take(accountId, folder, messageId, date),
@@ -1502,6 +1513,40 @@ export class ImapMailEngine implements MailEngine {
     this.drains.set(accountId, run);
     this.track(run);
     return run;
+  }
+
+  /**
+   * A flag push from the idling session: its changes go straight to the cache (another client's star,
+   * read or keyword), and only a push that cannot be applied that way resyncs the folder, whose flag
+   * window would miss older mail on a server without a usable modseq.
+   */
+  private applyFlagPush(accountId: string, push: FlagsPush | undefined): void {
+    const apply = this.sync.applyPushedFlags;
+    const folder = push?.path || 'INBOX';
+    if (
+      !apply ||
+      !push ||
+      push.overflow ||
+      push.changes.length === 0 ||
+      this.closing ||
+      !this.started.has(accountId) ||
+      this.pollOnly(accountId) ||
+      this.isExcluded(accountId, folder)
+    ) {
+      this.syncInBackground(accountId, folder);
+      return;
+    }
+    this.track(
+      apply(this.deps, accountId, push)
+        .then((done) => {
+          if (done === null) this.syncInBackground(accountId, folder);
+        })
+        .catch((err) => {
+          if (!this.started.has(accountId)) return;
+          this.log.warn({ err, accountId, folder }, 'flag push not applied, syncing the folder');
+          this.syncInBackground(accountId, folder);
+        }),
+    );
   }
 
   private syncInBackground(accountId: string, folder: string): void {
@@ -1855,6 +1900,8 @@ export class ImapMailEngine implements MailEngine {
         this.publish(e.accountId, { type: 'exists_hint', accountId: e.accountId, delta: e.delta });
         return;
       case 'flags_changed':
+        this.applyFlagPush(e.accountId, e.push);
+        return;
       case 'expunged':
         this.syncInBackground(e.accountId, 'INBOX');
         return;

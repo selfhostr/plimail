@@ -86,6 +86,7 @@ function setup(
     logger?: Logger;
     lease?: <T>(run: () => Promise<T>) => Promise<T>;
     shutdownSettleMs?: number;
+    applyPushedFlags?: SyncOps['applyPushedFlags'];
   } = {},
 ) {
   const log: string[] = [];
@@ -200,6 +201,7 @@ function setup(
         roles: {} as never,
       };
     },
+    ...(opts.applyPushedFlags ? { applyPushedFlags: opts.applyPushedFlags } : {}),
   };
   const statusStore = opts.statusStore ?? ({} as StatusStore);
   /** `folder_sync_exclusions` by account. */
@@ -576,6 +578,38 @@ describe('ImapMailEngine wiring', () => {
     t.conn.emit({ type: 'expunged', accountId: 'a' });
     await flush();
     expect(t.syncs).toEqual(['a:INBOX', 'a:INBOX']);
+    await t.engine.shutdown();
+  });
+
+  it('applies the changes a flag push carries, and syncs only when they cannot be applied', async () => {
+    const pushes: string[] = [];
+    let answer: { updates: number; flagsChanged: number } | null = { updates: 1, flagsChanged: 1 };
+    const t = setup({
+      applyPushedFlags: async (_deps, accountId, push) => {
+        pushes.push(`${accountId}:${push.path}:${push.changes.map((c) => c.uid ?? `#${c.seq}`).join(',')}`);
+        return answer;
+      },
+    });
+    await t.engine.start('a');
+    const push = (over: object = {}) => ({
+      path: 'INBOX',
+      uidValidity: 9,
+      changes: [{ seq: 1, uid: 42, flags: ['\\Flagged'] }],
+      overflow: false,
+      ...over,
+    });
+    t.conn.emit({ type: 'flags_changed', accountId: 'a', push: push() });
+    await flush();
+    expect(pushes).toEqual(['a:INBOX:42']);
+    expect(t.syncs).toEqual([]);
+    // the folder changed epoch, or the push was cut short: a sync instead
+    answer = null;
+    t.conn.emit({ type: 'flags_changed', accountId: 'a', push: push({ changes: [{ seq: 3, flags: [] }] }) });
+    t.conn.emit({ type: 'flags_changed', accountId: 'a', push: push({ overflow: true }) });
+    t.conn.emit({ type: 'flags_changed', accountId: 'a' });
+    await flush();
+    expect(pushes).toEqual(['a:INBOX:42', 'a:INBOX:#3']);
+    expect(t.syncs).toEqual(['a:INBOX', 'a:INBOX', 'a:INBOX']);
     await t.engine.shutdown();
   });
 

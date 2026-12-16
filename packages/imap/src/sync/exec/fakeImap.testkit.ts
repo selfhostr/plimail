@@ -85,17 +85,21 @@ export class FakeImap {
       async fetchAll(
         range: string,
         query: { headers?: boolean; envelope?: boolean; bodyStructure?: boolean },
+        opts: { uid?: boolean } = {},
       ) {
         self.fetches++;
         const r = parseUidSet(range);
         const out = [];
-        for (const uid of uids()) {
-          if (!rangesHas(r, uid)) continue;
+        const all = uids();
+        if (opts.uid !== true && r.some(([, hi]) => hi > all.length)) throw new Error('Invalid messageset');
+        for (const [i, uid] of all.entries()) {
+          // without `uid` the set names sequence numbers, as on the wire
+          if (!rangesHas(r, opts.uid === true ? uid : i + 1)) continue;
           const m = self.msgs.get(uid) as Msg;
           if (m.refuse && query.envelope) throw new Error('Command failed');
           if (m.headerless && query.headers) continue;
           out.push({
-            seq: uid,
+            seq: i + 1,
             uid,
             flags: new Set(m.flags),
             headers: query.headers

@@ -3,6 +3,7 @@ import type { CarriedState } from '../../categories/carry.ts';
 import type { Classifier } from '../../categories/store.ts';
 import type { WsEvent } from '../../events/index.ts';
 import type { WithClient } from '../../status/index.ts';
+import type { FlagResyncState } from '../plan.ts';
 import type { NewMessagesHook } from './calendarParts.ts';
 import type { RecentlyGone } from './gone.ts';
 
@@ -44,7 +45,15 @@ export type SyncDeps = {
   categories?: SyncCategories;
   /** Message-IDs the sync dropped from a folder lately: mail another client moved is not new mail. */
   gone?: RecentlyGone;
+  /**
+   * Per account and folder, where the flag resync without a usable modseq stands. Without it only the
+   * newest flags are re-read each sync, so a change made elsewhere to older mail waits for UNSEEN or never shows.
+   */
+  flagResync?: FlagResyncStore;
 };
+
+/** Kept in memory, keyed by account and folder; a state is only valid for its UIDVALIDITY. */
+export type FlagResyncStore = Map<string, { uidValidity: number; state: FlagResyncState }>;
 
 /** UIDs a move has in flight (I6): the sync neither deletes their row nor inserts one for them. */
 export type MoveGuardView = {

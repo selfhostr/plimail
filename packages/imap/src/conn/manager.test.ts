@@ -229,6 +229,31 @@ describe('ConnectionManager', () => {
     await m.shutdown();
   });
 
+  it('hands the flag changes heard over the debounce window to the engine', async () => {
+    const { m, created, ofType } = setup();
+    await m.start('a1');
+    const c = persistent(created)[0];
+    c?.emit('flags', { path: 'INBOX', seq: 4, uid: 40, flags: new Set(['\\Seen']) });
+    c?.emit('flags', { path: 'INBOX', seq: 5, flags: new Set(['\\Flagged', '$Work']) });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(ofType('flags_changed')).toEqual([
+      {
+        type: 'flags_changed',
+        accountId: 'a1',
+        push: {
+          path: 'INBOX',
+          uidValidity: null,
+          changes: [
+            { seq: 4, uid: 40, flags: ['\\Seen'] },
+            { seq: 5, flags: ['\\Flagged', '$Work'] },
+          ],
+          overflow: false,
+        },
+      },
+    ]);
+    await m.shutdown();
+  });
+
   it('debounces flag and expunge pushes', async () => {
     const { m, created, ofType } = setup();
     await m.start('a1');

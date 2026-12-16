@@ -17,6 +17,9 @@ import { isBlocked } from '../../rules/evaluate.ts';
 import {
   type CachedFolder,
   DEFAULT_SYNC_OPTIONS,
+  type FlagResyncState,
+  type FlagUpdate,
+  NO_FLAG_RESYNC,
   type PlanResult,
   planFolderSync,
   planSyncQueries,
@@ -35,6 +38,7 @@ import { loadFolderRoles } from './folderList.ts';
 import { GONE_TTL_MS } from './gone.ts';
 import { fetchQueries, flagsOf, type MessageRow, rowFromEnvelope, rowFromHeaders } from './rows.ts';
 import {
+  applyServerFlags,
   dbNow,
   loadFolder,
   prepareFolder,
@@ -148,6 +152,22 @@ async function answerQueries(client: ImapFlow, queries: SyncQueries): Promise<Sy
   return answers;
 }
 
+function flagKey(accountId: string, path: string): string {
+  return `${accountId}\u0000${path}`;
+}
+
+/** The flag resync state of the folder, for its current epoch; undefined when the caller keeps none. */
+function flagStateOf(
+  deps: SyncDeps,
+  accountId: string,
+  path: string,
+  uidValidity: number,
+): FlagResyncState | undefined {
+  if (!deps.flagResync) return undefined;
+  const kept = deps.flagResync.get(flagKey(accountId, path));
+  return kept && kept.uidValidity === uidValidity ? kept.state : NO_FLAG_RESYNC;
+}
+
 type Planned = {
   plan: SyncPlan;
   queries: SyncQueries;
@@ -172,7 +192,14 @@ async function makePlan(
     const loaded = await loadFolder(deps.db, accountId, path);
     // The database clock: rows carry `synced_at` from it, and the planner compares the two.
     const now = await dbNow(deps.db);
-    const queries = planSyncQueries(loaded.cached, server, caps, now, options);
+    const queries = planSyncQueries(
+      loaded.cached,
+      server,
+      caps,
+      now,
+      options,
+      flagStateOf(deps, accountId, path, server.uidValidity),
+    );
     let answers = await answerQueries(client, queries);
     let result = planFolderSync({ cached: loaded.cached, server, queries, answers, now, options });
     if (result.kind === 'need-membership') {
@@ -584,6 +611,75 @@ export function syncFolder(
   return serialized(`${accountId}\u0000${path}`, () => runFolderSync(deps, accountId, path, options));
 }
 
+/** One flag change the server pushed on a session idling in `path` (an unsolicited FETCH). */
+export type PushedFlagChange = { seq: number; uid?: number; flags: readonly string[] };
+
+export type PushedFlags = {
+  path: string;
+  /** UIDVALIDITY of the session that heard them; null when it was not known. */
+  uidValidity: number | null;
+  changes: readonly PushedFlagChange[];
+};
+
+/** A push naming more sequence numbers than this is left to a sync rather than read back one by one. */
+const PUSHED_SEQ_MAX = 500;
+
+/**
+ * Applies flag changes an IDLE session heard, without a folder sync. A change that names its UID is
+ * applied as pushed; one that names only its sequence number (the usual case: RFC 7162 requires the UID
+ * only with QRESYNC) is read back with FETCH <seq> (UID FLAGS) on a lent session. Whatever message a
+ * sequence number names there, the UID and flags the server answers are true, so nothing wrong is
+ * written. Serialized with the folder's syncs, so an older sync answer never lands after a push.
+ * Returns null when the push could not be applied (epoch unknown or changed, too many sequence
+ * numbers): the caller then syncs the folder instead.
+ */
+export function applyPushedFlags(
+  deps: SyncDeps,
+  accountId: string,
+  push: PushedFlags,
+): Promise<{ updates: number; flagsChanged: number } | null> {
+  const { path } = push;
+  return serialized(`${accountId}\u0000${path}`, async () => {
+    const byUid = new Map<Uid, FlagUpdate>();
+    const seqs = new Set<number>();
+    for (const c of push.changes) {
+      if (c.uid !== undefined && Number.isInteger(c.uid) && c.uid > 0) {
+        byUid.set(c.uid, {
+          uid: c.uid,
+          flags: c.flags.filter((f) => f.toLowerCase() !== '\\recent'),
+          modseq: null,
+        });
+      } else if (Number.isInteger(c.seq) && c.seq > 0) seqs.add(c.seq);
+    }
+    if (seqs.size > PUSHED_SEQ_MAX) return null;
+    let uidValidity = push.uidValidity;
+    if (seqs.size > 0) {
+      const read = await deps.withClient(accountId, (client) =>
+        inFolder(client, path, async () => {
+          const server = serverFolder(client, path);
+          // a number past EXISTS here (an expunge this session saw first) is a BAD for the whole FETCH
+          const inRange = [...seqs].filter((n) => n <= server.exists);
+          const answer =
+            inRange.length === 0
+              ? []
+              : await client.fetchAll(formatUidSet(inRange), { uid: true, flags: true });
+          return { uidValidity: server.uidValidity, messages: toServerMessages(answer) };
+        }),
+      );
+      // the session that heard the push and the one that read it back must be of one epoch
+      if (uidValidity !== null && uidValidity !== read.uidValidity) return null;
+      uidValidity = read.uidValidity;
+      for (const m of read.messages) byUid.set(m.uid, { uid: m.uid, flags: m.flags, modseq: null });
+    }
+    if (uidValidity === null) return null;
+    if (byUid.size === 0) return { updates: 0, flagsChanged: 0 };
+    const flagsChanged = await applyServerFlags(deps.db, accountId, path, uidValidity, [...byUid.values()]);
+    if (flagsChanged === null) return null;
+    if (flagsChanged > 0) deps.emit(accountId, ws.flagsSynced(accountId));
+    return { updates: byUid.size, flagsChanged };
+  });
+}
+
 async function runFolderSync(
   deps: SyncDeps,
   accountId: string,
@@ -746,6 +842,12 @@ async function runFolderSync(
   if (incompleteReason === null) {
     const ok = await recordCheckpoint(deps.db, accountId, path, p.plan.next, p.server.highestModSeq);
     if (!ok) incompleteReason = 'folder epoch changed before the checkpoint';
+    // a flag slice counts as read only once its updates are in: an incomplete run reads it again
+    else if (p.queries.flagResync && deps.flagResync)
+      deps.flagResync.set(flagKey(accountId, path), {
+        uidValidity: p.server.uidValidity,
+        state: p.queries.flagResync,
+      });
   }
   if (incompleteReason !== null) {
     log.warn(

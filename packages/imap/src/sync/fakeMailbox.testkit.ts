@@ -5,6 +5,7 @@ import {
   applySyncPlan,
   type CachedFolder,
   type CachedMessage,
+  type FlagResyncState,
   planFolderSync,
   planSyncQueries,
   type ServerCapabilities,
@@ -188,10 +189,12 @@ export function runSync(
     beforeFetch?: () => void;
     /** Simulates a crash after this many fetch batches: rows written, checkpoint not. */
     crashAfterBatches?: number;
+    /** The flag resync state the caller keeps (`queries.flagResync` of the previous run). */
+    flagState?: FlagResyncState;
   } = {},
 ): SyncRun {
   const server = box.select(caps);
-  const queries = planSyncQueries(cache, server, caps, now, options);
+  const queries = planSyncQueries(cache, server, caps, now, options, hooks.flagState);
   let answers = box.answer(queries);
   let result = planFolderSync({ cached: cache, server, queries, answers, now, options });
   let reentered = false;

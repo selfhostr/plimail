@@ -14,7 +14,9 @@
 import { membershipCheckDue } from './counts.ts';
 import {
   batchNewestFirst,
+  formatRanges,
   formatUidSet,
+  normalizeRanges,
   parseUidSet,
   rangesFromUids,
   rangesHas,
@@ -60,9 +62,43 @@ export type SyncOptions = {
   flagWindow: number;
   /** ...and of the whole folder on a membership check, when it holds at most this many. */
   fullFlagScanMax: number;
+  /**
+   * Without a usable modseq, with a `FlagResyncState`: the newest this many cached messages are re-read
+   * every `recentFlagEveryMs` (SPEC 42.8, the 5000-UID window), and the whole folder, this many at a
+   * time from the newest down, one slice per sync, every `fullFlagEveryMs`.
+   */
+  flagSlice?: number;
+  recentFlagEveryMs?: number;
+  fullFlagEveryMs?: number;
 };
 
-export const DEFAULT_SYNC_OPTIONS: SyncOptions = { batchSize: 100, flagWindow: 50, fullFlagScanMax: 2000 };
+export const FLAG_RESYNC_DEFAULTS = {
+  flagSlice: 5000,
+  recentFlagEveryMs: 10 * 60_000,
+  fullFlagEveryMs: 6 * 60 * 60_000,
+} as const;
+
+export const DEFAULT_SYNC_OPTIONS: SyncOptions = {
+  batchSize: 100,
+  flagWindow: 50,
+  fullFlagScanMax: 2000,
+  ...FLAG_RESYNC_DEFAULTS,
+};
+
+/**
+ * Where the flag resync of a folder without a usable modseq stands. Kept in memory by the caller and
+ * replaced by `SyncQueries.flagResync` once a sync completes; lost on restart, which only starts over.
+ */
+export type FlagResyncState = {
+  /** When the newest `flagSlice` messages were last re-read. */
+  recentAt: number | null;
+  /** A full pass in progress: the next slice holds the cached UIDs below this one. */
+  fullBelow: Uid | null;
+  /** When the last full pass started; null when none did. */
+  fullAt: number | null;
+};
+
+export const NO_FLAG_RESYNC: FlagResyncState = { recentAt: null, fullBelow: null, fullAt: null };
 
 export type ResetReason =
   | 'uidvalidity-changed'
@@ -86,6 +122,8 @@ export type SyncQueries = {
   flagScan: string | null;
   /** Run UID SEARCH ALL. */
   searchAll: boolean;
+  /** The flag resync state to keep once this sync completes; null: nothing to record. */
+  flagResync: FlagResyncState | null;
 };
 
 const EMPTY_CACHE: CachedFolder = {
@@ -125,6 +163,8 @@ export function planSyncQueries(
   caps: ServerCapabilities,
   now: number,
   options: SyncOptions = DEFAULT_SYNC_OPTIONS,
+  /** Without it, only the newest `flagWindow` flags are re-read (and all on a small membership check). */
+  flagState?: FlagResyncState,
 ): SyncQueries {
   const reason = resetReason(cached, server);
   const cache = effectiveCache(cached, reason);
@@ -149,10 +189,18 @@ export function planSyncQueries(
     : server.exists > 0 || known > 0;
 
   let flagScan: string | null = null;
+  let flagResync: FlagResyncState | null = null;
   if (known > 0 && !usableModseq) {
     const uids = [...cache.messages.keys()].sort((a, b) => b - a);
     const all = searchAll && known <= options.fullFlagScanMax;
-    flagScan = formatUidSet(all ? uids : uids.slice(0, options.flagWindow));
+    if (all) {
+      flagScan = formatUidSet(uids);
+      if (flagState) flagResync = { recentAt: now, fullBelow: null, fullAt: now };
+    } else if (flagState) {
+      ({ flagScan, flagResync } = flagResyncScan(uids, flagState, now, options));
+    } else {
+      flagScan = formatUidSet(uids.slice(0, options.flagWindow));
+    }
   }
 
   return {
@@ -164,7 +212,61 @@ export function planSyncQueries(
     searchNew,
     flagScan,
     searchAll,
+    flagResync,
   };
+}
+
+/** The range from the lowest to the highest of `uids` (newest first): short on the wire however sparse. */
+function spanOf(uids: readonly Uid[]): UidRange {
+  return [uids[uids.length - 1] as Uid, uids[0] as Uid];
+}
+
+/**
+ * Flags without a usable modseq: the newest `flagWindow` every sync; the newest `flagSlice` every
+ * `recentFlagEveryMs`; and every `fullFlagEveryMs` a full pass, one slice per sync from the newest down.
+ * Each slice is a UID range, so a scan never names thousands of UIDs one by one.
+ */
+function flagResyncScan(
+  uids: readonly Uid[],
+  state: FlagResyncState,
+  now: number,
+  options: SyncOptions,
+): { flagScan: string; flagResync: FlagResyncState } {
+  const { flagSlice, recentFlagEveryMs, fullFlagEveryMs } = { ...FLAG_RESYNC_DEFAULTS, ...options };
+  const slice = Math.max(options.flagWindow, flagSlice);
+  // a clock gone back counts as due, rather than waiting for it to catch up
+  const fullDue = state.fullAt === null || now - state.fullAt >= fullFlagEveryMs || now < state.fullAt;
+  if (state.fullBelow !== null || fullDue) {
+    const below = state.fullBelow;
+    const rest = below === null ? uids : uids.filter((u) => u < below);
+    if (rest.length > 0) {
+      const part = rest.slice(0, slice);
+      const done = part.length === rest.length;
+      const newest = uids.slice(0, options.flagWindow);
+      // the newest stay fresh while a pass walks down the folder
+      const scan = formatRanges(
+        normalizeRanges(below === null ? [spanOf(part)] : [spanOf(part), spanOf(newest)]),
+      );
+      return {
+        flagScan: scan,
+        flagResync: {
+          recentAt: below === null ? now : state.recentAt,
+          fullBelow: done ? null : (part[part.length - 1] as Uid),
+          fullAt: below === null ? now : state.fullAt,
+        },
+      };
+    }
+    // the rows below the cursor are gone: the pass is over
+    state = { ...state, fullBelow: null };
+  }
+  const recentDue =
+    state.recentAt === null || now - state.recentAt >= recentFlagEveryMs || now < state.recentAt;
+  if (recentDue)
+    return {
+      flagScan: formatRanges([spanOf(uids.slice(0, slice))]),
+      flagResync: { ...state, recentAt: now },
+    };
+  return { flagScan: formatUidSet(uids.slice(0, options.flagWindow)), flagResync: state };
 }
 
 export type ServerMessage = { uid: Uid; flags: readonly string[]; modseq: bigint | null };

@@ -23,6 +23,9 @@ final class ThemedMenusUITests: XCTestCase {
         XCTAssertTrue(scan.waitForExistence(timeout: 15))
         scan.tap()
         XCTAssertTrue(app.buttons["tab-mail"].waitForExistence(timeout: 45), "signed in")
+        // The app opens on the tab and the list it was left on, kept across launches: the unified list, every time.
+        app.buttons["tab-mail"].tap()
+        open(app, "allMailboxes")
         addUIInterruptionMonitor(withDescription: "system offers") { alert in
             for title in ["Autoriser", "Allow", "Plus tard", "Not Now", "Pas maintenant"] where alert.buttons[title].exists {
                 alert.buttons[title].tap()
@@ -31,6 +34,17 @@ final class ThemedMenusUITests: XCTestCase {
             return false
         }
         return app
+    }
+
+    @MainActor
+    private func open(_ app: XCUIApplication, _ row: String) {
+        let menu = app.buttons["mailboxesButton"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 15))
+        menu.tap()
+        let target = app.buttons[row]
+        XCTAssertTrue(target.waitForExistence(timeout: 10), row)
+        target.tap()
+        XCTAssertTrue(target.waitForDisappearance(timeout: 10))
     }
 
     @MainActor
@@ -51,14 +65,14 @@ final class ThemedMenusUITests: XCTestCase {
         XCTAssertFalse(app.buttons["searchPlace-folder"].exists, "no folder is open")
         sleep(1)
         screenshot("menu-recherche-dans")
+        XCTAssertTrue(all.isSelected, "the choice is ticked")
         app.buttons["searchPlace-alex@example.org"].tap()
         XCTAssertTrue(all.waitForDisappearance(timeout: 5))
         XCTAssertTrue(place.label.contains("Personnel"), place.label)
         app.buttons["searchCancelButton"].tap()
 
         // A folder open: the folder too, under the mailboxes.
-        let mailboxes = app.buttons["mailboxesButton"]
-        mailboxes.tap()
+        app.buttons["mailboxesButton"].tap()
         let drafts = app.buttons["mailbox-Personnel-Drafts"]
         XCTAssertTrue(drafts.waitForExistence(timeout: 10))
         // A long press offers the folder's actions in the theme; a tap still opens it.
@@ -67,7 +81,7 @@ final class ThemedMenusUITests: XCTestCase {
         XCTAssertTrue(markAll.waitForExistence(timeout: 5), "the folder's menu")
         sleep(1)
         screenshot("menu-dossier")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)).tap()
         XCTAssertTrue(markAll.waitForDisappearance(timeout: 5))
         drafts.tap()
         XCTAssertTrue(app.staticTexts["listTitle"].waitForExistence(timeout: 10))
@@ -125,6 +139,10 @@ final class ThemedMenusUITests: XCTestCase {
             screenshot("menu-redaction-de")
             app.buttons["from-alex@example.org"].tap()
         }
+        // Something written, so that closing asks.
+        let body = app.descendants(matching: .any)["bodyField"]
+        body.tap()
+        body.typeText("Avec plaisir")
         app.buttons["cancelComposeButton"].tap()
         let keep = app.buttons["saveDraftAndClose"]
         XCTAssertTrue(keep.waitForExistence(timeout: 5))
@@ -135,11 +153,15 @@ final class ThemedMenusUITests: XCTestCase {
         XCTAssertTrue(subject.waitForDisappearance(timeout: 10))
 
         // A contact's "…": Modifier and Supprimer, then the confirmation, cancelled.
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["backButton"].tap()
         app.buttons["tab-contacts"].tap()
-        let contact = app.staticTexts["Camille Durand"]
-        XCTAssertTrue(contact.waitForExistence(timeout: 15))
-        contact.tap()
+        // The mail tab, kept alive behind, shows the name too: the one on screen.
+        XCTAssertTrue(app.staticTexts["Camille Durand"].waitForExistence(timeout: 15))
+        sleep(1)
+        let contact = app.staticTexts.matching(NSPredicate(format: "label == %@", "Camille Durand")).allElementsBoundByIndex
+            .first { $0.isHittable }
+        XCTAssertNotNil(contact)
+        contact?.tap()
         let menu = app.buttons["contactMenu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 10))
         menu.tap()
@@ -164,16 +186,23 @@ final class ThemedMenusUITests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 15))
         sleep(1)
         let today = app.buttons["todayButton"]
-        // The list is the grid's way back when it was left on: the day first.
-        if app.buttons["agendaListButton"].isSelected { app.buttons["agendaListButton"].tap() }
+        XCTAssertFalse(today.exists, "today on screen: no button")
         sleep(1)
         screenshot("agenda-entete-aujourdhui")
-        XCTAssertFalse(today.exists, "today on screen: no button")
-        for index in 0..<7 {
-            app.buttons["weekDay-\(index)"].tap()
-            if today.waitForExistence(timeout: 2) { break }
+        // The view is the one the agenda was left on: away from today by a day, or by a month.
+        let month = app.scrollViews["agendaMonth"]
+        let list = app.descendants(matching: .any)["agendaList"]
+        if month.exists {
+            for _ in 0..<4 where !today.exists { month.swipeDown(velocity: .fast) }
+        } else if list.exists {
+            for _ in 0..<3 where !today.exists { list.swipeUp() }
+        } else {
+            for index in 0..<7 where !today.exists {
+                app.buttons["weekDay-\(index)"].tap()
+                _ = today.waitForExistence(timeout: 2)
+            }
         }
-        XCTAssertTrue(today.exists, "another day: the button comes")
+        XCTAssertTrue(today.waitForExistence(timeout: 5), "away from today: the button comes")
         sleep(1)
         screenshot("agenda-entete-autre-jour")
         today.tap()

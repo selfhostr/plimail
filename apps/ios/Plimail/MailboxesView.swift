@@ -503,8 +503,10 @@ private struct MenuRow: View {
     var quiet = false
     let action: () -> Void
 
+    // A tap gesture rather than a Button: a Button would also fire at the end of the long press that opens the
+    // folder's menu (themedContextMenu).
     var body: some View {
-        Button(action: action) {
+        Group {
             HStack(spacing: 12) {
                 if let symbol {
                     Image(systemName: symbol).plimailFont(17)
@@ -522,8 +524,10 @@ private struct MenuRow: View {
             .padding(.horizontal, 8)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .onTapGesture(perform: action)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { action() }
         .accessibilityIdentifier(identifier)
     }
 }

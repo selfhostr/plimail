@@ -605,7 +605,20 @@ final class MenuPresenter {
     }
 
     private(set) var shown: Shown?
+    /// The top of the keyboard on screen, in screen points; nil while it is down. The keyboard's window sits over the
+    /// menu's: a menu stops above it.
+    private(set) var keyboardTop: CGFloat?
     @ObservationIgnored private var window: UIWindow?
+
+    private init() {
+        NotificationCenter.default.addObserver(
+            forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main
+        ) { note in
+            guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            let top = frame.minY < UIScreen.main.bounds.height ? frame.minY : nil
+            MainActor.assumeIsolated { MenuPresenter.shared.keyboardTop = top }
+        }
+    }
 
     func present(_ style: Style, sections: [MenuSection], onDismiss: (() -> Void)? = nil) {
         let sections = sections.filter { !$0.actions.isEmpty }
@@ -624,9 +637,10 @@ final class MenuPresenter {
     /// Closes what is shown; `id` closes it only if it is still that one.
     func dismiss(_ id: UUID? = nil) {
         guard let current = shown, id == nil || id == current.id else { return }
-        withAnimation(.snappy(duration: 0.16)) {
-            shown = nil
-        } completion: { [weak self] in
+        withAnimation(.snappy(duration: 0.16)) { shown = nil }
+        // Hidden once the card has faded; meanwhile the window lets every touch through (MenuWindow).
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
             if self?.shown == nil { self?.window?.isHidden = true }
         }
         current.onDismiss?()
@@ -645,7 +659,8 @@ final class MenuPresenter {
         guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first else { return nil }
         let app = scene.windows.first { $0.isKeyWindow } ?? scene.windows.first
         if window?.windowScene !== scene {
-            let made = UIWindow(windowScene: scene)
+            let made = MenuWindow(windowScene: scene)
+            made.isOpen = { [weak self] in self?.shown != nil }
             made.windowLevel = .alert + 1
             made.backgroundColor = .clear
             let host = UIHostingController(rootView: MenuOverlay(presenter: self))
@@ -656,6 +671,15 @@ final class MenuPresenter {
         // The app's own light or dark (Réglages › Apparence), not only the system's.
         window?.overrideUserInterfaceStyle = app?.traitCollection.userInterfaceStyle ?? .unspecified
         return window
+    }
+}
+
+/// Takes touches only while a menu is open: closing, it fades out without holding the next tap.
+private final class MenuWindow: UIWindow {
+    var isOpen: () -> Bool = { false }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        isOpen() ? super.hitTest(point, with: event) : nil
     }
 }
 
@@ -675,7 +699,9 @@ private struct MenuOverlay: View {
                         .transition(.opacity)
                     switch shown.style {
                     case .popover(let anchor):
-                        MenuPopover(shown: shown, anchor: anchor, bounds: proxy.size, insets: proxy.safeAreaInsets, presenter: presenter)
+                        MenuPopover(
+                            shown: shown, anchor: anchor, bounds: proxy.size, insets: proxy.safeAreaInsets,
+                            keyboardTop: presenter.keyboardTop, presenter: presenter)
                             .id(shown.id)
                     case .sheet(let title, let message, let cancel):
                         ActionSheetCard(
@@ -708,6 +734,7 @@ private struct MenuPopover: View {
     let anchor: CGRect
     let bounds: CGSize
     let insets: EdgeInsets
+    let keyboardTop: CGFloat?
     let presenter: MenuPresenter
     @ScaledMetric(relativeTo: .body) private var idealWidth: CGFloat = 256
     @State private var appeared = false
@@ -717,12 +744,15 @@ private struct MenuPopover: View {
 
     var body: some View {
         let width = min(idealWidth, bounds.width - 2 * margin)
-        let below = anchor.midY < bounds.height * 0.55
         let trailing = anchor.midX > bounds.width / 2
         let x = min(max(trailing ? anchor.maxX - width : anchor.minX, margin), bounds.width - margin - width)
         let top = max(insets.top, 20) + margin
-        let bottom = bounds.height - max(insets.bottom, 12) - margin
-        let room = below ? bottom - (anchor.maxY + gap) : (anchor.minY - gap) - top
+        let bottom = min(bounds.height - max(insets.bottom, 12), keyboardTop ?? .infinity) - margin
+        let roomBelow = bottom - (anchor.maxY + gap)
+        let roomAbove = (anchor.minY - gap) - top
+        // Under the button in the upper part of the screen, unless the keyboard leaves too little room there.
+        let below = anchor.midY < bounds.height * 0.55 ? (roomBelow >= 180 || roomBelow >= roomAbove) : roomAbove < 180 && roomBelow > roomAbove
+        let room = below ? roomBelow : roomAbove
         let card = MenuCard(shown: shown, presenter: presenter, maxHeight: max(room, 120))
             .frame(width: width)
             .scaleEffect(appeared ? 1 : 0.6, anchor: UnitPoint(x: trailing ? 1 : 0, y: below ? 0 : 1))
@@ -746,13 +776,22 @@ private struct MenuCard: View {
     let shown: MenuPresenter.Shown
     let presenter: MenuPresenter
     let maxHeight: CGFloat
+    /// The rows' own height, measured; until then about what they take at the default text size.
+    @State private var contentHeight: CGFloat?
+
+    private var estimate: CGFloat {
+        let rows = shown.sections.reduce(0) { $0 + $1.actions.count + ($1.title == nil ? 0 : 1) }
+        return CGFloat(rows) * 46 + CGFloat(shown.sections.count - 1) * 6 + 4
+    }
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            rows
-            ScrollView { rows }.scrollBounceBehavior(.basedOnSize)
+        let height = contentHeight ?? estimate
+        ScrollView {
+            rows.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
-        .frame(maxHeight: maxHeight)
+        .scrollDisabled(height <= maxHeight)
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: min(height, maxHeight))
         .background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 14))
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.lineStrong, lineWidth: 0.5))

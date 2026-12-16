@@ -55,6 +55,7 @@ dependencies {
     implementation(project(":feature:lock"))
     implementation(project(":core:push"))
     implementation(project(":core:database"))
+    implementation(project(":feature:widgets"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)

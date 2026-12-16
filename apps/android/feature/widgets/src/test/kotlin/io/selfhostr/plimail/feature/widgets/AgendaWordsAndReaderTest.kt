@@ -1,0 +1,100 @@
+package io.selfhostr.plimail.feature.widgets
+
+import io.selfhostr.plimail.api.models.Calendar
+import io.selfhostr.plimail.api.models.CalendarListEvents200Response
+import io.selfhostr.plimail.api.models.CalendarListSharedWithMe200Response
+import io.selfhostr.plimail.core.network.PlimailHttp
+import kotlinx.serialization.json.Json
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Test
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+class AgendaWordsAndReaderTest {
+    private val zone: ZoneId = ZoneId.of("Europe/Zurich")
+
+    /** Wednesday 16 December 2026, 10:15 in Zurich. */
+    private fun at(day: Int, hour: Int, minute: Int = 0): Long =
+        ZonedDateTime.of(2026, 12, 16 + day, hour, minute, 0, 0, zone).toInstant().toEpochMilli()
+
+    private val now = at(0, 10, 15)
+
+    private fun timed(from: Long, to: Long) = WidgetEvent("e", "Point", start = from, end = to, allDay = false)
+
+    @Test
+    fun theLineUnderACardSaysWhen() {
+        assertEquals("13:30 – 15:00", AgendaWords.cardLine(timed(at(0, 13, 30), at(0, 15)), now, zone))
+        assertEquals("En cours · jusqu'à 10:30", AgendaWords.cardLine(timed(at(0, 10), at(0, 10, 30)), now, zone))
+        assertEquals("Demain · 09:00 – 10:00", AgendaWords.cardLine(timed(at(1, 9), at(1, 10)), now, zone))
+        assertEquals("Ven. · 09:00 – 10:00", AgendaWords.cardLine(timed(at(2, 9), at(2, 10)), now, zone))
+        // Over midnight: the end's weekday; at midnight: the same day.
+        assertEquals("22:00 – jeu. 02:00", AgendaWords.cardLine(timed(at(0, 22), at(1, 2)), now, zone))
+        assertEquals("21:00 – 00:00", AgendaWords.cardLine(timed(at(0, 21), at(1, 0)), now, zone))
+        val allDay = WidgetEvent("c", "Congé", start = at(2, 0), end = at(3, 0), allDay = true)
+        assertEquals("Ven. · Toute la journée", AgendaWords.cardLine(allDay, now, zone))
+        assertEquals("(sans titre)", AgendaWords.title(allDay.copy(title = " ")))
+    }
+
+    @Test
+    fun theDateOverTheCards() {
+        val today = ZonedDateTime.of(2026, 12, 16, 10, 15, 0, 0, zone)
+        assertEquals("Mercredi", AgendaWords.weekday(today))
+        assertEquals("décembre", AgendaWords.month(today))
+        assertEquals("Mercredi 16 décembre", AgendaWords.date(today))
+        assertEquals("M", AgendaWords.letter(today))
+    }
+
+    private val json: Json = PlimailHttp.json
+
+    private val calendarsJson = """[
+      {"id":"c-work","accountId":"a1","accountName":"Travail","name":"Bureau","serverName":"Bureau","ignored":false,"color":"#7da9ff","visible":true,"readOnly":false,"displayName":null},
+      {"id":"c-hidden","accountId":"a1","accountName":"Travail","name":"Archive","serverName":"Archive","ignored":false,"color":"#999999","visible":false,"readOnly":false,"displayName":null},
+      {"id":"c-ignored","accountId":"a1","accountName":"Travail","name":"Vieux","serverName":"Vieux","ignored":true,"color":"#999999","visible":true,"readOnly":false,"displayName":null},
+      {"id":"c-home","accountId":"a2","accountName":"Personnel","name":"Perso","serverName":"Perso","ignored":false,"color":"#2fd17c","visible":true,"readOnly":false,"displayName":"Maison"},
+      {"id":"c-sophie","accountId":"a3","accountName":"Sophie","name":"Sophie","serverName":"Sophie","ignored":false,"color":"#ff9a80","visible":true,"readOnly":true,"displayName":null}
+    ]"""
+
+    private val sharedJson = """{"calendars":[
+      {"id":"s1","calendarId":"c-sophie","name":"Agenda de Sophie","color":"#ff9a80","ownerName":"Sophie Rey","ownerEmail":"sophie@exemple.ch","permission":"read","status":"active"},
+      {"id":"s2","calendarId":"c-pending","name":"En attente","color":"#000000","ownerName":null,"ownerEmail":"marc@exemple.ch","permission":"read","status":"pending"}
+    ]}"""
+
+    @Test
+    fun theCalendarsOfTheAccountsThenTheSharedOnesApart() {
+        val calendars: List<Calendar> = json.decodeFromString(calendarsJson)
+        val shared = json.decodeFromString<CalendarListSharedWithMe200Response>(sharedJson).calendars
+        val result = AgendaSnapshotReader.widgetCalendars(calendars, shared)
+        assertEquals(listOf("c-work", "c-home", "c-sophie"), result.map { it.id })
+        assertEquals("Maison", result[1].name)
+        assertEquals("Personnel", result[1].accountName)
+        val sophie = result.last()
+        assertEquals(true, sophie.shared)
+        assertNull(sophie.accountId)
+        assertEquals("Sophie Rey", sophie.owner)
+        assertEquals("Agenda de Sophie", sophie.name)
+    }
+
+    @Test
+    fun theEventsTakeTheirCalendarsColourAndAllDayOnesTheirMidnights() {
+        val events = json.decodeFromString<CalendarListEvents200Response>(
+            """{"events":[
+              ${occurrence("past", "c-work", "2026-12-16T07:00:00.000Z", "2026-12-16T08:00:00.000Z")},
+              ${occurrence("conge", "c-home", "2026-12-18", "2026-12-20")},
+              ${occurrence("point", "c-work", "2026-12-16T12:00:00.000Z", "2026-12-16T13:00:00.000Z")},
+              ${occurrence("annule", "c-work", "2026-12-16T14:00:00.000Z", "2026-12-16T15:00:00.000Z", ""","status":"CANCELLED"""")}
+            ]}""",
+        ).events
+        val calendars = AgendaSnapshotReader.widgetCalendars(json.decodeFromString(calendarsJson), null)
+        val result = AgendaSnapshotReader.snapshotEvents(events, calendars, now, zone)
+        assertEquals(listOf("point", "conge"), result.map { it.id })
+        assertEquals("#7da9ff", result[0].color)
+        assertEquals(at(2, 0), result[1].start)
+        assertEquals(at(4, 0), result[1].end)
+        assertEquals(true, result[1].allDay)
+    }
+
+    private fun occurrence(id: String, calendar: String, start: String, end: String, extra: String = "") =
+        """{"id":"$id","eventId":"$id","calendarId":"$calendar","readOnly":false,"summary":"$id","allDay":${start.length == 10},
+        "start":"$start","end":"$end","attendees":[],"isRecurring":false,"recurrenceCustom":false,"organizerIsMe":true,"myStatus":null$extra}"""
+}

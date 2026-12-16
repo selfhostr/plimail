@@ -1,19 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The envelope of the mobile mockup Main (64 viewport), centred in the 108 dp adaptive icon. -->
+<!-- The Plimail mark (apps/web/pwa-public/favicon.svg, the tray of the iOS icon): its 64 viewport fills the 72 dp the
+     launcher shows of the 108 dp adaptive icon, as the iOS icon fills its square. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <group android:translateX="26" android:translateY="26" android:scaleX="0.875" android:scaleY="0.875">
+    <group android:translateX="18" android:translateY="18" android:scaleX="1.125" android:scaleY="1.125">
         <path
             android:fillColor="#00000000"
             android:strokeColor="#FFECEEF1"
-            android:strokeWidth="2.4"
+            android:strokeWidth="4.5"
+            android:strokeLineCap="round"
             android:strokeLineJoin="round"
-            android:pathData="M10,18h44v28H10z M10,18l22,16l22,-16" />
+            android:pathData="M11,35 L19,17 H45 L53,35 V47 H11 Z" />
         <path
-            android:fillColor="#FFECEEF1"
-            android:pathData="M42,46l12,-12v12z" />
+            android:fillColor="#00000000"
+            android:strokeColor="#FFECEEF1"
+            android:strokeWidth="4.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M11,35 H23 L27,41 H37 L41,35 H53" />
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFE5E5E5"
+            android:strokeWidth="4"
+            android:strokeLineCap="round"
+            android:pathData="M25,26 H39" />
     </group>
 </vector>

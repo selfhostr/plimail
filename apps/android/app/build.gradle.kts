@@ -8,8 +8,22 @@ android {
     namespace = "io.selfhostr.plimail"
     defaultConfig {
         applicationId = "io.selfhostr.plimail"
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 16
+        versionName = "0.1.16"
+    }
+    // The release key stays off the repository: a build that has to sign reads it from the environment
+    // (PLIMAIL_KEYSTORE, PLIMAIL_KEYSTORE_PASSWORD, PLIMAIL_KEY_ALIAS, PLIMAIL_KEY_PASSWORD). Without it the
+    // release APK comes out unsigned.
+    val keystore = System.getenv("PLIMAIL_KEYSTORE")?.takeIf { it.isNotBlank() }
+    if (keystore != null) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("PLIMAIL_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("PLIMAIL_KEY_ALIAS") ?: "plimail"
+                keyPassword = System.getenv("PLIMAIL_KEY_PASSWORD") ?: System.getenv("PLIMAIL_KEYSTORE_PASSWORD")
+            }
+        }
     }
     buildFeatures {
         // BuildConfig.VERSION_NAME for Réglages > À propos.
@@ -19,6 +33,7 @@ android {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (keystore != null) signingConfig = signingConfigs.getByName("release")
         }
     }
 }

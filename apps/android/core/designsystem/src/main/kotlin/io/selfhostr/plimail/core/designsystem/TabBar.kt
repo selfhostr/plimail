@@ -79,22 +79,3 @@ fun PlimailTabBar(items: List<TabItem>, selected: MainTab, onSelect: (MainTab) -
         }
     }
 }
-
-/**
- * The bottom bar of the top-level screens (Courrier, Agenda, Tâches, Contacts, Réglages), the same on each: a
- * screen only says which tab it is.
- */
-@Composable
-fun MainTabBar(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifier = Modifier) {
-    val assistant = LocalAssistantAvailable.current
-    val tasks = LocalTasksTab.current
-    val items = listOfNotNull(
-        TabItem(MainTab.Mail, stringResource(R.string.tab_mail), Symbols.Mail, Symbols.MailFilled),
-        TabItem(MainTab.Agenda, stringResource(R.string.tab_agenda), Symbols.CalendarMonth, Symbols.CalendarMonthFilled),
-        if (tasks) TabItem(MainTab.Tasks, stringResource(R.string.tab_tasks), PlimailIcons.TaskCircle, PlimailIcons.TaskCircleFilled) else null,
-        TabItem(MainTab.Contacts, stringResource(R.string.tab_contacts), Symbols.Person, Symbols.PersonFilled),
-        if (assistant) TabItem(MainTab.Assistant, stringResource(R.string.tab_assistant), Symbols.Assistant) else null,
-        TabItem(MainTab.Settings, stringResource(R.string.tab_settings), Symbols.Settings, Symbols.SettingsFilled),
-    )
-    PlimailTabBar(items, selected, onSelect, modifier)
-}

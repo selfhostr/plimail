@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.Lifecycle
@@ -19,6 +20,8 @@ import io.selfhostr.plimail.feature.compose.ComposeMode
 import io.selfhostr.plimail.feature.compose.composeGraph
 import io.selfhostr.plimail.feature.compose.navigateToCompose
 import io.selfhostr.plimail.core.designsystem.LocalAssistantAvailable
+import io.selfhostr.plimail.core.designsystem.LocalShellChrome
+import io.selfhostr.plimail.core.designsystem.ShellChrome
 import io.selfhostr.plimail.core.designsystem.LocalTasksTab
 import io.selfhostr.plimail.core.designsystem.MainTab
 import io.selfhostr.plimail.feature.assistant.AssistantDestination
@@ -48,7 +51,11 @@ import io.selfhostr.plimail.feature.mailread.navigateToRead
  * extension; the auth state picks the graph: a sign-in or a sign-out clears the back stack.
  */
 @Composable
-fun PlimailNavHost(app: AppViewModel = hiltViewModel(), tasksTab: TasksTabViewModel = hiltViewModel()) {
+fun PlimailNavHost(
+    app: AppViewModel = hiltViewModel(),
+    tasksTab: TasksTabViewModel = hiltViewModel(),
+    badges: ShellBadgesViewModel = hiltViewModel(),
+) {
     val auth by app.auth.collectAsStateWithLifecycle()
     val navController = rememberNavController()
     val signedIn = auth is AuthState.SignedIn
@@ -79,7 +86,19 @@ fun PlimailNavHost(app: AppViewModel = hiltViewModel(), tasksTab: TasksTabViewMo
 
     // The inbox stays at the bottom of the stack: a tab replaces what is above it (its own screens kept for
     // a return to that tab), so back from any tab lands on the inbox and the stack never grows tab by tab.
+    val chrome = remember { ShellChrome() }
+    val unread by badges.unread.collectAsStateWithLifecycle()
+    val todayEvents by badges.todayEvents.collectAsStateWithLifecycle()
+    LaunchedEffect(unread, todayEvents) {
+        chrome.unread = unread ?: 0
+        chrome.todayEvents = todayEvents
+    }
+    LifecycleResumeEffect(signedIn) {
+        if (signedIn) badges.refresh()
+        onPauseOrDispose {}
+    }
     val onTab: (MainTab) -> Unit = { tab ->
+        chrome.scrolledDown = false
         val target: Any? = when (tab) {
             MainTab.Mail -> null
             MainTab.Agenda -> AgendaDestination
@@ -109,7 +128,9 @@ fun PlimailNavHost(app: AppViewModel = hiltViewModel(), tasksTab: TasksTabViewMo
         if (!tasksOn && current != null && current.hasRoute<TasksDestination>()) onTab(MainTab.Mail)
     }
 
-    CompositionLocalProvider(LocalAssistantAvailable provides assistantReady, LocalTasksTab provides (tasksOn && signedIn)) {
+    CompositionLocalProvider(
+        LocalShellChrome provides chrome,
+        LocalAssistantAvailable provides assistantReady, LocalTasksTab provides (tasksOn && signedIn)) {
         NavHost(navController = navController, startDestination = start) {
             loginGraph(
                 navController,

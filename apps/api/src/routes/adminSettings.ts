@@ -18,6 +18,8 @@ const INVITE_DAYS = 7;
 const CSS_MAX = 50_000;
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const SSO_UNAVAILABLE = 'Single sign-on is not available on this server.';
+export const BACKUP_MAIL_REFUSED =
+  'backup_include_mail cannot be turned on: backups never include mail, which stays on the IMAP server';
 
 /** `parseInt(v) || fallback`, as the old backend read paging numbers. */
 function pageNumber(v: unknown, fallback: number): number {
@@ -115,13 +117,15 @@ export function registerAdminSettingsRoutes(api: Api): void {
         }
         await ranged('auth_max_attempts', 100);
         await ranged('auth_window_minutes', 1440);
-        for (const key of [
-          'allow_private_hosts',
-          'allow_insecure_tls',
-          'allow_nonstandard_ports',
-          'backup_include_mail',
-        ]) {
+        for (const key of ['allow_private_hosts', 'allow_insecure_tls', 'allow_nonstandard_ports']) {
           await flag(key);
+        }
+        // Kept from the old backend's API, but a backup never holds the mail cache (specs/api/admin.md,
+        // "Backup format"): `true` is refused rather than stored as a promise nothing keeps, and `false`
+        // drops a row an older version may have saved.
+        if (b.backup_include_mail === true) throw new Refused(BACKUP_MAIL_REFUSED);
+        if (b.backup_include_mail === false) {
+          await deps.db.deleteFrom('system_settings').where('key', '=', 'backup_include_mail').execute();
         }
         await oneOf('mfa_enforcement', ['off', 'required'], 'mfa_enforcement must be "off" or "required"');
         await oneOf(

@@ -48,6 +48,14 @@ starts again). At most **one archive per user** is kept: starting a new one drop
   with `error` "Your data is too large for one archive."
 - One job at a time per user. At most 2 builds at once on the server.
 - Rate limit: 5 archives per user per hour.
+- Memory: the container is read-only and writes nothing to disk, so archives stay in RAM under one budget
+  for the whole process, **256 MB**: the finished archives plus 64 MB reserved for each build under way. A
+  start that would pass it first drops archives of other users that were already downloaded at least once,
+  oldest first (they then read `404`); if that is not enough it is refused with `429` (a user's own previous
+  archive does not count, since the new one replaces it). A start refused for room does not count against
+  the hourly limit.
+- Shutdown: builds under way are aborted (they stop at their next step) and awaited for at most 3 s before
+  the database pool closes; the jobs are lost with the process.
 
 ## exports.start
 
@@ -57,7 +65,12 @@ starts again). At most **one archive per user** is kept: starting a new one drop
   The job starts at once; poll `exports.get`.
 - `400` an unknown scope (`mail` and `tasks` included), an empty list, or a body that is not that shape.
 - `409 { code: "export_running" }` the user already has an archive being built.
-- `429` with `Retry-After`: the hourly limit, or the server is already building two archives.
+- `429` with `Retry-After`: the hourly limit (`"Too many exports. Try again later."`), the server is already
+  building two archives (`"The server is busy with other exports. Try again in a moment."`, 30 s), the memory
+  budget is full (`"The server holds too many export archives right now. Try again later."`: 30 s while
+  another build runs, else until the oldest archive expires, at least 60 s), or the server is stopping
+  (`"The server is restarting. Try again in a moment."`, 30 s). A build aborted by a shutdown ends `failed`
+  with that last message.
 
 ## exports.get
 

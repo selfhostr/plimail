@@ -66,7 +66,7 @@ import { pushDisabled } from './push/guard.ts';
 import { startBusPush } from './push/notifier.ts';
 import { scheduledPush } from './push/scheduledPush.ts';
 import { addressBookRuntime } from './routes/addressBooks.ts';
-import { categoryTasks, mailRuntime } from './routes/index.ts';
+import { categoryTasks, exportBuilds, mailRuntime } from './routes/index.ts';
 import { notificationsOf } from './routes/notifications.ts';
 import { createEngineRulesRunner } from './rules/runner.ts';
 import { engineMailbox } from './send/engineMailbox.ts';
@@ -534,15 +534,19 @@ shutdown = createShutdown({
   // ended pool. After the engine: its IMAP connections are closed, so that work ends quickly.
   // Category tasks left are aborted (a list fetch then writes nothing) and get a bounded wait.
   drainBackground: async () => {
-    const [, categories] = await Promise.all([
+    // Export builds read the database only; their archive is lost with the process anyway, so they are
+    // aborted (they stop at their next step) and get the same bounded wait.
+    const [, categories, exports] = await Promise.all([
       calendar.idle(),
       categoryTasks.close(CATEGORY_CLOSE_MS),
+      exportBuilds.close(CATEGORY_CLOSE_MS),
       calendarFeeds.stop(),
       addressBookFeeds.stop(),
       addressBookRuntime(deps).idle(),
     ]);
     if (!categories)
       log.error({ pending: categoryTasks.pendingCount }, 'category tasks abandoned at shutdown');
+    if (!exports) log.error({ pending: exportBuilds.pendingCount }, 'export builds abandoned at shutdown');
   },
   closePool: () => pool.end(),
   exit: (code) => process.exit(code),

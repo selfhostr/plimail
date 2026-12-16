@@ -53,6 +53,8 @@ export type BuildOptions = {
   scopes: readonly Scope[];
   now: Date;
   progress?: (percent: number) => void;
+  /** Aborted at shutdown: the build stops at its next step and throws the signal's reason. */
+  signal?: AbortSignal;
 };
 
 export async function buildExport(
@@ -71,7 +73,11 @@ export async function buildExport(
   };
   const steps = [...scopes];
   let done = 0;
-  const step = () => opts.progress?.(Math.min(95, Math.round((++done / (steps.length + 1)) * 95)));
+  const step = () => {
+    opts.signal?.throwIfAborted();
+    opts.progress?.(Math.min(95, Math.round((++done / (steps.length + 1)) * 95)));
+  };
+  opts.signal?.throwIfAborted();
 
   if (scopes.has('settings')) {
     const user = await db
@@ -285,6 +291,7 @@ export async function buildExport(
     }),
   );
   add('readme.txt', Buffer.from(README, 'utf8'));
+  opts.signal?.throwIfAborted();
   const archive = await packArchive(entries, opts.now.getTime());
   if (archive.length > MAX_ARCHIVE_BYTES) throw new ExportTooLarge('Your data is too large for one archive.');
   return { archive, size: archive.length };

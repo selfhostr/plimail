@@ -16,7 +16,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestApp, createTestDeps, jsonOf, loginCookie } from '../testing.ts';
 import { registerAdminBackupRoutes } from './adminBackup.ts';
-import { inviteEmailError, registerAdminSettingsRoutes } from './adminSettings.ts';
+import { BACKUP_MAIL_REFUSED, inviteEmailError, registerAdminSettingsRoutes } from './adminSettings.ts';
 import { registerAdminUserRoutes } from './adminUsers.ts';
 
 const XRW = { 'X-Requested-With': 'Plimail', 'Content-Type': 'application/json' };
@@ -102,11 +102,19 @@ describe('admin.updateSettings', () => {
     [{ mfa_device_trust: '1y' }, 'mfa_device_trust must be "never", "7d", "30d", or "permanent"'],
     [{ custom_css: 42 }, 'custom_css must be a string'],
     [{ custom_css: 'a'.repeat(50_001) }, 'custom_css must not exceed 50,000 characters'],
+    [{ backup_include_mail: true }, BACKUP_MAIL_REFUSED],
   ])('refuses %j', async (body, error) => {
     const { call } = await build();
     const res = await call('PATCH', '/api/admin/settings', body);
     expect(res.status).toBe(400);
     expect(await jsonOf(res)).toEqual({ error });
+  });
+
+  it('accepts backup_include_mail false without storing it: backups never hold mail', async () => {
+    const { call } = await build();
+    const res = await call('PATCH', '/api/admin/settings', { backup_include_mail: false });
+    expect(res.status).toBe(200);
+    expect(await jsonOf(res)).toEqual({ ok: true });
   });
 
   it('drops the cached connection policy, so allowing private hosts applies at once', async () => {

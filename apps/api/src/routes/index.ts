@@ -26,7 +26,7 @@ import { registerContactGroupRoutes } from './contactGroups.ts';
 import { registerContactsRoutes } from './contacts.ts';
 import { registerDavDiscoveryRoutes } from './davDiscovery.ts';
 import { registerDiagnosticsRoutes } from './diagnostics.ts';
-import { registerExportRoutes } from './exports.ts';
+import { ExportBuilds, exportRoutes } from './exports.ts';
 import { registerLabelRoutes } from './labels.ts';
 import { mailRoutes } from './mail.ts';
 import { registerMailSendRoutes } from './mail-send.ts';
@@ -56,6 +56,9 @@ export const mailRuntime = new MailRuntime();
 /** The category routes' background work (list fetches, Recategorize); main.ts drains it at shutdown. */
 export const categoryTasks = new CategoryTasks();
 
+/** The "export everything" archive builds; main.ts closes it at shutdown before the pool closes. */
+export const exportBuilds = new ExportBuilds();
+
 export const routeModules: RouteModule[] = [
   registerAccountDeletionRoutes,
   registerAccountRoutes,
@@ -70,7 +73,7 @@ export const routeModules: RouteModule[] = [
   registerContactsRoutes,
   registerDavDiscoveryRoutes,
   registerDiagnosticsRoutes,
-  registerExportRoutes,
+  exportRoutes(exportBuilds),
   registerLabelRoutes,
   mailRoutes(mailRuntime),
   registerMailAttachmentRoutes,

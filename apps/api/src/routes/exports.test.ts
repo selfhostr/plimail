@@ -7,8 +7,9 @@ import { unpackArchive } from '../backup/archive.ts';
 import { upsertEvent } from '../calendar/store.ts';
 import { addUser, createPgliteDb, type PgliteDb } from '../calendar/testDb.ts';
 import { ics } from '../calendar/testKit.ts';
+import type { RouteModule } from '../route.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
-import { EXPORT_TTL_MS, EXPORTS_PER_HOUR } from './exports.ts';
+import { EXPORT_TTL_MS, EXPORTS_PER_HOUR, ExportBuilds, exportRoutes } from './exports.ts';
 
 const XRW = { 'X-Requested-With': 'Plimail' };
 const ALL = ['settings', 'contacts', 'calendar', 'rules'];
@@ -81,7 +82,12 @@ describe('/api/exports', () => {
       ann: await loginCookie(deps, { userId: ann }),
       bob: await loginCookie(deps, { userId: bob }),
     };
-    const { app } = createTestApp(deps);
+    connect();
+  });
+
+  /** Points `call` at an app with these route modules (default: all of them). */
+  function connect(routes?: RouteModule[]) {
+    const { app } = createTestApp(deps, routes ? { routes } : {});
     call = (method, path, body, as = 'ann') =>
       app.request(path, {
         method,
@@ -92,7 +98,7 @@ describe('/api/exports', () => {
         },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
-  });
+  }
 
   /** Everything an account holds, secrets included, for ann; a little of it for bob. */
   async function seed() {
@@ -375,5 +381,78 @@ describe('/api/exports', () => {
     await finished(b.id);
     expect((await call('GET', `/api/exports/${a.id}`)).status).toBe(404);
     expect((await call('GET', `/api/exports/${b.id}`)).status).toBe(200);
+  });
+
+  describe('memory budget', () => {
+    // Each build reserves the whole budget: one finished archive of another user already leaves no room.
+    const tight = () =>
+      connect([exportRoutes(new ExportBuilds(), { memoryBytes: 100_000, reserveBytes: 100_000 })]);
+
+    it('refuses a start with 429 while another build holds the room, without spending the hourly limit', async () => {
+      tight();
+      const first = await jsonOf(await start(['rules']));
+      const refused = await start(['rules'], 'bob');
+      expect(refused.status).toBe(429);
+      expect(Number(refused.headers.get('retry-after'))).toBe(30);
+      expect((await jsonOf(refused)).error).toMatch(/too many export archives/);
+      await finished(first.id);
+      // ann's archive is not downloaded yet: it is kept, and bob waits until it expires
+      const full = await start(['rules'], 'bob');
+      expect(full.status).toBe(429);
+      expect(Number(full.headers.get('retry-after'))).toBeGreaterThan(60 * 60);
+      expect((await call('GET', `/api/exports/${first.id}`)).status).toBe(200);
+      for (let i = 0; i < EXPORTS_PER_HOUR; i++) {
+        expect((await start(['rules'], 'bob')).status).toBe(429);
+      }
+      // ann may still replace her own archive: it frees what it held
+      const again = await start(['rules']);
+      expect(again.status).toBe(200);
+      await finished((await jsonOf(again)).id);
+    });
+
+    it('drops an archive already downloaded, oldest first, to make room', async () => {
+      tight();
+      const first = await jsonOf(await start(['rules']));
+      await finished(first.id);
+      expect((await call('GET', `/api/exports/${first.id}/download`)).status).toBe(200);
+      const res = await start(['rules'], 'bob');
+      expect(res.status).toBe(200);
+      expect((await call('GET', `/api/exports/${first.id}`)).status).toBe(404);
+      expect((await finished((await jsonOf(res)).id, 'bob')).status).toBe('ready');
+    });
+
+    it('holds many small archives under the default budget', async () => {
+      const a = await jsonOf(await start(['rules']));
+      const b = await jsonOf(await start(['rules'], 'bob'));
+      expect((await finished(a.id)).status).toBe('ready');
+      expect((await finished(b.id, 'bob')).status).toBe('ready');
+    });
+  });
+
+  describe('shutdown', () => {
+    it('aborts the builds under way, waits for them, and refuses new ones', async () => {
+      const builds = new ExportBuilds();
+      connect([exportRoutes(builds)]);
+      const { id } = await jsonOf(await start(['rules']));
+      expect(builds.pendingCount).toBe(1);
+      expect(await builds.close(1000)).toBe(true);
+      expect(builds.pendingCount).toBe(0);
+      const job = await jsonOf(await call('GET', `/api/exports/${id}`));
+      expect(job.status).toBe('failed');
+      expect(job.error).toMatch(/restarting/);
+      const refused = await start(['rules'], 'bob');
+      expect(refused.status).toBe(429);
+      expect((await jsonOf(refused)).error).toMatch(/restarting/);
+    });
+
+    it('reports a build that does not settle within the budget', async () => {
+      const builds = new ExportBuilds();
+      let release = () => {};
+      builds.run(deps.log, () => new Promise<void>((r) => (release = r)));
+      expect(await builds.close(10)).toBe(false);
+      release();
+      await builds.idle();
+      expect(builds.pendingCount).toBe(0);
+    });
   });
 });

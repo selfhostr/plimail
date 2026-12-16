@@ -58,6 +58,39 @@ struct AccountFormView: View {
     }
 
     private var isNew: Bool { account == nil }
+
+    /// What the server knows of the account's sync (`sync_status`); nil for a new account or an older server.
+    private var syncStatus: AccountSyncStatus? {
+        guard let id = account?.id else { return nil }
+        return store.accounts.first { $0.id == id }?.syncStatus
+    }
+
+    /// The last good sync and, while it lasts, the last failure in the app's words (never the server's text).
+    private func syncSection(_ status: AccountSyncStatus) -> some View {
+        Section("Synchronisation") {
+            LabeledContent(
+                "Dernière réussie",
+                value: status.lastSuccessAt.map { $0.formatted(.relative(presentation: .named)) }
+                    ?? String(localized: "Jamais"))
+            if let reason = status.lastErrorReason {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Circle().fill(Color.warning).frame(width: 8, height: 8).accessibilityHidden(true)
+                        Text(
+                            status.lastErrorAt.map {
+                                String(localized: "Échec \($0.formatted(.relative(presentation: .named)))")
+                            } ?? String(localized: "Échec de la dernière synchronisation")
+                        )
+                        .plimailFont(15, weight: .medium)
+                        .foregroundStyle(Color.ink)
+                    }
+                    Text(reason.text).plimailFont(13).foregroundStyle(Color.ink2)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("accountSyncError")
+            }
+        }
+    }
     private var isOAuth: Bool { account?.oauthProvider != nil }
 
     private var valid: Bool {
@@ -85,6 +118,7 @@ struct AccountFormView: View {
                 TextField("Nom du compte", text: $form.name)
                 TextField("Nom d'expéditeur", text: $form.senderName)
             }
+            if let status = syncStatus { syncSection(status) }
             if isOAuth {
                 Section {
                     Text("Ce compte est connecté par Google ou Microsoft : ses serveurs se modifient avec Plimail sur ordinateur.")

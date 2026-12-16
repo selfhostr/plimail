@@ -17,8 +17,18 @@ public enum LiveEvent: Equatable, Sendable {
         public var isRead: Bool?
         public var isStarred: Bool?
         public var labels: [String]?
+        /// Set once a reply, a reply to all or a forward of the message left; absent from older servers.
+        public var isAnswered: Bool?
+        public var isRepliedAll: Bool?
+        public var isForwarded: Bool?
 
-        public init(id: String, isRead: Bool? = nil, isStarred: Bool? = nil, labels: [String]? = nil) {
+        public init(
+            id: String, isRead: Bool? = nil, isStarred: Bool? = nil, labels: [String]? = nil, isAnswered: Bool? = nil,
+            isRepliedAll: Bool? = nil, isForwarded: Bool? = nil
+        ) {
+            self.isAnswered = isAnswered
+            self.isRepliedAll = isRepliedAll
+            self.isForwarded = isForwarded
             self.id = id
             self.isRead = isRead
             self.isStarred = isStarred
@@ -40,7 +50,8 @@ public enum LiveEvent: Equatable, Sendable {
                 guard let id = raw["id"] as? String else { return nil }
                 return FlagChange(
                     id: id, isRead: raw["is_read"] as? Bool, isStarred: raw["is_starred"] as? Bool,
-                    labels: raw["labels"] as? [String])
+                    labels: raw["labels"] as? [String], isAnswered: raw["is_answered"] as? Bool,
+                    isRepliedAll: raw["is_replied_all"] as? Bool, isForwarded: raw["is_forwarded"] as? Bool)
             }
             return changes.isEmpty ? nil : .flags(changes)
         case "sync_complete", "flags_synced", "folders_synced", "folder_updated", "folder_emptied", "snooze_wakeup":

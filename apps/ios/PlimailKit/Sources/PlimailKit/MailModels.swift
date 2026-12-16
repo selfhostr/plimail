@@ -112,13 +112,17 @@ public struct MessageDetail: Sendable, Hashable, Codable, Identifiable {
     public var listUnsubscribe: String?
     /// The user already unsubscribed from this mail's list.
     public var unsubscribed: Bool?
+    /// Replied, replied to all, forwarded; nil from a server that does not say.
+    public var replyMarks: ReplyMarks?
 
     public init(
         id: String, accountId: String, accountEmail: String, folder: String, uid: String = "", messageId: String? = nil,
         inReplyTo: String? = nil, references: String? = nil, subject: String?, from: MailAddress?, to: [MailAddress],
         cc: [MailAddress] = [], replyTo: [MailAddress] = [], date: Date?, isRead: Bool, isStarred: Bool = false,
-        labels: [String]? = nil, listUnsubscribe: String? = nil, unsubscribed: Bool? = nil
+        labels: [String]? = nil, listUnsubscribe: String? = nil, unsubscribed: Bool? = nil,
+        replyMarks: ReplyMarks? = nil
     ) {
+        self.replyMarks = replyMarks
         self.labels = labels
         self.listUnsubscribe = listUnsubscribe
         self.unsubscribed = unsubscribed
@@ -180,11 +184,14 @@ public struct MessageBody: Sendable, Hashable, Codable {
     public var bcc: [MailAddress]
     /// An OpenPGP message: the server cannot read it, the app does (PGPCore).
     public var pgp: PGPKind?
+    /// The trackers the server kept from the reader; nil in a body this phone kept before it knew them.
+    public var trackers: TrackerCount?
 
     public init(
         html: String?, text: String?, darkCss: String? = nil, lightOnly: Bool = false, attachments: [Attachment] = [],
-        remoteImagesBlocked: Bool = false, bcc: [MailAddress] = [], pgp: PGPKind? = nil
+        remoteImagesBlocked: Bool = false, bcc: [MailAddress] = [], pgp: PGPKind? = nil, trackers: TrackerCount? = nil
     ) {
+        self.trackers = trackers
         self.bcc = bcc
         self.pgp = pgp
         self.html = html

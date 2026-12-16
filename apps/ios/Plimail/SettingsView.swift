@@ -25,11 +25,11 @@ struct SettingsView: View {
                             NavigationLink {
                                 AccountFormView(account: detail) { await reloadAccounts() }
                             } label: {
-                                SettingsRow(symbol: "envelope", title: account.email, value: nil)
+                                SettingsRow(symbol: "envelope", title: account.email, value: nil, alert: account.hasError)
                             }
                             .accessibilityIdentifier("account-\(account.initials)")
                         } else {
-                            SettingsRow(symbol: "envelope", title: account.email, value: nil)
+                            SettingsRow(symbol: "envelope", title: account.email, value: nil, alert: account.hasError)
                         }
                     }
                 }
@@ -208,6 +208,8 @@ struct SettingsRow: View {
     let symbol: String
     let title: String
     let value: String?
+    /// The warning dot of an account whose last sync failed, as in the mailboxes.
+    var alert = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -221,6 +223,10 @@ struct SettingsRow: View {
             Spacer(minLength: 8)
             if let value {
                 Text(value).plimailFont(15).foregroundStyle(Color.ink2).lineLimit(1).truncationMode(.tail)
+            }
+            if alert {
+                Circle().fill(Color.warning).frame(width: 8, height: 8)
+                    .accessibilityLabel("Erreur de connexion")
             }
             Image(systemName: "chevron.right").plimailFont(12, weight: .semibold).foregroundStyle(Color.ink2)
                 .fixedSize()

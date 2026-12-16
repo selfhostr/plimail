@@ -23,9 +23,10 @@ extension PlimailClient {
     public func thread(id: String, unified: Bool = false) async throws -> [MessageSummary] {
         try await signedIn {
             let query = Operations.MailGetThread.Input.Query(id: id, unified: unified ? "true" : nil)
-            switch try await client.mailGetThread(query: query) {
+            let (output, signals) = try await withSignals { try await client.mailGetThread(query: query) }
+            switch output {
             case .ok(let ok):
-                return try ok.body.json.messages.map(MessageSummary.init).sorted {
+                return signals.marked(try ok.body.json.messages.map(MessageSummary.init)).sorted {
                     ($0.date ?? .distantPast) > ($1.date ?? .distantPast)
                 }
             case .unauthorized: throw PlimailError.unauthorized(nil)

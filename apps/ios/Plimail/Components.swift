@@ -141,19 +141,27 @@ struct FilterChip: View {
     let title: String
     let selected: Bool
     var height: CGFloat = 32
+    /// The small warning dot of an account whose last sync failed, as in the mailboxes.
+    var alert = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Text(title)
-                .plimailFont(13, weight: selected ? .semibold : .regular)
-                .lineLimit(1)
-                .padding(.horizontal, 12)
-                .frame(minHeight: height)
-                .foregroundStyle(selected ? Color.onPrimary : Color.ink)
-                .background(selected ? Color.primaryFill : Color.surface2, in: Capsule())
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+            HStack(spacing: 6) {
+                Text(title)
+                    .plimailFont(13, weight: selected ? .semibold : .regular)
+                    .lineLimit(1)
+                if alert {
+                    Circle().fill(Color.warning).frame(width: 6, height: 6)
+                        .accessibilityLabel("Erreur de connexion")
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: height)
+            .foregroundStyle(selected ? Color.onPrimary : Color.ink)
+            .background(selected ? Color.primaryFill : Color.surface2, in: Capsule())
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])

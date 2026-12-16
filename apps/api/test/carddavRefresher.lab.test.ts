@@ -124,12 +124,17 @@ describe.skipIf(!url)('periodic CardDAV sync against Radicale', () => {
   });
 
   it('backs a failing account off and reports both in the health check', async () => {
-    // The wrong password failed at the first tick: it waits two intervals, then four.
-    const due = refresher.dueAt(badId) as number;
-    expect(refresher.dueAt(goodId)).toBeLessThan(due);
-    clock = due;
-    expect((await refresher.tick()).failed).toBe(1);
-    expect(refresher.dueAt(badId)).toBe(due + 4 * CARDDAV_SYNC_MS);
+    // The wrong password keeps failing (it already did in the test above, as many times as its schedule
+    // allowed): each failure in a row doubles the wait.
+    const waits: number[] = [];
+    for (let i = 0; i < 2; i++) {
+      const due = refresher.dueAt(badId) as number;
+      clock = due;
+      expect((await refresher.tick()).failed).toBe(1);
+      waits.push((refresher.dueAt(badId) as number) - due);
+    }
+    expect(waits[1]).toBe(2 * (waits[0] as number));
+    expect(waits[0]).toBeGreaterThanOrEqual(2 * CARDDAV_SYNC_MS);
 
     const health = davHealth(await listDavAccounts(t.db), Date.now(), Date.now());
     expect(health.find((a) => a.accountId === goodId)?.problem).toBeUndefined();

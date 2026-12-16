@@ -131,6 +131,8 @@ type Member = {
   proofTimer: ReturnType<typeof setTimeout> | null;
   /** Shown once its proof stayed inconclusive PROOF_ERROR_AFTER attempts; cleared when it passes. */
   proofError: string | null;
+  /** Epoch ms of the latest failure behind `ownError` or `proofError`, for `lastErrorAt`. */
+  errorAt: number | null;
 };
 
 const DEFAULT_MEMBER_FAIL_AFTER = 3;
@@ -268,7 +270,12 @@ export class SharedConnections {
           ? `error: ${m.proofError}`
           : "waiting to check the account's credentials with the server",
         ...(m.proofError
-          ? { state: 'failed' as const, lastError: m.proofError, lastErrorCode: 'connection' as const }
+          ? {
+              state: 'failed' as const,
+              lastError: m.proofError,
+              lastErrorCode: 'connection' as const,
+              lastErrorAt: iso(m.errorAt),
+            }
           : {}),
         mode: 'persistent',
         connected: false,
@@ -292,6 +299,7 @@ export class SharedConnections {
       problem: `error: ${m.ownError}`,
       lastError: m.ownError,
       lastErrorCode: 'connection',
+      lastErrorAt: iso(m.errorAt),
     };
   }
 
@@ -466,6 +474,7 @@ export class SharedConnections {
       proofAttempts: 0,
       proofTimer: null,
       proofError: null,
+      errorAt: null,
     };
     this.members.set(accountId, m);
     if (pending) this.scheduleProof(m);
@@ -551,6 +560,7 @@ export class SharedConnections {
         m.proofError = `could not check the credentials with the server: ${reason ?? 'unknown error'}`;
         this.emit({ type: 'account_error', accountId, error: m.proofError, code: 'connection' });
       }
+      if (m.proofError !== null) m.errorAt = Date.now();
       this.scheduleProof(m);
       return;
     }
@@ -846,6 +856,7 @@ export class SharedConnections {
       );
       this.emit({ type: 'account_error', accountId, error: m.ownError, code: 'connection' });
     }
+    if (m.ownError !== null) m.errorAt = Date.now();
   }
 
   /**
@@ -891,3 +902,5 @@ function mergeCreds(a: ImapCredentials, b: ImapCredentials): ImapCredentials {
 function notConnected(): Error {
   return new Error('IMAP account is not connected');
 }
+
+const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString());

@@ -33125,6 +33125,9 @@
           },
           "verified": {
             "type": "boolean"
+          },
+          "sync_status": {
+            "$ref": "#/components/schemas/AccountSyncStatus"
           }
         },
         "required": [
@@ -33307,6 +33310,54 @@
         "enum": [
           "imap",
           "jmap"
+        ]
+      },
+      "AccountSyncStatus": {
+        "type": "object",
+        "properties": {
+          "last_success_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_error_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_error_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "auth_refused",
+              "oauth_sign_in",
+              "oauth_app",
+              "imap_disabled",
+              "unreachable",
+              "connection_lost",
+              "timeout",
+              "tls",
+              "server_busy",
+              "unknown",
+              null
+            ]
+          },
+          "last_error_message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "last_success_at",
+          "last_error_at",
+          "last_error_reason",
+          "last_error_message"
         ]
       },
       "AccountWithAliases": {
@@ -33502,6 +33553,9 @@
           },
           "verified": {
             "type": "boolean"
+          },
+          "sync_status": {
+            "$ref": "#/components/schemas/AccountSyncStatus"
           },
           "aliases": {
             "type": "array",
@@ -46603,6 +46657,9 @@
           },
           "verified": {
             "type": "boolean"
+          },
+          "sync_status": {
+            "$ref": "#/components/schemas/AccountSyncStatus"
           },
           "aliases": {
             "type": "array",

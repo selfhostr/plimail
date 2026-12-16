@@ -8,6 +8,7 @@ import {
   isAuthFailure,
   isConnectionRefusal,
   isServerLimitFailure,
+  syncErrorReason,
 } from './errors.ts';
 
 describe('extractImapError', () => {
@@ -148,5 +149,42 @@ describe('imapErrorForLog', () => {
     });
     expect(extractImapError(err)).toContain('ann@example.org');
     expect(imapErrorForLog(err)).toBe('NO [AUTHENTICATIONFAILED] Invalid credentials for [email]');
+  });
+});
+
+describe('syncErrorReason', () => {
+  it('takes the sign-in reasons from the stored code first', () => {
+    expect(syncErrorReason('ms_imap_disabled_work', 'User is authenticated but not connected.')).toBe(
+      'imap_disabled',
+    );
+    expect(syncErrorReason('ms_imap_disabled_personal', 'x')).toBe('imap_disabled');
+    expect(syncErrorReason('oauth_reauth', 'invalid_grant')).toBe('oauth_sign_in');
+    expect(syncErrorReason('oauth_app_config', 'AADSTS700016')).toBe('oauth_app');
+    expect(syncErrorReason('auth_failed', 'anything')).toBe('auth_refused');
+  });
+
+  it('reads the error text when the code says only connection', () => {
+    const cases: Array<[string, string]> = [
+      ['[AUTHENTICATIONFAILED] Authentication failed.', 'auth_refused'],
+      ['JMAP: HTTP 401 Invalid credentials', 'auth_refused'],
+      ['C0:error:0A00010B:SSL routines:ssl3_get_record:wrong version number', 'tls'],
+      ['self-signed certificate', 'tls'],
+      ['certificate has expired', 'tls'],
+      ["Hostname/IP does not match certificate's altnames: Host: x. is not in the cert's altnames", 'tls'],
+      ['Client network socket disconnected before secure TLS connection was established', 'tls'],
+      ['connect ETIMEDOUT 10.0.0.1:993', 'timeout'],
+      ['Connection timed out', 'timeout'],
+      ['IMAP command timed out: nothing received for 30s', 'timeout'],
+      ['getaddrinfo ENOTFOUND imap.example.invalid', 'unreachable'],
+      ['connect ECONNREFUSED 127.0.0.1:1', 'unreachable'],
+      ['connect EHOSTUNREACH 10.0.0.1:993', 'unreachable'],
+      ['read ECONNRESET', 'connection_lost'],
+      ['Unexpected close', 'connection_lost'],
+      ['[UNAVAILABLE] Maximum number of connections from user+IP exceeded', 'server_busy'],
+      ['IMAP sync keeps failing: 3 ticks in a row failed (last: Command failed)', 'unknown'],
+    ];
+    for (const [text, reason] of cases)
+      expect([text, syncErrorReason('connection', text)]).toEqual([text, reason]);
+    expect(syncErrorReason(null, 'connect ECONNREFUSED 127.0.0.1:1')).toBe('unreachable');
   });
 });

@@ -418,6 +418,70 @@ describe('accounts', () => {
     expect(a.signature_id).toBeNull();
   });
 
+  it('lists the live sync status: last success, and the last error as a fixed reason and message', async () => {
+    const { deps, call, add } = await setup();
+    const a = await add();
+    const fine = (await call('GET', '/api/accounts')).json[0];
+    expect(fine.sync_status).toEqual({
+      last_success_at: null,
+      last_error_at: null,
+      last_error_reason: null,
+      last_error_message: null,
+    });
+    const health = {
+      connected: false,
+      idling: false,
+      mode: null,
+      lastSyncAt: '2026-12-16T09:00:00.000Z',
+      lastError: '[AUTHENTICATIONFAILED] Invalid credentials for me@example.org' as string | null,
+      lastErrorCode: 'auth_failed' as string | null,
+      lastErrorAt: '2026-12-16T10:00:00.000Z' as string | null,
+      state: 'failed' as const,
+      problem: 'error',
+      lastSyncAgeMs: 0,
+    };
+    deps.engine.health = () => health;
+    const failed = (await call('GET', '/api/accounts')).json[0];
+    expect(failed.sync_status).toEqual({
+      last_success_at: '2026-12-16T09:00:00.000Z',
+      last_error_at: '2026-12-16T10:00:00.000Z',
+      last_error_reason: 'auth_refused',
+      last_error_message: 'The server refused the login: check the user name and password.',
+    });
+    // the server's text, with the login in it, never reaches the status
+    expect(JSON.stringify(failed.sync_status)).not.toContain('example.org');
+    // the single-account answers carry it too
+    expect((await call('PUT', `/api/accounts/${a.id}`, { name: 'Renamed' })).json.sync_status).toEqual(
+      failed.sync_status,
+    );
+    // an engine without the code nor the time: the reason comes from the text alone
+    deps.engine.health = () => ({
+      ...health,
+      lastError: 'connect ECONNREFUSED 10.0.0.1:993',
+      lastErrorCode: null,
+      lastErrorAt: null,
+    });
+    expect((await call('GET', '/api/accounts')).json[0].sync_status).toMatchObject({
+      last_error_at: null,
+      last_error_reason: 'unreachable',
+    });
+    // the next good sync clears the error and moves the success
+    deps.engine.health = () => ({
+      ...health,
+      connected: true,
+      lastSyncAt: '2026-12-16T10:05:00.000Z',
+      lastError: null,
+      lastErrorCode: null,
+      lastErrorAt: null,
+    });
+    expect((await call('GET', '/api/accounts')).json[0].sync_status).toEqual({
+      last_success_at: '2026-12-16T10:05:00.000Z',
+      last_error_at: null,
+      last_error_reason: null,
+      last_error_message: null,
+    });
+  });
+
   it('shows only your accounts and answers 404 for another user, never 403', async () => {
     const { call, add, other } = await setup();
     const a = await add();

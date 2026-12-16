@@ -34,6 +34,7 @@ import {
 } from '../accounts/store.ts';
 import { createKeyedSerializer, ReconnectQueue } from '../accounts/support.ts';
 import { setSyncedFolders } from '../accounts/syncedFolders.ts';
+import { syncStatusOf } from '../accounts/syncStatus.ts';
 import {
   hasHeaderInjectionChars,
   normalizeAccountIcon,
@@ -243,7 +244,12 @@ export const registerAccountRoutes: RouteModule = (api) => {
   /** The account as the API returns it, with whether its address is proven. */
   async function shown(row: AccountRow) {
     const [proof] = await store.addressVerifications([row.id]);
-    return publicAccount(row, provesAddress(proof, row.email_address));
+    return withSyncStatus(publicAccount(row, provesAddress(proof, row.email_address)));
+  }
+
+  /** Adds the engine's live view of the account's sync (`sync_status`). */
+  function withSyncStatus<A extends { id: string; last_sync: string | null }>(a: A) {
+    return { ...a, sync_status: syncStatusOf(engine.health(a.id), a.last_sync) };
   }
 
   /**
@@ -310,7 +316,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
     );
     return c.json(
       rows.map((r) => ({
-        ...publicAccount(r, provesAddress(proofs.get(r.id), r.email_address)),
+        ...withSyncStatus(publicAccount(r, provesAddress(proofs.get(r.id), r.email_address))),
         aliases: aliases.filter((a) => a.account_id === r.id).map(publicAlias),
       })),
       200,
@@ -435,7 +441,7 @@ export const registerAccountRoutes: RouteModule = (api) => {
       if (jmap)
         (engine as typeof engine & { register?(id: string, p: string): void }).register?.(account.id, 'jmap');
       connect(account).catch(() => {});
-      return c.json(publicAccount(account), 200);
+      return c.json(withSyncStatus(publicAccount(account)), 200);
     },
     {
       onInvalid: async (c, _part, error) => {

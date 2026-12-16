@@ -1,5 +1,6 @@
 // Error text extraction and classification (SPEC.md rules 22-25, 77, 79).
 
+import type { SyncErrorReason } from '@plimail/contract';
 import { scrubEmails } from '@plimail/core';
 import type { AccountErrorCode } from '../events/events.ts';
 
@@ -169,6 +170,32 @@ export function classifyAccountError(
   }
   if (!oauth && isAuthFailure(text)) return { code: 'auth_failed', text };
   return { code: 'connection', text };
+}
+
+const TLS_FAILURE =
+  /certificate|self[- ]signed|\bTLS\b|\bSSL\b|ERR_SSL|ERR_TLS|wrong version number|EPROTO|altnames|handshake|CERT_|UNABLE_TO_(GET|VERIFY)/i;
+const TIMEOUT = /ETIMEDOUT|ESOCKETTIMEDOUT|timed out|timeout/i;
+const UNREACHABLE =
+  /ENOTFOUND|EAI_AGAIN|EAI_NONAME|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|EHOSTDOWN|getaddrinfo/i;
+const CONNECTION_LOST =
+  /ECONNRESET|EPIPE|ECONNABORTED|socket hang up|connection (closed|reset|lost)|unexpected close|closed unexpectedly/i;
+
+/**
+ * The account's error as one of the fixed `SyncErrorReason` codes the accounts contract shows, from its
+ * stored code and the error text, first match wins: the code's own reason (sign-in problems), a login the
+ * server refused, then TLS, a timeout, an unreachable host, a dropped connection, a busy server.
+ */
+export function syncErrorReason(code: string | null | undefined, text: string): SyncErrorReason {
+  if (code === 'ms_imap_disabled_personal' || code === 'ms_imap_disabled_work') return 'imap_disabled';
+  if (code === 'oauth_reauth') return 'oauth_sign_in';
+  if (code === 'oauth_app_config') return 'oauth_app';
+  if (code === 'auth_failed' || isAuthFailure(text)) return 'auth_refused';
+  if (TLS_FAILURE.test(text)) return 'tls';
+  if (TIMEOUT.test(text)) return 'timeout';
+  if (UNREACHABLE.test(text)) return 'unreachable';
+  if (CONNECTION_LOST.test(text)) return 'connection_lost';
+  if (isConnectionRefusal(text)) return 'server_busy';
+  return 'unknown';
 }
 
 /** Connect-level failure classes that drive the ladders. */

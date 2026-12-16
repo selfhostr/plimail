@@ -120,6 +120,8 @@ type Run = {
   lastSyncAt: number | null;
   lastError: string | null;
   lastErrorKey: string | null;
+  lastErrorCode: string | null;
+  lastErrorAt: number | null;
   problem: string | null;
   failures: number;
   startedAt: number;
@@ -236,6 +238,8 @@ export class JmapMailEngine implements MailEngine {
       lastSyncAt: null,
       lastError: null,
       lastErrorKey: null,
+      lastErrorCode: null,
+      lastErrorAt: null,
       problem: null,
       failures: 0,
       startedAt: this.now(),
@@ -259,6 +263,8 @@ export class JmapMailEngine implements MailEngine {
       lastSyncAt: null,
       lastError: message,
       lastErrorKey: null,
+      lastErrorCode: null,
+      lastErrorAt: this.now(),
       problem: message,
       failures: 1,
       startedAt: this.now(),
@@ -334,6 +340,8 @@ export class JmapMailEngine implements MailEngine {
       const hadError = run.lastError !== null;
       run.lastError = null;
       run.lastErrorKey = null;
+      run.lastErrorCode = null;
+      run.lastErrorAt = null;
       await store.stampSync(this.db, accountId);
       if (hadError || !run.everSynced) {
         await store.recordSyncError(this.db, accountId, null, null);
@@ -349,6 +357,8 @@ export class JmapMailEngine implements MailEngine {
       const code = err instanceof JmapAuthError ? 'auth_failed' : 'connection';
       const message = `JMAP: ${(err as Error).message ?? String(err)}`;
       run.lastError = message;
+      run.lastErrorCode = code;
+      run.lastErrorAt = this.now();
       run.problem = `JMAP sync failed: ${message}`;
       this.log.warn({ err, accountId, failures: run.failures }, 'JMAP sync failed');
       await store.recordSyncError(this.db, accountId, message, code).catch(() => {});
@@ -801,7 +811,8 @@ export class JmapMailEngine implements MailEngine {
 
   async reloadSyncSelection(_accountId: string): Promise<void> {}
 
-  health(accountId: string): AccountHealth {
+  /** `lastErrorCode`, `lastErrorAt`: beyond AccountHealth, for the accounts contract's `sync_status`. */
+  health(accountId: string): AccountHealth & { lastErrorCode: string | null; lastErrorAt: string | null } {
     const run = this.runs.get(accountId);
     const now = this.now();
     if (!run) {
@@ -811,6 +822,8 @@ export class JmapMailEngine implements MailEngine {
         mode: null,
         lastSyncAt: null,
         lastError: null,
+        lastErrorCode: null,
+        lastErrorAt: null,
         cooldownUntil: null,
         state: 'stopped',
         problem: null,
@@ -829,6 +842,8 @@ export class JmapMailEngine implements MailEngine {
       mode: run.connected ? 'poll' : null,
       lastSyncAt: run.lastSyncAt === null ? null : new Date(run.lastSyncAt).toISOString(),
       lastError: run.lastError,
+      lastErrorCode: run.lastErrorCode,
+      lastErrorAt: run.lastErrorAt === null ? null : new Date(run.lastErrorAt).toISOString(),
       cooldownUntil: run.cooldownUntil === null ? null : new Date(run.cooldownUntil).toISOString(),
       state: run.state,
       problem,

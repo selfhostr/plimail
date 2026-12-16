@@ -47,6 +47,51 @@ export const AccountAlias = z.object({
   created_at: z.string(),
 });
 
+/**
+ * Why the last sync of an account failed, as a fixed code with a fixed English message
+ * (`SYNC_ERROR_MESSAGES`): never the server's text, so it carries no address, login or password.
+ */
+export const SyncErrorReason = z.enum([
+  'auth_refused',
+  'oauth_sign_in',
+  'oauth_app',
+  'imap_disabled',
+  'unreachable',
+  'connection_lost',
+  'timeout',
+  'tls',
+  'server_busy',
+  'unknown',
+]);
+export type SyncErrorReason = z.infer<typeof SyncErrorReason>;
+
+export const SYNC_ERROR_MESSAGES: Record<SyncErrorReason, string> = {
+  auth_refused: 'The server refused the login: check the user name and password.',
+  oauth_sign_in: 'The sign-in with the provider no longer works: sign in again.',
+  oauth_app: 'The provider refused the app itself: an administrator must fix its configuration.',
+  imap_disabled: 'The provider accepted the sign-in but IMAP access is turned off for this mailbox.',
+  unreachable: 'The server could not be reached: unknown host, connection refused or network unreachable.',
+  connection_lost: 'The connection to the server was closed or reset.',
+  timeout: 'The server did not answer in time.',
+  tls: 'The secure connection failed: TLS certificate or protocol error.',
+  server_busy: 'The server refused the connection for now: too many connections or a rate limit.',
+  unknown: 'The sync failed for another reason.',
+};
+
+/**
+ * The engine's live view of the account's sync, kept in memory (empty again after a restart until the engine
+ * has tried). `last_success_at`: the last successful sync (the stored `last_sync` until the engine has one).
+ * `last_error_reason` and `last_error_message` are null or set together (`last_error_at` is null when the
+ * engine does not know when); they clear at the next successful sync.
+ */
+export const AccountSyncStatus = z.object({
+  last_success_at: z.string().nullable(),
+  last_error_at: z.string().nullable(),
+  last_error_reason: SyncErrorReason.nullable(),
+  last_error_message: z.string().nullable(),
+});
+export type AccountSyncStatus = z.infer<typeof AccountSyncStatus>;
+
 /** What the API returns of an account: never a password nor an OAuth token. */
 export const Account = z.object({
   id: uuid,
@@ -90,6 +135,8 @@ export const Account = z.object({
    * (`accounts.sendVerification`, `accounts.confirmVerification`). Absent from the old backend.
    */
   verified: z.boolean().optional(),
+  /** Live sync state, see `AccountSyncStatus`: on `GET /api/accounts` and the single-account answers. */
+  sync_status: AccountSyncStatus.optional(),
 });
 
 export const NotificationFoldersBody = z.object({

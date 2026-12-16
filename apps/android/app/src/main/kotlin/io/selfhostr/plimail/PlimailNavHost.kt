@@ -154,7 +154,7 @@ fun PlimailNavHost(
                 onScanQr = { navController.navigate(QrScanDestination) },
                 onTab = onTab,
             )
-            assistantGraph(onTab = onTab, onOpenMessage = { navController.navigateToRead(it) })
+            assistantGraph(onBack = { navController.popBackStack() }, onOpenMessage = { navController.navigateToRead(it) })
             mailReadGraph(
                 onBack = { navController.popBackStack() },
                 // The reader's modes have the same names as the composer's.

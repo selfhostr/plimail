@@ -35,8 +35,17 @@
     <string name="assistant_mail_translate">Traduire</string>
     <string name="assistant_mail_ask_title">Poser une question sur ce mail</string>
     <string name="assistant_mail_question">Votre question</string>
-    <string name="assistant_mail_ask">Demander</string>
+    <string name="assistant_mail_ask">Envoyer</string>
     <string name="assistant_mail_open_compose">Ouvrir dans l\'éditeur</string>
     <string name="assistant_mail_copy">Copier</string>
     <string name="assistant_mail_retry">Recommencer</string>
+    <string name="assistant_mail_tasks">Extraire les tâches</string>
+    <string name="assistant_mail_event">Ajouter à l\'agenda</string>
+    <string name="assistant_mail_ok">OK</string>
+    <string name="assistant_mail_actions">Actions</string>
+    <string name="assistant_mail_thinking">L\'assistant réfléchit…</string>
+    <string name="assistant_mail_no_tasks">Aucune tâche trouvée dans ce mail.</string>
+    <string name="assistant_mail_no_event">Ce mail ne mentionne aucun rendez-vous.</string>
+    <string name="assistant_mail_due">Pour le %1$s</string>
+    <string name="assistant_back">Retour</string>
 </resources>

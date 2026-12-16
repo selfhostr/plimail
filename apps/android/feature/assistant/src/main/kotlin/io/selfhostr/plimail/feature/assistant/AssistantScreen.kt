@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -47,8 +48,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.api.models.AiConversationSummary
 import io.selfhostr.plimail.api.models.AiFoundMessage
 import io.selfhostr.plimail.core.designsystem.FontSize
-import io.selfhostr.plimail.core.designsystem.MainTab
-import io.selfhostr.plimail.core.designsystem.MainTabBar
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Radius
 import io.selfhostr.plimail.core.designsystem.Size
@@ -73,7 +72,7 @@ interface AssistantActions {
 }
 
 @Composable
-fun AssistantRoute(onTab: (MainTab) -> Unit, onOpenMessage: (String) -> Unit, viewModel: AssistantViewModel = hiltViewModel()) {
+fun AssistantRoute(onBack: () -> Unit, onOpenMessage: (String) -> Unit, viewModel: AssistantViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val actions = object : AssistantActions {
         override fun setDraft(text: String) = viewModel.setDraft(text)
@@ -90,19 +89,19 @@ fun AssistantRoute(onTab: (MainTab) -> Unit, onOpenMessage: (String) -> Unit, vi
         override fun deleteAll() = viewModel.deleteAll()
         override fun openMessage(id: String) = onOpenMessage(id)
     }
-    AssistantScreen(state, actions, onTab)
+    AssistantScreen(state, actions, onBack)
 }
 
+/** The assistant, a page of its own (iOS `AIView`): no tab bar, a back arrow. */
 @Composable
-fun AssistantScreen(state: AssistantUiState, actions: AssistantActions, onTab: (MainTab) -> Unit = {}) {
+fun AssistantScreen(state: AssistantUiState, actions: AssistantActions, onBack: () -> Unit = {}) {
     val colors = PlimailTheme.colors
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
             val history = state.history
-            Box(modifier = Modifier.weight(1f).fillMaxWidth().imePadding()) {
-                if (history != null) History(history, actions) else Chat(state, actions)
+            Box(modifier = Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().imePadding()) {
+                if (history != null) History(history, actions) else Chat(state, actions, onBack)
             }
-            MainTabBar(selected = MainTab.Assistant, onSelect = onTab)
         }
     }
     state.history?.takeIf { it.confirmDeleteAll }?.let {
@@ -118,11 +117,16 @@ fun AssistantScreen(state: AssistantUiState, actions: AssistantActions, onTab: (
 }
 
 @Composable
-private fun Header(title: String, content: @Composable () -> Unit) {
+private fun Header(title: String, onBack: (() -> Unit)? = null, content: @Composable () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = Space.s8, end = Space.s4, top = Space.s6, bottom = Space.s4),
+        modifier = Modifier.fillMaxWidth().padding(start = if (onBack != null) Space.s2 else Space.s8, end = Space.s4, top = Space.s6, bottom = Space.s4),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (onBack != null) {
+            IconButton(onClick = onBack, modifier = Modifier.size(Size.touch)) {
+                Icon(Symbols.ArrowBack, contentDescription = stringResource(R.string.assistant_back), tint = PlimailTheme.colors.ink, modifier = Modifier.size(24.dp))
+            }
+        }
         Text(
             title,
             modifier = Modifier.weight(1f).semantics { heading() },
@@ -135,10 +139,10 @@ private fun Header(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Chat(state: AssistantUiState, actions: AssistantActions) {
+private fun Chat(state: AssistantUiState, actions: AssistantActions, onBack: () -> Unit) {
     val colors = PlimailTheme.colors
     Column(modifier = Modifier.fillMaxSize()) {
-        Header(stringResource(R.string.assistant_title)) {
+        Header(stringResource(R.string.assistant_title), onBack) {
             TextButton(onClick = actions::openHistory, modifier = Modifier.heightIn(min = Size.touch)) {
                 Text(stringResource(R.string.assistant_history), color = colors.ink)
             }

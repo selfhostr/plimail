@@ -138,9 +138,13 @@ struct AccountFormView: View {
                     TextField("Serveur", text: $form.smtpHost)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                     TextField("Port", text: $smtpPortText).keyboardType(.numberPad)
-                    Picker("Sécurité", selection: $form.smtpSecurity) {
-                        Text("SSL/TLS").tag("SSL")
-                        Text("STARTTLS").tag("STARTTLS")
+                    HStack {
+                        Text("Sécurité")
+                        Spacer(minLength: 8)
+                        ThemedPicker(
+                            title: String(localized: "Sécurité"), selection: $form.smtpSecurity,
+                            options: [("SSL", "SSL/TLS"), ("STARTTLS", "STARTTLS")],
+                            identifier: "smtpSecurityPicker")
                     }
                     TextField("Identifiant SMTP (si différent)", text: $form.smtpUser)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()

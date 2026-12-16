@@ -62,7 +62,8 @@ final class AppModel {
         self.store = store
         widgetsHideContent = WidgetPrivacy.hidesContent(in: defaults)
         if ProcessInfo.processInfo.arguments.contains("-reset") {
-            for key in [Self.serverKey, Self.refreshedKey, Self.leftKey] { defaults.removeObject(forKey: key) }
+            // The tab of the last run too: a test that ended on the Agenda must not start the next one there.
+            for key in [Self.serverKey, Self.refreshedKey, Self.leftKey, "startTab"] { defaults.removeObject(forKey: key) }
             store.save(nil)
             MailCache.purge(root: MailCache.root)
             WidgetFeed.shared.clear()

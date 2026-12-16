@@ -97,7 +97,7 @@ class ReadViewModel @Inject constructor(
                     // The newest mail on top, as the web lists a conversation.
                     ?.sortedWith(compareByDescending { it.date ?: Instant.MIN })
                     ?: listOf(detail)
-                _state.update { it.copy(loading = false, thread = thread, expanded = setOf(messageId)) }
+                _state.update { it.copy(loading = false, thread = thread) }
                 loadBody(messageId)
                 markRead(messageId)
             } catch (e: CancellationException) {
@@ -108,20 +108,16 @@ class ReadViewModel @Inject constructor(
         }
     }
 
-    /** Folds or unfolds a message of the thread; the opened one stays open. */
-    fun toggleExpanded(id: String) {
-        if (id == messageId) return
-        val open = id !in _state.value.expanded
-        _state.update { it.copy(expanded = if (open) it.expanded + id else it.expanded - id) }
-        if (open) {
-            if (_state.value.bodies[id] !is BodyState.Ready) loadBody(id)
-            markRead(id)
-        }
+    /** Shows another mail of the conversation (iOS `ThreadStrip`): its body loads and it is marked read. */
+    fun select(id: String) {
+        if (_state.value.thread.none { it.id == id }) return
+        _state.update { it.copy(selected = id.takeIf { id != messageId }) }
+        if (_state.value.bodies[id] !is BodyState.Ready) loadBody(id)
+        markRead(id)
     }
 
-    fun toggleDetails(id: String) = _state.update {
-        it.copy(detailsOpen = if (id in it.detailsOpen) it.detailsOpen - id else it.detailsOpen + id)
-    }
+    /** The mail on screen, which "Répondre" answers. */
+    private val shownId: String get() = _state.value.shown?.id ?: messageId
 
     fun retryBody(id: String) = loadBody(id)
 
@@ -415,12 +411,12 @@ class ReadViewModel @Inject constructor(
     }
 
     fun compose(mode: ComposeMode) {
-        _events.trySend(ReadEvent.Compose(mode, messageId))
+        _events.trySend(ReadEvent.Compose(mode, shownId))
     }
 
     /** "Ouvrir dans l'éditeur" of the assistant: a reply to this message that opens with [text]. */
     fun replyWith(text: String) {
-        _events.trySend(ReadEvent.Compose(ComposeMode.Reply, messageId, text))
+        _events.trySend(ReadEvent.Compose(ComposeMode.Reply, shownId, text))
     }
 
     /** A link touched in a body: only web, mail and phone links, and only after the user confirms. */

@@ -1,11 +1,9 @@
 package io.selfhostr.plimail.feature.mailread
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -33,8 +32,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -52,37 +49,40 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.LabelChips
 import io.selfhostr.plimail.core.designsystem.LabelPickerSheet
-import io.selfhostr.plimail.core.designsystem.Size
-import io.selfhostr.plimail.core.designsystem.Symbols
-import io.selfhostr.plimail.core.designsystem.FontSize
+import io.selfhostr.plimail.core.designsystem.LocalAssistantAvailable
 import io.selfhostr.plimail.core.designsystem.PlimailIcons
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
-import io.selfhostr.plimail.core.designsystem.LocalAssistantAvailable
 import io.selfhostr.plimail.core.designsystem.PrimaryButton
-import io.selfhostr.plimail.feature.assistant.MailAssistantSheet
-import io.selfhostr.plimail.core.designsystem.Radius
 import io.selfhostr.plimail.core.designsystem.Space
+import io.selfhostr.plimail.feature.assistant.MailAssistantSheet
 
 /** What the reader can do; the ViewModel in the app, no-ops in screenshot tests. */
 interface ReadActions {
     fun back() {}
     fun retry() {}
-    fun toggleExpanded(id: String) {}
-    fun toggleDetails(id: String) {}
+
+    /** Shows another mail of the conversation. */
+    fun select(id: String) {}
     fun retryBody(id: String) {}
     fun showImages(id: String) {}
     fun openAttachment(id: String, attachment: Attachment) {}
@@ -124,13 +124,15 @@ val PlainBodyRenderer: BodyRenderer = { _, body ->
     )
 }
 
-/** The reader of the mobile mockup Read: top bar, subject, the thread, the action bar. */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * The reader (iOS `ReadView`): no app bar, a 52 dp top line (back, the sender's avatar, name and "À mailbox · time",
+ * the assistant), then De / À / Cc with their addresses, the subject, the conversation, the labels, the attachments,
+ * the images banner and the body; the action bar at the bottom (archive, delete, move, reply, more).
+ */
 @Composable
 fun ReadScreen(state: ReadUiState, actions: ReadActions, renderBody: BodyRenderer = PlainBodyRenderer) {
     val colors = PlimailTheme.colors
     val snackbar = remember { SnackbarHostState() }
-    var moreOpen by rememberSaveable { mutableStateOf(false) }
     var assistantOpen by rememberSaveable { mutableStateOf(false) }
     val noticeText = state.notice?.let { stringResource(it.text()) }
     LaunchedEffect(state.notice) {
@@ -140,46 +142,45 @@ fun ReadScreen(state: ReadUiState, actions: ReadActions, renderBody: BodyRendere
         }
     }
     val message = state.message
+    val shown = state.shown
+    val assistant = LocalAssistantAvailable.current
     Scaffold(
         containerColor = colors.canvas,
         snackbarHost = { SnackbarHost(snackbar) },
-        topBar = { TopBar(actions, showMore = message != null, onMore = { moreOpen = true }) },
-        bottomBar = { if (message != null) ActionBar(enabled = !state.busy, actions, onMore = { moreOpen = true }) },
+        topBar = { Header(shown, actions, onAssistant = if (assistant && shown != null) ({ assistantOpen = true }) else null) },
+        bottomBar = {
+            if (message != null) {
+                ActionBar(message, enabled = !state.busy, assistant = assistant, actions, onAssistant = { assistantOpen = true })
+            }
+        },
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             when {
                 state.loading -> Loading(Modifier.align(Alignment.Center))
-                state.error != null || message == null -> ErrorPane(state.error ?: ReadError.Unknown, actions::retry)
+                state.error != null || message == null || shown == null -> ErrorPane(state.error ?: ReadError.Unknown, actions::retry)
                 else -> Column(
-                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = Space.s8, end = Space.s8, top = Space.s2, bottom = Space.s8),
-                    verticalArrangement = Arrangement.spacedBy(Space.s7),
+                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                        .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
+                    Participants(shown)
                     Text(
-                        message.subject?.takeIf { it.isNotBlank() } ?: stringResource(R.string.read_no_subject),
+                        shown.subject?.takeIf { it.isNotBlank() } ?: message.subject?.takeIf { it.isNotBlank() } ?: stringResource(R.string.read_no_subject),
                         modifier = Modifier.semantics { heading() },
-                        style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold, lineHeight = 27.5.sp),
+                        style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold, lineHeight = 27.sp),
                         color = colors.ink,
                     )
+                    if (state.thread.size > 1) ThreadStrip(state.thread, shown.id, actions::select)
                     LabelChips(state.messageLabels)
-                    state.thread.forEachIndexed { index, item ->
-                        if (index > 0) HorizontalDivider(color = colors.line)
-                        if (item.id in state.expanded) {
-                            MessageBlock(item, state, actions, renderBody, focused = item.id == state.messageId)
-                        } else {
-                            FoldedMessage(item, onClick = { actions.toggleExpanded(item.id) })
-                        }
-                    }
+                    MessageContent(shown, state, actions, renderBody)
                 }
             }
         }
     }
 
-    if (moreOpen && message != null) {
-        MoreSheet(message, onDismiss = { moreOpen = false }, onAssistant = { moreOpen = false; assistantOpen = true }, actions = actions)
-    }
-    if (assistantOpen && message != null) {
+    if (assistantOpen && shown != null) {
         MailAssistantSheet(
-            messageId = message.id,
+            messageId = shown.id,
             onReply = { assistantOpen = false; actions.replyWith(it) },
             onDismiss = { assistantOpen = false },
         )
@@ -227,28 +228,115 @@ private fun ReadError.text() = when (this) {
     ReadError.Unknown -> R.string.read_error_unknown
 }
 
+/** The top line, 52 dp: back, the sender's avatar, name and "À mailbox · time", and the assistant's sparkles. */
 @Composable
-private fun TopBar(actions: ReadActions, showMore: Boolean, onMore: () -> Unit) {
+private fun Header(message: ReaderMessage?, actions: ReadActions, onAssistant: (() -> Unit)?) {
     val colors = PlimailTheme.colors
     Row(
-        modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(start = 6.dp, end = 6.dp, top = Space.s2, bottom = Space.s2),
+        modifier = Modifier.fillMaxWidth().background(colors.canvas).statusBarsPadding().height(52.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.heightIn(min = Size.touch).clip(RoundedCornerShape(Radius.control))
-                .clickable(role = Role.Button, onClick = actions::back).padding(horizontal = Space.s4),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.s1),
-        ) {
-            Icon(PlimailIcons.Back, contentDescription = null, tint = colors.info, modifier = Modifier.size(22.dp))
-            Text(stringResource(R.string.read_back), color = colors.info, style = TextStyle(fontSize = FontSize.input))
+        val back = stringResource(R.string.read_back)
+        Box(
+            Modifier.padding(start = 2.dp).size(48.dp).clickable(role = Role.Button, onClick = actions::back)
+                .semantics { contentDescription = back },
+            contentAlignment = Alignment.Center,
+        ) { Icon(ReadIcons.Back, contentDescription = null, tint = colors.ink, modifier = Modifier.size(22.dp)) }
+        if (message != null) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Avatar(message)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        message.senderLabel.ifEmpty { stringResource(R.string.read_unknown_sender) },
+                        style = TextStyle(fontSize = FontSize.lg, fontWeight = FontWeight.SemiBold),
+                        color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    val line = recipientsLine(message)
+                    if (line.isNotEmpty()) {
+                        Text(line, style = TextStyle(fontSize = FontSize.md), color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+        } else {
+            Spacer(Modifier.weight(1f))
         }
-        Spacer(Modifier.weight(1f))
-        if (showMore) {
-            IconButton(onClick = onMore, modifier = Modifier.size(Size.touch)) {
-                Icon(ReadIcons.More, contentDescription = stringResource(R.string.read_more), tint = colors.ink, modifier = Modifier.size(20.dp))
+        if (onAssistant != null) {
+            val label = stringResource(R.string.read_action_assistant)
+            Box(
+                Modifier.padding(end = 6.dp).size(48.dp).clickable(role = Role.Button, onClick = onAssistant)
+                    .semantics { contentDescription = label },
+                contentAlignment = Alignment.Center,
+            ) { Icon(PlimailIcons.Sparkles, contentDescription = null, tint = colors.ink, modifier = Modifier.size(24.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun Avatar(message: ReaderMessage) {
+    val initial = message.senderLabel.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "?"
+    Box(
+        modifier = Modifier.size(40.dp).clip(CircleShape).background(PlimailTheme.colors.selected),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(initial, color = PlimailTheme.colors.ink, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
+    }
+}
+
+/** "À Perso · aujourd'hui 10:42": never "moi", the mailbox that received the mail says more. */
+@Composable
+private fun recipientsLine(message: ReaderMessage): String {
+    val names = recipientNames(message)
+    val to = if (names.isEmpty()) null else stringResource(R.string.read_to_one, names.joinToString(", "))
+    val date = message.date?.let { readDate(it) }
+    return listOfNotNull(to, date).joinToString(" · ")
+}
+
+@Composable
+private fun readDate(instant: java.time.Instant): String {
+    val w = readWhen(instant, LocalReadClock.current)
+    return when (w.day) {
+        Day.Today -> stringResource(R.string.read_today, w.time)
+        Day.Yesterday -> stringResource(R.string.read_yesterday, w.time)
+        Day.Other -> stringResource(R.string.read_on_day, w.date, w.time)
+    }
+}
+
+/**
+ * Always shown: the name alone cannot tell two people apart, nor stop a display name from passing for someone
+ * else's, so the sender, the recipients and the copies each carry their address.
+ */
+@Composable
+private fun Participants(message: ReaderMessage) {
+    val email = message.fromEmail.orEmpty()
+    val hasAddress = email.isNotEmpty() && !email.equals(message.senderLabel, ignoreCase = true)
+    if (!hasAddress && message.to.isEmpty() && message.cc.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (hasAddress) ParticipantLine(stringResource(R.string.read_header_from), listOf(Address(message.fromName.orEmpty(), email)))
+        if (message.to.isNotEmpty()) ParticipantLine(stringResource(R.string.read_header_to), message.to)
+        if (message.cc.isNotEmpty()) ParticipantLine(stringResource(R.string.read_header_cc), message.cc)
+    }
+}
+
+/** "À  Anna Rey <anna@example.ch>, bob@x.ch": the name, then its address in the quieter colour. */
+@Composable
+private fun ParticipantLine(label: String, people: List<Address>) {
+    val colors = PlimailTheme.colors
+    val text = buildAnnotatedString {
+        withStyle(SpanStyle(color = colors.ink2)) { append("$label  ") }
+        people.forEachIndexed { index, person ->
+            if (index > 0) withStyle(SpanStyle(color = colors.ink2)) { append(", ") }
+            val name = person.name.trim()
+            if (name.isEmpty()) {
+                withStyle(SpanStyle(color = colors.inkBody)) { append(person.email) }
+            } else {
+                withStyle(SpanStyle(color = colors.inkBody)) { append("$name ") }
+                withStyle(SpanStyle(color = colors.ink2)) { append("<${person.email}>") }
             }
         }
+    }
+    SelectionContainer {
+        Text(text, modifier = Modifier.fillMaxWidth(), style = TextStyle(fontSize = FontSize.md, lineHeight = 18.sp))
     }
 }
 
@@ -272,137 +360,41 @@ private fun ErrorPane(error: ReadError, onRetry: () -> Unit) {
     }
 }
 
+/** The attachments, the images banner and the body of the mail on screen. */
 @Composable
-private fun Avatar(message: ReaderMessage, size: Int) {
-    val initial = message.senderLabel.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "?"
-    Box(
-        modifier = Modifier.size(size.dp).clip(CircleShape).background(PlimailTheme.colors.selected),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(initial, color = PlimailTheme.colors.ink, style = TextStyle(fontSize = (size * 0.4).sp, fontWeight = FontWeight.SemiBold))
-    }
-}
-
-@Composable
-private fun whenText(message: ReaderMessage): String {
-    val date = message.date ?: return ""
-    val w = whenOf(date, LocalReadClock.current)
-    return when (w.day) {
-        Day.Today -> stringResource(R.string.read_today, w.time)
-        Day.Yesterday -> stringResource(R.string.read_yesterday, w.time)
-        Day.Other -> stringResource(R.string.read_on_day, w.date, w.time)
-    }
-}
-
-@Composable
-private fun recipientsText(message: ReaderMessage): String {
-    val all = message.to + message.cc
-    return when {
-        message.toMe -> stringResource(R.string.read_to_me)
-        all.isEmpty() -> stringResource(R.string.read_to_nobody)
-        all.size == 1 -> stringResource(R.string.read_to_one, all[0].label)
-        else -> stringResource(R.string.read_to_many, all[0].label, all.size - 1)
-    }
-}
-
-/** A message of the thread, open: who, when, the images banner, the body, the attachments. */
-@Composable
-private fun MessageBlock(message: ReaderMessage, state: ReadUiState, actions: ReadActions, renderBody: BodyRenderer, focused: Boolean) {
+private fun MessageContent(message: ReaderMessage, state: ReadUiState, actions: ReadActions, renderBody: BodyRenderer) {
     val colors = PlimailTheme.colors
-    val detailsOpen = message.id in state.detailsOpen
-    Column(verticalArrangement = Arrangement.spacedBy(Space.s7)) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(Space.s6),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = if (focused) Modifier else Modifier.clickable(role = Role.Button) { actions.toggleExpanded(message.id) },
-        ) {
-            Avatar(message, 40)
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s3)) {
-                    Text(
-                        message.senderLabel.ifEmpty { stringResource(R.string.read_unknown_sender) },
-                        modifier = Modifier.weight(1f, fill = false),
-                        style = TextStyle(fontSize = FontSize.lg, fontWeight = FontWeight.SemiBold),
-                        color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    if (message.isDraft) Text(stringResource(R.string.read_draft), color = colors.warningInk, style = TextStyle(fontSize = FontSize.sm))
-                    if (message.isStarred) {
-                        Icon(ReadIcons.Flag, contentDescription = stringResource(R.string.read_flagged), tint = colors.advisory, modifier = Modifier.size(16.dp))
+    when (val body = state.bodies[message.id]) {
+        null, BodyState.Loading -> Box(Modifier.fillMaxWidth().heightIn(min = 120.dp), contentAlignment = Alignment.Center) { Loading(Modifier) }
+        is BodyState.Failed -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val reason = body.error.takeIf { it == ReadError.Network || it == ReadError.ServerBusy }?.text() ?: R.string.read_body_failed
+            Text(stringResource(reason), color = colors.warningInk, style = TextStyle(fontSize = FontSize.base))
+            Text(
+                stringResource(R.string.read_retry),
+                modifier = Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { actions.retryBody(message.id) }.padding(vertical = 12.dp),
+                color = colors.info, style = TextStyle(fontSize = FontSize.lg, fontWeight = FontWeight.Medium),
+            )
+        }
+        is BodyState.Ready -> {
+            if (body.body.attachments.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    body.body.attachments.forEach { attachment ->
+                        val key = AttachmentKey(message.id, attachment.part)
+                        AttachmentRow(
+                            attachment, state.downloads[key], state.thumbnails[key],
+                            onShare = { actions.shareAttachment(message.id, attachment) },
+                            onOpen = { actions.openAttachment(message.id, attachment) },
+                        )
                     }
                 }
-                // The address is always shown (README: "expéditeur avec son adresse toujours visible").
-                if (!message.fromEmail.isNullOrBlank()) {
-                    Text(message.fromEmail, color = colors.ink2, style = TextStyle(fontSize = FontSize.md), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Row(
-                    modifier = Modifier.clip(RoundedCornerShape(Radius.chip)).clickable(role = Role.Button) { actions.toggleDetails(message.id) }
-                        .minimumInteractiveComponentSize(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Space.s1),
-                ) {
-                    val meta = listOf(recipientsText(message), whenText(message)).filter { it.isNotEmpty() }
-                    Text(
-                        if (meta.size == 2) stringResource(R.string.read_meta, meta[0], meta[1]) else meta.firstOrNull().orEmpty(),
-                        color = colors.ink2, style = TextStyle(fontSize = FontSize.md), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Icon(
-                        if (detailsOpen) ReadIcons.ChevronUp else ReadIcons.ChevronDown,
-                        contentDescription = stringResource(if (detailsOpen) R.string.read_hide_details else R.string.read_show_details),
-                        tint = colors.ink2, modifier = Modifier.size(16.dp),
-                    )
-                }
+            }
+            if (body.body.imagesHidden) ImagesBanner(blockedBySettings = body.body.remoteImagesRequested, onShow = { actions.showImages(message.id) })
+            if (body.body.html.isNullOrBlank() && body.body.text.isNullOrBlank()) {
+                Text(stringResource(R.string.read_empty_body), color = colors.ink2, style = TextStyle(fontSize = FontSize.base))
+            } else {
+                renderBody(message.id, body.body)
             }
         }
-        if (detailsOpen) Details(message)
-        when (val body = state.bodies[message.id]) {
-            null, BodyState.Loading -> Box(Modifier.fillMaxWidth().height(80.dp), contentAlignment = Alignment.Center) { Loading(Modifier) }
-            is BodyState.Failed -> Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-                Text(stringResource(body.error.takeIf { it == ReadError.Network || it == ReadError.ServerBusy }?.text() ?: R.string.read_body_failed), color = colors.inkSoft, style = TextStyle(fontSize = FontSize.base))
-                TextButton(onClick = { actions.retryBody(message.id) }) { Text(stringResource(R.string.read_retry), color = colors.info) }
-            }
-            is BodyState.Ready -> {
-                if (body.body.imagesHidden) ImagesBanner(blockedBySettings = body.body.remoteImagesRequested, onShow = { actions.showImages(message.id) })
-                if (body.body.html.isNullOrBlank() && body.body.text.isNullOrBlank()) {
-                    Text(stringResource(R.string.read_empty_body), color = colors.ink2, style = TextStyle(fontSize = FontSize.base))
-                } else {
-                    renderBody(message.id, body.body)
-                }
-                body.body.attachments.forEach { attachment ->
-                    val key = AttachmentKey(message.id, attachment.part)
-                    AttachmentRow(
-                        attachment, state.downloads[key], state.thumbnails[key],
-                        onLongClick = { actions.shareAttachment(message.id, attachment) },
-                    ) { actions.openAttachment(message.id, attachment) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Details(message: ReaderMessage) {
-    val colors = PlimailTheme.colors
-    Column(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.card)).background(colors.surface2).padding(Space.s6),
-        verticalArrangement = Arrangement.spacedBy(Space.s3),
-    ) {
-        val from = listOfNotNull(message.fromName?.takeIf { it.isNotBlank() }, message.fromEmail?.let { "<$it>" }).joinToString(" ")
-        DetailLine(stringResource(R.string.read_header_from), from)
-        if (message.to.isNotEmpty()) DetailLine(stringResource(R.string.read_header_to), message.to.joinToString(", ") { it.full() })
-        if (message.cc.isNotEmpty()) DetailLine(stringResource(R.string.read_header_cc), message.cc.joinToString(", ") { it.full() })
-        if (message.replyTo.isNotEmpty()) DetailLine(stringResource(R.string.read_header_reply_to), message.replyTo.joinToString(", ") { it.full() })
-        message.date?.let { DetailLine(stringResource(R.string.read_header_date), fullDate(it, LocalReadClock.current)) }
-    }
-}
-
-private fun Address.full() = if (name.isBlank()) email else "$name <$email>"
-
-@Composable
-private fun DetailLine(label: String, value: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
-        Text(label, modifier = Modifier.width(76.dp), color = PlimailTheme.colors.ink2, style = TextStyle(fontSize = FontSize.md))
-        Text(value, modifier = Modifier.weight(1f), color = PlimailTheme.colors.inkSoft, style = TextStyle(fontSize = FontSize.md))
     }
 }
 
@@ -410,24 +402,25 @@ private fun DetailLine(label: String, value: String) {
 private fun ImagesBanner(blockedBySettings: Boolean, onShow: () -> Unit) {
     val colors = PlimailTheme.colors
     Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.card)).background(colors.surface2)
-            .padding(start = Space.s6, end = Space.s6, top = Space.s5, bottom = Space.s5),
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surface2).padding(horizontal = 12.dp, vertical = 2.dp)
+            .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.s5),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(ReadIcons.Image, contentDescription = null, tint = colors.inkSoft, modifier = Modifier.size(18.dp))
+        Icon(ReadIcons.Image, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(18.dp))
         Text(
             stringResource(if (blockedBySettings) R.string.read_images_blocked else R.string.read_images_hidden),
-            modifier = Modifier.weight(1f), color = colors.inkSoft, style = TextStyle(fontSize = FontSize.md),
+            modifier = Modifier.weight(1f), color = colors.inkBody, style = TextStyle(fontSize = FontSize.md),
         )
         if (!blockedBySettings) {
             Box(
-                modifier = Modifier.heightIn(min = Size.touch).clickable(role = Role.Button, onClick = onShow),
+                modifier = Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onShow),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     stringResource(R.string.read_images_show),
-                    modifier = Modifier.clip(RoundedCornerShape(Radius.item)).background(colors.lineStrong).padding(horizontal = Space.s5, vertical = 7.dp),
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(colors.lineStrong).heightIn(min = 32.dp)
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
                     color = colors.ink, style = TextStyle(fontSize = FontSize.md, fontWeight = FontWeight.Medium),
                 )
             }
@@ -435,173 +428,221 @@ private fun ImagesBanner(blockedBySettings: Boolean, onShow: () -> Unit) {
     }
 }
 
+/** iOS `AttachmentRow`: a 52 dp card (badge, name, size) that opens the file, and the share button beside it. */
 @Composable
-private fun AttachmentRow(attachment: Attachment, download: DownloadState?, thumbnail: androidx.compose.ui.graphics.ImageBitmap?, onLongClick: () -> Unit, onClick: () -> Unit) {
+private fun AttachmentRow(attachment: Attachment, download: DownloadState?, thumbnail: ImageBitmap?, onShare: () -> Unit, onOpen: () -> Unit) {
     val colors = PlimailTheme.colors
-    val description = stringResource(
-        when (download) {
-            is DownloadState.Done -> R.string.read_attachment_open
-            is DownloadState.Running -> R.string.read_attachment_downloading
-            else -> R.string.read_attachment_download
+    val running = download is DownloadState.Running
+    val name = attachment.filename.ifEmpty { stringResource(R.string.read_attachment_unnamed) }
+    val (value, unit) = sizeParts(attachment.size)
+    val size = stringResource(
+        when (unit) {
+            SizeUnit.Bytes -> R.string.read_size_bytes
+            SizeUnit.Kilo -> R.string.read_size_kilo
+            SizeUnit.Mega -> R.string.read_size_mega
         },
-        attachment.filename,
+        value,
     )
-    Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.card)).border(BorderStroke(1.dp, colors.line), RoundedCornerShape(Radius.card))
-            .combinedClickable(
-                role = Role.Button, onClickLabel = description, onClick = onClick,
-                onLongClickLabel = stringResource(R.string.read_attachment_share), onLongClick = onLongClick,
-            ).padding(Space.s6),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.s6),
-    ) {
-        Box(
-            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(Radius.item))
-                .background(if (attachment.badge == "PDF") colors.warning.copy(alpha = 0.12f) else colors.surface2),
-            contentAlignment = Alignment.Center,
+    val description = stringResource(R.string.read_attachment_label, name, size)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.weight(1f).height(52.dp).clip(RoundedCornerShape(12.dp)).background(colors.surface2)
+                .border(1.dp, colors.line, RoundedCornerShape(12.dp))
+                .clickable(enabled = !running, role = Role.Button, onClickLabel = stringResource(R.string.read_attachment_open_hint), onClick = onOpen)
+                .semantics { contentDescription = description }
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (thumbnail != null) {
-                Image(thumbnail, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            } else {
+            val pdf = attachment.type == "application/pdf" || attachment.badge == "PDF"
+            Box(
+                modifier = Modifier.width(28.dp).height(32.dp).clip(RoundedCornerShape(4.dp))
+                    .background(if (pdf) colors.warning.copy(alpha = 0.12f) else colors.lineStrong),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (thumbnail != null) {
+                    Image(thumbnail, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                } else {
+                    Text(
+                        attachment.badge,
+                        color = if (pdf) colors.warningInk else colors.ink2,
+                        style = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                    )
+                }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(name, color = colors.ink, style = TextStyle(fontSize = FontSize.md), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                 Text(
-                    attachment.badge,
-                    color = if (attachment.badge == "PDF") colors.warningInk else colors.ink2,
-                    style = TextStyle(fontSize = FontSize.xs, fontWeight = FontWeight.SemiBold),
+                    if (download == DownloadState.Failed) stringResource(R.string.read_attachment_retry) else size,
+                    color = if (download == DownloadState.Failed) colors.warningInk else colors.ink2,
+                    style = TextStyle(fontSize = FontSize.sm), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
-            Text(attachment.filename, color = colors.ink, style = TextStyle(fontSize = FontSize.base), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val (value, unit) = sizeParts(attachment.size)
-            val size = stringResource(
-                when (unit) {
-                    SizeUnit.Bytes -> R.string.read_size_bytes
-                    SizeUnit.Kilo -> R.string.read_size_kilo
-                    SizeUnit.Mega -> R.string.read_size_mega
-                },
-                value,
-            )
-            Text(
-                if (download == DownloadState.Failed) stringResource(R.string.read_attachment_retry) else if (attachment.size > 0) size else "",
-                color = if (download == DownloadState.Failed) colors.warningInk else colors.ink2,
-                style = TextStyle(fontSize = FontSize.sm),
-            )
-        }
-        when (download) {
-            is DownloadState.Running -> if (download.progress != null) {
-                CircularProgressIndicator(progress = { download.progress }, modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = colors.ink2, trackColor = colors.line)
-            } else {
-                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = colors.ink2)
+            if (download is DownloadState.Running) {
+                val progress = download.progress
+                if (progress != null) {
+                    CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.ink2, trackColor = colors.line)
+                } else {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.ink2)
+                }
             }
-            is DownloadState.Done -> Unit
-            else -> Icon(ReadIcons.Download, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(20.dp))
+        }
+        val share = stringResource(R.string.read_attachment_share, name)
+        Box(
+            Modifier.size(48.dp).clickable(enabled = !running, role = Role.Button, onClick = onShare).semantics { contentDescription = share },
+            contentAlignment = Alignment.Center,
+        ) { Icon(ReadIcons.Share, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(22.dp)) }
+    }
+}
+
+/** iOS `ThreadStrip`: the mails of the conversation, four at first, the one on screen tinted. */
+@Composable
+private fun ThreadStrip(messages: List<ReaderMessage>, selected: String, onSelect: (String) -> Unit) {
+    val colors = PlimailTheme.colors
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val shown = if (expanded) messages else messages.take(THREAD_FOLDED)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surface2)) {
+        Text(
+            stringResource(R.string.read_thread_title, messages.size),
+            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp).semantics { heading() },
+            style = TextStyle(fontSize = FontSize.md, fontWeight = FontWeight.SemiBold), color = colors.ink2,
+        )
+        shown.forEach { message ->
+            val chosen = message.id == selected
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .background(if (chosen) colors.selected.copy(alpha = 0.5f) else androidx.compose.ui.graphics.Color.Transparent)
+                    .clickable(role = Role.Button) { onSelect(message.id) }
+                    .semantics { this.selected = chosen }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    Modifier.padding(top = 6.dp).size(8.dp).clip(CircleShape)
+                        .background(if (message.isRead) androidx.compose.ui.graphics.Color.Transparent else colors.info),
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            message.senderLabel.ifEmpty { stringResource(R.string.read_unknown_sender) },
+                            modifier = Modifier.weight(1f),
+                            style = TextStyle(fontSize = FontSize.base, fontWeight = if (message.isRead) FontWeight.Normal else FontWeight.SemiBold),
+                            color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        message.date?.let { Text(listDate(it), style = TextStyle(fontSize = FontSize.sm), color = colors.ink2, maxLines = 1) }
+                    }
+                    val snippet = if (message.isDraft) stringResource(R.string.read_draft) else message.snippet.orEmpty()
+                    if (snippet.isNotEmpty()) {
+                        Text(
+                            snippet, style = TextStyle(fontSize = FontSize.md),
+                            color = if (message.isDraft) colors.warningInk else colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+        if (messages.size > shown.size) {
+            Text(
+                stringResource(R.string.read_thread_show_all, messages.size),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { expanded = true }
+                    .padding(horizontal = 12.dp, vertical = 13.dp),
+                style = TextStyle(fontSize = FontSize.md, fontWeight = FontWeight.Medium), color = colors.info,
+            )
         }
     }
 }
 
-/** Another message of the thread, folded to one line: who, when, the start of it. */
+private const val THREAD_FOLDED = 4
+
+/** The date of a list row: the time today, else the day. */
 @Composable
-private fun FoldedMessage(message: ReaderMessage, onClick: () -> Unit) {
-    val colors = PlimailTheme.colors
-    Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick),
-        horizontalArrangement = Arrangement.spacedBy(Space.s6),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Avatar(message, 32)
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
-                Text(
-                    message.senderLabel.ifEmpty { stringResource(R.string.read_unknown_sender) },
-                    modifier = Modifier.weight(1f),
-                    style = TextStyle(fontSize = FontSize.base, fontWeight = if (message.isRead) FontWeight.Medium else FontWeight.SemiBold),
-                    color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                Text(whenText(message), color = colors.ink2, style = TextStyle(fontSize = FontSize.sm), maxLines = 1)
-            }
-            Text(
-                if (message.isDraft) stringResource(R.string.read_draft) else message.snippet.orEmpty(),
-                color = if (message.isDraft) colors.warningInk else colors.ink2,
-                style = TextStyle(fontSize = FontSize.md), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
+private fun listDate(instant: java.time.Instant): String {
+    val w = whenOf(instant, LocalReadClock.current)
+    return if (w.day == Day.Today) w.time else w.date
 }
 
+/** iOS action bar: five icons, their titles as accessibility labels; « Répondre » and « Plus » open a menu. */
 @Composable
-private fun ActionBar(enabled: Boolean, actions: ReadActions, onMore: () -> Unit) {
+private fun ActionBar(message: ReaderMessage, enabled: Boolean, assistant: Boolean, actions: ReadActions, onAssistant: () -> Unit) {
     val colors = PlimailTheme.colors
-    Column(modifier = Modifier.fillMaxWidth().background(colors.surface)) {
+    Column(modifier = Modifier.fillMaxWidth().background(colors.surfaceRaised)) {
         HorizontalDivider(color = colors.line)
-        Row(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Space.s6, vertical = Space.s3)) {
+        Row(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
             BarAction(ReadIcons.Archive, stringResource(R.string.read_action_archive), enabled, actions::archive)
             BarAction(ReadIcons.Delete, stringResource(R.string.read_action_delete), enabled, actions::delete)
             BarAction(ReadIcons.Move, stringResource(R.string.read_action_move), enabled, actions::openMove)
-            ReplyAction(actions)
-            BarAction(ReadIcons.MoreBar, stringResource(R.string.read_action_more), true, onMore)
+            ReplyAction(enabled, actions)
+            MoreAction(message, enabled, assistant, actions, onAssistant)
         }
     }
 }
 
-/** One « Répondre » (retour 92): a touch opens Répondre, Répondre à tous, Transférer, as Apple Mail. */
+/** One « Répondre » that offers the three answers, as Apple Mail does. */
 @Composable
-private fun RowScope.ReplyAction(actions: ReadActions) {
+private fun RowScope.ReplyAction(enabled: Boolean, actions: ReadActions) {
     var open by rememberSaveable { mutableStateOf(false) }
     Box(Modifier.weight(1f)) {
-        Row { BarAction(ReadIcons.Reply, stringResource(R.string.read_action_reply), true) { open = true } }
+        Row { BarAction(ReadIcons.Reply, stringResource(R.string.read_action_reply), enabled) { open = true } }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = PlimailTheme.colors.surfaceRaised) {
-            ReplyItem(ReadIcons.Reply, stringResource(R.string.read_action_reply)) { open = false; actions.compose(ComposeMode.Reply) }
-            ReplyItem(ReadIcons.ReplyAll, stringResource(R.string.read_action_reply_all)) { open = false; actions.compose(ComposeMode.ReplyAll) }
-            ReplyItem(ReadIcons.Forward, stringResource(R.string.read_action_forward)) { open = false; actions.compose(ComposeMode.Forward) }
+            MenuItem(ReadIcons.Reply, stringResource(R.string.read_action_reply)) { open = false; actions.compose(ComposeMode.Reply) }
+            MenuItem(ReadIcons.ReplyAll, stringResource(R.string.read_action_reply_all)) { open = false; actions.compose(ComposeMode.ReplyAll) }
+            MenuItem(ReadIcons.Forward, stringResource(R.string.read_action_forward)) { open = false; actions.compose(ComposeMode.Forward) }
+        }
+    }
+}
+
+/** « Plus »: unread, star, the assistant, labels, junk, unsubscribe, in the iOS order. */
+@Composable
+private fun RowScope.MoreAction(message: ReaderMessage, enabled: Boolean, assistant: Boolean, actions: ReadActions, onAssistant: () -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Box(Modifier.weight(1f)) {
+        Row { BarAction(ReadIcons.More, stringResource(R.string.read_action_more), enabled) { open = true } }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = PlimailTheme.colors.surfaceRaised) {
+            MenuItem(ReadIcons.Unread, stringResource(R.string.read_action_unread)) { open = false; actions.markUnread() }
+            MenuItem(ReadIcons.Star, stringResource(if (message.isStarred) R.string.read_action_unflag else R.string.read_action_flag)) {
+                open = false; actions.toggleFlag()
+            }
+            if (assistant) MenuItem(PlimailIcons.Sparkles, stringResource(R.string.read_action_assistant)) { open = false; onAssistant() }
+            MenuItem(ReadIcons.Labels, stringResource(R.string.read_action_labels)) { open = false; actions.openLabels() }
+            if (message.inJunk) {
+                MenuItem(ReadIcons.NotJunk, stringResource(R.string.read_action_not_spam)) { open = false; actions.markHam() }
+            } else {
+                MenuItem(ReadIcons.Junk, stringResource(R.string.read_action_spam)) { open = false; actions.markSpam() }
+            }
+            if (message.canUnsubscribe) {
+                MenuItem(
+                    ReadIcons.Unsubscribe,
+                    stringResource(if (message.unsubscribed) R.string.read_unsubscribed else R.string.read_action_unsubscribe),
+                    enabled = !message.unsubscribed,
+                ) { open = false; actions.askUnsubscribe() }
+            }
         }
     }
 }
 
 @Composable
-private fun ReplyItem(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun MenuItem(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     val colors = PlimailTheme.colors
     DropdownMenuItem(
         text = { Text(label, style = TextStyle(fontSize = FontSize.input), color = colors.ink) },
         leadingIcon = { Icon(icon, contentDescription = null, tint = colors.ink, modifier = Modifier.size(22.dp)) },
         onClick = onClick,
-        modifier = Modifier.heightIn(min = 48.dp),
+        enabled = enabled,
+        modifier = Modifier.heightIn(min = 48.dp).alpha(if (enabled) 1f else 0.5f),
     )
 }
 
+/** An icon alone, 22 dp in a 48 dp row; the title is its accessibility label. */
 @Composable
 private fun RowScope.BarAction(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
     val colors = PlimailTheme.colors
-    Column(
-        modifier = Modifier.weight(1f).heightIn(min = 50.dp).clip(RoundedCornerShape(Radius.block))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+    Box(
+        modifier = Modifier.weight(1f).heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = if (enabled) colors.ink else colors.ink3, modifier = Modifier.size(22.dp))
-        Text(label, color = colors.ink2, style = TextStyle(fontSize = FontSize.xs), maxLines = 1)
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun MoreSheet(message: ReaderMessage, onDismiss: () -> Unit, onAssistant: () -> Unit, actions: ReadActions) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = PlimailTheme.colors.surfaceRaised) {
-        Column(modifier = Modifier.navigationBarsPadding().padding(bottom = Space.s8)) {
-            SheetItem(ReadIcons.Flag, stringResource(if (message.isStarred) R.string.read_action_unflag else R.string.read_action_flag)) { onDismiss(); actions.toggleFlag() }
-            SheetItem(ReadIcons.Unread, stringResource(R.string.read_action_unread)) { onDismiss(); actions.markUnread() }
-            SheetItem(Symbols.Notes, stringResource(R.string.read_action_labels)) { onDismiss(); actions.openLabels() }
-            if (message.inJunk) {
-                SheetItem(Symbols.Inbox, stringResource(R.string.read_action_not_spam)) { onDismiss(); actions.markHam() }
-            } else {
-                SheetItem(ReadIcons.Junk, stringResource(R.string.read_action_spam)) { onDismiss(); actions.markSpam() }
-            }
-            if (message.canUnsubscribe) {
-                SheetItem(Symbols.Close, stringResource(if (message.unsubscribed) R.string.read_unsubscribed else R.string.read_action_unsubscribe), enabled = !message.unsubscribed) {
-                    onDismiss(); actions.askUnsubscribe()
-                }
-            }
-            if (LocalAssistantAvailable.current) SheetItem(ReadIcons.Assistant, stringResource(R.string.read_action_assistant), onClick = onAssistant)
-        }
+        Icon(icon, contentDescription = null, tint = if (enabled) colors.ink else colors.ink3, modifier = Modifier.size(24.dp))
     }
 }
 
@@ -649,9 +690,9 @@ private fun SheetNote(text: String) {
 }
 
 @Composable
-private fun SheetItem(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+private fun SheetItem(icon: ImageVector, label: String, onClick: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = Space.s8).alpha(if (enabled) 1f else 0.5f),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = Space.s8),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s7),
     ) {
@@ -659,4 +700,3 @@ private fun SheetItem(icon: ImageVector, label: String, enabled: Boolean = true,
         Text(label, color = PlimailTheme.colors.ink, style = TextStyle(fontSize = FontSize.input))
     }
 }
-

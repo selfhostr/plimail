@@ -137,7 +137,7 @@ class ReadViewModelTest {
     }
 
     @Test
-    fun `a thread lists the other messages folded, and opening one loads its body`() = runTest {
+    fun `a thread lists the other messages, and picking one shows it and loads its body`() = runTest {
         basics()
         routes["GET /api/mail/thread"] = json(200, """{"messages":[${threadItemJson(EARLIER, date = "2026-12-01T09:00:00.000Z")},${threadItemJson(MESSAGE, read = false)}]}""")
         routes["GET /api/mail/messages/$EARLIER/body"] = json(200, bodyJson(blocked = false, attachments = "[]"))
@@ -145,16 +145,21 @@ class ReadViewModelTest {
         val s = vm.ready()
         // The newest on top, whatever the order the server answered in.
         assertEquals(listOf(MESSAGE, EARLIER), s.thread.map { it.id })
-        assertEquals(setOf(MESSAGE), s.expanded)
+        assertEquals(MESSAGE, s.shown?.id)
         assertEquals("/api/mail/thread?id=%3Ct1%40exemple.ch%3E", routes.calls("GET /api/mail/thread").single().path)
 
-        vm.toggleExpanded(EARLIER)
+        vm.select(EARLIER)
         until { !(vm.state.value.bodies[EARLIER] !is BodyState.Ready) }
-        assertEquals(setOf(MESSAGE, EARLIER), vm.state.value.expanded)
+        assertEquals(EARLIER, vm.state.value.shown?.id)
         assertTrue(vm.state.value.bodies[EARLIER] is BodyState.Ready)
-        // The opened message never folds.
-        vm.toggleExpanded(MESSAGE)
-        assertTrue(MESSAGE in vm.state.value.expanded)
+        // "Répondre" answers the mail on screen.
+        vm.events.test {
+            vm.compose(ComposeMode.Reply)
+            assertEquals(ReadEvent.Compose(ComposeMode.Reply, EARLIER), awaitItem())
+        }
+        vm.select(MESSAGE)
+        assertEquals(null, vm.state.value.selected)
+        assertEquals(MESSAGE, vm.state.value.shown?.id)
     }
 
     @Test

@@ -18,7 +18,6 @@ internal data class When(val day: Day, val time: String, val date: String)
 private val time = DateTimeFormatter.ofPattern("HH:mm", Locale.FRENCH)
 private val sameYear = DateTimeFormatter.ofPattern("d MMM", Locale.FRENCH)
 private val otherYear = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.FRENCH)
-private val full = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.FRENCH)
 
 internal fun whenOf(instant: Instant, clock: Clock): When {
     val now = ZonedDateTime.now(clock)
@@ -32,7 +31,25 @@ internal fun whenOf(instant: Instant, clock: Clock): When {
     return When(day, time.format(at), date)
 }
 
-internal fun fullDate(instant: Instant, clock: Clock): String = full.format(instant.atZone(clock.zone))
+/** The day of the reader's line (iOS `readLabel`): an older day always carries its year ("3 déc. 2026"). */
+internal fun readWhen(instant: Instant, clock: Clock): When {
+    val w = whenOf(instant, clock)
+    return if (w.day == Day.Other) w.copy(date = otherYear.format(instant.atZone(clock.zone))) else w
+}
+
+/**
+ * "À Perso, Luc Favre" of the reader's top line: the recipients and copies by name, the user's own address said as
+ * the mailbox that received the mail (never "moi"), each name once. Null when there is no recipient.
+ */
+internal fun recipientNames(message: ReaderMessage): List<String> {
+    val names = mutableListOf<String>()
+    for (recipient in message.to + message.cc) {
+        val own = recipient.email.equals(message.accountEmail, ignoreCase = true)
+        val name = if (own) message.accountName.ifBlank { recipient.label } else recipient.label
+        if (name !in names) names += name
+    }
+    return names
+}
 
 internal enum class SizeUnit { Bytes, Kilo, Mega }
 

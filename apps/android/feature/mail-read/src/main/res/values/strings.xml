@@ -1,26 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
-    <string name="read_back">Courrier</string>
-    <string name="read_more">Plus d\'actions</string>
-    <string name="read_no_subject">(Sans objet)</string>
-    <string name="read_unknown_sender">(Expéditeur inconnu)</string>
+    <string name="read_back">Retour</string>
+    <string name="read_no_subject">(sans objet)</string>
+    <string name="read_unknown_sender">(expéditeur inconnu)</string>
     <string name="read_draft">Brouillon</string>
-    <string name="read_flagged">Suivi</string>
-    <string name="read_to_me">À moi</string>
-    <string name="read_to_nobody">Sans destinataire</string>
     <string name="read_to_one">À %1$s</string>
-    <string name="read_to_many">À %1$s et %2$d autres</string>
-    <string name="read_meta">%1$s · %2$s</string>
     <string name="read_today">aujourd\'hui %1$s</string>
     <string name="read_yesterday">hier %1$s</string>
     <string name="read_on_day">%1$s %2$s</string>
-    <string name="read_show_details">Afficher les détails</string>
-    <string name="read_hide_details">Masquer les détails</string>
     <string name="read_header_from">De</string>
     <string name="read_header_to">À</string>
     <string name="read_header_cc">Cc</string>
-    <string name="read_header_reply_to">Répondre à</string>
-    <string name="read_header_date">Date</string>
     <string name="read_images_hidden">Images masquées pour protéger votre vie privée.</string>
     <string name="read_images_blocked">Images masquées par vos réglages.</string>
     <string name="read_images_show">Afficher</string>
@@ -29,10 +19,7 @@
     <string name="read_size_bytes">%1$s o</string>
     <string name="read_size_kilo">%1$s ko</string>
     <string name="read_size_mega">%1$s Mo</string>
-    <string name="read_attachment_download">Télécharger %1$s</string>
-    <string name="read_attachment_share">Partager</string>
-    <string name="read_attachment_open">Ouvrir %1$s</string>
-    <string name="read_attachment_downloading">Téléchargement de %1$s</string>
+    <string name="read_attachment_share">Partager %1$s</string>
     <string name="read_attachment_retry">Le téléchargement a échoué. Touchez pour reprendre.</string>
     <string name="read_action_archive">Archiver</string>
     <string name="read_action_delete">Supprimer</string>
@@ -41,17 +28,17 @@
     <string name="read_action_more">Plus</string>
     <string name="read_action_reply_all">Répondre à tous</string>
     <string name="read_action_forward">Transférer</string>
-    <string name="read_action_flag">Suivre</string>
-    <string name="read_action_unflag">Ne plus suivre</string>
-    <string name="read_action_spam">Signaler comme indésirable</string>
+    <string name="read_action_flag">Étoile</string>
+    <string name="read_action_unflag">Retirer l\'étoile</string>
+    <string name="read_action_spam">Indésirable</string>
     <string name="read_action_labels">Étiquettes…</string>
-    <string name="read_action_not_spam">Pas un spam</string>
+    <string name="read_action_not_spam">Pas indésirable</string>
     <string name="read_action_unsubscribe">Se désabonner</string>
     <string name="read_unsubscribed">Désabonné</string>
     <string name="read_unsubscribe_title">Se désabonner de cette liste ?</string>
-    <string name="read_unsubscribe_text">L\'expéditeur sera prévenu que vous ne souhaitez plus recevoir ses messages.</string>
+    <string name="read_unsubscribe_text">L\'expéditeur sera prévenu que vous ne souhaitez plus recevoir ses mails.</string>
     <string name="read_action_assistant">Assistant</string>
-    <string name="read_action_unread">Marquer comme non lu</string>
+    <string name="read_action_unread">Marquer non lu</string>
     <string name="read_move_title">Déplacer vers</string>
     <string name="read_move_empty">Aucun autre dossier dans ce compte.</string>
     <string name="read_move_failed">Les dossiers n\'ont pas pu être chargés.</string>
@@ -85,4 +72,9 @@
     <string name="read_done_spam">Mail signalé comme indésirable.</string>
     <string name="read_done_moved">Mail déplacé.</string>
     <string name="read_done_unread">Mail marqué comme non lu.</string>
+    <string name="read_attachment_unnamed">Pièce jointe</string>
+    <string name="read_attachment_label">%1$s, %2$s</string>
+    <string name="read_attachment_open_hint">Ouvre la pièce jointe</string>
+    <string name="read_thread_title">Conversation · %1$d mails</string>
+    <string name="read_thread_show_all">Afficher les %1$d mails</string>
 </resources>

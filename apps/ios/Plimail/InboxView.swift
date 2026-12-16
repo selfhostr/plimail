@@ -106,6 +106,8 @@ struct InboxView: View {
     @State private var showingAI = false
     @State private var searching = false
     @State private var searchFilter = SearchFilter.all
+    /// Where the search looks; nil for the default of the list on screen (every folder of its account).
+    @State private var searchPlace: SearchPlace?
     @State private var recents = UserDefaults.standard.stringArray(forKey: "recentSearches") ?? []
     @FocusState private var searchFocused: Bool
     @State private var assistant = AIAvailability.shared
@@ -138,8 +140,19 @@ struct InboxView: View {
 
     private struct SearchKey: Equatable {
         let query: String
-        let scope: MailScope
+        let place: SearchPlace
     }
+
+    /// The account of the list on screen; nil for the unified list and a label, which span every account.
+    private var scopeAccountId: String? {
+        switch scope {
+        case .all, .label: nil
+        case .account(let id): id
+        case .mailbox(let mailbox): mailbox.accountId
+        }
+    }
+
+    private var effectivePlace: SearchPlace { searchPlace ?? .standard(accountId: scopeAccountId) }
 
     /// Every message loaded (search results aside).
     private var messages: [MessageSummary] {
@@ -192,7 +205,7 @@ struct InboxView: View {
         }
         .tint(Color.ink)
         .task(id: LoadKey(scope: scope, revision: store.revision)) { await load() }
-        .task(id: SearchKey(query: query, scope: scope)) { await search() }
+        .task(id: SearchKey(query: query, place: effectivePlace)) { await search() }
         .task(id: store.revision) { await store.loadLabels() }
         .sheet(isPresented: $labellingSelection) {
             let targets = selectedMessages
@@ -427,6 +440,7 @@ struct InboxView: View {
     private var searchChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                placeMenu
                 FilterChip(title: String(localized: "Toutes"), selected: searchFilter == .all) { searchFilter = .all }
                 FilterChip(title: String(localized: "Non lus"), selected: searchFilter == .unread) { searchFilter = .unread }
                 FilterChip(title: String(localized: "Pièces jointes"), selected: searchFilter == .attachments) {
@@ -442,11 +456,56 @@ struct InboxView: View {
         .contentMargins(.horizontal, 16, for: .scrollContent)
     }
 
+    /// "Dans : …": the folder open, every folder of its mailbox (the default), or every mailbox.
+    private var placeMenu: some View {
+        let place = effectivePlace
+        var places: [(SearchPlace, String)] = []
+        if case .mailbox(let mailbox) = scope {
+            places.append((.folder(accountId: mailbox.accountId, path: mailbox.path), String(localized: "Ce dossier : \(mailbox.title)")))
+        }
+        if let id = scopeAccountId {
+            let name = store.account(id)?.name ?? String(localized: "cette boîte mail")
+            places.append((.account(id), String(localized: "Toute la boîte mail \(name)")))
+        }
+        places.append((.everywhere, String(localized: "Toutes les boîtes mail")))
+        let title: String =
+            switch place {
+            case .folder(_, let path):
+                if case .mailbox(let mailbox) = scope, mailbox.path == path { mailbox.title } else { path }
+            case .account(let id): store.account(id)?.name ?? String(localized: "Boîte mail")
+            case .everywhere: String(localized: "Toutes les boîtes")
+            }
+        return Menu {
+            ForEach(places, id: \.0) { option, label in
+                Button {
+                    searchPlace = option
+                } label: {
+                    if option == place { Label(label, systemImage: "checkmark") } else { Text(label) }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text("Dans : \(title)").lineLimit(1)
+                Image(systemName: "chevron.down").plimailFont(10, weight: .semibold)
+            }
+            .plimailFont(13, weight: .semibold)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 32)
+            .foregroundStyle(Color.ink)
+            .overlay(Capsule().stroke(Color.lineStrong, lineWidth: 1))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(String(localized: "Rechercher dans : \(title)"))
+        .accessibilityIdentifier("searchPlaceMenu")
+    }
+
     private func closeSearch() {
         searchFocused = false
         searching = false
         query = ""
         searchFilter = .all
+        searchPlace = nil
     }
 
     /// The words searched for, newest first, kept on this phone.
@@ -1004,14 +1063,7 @@ struct InboxView: View {
         guard store.sample == nil else { return }
         do {
             try await Task.sleep(for: .milliseconds(350))
-            let found: [MessageSummary] =
-                switch scope {
-                case .all, .label: try await store.client.search(text)
-                case .account(let id): try await store.client.search(text, accountId: id)
-                case .mailbox(let mailbox):
-                    try await store.client.search(text, accountId: mailbox.accountId, mailboxPath: mailbox.path)
-                }
-            results = found
+            results = try await store.client.search(text, in: effectivePlace)
         } catch is CancellationError {
             return
         } catch PlimailError.rejected(let reason, _) where reason == "tooManyRequests" {

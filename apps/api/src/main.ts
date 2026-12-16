@@ -18,7 +18,13 @@ import { AuthPasswordVerifier } from './auth/passwordVerifier.ts';
 import { createAuthServices, EngineMailConnections } from './auth/services.ts';
 import { SIEVE_RETRY_MS, startAutoreplyResponder } from './autoreply/responder.ts';
 import { maintainSieve } from './autoreply/service.ts';
-import { ensureBaseSchema, openSchemaCheckDb, runSchemaCheck, SchemaRefusedError } from './baseline.ts';
+import {
+  ensureBaseSchema,
+  openSchemaCheckDb,
+  readOnly,
+  runSchemaCheck,
+  SchemaRefusedError,
+} from './baseline.ts';
 import {
   type BootConfig,
   BootConfigError,
@@ -32,6 +38,12 @@ import { SubscriptionRefresher, subscriptionDeps } from './calendar/subscription
 import { createCalendarServices } from './calendar/wire.ts';
 import { systemCategoryListDeps } from './categories/sources.ts';
 import { installCrashHandlers, installSignalHandlers } from './crash.ts';
+import {
+  encryptionKeyCheckDisabled,
+  keyVerdict,
+  runEncryptionKeyCheck,
+  sampleEncryptedValues,
+} from './encryptionKeyCheck.ts';
 import { type BootRun, enabledAccounts, startAccounts } from './engineBoot.ts';
 import { createEngineWithHooks, createWsHub, engineHostPolicy } from './engineWiring.ts';
 import type { AppDeps } from './env.ts';
@@ -96,6 +108,12 @@ if (checkMode) {
   let schemaCode: 0 | 1 = 1;
   try {
     schemaCode = await runSchemaCheck(checkDb, out);
+    // ops-security K1: the key has to open the data the database already holds.
+    if (schemaCode === 0) {
+      schemaCode = await readOnly(checkDb, (trx) =>
+        runEncryptionKeyCheck(trx, process.env, checked.encryptionKey, out),
+      );
+    }
   } catch (err) {
     out.stderr(`the database could not be read: ${(err as Error).message}`);
   }
@@ -125,6 +143,27 @@ try {
   const prefix = err instanceof SchemaRefusedError ? 'database schema refused' : 'base schema not applied';
   log.fatal({ err }, `${prefix}: ${(err as Error).message}`);
   process.exit(1);
+}
+// ops-security K1: before any migration or write, the key has to open what is stored. A wrong key would start
+// "fine", then fail every account one by one; sealPublicLinkTokens below would even encrypt under it.
+if (encryptionKeyCheckDisabled(process.env)) {
+  log.warn('encryption key check skipped (ENCRYPTION_KEY_CHECK_DISABLED)');
+} else {
+  let verdict: ReturnType<typeof keyVerdict> | undefined;
+  try {
+    verdict = keyVerdict(await sampleEncryptedValues(db, config.encryptionKey));
+  } catch (err) {
+    // The check could not read the database: say so, the start goes on (it is not a wrong key).
+    log.error({ err }, 'encryption key not checked');
+  }
+  if (verdict && !verdict.ok) {
+    log.fatal(verdict.error);
+    process.exit(1);
+  }
+  if (verdict?.ok) {
+    if (verdict.warning) log.warn(verdict.warning);
+    log.info(verdict.note);
+  }
 }
 try {
   await applyMigrations(db, { log });

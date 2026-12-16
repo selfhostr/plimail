@@ -21,6 +21,10 @@ export class FakeImap {
   msgs = new Map<number, Msg>();
   /** Replaces UID SEARCH ALL answers, to play a server that disagrees with itself. */
   searchAllOverride: (() => number[]) | null = null;
+  /** Replaces the EXISTS a SELECT reports, to play a server whose count disagrees with every UID read. */
+  existsOverride: number | null = null;
+  /** Makes a UID FETCH of every message (`1:*`) fail, as a server refusing it. */
+  refuseFetchAll = false;
   fetches = 0;
   downloads: number[] = [];
 
@@ -40,7 +44,7 @@ export class FakeImap {
         delimiter: '/',
         uidValidity: BigInt(self.uidValidity),
         uidNext: self.uidNext,
-        exists: self.msgs.size,
+        exists: self.existsOverride ?? self.msgs.size,
         flags: new Set(),
       };
       return mailbox;
@@ -87,7 +91,8 @@ export class FakeImap {
         query: { headers?: boolean; envelope?: boolean; bodyStructure?: boolean },
       ) {
         self.fetches++;
-        const r = parseUidSet(range);
+        if (range === '1:*' && self.refuseFetchAll) throw new Error('Command failed');
+        const r = parseUidSet(range, 0xffffffff);
         const out = [];
         for (const uid of uids()) {
           if (!rangesHas(r, uid)) continue;

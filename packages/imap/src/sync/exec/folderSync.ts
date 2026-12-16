@@ -121,11 +121,27 @@ async function searchUids(
   return found;
 }
 
+/**
+ * How the full UID set is read. `fetch` is the fallback once UID SEARCH ALL kept disagreeing with EXISTS:
+ * some servers answer a SEARCH from an index that lags the mailbox, while UID FETCH 1:* (UID) walks it.
+ */
+type MembershipVia = 'search' | 'fetch';
+
+async function readAllUids(client: ImapFlow, via: MembershipVia): Promise<Uid[]> {
+  if (via === 'search') return searchUids(client, { all: true }, 'ALL');
+  const list = await client.fetchAll('1:*', { uid: true }, { uid: true });
+  return list.map((m) => m.uid);
+}
+
 function toServerMessages(list: readonly FetchMessageObject[]): ServerMessage[] {
   return list.map((m) => ({ uid: m.uid, flags: flagsOf(m), modseq: m.modseq ?? null }));
 }
 
-async function answerQueries(client: ImapFlow, queries: SyncQueries): Promise<SyncAnswers> {
+async function answerQueries(
+  client: ImapFlow,
+  queries: SyncQueries,
+  via: MembershipVia,
+): Promise<SyncAnswers> {
   const answers: SyncAnswers = {};
   if (queries.changedSince !== null) {
     const changed = await client.fetchAll(
@@ -144,7 +160,7 @@ async function answerQueries(client: ImapFlow, queries: SyncQueries): Promise<Sy
       await client.fetchAll(queries.flagScan, { uid: true, flags: true }, { uid: true }),
     );
   }
-  if (queries.searchAll) answers.allUids = await searchUids(client, { all: true }, 'ALL');
+  if (queries.searchAll) answers.allUids = await readAllUids(client, via);
   return answers;
 }
 
@@ -165,20 +181,42 @@ async function makePlan(
   options: SyncOptions,
 ): Promise<Planned | { retry: string }> {
   let last: PlanResult | null = null;
-  for (let attempt = 0; attempt < MEMBERSHIP_ATTEMPTS; attempt++) {
+  // Bounded: SEARCH twice, then one UID FETCH walk, and the sync ends incomplete (the engine surfaces a
+  // folder that keeps ending so).
+  const attempts: MembershipVia[] = [...Array(MEMBERSHIP_ATTEMPTS).fill('search'), 'fetch'];
+  for (const [attempt, via] of attempts.entries()) {
+    // The FETCH walk is only for a UID set that disagreed with EXISTS.
+    if (via === 'fetch' && last?.kind !== 'retry') break;
     // NOOP would refresh EXISTS but keep the stale UIDNEXT that made the set look inconsistent.
     if (attempt > 0) await reselect(client, path);
+    if (via === 'fetch') {
+      deps.log.info(
+        { accountId, folder: path },
+        'sync: UID SEARCH ALL disagrees with EXISTS, reading the UIDs by FETCH',
+      );
+    }
     const server = serverFolder(client, path);
     const loaded = await loadFolder(deps.db, accountId, path);
     // The database clock: rows carry `synced_at` from it, and the planner compares the two.
     const now = await dbNow(deps.db);
     const queries = planSyncQueries(loaded.cached, server, caps, now, options);
-    let answers = await answerQueries(client, queries);
-    let result = planFolderSync({ cached: loaded.cached, server, queries, answers, now, options });
-    if (result.kind === 'need-membership') {
-      deps.log.info({ accountId, folder: path, reason: result.reason }, 'sync: reading the full UID set');
-      answers = { ...answers, allUids: await searchUids(client, { all: true }, 'ALL') };
+    let result: PlanResult;
+    try {
+      let answers = await answerQueries(client, queries, via);
       result = planFolderSync({ cached: loaded.cached, server, queries, answers, now, options });
+      if (result.kind === 'need-membership') {
+        deps.log.info({ accountId, folder: path, reason: result.reason }, 'sync: reading the full UID set');
+        answers = { ...answers, allUids: await readAllUids(client, via) };
+        result = planFolderSync({ cached: loaded.cached, server, queries, answers, now, options });
+      }
+    } catch (err) {
+      // The fallback is a last resort: a server that refuses it leaves the sync incomplete, as before.
+      if (via === 'search' || !client.usable) throw err;
+      deps.log.warn(
+        { accountId, folder: path, err: imapErrorText(err) },
+        'sync: UID FETCH of the full set failed',
+      );
+      break;
     }
     if (result.kind === 'plan') {
       return {

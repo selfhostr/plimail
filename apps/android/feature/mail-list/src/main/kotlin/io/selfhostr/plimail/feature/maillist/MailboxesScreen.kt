@@ -78,6 +78,16 @@ fun MailboxesRoute(onDone: () -> Unit, onSettings: () -> Unit = {}, viewModel: M
         override fun askMarkAllRead(accountId: String, folder: FolderItem) = viewModel.askMarkAllRead(accountId, folder)
         override fun confirmMarkAllRead() = viewModel.confirmMarkAllRead()
         override fun dismissMarkAllRead() = viewModel.dismissMarkAllRead()
+        override fun newFolder(accountId: String, parent: FolderItem?) = viewModel.newFolder(accountId, parent)
+        override fun askRename(accountId: String, folder: FolderItem) = viewModel.askRename(accountId, folder)
+        override fun askMove(accountId: String, folder: FolderItem) = viewModel.askMove(accountId, folder)
+        override fun askDelete(accountId: String, folder: FolderItem) = viewModel.askDelete(accountId, folder)
+        override fun submitName(name: String) = viewModel.submitName(name)
+        override fun clearNameError() = viewModel.clearNameError()
+        override fun moveTo(parentPath: String?) = viewModel.moveTo(parentPath)
+        override fun confirmDelete() = viewModel.confirmDelete()
+        override fun dismissManage() = viewModel.dismissManage()
+        override fun undoNotice() = viewModel.undoNotice()
     }
     MailboxesScreen(state, actions)
 }
@@ -86,12 +96,15 @@ fun MailboxesRoute(onDone: () -> Unit, onSettings: () -> Unit = {}, viewModel: M
  * Boîtes (iOS `MailboxesSheet`, full screen): the cross and the title, « Toutes les boîtes », then every account (its
  * colour dot and its address, large) with its folders and their unread count, the folders left out of the sync under
  * « Dossiers masqués », a red dot only when the account's sync failed, the labels, and Réglages pinned at the bottom.
- * A long press on a folder offers « Tout marquer comme lu… ».
+ * The « + » of an account makes a folder at its top; a long press on a folder offers « Tout marquer comme lu… »,
+ * « Nouveau sous-dossier » and, for the user's own folders only, « Renommer », « Déplacer vers… » and
+ * « Supprimer le dossier… ».
  */
 @Composable
 fun MailboxesScreen(state: MailboxesUiState, actions: MailboxesActions) {
     val colors = PlimailTheme.colors
     state.markingRead?.let { MarkAllDialog(folderLabel(it.kind), actions::confirmMarkAllRead, actions::dismissMarkAllRead) }
+    FolderManageHost(state.manage, actions)
     Column(Modifier.fillMaxSize().background(colors.canvas).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             val close = stringResource(R.string.mailboxes_close)
@@ -160,16 +173,26 @@ fun MailboxesScreen(state: MailboxesUiState, actions: MailboxesActions) {
             }
             state.notice?.let { notice ->
                 RowDivider()
-                val failed = notice is MailboxesNotice.MarkReadFailed
-                Text(
-                    when (notice) {
-                        is MailboxesNotice.MarkedRead -> stringResource(R.string.mailboxes_marked_read, folderLabel(notice.kind))
-                        MailboxesNotice.MarkReadFailed -> stringResource(R.string.mailboxes_mark_read_failed)
-                    },
-                    style = TextStyle(fontSize = 14.sp),
-                    color = if (failed) colors.warningInk else colors.ink,
-                    modifier = Modifier.fillMaxWidth().background(colors.surface).padding(horizontal = 16.dp, vertical = 12.dp),
-                )
+                val failed = notice is MailboxesNotice.MarkReadFailed || notice is MailboxesNotice.FolderFailed
+                Row(
+                    Modifier.fillMaxWidth().background(colors.surface).padding(start = 16.dp, end = 8.dp).heightIn(min = 44.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        noticeText(notice),
+                        style = TextStyle(fontSize = 14.sp),
+                        color = if (failed) colors.warningInk else colors.ink,
+                        modifier = Modifier.weight(1f).padding(vertical = 12.dp),
+                    )
+                    if (notice is MailboxesNotice.FolderMoved) {
+                        Box(
+                            Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = actions::undoNotice).padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(stringResource(R.string.mail_cancel), style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium), color = colors.info)
+                        }
+                    }
+                }
             }
         }
     }
@@ -181,7 +204,8 @@ private fun AccountBlock(section: AccountSection, current: Mailbox, actions: Mai
     Column(Modifier.fillMaxWidth()) {
         // The account heads its folders: bigger and darker than the rows under it.
         Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 4.dp),
+            // The « + » is a 44 dp target: the row keeps the text where it was, 20 dp under the previous block.
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -197,6 +221,14 @@ private fun AccountBlock(section: AccountSection, current: Mailbox, actions: Mai
             if (section.error) {
                 val label = stringResource(R.string.mailboxes_error)
                 Box(Modifier.size(8.dp).clip(CircleShape).background(colors.warning).semantics { contentDescription = label })
+            }
+            val newFolder = stringResource(R.string.folder_new)
+            Box(
+                Modifier.size(44.dp).clickable(role = Role.Button) { actions.newFolder(section.chip.id, null) }
+                    .semantics { contentDescription = newFolder },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Symbols.Add, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(20.dp))
             }
         }
         if (section.loading) {
@@ -239,16 +271,52 @@ private fun FolderRow(folder: FolderItem, accountId: String, current: Mailbox, a
             onLongClick = { menu = true },
         )
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = PlimailTheme.colors.surfaceRaised) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.mailboxes_mark_all_read), style = TextStyle(fontSize = 16.sp), color = PlimailTheme.colors.ink) },
-                leadingIcon = { Icon(Symbols.Drafts, contentDescription = null, tint = PlimailTheme.colors.ink, modifier = Modifier.size(22.dp)) },
-                onClick = {
-                    menu = false
-                    actions.askMarkAllRead(accountId, folder)
-                },
-            )
+            @Composable
+            fun item(label: Int, icon: ImageVector, danger: Boolean = false, action: () -> Unit) {
+                val tint = if (danger) PlimailTheme.colors.warningInk else PlimailTheme.colors.ink
+                DropdownMenuItem(
+                    text = { Text(stringResource(label), style = TextStyle(fontSize = 16.sp), color = tint) },
+                    leadingIcon = { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp)) },
+                    onClick = {
+                        menu = false
+                        action()
+                    },
+                )
+            }
+            item(R.string.mailboxes_mark_all_read, Symbols.Drafts) { actions.askMarkAllRead(accountId, folder) }
+            item(R.string.folder_new_sub, Symbols.Add) { actions.newFolder(accountId, folder) }
+            // INBOX and the special folders keep their place and their name: only the others can change.
+            if (folder.own) {
+                item(R.string.folder_rename, Symbols.Edit) { actions.askRename(accountId, folder) }
+                item(R.string.folder_move, Symbols.DriveFileMove) { actions.askMove(accountId, folder) }
+                item(R.string.folder_delete, Symbols.Delete, danger = true) { actions.askDelete(accountId, folder) }
+            }
         }
     }
+}
+
+@Composable
+private fun noticeText(notice: MailboxesNotice): String = when (notice) {
+    is MailboxesNotice.MarkedRead -> stringResource(R.string.mailboxes_marked_read, folderLabel(notice.kind))
+    MailboxesNotice.MarkReadFailed -> stringResource(R.string.mailboxes_mark_read_failed)
+    is MailboxesNotice.FolderCreated -> stringResource(R.string.folder_done_created, notice.name)
+    is MailboxesNotice.FolderDeleted -> stringResource(R.string.folder_done_deleted, folderLabel(notice.kind))
+    is MailboxesNotice.FolderMoved -> stringResource(R.string.folder_done_moved, folderLabel(notice.kind))
+    is MailboxesNotice.FolderFailed -> stringResource(
+        when (notice.failure) {
+            FolderFailure.Create -> R.string.folder_error_create
+            FolderFailure.Rename -> R.string.folder_error_rename
+            FolderFailure.Delete -> R.string.folder_error_delete
+            FolderFailure.Move -> R.string.folder_error_move
+            FolderFailure.Protected -> R.string.folder_error_protected
+            FolderFailure.IntoItself -> R.string.folder_error_into_itself
+            FolderFailure.Exists -> R.string.folder_error_exists
+            FolderFailure.NoHierarchy -> R.string.folder_error_no_hierarchy
+            FolderFailure.NotFound -> R.string.folder_error_not_found
+            FolderFailure.Network -> R.string.mail_error_network
+            FolderFailure.Offline -> R.string.mail_error_offline
+        },
+    )
 }
 
 /** The short names of the menu (« Réception », « Spam »); the list's title keeps the long ones. */

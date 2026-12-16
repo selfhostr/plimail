@@ -399,7 +399,7 @@ struct AIMailSheet: View {
 }
 
 /// The actions of the assistant on the text being written in the composer (`ai.run` write actions): correct, rephrase,
-/// shorten or change the tone. The result replaces the text only when the user asks for it.
+/// or shorten. The result replaces the text only when the user asks for it.
 struct AIDraftSheet: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -425,11 +425,6 @@ struct AIDraftSheet: View {
                     row("Corriger", "checkmark.circle", .fix)
                     row("Reformuler", "arrow.triangle.2.circlepath", .improve)
                     row("Raccourcir", "arrow.down.right.and.arrow.up.left", .shorten)
-                }
-                Section("Changer le ton") {
-                    row("Formel", "briefcase", .tone, tone: "formal")
-                    row("Amical", "face.smiling", .tone, tone: "friendly")
-                    row("Direct", "scope", .tone, tone: "direct")
                 }
                 if action != nil { answer }
             }

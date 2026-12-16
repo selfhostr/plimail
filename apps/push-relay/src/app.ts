@@ -5,7 +5,12 @@ import { type Backoff, DEFAULT_BACKOFF, sendWithBackoff } from './backoff.ts';
 import { INSTANCE_TOKEN_HEADER, type InstanceAuth } from './instances.ts';
 import { type Delivery, MAX_CIPHERTEXT, type Provider, type Urgency } from './providers/types.ts';
 import { RateLimiter } from './rateLimit.ts';
-import type { Platform, RegistrationStore } from './store.ts';
+import {
+  DEFAULT_MAX_REGISTRATIONS,
+  DEFAULT_REGISTRATION_TTL_MS,
+  type Platform,
+  type RegistrationStore,
+} from './store.ts';
 import { checkVapid, isP256PublicKey } from './vapid.ts';
 
 export type Limits = {
@@ -36,6 +41,10 @@ export type RelayDeps = {
   /** The relay's public origin, e.g. https://push.example.org: endpoints are built on it and VAPID `aud` must equal it. */
   publicUrl: string;
   limits?: Limits;
+  /** Registrations unused this long are deleted. Default DEFAULT_REGISTRATION_TTL_MS (270 days). */
+  registrationTtlMs?: number;
+  /** Registrations held in all; past it `POST /register` answers 503. Default DEFAULT_MAX_REGISTRATIONS. */
+  maxRegistrations?: number;
   backoff?: Backoff;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -62,6 +71,9 @@ const logId = (secret: string) => createHash('sha256').update(secret).digest('he
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+/** Expired registrations are swept at most this often, on the next registration. */
+const SWEEP_EVERY_MS = 3_600_000;
+
 export function createRelay(deps: RelayDeps): Hono {
   const now = deps.now ?? Date.now;
   const limits = deps.limits ?? DEFAULT_LIMITS;
@@ -79,6 +91,16 @@ export function createRelay(deps: RelayDeps): Hono {
   const tokenLimit = new RateLimiter(limits.pushPerTokenPerMinute, 60_000, now);
   const deviceLimit = new RateLimiter(limits.pushPerDevicePerMinute, 60_000, now);
 
+  const ttlMs = deps.registrationTtlMs ?? DEFAULT_REGISTRATION_TTL_MS;
+  const maxRegistrations = deps.maxRegistrations ?? DEFAULT_MAX_REGISTRATIONS;
+  let sweptAt = Number.NEGATIVE_INFINITY;
+  function sweep(t: number) {
+    if (t - sweptAt < SWEEP_EVERY_MS) return;
+    sweptAt = t;
+    const n = deps.store.deleteExpired(t, ttlMs);
+    if (n > 0) log('info', 'expired registrations deleted', { count: n });
+  }
+
   const app = new Hono();
 
   app.get('/health', (c) => c.json({ ok: true }));
@@ -93,6 +115,8 @@ export function createRelay(deps: RelayDeps): Hono {
   );
 
   // Open to the apps, which hold no instance token: a registration alone cannot push, only an instance can.
+  // What bounds it: the per-address rate limit, at most MAX_REGISTRATIONS_PER_DEVICE per device token, a TTL
+  // on registrations nobody uses, and a cap on the total.
   app.post('/register', async (c) => {
     if (!registerLimit.take(clientAddress(c))) return c.json({ error: 'rate limited' }, 429);
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
@@ -110,7 +134,13 @@ export function createRelay(deps: RelayDeps): Hono {
     }
     const sandbox = body?.sandbox === true;
     if (sandbox && platform !== 'apns') return c.json({ error: 'sandbox applies to apns only' }, 400);
-    const reg = deps.store.register({ platform, deviceToken, serverKey, sandbox }, now());
+    const t = now();
+    sweep(t);
+    const reg = deps.store.register({ platform, deviceToken, serverKey, sandbox }, t, maxRegistrations);
+    if (!reg) {
+      log('error', 'registration refused, relay full', { max: maxRegistrations });
+      return c.json({ error: 'relay full, try again later' }, 503);
+    }
     return c.json({ endpoint: `${audience}/push/${reg.token}`, token: reg.token }, 201);
   });
 
@@ -194,7 +224,10 @@ export function createRelay(deps: RelayDeps): Hono {
     if (!provider) return c.json({ error: `${reg.platform} is not enabled on this relay` }, 503);
     const delivery: Delivery = { ciphertext, ttl, urgency, ...(topic ? { topic } : {}) };
     const result = await sendWithBackoff(provider, reg, delivery, backoff);
-    if (result.ok) return c.body(null, 201);
+    if (result.ok) {
+      deps.store.touch(token, now());
+      return c.body(null, 201);
+    }
     if (result.gone) {
       deps.store.delete(token);
       log('info', 'device gone, registration deleted', { ...ids, reason: result.reason });

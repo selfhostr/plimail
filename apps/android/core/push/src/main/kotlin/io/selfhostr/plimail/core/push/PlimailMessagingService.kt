@@ -43,7 +43,7 @@ class PlimailMessagingService : FirebaseMessagingService() {
             Log.w(TAG, "push: message not base64url")
             null
         } ?: return
-        notifier.show(payload)
+        notifier.show(payload, registrar.preview())
     }
 
     private companion object {

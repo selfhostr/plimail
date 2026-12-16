@@ -104,6 +104,30 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `the quiet hours are read, then saved whole with this phone's zone, back on failure`() = runTest {
+        routes.on("GET /api/auth/preferences", 200, """{"quietHours":{"enabled":false,"start":"21:30","end":"06:45","days":[1,2,3,4,5],"timezone":"Europe/Paris"}}""")
+        routes.on("PATCH /api/auth/preferences", 200, """{}""")
+        val vm = QuietHoursViewModel(mock.api<AuthApi>())
+        val read = vm.state.until { it.loaded }.hours
+        assertEquals("21:30", read.start)
+        assertEquals(listOf(1, 2, 3, 4, 5), read.days)
+        vm.setEnabled(true)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            kotlinx.coroutines.withTimeout(5_000) { while (routes.calls("PATCH /api/auth/preferences").isEmpty()) kotlinx.coroutines.delay(10) }
+        }
+        val body = Json.parseToJsonElement(routes.calls("PATCH /api/auth/preferences").single().body.readUtf8()).jsonObject["quietHours"]!!.jsonObject
+        assertEquals("true", body["enabled"]!!.jsonPrimitive.content)
+        assertEquals("06:45", body["end"]!!.jsonPrimitive.content)
+        assertEquals(java.time.ZoneId.systemDefault().id, body["timezone"]!!.jsonPrimitive.content)
+
+        routes.reset("PATCH /api/auth/preferences")
+        routes.on("PATCH /api/auth/preferences", 500, """{"error":"boom"}""")
+        vm.setStart("23:00")
+        val back = vm.state.until { it.error != null }
+        assertEquals("21:30", back.hours.start)
+    }
+
+    @Test
     fun `signing out revokes the device token, then forgets it, even when the server fails`() = runTest {
         routes.on("POST /api/auth/logout", 500, """{"error":"boom"}""")
         val vm = settings()

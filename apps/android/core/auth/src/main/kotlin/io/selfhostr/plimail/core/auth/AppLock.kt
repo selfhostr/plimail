@@ -240,7 +240,7 @@ class AppLock @Inject constructor(
         publish()
     }
 
-    /** `autoLockMinutes`: 0 (never), 1, 5, 15 or 30, saved on the server (shared with the web). */
+    /** `autoLockMinutes`: 0 (never) or one of [AUTO_LOCK_CHOICES], saved on the server (shared with the web). */
     suspend fun setAutoLock(minutes: Int) {
         require(minutes in AUTO_LOCK_CHOICES)
         call { saveMinutes(minutes) }
@@ -278,8 +278,10 @@ class AppLock @Inject constructor(
     }
 
     companion object {
-        val AUTO_LOCK_CHOICES = listOf(0, 1, 5, 15, 30)
+        /** The delays the server keeps (`AUTO_LOCK_MINUTES` of apps/api), as iOS offers them. */
+        val AUTO_LOCK_CHOICES = listOf(0, 1, 5, 15, 20, 30, 60)
         val PIN = Regex("^\\d{4,6}$")
+        const val PIN_MAX = 6
 
         internal fun parseMinutes(value: StringOrNumber?): Int {
             val n = when (value) {

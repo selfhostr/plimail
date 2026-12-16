@@ -233,6 +233,21 @@ class PushRegistrarTest {
     }
 
     @Test
+    fun `Expéditeur seulement asks the server for previews, Aucun registers again without them`() = runTest {
+        serverReady()
+        registrar.enable(previews = true)
+        val asked = routes.asked.size
+        registrar.setPreview(NotificationPreview.Sender)
+        // The server already sends previews: only this phone's choice moves.
+        assertEquals(asked, routes.asked.size)
+        assertEquals(NotificationPreview.Sender, registrar.preview())
+        routes.on("POST /api/push/devices", 200, device("i-1", previews = false))
+        registrar.setPreview(NotificationPreview.Hidden)
+        assertFalse(routes.body("POST /api/push/devices")["previews"]!!.jsonPrimitive.boolean)
+        assertEquals(NotificationPreview.Hidden, registrar.choice().preview)
+    }
+
+    @Test
     fun `the locale tag keeps language and region only`() {
         assertEquals("fr-CH", PushAppInfo.localeTag(java.util.Locale.forLanguageTag("fr-CH-u-fw-mon")))
         assertEquals("de", PushAppInfo.localeTag(java.util.Locale.GERMAN))

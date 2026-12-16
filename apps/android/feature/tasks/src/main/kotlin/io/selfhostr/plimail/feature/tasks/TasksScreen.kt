@@ -61,6 +61,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -367,37 +368,27 @@ private fun TaskEditorScreen(state: TasksUiState, editor: TaskEditor, actions: T
     val canSave = editor.title.isNotBlank() && editor.listId.isNotEmpty() && !readOnly && !editor.saving
     Surface(modifier = Modifier.fillMaxSize(), color = colors.canvas) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Space.s8, vertical = Space.s4),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.s6),
-            ) {
-                RoundIconButton(Symbols.Close, stringResource(R.string.tasks_cancel), actions::closeEditor)
+            // iOS TaskEditSheet's bar: « Annuler » on the left, the title in the middle, « Ajouter » or « Enregistrer ».
+            Box(Modifier.fillMaxWidth().heightIn(min = Size.touch).padding(horizontal = 4.dp)) {
+                BarText(stringResource(R.string.tasks_cancel), enabled = true, bold = false, modifier = Modifier.align(Alignment.CenterStart), onClick = actions::closeEditor)
                 Text(
                     stringResource(if (editor.isNew) R.string.tasks_new else R.string.tasks_edit),
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                    fontSize = FontSize.navTitle,
+                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 110.dp).semantics { heading() },
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Box(
-                    modifier = Modifier
-                        .heightIn(min = Size.touch)
-                        .background(if (canSave) colors.primary else colors.surface2, RoundedCornerShape(10.dp))
-                        .clickable(enabled = canSave, role = Role.Button) { actions.save() }
-                        .padding(horizontal = Space.s7, vertical = Space.s4),
-                    contentAlignment = Alignment.Center,
-                ) {
+                Box(Modifier.align(Alignment.CenterEnd)) {
                     if (editor.saving) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.onPrimary)
+                        CircularProgressIndicator(Modifier.padding(horizontal = 16.dp).size(18.dp), strokeWidth = 2.dp, color = colors.ink2)
                     } else {
-                        Text(
+                        BarText(
                             stringResource(if (editor.isNew) R.string.tasks_add else R.string.tasks_save),
-                            fontSize = FontSize.base,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (canSave) colors.onPrimary else colors.ink3,
+                            enabled = canSave,
+                            bold = true,
+                            onClick = actions::save,
                         )
                     }
                 }
@@ -508,4 +499,16 @@ private fun DateDialog(initial: LocalDate, onDismiss: () -> Unit, onPick: (Local
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.tasks_cancel)) } },
     ) { DatePicker(state = picker) }
+}
+
+/** A word of the editor's bar, as iOS toolbar buttons: 17 in ink, the confirming one semibold, ink3 while it cannot. */
+@Composable
+private fun BarText(text: String, enabled: Boolean, bold: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val colors = PlimailTheme.colors
+    Box(
+        modifier.heightIn(min = Size.touch).clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, fontSize = 17.sp, fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal, color = if (enabled) colors.ink else colors.ink3)
+    }
 }

@@ -35,10 +35,11 @@ data class NewMailPayload(
  */
 data class MailNotice(val sender: String?, val count: Int, val subject: String?) {
     companion object {
-        fun of(p: NewMailPayload) = MailNotice(
-            sender = p.from?.trim()?.takeIf { it.isNotEmpty() },
+        /** [preview] leaves out what the user chose not to show, whatever the push carries. */
+        fun of(p: NewMailPayload, preview: NotificationPreview = NotificationPreview.Full) = MailNotice(
+            sender = p.from?.trim()?.takeIf { it.isNotEmpty() && preview != NotificationPreview.Hidden },
             count = p.count.coerceAtLeast(1),
-            subject = p.subject?.trim()?.takeIf { it.isNotEmpty() },
+            subject = p.subject?.trim()?.takeIf { it.isNotEmpty() && preview == NotificationPreview.Full },
         )
     }
 }

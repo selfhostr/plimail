@@ -41,6 +41,8 @@ export type Draft = {
   remindersLoaded: boolean;
   attendees: Guest[];
   organizerIsMe: boolean;
+  /** The event's own colour (`#rrggbb` of `Calendar.eventColors`); null: its calendar's. */
+  color: string | null;
 };
 
 export type CreateBody = z.input<typeof CreateEventBody>;
@@ -80,6 +82,7 @@ const EMPTY: Draft = {
   remindersLoaded: true,
   attendees: [],
   organizerIsMe: true,
+  color: null,
 };
 
 /** A new event on `day` between two minutes of the day (an end past midnight runs into the next day). */
@@ -136,6 +139,7 @@ export function draftFromOccurrence(o: Occurrence, zone: string): Draft {
     remindersLoaded: false,
     attendees: o.attendees.flatMap((a) => (a.email ? [{ email: a.email, name: a.name }] : [])),
     organizerIsMe: o.organizerIsMe || o.organizer === null,
+    color: o.color ?? null,
   };
   if (o.allDay) {
     const { first, last } = allDaySpan(o);
@@ -244,6 +248,7 @@ export function createBody(d: Draft, zone: string): CreateBody | null {
     recurrence: ruleOf(d),
     attendees: guests(d.attendees),
     reminderMinutes: legacyMinutes(d.reminders),
+    ...(d.color ? { color: d.color } : {}),
   };
 }
 
@@ -265,6 +270,7 @@ export function updateBody(d: Draft, initial: Draft, zone: string, scope: Scope)
   if (legacyMinutes(d.reminders) !== legacyMinutes(initial.reminders))
     body.reminderMinutes = legacyMinutes(d.reminders);
   if (d.calendarId !== initial.calendarId) body.calendarId = d.calendarId;
+  if (d.color !== initial.color) body.color = d.color;
   const datesChanged =
     d.allDay !== initial.allDay ||
     d.startDay !== initial.startDay ||

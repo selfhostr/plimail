@@ -24,6 +24,7 @@ function occ(id: string, start: string, end: string, allDay = false): Occurrence
     organizer: null,
     attendees: [],
     reminderMinutes: null,
+    color: null,
     recurrenceId: null,
     isRecurring: false,
     recurrence: null,

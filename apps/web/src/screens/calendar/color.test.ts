@@ -1,5 +1,15 @@
+import { CALENDAR_COLORS } from '@plimail/contract';
 import { describe, expect, it } from 'vitest';
-import { calendarColor, calendarVars, inkOn, luminance } from './color.ts';
+import type { Calendar } from '../../app/api.ts';
+import {
+  calendarColor,
+  calendarVars,
+  eventColor,
+  eventColorsOf,
+  eventVars,
+  inkOn,
+  luminance,
+} from './color.ts';
 
 describe('calendarVars', () => {
   it('passes a hex color as --cal', () => {
@@ -38,5 +48,27 @@ describe('inkOn', () => {
           const ratio = (Math.max(l, li) + 0.05) / (Math.min(l, li) + 0.05);
           expect(ratio, hex).toBeGreaterThanOrEqual(4.5);
         }
+  });
+});
+
+describe('event colours', () => {
+  const cal = (id: string, color: string, extra: Partial<Calendar> = {}) =>
+    ({ id, color, ignored: false, ...extra }) as Calendar;
+
+  it('draws an occurrence in its own colour, else in its calendar one', () => {
+    expect(eventColor({ color: '#ef5b5b' }, { color: '#4b6bff' })).toBe('#ef5b5b');
+    expect(eventColor({ color: null }, { color: '#4b6bff' })).toBe('#4b6bff');
+    expect(eventColor({ color: 'url(x)' }, { color: '#4b6bff' })).toBe('#4b6bff');
+    expect(eventVars({ color: '#a36bff' }, undefined)).toEqual({ '--cal': '#a36bff' });
+  });
+
+  it('offers what the server lists, else the palette less the other calendars', () => {
+    const work = cal('w', '#4b6bff', { eventColors: ['#4b6bff', '#ef5b5b'] });
+    expect(eventColorsOf(work, [work])).toEqual(['#4b6bff', '#ef5b5b']);
+    const home = cal('h', '#2fd17c');
+    const hidden = cal('x', '#f2b033', { ignored: true });
+    const offered = eventColorsOf(home, [cal('w', '#4b6bff'), home, hidden]);
+    expect(offered).toEqual(CALENDAR_COLORS.filter((c) => c !== '#4b6bff'));
+    expect(eventColorsOf(undefined, [home])).toEqual([]);
   });
 });

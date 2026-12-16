@@ -76,3 +76,66 @@ export function ColorChoice({
     </fieldset>
   );
 }
+
+/**
+ * The colour of one event: its calendar's (the first swatch, `null`), or one of `colors`, the palette less the
+ * colours of the user's other calendars (`Calendar.eventColors`). A colour that is not offered is not drawn.
+ */
+export function EventColorChoice({
+  legend,
+  calendarLabel,
+  calendarColor,
+  colors,
+  value,
+  onChange,
+}: {
+  legend: string;
+  calendarLabel: string;
+  calendarColor: string | undefined;
+  colors: readonly string[];
+  value: string | null;
+  onChange: (color: string | null) => void;
+}) {
+  const name = useId();
+  const current = value?.trim().toLowerCase() ?? null;
+  const own = calendarColor ?? '#8a919c';
+  const options: { color: string | null; label: string; fill: string }[] = [
+    { color: null, label: calendarLabel, fill: own },
+    ...colors
+      .filter((color) => color.toLowerCase() !== own.toLowerCase())
+      .map((color) => ({ color, label: color, fill: color })),
+  ];
+  return (
+    <fieldset className={c.swatches}>
+      <legend className="sr-only">{legend}</legend>
+      {options.map((o) => {
+        const on = current === o.color || (o.color === null && current?.toLowerCase() === own.toLowerCase());
+        return (
+          <label
+            key={o.color ?? 'calendar'}
+            className={c.swatch}
+            style={{ background: o.fill }}
+            data-on={on || undefined}
+            data-calendar={o.color === null ? '' : undefined}
+            title={o.color === null ? calendarLabel : undefined}
+          >
+            <input
+              type="radio"
+              name={name}
+              className="sr-only"
+              value={o.color ?? ''}
+              aria-label={o.label}
+              checked={on}
+              onChange={() => onChange(o.color)}
+            />
+            {on ? (
+              <span aria-hidden="true" className={c.check} style={{ color: inkOn(o.fill) }}>
+                <IconCheck size="sm" />
+              </span>
+            ) : null}
+          </label>
+        );
+      })}
+    </fieldset>
+  );
+}

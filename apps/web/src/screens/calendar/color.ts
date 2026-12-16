@@ -1,5 +1,6 @@
+import { CALENDAR_COLORS } from '@plimail/contract';
 import type { CSSProperties } from 'react';
-import type { Calendar } from '../../app/api.ts';
+import type { Calendar, Occurrence } from '../../app/api.ts';
 
 const HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
@@ -19,17 +20,42 @@ export function calendarColor(calendar: Pick<Calendar, 'color'> | undefined): st
   return color && HEX.test(color) ? color : undefined;
 }
 
-/** The colours a calendar offers at a press; any other `#RRGGBB` comes from the native colour input. */
-export const SWATCHES = [
-  '#4b6bff',
-  '#2fd17c',
-  '#f2b033',
-  '#ef5b5b',
-  '#a36bff',
-  '#2cc4d6',
-  '#ff7ab8',
-  '#c9cdd3',
-];
+/**
+ * The colour an occurrence is drawn in: its own (COLOR of the event) when it has one, else its calendar's.
+ * Same rules as `calendarColor`: a colour that is not hex is ignored.
+ */
+export function eventColor(
+  occurrence: Pick<Occurrence, 'color'> | undefined,
+  calendar: Pick<Calendar, 'color'> | undefined,
+): string | undefined {
+  const own = occurrence?.color?.trim();
+  return own && HEX.test(own) ? own : calendarColor(calendar);
+}
+
+/** `--cal` of an occurrence: `calendarVars` with the event's own colour first. */
+export function eventVars(
+  occurrence: Pick<Occurrence, 'color'> | undefined,
+  calendar: Pick<Calendar, 'color'> | undefined,
+): CSSProperties {
+  const color = eventColor(occurrence, calendar);
+  return color ? ({ '--cal': color } as CSSProperties) : {};
+}
+
+/**
+ * The colours an event of `calendar` may wear: what the server lists (`eventColors`: the palette minus the
+ * colours of the other calendars), else the palette minus the colours of `calendars` other than this one.
+ */
+export function eventColorsOf(calendar: Calendar | undefined, calendars: readonly Calendar[]): string[] {
+  if (!calendar) return [];
+  if (calendar.eventColors) return calendar.eventColors;
+  const taken = new Set(
+    calendars.filter((c) => c.id !== calendar.id && !c.ignored).map((c) => c.color.trim().toLowerCase()),
+  );
+  return CALENDAR_COLORS.filter((c) => !taken.has(c));
+}
+
+/** The colours a calendar offers at a press (the apps' palette); any other `#RRGGBB` comes from the native colour input. */
+export const SWATCHES: readonly string[] = CALENDAR_COLORS;
 
 function channel(v: number): number {
   const c = v / 255;

@@ -282,3 +282,20 @@ describe('the rule of a draft', () => {
     expect(updateBody({ ...initial, recurrenceId: null }, initial, zone, 'following')).toBeNull();
   });
 });
+
+describe('event colour', () => {
+  it('reads the occurrence colour, sends it on create only when chosen, and on update only when changed', () => {
+    const plain = draftFromOccurrence(lunch, zone);
+    expect(plain.color).toBeNull();
+    const red = draftFromOccurrence({ ...lunch, color: '#ef5b5b' }, zone);
+    expect(red.color).toBe('#ef5b5b');
+    expect(createBody(red, zone)).toMatchObject({ color: '#ef5b5b' });
+    expect(createBody(plain, zone)).not.toHaveProperty('color');
+    expect(updateBody({ ...red, summary: 'x' }, red, zone, 'all')).not.toHaveProperty('color');
+    expect(updateBody({ ...red, color: null }, red, zone, 'all')).toMatchObject({ color: null });
+    expect(updateBody({ ...plain, color: '#a36bff' }, plain, zone, 'all')).toMatchObject({
+      color: '#a36bff',
+    });
+    expect(isUnchanged({ ...plain, color: '#a36bff' }, plain, zone)).toBe(false);
+  });
+});

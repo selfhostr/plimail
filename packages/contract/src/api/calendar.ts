@@ -170,6 +170,11 @@ export const Invitation = z.object({
   eventId: Uuid.nullable(),
   calendarId: Uuid.nullable(),
   readOnly: z.boolean(),
+  /**
+   * False when the mail did not come from the ORGANIZER (for a REPLY: from the attendee it answers for).
+   * Such an invitation is shown flagged and never revises, cancels or takes over a known meeting.
+   */
+  verified: z.boolean(),
 });
 
 export const PendingInvitation = Invitation.extend({ conflicts: z.array(InvitationConflict) });

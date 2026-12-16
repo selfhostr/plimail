@@ -1298,6 +1298,7 @@ describe('invitations', () => {
       .values({
         account_id: accountId,
         folder: 'INBOX',
+        from_email: o.organizer ?? null,
         uid: String(Math.floor(Math.random() * 1e6)),
         message_id: `<${o.uid}@x>`,
         date: new Date(),

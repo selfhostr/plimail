@@ -40,6 +40,7 @@ function sampleInvitation(method: 'REQUEST' | 'CANCEL' | 'REPLY') {
     eventId: null,
     calendarId: null,
     readOnly: false,
+    verified: true,
     conflicts: [
       {
         summary: 'Dentiste',

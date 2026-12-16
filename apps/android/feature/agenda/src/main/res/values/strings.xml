@@ -64,6 +64,7 @@
     <string name="editor_new">Nouvel événement</string>
     <string name="editor_edit">Modifier l\'événement</string>
     <string name="editor_save">Enregistrer</string>
+    <string name="editor_add">Ajouter</string>
     <string name="editor_title">Titre</string>
     <string name="editor_title_placeholder">Ajouter un titre</string>
     <string name="editor_all_day">Toute la journée</string>

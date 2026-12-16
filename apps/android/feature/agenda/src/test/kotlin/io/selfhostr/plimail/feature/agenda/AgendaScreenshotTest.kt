@@ -191,7 +191,8 @@ class AgendaScreenshotTest {
     fun editorButtons() {
         val start = LocalDate.of(2026, 12, 3).atTime(11, 0)
         compose.setContent { PlimailTheme { AgendaScreen(base.copy(editor = EditorState(calendarId = "c-work", title = "Revue", start = start, end = start.plusHours(1))), actions) } }
-        listOf("Fermer", "Enregistrer").forEach { compose.onNodeWithContentDescription(it).assertHeightIsAtLeast(48.dp).assertHasClickAction() }
+        // iOS EditorHeader: the cross and the check, 44 high.
+        listOf("Fermer", "Ajouter").forEach { compose.onNodeWithContentDescription(it).assertHeightIsAtLeast(44.dp).assertHasClickAction() }
         compose.onNodeWithText("Ajouter un rappel").assertHasClickAction()
     }
 

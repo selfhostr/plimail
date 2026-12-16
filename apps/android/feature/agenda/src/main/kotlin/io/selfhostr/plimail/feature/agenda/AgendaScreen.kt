@@ -61,6 +61,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -74,6 +75,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -98,6 +100,9 @@ import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.FootNote
 import io.selfhostr.plimail.core.designsystem.MainTab
 import io.selfhostr.plimail.core.designsystem.MainTabBar
+import io.selfhostr.plimail.core.designsystem.FloatingButton
+import io.selfhostr.plimail.core.designsystem.LocalShellChrome
+import io.selfhostr.plimail.core.designsystem.reportsScroll
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Space
 import kotlinx.coroutines.delay
@@ -243,6 +248,9 @@ fun AgendaScreen(state: AgendaUiState, actions: AgendaActions, onTab: (MainTab) 
 @Composable
 fun AgendaHome(state: AgendaUiState, actions: AgendaActions, onTab: (MainTab) -> Unit = {}) {
     val colors = PlimailTheme.colors
+    // A new view starts at its top: the bar and the button show again (iOS `.onChange(of: mode)`).
+    val chrome = LocalShellChrome.current
+    LaunchedEffect(state.view) { chrome.scrolledDown = false }
     Surface(modifier = Modifier.fillMaxSize(), color = colors.canvas) {
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f).fillMaxWidth()) {
@@ -258,7 +266,7 @@ fun AgendaHome(state: AgendaUiState, actions: AgendaActions, onTab: (MainTab) ->
                             else -> AgendaContent(state, actions)
                         }
                     }
-                    Fab(actions, state.canCreate, Modifier.align(Alignment.BottomEnd).padding(Space.s8))
+                    NewEventButton(actions, state.canCreate, Modifier.align(Alignment.BottomEnd).padding(Space.s8))
                     UndoBar(state, actions, Modifier.align(Alignment.BottomCenter).padding(start = Space.s8, end = Space.s8, bottom = 96.dp))
                 }
             }
@@ -491,24 +499,7 @@ private fun WeekStrip(state: AgendaUiState, actions: AgendaActions) {
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(dayLetter(day), fontSize = FontSize.sm, fontWeight = FontWeight.Medium, color = if (day.isWeekend) colors.ink3 else colors.ink2)
-                Box(
-                    Modifier
-                        .size(32.dp)
-                        .background(if (chosen) colors.ink else Color.Transparent, CircleShape)
-                        .then(if (today && !chosen) Modifier.border(1.dp, colors.lineStrong, CircleShape) else Modifier),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        day.dayOfMonth.toString(),
-                        fontSize = 17.sp,
-                        fontWeight = if (chosen || today) FontWeight.SemiBold else FontWeight.Normal,
-                        color = when {
-                            chosen -> colors.canvas
-                            day.isWeekend -> colors.ink2
-                            else -> colors.ink
-                        },
-                    )
-                }
+                DayNumber(day, filled = chosen, size = 17.sp, diameter = 35.dp, color = if (day.isWeekend) colors.ink2 else colors.ink)
             }
         }
     }
@@ -530,18 +521,7 @@ private fun ThreeDayHeads(state: AgendaUiState) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(headDay.format(day), fontSize = FontSize.md, color = if (day.isWeekend) colors.ink3 else colors.ink2)
-                Box(Modifier.sizeIn(minWidth = 30.dp, minHeight = 30.dp).background(if (today) colors.ink else Color.Transparent, CircleShape), contentAlignment = Alignment.Center) {
-                    Text(
-                        day.dayOfMonth.toString(),
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = when {
-                            today -> colors.canvas
-                            day.isWeekend -> colors.ink2
-                            else -> colors.ink
-                        },
-                    )
-                }
+                DayNumber(day, filled = today, size = 17.sp, diameter = 34.dp, weight = FontWeight.SemiBold)
             }
         }
     }
@@ -571,8 +551,10 @@ private fun UpcomingList(state: AgendaUiState, actions: AgendaActions) {
     val days = (0L until ListDays).map { state.selected.plusDays(it) }
         .map { it to state.events.on(it, state.zone) }
         .filter { it.second.isNotEmpty() }
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        state = list,
+        modifier = Modifier.fillMaxSize().reportsScroll(list),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = Space.s8, end = Space.s8, top = Space.s4, bottom = 88.dp),
         verticalArrangement = Arrangement.spacedBy(Space.s5),
     ) {
@@ -670,18 +652,17 @@ internal fun AnswerButtons(selected: Answer?, enabled: Boolean, modifier: Modifi
     }
 }
 
+/** iOS « Nouvel événement »: the shared floating button, folded to its « + » while a list is read downward. */
 @Composable
-private fun Fab(actions: AgendaActions, enabled: Boolean, modifier: Modifier) {
-    val colors = PlimailTheme.colors
+private fun NewEventButton(actions: AgendaActions, enabled: Boolean, modifier: Modifier) {
     val label = stringResource(R.string.agenda_new_event)
-    Box(
-        modifier = modifier
-            .size(56.dp)
-            .background(colors.primary, CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClickLabel = label) { actions.newEvent() }
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) { Icon(AgendaIcons.Plus, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(24.dp)) }
+    FloatingButton(
+        AgendaIcons.Plus,
+        title = label,
+        label = label,
+        onClick = { if (enabled) actions.newEvent() },
+        modifier = modifier.alpha(if (enabled) 1f else 0.4f).semantics { if (!enabled) disabled() },
+    )
 }
 
 @Composable

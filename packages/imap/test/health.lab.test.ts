@@ -187,7 +187,12 @@ describe('connection health on Dovecot', () => {
   it('a frozen persistent transport is force-closed and the account shows reconnecting, not idle', async () => {
     const { m } = manager(
       proxied,
-      { healthCheckMs: 200, tickTimeoutMs: 1_500, poolStallTimeoutMs: 1_000 },
+      {
+        healthCheckMs: 200,
+        tickTimeoutMs: 1_500,
+        poolStallTimeoutMs: 1_000,
+        persistentCommandTimeoutMs: 1_000,
+      },
       async (mm) => {
         await mm.withClient(USER, (c) => c.noop());
       },

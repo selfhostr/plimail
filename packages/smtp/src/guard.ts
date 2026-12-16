@@ -1,5 +1,6 @@
 import { netMeter } from '@plimail/core';
 import nodemailer from 'nodemailer';
+import addressparser from 'nodemailer/lib/addressparser';
 import type Mail from 'nodemailer/lib/mailer/index.js';
 import type SMTPTransport from 'nodemailer/lib/smtp-transport/index.js';
 
@@ -80,4 +81,13 @@ export function renderTransport(): { sendMail(mail: Mail.Options): Promise<{ mes
       return { message: info.message as Buffer };
     },
   };
+}
+
+/**
+ * An address field as nodemailer reads it when it writes the headers and the envelope (mailboxes, and groups
+ * with their members). Here so the send input is checked with the very parser that will read it, and nodemailer
+ * is still imported at run time in this file only.
+ */
+export function parseAddressField(value: string): addressparser.AddressOrGroup[] {
+  return addressparser(value);
 }

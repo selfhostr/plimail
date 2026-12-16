@@ -34,7 +34,7 @@ order.
 | Field                          | Type                                                  | Rule                                                                                                                                                                                                                                                                |
 | ------------------------------ | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `accountId`                    | string                                                | required (with `to`): `accountId and to required`                                                                                                                                                                                                                   |
-| `to`                           | string[]                                              | required, non-empty. Each entry trimmed, non-empty, no CR, LF or NUL, has an `@` that is neither first nor last: `to[i] is empty or not a string`, `to[i] contains invalid characters`, `to[i] is not a valid email address`. `to must be an array` if not an array |
+| `to`                           | string[]                                              | required, non-empty. Each entry trimmed, non-empty, no CR, LF or NUL, has an `@` that is neither first nor last, and reads (as nodemailer reads it) as exactly one mailbox, no list and no group: `to[i] is empty or not a string`, `to[i] contains invalid characters`, `to[i] is not a valid email address`, `to[i] must be exactly one address`. The entry is written back as `addr` or `Name <addr>` (the name quoted when it needs it). `to must be an array` if not an array |
 | `cc`, `bcc`                    | string[]                                              | optional, default `[]`, same checks with their own name. Once all three lists pass, at most 100 addresses in `to`, `cc` and `bcc` together: `Too many recipients (max 100)` (new: the old backend had no cap)                                                       |
 | `aliasId`                      | string                                                | optional. An alias that does not belong to the account is silently ignored by send (the account identity is used); scheduled refuses it (404 `Alias not found`)                                                                                                     |
 | `subject`                      | string                                                | optional; CR, LF and NUL removed, trimmed                                                                                                                                                                                                                           |
@@ -48,7 +48,7 @@ order.
 | `composeFont`                  | `{ family?, size? }`                                  | the writing font. Anything malformed: `composeFont must be { family, size } with a CSS font stack and a size such as "11px"`                                                                                                                                        |
 | `attachments`                  | `{ filename, content, contentType?, encoding? }[]`    | `content` is base64. At most 100 (`Too many attachments (max 100)`), filename required (`attachments[i].filename is required`), content a string (`attachments[i].content must be a base64 string`). `encoding: 'base64'` is sent by the frontend and ignored       |
 | `forwardedAttachments`         | `{ messageId: uuid, part: string, contentId? }[]`     | parts of messages the user owns, fetched from IMAP at send time. At most 100. `part: "rfc822"`: the whole message, as in `forwardedMessages` (see below). `contentId`: an inline image of the quote (see "Inline images of the quote")                              |
-| `forwardedMessages`            | uuid[]                                                | whole messages attached as `message/rfc822` (`.eml`, raw source, every header kept). At most 20                                                                                                                                                                     |
+| `forwardedMessages`            | uuid[]                                                | whole messages attached as `message/rfc822` (`.eml`, raw source, every header kept but Bcc). At most 20                                                                                                                                                             |
 | `pgp`                          | `{ encrypted } or { signed: { content, signature } }` | see "PGP field" below                                                                                                                                                                                                                                               |
 
 **25 MB total** (26 214 400 bytes) over uploads (decoded size, `ceil(len * 0.75)`), forwarded parts
@@ -61,7 +61,8 @@ an IMAP fetch that returns nothing is `502 Could not fetch attachment: <filename
 
 **Forward as attachment** (`forwardedAttachments` entry with `part: "rfc822"`): the server reads the raw source of
 that message from the mail server and attaches it as `message/rfc822`, named `<subject>.eml` (CR, LF, NUL, `/`,
-`\` and control characters removed, 80 characters at most, `message.eml` without a subject), every header kept,
+`\` and control characters removed, 80 characters at most, `message.eml` without a subject), every header kept
+but `Bcc` and `Resent-Bcc` (a Sent copy carries the Bcc header; a forward never tells who got a blind copy),
 exactly as `forwardedMessages` does; the browser never downloads and re-uploads it. Ownership: the message must
 be a row of an account of the session user (any of the user's accounts, not only the sending one), else
 `404 Forwarded message not found`, with nothing fetched. The same message named twice (in either field) is
@@ -133,7 +134,10 @@ Source: `outgoingMail.js` l. 287-329; `backend/src/services/signatureImages.js` 
   (the `data:` ones and those of the quote) sit in `multipart/related` with the HTML; the files are beside it
   in `multipart/mixed`. The Sent row's has-attachments does not count inline images.
 - **Bcc** is a header of the message object: nodemailer leaves it out of what goes over SMTP but
-  keeps it in the Sent copy (raw render). The SMTP envelope includes To, Cc and Bcc.
+  keeps it in the Sent copy (raw render). The SMTP envelope includes To, Cc and Bcc, one address per entry,
+  and is set explicitly on the message (RCPT TO is the counted list, not a re-reading of the headers); a
+  message that would go to more than 100 envelope recipients is refused with `Too many recipients (max 100)`.
+  A forwarded `message/rfc822` part loses its `Bcc` and `Resent-Bcc` fields as a forwarded whole message does.
 - Raw renders (Sent copy, drafts) use **CRLF** line ends: some IMAP servers store a bare-LF message as
   is and other clients then misread its headers.
 

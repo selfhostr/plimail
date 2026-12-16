@@ -53,6 +53,38 @@ describe('validateSendInput', () => {
     ]);
   });
 
+  it('takes exactly one mailbox per entry, so a list in one entry cannot pass the cap', () => {
+    expect(fails({ ...base, to: ['a@x.test, b@y.test'] })).toEqual([
+      400,
+      'to[0] must be exactly one address',
+    ]);
+    expect(fails({ ...base, cc: ['a@x.test; b@y.test'] })).toEqual([
+      400,
+      'cc[0] must be exactly one address',
+    ]);
+    expect(fails({ ...base, bcc: ['team: a@x.test, b@y.test;'] })).toEqual([
+      400,
+      'bcc[0] must be exactly one address',
+    ]);
+    expect(fails({ ...base, to: ['team:; x@y.test'] })).not.toBeNull();
+    expect(fails({ ...base, to: ['"a,b"@x.test'] })).toEqual([400, 'to[0] is not a valid email address']);
+    // 100 entries holding 200 addresses: refused, where the old check counted 100.
+    const pairs = Array.from({ length: 100 }, (_, i) => `r${i}@a.test, s${i}@b.test`);
+    expect(fails({ ...base, to: pairs })).toEqual([400, 'to[0] must be exactly one address']);
+  });
+
+  it('writes each entry back as one unambiguous mailbox', () => {
+    const got = validateSendInput({
+      ...base,
+      to: ['Bob <bob@example.test>', '<c@example.test>', ' d@example.test '],
+      cc: ['"Doe, John" <j@example.test>', 'Ann "the" Q <q@example.test>'],
+      bcc: ['Zoë <z@example.test>'],
+    });
+    expect(got.to).toEqual(['Bob <bob@example.test>', 'c@example.test', 'd@example.test']);
+    expect(got.cc).toEqual(['"Doe, John" <j@example.test>', 'Ann the Q <q@example.test>']);
+    expect(got.bcc).toEqual(['Zoë <z@example.test>']);
+  });
+
   it('takes a PGP message only where the caller allows it, with nothing in the clear beside it', () => {
     const armored = '-----BEGIN PGP MESSAGE-----\n\nwcBMA0\n=abcd\n-----END PGP MESSAGE-----';
     const signature = '-----BEGIN PGP SIGNATURE-----\n\niQEz\n=abcd\n-----END PGP SIGNATURE-----';

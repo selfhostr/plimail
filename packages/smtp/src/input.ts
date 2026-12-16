@@ -1,4 +1,5 @@
 import { SendError } from './errors.ts';
+import { parseAddressField } from './guard.ts';
 
 // The send input of specs/api/mail-send.md ("The send input"): checked in the spec's order, the first
 // failure is a 400 with the spec's message. Nothing here reads the database or the mail server.
@@ -70,6 +71,31 @@ export function missingSendFields(body: unknown): string | null {
   return !b.accountId || toEmpty ? 'accountId and to required' : null;
 }
 
+// An address as it goes into the envelope: one `@`, nothing that could start another address, a comment,
+// a group or a route. Quoted local parts are refused too; they are rare and nodemailer reads them loosely.
+const ENVELOPE_ADDRESS_RE = /^[^\s<>()[\],;:"\\@]+@[^\s<>()[\],;:"\\@]+$/;
+// A display name that reads as one token sequence needs no quotes; anything with a special is quoted.
+const PLAIN_NAME_RE = /^[A-Za-z0-9!#$%&'*+\-/=?^_`{|}~ \u0080-\uffff]+$/;
+
+/**
+ * One entry as exactly one mailbox, written back as `addr` or `Name <addr>`: nodemailer re-reads the joined
+ * list for the headers and the envelope, so an entry such as `a@x, b@y`, `a@x; b@y` or `group: a@x, b@y;`
+ * would otherwise become several recipients that the cap never counted.
+ */
+function oneMailbox(addr: string, name: string, i: number): string {
+  const parsed = parseAddressField(addr);
+  const box = parsed.length === 1 ? parsed[0] : undefined;
+  if (!box || 'group' in box) throw new SendError(400, `${name}[${i}] must be exactly one address`);
+  const address = box.address.trim();
+  const at = address.lastIndexOf('@');
+  if (at <= 0 || at === address.length - 1 || !ENVELOPE_ADDRESS_RE.test(address))
+    throw new SendError(400, `${name}[${i}] is not a valid email address`);
+  const display = box.name.replace(/\s+/g, ' ').trim();
+  if (!display) return address;
+  if (PLAIN_NAME_RE.test(display)) return `${display} <${address}>`;
+  return `"${display.replace(/["\\]/g, '\\$&')}" <${address}>`;
+}
+
 function recipients(list: unknown, name: string): string[] {
   if (list === undefined) return [];
   if (!Array.isArray(list)) throw new SendError(400, `${name} must be an array`);
@@ -82,7 +108,7 @@ function recipients(list: unknown, name: string): string[] {
     const at = addr.lastIndexOf('@');
     if (at <= 0 || at === addr.length - 1)
       throw new SendError(400, `${name}[${i}] is not a valid email address`);
-    return addr;
+    return oneMailbox(addr, name, i);
   });
 }
 

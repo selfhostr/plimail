@@ -23,7 +23,8 @@ import { type Target, targetOf } from './actions/target.ts';
 import type { Row } from './cache.ts';
 import { Favicon } from './Favicon.tsx';
 import { avatarEmail, fullDate, participants, rowLabel, rowTime } from './format.ts';
-import { IconCheck, IconConversation, IconForward, IconReply, IconReplyAll } from './icons.tsx';
+import { type Handled, HandledMark, handledLabel, handledOf } from './HandledMark.tsx';
+import { IconCheck, IconConversation } from './icons.tsx';
 import type { Entry, Item } from './items.ts';
 import { isListKey } from './keyboard.ts';
 import { LabelChips } from './labels/LabelChips.tsx';
@@ -296,18 +297,6 @@ type ViewProps = {
   tabStop: boolean;
 };
 
-const handledLabel = {
-  get reply() {
-    return xt.answered;
-  },
-  get replyAll() {
-    return xt.repliedAll;
-  },
-  get forward() {
-    return xt.forwarded;
-  },
-};
-
 // The list opts out of the compiler (see above), so its rows are memoized by hand: an arrow key re-renders the
 // row it leaves and the row it reaches, not every row on screen.
 const ItemView = memo(function ItemView({ item, shared, ...state }: ViewProps) {
@@ -342,13 +331,6 @@ const ItemView = memo(function ItemView({ item, shared, ...state }: ViewProps) {
       );
   }
 });
-
-/** What was done with the message, if anything: a forward over a reply, a reply to all over a plain reply. */
-function handledOf(row: Row): 'replyAll' | 'reply' | 'forward' | null {
-  if (row.is_forwarded) return 'forward';
-  if (row.is_replied_all) return 'replyAll';
-  return row.is_answered ? 'reply' : null;
-}
 
 /** A thread row shows its newest message: the reply's sender and subject when there is one. */
 function rowSender(row: Row, own: ReadonlySet<string>): string {
@@ -418,7 +400,7 @@ function MessageRow(
     /** The message, or for a thread row any message of the thread, has files attached. */
     attachments: boolean;
     /** The message was answered, answered to all or forwarded (IMAP `\\Answered`, `$ReplyAll`, `$Forwarded`). */
-    handled: 'reply' | 'replyAll' | 'forward' | null;
+    handled: Handled | null;
   },
 ) {
   const {
@@ -454,7 +436,7 @@ function MessageRow(
     unread ? t.messages.unreadSuffix : null,
     entry.isStarred ? t.messages.starredSuffix : null,
     attachments ? t.messages.attachmentsSuffix : null,
-    handled ? handledLabel[handled] : null,
+    handled ? handledLabel(handled) : null,
     mark?.name,
     checked ? t.bulk.checkedSuffix : null,
     target.pinned ? xt.pinned : null,
@@ -577,22 +559,7 @@ function MessageRow(
                   <IconPin size={12} />
                 </span>
               ) : null}
-              {handled ? (
-                <span
-                  role="img"
-                  aria-label={handledLabel[handled]}
-                  title={handledLabel[handled]}
-                  data-handled={handled}
-                >
-                  {handled === 'forward' ? (
-                    <IconForward size="sm" />
-                  ) : handled === 'replyAll' ? (
-                    <IconReplyAll size="sm" />
-                  ) : (
-                    <IconReply size="sm" />
-                  )}
-                </span>
-              ) : null}
+              <HandledMark kind={handled} />
               {attachments ? (
                 <span role="img" aria-label={t.messages.attachments} title={t.messages.attachments} data-clip>
                   <IconAttachment size={14} />

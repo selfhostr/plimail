@@ -7,6 +7,8 @@ import type { Flags } from './cache.ts';
 /** Longer than a flag write takes on a slow network, short enough that another client's change is never taken for ours. */
 export const OWN_FLAG_MS = 15_000;
 
+const OWN_KEYS = new Set(['id', 'is_read', 'is_starred']);
+
 type Own = { is_read?: boolean; is_starred?: boolean; at: number };
 const own = new Map<string, Own>();
 
@@ -24,6 +26,8 @@ export function isOwnFlagEcho(event: WsServerEvent, now = Date.now()): boolean {
   return event.changes.every((c) => {
     const mine = own.get(c.id);
     if (!mine || now - mine.at > OWN_FLAG_MS) return false;
+    // Only a read or a star is noted here: a reply mark or labels are news, even for a mail just read.
+    if (Object.entries(c).some(([key, v]) => v !== undefined && !OWN_KEYS.has(key))) return false;
     for (const key of ['is_read', 'is_starred'] as const) {
       if (c[key] !== undefined && c[key] !== mine[key]) return false;
     }

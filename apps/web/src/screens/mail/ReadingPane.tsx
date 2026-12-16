@@ -72,6 +72,7 @@ import {
   senderLabel,
   threadTime,
 } from './format.ts';
+import { HandledMark, handledOf } from './HandledMark.tsx';
 import { IconContrast, IconMore, IconReply } from './icons.tsx';
 import type { Entry } from './items.ts';
 import { useShortcuts } from './keyboard.ts';
@@ -146,6 +147,9 @@ type Shown = Pick<
   | 'snippet'
   | 'is_read'
   | 'is_starred'
+  | 'is_answered'
+  | 'is_replied_all'
+  | 'is_forwarded'
   | 'account_id'
   | 'account_email'
   | 'folder'
@@ -652,6 +656,7 @@ function ThreadMessage(
             <IconAttachment size={14} />
           </span>
         ) : null}
+        <HandledMark kind={handledOf(m)} />
         <time className={s.foldedDate} dateTime={m.date ?? undefined} title={fullDate(m.date)}>
           {threadTime(m.date, now)}
         </time>
@@ -982,6 +987,7 @@ function MessageContent({
           {/* Inside the fold button a link would nest two controls: the files are under the header anyway. */}
           {onFold ? null : <AttachmentJump messageId={m.id} count={attachments.length} />}
           {onFold ? null : <TrackersBlocked body={loaded} />}
+          <HandledMark kind={handledOf(m)} />
           <time className={s.date} dateTime={m.date ?? undefined} title={fullDate(m.date)}>
             {readingDate(m.date, now)}
           </time>

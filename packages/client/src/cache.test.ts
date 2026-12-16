@@ -345,6 +345,23 @@ describe('patchFlags', () => {
     expect(patchFlags(next, labelled)).toBe(next);
     expect(patchFlags({ id: 'm1', is_read: true }, labelled)).toEqual({ id: 'm1', is_read: true });
   });
+
+  it('sets the reply, reply-to-all and forward marks, also on a row that did not carry them', () => {
+    const handled = new Map([
+      ['m1', { id: 'm1', is_answered: true, is_replied_all: true, is_forwarded: false }],
+    ]);
+    const rows = { messages: [{ id: 'm1', is_answered: false }, { id: 'm2' }] };
+    const next = patchFlags(rows, handled) as { messages: Record<string, unknown>[] };
+    expect(next.messages[0]).toEqual({ id: 'm1', is_answered: true, is_replied_all: true });
+    expect(next.messages[1]).toBe(rows.messages[1]);
+    expect(patchFlags(next, handled)).toBe(next);
+    const forwarded = new Map([['m1', { id: 'm1', is_forwarded: true }]]);
+    expect(patchFlags({ id: 'm1', is_read: true }, forwarded)).toEqual({
+      id: 'm1',
+      is_read: true,
+      is_forwarded: true,
+    });
+  });
 });
 
 /** A promise the test settles by hand. */

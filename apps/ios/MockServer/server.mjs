@@ -384,7 +384,15 @@ createServer(async (req, res) => {
   }
   if (route === 'GET /api/calendar/calendars') return send(res, 200, calendar.calendars);
   if (route === 'GET /api/calendar/events') return send(res, 200, { events: calendar.events });
-  if (route === 'POST /api/calendar/events') return send(res, 200, { ok: true, eventId: 'new-event' });
+  if (route === 'POST /api/calendar/events') {
+    // A colour the calendar does not offer is refused, as the server does.
+    const { calendarId, color } = await readJson(req);
+    const offered = calendar.calendars.find((c) => c.id === calendarId)?.eventColors ?? [];
+    if (typeof color === 'string' && !offered.includes(color)) {
+      return send(res, 400, { error: 'This colour is not available for this calendar', code: 'color_unavailable' });
+    }
+    return send(res, 200, { ok: true, eventId: 'new-event' });
+  }
   if (route === 'GET /api/calendar/reminder-defaults') return send(res, 200, { defaults: calendar.reminderDefaults });
   if (route === 'GET /api/calendar/reminders/due') {
     const from = Date.parse(url.searchParams.get('from') ?? '');

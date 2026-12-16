@@ -23,7 +23,15 @@
       "ignored": false,
       "color": "#7da9ff",
       "visible": true,
-      "readOnly": false
+      "readOnly": false,
+      "eventColors": [
+        "#4b6bff",
+        "#ef5b5b",
+        "#a36bff",
+        "#2cc4d6",
+        "#ff7ab8",
+        "#c9cdd3"
+      ]
     },
     {
       "id": "cc000002-0000-4000-8000-000000000002",
@@ -35,7 +43,16 @@
       "ignored": false,
       "color": "#f2b033",
       "visible": true,
-      "readOnly": false
+      "readOnly": false,
+      "eventColors": [
+        "#4b6bff",
+        "#f2b033",
+        "#ef5b5b",
+        "#a36bff",
+        "#2cc4d6",
+        "#ff7ab8",
+        "#c9cdd3"
+      ]
     },
     {
       "id": "cc000003-0000-4000-8000-000000000003",
@@ -47,7 +64,16 @@
       "ignored": false,
       "color": "#2fd17c",
       "visible": true,
-      "readOnly": false
+      "readOnly": false,
+      "eventColors": [
+        "#4b6bff",
+        "#2fd17c",
+        "#ef5b5b",
+        "#a36bff",
+        "#2cc4d6",
+        "#ff7ab8",
+        "#c9cdd3"
+      ]
     },
     {
       "id": "cc000004-0000-4000-8000-000000000004",
@@ -83,6 +109,7 @@
       },
       "attendees": [],
       "reminderMinutes": null,
+      "color": null,
       "recurrenceId": null,
       "isRecurring": false,
       "recurrence": null,
@@ -116,6 +143,7 @@
         }
       ],
       "reminderMinutes": null,
+      "color": null,
       "recurrenceId": null,
       "isRecurring": false,
       "recurrence": null,
@@ -143,6 +171,7 @@
       },
       "attendees": [],
       "reminderMinutes": null,
+      "color": "#ff7ab8",
       "recurrenceId": null,
       "isRecurring": false,
       "recurrence": null,
@@ -170,6 +199,7 @@
       },
       "attendees": [],
       "reminderMinutes": null,
+      "color": null,
       "recurrenceId": null,
       "isRecurring": false,
       "recurrence": null,
@@ -197,6 +227,7 @@
       },
       "attendees": [],
       "reminderMinutes": null,
+      "color": null,
       "recurrenceId": null,
       "isRecurring": false,
       "recurrence": null,
@@ -224,6 +255,7 @@
       },
       "attendees": [],
       "reminderMinutes": null,
+      "color": null,
       "recurrenceId": null,
       "isRecurring": false,
       "recurrence": null,

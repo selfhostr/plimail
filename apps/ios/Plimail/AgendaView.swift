@@ -611,16 +611,17 @@ struct AgendaView: View {
         return targets.unit(CGPoint(x: x, y: frame.midY))
     }
 
-    private func calendarColor(of event: CalendarEvent) -> String? {
-        calendars.first { $0.id == event.calendarId }?.color
+    /// The event's own colour, else its calendar's: every view draws it with this one.
+    private func eventColor(of event: CalendarEvent) -> String? {
+        event.displayColor(in: calendars)
     }
 
     private func color(of event: CalendarEvent) -> Color {
-        calendarColor(of: event).flatMap { Color(accountHex: $0) } ?? Color.info
+        eventColor(of: event).flatMap { Color(accountHex: $0) } ?? Color.info
     }
 
     private func tint(of event: CalendarEvent) -> EventTint {
-        EventTint(hex: calendarColor(of: event))
+        EventTint(hex: eventColor(of: event))
     }
 
     // MARK: Actions
@@ -778,12 +779,13 @@ private struct AnswerButton: View {
     }
 }
 
-/// "Nouvel événement": a title, a calendar, all day or the times, a place.
+/// "Nouvel événement": a title, a calendar, its colour, all day or the times, a place.
 private struct NewEventSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    let calendars: [CalendarInfo]
+    /// Read again when the server refuses a colour another calendar took meanwhile.
+    @State private var calendars: [CalendarInfo]
     let editing: CalendarEvent?
     let created: () -> Void
     @State private var summary: String
@@ -792,6 +794,8 @@ private struct NewEventSheet: View {
     @State private var start: Date
     @State private var end: Date
     @State private var location: String
+    /// The event's own colour, one of the calendar's `eventColors`; nil: the calendar's.
+    @State private var color: String?
     @State private var saving = false
     @State private var failure: String?
     @State private var picking: Picking?
@@ -810,9 +814,10 @@ private struct NewEventSheet: View {
         calendars: [CalendarInfo], day: Date, start: Date? = nil, editing: CalendarEvent? = nil,
         created: @escaping () -> Void
     ) {
-        self.calendars = calendars
+        _calendars = State(initialValue: calendars)
         self.editing = editing
         self.created = created
+        _color = State(initialValue: editing?.color)
         _summary = State(initialValue: editing?.summary ?? "")
         _location = State(initialValue: editing?.location ?? "")
         _allDay = State(initialValue: editing?.allDay ?? false)
@@ -860,6 +865,7 @@ private struct NewEventSheet: View {
         .onChange(of: allDay) { picking = nil }
         .onChange(of: calendarId) {
             if editing == nil, !remindersTouched { reminders = defaults[calendarId] ?? [] }
+            keepOfferedColor()
         }
         .task { await loadReminders() }
     }
@@ -880,6 +886,9 @@ private struct NewEventSheet: View {
                     .accessibilityIdentifier("eventLocationField")
             }
             EditorRow(label: String(localized: "Agenda"), labelWidth: 84) { calendarMenu }
+            if let offered = chosenCalendar?.eventColors {
+                EditorRow(label: String(localized: "Couleur"), labelWidth: 84) { colorSwatches(offered) }
+            }
             EditorRow(label: String(localized: "Toute la journée")) {
                 Spacer(minLength: 0)
                 Toggle("Toute la journée", isOn: $allDay)
@@ -1039,6 +1048,65 @@ private struct NewEventSheet: View {
         .accessibilityIdentifier("eventCalendarMenu")
     }
 
+    private var chosenCalendar: CalendarInfo? { calendars.first { $0.id == calendarId } }
+
+    /// "Couleur de l'agenda", then the colours the calendar offers; the one chosen is ringed. A colour the event
+    /// already wears that the calendar does not offer (another client chose it) shows first, so the form says it.
+    private func colorSwatches(_ offered: [String]) -> some View {
+        let calendarHex = chosenCalendar?.color
+        let worn: [String] = color.map { offered.contains($0) ? [] : [$0] } ?? []
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                swatch(
+                    hex: calendarHex, selected: color == nil, label: String(localized: "Couleur de l'agenda"),
+                    identifier: "eventColorCalendar", isCalendar: true
+                ) { color = nil }
+                ForEach(worn + offered, id: \.self) { hex in
+                    swatch(hex: hex, selected: color == hex, label: EventPalette.name(of: hex), identifier: "eventColor\(hex)") {
+                        color = hex
+                    }
+                }
+            }
+            .padding(.vertical, 6)
+        }
+        .scrollClipDisabled()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Couleur")
+    }
+
+    /// One colour as a disc, ringed when chosen; the calendar's own one carries the calendar glyph.
+    private func swatch(
+        hex: String?, selected: Bool, label: String, identifier: String, isCalendar: Bool = false,
+        choose: @escaping () -> Void
+    ) -> some View {
+        let fill = hex.flatMap { Color(accountHex: $0) } ?? Color.info
+        return Button(action: choose) {
+            ZStack {
+                Circle().fill(fill).frame(width: 26, height: 26)
+                if isCalendar {
+                    Image(systemName: "calendar").plimailFont(12, weight: .semibold).foregroundStyle(Color.white)
+                }
+                Circle()
+                    .stroke(selected ? Color.ink : Color.clear, lineWidth: 2)
+                    .frame(width: 34, height: 34)
+            }
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(identifier)
+    }
+
+    /// After a change of calendar, a colour the new one does not offer goes back to the calendar's.
+    private func keepOfferedColor() {
+        guard let chosen = color, let offered = chosenCalendar?.eventColors, !offered.contains(chosen) else { return }
+        // The colour the event already wears stays chosen while it stays in its calendar.
+        if let editing, editing.calendarId == calendarId, editing.color == chosen { return }
+        color = nil
+    }
+
     /// "Début" or "Fin": the day and the time as two chips; a tap opens its picker under the row, in the page.
     @ViewBuilder
     private func whenRow(_ label: String, date: Binding<Date>, field: Field) -> some View {
@@ -1117,9 +1185,11 @@ private struct NewEventSheet: View {
         let model = self.model
         saving = true
         defer { saving = false }
+        let change = NewEvent.ColorChange.between(
+            original: editing?.color, chosen: color, isNew: editing == nil, offered: chosenCalendar?.eventColors != nil)
         let event = NewEvent(
             calendarId: calendarId, summary: summary.trimmingCharacters(in: .whitespaces), location: location,
-            allDay: allDay, start: start, end: end)
+            allDay: allDay, start: start, end: end, colorChange: change)
         let wanted = shownReminders
         do {
             var remindersSaved = true
@@ -1149,6 +1219,14 @@ private struct NewEventSheet: View {
                 store.show(String(localized: "Événement enregistré, mais pas ses rappels."), isError: true)
             }
             dismiss()
+        } catch let error as PlimailError where error.isColorUnavailable {
+            failure = String(localized: "Cette couleur n'est plus disponible pour cet agenda : choisissez-en une autre.")
+            // Another calendar of the user took it meanwhile: the colours offered are read again.
+            if let fresh = try? await store.client.calendars() {
+                let writable = fresh.filter { !$0.readOnly }
+                if !writable.isEmpty { calendars = writable }
+                keepOfferedColor()
+            }
         } catch {
             failure = model.failure(error)
         }

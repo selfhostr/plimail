@@ -329,6 +329,16 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
         case "GET /api/calendar/events":
             return try reply(200, ["events": try Self.calendar("events")])
         case "POST /api/calendar/events":
+            // A colour the calendar does not offer is refused, as the server does (400 `color_unavailable`).
+            if let color = json["color"] as? String {
+                let calendars = try Self.calendar("calendars") as? [[String: Any]] ?? []
+                let offered = calendars.first { $0["id"] as? String == json["calendarId"] as? String }?["eventColors"]
+                if (offered as? [String])?.contains(color) != true {
+                    return try reply(400, [
+                        "error": "This colour is not available for this calendar", "code": "color_unavailable",
+                    ])
+                }
+            }
             return try reply(200, ["ok": true, "eventId": "new-event"])
         case "GET /api/calendar/reminder-defaults":
             return try reply(200, ["defaults": try Self.calendar("reminderDefaults")])

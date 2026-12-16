@@ -25,7 +25,6 @@ import io.selfhostr.plimail.core.designsystem.LocalShellChrome
 import io.selfhostr.plimail.core.designsystem.ShellChrome
 import io.selfhostr.plimail.core.designsystem.LocalTasksTab
 import io.selfhostr.plimail.core.designsystem.MainTab
-import io.selfhostr.plimail.feature.assistant.AssistantDestination
 import io.selfhostr.plimail.feature.assistant.AssistantGate
 import io.selfhostr.plimail.feature.assistant.assistantGraph
 import io.selfhostr.plimail.feature.agenda.AgendaDestination
@@ -105,8 +104,6 @@ fun PlimailNavHost(
             MainTab.Agenda -> AgendaDestination
             MainTab.Tasks -> TasksDestination
             MainTab.Contacts -> ContactsGraph
-            MainTab.Assistant -> AssistantDestination
-            MainTab.Settings -> SettingsGraph
         }
         if (target == null) {
             if (!navController.popBackStack<InboxDestination>(inclusive = false)) navController.navigate(MailGraph)
@@ -147,6 +144,8 @@ fun PlimailNavHost(
                 onOpenMessage = { navController.navigateToRead(it.id, it.threadId, it.unified) },
                 onCompose = { navController.navigateToCompose() },
                 onTab = onTab,
+                // As on iOS, Réglages is pushed over Boîtes: back returns there.
+                onSettings = { navController.navigate(SettingsGraph) { launchSingleTop = true } },
             )
             agendaGraph(onTab = onTab)
             tasksGraph(onBack = { navController.popBackStack() })

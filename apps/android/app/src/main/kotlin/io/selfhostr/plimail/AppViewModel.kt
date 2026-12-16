@@ -13,6 +13,7 @@ import io.selfhostr.plimail.core.network.bodyOrThrow
 import io.selfhostr.plimail.core.ui.TimeFormat
 import io.selfhostr.plimail.core.ui.TimeFormatStore
 import io.selfhostr.plimail.core.push.PushRegistrar
+import io.selfhostr.plimail.feature.compose.RecipientCache
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,7 @@ class AppViewModel @Inject constructor(
     private val mail: MailRepository,
     private val appLock: AppLock,
     private val push: PushRegistrar,
+    private val recipients: RecipientCache,
     network: NetworkMonitor,
     private val clock: TimeFormatStore,
 ) : ViewModel() {
@@ -55,6 +57,8 @@ class AppViewModel @Inject constructor(
                 if (it is AuthState.SignedOut) {
                     // The mail kept on the phone too (MailCache).
                     mail.clear()
+                    // The addresses « À : » suggests offline.
+                    recipients.clear()
                     appLock.reset()
                     // Signed out by a dead token too: this phone must not keep getting that user's pushes.
                     push.forget()

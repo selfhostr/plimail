@@ -94,7 +94,8 @@ internal fun MessageRow(
     Column(Modifier.fillMaxWidth().background(if (selected) colors.selected else colors.canvas)) {
         Row(
             Modifier.fillMaxWidth()
-                .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = selectLabel)
+                // The haptic is the inbox's, when the selection starts (SelectionStartFeedback), not one per long press.
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = selectLabel, hapticFeedbackEnabled = false)
                 .semantics {
                     this.selected = selected
                     if (row.unread) contentDescription = unreadLabel

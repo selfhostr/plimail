@@ -56,6 +56,7 @@ class ComposeViewModel @Inject constructor(
     private val repo: ComposeRepository,
     private val uploader: AttachmentUploader,
     private val timings: ComposeTimings,
+    private val recipients: RecipientCache,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ComposeUiState())
     val state: StateFlow<ComposeUiState> = _state.asStateFlow()
@@ -335,18 +336,22 @@ class ComposeViewModel @Inject constructor(
         }
         suggestJob = viewModelScope.launch {
             delay(timings.suggestMs)
-            val found = try {
-                repo.suggest(q)
+            fun show(found: List<Recipient>) = _state.update { s ->
+                if (s.activeField != field || s.input(field).trim() != q) return@update s
+                val taken = (s.to + s.cc + s.bcc).map { it.email.lowercase() }.toSet()
+                s.copy(suggestions = found.filter { it.email.lowercase() !in taken })
+            }
+            // The addresses kept on the phone at once (offline too), then the server's in front of them.
+            val local = recipients.matches(q)
+            if (local.isNotEmpty()) show(local)
+            val server = try {
+                repo.suggest(q).also { recipients.remember(it.reversed()) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 emptyList() // Suggestions are a help: typing the address still works.
             }
-            _state.update { s ->
-                if (s.activeField != field || s.input(field).trim() != q) return@update s
-                val taken = (s.to + s.cc + s.bcc).map { it.email.lowercase() }.toSet()
-                s.copy(suggestions = found.filter { it.email.lowercase() !in taken })
-            }
+            show(mergedSuggestions(server, local))
         }
     }
 
@@ -582,6 +587,7 @@ class ComposeViewModel @Inject constructor(
             try {
                 val s = saveLock.withLock { _state.value }
                 repo.schedule(s.scheduledBody(at, zone, scheduleKey))
+                recipients.remember(s.to + s.cc + s.bcc)
                 _state.update { it.copy(phase = SendPhase.Scheduled(at)) }
                 delay(SCHEDULED_SHOWN_MS)
                 _state.update { it.copy(closed = true) }
@@ -600,7 +606,9 @@ class ComposeViewModel @Inject constructor(
             try {
                 // A save in flight would replace the draft under the send: wait for it.
                 val s = saveLock.withLock { _state.value }
-                when (val result = repo.send(s.sendBody(undoSeconds), sendKey)) {
+                val result = repo.send(s.sendBody(undoSeconds), sendKey)
+                recipients.remember(s.to + s.cc + s.bcc)
+                when (result) {
                     is SendOutcome.HeldSendResultValue ->
                         hold(result.value.pendingId, minOf(result.value.remainingMs.toLong(), undoSeconds * 1000L))
                     is SendOutcome.SendResultValue -> _state.update { it.copy(phase = SendPhase.Sent, closed = true) }

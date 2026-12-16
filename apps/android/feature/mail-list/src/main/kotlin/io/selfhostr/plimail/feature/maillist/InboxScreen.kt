@@ -55,6 +55,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -165,6 +167,7 @@ fun InboxScreen(
     val chrome = LocalShellChrome.current
     val showsHeader = state.selecting || !chrome.scrolledDown
     BackHandler(enabled = state.selecting) { actions.clearSelection() }
+    SelectionStartFeedback(state.selecting)
     state.labelPicker?.let { current ->
         LabelPickerSheet(state.allLabels, current, onApply = actions::applyLabels, onDismiss = actions::closeLabels)
     }
@@ -418,6 +421,20 @@ private fun ListRow(row: MessageItem, index: Int, state: InboxUiState, actions: 
             onLongClick = { if (!state.selecting) actions.select(row.id) },
             onAvatarClick = { actions.select(row.id) },
         )
+    }
+}
+
+/**
+ * A firm tap when the selection starts (iOS `.sensoryFeedback(.impact(weight: .medium))` on `selection != nil`):
+ * once on the way in, not on each row added, not on a screen that opens already selecting.
+ */
+@Composable
+internal fun SelectionStartFeedback(selecting: Boolean) {
+    val haptics = LocalHapticFeedback.current
+    var was by remember { mutableStateOf(selecting) }
+    LaunchedEffect(selecting) {
+        if (selecting && !was) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        was = selecting
     }
 }
 

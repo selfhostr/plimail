@@ -21,11 +21,8 @@
 
     <string name="settings_accounts_empty">Aucun compte mail pour l’instant.</string>
 
-    <string name="settings_account_new">Nouveau compte</string>
     <string name="settings_account_edit">Modifier le compte</string>
-    <string name="settings_account_add">Ajouter un compte</string>
     <string name="settings_account_email">Adresse e-mail</string>
-    <string name="settings_account_discover">Détecter les serveurs</string>
     <string name="settings_account_name">Nom du compte</string>
     <string name="settings_account_sender">Nom d’expéditeur</string>
     <string name="settings_account_imap">Réception (IMAP)</string>
@@ -33,7 +30,6 @@
     <string name="settings_account_server">Serveur</string>
     <string name="settings_account_port">Port</string>
     <string name="settings_account_user">Identifiant (par défaut l’adresse)</string>
-    <string name="settings_account_password">Mot de passe</string>
     <string name="settings_account_password_keep">Mot de passe (inchangé si vide)</string>
     <string name="settings_account_skip_tls">Ne pas vérifier le certificat</string>
     <string name="settings_account_security">Sécurité</string>
@@ -42,7 +38,6 @@
     <string name="settings_account_test">Tester la connexion</string>
     <string name="settings_account_test_ok">La connexion fonctionne.</string>
     <string name="settings_account_test_failed">La connexion a échoué. Vérifiez les serveurs et le mot de passe.</string>
-    <string name="settings_account_oauth_found">Ce fournisseur demande une connexion OAuth, que le téléphone ne gère pas : ajoutez ce compte avec Plimail sur le web.</string>
     <string name="settings_account_oauth_locked">Ce compte est connecté par Google ou Microsoft : ses serveurs se modifient avec Plimail sur le web.</string>
     <string name="settings_account_delete">Supprimer le compte</string>
     <string name="settings_account_delete_title">Supprimer ce compte ?</string>

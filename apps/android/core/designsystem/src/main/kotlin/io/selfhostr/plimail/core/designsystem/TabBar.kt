@@ -28,10 +28,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /**
- * The sections of the bottom bar (Inbox.dc.html): Courrier, Agenda, Tâches (only when the user turned tasks on),
- * Contacts, Réglages, and the Assistant when the assistant is offered ([LocalAssistantAvailable]).
+ * The sections the app switches between (iOS `MainView`): Courrier, Agenda, Contacts in the bar, and Tâches (only
+ * when the user turned tasks on). Réglages is pushed from the Boîtes page and the assistant opens over a mail:
+ * neither is a tab.
  */
-enum class MainTab { Mail, Agenda, Tasks, Contacts, Assistant, Settings }
+enum class MainTab { Mail, Agenda, Tasks, Contacts }
 
 /**
  * Whether the assistant is turned on and configured for this user (`ai.getSettings`): the app provides it above

@@ -36,6 +36,7 @@ fun NavGraphBuilder.mailListGraph(
     onOpenMessage: (OpenMessage) -> Unit,
     onCompose: () -> Unit,
     onTab: (MainTab) -> Unit,
+    onSettings: () -> Unit,
 ) {
     navigation<MailGraph>(startDestination = InboxDestination) {
         composable<InboxDestination> {
@@ -50,9 +51,9 @@ fun NavGraphBuilder.mailListGraph(
         composable<SearchDestination> {
             SearchRoute(onBack = { navController.popBackStack() }, onOpenMessage = onOpenMessage)
         }
-        // iOS opens Réglages from the Boîtes page: the app's Réglages graph, over the mail list.
+        // iOS opens Réglages from the Boîtes page: the app's Réglages graph, pushed over it.
         composable<MailboxesDestination> {
-            MailboxesRoute(onDone = { navController.popBackStack() }, onSettings = { onTab(MainTab.Settings) })
+            MailboxesRoute(onDone = { navController.popBackStack() }, onSettings = onSettings)
         }
     }
 }

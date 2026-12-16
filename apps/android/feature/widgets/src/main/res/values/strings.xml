@@ -10,6 +10,8 @@
     <string name="widget_unread">L\'agenda n\'a pas encore pu être lu.</string>
     <string name="widget_nothing">Rien de prévu</string>
     <string name="widget_nothing_detail">dans les 7 prochains jours</string>
+    <string name="widget_hidden">Contenu masqué</string>
+    <string name="widget_hidden_detail">Affichez-le dans Plimail : Réglages › Verrouillage › Masquer le contenu des widgets.</string>
     <string name="widget_loading">Chargement…</string>
 
     <!-- Configuration of a widget -->

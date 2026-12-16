@@ -72,9 +72,19 @@ internal val MediumWidth = 250.dp
 private val Padding = 12.dp
 private const val CardRadius = 8f
 
-/** The widget: its face, or why there is nothing to show. A tap anywhere opens the Agenda. */
+/**
+ * The widget: its face, or why there is nothing to show. A tap anywhere opens the Agenda. [hidden]: the user hides
+ * the widgets' content (Réglages > Verrouillage), « Contenu masqué » instead of the events (iOS `NoticeView.hidden`).
+ */
 @Composable
-fun AgendaWidgetContent(face: AgendaFace, state: AgendaWidgetStore.State, now: Long, zone: ZoneId, open: Action?) {
+fun AgendaWidgetContent(
+    face: AgendaFace,
+    state: AgendaWidgetStore.State,
+    now: Long,
+    zone: ZoneId,
+    open: Action?,
+    hidden: Boolean = false,
+) {
     val size = LocalSize.current
     val inner = Area(size.width - Padding * 2, size.height - Padding * 2)
     val medium = size.width >= MediumWidth
@@ -84,6 +94,7 @@ fun AgendaWidgetContent(face: AgendaFace, state: AgendaWidgetStore.State, now: L
         val snapshot = state.snapshot
         when {
             snapshot == null -> Notice(LocalContext.current.getString(R.string.widget_open_app), LocalContext.current.getString(R.string.widget_sign_in))
+            hidden -> Notice(LocalContext.current.getString(R.string.widget_hidden), LocalContext.current.getString(R.string.widget_hidden_detail))
             snapshot.events == null -> Notice(LocalContext.current.getString(R.string.widget_open_app), LocalContext.current.getString(R.string.widget_unread))
             face == AgendaFace.Today -> TodayFace(snapshot, state.filter, now, zone, medium, inner)
             else -> WeekFace(snapshot, state.filter, now, zone, medium, inner)

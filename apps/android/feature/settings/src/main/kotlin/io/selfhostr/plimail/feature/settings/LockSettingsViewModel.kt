@@ -14,6 +14,8 @@ import io.selfhostr.plimail.core.auth.BiometricSupport
 import io.selfhostr.plimail.core.auth.LockSettings
 import io.selfhostr.plimail.core.auth.PinError
 import io.selfhostr.plimail.core.auth.PinException
+import io.selfhostr.plimail.core.auth.InMemoryWidgetPrivacyPrefs
+import io.selfhostr.plimail.core.auth.WidgetPrivacy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,6 +41,8 @@ data class LockSettingsUiState(
     val pinBusy: Boolean = false,
     val pinError: PinFormError? = null,
     val done: PinDone? = null,
+    /** « Masquer le contenu des widgets »: the agenda widgets show « Contenu masqué » instead of the events. */
+    val widgetsHideContent: Boolean = false,
 ) {
     val canSavePin: Boolean get() = newPin.length >= 4 && !pinBusy
 }
@@ -58,11 +62,13 @@ enum class PinFormError(val message: Int) {
 
 /**
  * Réglages > Verrouillage (iOS LockSettingsView): « Verrouiller après », the PIN typed in the page (saved or
- * removed with the current one), and the fingerprint or face, Android's own way to open the lock.
+ * removed with the current one), the fingerprint or face, Android's own way to open the lock, and « Masquer le
+ * contenu des widgets » ([WidgetPrivacy]).
  */
 @HiltViewModel
 class LockSettingsViewModel @Inject constructor(
     private val appLock: AppLock,
+    private val widgetPrivacy: WidgetPrivacy = WidgetPrivacy(InMemoryWidgetPrivacyPrefs()),
     biometric: BiometricAvailability,
 ) : ViewModel() {
     private val _state = MutableStateFlow(LockSettingsUiState(biometricAvailable = biometric.available()))
@@ -70,6 +76,7 @@ class LockSettingsViewModel @Inject constructor(
 
     init {
         viewModelScope.launch { appLock.settings.collect { l -> _state.update { it.copy(lock = l) } } }
+        viewModelScope.launch { widgetPrivacy.hidesContent.collect { h -> _state.update { it.copy(widgetsHideContent = h) } } }
     }
 
     /** Each time the screen shows: the PIN may have been set or removed on the web. */
@@ -94,6 +101,9 @@ class LockSettingsViewModel @Inject constructor(
     }
 
     fun setBiometric(on: Boolean) = appLock.setBiometric(on)
+
+    /** The agenda widgets draw again on their own ([WidgetPrivacy.hidesContent] is followed by the widgets). */
+    fun setWidgetsHideContent(hides: Boolean) = widgetPrivacy.setHidesContent(hides)
 
     private fun digits(v: String) = v.filter(Char::isDigit).take(AppLock.PIN_MAX)
 

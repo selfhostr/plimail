@@ -27,6 +27,8 @@ import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import io.selfhostr.plimail.core.ui.ToastText
 import io.selfhostr.plimail.core.ui.UndoCenter
+import io.selfhostr.plimail.feature.maillist.data.FaviconCache
+import io.selfhostr.plimail.feature.maillist.data.FaviconSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -57,7 +59,10 @@ class ReadViewModel @Inject constructor(
     /** The messages opened before, with their bodies: what the reader shows when the server cannot answer. */
     private val cache: MailCache,
     private val network: NetworkMonitor,
+    favicons: FaviconCache? = null,
 ) : ViewModel() {
+    /** Where the top line gets the sender's icon (the list's cache: an icon shown there is shown here at once). */
+    val favicons: FaviconSource? = favicons
     // The fields of ReadDestination, as navigation stores them.
     private val messageId: String = checkNotNull(savedState.get<String>("messageId")) { "messageId is required" }
     private val threadId: String? = savedState.get<String>("threadId")

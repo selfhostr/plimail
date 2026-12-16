@@ -39,6 +39,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +76,10 @@ import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.PrimaryButton
 import io.selfhostr.plimail.core.designsystem.Space
 import io.selfhostr.plimail.feature.assistant.MailAssistantSheet
+import io.selfhostr.plimail.feature.maillist.LocalFavicons
+import io.selfhostr.plimail.feature.maillist.SenderAvatar
+import io.selfhostr.plimail.feature.maillist.data.FaviconSource
+import io.selfhostr.plimail.feature.maillist.data.faviconDomain
 
 /** What the reader can do; the ViewModel in the app, no-ops in screenshot tests. */
 interface ReadActions {
@@ -130,7 +135,7 @@ val PlainBodyRenderer: BodyRenderer = { _, body ->
  * the images banner and the body; the action bar at the bottom (archive, delete, move, reply, more).
  */
 @Composable
-fun ReadScreen(state: ReadUiState, actions: ReadActions, renderBody: BodyRenderer = PlainBodyRenderer) {
+fun ReadScreen(state: ReadUiState, actions: ReadActions, renderBody: BodyRenderer = PlainBodyRenderer, favicons: FaviconSource? = null) {
     val colors = PlimailTheme.colors
     val snackbar = remember { SnackbarHostState() }
     var assistantOpen by rememberSaveable { mutableStateOf(false) }
@@ -147,7 +152,11 @@ fun ReadScreen(state: ReadUiState, actions: ReadActions, renderBody: BodyRendere
     Scaffold(
         containerColor = colors.canvas,
         snackbarHost = { SnackbarHost(snackbar) },
-        topBar = { Header(shown, actions, onAssistant = if (assistant && shown != null) ({ assistantOpen = true }) else null) },
+        topBar = {
+            CompositionLocalProvider(LocalFavicons provides favicons) {
+                Header(shown, actions, onAssistant = if (assistant && shown != null) ({ assistantOpen = true }) else null)
+            }
+        },
         bottomBar = {
             if (message != null) {
                 ActionBar(message, enabled = !state.busy, assistant = assistant, actions, onAssistant = { assistantOpen = true })
@@ -272,15 +281,11 @@ private fun Header(message: ReaderMessage?, actions: ReadActions, onAssistant: (
     }
 }
 
+/** The sender's icon (the domain's favicon, as in the list and on iOS), else the initial on the selected grey. */
 @Composable
 private fun Avatar(message: ReaderMessage) {
     val initial = message.senderLabel.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "?"
-    Box(
-        modifier = Modifier.size(40.dp).clip(CircleShape).background(PlimailTheme.colors.selected),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(initial, color = PlimailTheme.colors.ink, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
-    }
+    SenderAvatar(initial = initial, background = PlimailTheme.colors.selected, domain = faviconDomain(message.fromEmail), chosen = false)
 }
 
 /** "À Perso · aujourd'hui 10:42": never "moi", the mailbox that received the mail says more. */

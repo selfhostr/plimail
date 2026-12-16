@@ -168,11 +168,7 @@ struct AgendaMonthScroll: View {
         let shown = items.count > Self.maxChips ? Self.maxChips : items.count
         return Button { open(day) } label: {
             VStack(spacing: 2) {
-                Text(day.formatted(.dateTime.day()))
-                    .plimailFont(13, weight: today ? .semibold : .regular, digits: true)
-                    .foregroundStyle(today ? Color.canvas : outside ? Color.ink2 : Color.ink)
-                    .frame(minWidth: 24, minHeight: 24)
-                    .background(today ? Color.agendaToday : Color.clear, in: Circle())
+                AgendaDayNumber(date: day, filled: today, size: 13, diameter: 26, color: outside ? Color.ink2 : Color.ink)
                 ForEach(items.prefix(shown)) { event in chip(event) }
                 if items.count > shown {
                     Text("+\(items.count - shown)")
@@ -183,6 +179,7 @@ struct AgendaMonthScroll: View {
             .padding(.horizontal, 2)
             .padding(.top, 4)
             .frame(width: width, height: Self.rowHeight - 1, alignment: .top)
+            .background(calendar.isDateInWeekend(day) ? Color.agendaWeekend : Color.clear)
             .clipped()
             .contentShape(Rectangle())
         }

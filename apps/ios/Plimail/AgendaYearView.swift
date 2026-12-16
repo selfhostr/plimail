@@ -114,23 +114,27 @@ private struct MiniMonth: View {
                 HStack(spacing: 0) {
                     ForEach(0..<7, id: \.self) { column in
                         let day = row * 7 + column - lead + 1
-                        cell(day, valid: day >= 1 && day <= days, current: current)
+                        let valid = day >= 1 && day <= days
+                        let weekend = valid
+                            && (calendar.date(byAdding: .day, value: day - 1, to: start)).map(calendar.isDateInWeekend) == true
+                        cell(day, valid: valid, current: current, weekend: weekend)
                     }
                 }
             }
         }
     }
 
-    private func cell(_ day: Int, valid: Bool, current: Bool) -> some View {
+    private func cell(_ day: Int, valid: Bool, current: Bool, weekend: Bool) -> some View {
         let today = valid && current && calendar.component(.day, from: .now) == day
         return Text(valid ? "\(day)" : "")
             .font(.system(size: 9, weight: today ? .bold : .medium).monospacedDigit())
-            .foregroundStyle(today ? Color.canvas : Color.ink)
+            // Too small for a wash: the weekend's days are in the grey ink.
+            .foregroundStyle(today ? Color.canvas : weekend ? Color.ink2 : Color.ink)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .frame(maxWidth: .infinity, minHeight: 15)
             .background {
-                if today { Circle().fill(Color.agendaToday).frame(width: 16, height: 16) }
+                if today { Circle().fill(Color.agendaToday).frame(width: 17, height: 17) }
             }
     }
 }

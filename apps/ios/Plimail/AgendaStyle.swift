@@ -28,8 +28,49 @@ struct EventTint {
 }
 
 extension Color {
+    /// Saturdays and Sundays, behind a column of the grid, a day of the month, a small month's day: a wash over the
+    /// canvas, darker in the light theme and lighter in the dark one. See-through, so the hour lines, the today
+    /// tint and the cards over it stay as they are.
+    static let agendaWeekend = Color(
+        uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(white: 1, alpha: 0.045) : UIColor(white: 0, alpha: 0.04)
+        })
+
     /// Today's day number sits on it: the ink (white in dark), the number in the canvas colour over it.
     static let agendaToday = Color.ink
+}
+
+/// A day's number, on the today disc when `filled`. The disc has a fixed size and the number sits in its centre: a
+/// frame that grew with the text, or padding around it, pulled two-digit numbers to one side.
+struct AgendaDayNumber: View {
+    let date: Date
+    let filled: Bool
+    var color = Color.ink
+    var weight: Font.Weight = .regular
+    @ScaledMetric private var size: CGFloat
+    @ScaledMetric private var diameter: CGFloat
+
+    init(date: Date, filled: Bool, size: CGFloat, diameter: CGFloat, color: Color = .ink, weight: Font.Weight = .regular) {
+        self.date = date
+        self.filled = filled
+        self.color = color
+        self.weight = weight
+        _size = ScaledMetric(wrappedValue: size, relativeTo: .body)
+        _diameter = ScaledMetric(wrappedValue: diameter, relativeTo: .body)
+    }
+
+    @Environment(\.calendar) private var calendar
+
+    var body: some View {
+        Text(String(calendar.component(.day, from: date)))
+            .font(.system(size: size, weight: filled ? .semibold : weight).monospacedDigit())
+            .foregroundStyle(filled ? Color.canvas : color)
+            .lineLimit(1)
+            .fixedSize()
+            .frame(width: diameter, height: diameter, alignment: .center)
+            .background { if filled { Circle().fill(Color.agendaToday) } }
+    }
 }
 
 /// "09:30" or "9:30 AM", the start of a timed event on a card, in the user's clock.
@@ -74,11 +115,8 @@ struct AgendaWeekStrip: View {
                         Text(date.formatted(.dateTime.weekday(.narrow)))
                             .plimailFont(12, weight: .medium)
                             .foregroundStyle(Color.ink2)
-                        Text(date.formatted(.dateTime.day()))
-                            .plimailFont(17, weight: chosen ? .semibold : .regular, digits: true)
-                            .foregroundStyle(chosen ? Color.canvas : index >= 5 ? Color.ink2 : Color.ink)
-                            .frame(width: 32, height: 32)
-                            .background(chosen ? Color.agendaToday : Color.clear, in: Circle())
+                        AgendaDayNumber(
+                            date: date, filled: chosen, size: 17, diameter: 35, color: index >= 5 ? Color.ink2 : Color.ink)
                     }
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())

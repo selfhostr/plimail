@@ -66,9 +66,10 @@ struct AgendaDayGrid: View {
                             .frame(height: Self.hourHeight * 24)
                             hourLabels
                         }
-                        .padding(.top, 10)
-                        // Room for the "+" button and the docked bar under 23:00.
-                        .padding(.bottom, 150)
+                        .padding(.top, 8)
+                        // The day ends at 24:00: only the docked bar's height under it, so the last hour clears the bar and the
+                        // scroll stops there.
+                        .padding(.bottom, ShellBar.contentHeight + 4)
                     }
                     .onAppear { scrollToStart(proxy) }
                     .reportsScroll()
@@ -221,6 +222,7 @@ struct AgendaDayGrid: View {
         let today = calendar.isDateInToday(day)
         return ZStack(alignment: .topLeading) {
             (today ? Color.ink.opacity(0.03) : Color.clear)
+                .background(calendar.isDateInWeekend(day) ? Color.agendaWeekend : Color.clear)
                 .contentShape(Rectangle())
                 .onHold { location in tapped(day, at: location.y) }
                 .accessibilityHidden(true)

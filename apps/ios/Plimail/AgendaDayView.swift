@@ -56,8 +56,9 @@ struct AgendaDayView: View {
                                 hourLabels
                             }
                             .padding(.top, 8)
-                            // Room for the "+" button and the docked bar under the last hour.
-                            .padding(.bottom, 150)
+                            // The day ends at 24:00: only the docked bar's height under it, so the last hour clears the bar and the
+                            // scroll stops there.
+                            .padding(.bottom, ShellBar.contentHeight + 4)
                         }
                         .refreshable { await refresh() }
                         .reportsScroll()
@@ -207,7 +208,7 @@ struct AgendaDayView: View {
         let blocks = DayLayout.blocks(events, on: page, minimumMinutes: minimumMinutes, calendar: calendar)
         let today = calendar.isDateInToday(page)
         return ZStack(alignment: .topLeading) {
-            Color.clear
+            (calendar.isDateInWeekend(page) ? Color.agendaWeekend : Color.clear)
                 .contentShape(Rectangle())
                 .onHold { location in tapped(page, at: location.y) }
                 .accessibilityHidden(true)

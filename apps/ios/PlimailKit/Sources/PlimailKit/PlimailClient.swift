@@ -34,7 +34,8 @@ public final class PlimailClient: Sendable {
             serverURL: serverURL,
             configuration: Configuration(dateTranscoder: FlexibleISO8601Transcoder()),
             transport: transport,
-            middlewares: [AuthMiddleware(store: store)]
+            // The signals first: they read the answer the credential's retry, if any, ended with.
+            middlewares: [SignalsMiddleware(), AuthMiddleware(store: store)]
         )
     }
 
@@ -109,17 +110,19 @@ public final class PlimailClient: Sendable {
 
     public func accounts() async throws -> [MailAccount] {
         try await signedIn {
-            switch try await client.accountsList() {
+            let (output, signals) = try await withSignals { try await client.accountsList() }
+            switch output {
             case .ok(let ok):
                 return try ok.body.json
                     .filter { $0.enabled != false }
                     .map {
                         MailAccount(
                             id: $0.id, name: $0.name, email: $0.emailAddress, color: $0.color,
-                            hasError: $0.syncError != nil, senderName: $0.senderName?.nilIfEmpty,
+                            hasError: $0.syncError != nil || signals.syncStatus[$0.id]?.hasError == true,
+                            senderName: $0.senderName?.nilIfEmpty,
                             aliases: $0.aliases.map { alias in SenderAlias(id: alias.id, name: alias.name, email: alias.email, signature: alias.signature) },
                             signatureId: $0.signatureId, signatureHtml: $0.signature,
-                            signatureEnabled: $0.signatureEnabled)
+                            signatureEnabled: $0.signatureEnabled, syncStatus: signals.syncStatus[$0.id])
                     }
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case let other: throw Self.rejection(other)
@@ -154,16 +157,17 @@ public final class PlimailClient: Sendable {
             let query = Operations.MailListMessages.Input.Query(
                 accountId: label == nil ? accountId : nil, folder: label == nil ? mailboxPath : nil, limit: limit,
                 threaded: threaded ? "true" : nil, label: label, cursor: cursor)
-            switch try await client.mailListMessages(query: query) {
+            let (output, signals) = try await withSignals { try await client.mailListMessages(query: query) }
+            switch output {
             case .ok(let ok):
                 let list = try ok.body.json
                 // Without `threaded` the server answers the flat list; a threaded one is read the same way.
                 if let flat = list.value2 {
-                    return MessagePage(messages: flat.messages.map(MessageSummary.init), nextCursor: flat.nextCursor)
+                    return MessagePage(messages: signals.marked(flat.messages.map(MessageSummary.init)), nextCursor: flat.nextCursor)
                 }
                 if let threaded = list.value1 {
                     return MessagePage(
-                        messages: threaded.messages.map(MessageSummary.init), nextCursor: threaded.nextCursor)
+                        messages: signals.marked(threaded.messages.map(MessageSummary.init)), nextCursor: threaded.nextCursor)
                 }
                 return MessagePage(messages: [], nextCursor: nil)
             case .unauthorized: throw PlimailError.unauthorized(nil)

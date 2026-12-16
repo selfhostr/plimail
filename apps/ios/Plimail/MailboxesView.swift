@@ -208,7 +208,7 @@ struct MailboxesSheet: View {
                 Spacer()
                 if account.hasError {
                     Circle().fill(Color.warning).frame(width: 8, height: 8)
-                        .accessibilityLabel("Erreur de connexion")
+                        .accessibilityLabel(account.syncStatus?.lastErrorReason?.text ?? String(localized: "Erreur de connexion"))
                         .accessibilityIdentifier("accountError-\(account.initials)")
                 }
                 Button { ask(NameRequest(accountId: account.id)) } label: {

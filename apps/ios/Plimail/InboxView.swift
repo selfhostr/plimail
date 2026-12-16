@@ -225,14 +225,10 @@ struct InboxView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, store.sample == nil { store.mailChanged() }
         }
-        // A read, a star or labels changed on another device (or here): the rows follow without a new read.
+        // A read, a star, labels or a reply changed on another device (or here): the rows follow without a new read.
         .onChange(of: store.flagsRevision) {
             for change in store.liveFlags {
-                update(change.id) {
-                    if let read = change.isRead { $0.isRead = read }
-                    if let starred = change.isStarred { $0.isStarred = starred }
-                    if let labels = change.labels { $0.labels = labels }
-                }
+                update(change.id) { $0.apply(change) }
             }
         }
         .fullScreenCover(isPresented: $showingMailboxes) {
@@ -347,7 +343,7 @@ struct InboxView: View {
                 FilterChip(title: String(localized: "Toutes"), selected: scope == .all) { scope = .all }
                     .accessibilityIdentifier("chip-all")
                 ForEach(store.accounts) { account in
-                    FilterChip(title: account.name, selected: scope == .account(account.id)) {
+                    FilterChip(title: account.name, selected: scope == .account(account.id), alert: account.hasError) {
                         scope = .account(account.id)
                     }
                     .accessibilityIdentifier("chip-\(account.initials)")
@@ -1123,7 +1119,7 @@ struct InboxView: View {
                 MessageSummary(
                     id: detail.id, accountId: detail.accountId, subject: detail.subject, fromName: detail.from?.name,
                     fromEmail: detail.from?.email, date: detail.date, snippet: nil, isRead: detail.isRead,
-                    isStarred: detail.isStarred)
+                    isStarred: detail.isStarred, replyMarks: detail.replyMarks)
             ]
         } catch is CancellationError {
             return
@@ -1461,6 +1457,16 @@ struct MessageRow: View {
                     Spacer(minLength: 0)
                     // The icons and the date keep their width; the name gives way.
                     HStack(spacing: 6) {
+                        if let marks = message.replyMarks, let label = marks.label {
+                            HStack(spacing: 2) {
+                                ForEach(marks.symbols, id: \.self) { symbol in
+                                    Image(systemName: symbol).plimailFont(11).foregroundStyle(Color.ink2)
+                                }
+                            }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(Text(label))
+                            .accessibilityIdentifier("rowReplyMarks")
+                        }
                         if message.isStarred {
                             Image(systemName: "star.fill").plimailFont(11).foregroundStyle(Color.ink2)
                                 .accessibilityLabel("Avec étoile")

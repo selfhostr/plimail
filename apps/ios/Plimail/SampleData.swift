@@ -22,7 +22,11 @@ struct SampleData {
         let today = Calendar.current.startOfDay(for: now)
         let accounts = [
             MailAccount(id: "a1", name: "Personnel", email: "alex@example.org", color: "#7da9ff", senderName: "Alex Martin"),
-            MailAccount(id: "a2", name: "Projets", email: "hello@example.org", color: "#2fd17c", hasError: true),
+            MailAccount(
+                id: "a2", name: "Projets", email: "hello@example.org", color: "#2fd17c", hasError: true,
+                syncStatus: AccountSyncStatus(
+                    lastSuccessAt: now.addingTimeInterval(-5 * hour), lastErrorAt: now.addingTimeInterval(-hour / 4),
+                    lastErrorReason: .authRefused)),
             MailAccount(id: "a3", name: "Association", email: "admin@example.org", color: "#f2b033"),
         ]
         let mailboxes: [String: [Mailbox]] = [
@@ -52,7 +56,8 @@ struct SampleData {
             MessageSummary(
                 id: "m3", accountId: "a1", subject: "Re: Photos du week-end", fromName: "Léa Martin",
                 fromEmail: "lea.martin@example.org", date: now.addingTimeInterval(-3 * hour),
-                snippet: "Merci ! Je vous envoie le reste ce soir.", isRead: true, isStarred: true),
+                snippet: "Merci ! Je vous envoie le reste ce soir.", isRead: true, isStarred: true,
+                replyMarks: ReplyMarks(answered: true)),
             MessageSummary(
                 id: "m4", accountId: "a3", subject: "[selfhostr/plimail] PR #430 prête", fromName: "GitHub",
                 fromEmail: "notifications@example.com", date: now.addingTimeInterval(-26 * hour),
@@ -71,7 +76,7 @@ struct SampleData {
                 + "pièce jointe.</p><p>Bonne journée,<br>Camille</p>",
             text: nil,
             attachments: [Attachment(part: "2", filename: "Plan-salle-2.pdf", type: "application/pdf", size: 188_416)],
-            remoteImagesBlocked: true)
+            remoteImagesBlocked: true, trackers: TrackerCount(total: 2, pixels: 1, links: 1))
         let calendars = [
             CalendarInfo(id: "c1", accountId: "k", name: "Travail", color: "#7da9ff"),
             CalendarInfo(id: "c2", accountId: "k", name: "Réunions", color: "#f2b033"),

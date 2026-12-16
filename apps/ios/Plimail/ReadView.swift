@@ -75,6 +75,7 @@ struct ReadView: View {
                         ThreadStrip(messages: thread, selected: current.id, ownAddresses: store.ownAddresses) { current = $0 }
                     }
                     LabelChips(labels: store.labels(of: detail?.labels ?? current.labels))
+                    signalsLine
                     // An encrypted message's parts on the server are its ciphertext: the decrypted files show instead.
                     if pgp?.isEncrypted != true, let attachments = content?.attachments, !attachments.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
@@ -111,6 +112,15 @@ struct ReadView: View {
         .task(id: current.id) { await load() }
         .task(id: current.threadId) { await loadThread() }
         .onDisappear { pgpTask?.cancel() }
+        // A reply or a forward that left (here or on another device), a read or a star: the headers follow.
+        .onChange(of: store.flagsRevision) {
+            for change in store.liveFlags {
+                if detail?.id == change.id { detail?.apply(change) }
+                if current.id == change.id { current.apply(change) }
+                if row.id == change.id { row.apply(change) }
+                if let index = thread.firstIndex(where: { $0.id == change.id }) { thread[index].apply(change) }
+            }
+        }
         // The reader closes once the sheet is gone: popping it while the sheet still animates out can be ignored.
         .sheet(
             isPresented: $moving,
@@ -287,6 +297,36 @@ struct ReadView: View {
         let to = names.isEmpty ? nil : String(localized: "À \(names.joined(separator: ", "))")
         let date = (detail?.date ?? current.date)?.readLabel(timeFormat)
         return [to, date].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// "Répondu à tous · 3 traceurs bloqués": what the server knows of the mail, quiet, under its labels.
+    @ViewBuilder private var signalsLine: some View {
+        let marks = (detail?.replyMarks ?? current.replyMarks).flatMap { $0.isEmpty ? nil : $0 }
+        let trackers = content?.trackers.flatMap { $0.label == nil ? nil : $0 }
+        if marks != nil || trackers != nil {
+            HStack(spacing: 12) {
+                if let marks, let label = marks.label {
+                    HStack(spacing: 4) {
+                        ForEach(marks.symbols, id: \.self) { Image(systemName: $0).accessibilityHidden(true) }
+                        Text(label)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("readReplyMarks")
+                }
+                if let trackers, let label = trackers.label {
+                    HStack(spacing: 4) {
+                        Image(systemName: "eye.slash").accessibilityHidden(true)
+                        Text(label)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(trackers.detail.map { "\(label) : \($0)" } ?? label))
+                    .accessibilityIdentifier("readTrackers")
+                }
+            }
+            .plimailFont(13)
+            .foregroundStyle(Color.ink2)
+            .lineLimit(1)
+        }
     }
 
     private var imagesBanner: some View {

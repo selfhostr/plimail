@@ -21,8 +21,12 @@ extension PlimailClient {
 
     public func message(id: String) async throws -> MessageDetail {
         try await signedIn {
-            switch try await client.mailGetMessage(path: .init(id: id)) {
-            case .ok(let ok): return MessageDetail(try ok.body.json)
+            let (output, signals) = try await withSignals { try await client.mailGetMessage(path: .init(id: id)) }
+            switch output {
+            case .ok(let ok):
+                var detail = MessageDetail(try ok.body.json)
+                detail.replyMarks = signals.marks[detail.id]
+                return detail
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case let other: throw Self.rejection(other)
             }
@@ -33,8 +37,17 @@ extension PlimailClient {
     public func body(messageId: String, remoteImages: Bool = false) async throws -> MessageBody {
         try await signedIn {
             let query = Operations.MailGetBody.Input.Query(remoteImages: remoteImages ? "1" : nil)
-            switch try await client.mailGetBody(path: .init(id: messageId), query: query) {
-            case .ok(let ok): return MessageBody(try ok.body.json)
+            let (output, signals) = try await withSignals {
+                try await client.mailGetBody(path: .init(id: messageId), query: query)
+            }
+            switch output {
+            case .ok(let ok):
+                let row = try ok.body.json
+                var body = MessageBody(row)
+                body.trackers = TrackerCount(
+                    total: Int(row.trackersBlocked), pixels: signals.trackerKinds?.pixels,
+                    links: signals.trackerKinds?.links)
+                return body
             case .noContent: return MessageBody(html: nil, text: nil)
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case .serviceUnavailable(let r): throw PlimailError.rejected("serviceUnavailable", message: try? r.body.json.error)
@@ -460,8 +473,9 @@ extension PlimailClient {
         let query = Operations.SearchMessages.Input.Query(
             q: text, accountId: accountId, folder: mailboxPath, limit: limit)
         return try await signedIn {
-            switch try await client.searchMessages(query: query) {
-            case .ok(let ok): return try ok.body.json.messages.map(MessageSummary.init)
+            let (output, signals) = try await withSignals { try await client.searchMessages(query: query) }
+            switch output {
+            case .ok(let ok): return signals.marked(try ok.body.json.messages.map(MessageSummary.init))
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
             case .tooManyRequests(let r): throw PlimailError.rejected("tooManyRequests", message: try? r.body.json.error)

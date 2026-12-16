@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { createDb, createLogger } from '@plimail/core';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createNewMailNotifier } from '../src/notify.ts';
-import { PushStore } from '../src/store.ts';
+import { MAX_PUSH_SUBSCRIPTIONS, PushStore } from '../src/store.ts';
 
 const url = process.env.PLIMAIL_TEST_DATABASE_URL;
 
@@ -36,6 +36,33 @@ describe.skipIf(!url)('push store (postgres)', () => {
     ]);
     await store.remove(userId, 'https://push.test/b');
     expect((await store.list(userId)).map((s) => s.endpoint)).toEqual(['https://push.test/a']);
+  });
+
+  it('keeps at most MAX_PUSH_SUBSCRIPTIONS per user, dropping the oldest', async () => {
+    const other = randomUUID();
+    await db
+      .insertInto('users')
+      .values({ id: other, username: `push-cap-${stamp}` })
+      .execute();
+    try {
+      await store.upsert(other, 'https://push.test/keep-other', 'k', 'a');
+      for (let i = 0; i < MAX_PUSH_SUBSCRIPTIONS + 3; i++) {
+        await store.upsert(userId, `https://push.test/cap-${i}`, 'k', 'a');
+      }
+      const subs = (await store.list(userId)).map((s) => s.endpoint);
+      expect(subs).toHaveLength(MAX_PUSH_SUBSCRIPTIONS);
+      expect(subs).not.toContain('https://push.test/a');
+      expect(subs).not.toContain('https://push.test/cap-2');
+      expect(subs).toContain('https://push.test/cap-3');
+      expect(subs.at(-1)).toBe(`https://push.test/cap-${MAX_PUSH_SUBSCRIPTIONS + 2}`);
+      // Refreshing an existing one adds no row and drops nothing.
+      await store.upsert(userId, 'https://push.test/cap-3', 'k2', 'a2');
+      expect(await store.list(userId)).toHaveLength(MAX_PUSH_SUBSCRIPTIONS);
+      expect((await store.list(other)).map((s) => s.endpoint)).toEqual(['https://push.test/keep-other']);
+    } finally {
+      await db.deleteFrom('users').where('id', '=', other).execute();
+      await db.deleteFrom('push_subscriptions').where('user_id', '=', userId).execute();
+    }
   });
 
   it('counts unread INBOX mail of enabled accounts and reads the mute fresh', async () => {

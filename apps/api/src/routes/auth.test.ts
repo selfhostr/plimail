@@ -264,6 +264,9 @@ describe('session routes', () => {
     expect(await sub('not a url')).toEqual({ error: 'Push endpoint is not a valid URL.' });
     expect(await sub('http://push.example.com/x')).toEqual({ error: 'Push endpoint must use HTTPS.' });
     expect(await sub('https://127.0.0.1/x')).toEqual({ error: 'Push endpoint host is not allowed.' });
+    expect(await sub(`https://push.example.com/${'x'.repeat(2048)}`)).toEqual({
+      error: 'Push subscription is too long.',
+    });
     expect(await sub('https://push.example.com/x')).toEqual({ ok: true });
     const vapid = await app.request('/api/auth/push/vapid-key', { headers: { Cookie } });
     expect(vapid.status).toBe(503);

@@ -48,10 +48,25 @@ export const MAX_XWING_PAYLOAD_JSON_BYTES = MAX_CIPHERTEXT_BYTES - AES128GCM_OVE
 export const payloadBudget = (device: Pick<PushDeviceTarget, 'xwing'>): number =>
   device.xwing ? MAX_XWING_PAYLOAD_JSON_BYTES : MAX_PAYLOAD_JSON_BYTES;
 
+/** Install ids already warned about a failed X-Wing seal: one line per install, not one per push. */
+const xwingWarned = new Set<string>();
+const XWING_WARNED_CAP = 10_000;
+
+/** The payload without what the previews add (sender, subject, start of the text). */
+function withoutPreviews(json: string): string {
+  const payload = JSON.parse(json) as Partial<MobilePushPayload>;
+  delete payload.from;
+  delete payload.subject;
+  delete payload.preview;
+  return JSON.stringify(payload);
+}
+
 /**
  * What goes to the install: the JSON sealed to its X-Wing key when it registered one, else the JSON as is
- * (RFC 8291 alone, as for Android and iOS before 26). A seal that fails, or JSON too long for it, sends the
- * JSON with RFC 8291 only and says so in the log: the push is never lost for its post-quantum layer.
+ * (RFC 8291 alone, as for Android and iOS before 26). Fails closed: when the seal fails, or the JSON is too
+ * long for it, the previews (sender, subject, start of the text) are dropped and the rest is sealed again,
+ * or sent with RFC 8291 only if that fails too. The push still goes out, without mail content the install
+ * asked to be post-quantum protected. Logged once per install.
  */
 export function deviceBody(
   device: PushDeviceTarget,
@@ -60,13 +75,40 @@ export function deviceBody(
   userId: string,
 ): string | Buffer {
   if (!device.xwing) return json;
-  try {
-    const plain = encoder.encode(json);
+  const seal = (text: string) => {
+    const plain = encoder.encode(text);
     if (plain.length > MAX_XWING_PAYLOAD_JSON_BYTES) throw new Error('payload too long for the X-Wing layer');
-    return sealXWing(Buffer.from(device.xwing, 'base64url'), plain);
+    return sealXWing(Buffer.from(device.xwing as string, 'base64url'), plain);
+  };
+  try {
+    return seal(json);
   } catch (err) {
-    log.warn({ err, userId, device: device.id }, 'push: X-Wing encryption failed, sent with RFC 8291 only');
-    return json;
+    let bare: string;
+    try {
+      bare = withoutPreviews(json);
+    } catch {
+      bare = JSON.stringify({ v: 1, type: 'new_mail' });
+    }
+    let out: string | Buffer;
+    let sealed = true;
+    try {
+      out = seal(bare);
+    } catch {
+      out = bare;
+      sealed = false;
+    }
+    if (!xwingWarned.has(device.id)) {
+      xwingWarned.add(device.id);
+      if (xwingWarned.size > XWING_WARNED_CAP)
+        xwingWarned.delete(xwingWarned.values().next().value as string);
+      log.warn(
+        { err, userId, device: device.id },
+        sealed
+          ? 'push: X-Wing encryption failed, sent sealed without previews'
+          : 'push: X-Wing encryption failed, sent with RFC 8291 only and without previews',
+      );
+    }
+    return out;
   }
 }
 
@@ -171,7 +213,7 @@ export type MobileFanoutDeps = {
  * Sends `bodyOf(device)`, a JSON payload within `payloadBudget(device)`, to every install of the user,
  * through `deviceBody`. 404/410 (the relay, or APNs/FCM through it, says
  * the device is gone) drops the install; other failures are logged with the install id only (the
- * endpoint is a capability). Never throws.
+ * endpoint is a capability). Resolves to the number of installs the push reached. Never throws.
  */
 export async function fanOutToDevices(
   deps: MobileFanoutDeps,
@@ -179,13 +221,13 @@ export async function fanOutToDevices(
   bodyOf: (device: PushDeviceTarget) => string,
   /** `platform`: only the installs of that app; `send`: TTL, urgency and topic of the push. */
   options: { platform?: MobilePlatform; send?: PushSendOptions } = {},
-): Promise<void> {
+): Promise<number> {
   const { devices, send, log } = deps;
   try {
     const targets = (await devices.targets(userId)).filter(
       (d) => !options.platform || d.platform === options.platform,
     );
-    if (targets.length === 0) return;
+    if (targets.length === 0) return 0;
     const gone: string[] = [];
     const delivered: string[] = [];
     await Promise.allSettled(
@@ -210,7 +252,9 @@ export async function fanOutToDevices(
         .touch(delivered)
         .catch((err) => log.warn({ err, userId }, 'push: last_push_at not saved'));
     }
+    return delivered.length;
   } catch (err) {
     log.error({ err, userId }, 'push: native app push failed');
+    return 0;
   }
 }

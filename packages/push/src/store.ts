@@ -12,6 +12,12 @@ const NOTIFICATION_FOLDERS = sql<
   'notification_folders',
 );
 
+/**
+ * Browser subscriptions kept per user: each new mail fans out to every one, and a browser that subscribes
+ * again after clearing its data adds a row without removing the old. Past it the oldest is dropped.
+ */
+export const MAX_PUSH_SUBSCRIPTIONS = 20;
+
 /** The database side of push, on the existing `push_subscriptions` table (same rows as the old backend). */
 export class PushStore {
   private readonly db: Database;
@@ -20,13 +26,32 @@ export class PushStore {
     this.db = db;
   }
 
-  /** Refreshes the keys when the browser subscribes again with the same endpoint. */
+  /**
+   * Refreshes the keys when the browser subscribes again with the same endpoint. A new endpoint past
+   * MAX_PUSH_SUBSCRIPTIONS drops the user's oldest subscriptions, in the same transaction.
+   */
   async upsert(userId: string, endpoint: string, p256dh: string, auth: string): Promise<void> {
-    await this.db
-      .insertInto('push_subscriptions')
-      .values({ user_id: userId, endpoint, p256dh, auth })
-      .onConflict((oc) => oc.columns(['user_id', 'endpoint']).doUpdateSet({ p256dh, auth }))
-      .execute();
+    await this.db.transaction().execute(async (trx) => {
+      await trx
+        .insertInto('push_subscriptions')
+        .values({ user_id: userId, endpoint, p256dh, auth })
+        .onConflict((oc) => oc.columns(['user_id', 'endpoint']).doUpdateSet({ p256dh, auth }))
+        .execute();
+      await trx
+        .deleteFrom('push_subscriptions')
+        .where('user_id', '=', userId)
+        .where(
+          'id',
+          'not in',
+          trx
+            .selectFrom('push_subscriptions')
+            .select('id')
+            .where('user_id', '=', userId)
+            .orderBy('id', 'desc')
+            .limit(MAX_PUSH_SUBSCRIPTIONS),
+        )
+        .execute();
+    });
   }
 
   async remove(userId: string, endpoint: string): Promise<void> {

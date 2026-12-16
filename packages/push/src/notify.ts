@@ -8,7 +8,7 @@ import {
 } from './mobile.ts';
 import { type AlertMessage, newMailPayload } from './payload.ts';
 import { applyNotifyRules, inQuietHours, NO_RULES, type NotifyRules, type ThreadIds } from './rules.ts';
-import type { PushSender } from './sender.ts';
+import { PushEndpointRefused, type PushSender } from './sender.ts';
 import type { PushStore } from './store.ts';
 
 export type NotifierDeps = {
@@ -28,6 +28,8 @@ export type NotifierDeps = {
   devices?: MobileFanoutDeps['devices'];
   /** Retries of a native app send (tests pass no delays). */
   retry?: RetryOptions;
+  /** Retries of a browser push on 429 and 5xx (tests pass a sleep that returns at once). */
+  browserRetry?: BrowserRetryOptions;
   /** How long a message id stays remembered so a re-listed message does not alert twice. Default 10 minutes. */
   dedupMs?: number;
   now?: () => number;
@@ -92,6 +94,76 @@ export function pushableOf(e: NewMessagesLike): { messages: AlertMessage[]; coun
 
 const DEDUP_CAP = 5000;
 
+export type BrowserRetryOptions = {
+  /** Delays before each retry, in ms; a longer `Retry-After` of the push service wins. Default 1 s, then 5 s. */
+  delays?: number[];
+  /** The longest `Retry-After` honoured: past it the send is given up rather than held. Default 30 s. */
+  maxRetryAfterMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+};
+
+const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * What a browser push service answers when the subscription itself is dead or unusable: 404 and 410 (gone,
+ * RFC 8030), 400 (malformed subscription), 403 (signed with another VAPID key than the one it was made
+ * for), 413 (a payload it will never take), or an endpoint the sender refuses (private address, port).
+ */
+const DEAD_STATUSES = new Set([400, 403, 404, 410, 413]);
+
+export function isDeadSubscription(err: unknown): boolean {
+  if (err instanceof PushEndpointRefused) return true;
+  const e = err as { statusCode?: number; code?: string };
+  return e?.code === 'ERR_PUSH_ENDPOINT_REFUSED' || DEAD_STATUSES.has(e?.statusCode as number);
+}
+
+/** 429 or 5xx: the push service is busy or failing, the subscription may well be fine. */
+const isRetryable = (status: number | undefined) =>
+  status !== undefined && (status === 429 || (status >= 500 && status <= 599));
+
+/** `Retry-After` of a web-push error (delta-seconds or an HTTP date), in ms; null when absent or unreadable. */
+export function retryAfterMs(err: unknown, nowMs: number): number | null {
+  const headers = (err as { headers?: Record<string, unknown> })?.headers;
+  if (!headers || typeof headers !== 'object') return null;
+  const raw = Object.entries(headers).find(([k]) => k.toLowerCase() === 'retry-after')?.[1];
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof value !== 'string' && typeof value !== 'number') return null;
+  const text = String(value).trim();
+  if (/^\d+$/.test(text)) return Number(text) * 1000;
+  const at = Date.parse(text);
+  return Number.isNaN(at) ? null : Math.max(0, at - nowMs);
+}
+
+/**
+ * A browser push with a bounded number of retries on 429 and 5xx, each after the larger of its delay and
+ * the service's `Retry-After`. A `Retry-After` past `maxRetryAfterMs` ends the retries: the push is not held
+ * longer than that. The last error is rethrown.
+ */
+export async function sendBrowserWithRetry(
+  send: PushSender,
+  target: Parameters<PushSender>[0],
+  body: string,
+  options: BrowserRetryOptions = {},
+): Promise<void> {
+  const delays = options.delays ?? [1_000, 5_000];
+  const maxRetryAfter = options.maxRetryAfterMs ?? 30_000;
+  const sleep = options.sleep ?? defaultSleep;
+  const now = options.now ?? Date.now;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await send(target, body);
+      return;
+    } catch (err) {
+      const delay = delays[attempt];
+      if (delay === undefined || !isRetryable((err as { statusCode?: number })?.statusCode)) throw err;
+      const after = retryAfterMs(err, now());
+      if (after !== null && after > maxRetryAfter) throw err;
+      await sleep(Math.max(delay, after ?? 0));
+    }
+  }
+}
+
 /** An endpoint's path is a capability (anyone holding it can push to the device): logs get the host only. */
 function originOf(endpoint: string): string {
   try {
@@ -105,20 +177,36 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
   const { store, send, log } = deps;
   const dedupMs = deps.dedupMs ?? 10 * 60_000;
   const now = deps.now ?? Date.now;
+  /** Message ids pushed to at least one device, with when. */
   const seen = new Map<string, number>();
+  /** Message ids a delivery is sending right now: a concurrent delivery of the same mail skips them. */
+  const inflight = new Set<string>();
 
-  function fresh(messages: AlertMessage[]): AlertMessage[] {
+  /** The messages not pushed yet and not being pushed, claimed until `settle`. */
+  function claim(messages: AlertMessage[]): AlertMessage[] {
     const t = now();
     for (const [id, at] of seen) {
       if (t - at <= dedupMs) break; // insertion order is time order
       seen.delete(id);
     }
-    const out = messages.filter((m) => !seen.has(m.id));
-    for (const m of out) {
+    const out = messages.filter((m) => !seen.has(m.id) && !inflight.has(m.id));
+    for (const m of out) inflight.add(m.id);
+    return out;
+  }
+
+  /**
+   * Ends a claim. Only a push that reached a device remembers its messages: when every send failed, the
+   * next listing of the same mail tries again instead of being deduplicated for `dedupMs`.
+   */
+  function settle(messages: AlertMessage[], delivered: boolean): void {
+    const t = now();
+    for (const m of messages) {
+      inflight.delete(m.id);
+      if (!delivered) continue;
+      seen.delete(m.id);
       seen.set(m.id, t);
       if (seen.size > DEDUP_CAP) seen.delete(seen.keys().next().value as string);
     }
-    return out;
   }
 
   async function rulesOf(userId: string): Promise<NotifyRules> {
@@ -196,6 +284,8 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
   }
 
   async function deliver(userId: string, accountId: string, folder: string, selection: PushSelection) {
+    let list: AlertMessage[] = [];
+    let delivered = false;
     try {
       const { messages } = selection;
       if (messages.length === 0) return;
@@ -205,7 +295,7 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
       if (subs.length === 0 && !devices) return;
 
       const total = selection.count;
-      const list = fresh(messages);
+      list = claim(messages);
       if (list.length === 0) return;
       const count = Math.max(list.length, total - (messages.length - list.length));
       const payload = newMailPayload(list, count);
@@ -225,25 +315,30 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
             })
           : null;
 
-      const stale: number[] = [];
+      const dead: number[] = [];
+      let reached = 0;
       const browsers = Promise.allSettled(
         subs.map(async (s) => {
           try {
-            await send(s, body);
+            await sendBrowserWithRetry(send, s, body, deps.browserRetry);
+            reached++;
           } catch (err) {
-            const status = (err as { statusCode?: number }).statusCode;
-            if (status === 404 || status === 410) stale.push(s.id);
-            else log.warn({ err, userId, endpoint: originOf(s.endpoint) }, 'push: send failed');
+            if (isDeadSubscription(err)) dead.push(s.id);
+            else {
+              const status = (err as { statusCode?: number }).statusCode;
+              log.warn({ err, userId, endpoint: originOf(s.endpoint), status }, 'push: send failed');
+            }
           }
         }),
       );
+      const claimed = list;
       const apps = devices
         ? fanOutToDevices({ devices, send, log, ...(deps.retry ? { retry: deps.retry } : {}) }, userId, (d) =>
             JSON.stringify(
               mobileNewMailPayload(
                 accountId,
                 folder,
-                list,
+                claimed,
                 count,
                 d.previews,
                 payload.unreadCount,
@@ -252,15 +347,18 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
               ),
             ),
           )
-        : Promise.resolve();
-      await Promise.all([browsers, apps]);
-      if (stale.length > 0) {
+        : Promise.resolve(0);
+      const [, appsReached] = await Promise.all([browsers, apps]);
+      delivered = reached + appsReached > 0;
+      if (dead.length > 0) {
         await store
-          .removeIds(stale)
-          .catch((err) => log.error({ err, userId }, 'push: could not prune expired subscriptions'));
+          .removeIds(dead)
+          .catch((err) => log.error({ err, userId }, 'push: could not prune dead subscriptions'));
       }
     } catch (err) {
       log.error({ err, userId, accountId }, 'push: delivery failed');
+    } finally {
+      settle(list, delivered);
     }
   }
 

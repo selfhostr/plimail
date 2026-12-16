@@ -111,6 +111,9 @@ export const mailHandlers = [
       ? new HttpResponse(svg, { headers: { 'Content-Type': 'image/svg+xml' } })
       : HttpResponse.json({ error: 'Not available' }, { status: 404 });
   }),
+  http.get(path('mail.categoryCounts'), ({ request }) =>
+    HttpResponse.json(mail.categoryCounts(new URL(request.url).searchParams.get('accountId'))),
+  ),
   http.get(path('search.messages'), ({ request }) => {
     const q = new URL(request.url).searchParams;
     const text = q.get('q') ?? '';

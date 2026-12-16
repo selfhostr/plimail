@@ -59,8 +59,9 @@ describe('the Assistant column', () => {
   it('opens beside the reading pane, outside it, and the server reads the open message', async () => {
     const { panel } = await openOn(`/mail?m=${thread}`);
     expect(reading().contains(panel)).toBe(false);
-    expect(panel.textContent).toContain('À propos de « Re: shadow run G3 »');
-    expect(panel.textContent).toContain('Le texte part chez Mistral AI.');
+    expect(panel.textContent).toContain('À propos de : Re: shadow run G3');
+    // Where the text goes is said in the settings, not in the panel.
+    expect(panel.textContent).not.toMatch(/part chez|reste sur ce serveur/);
     await waitFor(() => expect(document.activeElement).toBe(field(panel)));
     await userEvent.type(field(panel), 'Résume ce fil{Enter}');
     await within(panel).findByText(/Je lis le message ouvert et son fil/);
@@ -118,7 +119,10 @@ describe('the Assistant column', () => {
     await renderApp('/contacts');
     fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
     const panel = await dock();
-    await within(panel).findByText(/Aucun mail ouvert/);
+    // No message open: no line about a message, no hint, no ready-made proposal.
+    expect(panel.textContent).not.toMatch(/À propos de|Aucun mail ouvert|Aide-moi|Résume ce fil|part chez/);
+    await within(panel).findByRole('textbox', { name: 'Votre demande à l’assistant' });
+    expect(field(panel).getAttribute('placeholder')).toBe('Écrire à l’assistant…');
     await userEvent.type(field(panel), 'Aide-moi à écrire un mail{Enter}');
     await within(panel).findByText(/je réponds à votre question seule/);
     expect(chatRequests[0]?.context).toEqual({ draft: null, replyTo: null, message: null });
@@ -207,14 +211,22 @@ describe('the history of the conversations', () => {
     expect(chatRequests.at(-1)?.messages).toHaveLength(1);
 
     await userEvent.click(history(panel));
-    const list = await within(panel).findByRole('list', { name: 'Conversations précédentes' });
+    const list = await within(panel).findByRole('list', { name: 'Conversations' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(2);
     await userEvent.click(within(list).getByRole('button', { name: /Supprimer la conversation : Première/ }));
+    // Nothing goes before it is confirmed; Annuler keeps it.
+    expect(savedConversations.size).toBe(2);
+    await userEvent.click(within(list).getByRole('button', { name: 'Annuler' }));
+    expect(savedConversations.size).toBe(2);
+    await userEvent.click(within(list).getByRole('button', { name: /Supprimer la conversation : Première/ }));
+    await userEvent.click(within(list).getByRole('button', { name: 'Supprimer' }));
     await waitFor(() => expect(savedConversations.size).toBe(1));
     await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(1));
 
-    await userEvent.click(within(panel).getByRole('button', { name: 'Supprimer toutes les conversations' }));
-    await within(panel).findByText('Aucune conversation enregistrée.');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Tout supprimer' }));
+    expect(savedConversations.size).toBe(1);
+    await userEvent.click(within(panel).getByRole('button', { name: 'Supprimer' }));
+    await within(panel).findByText('Aucune conversation.');
     expect(savedConversations.size).toBe(0);
   });
 });

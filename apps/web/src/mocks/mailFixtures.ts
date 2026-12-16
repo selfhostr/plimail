@@ -475,6 +475,22 @@ export function threadedList(
   };
 }
 
+/** `mail.categoryCounts`: the INBOX rows of the account (every account when none), by category. */
+export function categoryCounts(accountId?: string | null): {
+  counts: Record<string, number>;
+  totals: Record<string, number>;
+} {
+  const counts: Record<string, number> = {};
+  const totals: Record<string, number> = {};
+  for (const m of live()) {
+    if (folderOf(m) !== 'INBOX' || (accountId && m.account.id !== accountId)) continue;
+    const c = state.category.get(m.id) ?? 'primary';
+    totals[c] = (totals[c] ?? 0) + 1;
+    if (!isRead(m)) counts[c] = (counts[c] ?? 0) + 1;
+  }
+  return { counts, totals };
+}
+
 /** `mail.listMessages` without `threaded`: one row per message, in the threaded list's order, newest first. */
 export function flatList(
   now: Date,
@@ -781,8 +797,13 @@ export function searchResults(
       tests.push(negate ? (m) => !t(m) : t);
     }
   }
+  // The server's scope: the account when one is given (else every account), the `folder` parameter when there is
+  // one, else every folder but Trash (an `in:` operator names its folder itself).
+  const named = /(^|\s)-?in:/i.test(q);
   const scoped = live().filter(
-    (m) => !opts.accountId || (m.account.id === opts.accountId && m.folder === (opts.folder ?? 'INBOX')),
+    (m) =>
+      (!opts.accountId || m.account.id === opts.accountId) &&
+      (opts.folder ? folderOf(m) === opts.folder : named || folderOf(m) !== 'Trash'),
   );
   const hits = scoped.filter(
     (m) =>

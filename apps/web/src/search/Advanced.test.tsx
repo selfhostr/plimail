@@ -94,6 +94,23 @@ describe('the filter panel', () => {
     expect(calls.at(-1)?.searchParams.has('folder')).toBe(false);
   });
 
+  it('offers "Toutes les boîtes mail", and searches without an account when it is chosen', async () => {
+    const user = userEvent.setup();
+    const home = accounts[1];
+    const { router } = await renderApp(`/mail/${home?.id}/INBOX?q=shadow`);
+    const p = await openPanel();
+    const account = within(p).getByRole('combobox', { name: 'Compte' }) as HTMLSelectElement;
+    // The account of the screen is the default one; the list also offers every mailbox at once.
+    expect(account.value).toBe(home?.id);
+    expect(within(account).getByRole('option', { name: 'Toutes les boîtes mail' })).toBeTruthy();
+    await user.selectOptions(account, 'all');
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ q: 'shadow', acc: 'all' }));
+    await waitFor(() => expect(calls.at(-1)?.searchParams.has('accountId')).toBe(false));
+    // Back to the default account: the URL carries nothing for it.
+    await user.selectOptions(account, home?.id as string);
+    await waitFor(() => expect(router.state.location.search).toEqual({ q: 'shadow' }));
+  });
+
   it('keeps what it cannot express, and the size is not offered as working', async () => {
     const user = userEvent.setup();
     const { router } = await renderApp('/mail?q=-from:spam%20facture');

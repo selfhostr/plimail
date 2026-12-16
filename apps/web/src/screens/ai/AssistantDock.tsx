@@ -99,8 +99,6 @@ function ReadChat({ mail, autoFocus, onClose }: Common & { mail: DockMail | null
       chat={chat}
       title={d.title}
       about={mail ? d.about(mail.subject?.trim() || d.noSubject) : undefined}
-      intro={mail ? d.readContext : d.noMail}
-      suggestions={mail ? d.readSuggestions : d.freeSuggestions}
       placeholder={d.placeholder}
       actions={actions}
       autoFocus={autoFocus}
@@ -120,9 +118,6 @@ function ComposeChat({ compose, autoFocus, onClose }: Common & { compose: DockCo
       chat={chat}
       title={d.title}
       about={d.composeAbout(compose.subject().trim() || d.noSubject)}
-      intro={ta.chat.context}
-      suggestions={ta.chat.suggestions}
-      placeholder={ta.chat.placeholder}
       actions={[
         { id: 'replace', label: ta.chat.replace, done: ta.chat.replaced, run: compose.replace },
         { id: 'insert', label: ta.chat.insert, done: ta.chat.inserted, run: compose.insert },

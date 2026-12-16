@@ -117,7 +117,9 @@ for (const theme of ['dark', 'light'] as const) {
     const reply = await openReply(page);
     await openAssistant(page, reply);
     const chat = page.getByRole('region', { name: 'Assistant' });
-    await chat.getByRole('button', { name: 'Rends-le plus poli' }).click();
+    const field = chat.getByRole('textbox', { name: 'Votre demande à l’assistant' });
+    await field.fill('Rends-le plus poli');
+    await field.press('Enter');
     await expect(chat.getByRole('button', { name: 'Remplacer le brouillon' })).toBeVisible();
     await expect(chat).toHaveAttribute('aria-busy', 'false');
     expect(await axe(page)).toEqual([]);

@@ -462,7 +462,7 @@ export const part2: Pick<
       folder: 'Cartella',
       account: 'Account',
       allFolders: 'Tutte le cartelle',
-      allAccounts: 'Tutti gli account',
+      allAccounts: 'Tutte le caselle',
       period: 'Periodo',
       periods: {
         any: 'Qualsiasi data',

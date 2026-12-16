@@ -151,7 +151,7 @@ export function MailScreen({
   const searching = q.length > 0;
   const listScope = scope;
   const folderList = useMessageList(cat ? { ...listScope, category: cat } : listScope, !searching);
-  const found = useSearchResults(q, scope, acc);
+  const found = useSearchResults(q, scope, acc, folder ? folderRole(folder) === 'trash' : false);
   const list = searching ? found : folderList;
   const pages: ListPage[] | undefined = list.data?.pages;
   // A message whose archive, move or delete is held for the undo bar stays out, whatever a refetch says.
@@ -567,7 +567,14 @@ export function MailScreen({
                 />
               ) : (
                 <div className={s.searchRow}>
-                  <SearchBox q={q} acc={acc} cat={cat} onCategory={filterCategory} onSearch={search} />
+                  <SearchBox
+                    q={q}
+                    acc={acc}
+                    home={scope.accountId ?? ''}
+                    cat={cat}
+                    onCategory={filterCategory}
+                    onSearch={search}
+                  />
                   {sortable(scope, searching) && (
                     <SortMenu
                       scope={scope}

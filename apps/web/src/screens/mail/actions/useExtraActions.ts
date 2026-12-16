@@ -91,7 +91,11 @@ export function useExtraActions() {
           notify(extraError('category', err));
         },
       )
-      .finally(() => void settle(qc, [id]));
+      .finally(() => {
+        // The category chip of the search field exists only while some mail has a category.
+        void qc.invalidateQueries({ queryKey: ['mail.categoryCounts'] });
+        return settle(qc, [id]);
+      });
   };
 
   /** `spam`: to the junk folder; otherwise back from it. The caller moves the cursor first (`leave`). */

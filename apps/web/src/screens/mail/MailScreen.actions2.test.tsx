@@ -181,6 +181,18 @@ describe('categories', () => {
     expect((await link(bankRow)).getAttribute('aria-label')).not.toMatch(/Promotions/);
   });
 
+  it('offers the category filter in the search field only once some mail has a category', async () => {
+    await renderApp('/mail');
+    const user = userEvent.setup();
+    await link(bankRow);
+    // No mail has a category: the chip would filter nothing.
+    expect(screen.queryByRole('button', { name: 'Catégorie' })).toBeNull();
+    const menu = await contextMenuOn(bankRow);
+    await user.click(within(menu).getByRole('menuitem', { name: /Catégorie/ }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Promotions' }));
+    expect(await screen.findByRole('button', { name: 'Catégorie' })).toBeTruthy();
+  });
+
   it('filters the list by category', async () => {
     await renderApp('/mail');
     const user = userEvent.setup();
@@ -189,7 +201,7 @@ describe('categories', () => {
     await user.click(await screen.findByRole('menuitemradio', { name: 'Promotions' }));
     await waitFor(async () => expect((await link(bankRow)).getAttribute('aria-label')).toMatch(/Promotions/));
     // The filter lives in the search field now, not in the list header.
-    await user.click(screen.getByRole('button', { name: 'Catégorie' }));
+    await user.click(await screen.findByRole('button', { name: 'Catégorie' }));
     await user.click(await screen.findByRole('menuitemradio', { name: 'Promotions' }));
     await waitFor(() => expect(within(list()).queryByRole('link', { name: posteRow })).toBeNull());
     expect(await link(bankRow)).toBeTruthy();

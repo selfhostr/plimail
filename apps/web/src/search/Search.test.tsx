@@ -7,7 +7,7 @@ import { server } from '../mocks/server.ts';
 import { resetFaviconCache } from '../screens/mail/Favicon.tsx';
 import { renderApp } from '../test/renderApp.tsx';
 import { stubLayout } from '../test/virtualList.ts';
-import { asRow, searchErrorText } from './queries.ts';
+import { ALL_ACCOUNTS, asRow, searchErrorText, searchParams } from './queries.ts';
 
 stubLayout();
 
@@ -54,13 +54,38 @@ describe('search in the mail list', () => {
     expect(new URL(sent, 'http://x').searchParams.get('q')).toBe('from:mathieu has:attachment');
   });
 
-  it('searches inside the open folder of an account', async () => {
+  it('searches every folder of the open account, not just the open one', async () => {
     const selfhostr = accounts[1]?.id as string;
     await renderApp(`/mail/${selfhostr}/INBOX?q=shadow`);
     expect((await within(list()).findAllByRole('link', { name: /^Mathieu,/ })).length).toBeGreaterThan(0);
+    // The reply sits in Sent: found from the inbox.
+    expect(
+      (await within(list()).findAllByRole('link', { name: /Re: shadow run G3/ })).length,
+    ).toBeGreaterThan(0);
     const sent = new URL(calls.find((c) => c.startsWith('GET /api/search?')) ?? '', 'http://x');
     expect(sent.searchParams.get('accountId')).toBe(selfhostr);
-    expect(sent.searchParams.get('folder')).toBe('INBOX');
+    expect(sent.searchParams.has('folder')).toBe(false);
+  });
+
+  it('searches every account from the unified view', async () => {
+    await renderApp('/mail?q=shadow');
+    await within(list()).findAllByRole('link', { name: /^Mathieu,/ });
+    const sent = new URL(calls.find((c) => c.startsWith('GET /api/search?')) ?? '', 'http://x');
+    expect(sent.searchParams.has('accountId')).toBe(false);
+    expect(sent.searchParams.has('folder')).toBe(false);
+  });
+
+  it('searchParams: the account of the screen by default, every account on request, the folder only from Trash', () => {
+    const scope = { accountId: 'a1', folder: 'INBOX' };
+    expect(searchParams('x', scope)).toEqual({ q: 'x', accountId: 'a1' });
+    expect(searchParams('x', scope, ALL_ACCOUNTS)).toEqual({ q: 'x' });
+    expect(searchParams('x', scope, 'a2')).toEqual({ q: 'x', accountId: 'a2' });
+    expect(searchParams('x', { folder: 'INBOX' })).toEqual({ q: 'x' });
+    expect(searchParams('x', { accountId: 'a1', folder: 'Trash' }, '', true)).toEqual({
+      q: 'x',
+      accountId: 'a1',
+      folder: 'Trash',
+    });
   });
 
   it('keeps ?q= when a result is opened, and Échap empties the field and the URL', async () => {

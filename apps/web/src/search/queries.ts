@@ -2,7 +2,7 @@
 // `mail.listMessages` key so that the mail actions' optimistic changes and refetch reach them as they reach
 // any other list.
 import { ApiError, type CallResult, NetworkError, type RouteById, route } from '@plimail/client';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { api } from '../app/api.ts';
 import type { ListPage, Row } from '../screens/mail/cache.ts';
 import type { Scope } from '../screens/mail/queries.ts';
@@ -29,15 +29,23 @@ export function asRow(r: SearchResult): Row {
   };
 }
 
-/** One account's folder when the list shows one, every inbox's account otherwise. */
-export function searchParams(q: string, scope: Scope, acc = '') {
-  // An account chosen in the filters replaces the screen's scope: all of its folders, not the open one.
+/** `?acc=` value for "all the mailboxes": no account is sent, the server searches every one of the user's. */
+export const ALL_ACCOUNTS = 'all';
+
+/**
+ * A search is not limited to the open folder: it covers every folder of the open account (`accountId` alone), or
+ * every account from the unified view. The filters narrow it (`in:<folder>` in the text, or an account in `acc`).
+ * The server leaves Trash out unless a folder is named, so a search started in Trash keeps its folder.
+ */
+export function searchParams(q: string, scope: Scope, acc = '', inTrash = false) {
+  if (acc === ALL_ACCOUNTS) return { q };
   if (acc) return { q, accountId: acc };
-  return { q, ...(scope.accountId ? { accountId: scope.accountId, folder: scope.folder } : {}) };
+  if (!scope.accountId) return { q };
+  return { q, accountId: scope.accountId, ...(inTrash ? { folder: scope.folder } : {}) };
 }
 
-export function useSearchResults(q: string, scope: Scope, acc = '') {
-  const params = searchParams(q, scope, acc);
+export function useSearchResults(q: string, scope: Scope, acc = '', inTrash = false) {
+  const params = searchParams(q, scope, acc, inTrash);
   return useInfiniteQuery({
     queryKey: ['mail.listMessages', { search: params }],
     queryFn: async ({ pageParam, signal }): Promise<ListPage> => {
@@ -55,6 +63,24 @@ export function useSearchResults(q: string, scope: Scope, acc = '') {
     // A 4xx is an answer; a timeout (503) is retried by hand with the button, not in a loop.
     retry: (count, err) => !(err instanceof ApiError && err.status < 600) && count < 2,
   });
+}
+
+/**
+ * Whether any mail has a category other than the default `primary`. The source is the server's per-category totals
+ * of the INBOX (`mail.categoryCounts`, categories are only given to inbox mail), for the account the screen shows or
+ * every account in the unified view: the exact answer, whatever page of the list is loaded, and still right when a
+ * folder is open where no category shows. `primary` alone (or an empty answer) means there is nothing to filter by.
+ */
+export function useCategoriesInUse(accountId: string): boolean {
+  const res = useQuery({
+    queryKey: ['mail.categoryCounts', { accountId }],
+    queryFn: ({ signal }) =>
+      api.call(route('mail.categoryCounts'), { query: accountId ? { accountId } : {} }, { signal }),
+    staleTime: 30_000,
+    retry: false,
+  });
+  const totals = res.data?.totals ?? res.data?.counts ?? {};
+  return Object.entries(totals).some(([category, n]) => category !== 'primary' && n > 0);
 }
 
 /** What to tell the user when a search fails. The 503 is the server giving up on a slow query. */

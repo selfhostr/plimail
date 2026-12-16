@@ -13,6 +13,7 @@ import { shortcutLabel } from '../shortcuts/platform.ts';
 import { t } from '../strings.ts';
 import { CategoryChip } from './CategoryChip.tsx';
 import { IconFilters } from './icons.tsx';
+import { ALL_ACCOUNTS, useCategoriesInUse } from './queries.ts';
 import { activeCount, buildQuery, emptyFilters, type Filters, parseQuery } from './query.ts';
 import f from './Search.module.css';
 import { forgetRecent, rememberSearch, useRecentSearches } from './store.ts';
@@ -42,17 +43,21 @@ function useDebounced<T>(value: T, ms: number): T {
 export function SearchBox({
   q,
   acc = '',
+  home = '',
   cat,
   onCategory,
   onSearch,
 }: {
   q: string;
   acc?: string;
+  /** The account the screen shows (empty in the unified view): where a search looks while `acc` is empty. */
+  home?: string;
   /** The category filter (`?cat=`) lives in the field as a chip; absent, the field has none. */
   cat?: string | undefined;
   onCategory?: ((category: string | undefined) => void) | undefined;
   onSearch: (q: string, acc: string) => void;
 }) {
+  const categoriesInUse = useCategoriesInUse(home);
   const [text, setText] = useState(q);
   // The query this field last sent: coming back in the URL it is not news, and must not overwrite what has
   // been typed since.
@@ -227,7 +232,7 @@ export function SearchBox({
       ) : (
         <span className={s.searchKey}>{shortcutLabel('K')}</span>
       )}
-      {onCategory && <CategoryChip value={cat} onChange={onCategory} />}
+      {onCategory && (cat || categoriesInUse) && <CategoryChip value={cat} onChange={onCategory} />}
       <Button
         className={f.toggle}
         aria-label={count > 0 ? t.search.filters.openCount(count) : t.search.filters.open}
@@ -290,10 +295,10 @@ export function SearchBox({
             <FilterPanel
               filters={filters}
               now={new Date()}
-              account={acc}
+              account={acc || home || ALL_ACCOUNTS}
               query={text}
               onChange={change}
-              onAccount={(id) => search(text.trim(), id)}
+              onAccount={(id) => search(text.trim(), id === (home || ALL_ACCOUNTS) ? '' : id)}
               onApply={() => {
                 setPanel(false);
                 commit(text);

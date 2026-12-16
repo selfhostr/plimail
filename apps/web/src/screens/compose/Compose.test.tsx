@@ -420,7 +420,7 @@ describe('the assistant in compose', () => {
       expect(chat.id).toBe('assistant-dock');
       expect(pane.contains(chat)).toBe(false);
       expect(chat.textContent).toContain('Brouillon « Devis »');
-      expect(chat.textContent).toContain('L’assistant lit votre brouillon');
+      expect(chat.textContent).not.toContain('L’assistant lit votre brouillon');
       await waitFor(() => expect(document.activeElement).toBe(field(chat)));
       // One panel: there is no conversation of Écrire's own.
       expect(screen.getAllByRole('region', { name: /^Assistant/ })).toHaveLength(1);
@@ -464,7 +464,7 @@ describe('the assistant in compose', () => {
       await userEvent.click(bodyEditor());
       await userEvent.keyboard('ok jeudi');
       const chat = await openChat(pane);
-      await userEvent.click(within(chat).getByRole('button', { name: 'Rends-le plus poli' }));
+      await userEvent.type(field(chat), 'Rends-le plus poli{Enter}');
       await within(chat).findByRole('button', { name: 'Remplacer le brouillon' });
       expect(chatRequests[0]?.messages).toEqual([{ role: 'user', content: 'Rends-le plus poli' }]);
       expect(bodyEditor().textContent).toBe('ok jeudi');

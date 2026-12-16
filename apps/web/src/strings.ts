@@ -800,7 +800,7 @@ export const t = defineStrings('shell', {
       folder: 'Dossier',
       account: 'Compte',
       allFolders: 'Tous les dossiers',
-      allAccounts: 'Tous les comptes',
+      allAccounts: 'Toutes les boîtes mail',
       period: 'Période',
       periods: {
         any: 'Toutes les dates',

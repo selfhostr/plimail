@@ -463,7 +463,7 @@ export const part2: Pick<
       folder: 'Ordner',
       account: 'Konto',
       allFolders: 'Alle Ordner',
-      allAccounts: 'Alle Konten',
+      allAccounts: 'Alle Postfächer',
       period: 'Zeitraum',
       periods: {
         any: 'Beliebiges Datum',

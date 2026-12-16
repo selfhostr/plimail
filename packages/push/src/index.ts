@@ -30,11 +30,15 @@ export {
   sendWithRetry,
 } from './mobile.ts';
 export {
+  type BrowserRetryOptions,
   createNewMailNotifier,
+  isDeadSubscription,
   type NewMailNotifier,
   type NotifierDeps,
   type PushSelection,
   pushableOf,
+  retryAfterMs,
+  sendBrowserWithRetry,
 } from './notify.ts';
 export { type AlertMessage, newMailPayload, type PushPayload, truncateGraphemes } from './payload.ts';
 export { loadPushRelay, type PushRelay, RELAY_TOKEN_HEADER, relayHeaders } from './relay.ts';
@@ -61,6 +65,6 @@ export {
   type PushTarget,
   webPushSender,
 } from './sender.ts';
-export { type AccountAlertState, PushStore, type Subscription } from './store.ts';
+export { type AccountAlertState, MAX_PUSH_SUBSCRIPTIONS, PushStore, type Subscription } from './store.ts';
 export { loadVapid, type Vapid } from './vapid.ts';
 export { isXWingPublicKey, openXWing, sealXWing, XWING_PUBLIC_KEY_BYTES, xwingKeyPair } from './xwing.ts';

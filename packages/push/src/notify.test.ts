@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { attachPushToEngine } from './attach.ts';
-import { createNewMailNotifier, pushableOf } from './notify.ts';
+import { createNewMailNotifier, pushableOf, retryAfterMs } from './notify.ts';
 import { notifyRulesOf } from './rules.ts';
-import type { PushTarget } from './sender.ts';
+import { PushEndpointRefused, type PushTarget } from './sender.ts';
 import { loadVapid } from './vapid.ts';
 
 const msg = (id: string, subject = 'Hello', fromName: string | null = 'Ann') => ({
@@ -26,6 +26,7 @@ function setup(
   const failures = new Map<string, unknown>();
   const removed: number[][] = [];
   const logs: string[] = [];
+  const sleeps: number[] = [];
   const subs = Array.from({ length: over.subs ?? 2 }, (_, i) => ({
     id: i + 1,
     endpoint: `https://push.test/${i + 1}`,
@@ -53,18 +54,22 @@ function setup(
   const notifier = createNewMailNotifier({
     store,
     send: async (target, body) => {
+      // An array fails once per entry, then sends.
       const f = failures.get(target.endpoint);
-      if (f) throw f;
+      if (Array.isArray(f) && f.length > 0) throw f.shift();
+      if (f && !Array.isArray(f)) throw f;
       sent.push({ target, body: JSON.parse(String(body)) });
     },
     log: {
       warn: (o: unknown) => void logs.push(`warn ${(o as { err?: Error }).err?.message ?? ''}`),
       error: () => void logs.push('error'),
     },
+    browserRetry: { sleep: async (ms) => void sleeps.push(ms), now: () => t },
     now: () => t,
   });
   return {
     notifier,
+    sleeps,
     sent,
     failures,
     removed,
@@ -157,15 +162,102 @@ describe('notifyNewMail', () => {
     expect(sent).toHaveLength(3);
   });
 
-  it('prunes subscriptions the push service reports gone (404, 410) and keeps the others', async () => {
-    const { notifier, sent, failures, removed, logs } = setup({ subs: 4 });
+  it('prunes only gone subscriptions (404, 410) and keeps the others', async () => {
+    const { notifier, sent, failures, removed, logs } = setup({ subs: 8 });
     failures.set('https://push.test/1', { statusCode: 410 });
     failures.set('https://push.test/2', { statusCode: 404 });
     failures.set('https://push.test/3', Object.assign(new Error('boom'), { statusCode: 500 }));
+    failures.set('https://push.test/4', Object.assign(new Error('bad'), { statusCode: 400 }));
+    failures.set('https://push.test/5', Object.assign(new Error('vapid'), { statusCode: 403 }));
+    failures.set('https://push.test/6', Object.assign(new Error('big'), { statusCode: 413 }));
+    failures.set('https://push.test/7', new PushEndpointRefused('private address'));
     await notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
-    expect(sent.map((s) => s.target.endpoint)).toEqual(['https://push.test/4']);
-    expect(removed).toEqual([[1, 2]]);
-    expect(logs).toEqual(['warn boom']);
+    expect(sent.map((s) => s.target.endpoint)).toEqual(['https://push.test/8']);
+    expect(removed.map((r) => [...r].sort())).toEqual([[1, 2]]);
+    expect([...logs].sort()).toEqual(
+      ['warn bad', 'warn big', 'warn boom', 'warn private address', 'warn vapid'].sort(),
+    );
+  });
+
+  it('keeps a 400, 403 or 413 subscription and logs its refusal once', async () => {
+    const { notifier, failures, removed, logs } = setup({ subs: 3 });
+    failures.set('https://push.test/1', Object.assign(new Error('bad'), { statusCode: 400 }));
+    failures.set('https://push.test/2', Object.assign(new Error('vapid'), { statusCode: 403 }));
+    failures.set('https://push.test/3', Object.assign(new Error('big'), { statusCode: 413 }));
+    await notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+    await notifier.notifyNewMail('u1', 'acc', [msg('m2')]);
+    await notifier.notifyNewMail('u1', 'acc', [msg('m3')]);
+    expect(removed).toEqual([]);
+    expect([...logs].sort()).toEqual(['warn bad', 'warn big', 'warn vapid']);
+  });
+
+  it('keeps a 401 subscription (a relay refusing the instance token, not a dead device)', async () => {
+    const { notifier, failures, removed } = setup({ subs: 1 });
+    failures.set('https://push.test/1', { statusCode: 401 });
+    await notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+    expect(removed).toEqual([]);
+  });
+
+  it('retries 429 and 5xx a bounded number of times, honouring Retry-After', async () => {
+    const { notifier, sent, failures, sleeps, logs } = setup({ subs: 1 });
+    failures.set('https://push.test/1', [
+      { statusCode: 429, headers: { 'retry-after': '7' } },
+      { statusCode: 503 },
+    ]);
+    await notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+    expect(sent).toHaveLength(1);
+    expect(sleeps).toEqual([7_000, 5_000]);
+    expect(logs).toEqual([]);
+  });
+
+  it('gives up after the last retry, and on a Retry-After past the cap', async () => {
+    const a = setup({ subs: 1 });
+    a.failures.set('https://push.test/1', Object.assign(new Error('busy'), { statusCode: 502 }));
+    await a.notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+    expect(a.sleeps).toEqual([1_000, 5_000]);
+    expect(a.logs).toEqual(['warn busy']);
+    const b = setup({ subs: 1 });
+    b.failures.set(
+      'https://push.test/1',
+      Object.assign(new Error('later'), { statusCode: 429, headers: { 'Retry-After': '3600' } }),
+    );
+    await b.notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+    expect(b.sleeps).toEqual([]);
+    const c = setup({ subs: 1 });
+    c.failures.set('https://push.test/1', Object.assign(new Error('no'), { statusCode: 404 }));
+    await c.notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+    expect(c.sleeps).toEqual([]);
+  });
+
+  it('remembers a message only once a push reached a device, so a failed one is tried again', async () => {
+    const { notifier, sent, failures } = setup({ subs: 1 });
+    failures.set('https://push.test/1', Object.assign(new Error('down'), { statusCode: 500 }));
+    await notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+    expect(sent).toHaveLength(0);
+    failures.clear();
+    await notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+    expect(sent).toHaveLength(1);
+    await notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('does not push the same message twice from two concurrent deliveries', async () => {
+    const { notifier, sent } = setup({ subs: 1 });
+    await Promise.all([
+      notifier.notifyNewMail('u1', 'acc', [msg('m1')]),
+      notifier.notifyNewMail('u1', 'acc', [msg('m1')]),
+    ]);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('parses Retry-After as seconds or an HTTP date', () => {
+    expect(retryAfterMs({ headers: { 'retry-after': '12' } }, 0)).toBe(12_000);
+    const at = Date.parse('2026-12-16T10:00:30Z');
+    expect(retryAfterMs({ headers: { 'retry-after': 'Wed, 16 Dec 2026 10:00:30 GMT' } }, at - 5_000)).toBe(
+      5_000,
+    );
+    expect(retryAfterMs({ headers: { 'retry-after': 'soon' } }, 0)).toBeNull();
+    expect(retryAfterMs({}, 0)).toBeNull();
   });
 
   it('still sends, without the badge, when the unread count fails', async () => {
@@ -261,6 +353,7 @@ describe('send failure logs', () => {
         throw Object.assign(new Error('boom'), { statusCode: 502 });
       },
       log: { warn: (o: unknown) => void fields.push(o as Record<string, unknown>), error: () => {} },
+      browserRetry: { sleep: async () => {} },
     });
     await notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
     expect(fields[0]?.endpoint).toBe('https://push.example.org');

@@ -1552,11 +1552,20 @@ Body: a browser `PushSubscription` JSON: `{ endpoint: string, keys: { p256dh: st
 Missing parts: `400 "Invalid push subscription object."`. `endpoint` must parse as a URL
 (`400 "Push endpoint is not a valid URL."`), use `https:` (`400 "Push endpoint must use HTTPS."`) and
 its host must pass the public host check (no private or reserved address, SSRF guard;
-`400 "Push endpoint host is not allowed."`). Upsert on `(user_id, endpoint)`.
+`400 "Push endpoint host is not allowed."`). New: an endpoint over 2048 characters, `p256dh` over 256 or
+`auth` over 128 is `400 "Push subscription is too long."`. Upsert on `(user_id, endpoint)`; new: at most 20
+subscriptions per user (`MAX_PUSH_SUBSCRIPTIONS`), a new endpoint past it drops the oldest in the same
+transaction.
 `200 { "ok": true }`; database failure `500 "Failed to save push subscription."`.
 The check at subscribe time is not the one that counts, since the name can be re-pointed afterwards:
 each push (`webPushSender` in `packages/push`) resolves the endpoint again, refuses it when any address is
 private or reserved or its port is not 443, and connects to the addresses it checked.
+New delivery rules (`packages/push/src/notify.ts`): a send answered 429 or 5xx is retried twice, after 1 s
+then 5 s, or after the push service's `Retry-After` when longer (one past 30 s ends the retries). A
+subscription answered 404 or 410 (gone, RFC 8030) is deleted, and only then. 400, 403 and 413, or an
+endpoint the sender refuses, keep the subscription (they may come from our side: a payload too big, a
+misconfigured VAPID key would otherwise erase every subscription) and are logged once per subscription,
+status and process.
 
 Source: `backend/src/routes/auth.js:1347-1382`
 

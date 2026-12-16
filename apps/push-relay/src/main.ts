@@ -29,6 +29,8 @@ const app = createRelay({
   providers,
   publicUrl: config.publicUrl,
   instances: config.instances,
+  ...(config.registrationTtlMs !== undefined ? { registrationTtlMs: config.registrationTtlMs } : {}),
+  ...(config.maxRegistrations !== undefined ? { maxRegistrations: config.maxRegistrations } : {}),
   log,
   clientAddress: (c) =>
     clientAddress({

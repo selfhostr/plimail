@@ -361,17 +361,30 @@ describe('the X-Wing layer of native pushes', () => {
     expect(warns).toEqual([]);
   });
 
-  it('falls back to RFC 8291 alone, with a warning, when the seal fails or the JSON is too long', () => {
+  it('fails closed when the seal fails or the JSON is too long: no previews, one warning per install', () => {
     const { warns, log } = quietLog();
     const broken = Buffer.alloc(1216, 0xff).toString('base64url');
-    expect(deviceBody(pqDevice('bad', false, broken), '{"v":1}', log, 'u1')).toBe('{"v":1}');
-    expect(deviceBody(pqDevice('short', false, 'AAAA'), '{"v":1}', log, 'u1')).toBe('{"v":1}');
-    const long = JSON.stringify({ folder: 'x'.repeat(MAX_XWING_PAYLOAD_JSON_BYTES) });
-    expect(deviceBody(pqDevice('long'), long, log, 'u1')).toBe(long);
+    const withPreviews = JSON.stringify({ v: 1, messageId: 'm', from: 'Ann', subject: 'Pay', preview: 'Hi' });
+    expect(deviceBody(pqDevice('fc-bad', true, broken), withPreviews, log, 'u1')).toBe(
+      '{"v":1,"messageId":"m"}',
+    );
+    expect(deviceBody(pqDevice('fc-bad', true, broken), withPreviews, log, 'u1')).toBe(
+      '{"v":1,"messageId":"m"}',
+    );
+    expect(deviceBody(pqDevice('fc-short', false, 'AAAA'), '{"v":1}', log, 'u1')).toBe('{"v":1}');
+    // Too long only because of the previews: sealed again without them.
+    const long = JSON.stringify({ v: 1, subject: 'x'.repeat(MAX_XWING_PAYLOAD_JSON_BYTES) });
+    expect(open(deviceBody(pqDevice('fc-long', true), long, log, 'u1'))).toEqual({ v: 1 });
+    // Too long without them (a huge folder path): RFC 8291 only, still without previews.
+    const folder = JSON.stringify({ v: 1, folder: 'x'.repeat(MAX_XWING_PAYLOAD_JSON_BYTES), from: 'Ann' });
+    const plain = deviceBody(pqDevice('fc-folder', true), folder, log, 'u1');
+    expect(typeof plain).toBe('string');
+    expect(JSON.parse(plain as string)).not.toHaveProperty('from');
     expect(warns.map((w) => [w.o.device, w.m])).toEqual([
-      ['bad', 'push: X-Wing encryption failed, sent with RFC 8291 only'],
-      ['short', 'push: X-Wing encryption failed, sent with RFC 8291 only'],
-      ['long', 'push: X-Wing encryption failed, sent with RFC 8291 only'],
+      ['fc-bad', 'push: X-Wing encryption failed, sent with RFC 8291 only and without previews'],
+      ['fc-short', 'push: X-Wing encryption failed, sent with RFC 8291 only and without previews'],
+      ['fc-long', 'push: X-Wing encryption failed, sent sealed without previews'],
+      ['fc-folder', 'push: X-Wing encryption failed, sent with RFC 8291 only and without previews'],
     ]);
     expect(JSON.stringify(warns.map((w) => w.o))).not.toContain(xwing.slice(0, 40));
   });

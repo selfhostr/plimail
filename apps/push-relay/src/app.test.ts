@@ -147,6 +147,38 @@ describe('POST /register', () => {
   });
 });
 
+describe('registration bounds', () => {
+  it('answers 503 when the relay is full, and sweeps registrations nobody used', async () => {
+    const full = createRelay({
+      store,
+      providers: { fcm },
+      instances,
+      publicUrl: ORIGIN,
+      now: () => now,
+      log,
+      maxRegistrations: 1,
+      registrationTtlMs: 1000,
+    });
+    const first = await register(full);
+    expect(first.res.status).toBe(201);
+    const second = await register(full, { deviceToken: `${FCM_TOKEN}x` });
+    expect(second.res.status).toBe(503);
+    expect(logs.at(-1)?.msg).toBe('registration refused, relay full');
+    now += 2 * 3_600_000; // past the TTL and the sweep interval
+    const third = await register(full, { deviceToken: `${FCM_TOKEN}x` });
+    expect(third.res.status).toBe(201);
+    expect(store.get(first.json.token)).toBeNull();
+  });
+
+  it('a delivered push counts as use of the registration', async () => {
+    const app = relay();
+    const { json } = await register(app);
+    expect((await push(app, json.token)).status).toBe(201);
+    now += 270 * 86_400_000 - 1000;
+    expect(store.deleteExpired(now, 270 * 86_400_000)).toBe(0);
+  });
+});
+
 describe('DELETE /register/:token', () => {
   it('needs the device token, then the endpoint is gone', async () => {
     const app = relay();

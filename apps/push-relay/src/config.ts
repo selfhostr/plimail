@@ -8,6 +8,10 @@ export type RelayConfig = {
   publicUrl: string;
   dbPath: string;
   trustProxy: boolean;
+  /** RELAY_REGISTRATION_TTL_DAYS, in ms; unset keeps the default. */
+  registrationTtlMs?: number;
+  /** RELAY_MAX_REGISTRATIONS; unset keeps the default. */
+  maxRegistrations?: number;
   instances: InstanceAuth;
   apns: ApnsConfig | null;
   fcm: FcmConfig | null;
@@ -48,8 +52,19 @@ export function relayConfigFromEnv(env: Env, read: Read = (p) => readFileSync(p,
   const fcm = saFile ? fcmConfigFromServiceAccount(read(saFile), env.FCM_URL?.trim() || undefined) : null;
   if (!apns && !fcm) throw new Error('configure APNs (APNS_*) or FCM (FCM_SERVICE_ACCOUNT_FILE), or both');
 
+  const positive = (name: string): number | undefined => {
+    const raw = env[name]?.trim();
+    if (!raw) return undefined;
+    if (!/^[1-9]\d*$/.test(raw)) throw new Error(`${name} must be a positive integer`);
+    return Number(raw);
+  };
+  const ttlDays = positive('RELAY_REGISTRATION_TTL_DAYS');
+  const maxRegistrations = positive('RELAY_MAX_REGISTRATIONS');
+
   return {
     port: Number(env.PORT ?? 3001),
+    ...(ttlDays !== undefined ? { registrationTtlMs: ttlDays * 86_400_000 } : {}),
+    ...(maxRegistrations !== undefined ? { maxRegistrations } : {}),
     publicUrl: url.origin,
     dbPath: env.RELAY_DB?.trim() || './relay.sqlite',
     trustProxy: env.TRUST_PROXY === 'true' || env.TRUST_PROXY === '1',

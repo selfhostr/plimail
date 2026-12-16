@@ -80,7 +80,8 @@ The decrypted JSON an app gets for new mail, at most 2897 bytes (1760 with the p
 - Who gets a push, when, and for which folders is the same as for browser push: nothing for a muted or
   disabled account (mute is per account, there is no per-device or per-user mute), only for the folders the account notifies about (`accounts.updateNotificationFolders`,
   INBOX by default), INBOX alerts as the engine filtered them (rules that mark read, INV-23), the same
-  10-minute dedup of message ids and the same per-user budget (10 pushes a minute). The user's
+  10-minute dedup of message ids (a message counts as pushed only once a browser or an app got it, so a
+  push that reached no device is tried again on the next listing) and the same per-user budget (10 pushes a minute). The user's
   notification rules (muted threads, important senders, quiet hours, `auth.md#authpatchpreferences`) apply
   to native and browser pushes alike. The important-sender override (past quiet hours or a folder that is
   not notified) never applies in a folder whose special use is `\Junk` or `\Trash`, so a spoofed
@@ -115,9 +116,10 @@ Any other first byte is a format the app does not know: it shows its generic not
 1137 bytes, so the JSON gets 3000 − 103 (aes128gcm) − 1137 = 1760 bytes, which the previews give way to; the
 relay's 3000-byte cap (4096 bytes of APNs payload once base64url) is unchanged.
 
-Fallbacks, so that the layer never costs a notification: a seal that fails (a key that no longer
-encapsulates) or a JSON too long for it (a folder path over about 1600 bytes) sends the JSON with RFC 8291
-only and logs a warning with the install id. On the phone, an X-Wing frame that does not open (key gone,
+Fallbacks, so that the layer never costs a notification and never leaks what it protects (fail closed):
+a seal that fails (a key that no longer encapsulates) or a JSON too long for it drops `from`, `subject`
+and `preview`, then seals the rest again, or sends it with RFC 8291 only when that fails too (a folder
+path over about 1600 bytes). A warning with the install id is logged once per install and process. On the phone, an X-Wing frame that does not open (key gone,
 another key, iOS before 26) shows the generic "Nouveau message" and is logged.
 
 Storage: `push_devices.xwing_key` (base64url, nullable), added by migration `0066_push_device_xwing_key`. Until it has run, the

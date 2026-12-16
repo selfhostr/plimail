@@ -4,6 +4,7 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { authRoutes } from '@plimail/contract';
 import type { Database } from '@plimail/core';
+import { PushStore } from '@plimail/push';
 import { smtpDisabled } from '@plimail/smtp';
 import { sql } from 'kysely';
 import { BcryptBusyError } from '../auth/bcryptPool.ts';
@@ -1268,6 +1269,11 @@ export function registerAuthRoutes(api: Api): void {
     ) {
       return c.json({ error: 'Invalid push subscription object.' }, 400);
     }
+    // Real values are far shorter (an endpoint of a few hundred characters, keys of 87 and 22): each row
+    // is read on every new mail, so the 1 MB body limit is not the bound.
+    if (endpoint.length > 2048 || keys.p256dh.length > 256 || keys.auth.length > 128) {
+      return c.json({ error: 'Push subscription is too long.' }, 400);
+    }
     let url: URL;
     try {
       url = new URL(endpoint);
@@ -1279,15 +1285,8 @@ export function registerAuthRoutes(api: Api): void {
       return c.json({ error: 'Push endpoint host is not allowed.' }, 400);
     }
     try {
-      await deps.db
-        .insertInto('push_subscriptions')
-        .values({ user_id: c.get('userId'), endpoint, p256dh: keys.p256dh, auth: keys.auth })
-        .onConflict((oc) =>
-          oc
-            .columns(['user_id', 'endpoint'])
-            .doUpdateSet({ p256dh: keys.p256dh as string, auth: keys.auth as string }),
-        )
-        .execute();
+      // Upsert on (user_id, endpoint); past MAX_PUSH_SUBSCRIPTIONS the user's oldest are dropped.
+      await new PushStore(deps.db).upsert(c.get('userId'), endpoint, keys.p256dh, keys.auth);
     } catch (err) {
       deps.log.error({ err }, 'push subscription not saved');
       return c.json({ error: 'Failed to save push subscription.' }, 500);

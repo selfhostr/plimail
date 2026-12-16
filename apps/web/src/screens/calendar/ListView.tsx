@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import type { Calendar, Occurrence } from '../../app/api.ts';
 import { t } from '../../strings.ts';
+import { eventColor } from './color.ts';
 import { EventPopover } from './EventPopover.tsx';
 import { exceptionKey, movedFrom } from './exceptions.ts';
 import { Pin } from './icons.tsx';
@@ -75,7 +76,7 @@ export function ListView({ days, now, zone, events, calendars }: Props) {
                     segment={{ occurrence: e }}
                     calendar={byCalendar.get(e.calendarId)}
                     className={s.row}
-                    style={{ '--dot': byCalendar.get(e.calendarId)?.color } as CSSProperties}
+                    style={{ '--dot': eventColor(e, byCalendar.get(e.calendarId)) } as CSSProperties}
                   >
                     <span aria-hidden="true" className={s.dot} />
                     <span className={s.time}>

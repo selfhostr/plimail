@@ -207,6 +207,15 @@
           "items": {
             "type": "string"
           }
+        },
+        "is_answered": {
+          "type": "boolean"
+        },
+        "is_replied_all": {
+          "type": "boolean"
+        },
+        "is_forwarded": {
+          "type": "boolean"
         }
       },
       "required": [

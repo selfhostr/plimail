@@ -22,6 +22,8 @@ export function writeError(err: unknown): string {
       return t.agenda.errors.badAttendee;
     case 'no_sender':
       return t.agenda.errors.noSender;
+    case 'color_unavailable':
+      return t.agenda.errors.colorUnavailable;
     case 'smtp_disabled':
       return t.agenda.errors.smtpOff;
     default:

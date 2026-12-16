@@ -92,6 +92,7 @@ export type EventForm = {
   } | null;
   attendees?: { email: string; name?: string | null }[];
   reminderMinutes?: number | null;
+  color?: string | null;
 };
 
 export type InputError = { error: string; code?: string };
@@ -115,6 +116,25 @@ function dateValueError(input: { allDay: boolean; start: string; end: string }):
     if (e < s) return 'The end must be after the start';
   }
   return null;
+}
+
+/** The answer to an event colour that is not one of `Calendar.eventColors` of its calendar. */
+export const colorUnavailable: InputError = {
+  error: 'This colour is not available for this calendar',
+  code: 'color_unavailable',
+};
+
+/**
+ * The colours an event of calendar `id` may wear (`Calendar.eventColors`): the palette minus the colours of
+ * the user's other calendars, so an event never looks like it belongs to another one.
+ */
+export function eventColorsFor(
+  calendars: readonly { id: string; color: string }[],
+  id: string,
+  palette: readonly string[],
+): string[] {
+  const taken = new Set(calendars.filter((o) => o.id !== id).map((o) => o.color.trim().toLowerCase()));
+  return palette.filter((p) => !taken.has(p));
 }
 
 /** Turns the event form into what `buildEvent` and `applyEdit` take; the first problem is the answer. */
@@ -168,5 +188,10 @@ export function eventInput(
     }
   }
   if (b.reminderMinutes !== undefined) input.reminderMinutes = b.reminderMinutes;
+  if (b.color !== undefined) {
+    if (b.color === null) input.color = null;
+    else if (COLOR_RE.test(b.color.trim())) input.color = b.color.trim().toLowerCase();
+    else return { error: colorUnavailable };
+  }
   return { input };
 }

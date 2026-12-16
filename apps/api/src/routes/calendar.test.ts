@@ -1,3 +1,4 @@
+import { CALENDAR_COLORS } from '@plimail/contract';
 import { encrypt } from '@plimail/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DAV_PER_USER } from '../addressBooks/davSlots.ts';
@@ -326,6 +327,8 @@ describe('calendars', () => {
         color: '#6366f1',
         visible: true,
         readOnly: false,
+        // The fallback colour is not in the palette: an event may wear any palette colour.
+        eventColors: [...CALENDAR_COLORS],
       },
     ]);
     expect(await json(await kit.call('GET', '/api/calendar/calendars?all=1'))).toHaveLength(2);

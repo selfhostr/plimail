@@ -2,6 +2,7 @@ import { IconCalendar, IconChevronDown, IconChevronUp, Panel } from '@plimail/ui
 import { type CSSProperties, useId, useState } from 'react';
 import { Button as AriaButton, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import { useCalendars, useUpcomingEvents } from '../app/api.ts';
+import { eventColor } from '../screens/calendar/color.ts';
 import { usePatchPreferences, usePreferencesQuery } from '../settings/prefs.ts';
 import { LoadError, SkeletonRows } from '../status/StateViews.tsx';
 import { t } from '../strings.ts';
@@ -111,7 +112,7 @@ export function Upcoming({ now = new Date() }: { now?: Date }) {
               <li
                 key={e.id}
                 className={s.event}
-                style={{ '--event-color': colors.get(e.calendarId)?.color } as CSSProperties}
+                style={{ '--event-color': eventColor(e, colors.get(e.calendarId)) } as CSSProperties}
               >
                 <span aria-hidden="true" className={s.dot} />
                 <span className={s.text}>

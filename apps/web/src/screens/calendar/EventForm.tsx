@@ -2,6 +2,8 @@ import { useId, useState } from 'react';
 import { Button as AriaButton, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import type { Calendar } from '../../app/api.ts';
 import { t } from '../../strings.ts';
+import { EventColorChoice } from './ColorChoice.tsx';
+import { calendarColor, eventColorsOf } from './color.ts';
 import { type Draft, draftProblem, ruleStartOf, withStart } from './draft.ts';
 import s from './EventForm.module.css';
 import { Guests } from './Guests.tsx';
@@ -53,6 +55,16 @@ export function EventForm({
       ? problemOf(draft.recurrence, ruleStart, rules)
       : null;
   const set = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
+  const calendar = calendars.find((c) => c.id === draft.calendarId);
+  const colors = eventColorsOf(calendar, calendars);
+  // Another calendar may not offer the colour chosen: the event then goes back to its calendar's.
+  const setCalendar = (calendarId: string) => {
+    const next = eventColorsOf(
+      calendars.find((c) => c.id === calendarId),
+      calendars,
+    );
+    set({ calendarId, color: draft.color && next.includes(draft.color) ? draft.color : null });
+  };
   const f = t.agenda.form;
   const message =
     error ??
@@ -174,7 +186,7 @@ export function EventForm({
                 id={`${id}-cal`}
                 className={s.input}
                 value={draft.calendarId}
-                onChange={(e) => set({ calendarId: e.currentTarget.value })}
+                onChange={(e) => setCalendar(e.currentTarget.value)}
               >
                 {choices.length === 0 && <option value="">{f.noCalendar}</option>}
                 {choices.map((c) => (
@@ -184,6 +196,22 @@ export function EventForm({
                 ))}
               </select>
             </div>
+
+            {calendar && (
+              <div className={s.row}>
+                <span className={s.label} aria-hidden="true">
+                  {f.color}
+                </span>
+                <EventColorChoice
+                  legend={f.color}
+                  calendarLabel={f.calendarColor}
+                  calendarColor={calendarColor(calendar)}
+                  colors={colors}
+                  value={draft.color}
+                  onChange={(color) => set({ color })}
+                />
+              </div>
+            )}
 
             <div className={s.row} data-top>
               <span className={s.label}>{f.reminder}</span>

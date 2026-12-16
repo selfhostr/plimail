@@ -5,6 +5,7 @@ import {
   applyEdit,
   buildEvent,
   type EventReminder,
+  eventColorIn,
   eventLoopYielder,
   eventReminders,
   eventTimes,
@@ -23,7 +24,7 @@ import {
   splitSeries,
   truncateSeries,
 } from '@plimail/calendar';
-import { calendarRoutes } from '@plimail/contract';
+import { CALENDAR_COLORS, calendarRoutes } from '@plimail/contract';
 import { decrypt, encrypt } from '@plimail/core';
 import { isSmtpDisabledError } from '@plimail/smtp';
 import type { Context } from 'hono';
@@ -61,6 +62,8 @@ import {
   badZone,
   COLOR_RE,
   clampInterval,
+  colorUnavailable,
+  eventColorsFor,
   eventInput,
   idFirst,
   MAX_WINDOW_MS,
@@ -391,32 +394,44 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
 
   // ── Calendars ──
 
-  api.route(R['calendar.listCalendars'], async (c, { query }) => {
-    const userId = c.get('userId');
-    const rows = await listCalendars(db, userId, query.all === '1');
+  // Every calendar the user sees: their own, the ones subscribed to by URL, the ones shared with them.
+  async function calendarsOf(userId: string, all: boolean) {
+    const rows = await listCalendars(db, userId, all);
     // Calendars subscribed to by URL: read-only, each one its own account.
-    const subscribed = await listSubscriptions(db, userId, query.all === '1');
+    const subscribed = await listSubscriptions(db, userId, all);
     // Calendars shared with the user and accepted: read-only, grouped under the owner (never the owner's account).
     const shared = (await sharedWithUser(db, userId)).filter((s) => s.status === 'active');
+    return [
+      ...rows.map(publicCalendar),
+      ...subscribed.map(publicSubscription),
+      ...shared.map((s) =>
+        publicCalendar({
+          id: s.calendar_id,
+          account_id: s.share_id,
+          account_name: s.owner_name || s.owner_email,
+          name: s.name,
+          display_name: null,
+          server_color: null,
+          color: s.color,
+          ignored: false,
+          visible: true,
+          read_only: true,
+        }),
+      ),
+    ];
+  }
+
+  // The colours of the other calendars the user sees (hidden ones aside) are not an event's to wear.
+  async function colorAllowed(userId: string, calendarId: string, color: string): Promise<boolean> {
+    const shown = (await calendarsOf(userId, false)).filter((cal) => !cal.ignored);
+    return eventColorsFor(shown, calendarId, CALENDAR_COLORS).includes(color);
+  }
+
+  api.route(R['calendar.listCalendars'], async (c, { query }) => {
+    const calendars = await calendarsOf(c.get('userId'), query.all === '1');
+    const shown = calendars.filter((cal) => !cal.ignored);
     return c.json(
-      [
-        ...rows.map(publicCalendar),
-        ...subscribed.map(publicSubscription),
-        ...shared.map((s) =>
-          publicCalendar({
-            id: s.calendar_id,
-            account_id: s.share_id,
-            account_name: s.owner_name || s.owner_email,
-            name: s.name,
-            display_name: null,
-            server_color: null,
-            color: s.color,
-            ignored: false,
-            visible: true,
-            read_only: true,
-          }),
-        ),
-      ],
+      calendars.map((cal) => ({ ...cal, eventColors: eventColorsFor(shown, cal.id, CALENDAR_COLORS) })),
       200,
     );
   });
@@ -509,6 +524,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
     eventId: row.id,
     calendarId: row.calendar_id,
     readOnly: row.read_only,
+    color: eventColorIn(occ.color, CALENDAR_COLORS),
     ...roleOf(occ, mine),
   });
 
@@ -859,6 +875,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
         recurrence: 'Invalid recurrence',
         attendees: 'Invalid attendees',
         reminderMinutes: 'Invalid reminder',
+        color: 'Invalid color',
         recurrenceId: 'Invalid occurrence',
         status: 'Invalid answer',
         calendarId: { error: 'Calendar not found', status: 404 },
@@ -884,6 +901,9 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       const parsed = eventInput(body, { requireDates: true });
       if (parsed.error) return c.json(parsed.error, 400);
       const input = parsed.input as NonNullable<typeof parsed.input>;
+      if (input.color && !(await colorAllowed(userId, calendar.id, input.color))) {
+        return c.json(colorUnavailable, 400);
+      }
       try {
         let creds: Awaited<ReturnType<typeof writes.credentialsFor>>;
         let plan: Awaited<ReturnType<typeof writes.planFor>>['plan'] | null = null;
@@ -953,6 +973,9 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
         if (target.account_id !== event.account_id) {
           return bad(c, 'An event cannot move to a calendar on another account');
         }
+      }
+      if (input.color && !(await colorAllowed(userId, target?.id ?? event.calendar_id, input.color))) {
+        return c.json(colorUnavailable, 400);
       }
       try {
         const before = inviteInfo(event.ical);

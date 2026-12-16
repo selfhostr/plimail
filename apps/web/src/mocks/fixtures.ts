@@ -10,6 +10,7 @@ import type {
   Occurrence,
   UnreadCounts,
 } from '@plimail/contract';
+import { CALENDAR_COLORS } from '@plimail/contract';
 import type { z } from 'zod';
 import { ACCOUNT_COLORS } from '../accounts/palette.ts';
 
@@ -161,6 +162,10 @@ export const calendars: In<typeof Calendar>[] = [
   calendar(3, 'Famille', '#f2b033'),
   calendar(4, 'Jours fériés', '#c9cdd3'),
 ];
+// What the server adds to each: the palette less the colours of the other calendars.
+for (const cal of calendars) {
+  cal.eventColors = CALENDAR_COLORS.filter((c) => !calendars.some((o) => o.id !== cal.id && o.color === c));
+}
 
 function occurrence(
   n: number,
@@ -189,6 +194,7 @@ function occurrence(
     organizer: null,
     attendees: [],
     reminderMinutes: null,
+    color: null,
     recurrenceId: null,
     isRecurring: false,
     recurrence: null,

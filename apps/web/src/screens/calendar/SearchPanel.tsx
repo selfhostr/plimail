@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import type { Calendar } from '../../app/api.ts';
 import { t } from '../../strings.ts';
+import { eventColor } from './color.ts';
 import { useEventSearch } from './queries.ts';
 import s from './SearchPanel.module.css';
 import { whenText } from './whenText.ts';
@@ -56,7 +57,7 @@ export function SearchResults({
                 <span
                   aria-hidden="true"
                   className={s.dot}
-                  style={{ background: byCalendar.get(e.calendarId)?.color }}
+                  style={{ background: eventColor(e, byCalendar.get(e.calendarId)) }}
                 />
                 <span className={s.main}>
                   <span className={s.name}>{e.summary || t.agenda.untitled}</span>

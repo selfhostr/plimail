@@ -350,12 +350,14 @@ Response 200: array ordered by account creation then display name (or server nam
     "ignored": false,
     "color": "#6366f1",
     "visible": true,
-    "readOnly": false
+    "readOnly": false,
+    "eventColors": ["#4b6bff", "#2fd17c", "#f2b033"]
   }
 ]
 ```
 
-`name` is `displayName` when set, else `serverName`. `displayName` is null when unset. `color` falls back from
+`eventColors`: the colours an event of this calendar may be given (see [Event colour](#event-colour)), in palette
+order. `name` is `displayName` when set, else `serverName`. `displayName` is null when unset. `color` falls back from
 the user's colour to the server's, then `#6366f1`. Source: `routes/calendar.js` 66-72, 249-260.
 
 After the user's CalDAV calendars come the calendars subscribed to by URL (see `calendar.subscribeIcs`), in the
@@ -445,6 +447,7 @@ Response 200 `{ "events": [Occurrence] }`. Order: by resource, not globally sort
   "organizer": { "name": "Ann", "email": "ann@example.org" },
   "attendees": [{ "name": "Bob", "email": "bob@example.org", "status": "NEEDS-ACTION" }],
   "reminderMinutes": 10,
+  "color": null,
   "recurrenceId": "2026-03-04T09:00:00",
   "isRecurring": true,
   "recurrence": { "freq": "DAILY", "interval": 1, "until": null, "count": null },
@@ -461,6 +464,7 @@ Response 200 `{ "events": [Occurrence] }`. Order: by resource, not globally sort
   PARTSTAT or null. `reminderMinutes`: minutes before start of the first relative VALARM the web can edit
   (see `calendar.getEventReminders`: an `EMAIL` alarm, one after the start or one `RELATED=END` is skipped),
   else null. Writing it (create, update) replaces those editable VALARMs with one and keeps the others.
+- `color`: the event's own colour, `#rrggbb`, or null when it wears its calendar's (see [Event colour](#event-colour)).
 - A resource that cannot be parsed or exceeds its budget is skipped (logged), never a 500.
 
 Errors: 400 `Invalid date range`, `Date range too large`. Source: `routes/calendar.js` 294-331;
@@ -493,7 +497,8 @@ max 100000), `allDay` (true only if literally `true`), `start`, `end` (required 
 `{ freq: DAILY|WEEKLY|MONTHLY|YEARLY, interval?: 1..1000, until?: YYYY-MM-DD, count?: 1..10000 }`; `count`
 wins over `until`), `attendees` (array max 200 of `{ email, name? }`; email trimmed, lowercased, matched
 against a simple address regexp, max 320; duplicates dropped; name max 200, CR/LF turned to spaces),
-`reminderMinutes` (integer 0..100000 or null). Mail options: `lang`, `timezone`, `mailLabels` (see iMIP).
+`reminderMinutes` (integer 0..100000 or null), `color` (`#rrggbb` of the calendar's `eventColors`, or null; see
+[Event colour](#event-colour)). Mail options: `lang`, `timezone`, `mailLabels` (see iMIP).
 
 Response 200 `{ "ok": true, "eventId": "uuid", "invitesSent"?: number, "inviteError"?: string,
 "inviteErrorCode"?: string }`.
@@ -501,7 +506,8 @@ Response 200 `{ "ok": true, "eventId": "uuid", "invitesSent"?: number, "inviteEr
 Errors: 404 `Calendar not found` (unknown, not owned, ignored or malformed id); 403 `{ error: "This calendar is
 read-only", code: "read_only" }`; 400 `Invalid title`, `Invalid location`, `Invalid description`, `Invalid dates`,
 `The end must be after the start`, `Invalid time zone`, `Invalid recurrence`, `Invalid attendees`,
-`Invalid attendee address` (`code: "bad_attendee"`), `Invalid reminder`; 400 `{ code: "no_sender" }` when attendees
+`Invalid attendee address` (`code: "bad_attendee"`), `Invalid reminder`, `Invalid color` (not a string),
+`{ error: "This colour is not available for this calendar", code: "color_unavailable" }`; 400 `{ code: "no_sender" }` when attendees
 are given on a non-scheduling server and no mail account matches the organizer; 409 `{ code: "conflict" }`;
 502 `{ error }` with the CalDAV server's refusal text; 503 `{ error, code: "caldav_read_only" }` while calendar writes are
 switched off, checked first (see [Calendar writes switched off](#calendar-writes-switched-off-caldav_read_only)).
@@ -683,6 +689,24 @@ removes the calendar's defaults.
 Response 200 `{ "ok": true }`. Errors, in this order: a malformed `:id` 404 `Not found`; a body that does not
 match 400 `Invalid reminder`; an absolute reminder 400 `Default reminders must be relative`; a calendar that is
 not the user's (or is ignored) 404 `Calendar not found` (INV-24). Source: none in the old backend (new route).
+
+### Event colour
+
+An event may wear a colour of its own instead of its calendar's. The palette is fixed, `CALENDAR_COLORS` of the
+contract (`#4b6bff #2fd17c #f2b033 #ef5b5b #a36bff #2cc4d6 #ff7ab8 #c9cdd3`, the presets of the calendar colour
+picker too). An event of a calendar may take any palette colour except those of the user's other calendars (own,
+subscribed and accepted shares, ignored ones aside), so it never looks like it belongs to another one; its own
+calendar's colour is allowed. `calendar.listCalendars` gives that list per calendar as `eventColors`.
+
+Writes (`createEvent`, `updateEvent`; checked against the target calendar after a move): `color` absent leaves
+it, null removes it, a colour not in `eventColors` is 400 `color_unavailable`, nothing written. Stored as the
+iCalendar `COLOR` property (RFC 7986), whose value is a CSS3 colour name: the name nearest to the palette colour
+is written (`royalblue`, `mediumseagreen`, `goldenrod`, `tomato`, `mediumpurple`, `mediumturquoise`, `hotpink`,
+`lightgray`), and that name reads back as the palette colour. A name another client wrote reads as its own hex
+(`olive` as `#808000`); a hex value is read as is. Choosing again the colour a COLOR already stands for keeps it as
+written. A series edit sets the colour on its exceptions too; scope `this` colours one occurrence. COLOR is
+left out of the invitations mailed (like alarms, it is the sender's own) and a colour change alone mails nobody.
+The cache keeps the raw iCalendar, so no column holds it.
 
 ## calendar.updateEvent
 

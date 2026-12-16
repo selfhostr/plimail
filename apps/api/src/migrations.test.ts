@@ -671,6 +671,7 @@ describe('applying to a database in each state', () => {
       'ai_conversations',
       'calendar_event_search',
       'calendar_public_links',
+      'calendar_reminder_pushes',
       'calendar_share_recipients',
       'calendar_share_recipients_backfill',
       'calendar_shares',

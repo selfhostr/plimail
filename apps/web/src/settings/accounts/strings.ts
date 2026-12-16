@@ -46,6 +46,10 @@ export const a = defineStrings('settings.accounts.strings.a', {
     neverSynced: 'Pas encore synchronisé',
     disabled: 'Désactivé',
     syncError: 'Erreur de synchro',
+    lastSuccess: (when: string) => `Dernière synchronisation réussie : ${when}`,
+    noSuccess: "Aucune synchronisation réussie pour l'instant",
+    lastError: (when: string | null, why: string) =>
+      when ? `Dernière erreur (${when}) : ${why}` : `Dernière erreur : ${why}`,
     backfill: (synced: number, total: number | null) =>
       total === null ? `Import en cours : ${synced} messages` : `Import en cours : ${synced} sur ${total}`,
     oauth: (p: 'google' | 'microsoft') => (p === 'google' ? 'Google' : 'Microsoft'),

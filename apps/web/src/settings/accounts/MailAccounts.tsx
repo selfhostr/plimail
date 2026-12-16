@@ -24,14 +24,16 @@ import { AccountDialog } from './AccountDialog.tsx';
 import s from './Accounts.module.css';
 import { codeText } from './errors.ts';
 import { a } from './strings.ts';
+import { syncLines } from './syncStatus.ts';
 import { VerifyAddressDialog } from './VerifyAddress.tsx';
 
 function StateOf({ account, sync }: { account: Account; sync: AccountSync | undefined }) {
   if (account.enabled === false) return <Status tone="muted">{a.mail.disabled}</Status>;
-  if (sync?.error) return <Status tone="bad">{a.mail.syncError}</Status>;
+  if (sync?.error || account.sync_status?.last_error_reason)
+    return <Status tone="bad">{a.mail.syncError}</Status>;
   if (sync?.backfill)
     return <Status tone="busy">{a.mail.backfill(sync.backfill.synced, sync.backfill.total)}</Status>;
-  const when = ago(sync?.lastSync);
+  const when = ago(account.sync_status?.last_success_at ?? sync?.lastSync);
   return when ? (
     <Status tone="ok">{a.mail.synced(when)}</Status>
   ) : (
@@ -99,6 +101,7 @@ export function MailAccounts() {
         <List label={a.mail.list}>
           {accounts.data.map((acc) => {
             const state = sync[acc.id];
+            const lines = acc.enabled === false ? null : syncLines(acc.sync_status);
             const server = acc.oauth_provider
               ? a.mail.oauth(acc.oauth_provider)
               : `${acc.protocol.toUpperCase()} ${acc.imap_host ?? ''}`.trim();
@@ -112,7 +115,13 @@ export function MailAccounts() {
                       {acc.email_address} · {server}
                       {acc.protocol === 'jmap' && <span className={s.noteLine}>{a.mail.readOnlyHint}</span>}
                       {acc.verified === false && <span className={s.noteLine}>{a.mail.unverified}</span>}
-                      {state?.error && acc.enabled !== false && (
+                      {lines && (
+                        <>
+                          <span className={s.errLine}>{lines.error}</span>
+                          <span className={s.noteLine}>{lines.success}</span>
+                        </>
+                      )}
+                      {!lines && state?.error && acc.enabled !== false && (
                         <span
                           className={s.errLine}
                         >{`${state.error.message} ${codeText(state.error.code)}`}</span>

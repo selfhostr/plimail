@@ -5,6 +5,7 @@
 // an old one, a reconnect backoff or a cut live connection are said, not hidden behind a green dot. And a
 // number the server has not observed recently is never shown as if it were certain.
 import type { BackfillProgress } from '@plimail/client';
+import type { SyncErrorReason } from '@plimail/contract';
 import type { Account, Folder } from '../app/api.ts';
 import { formatDate } from '../i18n/core.ts';
 import type { AccountSyncStatus, FolderSyncStatus } from './routes.ts';
@@ -37,6 +38,25 @@ export function causeOf(code: string | null | undefined): Cause {
   return { id, ...ts.causes[id], action: causeAction[id] };
 }
 
+/** The cause, and so the action, of a fixed reason when the account has no `sync_error_code`. */
+const reasonCause: Record<SyncErrorReason, CauseId> = {
+  auth_refused: 'auth_failed',
+  oauth_sign_in: 'oauth_reauth',
+  oauth_app: 'oauth_app_config',
+  imap_disabled: 'ms_imap_disabled_work',
+  unreachable: 'connection',
+  connection_lost: 'connection',
+  timeout: 'connection',
+  tls: 'connection',
+  server_busy: 'connection',
+  unknown: 'connection',
+};
+
+/** The French sentence of a reason of `sync_status`; null for no reason. Never the server's text. */
+export function reasonText(reason: SyncErrorReason | null | undefined): string | null {
+  return reason ? ts.reasons[reason] : null;
+}
+
 function time(at: Date): string {
   return formatDate(at, { hour: '2-digit', minute: '2-digit' });
 }
@@ -66,7 +86,7 @@ export type AccountHealth = {
 };
 
 export type HealthInput = {
-  account: Pick<Account, 'enabled' | 'sync_error' | 'sync_error_code' | 'last_sync'>;
+  account: Pick<Account, 'enabled' | 'sync_error' | 'sync_error_code' | 'last_sync' | 'sync_status'>;
   /** What the engine says (`sync.status`); null when the server does not give it. */
   status: AccountSyncStatus | null;
   backfill: BackfillProgress | null;
@@ -77,10 +97,17 @@ export type HealthInput = {
 
 export function accountHealth({ account, status, backfill, liveDown, now }: HealthInput): AccountHealth {
   if (account.enabled === false) return { level: 'off', label: ts.state.off, cause: null };
-  if (account.sync_error !== null || status?.state === 'failed') {
-    const code = account.sync_error_code ?? status?.recentErrors[0]?.code ?? null;
+  const reason = account.sync_status?.last_error_reason ?? null;
+  if (account.sync_error !== null || status?.state === 'failed' || reason) {
+    const code =
+      account.sync_error_code ??
+      (reason ? reasonCause[reason] : null) ??
+      status?.recentErrors[0]?.code ??
+      null;
     const cause = causeOf(code);
-    return { level: 'error', label: cause.title, cause };
+    // Without a stored code, the engine's fixed reason says more than a guessed title (TLS is not "unreachable").
+    const label = account.sync_error_code ? cause.title : (reasonText(reason) ?? cause.title);
+    return { level: 'error', label, cause };
   }
   const cooldown = status?.cooldownUntil ? new Date(status.cooldownUntil) : null;
   if (cooldown && cooldown > now) {
@@ -89,7 +116,8 @@ export function accountHealth({ account, status, backfill, liveDown, now }: Heal
   if (status?.state === 'reconnecting') return { level: 'warn', label: ts.state.reconnecting, cause: null };
   if (status?.state === 'stopped') return { level: 'warn', label: ts.state.stopped, cause: null };
   if (liveDown) return { level: 'warn', label: ts.state.liveDown, cause: null };
-  const last = account.last_sync ? new Date(account.last_sync) : null;
+  const lastAt = account.sync_status?.last_success_at ?? account.last_sync;
+  const last = lastAt ? new Date(lastAt) : null;
   if (!last) {
     return backfill
       ? { level: 'ok', label: ts.state.firstSync, cause: null }

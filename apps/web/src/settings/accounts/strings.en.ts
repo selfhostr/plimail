@@ -45,6 +45,10 @@ export const a: Shape<typeof fr> = {
     neverSynced: 'Not synced yet',
     disabled: 'Disabled',
     syncError: 'Sync error',
+    lastSuccess: (when: string) => `Last successful sync: ${when}`,
+    noSuccess: 'No successful sync yet',
+    lastError: (when: string | null, why: string) =>
+      when ? `Last error (${when}): ${why}` : `Last error: ${why}`,
     backfill: (synced: number, total: number | null) =>
       total === null ? `Import in progress: ${synced} messages` : `Import in progress: ${synced} of ${total}`,
     oauth: (p: 'google' | 'microsoft') => (p === 'google' ? 'Google' : 'Microsoft'),

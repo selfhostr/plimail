@@ -46,6 +46,10 @@ export const a: Shape<typeof fr> = {
     neverSynced: 'Non ancora sincronizzato',
     disabled: 'Disattivato',
     syncError: 'Errore di sincronizzazione',
+    lastSuccess: (when: string) => `Ultima sincronizzazione riuscita: ${when}`,
+    noSuccess: 'Ancora nessuna sincronizzazione riuscita',
+    lastError: (when: string | null, why: string) =>
+      when ? `Ultimo errore (${when}): ${why}` : `Ultimo errore: ${why}`,
     backfill: (synced: number, total: number | null) =>
       total === null
         ? `Importazione in corso: ${synced} messaggi`

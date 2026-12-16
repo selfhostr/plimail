@@ -14163,6 +14163,9 @@
                       "type": "boolean",
                       "description": "Always `true`."
                     },
+                    "eventId": {
+                      "type": "string"
+                    },
                     "invitesSent": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -37188,6 +37191,42 @@
           "name"
         ]
       },
+      "DavAccountHealthReport": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "carddav",
+              "caldav"
+            ]
+          },
+          "lastSyncAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lastError": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "problem": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "accountId",
+          "kind",
+          "lastSyncAt",
+          "lastError"
+        ]
+      },
       "DavDiscoverBody": {
         "type": "object",
         "properties": {
@@ -38156,6 +38195,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AccountHealthReport"
+            }
+          },
+          "davAccounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DavAccountHealthReport"
             }
           }
         },

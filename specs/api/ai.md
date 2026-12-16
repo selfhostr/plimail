@@ -293,13 +293,13 @@ request carries a new one. `200`: the body of `ai.getInstance`. `400 { "error", 
 }
 ```
 
-| Action                              | Needs                 | Answer               |
-| ----------------------------------- | --------------------- | -------------------- |
-| `summarize`, `reply`, `translate`   | `messageId`           | text                 |
-| `ask`                               | `messageId`, `prompt` | text                 |
-| `tasks`, `event`                    | `messageId`           | JSON, never streamed |
-| `improve`, `shorten`, `fix`         | `text`                | text                 |
-| `draft`                             | `prompt` or `text`    | text                 |
+| Action                            | Needs                 | Answer               |
+| --------------------------------- | --------------------- | -------------------- |
+| `summarize`, `reply`, `translate` | `messageId`           | text                 |
+| `ask`                             | `messageId`, `prompt` | text                 |
+| `tasks`, `event`                  | `messageId`           | JSON, never streamed |
+| `improve`, `shorten`, `fix`       | `text`                | text                 |
+| `draft`                           | `prompt` or `text`    | text                 |
 
 `translate` goes to `options.language`, else the settings' `translateTo`.
 `reply` takes an optional `prompt` (what the user wants to say). `tasks` and `event` read relative dates

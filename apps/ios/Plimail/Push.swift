@@ -31,6 +31,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
+        // A reminder rings in the app too: the agenda may not be on screen.
+        if ReminderNotification.link(userInfo: notification.request.content.userInfo) != nil {
+            return [.banner, .list, .sound]
+        }
         await WidgetFeed.shared.mailChanged()
         return [.banner, .list, .badge]
     }
@@ -46,6 +50,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        if let reminder = ReminderNotification.link(userInfo: response.notification.request.content.userInfo) {
+            let (eventId, start) = reminder
+            await MainActor.run { ReminderCenter.shared.open(eventId: eventId, start: start) }
+            return
+        }
         guard let link = MailLink(userInfo: response.notification.request.content.userInfo) else { return }
         await Self.respond(response.actionIdentifier, to: link)
     }
@@ -174,6 +183,7 @@ final class PushCenter {
         PushKeyStore.main.delete()
         self.client = nil
         opening = nil
+        await ReminderCenter.shared.clear()
         let center = UNUserNotificationCenter.current()
         center.removeAllDeliveredNotifications()
         try? await center.setBadgeCount(0)

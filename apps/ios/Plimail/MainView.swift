@@ -31,7 +31,7 @@ struct MainView: View {
         .background(Color.canvas.ignoresSafeArea())
         .overlay(alignment: .bottom) {
             if chrome.barVisible {
-                ShellBar(tab: $tab, unread: chrome.unread, todayEvents: chrome.todayEvents)
+                ShellBar(tab: $tab, unread: chrome.unread, todayEvents: chrome.todayEvents + chrome.pendingInvitations)
                     .transition(.move(edge: .bottom))
             }
         }
@@ -80,6 +80,15 @@ struct MainView: View {
         // A tapped notification opens its message in the mail tab (InboxView).
         .onChange(of: PushCenter.shared.opening, initial: true) { _, link in
             if link != nil { select(.mail) }
+        }
+        // A tapped reminder opens its event in the agenda (AgendaView).
+        .onChange(of: ReminderCenter.shared.opening, initial: true) { _, link in
+            if link != nil { select(.agenda) }
+        }
+        // The reminders of the coming days, scheduled on the phone whenever the app comes back.
+        .task(id: scenePhase) {
+            guard scenePhase == .active, store.sample == nil else { return }
+            ReminderCenter.shared.refresh(client: store.client, format: store.preferences.timeFormat)
         }
         // A tapped widget opens its tab.
         .onChange(of: WidgetRoute.shared.tab, initial: true) { _, requested in
@@ -143,6 +152,9 @@ struct MainView: View {
             let events = try? await store.client.events(from: start, to: end)
         {
             chrome.todayEvents = DayTimeline.count(events, on: start)
+        }
+        if let invitations = try? await store.client.pendingInvitations() {
+            chrome.pendingInvitations = invitations.count
         }
     }
 

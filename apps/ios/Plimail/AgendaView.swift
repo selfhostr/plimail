@@ -27,6 +27,10 @@ struct AgendaView: View {
     @State private var detail: CalendarEvent?
     @State private var editing: CalendarEvent?
     @State private var managingCalendars = false
+    /// The invitations waiting for an answer: the bell's badge and the first part of "À traiter".
+    @State private var invitations: [PendingInvitation] = []
+    @State private var showingInbox = false
+    @Environment(\.timeFormat) private var timeFormat
     @AppStorage("agendaMode") private var mode = AgendaMode.day
     /// The year view, one pinch out of the month view; `mode` stays `.month` under it.
     @State private var showsYear = false
@@ -118,15 +122,27 @@ struct AgendaView: View {
         }
         .sheet(item: $editing) { event in
             NewEventSheet(calendars: calendars.filter { !$0.readOnly }, day: event.start, editing: event) {
-                Task { await load() }
+                Task { await load(remindersChanged: true) }
             }
+        }
+        .sheet(isPresented: $showingInbox) {
+            AgendaInboxSheet(invitations: $invitations, calendars: calendars) {
+                chrome?.pendingInvitations = invitations.count
+                Task { await load(remindersChanged: true) }
+            }
+        }
+        // A tapped reminder (a notification, or a row of "À traiter"): its day, and the event over it.
+        .onChange(of: ReminderCenter.shared.opening, initial: true) { _, link in
+            guard let link else { return }
+            ReminderCenter.shared.opening = nil
+            Task { await openReminder(link) }
         }
         .sheet(isPresented: $managingCalendars, onDismiss: { Task { await load() } }) {
             AgendaCalendarsSheet()
         }
         .sheet(isPresented: $creating) {
             NewEventSheet(calendars: calendars.filter { !$0.readOnly }, day: creatingAt ?? selected, start: creatingAt) {
-                Task { await load() }
+                Task { await load(remindersChanged: true) }
             }
         }
     }
@@ -180,6 +196,7 @@ struct AgendaView: View {
             .overlay(Capsule().stroke(Color.lineStrong, lineWidth: 1))
             .accessibilityIdentifier("todayButton")
             listButton
+            bellButton
             IconButton(symbol: "calendar", label: String(localized: "Agendas"), size: 20) {
                 managingCalendars = true
             }
@@ -208,6 +225,40 @@ struct AgendaView: View {
         .accessibilityLabel("Planning")
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityIdentifier("agendaListButton")
+    }
+
+    /// "À traiter": the invitations waiting for an answer, counted on its badge, and the reminders of the next 24 hours.
+    private var bellButton: some View {
+        Button { showingInbox = true } label: {
+            Image(systemName: "bell")
+                .plimailFont(17, weight: .semibold)
+                .foregroundStyle(Color.ink)
+                .frame(width: 34, height: 34)
+                .overlay(alignment: .topTrailing) {
+                    if !invitations.isEmpty {
+                        Text(invitations.count > 99 ? "99+" : "\(invitations.count)")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Color.onAccent)
+                            .padding(.horizontal, 5)
+                            .frame(minWidth: 18, minHeight: 18)
+                            .background(Color.info, in: Capsule())
+                            .overlay(Capsule().stroke(Color.canvas, lineWidth: 2))
+                            .fixedSize()
+                            .offset(x: 6, y: -4)
+                    }
+                }
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.trailing, -6)
+        .accessibilityLabel("À traiter")
+        .accessibilityValue(
+            invitations.isEmpty
+                ? "" : invitations.count == 1
+                    ? String(localized: "1 invitation en attente")
+                    : String(localized: "\(invitations.count) invitations en attente"))
+        .accessibilityIdentifier("agendaInboxButton")
     }
 
     private func toggleList() {
@@ -530,7 +581,8 @@ struct AgendaView: View {
 
     // MARK: Actions
 
-    private func load() async {
+    /// `remindersChanged`: an event or an answer just changed, the phone schedules its reminders again at once.
+    private func load(remindersChanged: Bool = false) async {
         let store = self.store
         let model = self.model
         if let sample = store.sample {
@@ -550,6 +602,12 @@ struct AgendaView: View {
             events = loadedEvents
             loadedRange = key
             failed = false
+            ReminderCenter.shared.refresh(
+                client: store.client, format: timeFormat, force: remindersChanged, mayAsk: tabActive)
+            if let pending = try? await store.client.pendingInvitations() {
+                invitations = pending
+                chrome?.pendingInvitations = pending.count
+            }
         } catch {
             guard model.failure(error) != nil else { return }
             failed = true
@@ -568,7 +626,27 @@ struct AgendaView: View {
         } catch {
             if let message = model.failure(error) { store.show(message, isError: true) }
         }
-        await load()
+        await load(remindersChanged: true)
+    }
+
+    /// The day of a tapped reminder, and its event over it once found among that day's.
+    private func openReminder(_ link: ReminderCenter.ReminderLink) async {
+        let calendar = Calendar.current
+        let day = calendar.startOfDay(for: link.start)
+        detail = nil
+        selected = day
+        visibleMonth = MonthLayout.start(of: day)
+        if showsYear { showsYear = false }
+        if let sample = store.sample {
+            detail = sample.events.first { $0.eventId == link.eventId }
+            return
+        }
+        guard let end = calendar.date(byAdding: .day, value: 1, to: day),
+            let found = try? await store.client.events(from: day, to: end)
+        else { return }
+        // The occurrence that starts then; any of the event's on that day otherwise.
+        let matches = found.filter { $0.eventId == link.eventId }
+        detail = matches.min { abs($0.start.timeIntervalSince(link.start)) < abs($1.start.timeIntervalSince(link.start)) }
     }
 
     /// Takes the event off the screen and deletes it on the server once the "Annuler" toast has gone.
@@ -674,6 +752,15 @@ private struct NewEventSheet: View {
     @State private var saving = false
     @State private var failure: String?
     @State private var picking: Picking?
+    @State private var reminders: [EventReminder] = []
+    /// What the server holds for the event being edited; nil until read. A read that failed leaves it nil, and the
+    /// form then does not write the reminders, so it never wipes ones it could not show.
+    @State private var savedReminders: [EventReminder]?
+    @State private var remindersFailed = false
+    /// The user changed the list: a calendar's defaults no longer replace it.
+    @State private var remindersTouched = false
+    @State private var defaults: [String: [EventReminder]] = [:]
+    @Environment(\.timeFormat) private var timeFormat
 
     /// `start`: the time a tap on the grid chose; else the next full hour of `day`.
     init(
@@ -723,10 +810,15 @@ private struct NewEventSheet: View {
         .tint(Color.ink)
         .presentationBackground(Color.canvas)
         .onChange(of: start) { previous, next in
-            // Moving the start keeps the length.
+            // Moving the start keeps the length, and a reminder at an instant its distance to the start.
             end = end.addingTimeInterval(next.timeIntervalSince(previous))
+            reminders = reminders.map { $0.moved(by: next.timeIntervalSince(previous)) }
         }
         .onChange(of: allDay) { picking = nil }
+        .onChange(of: calendarId) {
+            if editing == nil, !remindersTouched { reminders = defaults[calendarId] ?? [] }
+        }
+        .task { await loadReminders() }
     }
 
     private var canSave: Bool {
@@ -754,12 +846,124 @@ private struct NewEventSheet: View {
             }
             whenRow(String(localized: "Début"), date: $start, field: .start)
             whenRow(String(localized: "Fin"), date: $end, field: .end)
+            remindersRows
             if let failure {
                 ErrorText(message: failure).padding(.vertical, 12)
             }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 24)
+    }
+
+    // MARK: Reminders
+
+    /// When the reminders count from: the start, or the local midnight of an all-day event's first day.
+    private var reminderAnchor: Date { allDay ? Calendar.current.startOfDay(for: start) : start }
+
+    private var shownReminders: [EventReminder] { EventReminder.normalized(reminders, start: reminderAnchor) }
+
+    /// "Rappels": one row per reminder with its cross, then "Ajouter un rappel" while there are fewer than five.
+    @ViewBuilder private var remindersRows: some View {
+        let list = shownReminders
+        let loading = editing != nil && savedReminders == nil && !remindersFailed && store.sample == nil
+        ForEach(Array(list.enumerated()), id: \.element) { index, reminder in
+            EditorRow(label: index == 0 ? String(localized: "Rappels") : " ", labelWidth: 84) {
+                Text(reminder.label(allDay: allDay, start: reminderAnchor, format: timeFormat))
+                    .plimailFont(15, digits: true)
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Spacer(minLength: 0)
+                Button {
+                    remindersTouched = true
+                    reminders.removeAll { $0 == reminder }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .plimailFont(18)
+                        .foregroundStyle(Color.ink3)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, -10)
+                .accessibilityLabel(String(localized: "Supprimer le rappel « \(reminder.label(allDay: allDay, start: reminderAnchor, format: timeFormat)) »"))
+                .accessibilityIdentifier("removeReminderButton")
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("reminderRow")
+        }
+        if loading {
+            EditorRow(label: String(localized: "Rappels"), labelWidth: 84) {
+                ProgressView().tint(Color.ink2)
+                Spacer(minLength: 0)
+            }
+        } else if remindersFailed {
+            EditorRow(label: String(localized: "Rappels"), labelWidth: 84) {
+                Text("Impossible de lire les rappels.").plimailFont(14).foregroundStyle(Color.ink2)
+                Spacer(minLength: 0)
+            }
+        } else if list.count < EventReminder.maximum {
+            EditorRow(label: list.isEmpty ? String(localized: "Rappels") : " ", labelWidth: 84) {
+                addReminderMenu(list)
+            }
+        }
+    }
+
+    /// The choices not taken yet: before the start for a timed event; for an all-day one, a time on the day itself
+    /// (an instant, which a series cannot repeat) or the days before.
+    private func addReminderMenu(_ list: [EventReminder]) -> some View {
+        let anchor = reminderAnchor
+        var choices: [EventReminder] = []
+        if allDay {
+            if editing?.isRecurring != true {
+                choices.append(.at(anchor.addingTimeInterval(Double(EventReminder.sameDayMinute) * 60)))
+            }
+            choices += EventReminder.allDayPresets.map { .before(minutes: $0) }
+        } else {
+            choices = EventReminder.timedPresets.map { .before(minutes: $0) }
+        }
+        let open = choices.filter { !list.contains($0) }
+        return Menu {
+            ForEach(open, id: \.self) { choice in
+                Button(choice.label(allDay: allDay, start: anchor, format: timeFormat)) {
+                    remindersTouched = true
+                    reminders = EventReminder.normalized(reminders + [choice], start: anchor)
+                }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "plus").plimailFont(14, weight: .semibold)
+                Text("Ajouter un rappel").plimailFont(15)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(Color.ink)
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .disabled(open.isEmpty)
+        .accessibilityIdentifier("addReminderMenu")
+    }
+
+    /// The event's own reminders when it is edited; the calendar's defaults for a new one.
+    private func loadReminders() async {
+        let store = self.store
+        guard store.sample == nil else {
+            savedReminders = []
+            return
+        }
+        if let editing {
+            do {
+                let list = try await store.client.eventReminders(eventId: editing.eventId)
+                let anchor = editing.allDay ? Calendar.current.startOfDay(for: editing.start) : editing.start
+                savedReminders = EventReminder.normalized(list, start: anchor)
+                if !remindersTouched { reminders = savedReminders ?? [] }
+            } catch {
+                remindersFailed = true
+            }
+        } else {
+            defaults = (try? await store.client.reminderDefaults()) ?? [:]
+            if !remindersTouched { reminders = defaults[calendarId] ?? [] }
+        }
     }
 
     /// The calendars that can take an event, as the composer offers its senders.
@@ -878,14 +1082,34 @@ private struct NewEventSheet: View {
         let event = NewEvent(
             calendarId: calendarId, summary: summary.trimmingCharacters(in: .whitespaces), location: location,
             allDay: allDay, start: start, end: end)
+        let wanted = shownReminders
         do {
+            var remindersSaved = true
             if store.sample == nil {
-                if let editing { try await store.client.update(eventId: editing.eventId, event) } else {
-                    try await store.client.create(event)
+                let eventId: String
+                if let editing {
+                    try await store.client.update(eventId: editing.eventId, event)
+                    eventId = editing.eventId
+                } else {
+                    eventId = try await store.client.create(event)
+                }
+                // The event is saved: its reminders go by their own route, for the whole series as the form edits
+                // it. Unchanged, or never read, they are left as they are.
+                let changed = editing == nil ? !wanted.isEmpty : savedReminders.map { $0 != wanted } ?? false
+                if changed {
+                    do {
+                        try await store.client.setEventReminders(eventId: eventId, wanted, scope: "all")
+                    } catch {
+                        remindersSaved = false
+                    }
                 }
             }
             created()
-            store.show(editing == nil ? String(localized: "Événement ajouté") : String(localized: "Événement modifié"))
+            if remindersSaved {
+                store.show(editing == nil ? String(localized: "Événement ajouté") : String(localized: "Événement modifié"))
+            } else {
+                store.show(String(localized: "Événement enregistré, mais pas ses rappels."), isError: true)
+            }
             dismiss()
         } catch {
             failure = model.failure(error)

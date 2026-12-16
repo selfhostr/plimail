@@ -10,8 +10,10 @@ final class ShellChrome {
     var scrolledDown = false
     /// Courrier's badge: the unread messages of the inboxes.
     var unread = 0
-    /// Agenda's badge: today's events.
+    /// Agenda's badge: today's events, plus the invitations waiting for an answer.
     var todayEvents = 0
+    /// The invitations waiting for an answer: the agenda's bell, and part of its tab's badge.
+    var pendingInvitations = 0
     /// Screens drawn over the bar (a message, a search, a contact): each names itself while it is up.
     private(set) var covers: Set<String> = []
 

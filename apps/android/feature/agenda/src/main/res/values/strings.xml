@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
-    <!-- Agenda (docs/design/mobile/Agenda.dc.html) -->
+    <!-- Agenda (the mobile mockup Agenda) -->
     <string name="agenda_today">Aujourd\'hui</string>
     <string name="agenda_new_event">Nouvel événement</string>
     <string name="agenda_calendars">Agendas</string>

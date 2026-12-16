@@ -1,4 +1,4 @@
-// `pnpm diff:g2`: the G2 gate (docs/PLAN.md) in one command. See e2e/README.md.
+// `pnpm diff:g2`: the G2 gate (the V1 plan) in one command. See e2e/README.md.
 //   1. replay  the Playwright journey against NEW_BASE_URL (a fresh new backend) -> e2e/har/recordings/new.har.json
 //   2. har     compare it with e2e/har/recordings/legacy.har.json
 //   3. contract the contract differential: LEGACY_BASE_URL against NEW_CONTRACT_BASE_URL

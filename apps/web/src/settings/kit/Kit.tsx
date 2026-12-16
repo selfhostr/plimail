@@ -1,5 +1,5 @@
 // The shared pieces of the settings sections. Each section composes these; none draws its own rows,
-// buttons, fields, menus or dialogs, so every section reads like Général (docs/design/Reglages.dc.html).
+// buttons, fields, menus or dialogs, so every section reads like Général (apps/web/e2e/mockups/Reglages.dc.html).
 import { Skeleton } from '@plimail/ui';
 import { type ReactNode, useId, useState } from 'react';
 import {

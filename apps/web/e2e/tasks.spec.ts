@@ -1,4 +1,4 @@
-// The Tasks screen against docs/design/Taches.dc.html at 1440×900, with the mockup's data from the MSW
+// The Tasks screen against apps/web/e2e/mockups/Taches.dc.html at 1440×900, with the mockup's data from the MSW
 // fixtures, and an axe pass on the loaded screen.
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';

@@ -1,4 +1,4 @@
-// Design tokens of the web app, read off the validated mockups in `docs/design/` (dark theme). Where the
+// Design tokens of the web app, read off the validated mockups in `apps/web/e2e/mockups/` (dark theme). Where the
 // mockups and the selfhostr guidelines (§3.1) disagree, the mockups win; the shared names come from §3.1.
 // `tokens.css` is generated from this file (`pnpm --filter @plimail/tokens gen`) and a test keeps them equal.
 

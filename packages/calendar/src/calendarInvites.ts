@@ -2,7 +2,7 @@
 // delivers them itself once the event is saved with an ORGANIZER it knows; for any other server
 // Plimail mails them (RFC 6047) from the user's own mail account for the organizer's address.
 //
-// Ported from the old backend's services/calendarInvites.js (written by laupernoe). Changes: the
+// Ported from the old backend's services/calendarInvites.js. Changes: the
 // SQL goes through an InviteStore, and the mail goes out through an injected InviteMailer
 // (packages/smtp, wired in apps/api) instead of the old SMTP transport module.
 

@@ -1,4 +1,4 @@
-// The contacts of `docs/design/Contacts.dc.html`, in the shape of the `addressBooks.*` routes of PR #196.
+// The contacts of `apps/web/e2e/mockups/Contacts.dc.html`, in the shape of the `addressBooks.*` routes of PR #196.
 
 import type { AddressBook, RemoteContact, RemoteContactDetail } from '@plimail/contract';
 import type { z } from 'zod';

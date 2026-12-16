@@ -1,4 +1,4 @@
-// What the operator allows for the AI assistant (specs/api/ai.md#operator-configuration, docs/CONFIG.md).
+// What the operator allows for the AI assistant (specs/api/ai.md#operator-configuration, the configuration reference (https://selfhostr.io/plimail/docs/configuration/)).
 // Nothing set means the assistant is off on the instance: no provider is offered and `ai.run` answers
 // 403 without sending anything. The environment is read once at boot (bootConfig.ts).
 

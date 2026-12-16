@@ -4,7 +4,7 @@ The native Android app: Kotlin, Jetpack Compose, Material 3, minSdk 26.
 
 ## Design
 
-The mockups in `docs/design/mobile/` are the reference, shared with iOS: same screens, same French copy
+The mockups in `the mobile mockups/` are the reference, shared with iOS: same screens, same French copy
 (vouvoiement), the colours of `packages/tokens`. Only native conventions differ (navigation bar, back gesture,
 sheets, date pickers). Use the design system: `PlimailTheme.colors.<token>`, `Space`, `Radius`, `FontSize`,
 `Size`, `PrimaryButton` / `SecondaryButton` (52 high, 14 corners), `PlimailTextField` (label above, 50 high,
@@ -117,7 +117,7 @@ plimail.fcm.senderId=...
 Without them the app builds and runs with push off, and Réglages > Notifications says so. The CI debug APK
 carries them when the repository variables `PLIMAIL_FCM_PROJECT_ID`, `PLIMAIL_FCM_APPLICATION_ID`,
 `PLIMAIL_FCM_API_KEY` and `PLIMAIL_FCM_SENDER_ID` are set. The whole chain (relay, instance, phone) is in
-`docs/self-hosting.md`, Troubleshooting.
+`the installation guide (https://selfhostr.io/plimail/docs/install/)`, Troubleshooting.
 Push stays off until the user turns on "Sur ce téléphone" (which asks for the notification permission on
 Android 13 and later); sign-out unregisters the phone from the instance and the relay and forgets the keys.
 

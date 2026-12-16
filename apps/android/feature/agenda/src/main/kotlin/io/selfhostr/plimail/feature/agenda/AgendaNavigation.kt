@@ -5,7 +5,7 @@ import androidx.navigation.compose.composable
 import io.selfhostr.plimail.core.designsystem.MainTab
 import kotlinx.serialization.Serializable
 
-/** The agenda tab (docs/design/mobile/Agenda.dc.html). Detail and editor are shown over it, in the same route. */
+/** The agenda tab (the mobile mockup Agenda). Detail and editor are shown over it, in the same route. */
 @Serializable
 data object AgendaDestination
 

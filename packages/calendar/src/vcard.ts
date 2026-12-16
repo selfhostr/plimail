@@ -5,8 +5,7 @@
 // CardDAV client reads, folded at 75 octets.
 //
 // The group and category handling (KIND, MEMBER, CATEGORIES, generateGroupVCard) is ported from the
-// old backend's utils/vcard.js, lines written by laupernoe; the rest of that file had other authors
-// and is rewritten here from the spec.
+// old backend's utils/vcard.js, partly reused; the rest of that file is rewritten here from the spec.
 
 import { Buffer } from 'node:buffer';
 

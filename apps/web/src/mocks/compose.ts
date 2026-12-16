@@ -1,4 +1,4 @@
-// Compose routes for `vite --mode mock` and component tests, with the data of docs/design/Ecrire.dc.html.
+// Compose routes for `vite --mode mock` and component tests, with the data of apps/web/e2e/mockups/Ecrire.dc.html.
 // Sends, drafts and scheduled sends are kept in memory so the whole journey works: a held send stays
 // `pending` for its undo window, can be cancelled in it, and is `sent` after it.
 import { route as contractRoute, type RouteId } from '@plimail/client';
@@ -207,7 +207,7 @@ export const composeHandlers = [
  */
 const signedId = selfhostr.id;
 
-export function signedAccounts(html = '<p>Noé Lauper<br>selfhostr · infrastructure</p>') {
+export function signedAccounts(html = '<p>Noé Martin<br>selfhostr · infrastructure</p>') {
   return fx.accounts.map((a) =>
     a.id === signedId
       ? { ...a, signature: html, signature_enabled: true }

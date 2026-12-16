@@ -163,7 +163,7 @@ None of the calendar routes or services emit a WebSocket event. The front refres
 re-fetching: the invitation list every 5 minutes, on tab visibility, and 15 s after the mail `sync_complete`
 window event (`hooks/useInvitationWatch.js`); events after every write and after a `conflict`.
 
-## Port notes for issue #20 (phase 1, "portés depuis le code existant de laupernoe")
+## Port notes for issue #20 (phase 1, "portés depuis le code existant")
 
 Logic to port as it is (algorithms, same inputs and outputs, then retested against the examples here):
 
@@ -183,8 +183,8 @@ Logic to port as it is (algorithms, same inputs and outputs, then retested again
 - `services/calendarInvites.js`: `planInvites`, `mailLabels`, `mailItip`, `whenText` port as is; SMTP goes
   through `packages/smtp` instead of `smtpTransport.js` / `outgoingMail.js`.
 - `services/mailInvites.js`: rewrite the engine seam: the old code calls `engine.fetchMultipleAttachments`
-  of the IMAP manager; the new code needs a `MailEngine` method for "fetch parts of one message" (decision
-  for laupernoe, `mailEngine.ts` is frozen; see open questions).
+  of the IMAP manager; the new code needs a `MailEngine` method for "fetch parts of one message" (decision:
+  `mailEngine.ts` is frozen; see open questions).
 - Routes: re-implement in Hono with zod; the per-route SQL is small. Keep the read-then-write ordering
   (server first, local second) and the 409/sync-on-conflict behaviour.
 

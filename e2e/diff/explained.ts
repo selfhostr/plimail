@@ -1,5 +1,5 @@
 // Differences between the old and the new backend that are known and wanted. The G2 gate
-// (docs/PLAN.md) passes when every difference of `pnpm diff:g2` matches one of these rules.
+// (the V1 plan) passes when every difference of `pnpm diff:g2` matches one of these rules.
 //
 // Each rule says why, and stays as narrow as it can: a route (key `GET /api/accounts`, contract id
 // `accounts.list`, or case title), and when possible the path, the kind and the values. A rule that
@@ -202,7 +202,7 @@ const loginPageCalls = [
 ];
 
 export const explained: readonly Rule[] = [
-  // ---- Scope of V1 (docs/PLAN.md) ------------------------------------------------------------
+  // ---- Scope of V1 (the V1 plan) ------------------------------------------------------------
   {
     route: v11,
     reason:
@@ -269,7 +269,7 @@ export const explained: readonly Rule[] = [
     path: 'response.accounts',
     kind: 'extra-key',
     reason:
-      'the new health check also lists each account (connected, IDLE running, mode): AGENTS.md asks that IDLE be asserted; extra keys do not bother the frontend',
+      'the new health check also lists each account (connected, IDLE running, mode): the engineering rules asks that IDLE be asserted; extra keys do not bother the frontend',
   },
   {
     route: ['addressBooks.*', 'tasks.*'],

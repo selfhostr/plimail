@@ -146,7 +146,7 @@ describe('signatures', () => {
     { ...perso, signature: '<p>Noé</p>', signature_enabled: true, aliases: [] },
     {
       ...selfhostr,
-      signature: '<p>Noé Lauper<br>selfhostr</p><p><img src="/api/signature-images/x"></p>',
+      signature: '<p>Noé Martin<br>selfhostr</p><p><img src="/api/signature-images/x"></p>',
       signature_enabled: true,
       aliases: [alias('al1', '<p>Support</p>'), alias('al2', null)],
     },
@@ -155,7 +155,7 @@ describe('signatures', () => {
   it("is the identity's, an alias inheriting the account's when it has none", () => {
     expect(signatureOf(accounts, `account:${perso.id}`)).toBe('<p>Noé</p>');
     expect(signatureOf(accounts, `alias:al1:${selfhostr.id}`)).toBe('<p>Support</p>');
-    expect(signatureOf(accounts, `alias:al2:${selfhostr.id}`)).toContain('Noé Lauper');
+    expect(signatureOf(accounts, `alias:al2:${selfhostr.id}`)).toContain('Noé Martin');
   });
 
   it('is none when the account has it turned off or empty', () => {
@@ -167,7 +167,7 @@ describe('signatures', () => {
 
   it('reads as lines of text, its images noted', () => {
     const html = signatureOf(accounts, `account:${selfhostr.id}`) ?? '';
-    expect(signatureText(html)).toBe('Noé Lauper\nselfhostr');
+    expect(signatureText(html)).toBe('Noé Martin\nselfhostr');
     expect(signatureHasImage(html)).toBe(true);
     expect(signatureText('<p>a<script>x</script></p>')).toBe('ax');
   });

@@ -7,7 +7,7 @@
       "!**/dist",
       "!**/.turbo",
       "!e2e/diff/out",
-      "!docs/design",
+      "!apps/web/e2e/mockups",
       "!apps/web/mock-public",
       "!packages/contract/openapi.json",
       "!apps/ios/PlimailKit/Sources/PlimailKit/openapi.json",

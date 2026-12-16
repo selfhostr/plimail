@@ -7,7 +7,7 @@
 // origin is not followed but fails with an error naming it, so the user can enter it as the server
 // URL if it is right. Same-origin redirects are followed.
 //
-// Ported from the old backend's services/caldavClient.js (written by laupernoe). Changes: the safe
+// Ported from the old backend's services/caldavClient.js. Changes: the safe
 // fetch, host validation and DNS lookups are injected (CaldavTransport) instead of imported, and
 // the per-origin auth scheme cache belongs to a CaldavClient instance instead of the module.
 

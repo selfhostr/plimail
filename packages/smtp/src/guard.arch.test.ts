@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 const ROOT = join(import.meta.dirname, '..', '..', '..');
 const GUARD = ['packages', 'smtp', 'src', 'guard.ts'].join('/');
 const SELF = ['packages', 'smtp', 'src', 'guard.arch.test.ts'].join('/');
-/** `lab/` (laupernoe's) checks the lab's own Mailpit from its tests; it is never part of the server. */
+/** `lab/` checks the lab's own Mailpit from its tests; it is never part of the server. */
 const SKIPPED_DIRS = new Set(['node_modules', '.git', '.worktrees', '.turbo', 'dist', 'coverage', 'lab']);
 const CODE = /\.(?:[cm]?[jt]s|tsx|jsx|svelte)$/;
 

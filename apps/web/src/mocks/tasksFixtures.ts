@@ -1,4 +1,4 @@
-// `/api/tasks` answers in the shape of PR #196, with the data of `docs/design/Taches.dc.html`. Dates are
+// `/api/tasks` answers in the shape of PR #196, with the data of `apps/web/e2e/mockups/Taches.dc.html`. Dates are
 // relative to `now` so the screen looks the same any day: the mockup is Tuesday 1 December, with Thursday two
 // days on. Counts in the left column: 21 open tasks (Perso 8, selfhostr 10, Courses 3), 4 due today, 9 with a
 // date, 3 from a mail, 12 done.
@@ -96,7 +96,7 @@ const doneTitles = [
   ...[
     'Fusionner le lot 2',
     'Réparer la CI',
-    'Répondre à Theroxat',
+    'Répondre à Alex',
     'Publier la version 0.9',
     'Archiver les tickets',
     'Relire la PR 196',

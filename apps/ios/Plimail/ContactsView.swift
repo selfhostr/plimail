@@ -1,7 +1,7 @@
 import PlimailKit
 import SwiftUI
 
-/// docs/design/mobile/Contacts.dc.html: the search over every contact, the filters "Tous", "Contacts" (entered by
+/// the mobile mockup Contacts: the search over every contact, the filters "Tous", "Contacts" (entered by
 /// the user) and "Collectés" (from sent mail), and the list by letter. A contact opens on its addresses and
 /// numbers; an address starts a message. Its "…" menu edits it (the creation form, filled in) or deletes it, with
 /// "Annuler" in the toast.

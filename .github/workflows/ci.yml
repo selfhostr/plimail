@@ -52,7 +52,7 @@ jobs:
         run: pnpm --filter @plimail/web exec playwright install --with-deps chromium
       - if: steps.pwcache.outputs.cache-hit == 'true'
         run: pnpm --filter @plimail/web exec playwright install-deps chromium
-      # Screens against docs/design, axe on every screen, and the large-mailbox scenarios (perf.spec.ts),
+      # Screens against apps/web/e2e/mockups, axe on every screen, and the large-mailbox scenarios (perf.spec.ts),
       # against the MSW fixtures.
       - run: pnpm --filter @plimail/web e2e
       - if: always()

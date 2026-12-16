@@ -1,7 +1,6 @@
 // No dead button: on every screen, against the MSW fixtures, each link, button, menu item and tab is clicked
 // from a fresh page, and the click must do something the user can see or the server receives: a navigation,
 // a request, a dialog or any change in the page. What is not there yet is disabled and says « Bientôt ».
-// docs/web-dead-buttons.md has the audit this test came from.
 import { expect, test } from '@playwright/test';
 import { mailKeys, mailKeysScreen, screens } from './deadButtons.screens.ts';
 import { type Probe, probeKeys, probeScreen, spies, verdict } from './deadButtons.ts';

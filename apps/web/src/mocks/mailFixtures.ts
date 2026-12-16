@@ -1,4 +1,4 @@
-// The mail of docs/design/Main.dc.html as API answers, for `vite --mode mock`, the component tests and the
+// The mail of apps/web/e2e/mockups/Main.dc.html as API answers, for `vite --mode mock`, the component tests and the
 // visual test. A small in-memory mailbox: reads, stars, archives and deletes change it, and the next list,
 // thread or message answer shows the change, as the server would. `resetMailMock()` puts it back.
 import type {

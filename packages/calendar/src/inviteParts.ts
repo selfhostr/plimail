@@ -5,7 +5,7 @@
 // parsed later (mailInvites.ts). An invitation is a few kilobytes; a bigger part is a calendar
 // export, not one, and is never fetched to find out.
 //
-// Ported from the old backend's services/inviteParts.js (written by laupernoe).
+// Ported from the old backend's services/inviteParts.js.
 
 export const MAX_INVITE_PART_BYTES = 256 * 1024;
 export const MAX_INVITE_PARTS = 2;

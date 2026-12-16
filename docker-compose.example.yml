@@ -5,7 +5,7 @@
 #   docker compose -f docker-compose.example.yml up -d
 #
 # The check prints `config ok` or lists the problems (variable names only). It needs no database.
-# DB_USER and DB_NAME may be set in .env: both services read them. Put a reverse proxy with TLS in front of 127.0.0.1:3000 (docs/self-hosting.md). Pin an exact image
+# DB_USER and DB_NAME may be set in .env: both services read them. Put a reverse proxy with TLS in front of 127.0.0.1:3000 (the installation guide (https://selfhostr.io/plimail/docs/install/)). Pin an exact image
 # version once a release tag exists.
 name: plimail
 
@@ -32,7 +32,7 @@ services:
   postgres:
     image: postgres:16
     restart: unless-stopped
-    shm_size: 256mb # see docs/self-hosting.md: parallel queries and VACUUM need more than the 64 MB default
+    shm_size: 256mb # see the installation guide (https://selfhostr.io/plimail/docs/install/): parallel queries and VACUUM need more than the 64 MB default
     environment:
       POSTGRES_USER: ${DB_USER:-plimail}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}

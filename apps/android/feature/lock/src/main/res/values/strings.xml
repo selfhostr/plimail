@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- French copy of the lock screen, wording of docs/design/mobile/Lock.dc.html (vouvoiement). -->
+<!-- French copy of the lock screen, wording of the mobile mockup Lock (vouvoiement). -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
     <string name="lock_title">Plimail est verrouillé</string>
     <string name="lock_prompt">Saisissez votre code PIN</string>

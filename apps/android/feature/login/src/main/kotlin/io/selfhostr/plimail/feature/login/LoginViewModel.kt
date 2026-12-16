@@ -19,7 +19,7 @@ import javax.inject.Inject
 
 /** The step the sign-in screen shows. */
 sealed interface LoginStep {
-    /** The server address, then QR code or password (docs/design/mobile/Main.dc.html). */
+    /** The server address, then QR code or password (the mobile mockup Main). */
     data object Server : LoginStep
     data object Credentials : LoginStep
     data class Totp(val challenge: String, val recovery: Boolean = false) : LoginStep

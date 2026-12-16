@@ -92,7 +92,7 @@ fun ContactsListRoute(
     )
 }
 
-/** docs/design/mobile/Contacts.dc.html: title and "+", search, filter chips, then the list by letter. */
+/** the mobile mockup Contacts: title and "+", search, filter chips, then the list by letter. */
 @Composable
 fun ContactsListScreen(state: ContactsListUiState, actions: ContactsListActions, onTab: (MainTab) -> Unit = {}) {
     val colors = PlimailTheme.colors

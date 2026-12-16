@@ -1,7 +1,7 @@
 import PlimailKit
 import SwiftUI
 
-/// docs/design/mobile/Mailboxes.dc.html: every account's mailboxes with their unread count, the folders the
+/// the mobile mockup Mailboxes: every account's mailboxes with their unread count, the folders the
 /// user left out of sync under "Dossiers masqués", and a red dot only when the account's sync failed.
 struct MailboxesSheet: View {
     @Environment(MailStore.self) private var store

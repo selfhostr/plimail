@@ -118,7 +118,7 @@ private fun showBiometricPrompt(
     )
 }
 
-/** docs/design/mobile/Lock.dc.html: avatar, title, the PIN dots, the 3 x 4 pad, then "Se déconnecter". */
+/** the mobile mockup Lock: avatar, title, the PIN dots, the 3 x 4 pad, then "Se déconnecter". */
 @Composable
 fun LockScreen(state: LockUiState, actions: LockActions) {
     val colors = PlimailTheme.colors

@@ -9,7 +9,7 @@ server (CHECKSCRIPT) before it is stored. Mounted at `/api/sieve`. Every route n
 (`401 { "error": "Not authenticated" }` otherwise). Errors are `{ "error": string }`, most with a `code`.
 
 Contract: `packages/contract/src/api/sieve.ts` (`sieveRoutes`). The protocol client, Plimail's script and its
-placement are `packages/sieve` (laupernoe's `noe/sieve-complete`, which replaces PR #127; `README.md` there); the routes are `apps/api/src/routes/sieve.ts`, the
+placement are `packages/sieve` (see its `README.md`); the routes are `apps/api/src/routes/sieve.ts`, the
 session per account `apps/api/src/sieve/accountSieve.ts`.
 
 Old paths below are in the old backend (`backend/src/...`); "front" paths are in `frontend/src/...`.

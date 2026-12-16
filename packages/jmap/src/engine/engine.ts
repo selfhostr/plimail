@@ -1,4 +1,4 @@
-// The JMAP mail engine (docs/JMAP-PLAN.md, lots 5 and 6): read-only sync and reading, behind MailEngine.
+// The JMAP mail engine (the JMAP plan, lots 5 and 6): read-only sync and reading, behind MailEngine.
 //
 // Sync, one cycle at a time per account, every `pollMs` (push comes with lot 7):
 // 1. Mailbox/get of every mailbox: folders, roles, renames (rows follow) and the server's counts, written in

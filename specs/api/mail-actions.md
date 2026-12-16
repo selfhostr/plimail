@@ -42,7 +42,7 @@ Contract: `packages/contract/src/api/mail-actions.ts`.
 ## Data safety invariants
 
 These are the "no data loss" rules the old backend holds. The new backend must hold every one of them.
-Where the old backend falls short of `AGENTS.md`, the gap is named and the stronger rule applies.
+Where the old backend falls short of `the engineering rules`, the gap is named and the stronger rule applies.
 
 ### I1. A permanent delete checks the server copy first
 
@@ -151,7 +151,7 @@ in the old backend that reads the migrations).
 
 ### I9. Move and Message-ID: gap in the old backend
 
-`AGENTS.md` requires move and delete to check the UID **and** the Message-ID before acting, and
+`the engineering rules` requires move and delete to check the UID **and** the Message-ID before acting, and
 `MailEngine.move` documents it. The old backend does this for permanent deletes (I1) but **not for
 moves**: `moveOneUid` and `bulkMoveMessages` move whatever the uid holds. It only detects stale uids after
 the fact (I5) or, without UIDPLUS, uses the pre-move FETCH for pairing, not for refusal. The new backend

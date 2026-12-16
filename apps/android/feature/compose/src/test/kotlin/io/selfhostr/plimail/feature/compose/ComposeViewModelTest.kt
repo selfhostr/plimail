@@ -76,10 +76,12 @@ class ComposeViewModelTest {
     private fun reset(route: String) = routes.remove(route)
 
     private val client = PlimailHttp.client(mock.current)
+    private val kept = MemoryRecipientCache()
     private val vm = ComposeViewModel(
         ComposeRepository(mock.api(), mock.api(), mock.api(), mock.api(), mock.api(), mock.api(), client),
         HttpAttachmentUploader(client),
         ComposeTimings(autosaveMs = 3_000, suggestMs = 200, pollMs = 2_000, pollForMs = 10_000, now = { LocalTime.of(10, 42) }),
+        kept,
     )
 
     @AfterEach
@@ -190,6 +192,28 @@ class ComposeViewModelTest {
         advance(1_000)
         until("sent") { it.closed }
         assertEquals(SendPhase.Sent, vm.state.value.phase)
+    }
+
+    @Test
+    fun `offline, the addresses kept on the phone are suggested, and a sent message keeps its recipients`() {
+        baseRoutes()
+        on("POST /api/mail/draft", 200, """{"uid":41,"folder":"Drafts"}""")
+        on("POST /api/mail/send", 200, """{"ok":true,"messageId":"<x@exemple.ch>"}""")
+        kept.remember(listOf(Recipient("camille@exemple.ch", "Camille Rochat")))
+        // No route for the suggestions: the server cannot answer.
+        vm.start(ComposeMode.New, null)
+        until("accounts") { !it.loading }
+        vm.onFocus(RecipientField.To)
+        vm.onRecipientInput(RecipientField.To, "roch")
+        advance(200)
+        until("kept suggestion") { it.suggestions.isNotEmpty() }
+        assertEquals(listOf(Recipient("camille@exemple.ch", "Camille Rochat")), vm.state.value.suggestions)
+        vm.pickSuggestion(RecipientField.To, vm.state.value.suggestions.single())
+        vm.onRecipientInput(RecipientField.To, "luc@exemple.ch,")
+        vm.onSubject("Jeudi")
+        vm.send()
+        until("sent") { it.phase == SendPhase.Sent }
+        assertEquals(listOf("camille@exemple.ch", "luc@exemple.ch"), kept.matches("exemple").map { it.email })
     }
 
     @Test
@@ -667,5 +691,23 @@ class ComposeViewModelTest {
         assertFalse(vm.state.value.aiReady)
         vm.openAi()
         assertNull(vm.state.value.ai)
+    }
+}
+
+/** The phone's addresses in memory, with the rules of the real store. */
+internal class MemoryRecipientCache : RecipientCache {
+    private var list = emptyList<Recipient>()
+
+    @Synchronized
+    override fun remember(recipients: List<Recipient>) {
+        list = rememberedRecipients(list, recipients)
+    }
+
+    @Synchronized
+    override fun matches(query: String, limit: Int): List<Recipient> = matchingRecipients(list, query, limit)
+
+    @Synchronized
+    override fun clear() {
+        list = emptyList()
     }
 }

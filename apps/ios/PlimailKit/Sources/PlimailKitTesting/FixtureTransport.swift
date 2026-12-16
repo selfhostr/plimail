@@ -330,6 +330,18 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
             return try reply(200, ["events": try Self.calendar("events")])
         case "POST /api/calendar/events":
             return try reply(200, ["ok": true, "eventId": "new-event"])
+        case "GET /api/calendar/reminder-defaults":
+            return try reply(200, ["defaults": try Self.calendar("reminderDefaults")])
+        case "GET /api/calendar/reminders/due":
+            return try reply(200, ["reminders": try Self.calendar("due")])
+        case "GET /api/calendar/invitations":
+            return try reply(200, ["invitations": try Self.calendar("invitations"), "answered": []])
+        case "POST /api/calendar/invitations/reply":
+            let open = (try Self.calendar("invitations") as? [[String: Any]] ?? []).map { $0["uid"] as? String }
+            guard open.contains(json["uid"] as? String) else {
+                return try reply(404, ["error": "This invitation is no longer open", "code": "gone"])
+            }
+            return try reply(200, ["ok": true, "invitesSent": 1])
         case "GET /api/tasks/lists":
             let tasks = try Self.fixture("tasks") as? [String: Any] ?? [:]
             return try reply(200, ["lists": tasks["lists"] ?? [], "errors": tasks["errors"] ?? []])
@@ -432,6 +444,11 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
         }
         if parts.count == 5, parts[1] == "calendar", parts[2] == "accounts", parts[4] == "sync" {
             return try reply(200, ["ok": true, "account": (try Self.calendar("accounts") as? [Any])?.first ?? [:]])
+        }
+        if parts.count == 5, parts[1] == "calendar", parts[2] == "events", parts[4] == "reminders" {
+            if request.method == .put { return try reply(200, ["ok": true]) }
+            let all = try Self.calendar("reminders") as? [String: Any] ?? [:]
+            return try reply(200, ["reminders": all[parts[3]] ?? []])
         }
         if parts.count == 5, parts[1] == "calendar", parts[2] == "events", parts[4] == "reply" {
             return try reply(200, ["ok": true, "invitesSent": 1])

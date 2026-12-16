@@ -42,6 +42,21 @@ for (const e of calendar.events) {
   e.end = move(e.end);
   e.id = `${e.eventId}:${e.start}`;
 }
+// The reminders due and the invitations move with the events; a reply takes an invitation off the list.
+const moveDate = (text, allDay) =>
+  allDay
+    ? new Date(Date.parse(`${text}T00:00:00Z`) + Math.round(shift / day) * day).toISOString().slice(0, 10)
+    : new Date(Date.parse(text) + shift).toISOString();
+for (const r of calendar.due) {
+  r.start = moveDate(r.start, r.allDay);
+  r.end = moveDate(r.end, r.allDay);
+  r.at = moveDate(r.at, false);
+  r.key = `${r.eventId}|${r.recurrenceId ?? ''}|${Math.floor(Date.parse(r.at) / 60000)}`;
+}
+for (const i of calendar.invitations) {
+  i.start = moveDate(i.start, i.allDay);
+  i.end = moveDate(i.end, i.allDay);
+}
 // The tasks' due dates move with the clock as the events do.
 const tasks = fixture('tasks');
 for (const list of Object.values(tasks.tasks)) {
@@ -370,6 +385,34 @@ createServer(async (req, res) => {
   if (route === 'GET /api/calendar/calendars') return send(res, 200, calendar.calendars);
   if (route === 'GET /api/calendar/events') return send(res, 200, { events: calendar.events });
   if (route === 'POST /api/calendar/events') return send(res, 200, { ok: true, eventId: 'new-event' });
+  if (route === 'GET /api/calendar/reminder-defaults') return send(res, 200, { defaults: calendar.reminderDefaults });
+  if (route === 'GET /api/calendar/reminders/due') {
+    const from = Date.parse(url.searchParams.get('from') ?? '');
+    const to = Date.parse(url.searchParams.get('to') ?? '');
+    const reminders = calendar.due.filter((r) => Date.parse(r.at) >= from && Date.parse(r.at) < to);
+    return send(res, 200, { reminders });
+  }
+  {
+    const m = /^(GET|PUT) \/api\/calendar\/events\/([^/]+)\/reminders$/.exec(route);
+    if (m) {
+      if (m[1] === 'PUT') {
+        const body = await readJson(req);
+        calendar.reminders[m[2]] = body.reminders ?? [];
+        return send(res, 200, { ok: true });
+      }
+      return send(res, 200, { reminders: calendar.reminders[m[2]] ?? [] });
+    }
+  }
+  if (route === 'GET /api/calendar/invitations') {
+    return send(res, 200, { invitations: calendar.invitations, answered: [] });
+  }
+  if (route === 'POST /api/calendar/invitations/reply') {
+    const body = await readJson(req);
+    const index = calendar.invitations.findIndex((i) => i.uid === body.uid);
+    if (index < 0) return send(res, 404, { error: 'This invitation is no longer open', code: 'gone' });
+    calendar.invitations.splice(index, 1);
+    return send(res, 200, { ok: true, invitesSent: 1 });
+  }
   if (route === 'GET /api/tasks/lists') return send(res, 200, { lists: tasks.lists, errors: tasks.errors });
   {
     const m = /^GET \/api\/tasks\/lists\/([^/]+)\/tasks$/.exec(route);

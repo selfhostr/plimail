@@ -504,3 +504,28 @@ extension String {
         drop(while: \.isWhitespace).lowercased().hasPrefix(prefix.lowercased())
     }
 }
+
+/// Where a search looks (`search.messages` takes an account, a folder of it, or neither): the folder open, every
+/// folder of its account, or every account.
+public enum SearchPlace: Sendable, Hashable {
+    case folder(accountId: String, path: String)
+    case account(String)
+    case everywhere
+
+    public var accountId: String? {
+        switch self {
+        case .folder(let id, _), .account(let id): id
+        case .everywhere: nil
+        }
+    }
+
+    public var mailboxPath: String? {
+        if case .folder(_, let path) = self { return path }
+        return nil
+    }
+
+    /// Every folder of the account on screen; every account from the unified list.
+    public static func standard(accountId: String?) -> SearchPlace {
+        accountId.map(SearchPlace.account) ?? .everywhere
+    }
+}

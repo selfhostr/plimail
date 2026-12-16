@@ -447,6 +447,11 @@ extension PlimailClient {
         }
     }
 
+    /// The search in one place: every folder of one account by default, one folder, or every account.
+    public func search(_ text: String, in place: SearchPlace, limit: Int = 50) async throws -> [MessageSummary] {
+        try await search(text, accountId: place.accountId, mailboxPath: place.mailboxPath, limit: limit)
+    }
+
     // MARK: Agenda
 
     public func calendars() async throws -> [CalendarInfo] {
@@ -498,7 +503,9 @@ extension PlimailClient {
         }
     }
 
-    public func create(_ event: NewEvent) async throws {
+    /// The new event's id: its reminders are written after it.
+    @discardableResult
+    public func create(_ event: NewEvent) async throws -> String {
         let dates = event.apiDates()
         let body = Components.Schemas.CreateEventBody(
             calendarId: event.calendarId,
@@ -510,9 +517,9 @@ extension PlimailClient {
             start: dates.start,
             end: dates.end
         )
-        try await signedIn {
+        return try await signedIn {
             switch try await client.calendarCreateEvent(body: .json(body)) {
-            case .ok: return
+            case .ok(let ok): return try ok.body.json.eventId
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case .badRequest(let r): throw PlimailError.rejected("badRequest", message: try? r.body.json.error)
             case .forbidden(let r): throw PlimailError.rejected("forbidden", message: try? r.body.json.error)
@@ -721,7 +728,8 @@ extension CalendarEvent {
         self.init(
             id: row.id, eventId: row.eventId, calendarId: row.calendarId, summary: row.summary,
             location: row.location, allDay: row.allDay, start: start, end: end, readOnly: row.readOnly,
-            awaitsAnswer: !row.organizerIsMe && row.myStatus == "NEEDS-ACTION" && !row.readOnly)
+            awaitsAnswer: !row.organizerIsMe && row.myStatus == "NEEDS-ACTION" && !row.readOnly,
+            isRecurring: row.isRecurring)
     }
 }
 

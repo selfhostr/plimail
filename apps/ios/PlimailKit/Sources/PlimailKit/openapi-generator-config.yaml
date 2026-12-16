@@ -69,6 +69,12 @@ filter:
     - calendar_listEvents
     - calendar_createEvent
     - calendar_replyEvent
+    - calendar_getEventReminders
+    - calendar_setEventReminders
+    - calendar_listReminderDefaults
+    - calendar_dueReminders
+    - calendar_listInvitations
+    - calendar_replyInvitation
     - tasks_listLists
     - tasks_listTasks
     - contacts_list

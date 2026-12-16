@@ -42,11 +42,14 @@ public struct CalendarEvent: Sendable, Hashable, Identifiable {
     public var readOnly: Bool
     /// Someone else organizes it and the user has not answered yet.
     public var awaitsAnswer: Bool
+    /// One occurrence of a series: the form edits the whole series.
+    public var isRecurring: Bool
 
     public init(
         id: String, eventId: String, calendarId: String, summary: String, location: String? = nil, allDay: Bool = false,
-        start: Date, end: Date, readOnly: Bool = false, awaitsAnswer: Bool = false
+        start: Date, end: Date, readOnly: Bool = false, awaitsAnswer: Bool = false, isRecurring: Bool = false
     ) {
+        self.isRecurring = isRecurring
         self.id = id
         self.eventId = eventId
         self.calendarId = calendarId

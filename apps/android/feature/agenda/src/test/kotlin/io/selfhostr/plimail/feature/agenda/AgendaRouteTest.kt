@@ -3,6 +3,7 @@ package io.selfhostr.plimail.feature.agenda
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import io.selfhostr.plimail.api.endpoints.CalendarApi
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
@@ -58,7 +59,7 @@ class AgendaRouteTest {
                 return MockResponse().setHeader("Content-Type", "application/json").setBody(body)
             }
         }
-        val vm = AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, InMemoryAgendaViewStore(AgendaView.Month))
+        val vm = AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, InMemoryAgendaViewStore(AgendaView.Month), ReminderScheduler {})
         compose.setContent {
             PlimailTheme {
                 val state by vm.state.collectAsState()
@@ -71,7 +72,9 @@ class AgendaRouteTest {
             while ((vm.state.value.loading || vm.state.value.loaded == null) && System.currentTimeMillis() < deadline) Thread.sleep(20)
             check(!vm.state.value.loading && vm.state.value.loaded != null) { "never loaded: ${vm.state.value.error}" }
             compose.waitForIdle()
-            compose.onNodeWithText("Décembre").assertExists()
+            // The year view shows its year twice: as the title and over its months.
+            val title = if (vm.state.value.view == AgendaView.Year) "2026" else "Décembre"
+            check(compose.onAllNodesWithText(title, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) { "no $title" }
         }
         settle()
         AgendaView.entries.forEach { compose.runOnUiThread { vm.setView(it) }; settle() }

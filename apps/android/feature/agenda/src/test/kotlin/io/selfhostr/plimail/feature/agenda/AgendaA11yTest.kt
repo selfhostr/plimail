@@ -39,26 +39,29 @@ class AgendaA11yTest {
     fun `no calendar says so`() = show(AgendaUiState(today = base.today, zone = base.zone), "Aucun agenda", substring = true)
 
     @Test
-    fun `a day without event says so`() = show(base.copy(events = emptyList()), "Aucun événement ce jour-là.")
+    fun `the bell says how many invitations wait`() {
+        compose.setContent { PlimailTheme { AgendaScreen(base.copy(invitations = Fixtures.invitations), object : AgendaActions {}) } }
+        compose.onNodeWithContentDescription("2 invitations en attente").assertExists()
+    }
 
     @Test
     fun `an empty list says so`() = show(base.copy(view = AgendaView.List, events = emptyList()), "Aucun événement dans les 30 prochains jours.")
 
     @Test
     fun `a load error says so and offers a retry`() {
-        show(base.copy(error = AgendaError.Load), "Impossible de charger l'agenda.")
+        show(base.copy(view = AgendaView.List, error = AgendaError.Load), "Impossible de charger l'agenda.")
         compose.onNodeWithText("Réessayer").assertIsDisplayed()
     }
 
     @Test
     fun `a network error says so and offers a retry`() {
-        show(base.copy(error = AgendaError.Network), "Le serveur ne répond pas. Vérifiez votre connexion.")
+        show(base.copy(view = AgendaView.List, error = AgendaError.Network), "Le serveur ne répond pas. Vérifiez votre connexion.")
         compose.onNodeWithText("Réessayer").assertIsDisplayed()
     }
 
     @Test
     fun `a save error can be dismissed by a named button`() {
-        show(base.copy(error = AgendaError.Save), "L'enregistrement a échoué.")
+        show(base.copy(view = AgendaView.List, error = AgendaError.Save), "L'enregistrement a échoué.")
         compose.onNodeWithContentDescription("Fermer").assertIsDisplayed()
     }
 

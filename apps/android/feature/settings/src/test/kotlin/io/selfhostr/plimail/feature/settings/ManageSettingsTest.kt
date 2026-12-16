@@ -57,60 +57,23 @@ class ManageSettingsTest {
     @AfterEach
     fun close() = mock.close()
 
-    private fun account(id: String?) = AccountFormViewModel(SavedStateHandle(if (id == null) emptyMap() else mapOf("id" to id)), mock.api<AccountsApi>())
+    private fun account(id: String) = AccountFormViewModel(SavedStateHandle(mapOf("id" to id)), mock.api<AccountsApi>())
     private fun rules() = RulesViewModel(mock.api<RulesApi>(), mock.api<AccountsApi>())
     private fun rule(id: String?) = RuleEditViewModel(SavedStateHandle(if (id == null) emptyMap() else mapOf("id" to id)), mock.api<RulesApi>(), mock.api<AccountsApi>())
 
     // Accounts
 
     @Test
-    fun `autodiscover fills the servers, test sends them, and add posts the account`() = runTest {
-        routes.on(
-            "POST /api/accounts/autodiscover", 200,
-            """{"source":"ispdb","domain":"exemple.ch","imap":{"host":"imap.exemple.ch","port":993,"tls":"SSL"},
-                "smtp":{"host":"smtp.exemple.ch","port":587,"tls":"STARTTLS"},"username":"noe","smtpUsername":null,"oauth":null,"caldavUrl":null}""",
-        )
-        routes.on("POST /api/accounts/test", 200, """{"ok":true,"imap":{"ok":true},"smtp":{"ok":true}}""")
-        routes.on("POST /api/accounts", 200, acct("n"))
-        val vm = account(null)
-        vm.edit { it.copy(email = "noe@exemple.ch", password = "secret") }
-        vm.discover()
-        val found = vm.state.until { !it.discovering && it.form.imapHost.isNotEmpty() }.form
-        assertEquals("imap.exemple.ch", found.imapHost)
-        assertEquals("587", found.smtpPort)
-        assertEquals("STARTTLS", found.smtpSecurity)
-        assertEquals("noe", found.user)
-        assertEquals("noe@exemple.ch", found.name)
-        vm.test()
-        assertTrue(vm.state.until { it.result != null }.result!!.ok)
-        val test = body(routes.calls("POST /api/accounts/test").single())
-        assertEquals("imap.exemple.ch", test["imap_host"]!!.jsonPrimitive.content)
-        assertEquals("secret", test["auth_pass"]!!.jsonPrimitive.content)
-        vm.save()
-        assertTrue(vm.state.until { it.done }.done)
-        val sent = body(routes.calls("POST /api/accounts").single())
-        assertEquals("noe@exemple.ch", sent["email_address"]!!.jsonPrimitive.content)
-        assertEquals("993", sent["imap_port"]!!.jsonPrimitive.content)
-        assertEquals("STARTTLS", sent["smtp_tls"]!!.jsonPrimitive.content)
-        assertEquals("noe", sent["auth_user"]!!.jsonPrimitive.content)
-    }
-
-    @Test
-    fun `a failed test shows the server's sentence and an OAuth provider is pointed to the web`() = runTest {
+    fun `a failed test shows the server's sentence`() = runTest {
+        routes.on("GET /api/accounts", 200, "[${acct("a")}]")
         routes.on("POST /api/accounts/test", 200, """{"ok":true,"imap":{"ok":false,"code":"auth_failed","error":"Mot de passe refusé"},"smtp":null}""")
-        routes.on(
-            "POST /api/accounts/autodiscover", 200,
-            """{"source":"wellknown","domain":"gmail.com","imap":{"host":"imap.gmail.com","port":993,"tls":"SSL"},
-                "smtp":{"host":"smtp.gmail.com","port":465,"tls":"SSL"},"username":"a@gmail.com","smtpUsername":null,"oauth":"google","caldavUrl":null}""",
-        )
-        val vm = account(null)
-        vm.edit { it.copy(email = "a@gmail.com", password = "x", imapHost = "imap.gmail.com") }
-        vm.discover()
-        assertEquals("google", vm.state.until { !it.discovering && it.oauthProvider != null }.oauthProvider)
+        val vm = account("a")
+        vm.state.until { !it.loading && it.form.email.isNotEmpty() }
         vm.test()
         val r = vm.state.until { it.result != null }.result!!
         assertFalse(r.ok)
         assertEquals("Mot de passe refusé", r.message)
+        assertEquals("a", body(routes.calls("POST /api/accounts/test").single())["accountId"]!!.jsonPrimitive.content)
     }
 
     @Test
@@ -119,7 +82,6 @@ class ManageSettingsTest {
         routes.on("PUT /api/accounts/a", 200, acct("a"))
         val vm = account("a")
         val loaded = vm.state.until { !it.loading && it.form.email.isNotEmpty() }
-        assertFalse(loaded.isNew)
         assertEquals("STARTTLS", loaded.form.smtpSecurity)
         vm.edit { it.copy(imapHost = "autre.exemple.ch") }
         vm.save()
@@ -162,9 +124,10 @@ class ManageSettingsTest {
 
     @Test
     fun `a refusal of the server is shown as its own sentence`() = runTest {
-        routes.on("POST /api/accounts", 400, """{"error":"Adresse déjà utilisée"}""")
-        val vm = account(null)
-        vm.edit { it.copy(email = "noe@exemple.ch", password = "x", imapHost = "imap.exemple.ch") }
+        routes.on("GET /api/accounts", 200, "[${acct("a")}]")
+        routes.on("PUT /api/accounts/a", 400, """{"error":"Adresse déjà utilisée"}""")
+        val vm = account("a")
+        vm.state.until { !it.loading && it.form.email.isNotEmpty() }
         vm.save()
         val s = vm.state.until { it.error != null }
         assertEquals("Adresse déjà utilisée", s.detail)

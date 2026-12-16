@@ -35,38 +35,32 @@ private val URI = KeyboardOptions(keyboardType = KeyboardType.Uri)
 private val NUMBER = KeyboardOptions(keyboardType = KeyboardType.Number)
 
 /**
- * Add or edit a mail account: the servers are guessed from the address ("Détecter les serveurs"), tried before
- * saving ("Tester la connexion"), and the account is removed after a confirmation.
+ * Edit a mail account: its servers are tried before saving ("Tester la connexion"), and the account is removed after
+ * a confirmation. Adding one is done on the web.
  */
 @Composable
 internal fun AccountFormScreen(state: AccountFormUiState, vm: AccountFormViewModel, onBack: () -> Unit) {
     val colors = PlimailTheme.colors
     val f = state.form
-    val busy = state.busy || state.discovering || state.testing
+    val busy = state.busy || state.testing
     SettingsSubScreen(
-        stringResource(if (state.isNew) R.string.settings_account_new else R.string.settings_account_edit),
+        stringResource(R.string.settings_account_edit),
         onBack = onBack,
-        action = { SaveAction(state.busy, enabled = !state.loading && f.valid(state.isNew), onClick = vm::save) },
+        action = { SaveAction(state.busy, enabled = !state.loading && f.valid(), onClick = vm::save) },
     ) {
-        if (state.loading || (state.error == SettingsError.NotFound) || (!state.isNew && f.email.isEmpty() && state.error != null)) {
+        if (state.loading || (state.error == SettingsError.NotFound) || (f.email.isEmpty() && state.error != null)) {
             LoadingOrError(state.loading, state.error, vm::load)
             return@SettingsSubScreen
         }
         ErrorLine(state.error, state.detail)
         Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
-            if (state.isNew) {
-                PlimailTextField(f.email, { v -> vm.edit { it.copy(email = v) } }, stringResource(R.string.settings_account_email), keyboardOptions = EMAIL)
-                SecondaryButton(stringResource(R.string.settings_account_discover), onClick = vm::discover, enabled = !busy && f.email.contains("@"))
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-                    Text(stringResource(R.string.settings_account_email), style = TextStyle(fontSize = FontSize.md), color = colors.ink2)
-                    Text(f.email, style = TextStyle(fontSize = FontSize.input), color = colors.ink)
-                }
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+                Text(stringResource(R.string.settings_account_email), style = TextStyle(fontSize = FontSize.md), color = colors.ink2)
+                Text(f.email, style = TextStyle(fontSize = FontSize.input), color = colors.ink)
             }
             PlimailTextField(f.name, { v -> vm.edit { it.copy(name = v) } }, stringResource(R.string.settings_account_name))
             PlimailTextField(f.senderName, { v -> vm.edit { it.copy(senderName = v) } }, stringResource(R.string.settings_account_sender))
         }
-        state.oauthProvider?.let { FootNote(stringResource(R.string.settings_account_oauth_found)) }
         if (f.oauthLocked) {
             FootNote(stringResource(R.string.settings_account_oauth_locked))
         } else {
@@ -78,7 +72,7 @@ internal fun AccountFormScreen(state: AccountFormUiState, vm: AccountFormViewMod
                 PlimailTextField(
                     f.password,
                     { v -> vm.edit { it.copy(password = v) } },
-                    stringResource(if (state.isNew) R.string.settings_account_password else R.string.settings_account_password_keep),
+                    stringResource(R.string.settings_account_password_keep),
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 )
@@ -104,7 +98,7 @@ internal fun AccountFormScreen(state: AccountFormUiState, vm: AccountFormViewMod
                 )
             }
             Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-                SecondaryButton(stringResource(R.string.settings_account_test), onClick = vm::test, enabled = !busy && f.valid(state.isNew))
+                SecondaryButton(stringResource(R.string.settings_account_test), onClick = vm::test, enabled = !busy && f.valid())
                 state.result?.let { r ->
                     val text = if (r.ok) stringResource(R.string.settings_account_test_ok) else r.message ?: stringResource(R.string.settings_account_test_failed)
                     Text(text, style = TextStyle(fontSize = FontSize.md), color = if (r.ok) colors.ink2 else colors.warningInk)
@@ -112,12 +106,12 @@ internal fun AccountFormScreen(state: AccountFormUiState, vm: AccountFormViewMod
             }
         }
         PrimaryButton(
-            stringResource(if (state.isNew) R.string.settings_account_add else R.string.settings_save),
+            stringResource(R.string.settings_save),
             onClick = vm::save,
-            enabled = !state.loading && f.valid(state.isNew),
+            enabled = !state.loading && f.valid(),
             loading = state.busy,
         )
-        if (!state.isNew) SecondaryButton(stringResource(R.string.settings_account_delete), onClick = vm::askDelete, enabled = !busy)
+        SecondaryButton(stringResource(R.string.settings_account_delete), onClick = vm::askDelete, enabled = !busy)
     }
     if (state.confirmDelete) {
         AlertDialog(

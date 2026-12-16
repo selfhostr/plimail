@@ -155,7 +155,8 @@ class AssistantViewModelTest {
         on("POST /api/ai/conversations", 200, conversation("c1"))
         vm.setDraft("Bonjour")
         vm.send()
-        until("failed") { !it.running && it.failure != null }
+        // The cut answer is saved too: waiting for it keeps that call from landing on Dispatchers.Main after teardown.
+        until("failed and saved") { !it.running && it.failure != null && it.conversationId == "c1" }
         assertEquals(AssistantFailure.Unreachable, vm.state.value.failure)
         assertEquals("Coupé", vm.state.value.turns.last().text)
     }

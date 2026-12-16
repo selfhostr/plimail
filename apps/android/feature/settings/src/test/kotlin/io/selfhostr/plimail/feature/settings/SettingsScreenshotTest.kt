@@ -44,13 +44,11 @@ class SettingsScreenshotTest {
     @Test
     fun main() = shot("main") {
         SettingsScreen(
-            SettingsUiState(username = "noe", server = "mail.exemple.ch", accountCount = 4, notifiedCount = 4, deviceCount = 3, theme = ThemeMode.Dark, lock = io.selfhostr.plimail.core.auth.LockSettings(hasPin = true, autoLockMinutes = 30)),
+            SettingsUiState(server = "mail.exemple.ch", accounts = accounts, deviceCount = 3, theme = ThemeMode.Dark),
             object : SettingsActions {},
+            tasksOn = true,
         )
     }
-
-    @Test
-    fun accounts() = shot("accounts") { AccountsScreen(AccountsUiState(accounts = accounts, loading = false), object : AccountsActions {}) }
 
     @Test
     fun notifications() = shot("notifications") {
@@ -137,7 +135,7 @@ class SettingsScreenshotTest {
     }
 
     @Test
-    fun appearance() = shot("appearance") { AppearanceScreen(ThemeMode.System, onBack = {}, onSelect = {}) }
+    fun appearance() = shot("appearance") { AppearanceScreen(AppearanceUiState(ThemeMode.System, TimeFormat.Auto), onBack = {}, onSelect = {}) }
 
     private val devicesState = DevicesUiState(
         devices = listOf(
@@ -160,10 +158,5 @@ class SettingsScreenshotTest {
     @Test
     fun devicesAfterRefusal() = shot("devices_after_refusal") {
         DevicesScreen(devicesState.copy(afterRefusal = true, confirm = RevokeTarget.Others), object : DevicesActions {})
-    }
-
-    @Test
-    fun about() = shot("about") {
-        AboutScreen(AboutUiState(appVersion = "0.1.0", server = "https://mail.exemple.ch", serverVersion = "0.4.2"), onBack = {})
     }
 }

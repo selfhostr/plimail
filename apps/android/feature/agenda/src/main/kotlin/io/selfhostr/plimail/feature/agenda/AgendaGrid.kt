@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.selfhostr.plimail.api.models.Occurrence
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
+import io.selfhostr.plimail.core.designsystem.reportsScroll
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -157,9 +158,9 @@ internal fun DayGrid(state: AgendaUiState, actions: AgendaActions, days: Int, ta
     ) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
         AllDayRow(state, actions, shown, metrics)
-        Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) {
-            // Room under 23:00 for the "+" button.
-            Row(Modifier.padding(top = 8.dp, bottom = 120.dp)) {
+        Box(Modifier.weight(1f).fillMaxWidth().reportsScroll(scroll).verticalScroll(scroll)) {
+            // The day ends at 24:00: the bar sits under the grid, not over it, so only a hair of room under it.
+            Row(Modifier.padding(top = 8.dp, bottom = 4.dp)) {
                 HourLabels(state, metrics, todayShown)
                 HorizontalPager(
                     state = pager,

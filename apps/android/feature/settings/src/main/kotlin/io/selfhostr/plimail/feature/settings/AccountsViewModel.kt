@@ -45,7 +45,7 @@ data class AccountsUiState(
     val saving: Set<String> = emptySet(),
 )
 
-/** Comptes mail and Notifications: both list the accounts; the second turns each one's notifications on or off. */
+/** Notifications: the accounts, each one's notifications on or off. */
 @HiltViewModel
 class AccountsViewModel @Inject constructor(private val api: AccountsApi) : ViewModel() {
     private val _state = MutableStateFlow(AccountsUiState())
@@ -86,4 +86,16 @@ class AccountsViewModel @Inject constructor(private val api: AccountsApi) : View
     private fun setMuted(id: String, muted: Boolean) = _state.update { s ->
         s.copy(accounts = s.accounts.map { if (it.id == id) it.copy(notificationsMuted = muted) else it })
     }
+}
+
+interface AccountsActions {
+    fun back() {}
+    fun retry() {}
+    fun setNotifications(id: String, on: Boolean) {}
+}
+
+internal fun AccountsViewModel.actions(onBack: () -> Unit) = object : AccountsActions {
+    override fun back() = onBack()
+    override fun retry() = load()
+    override fun setNotifications(id: String, on: Boolean) = this@actions.setNotifications(id, on)
 }

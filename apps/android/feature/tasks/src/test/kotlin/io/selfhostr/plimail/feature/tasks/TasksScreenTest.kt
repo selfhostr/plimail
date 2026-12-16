@@ -1,19 +1,13 @@
 package io.selfhostr.plimail.feature.tasks
 
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import io.selfhostr.plimail.core.designsystem.LocalTasksTab
-import io.selfhostr.plimail.core.designsystem.MainTab
-import io.selfhostr.plimail.core.designsystem.MainTabBar
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.testing.AtFontScale
 import io.selfhostr.plimail.core.testing.assertAccessible
@@ -57,15 +51,14 @@ class TasksScreenTest {
     }
 
     @Test
-    fun `the Tâches tab is in the bottom bar only when tasks are on`() {
-        var on by mutableStateOf(false)
-        compose.setContent {
-            PlimailTheme { CompositionLocalProvider(LocalTasksTab provides on) { MainTabBar(MainTab.Mail, {}) } }
-        }
-        assertEquals(0, compose.onAllNodesWithText("Tâches").fetchSemanticsNodes().size)
-        on = true
-        compose.waitForIdle()
-        compose.onNodeWithText("Tâches").assertIsDisplayed()
+    fun `Tâches is reached from Réglages, with a back arrow and no tab bar`() {
+        var back = 0
+        compose.setContent { PlimailTheme { TasksScreen(state, object : TasksActions {}, onBack = { back++ }) } }
+        compose.onNodeWithContentDescription("Retour").performClick()
+        assertEquals(1, back)
+        // The bar's tabs are not there.
+        assertEquals(0, compose.onAllNodesWithContentDescription("Courrier").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("Courrier").fetchSemanticsNodes().size)
     }
 
     @Test

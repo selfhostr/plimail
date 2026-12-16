@@ -67,7 +67,8 @@ import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.FootNote
 import io.selfhostr.plimail.core.designsystem.PlimailTextField
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
-import io.selfhostr.plimail.core.designsystem.RoundIconButton
+import io.selfhostr.plimail.core.designsystem.EditorHeader
+import io.selfhostr.plimail.core.designsystem.Symbols
 import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.Space
 import java.time.Instant
@@ -87,40 +88,18 @@ fun EventEditorScreen(state: AgendaUiState, editor: EditorState, actions: Agenda
     val one = editor.scope == EditScope.This
     Surface(modifier = Modifier.fillMaxSize(), color = colors.canvas) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Space.s8, vertical = Space.s4),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.s6),
-            ) {
-                // The cross and the check of the iOS sheet: close without saving, save.
-                RoundIconButton(AgendaIcons.Close, stringResource(R.string.editor_close), actions::closeEditor)
-                Text(
-                    stringResource(if (editor.isNew) R.string.editor_new else R.string.editor_edit),
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                    fontSize = FontSize.navTitle,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
-                val canSave = !editor.saving && editor.calendarId.isNotEmpty() && editor.title.isNotBlank()
-                val saveLabel = stringResource(R.string.editor_save)
-                Box(
-                    modifier = Modifier
-                        .size(Size.touch)
-                        .background(if (canSave) colors.primary else colors.surface2, CircleShape)
-                        .clickable(enabled = canSave, role = Role.Button, onClickLabel = saveLabel) { actions.save() }
-                        .semantics { contentDescription = saveLabel },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (editor.saving) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.onPrimary)
-                    } else {
-                        Icon(AgendaIcons.Check, contentDescription = null, tint = if (canSave) colors.onPrimary else colors.ink3, modifier = Modifier.size(22.dp))
-                    }
-                }
-            }
+            // iOS EditorHeader: the cross closes without saving, the check saves.
+            val canSave = !editor.saving && editor.calendarId.isNotEmpty() && editor.title.isNotBlank()
+            EditorHeader(
+                onClose = actions::closeEditor,
+                confirmIcon = Symbols.Check,
+                confirmLabel = stringResource(if (editor.isNew) R.string.editor_add else R.string.editor_save),
+                canConfirm = canSave,
+                busy = editor.saving,
+                onConfirm = actions::save,
+                title = stringResource(if (editor.isNew) R.string.editor_new else R.string.editor_edit),
+                closeLabel = stringResource(R.string.editor_close),
+            )
             Column(
                 modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Space.s8, vertical = Space.s6),
                 verticalArrangement = Arrangement.spacedBy(Space.s8),

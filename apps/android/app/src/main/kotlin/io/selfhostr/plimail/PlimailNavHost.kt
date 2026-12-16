@@ -146,13 +146,12 @@ fun PlimailNavHost(
                 onTab = onTab,
             )
             agendaGraph(onTab = onTab)
-            tasksGraph(onTab = onTab)
+            tasksGraph(onBack = { navController.popBackStack() })
             contactsGraph(navController, onTab = onTab)
             settingsGraph(
                 navController,
-                appVersion = BuildConfig.VERSION_NAME,
                 onScanQr = { navController.navigate(QrScanDestination) },
-                onTab = onTab,
+                onOpenTasks = { navController.navigate(TasksDestination) },
             )
             assistantGraph(onTab = onTab, onOpenMessage = { navController.navigateToRead(it) })
             mailReadGraph(

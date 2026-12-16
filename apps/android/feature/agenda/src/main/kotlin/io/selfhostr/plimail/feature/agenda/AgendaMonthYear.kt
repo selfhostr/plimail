@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.selfhostr.plimail.api.models.Occurrence
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
+import io.selfhostr.plimail.core.designsystem.reportsScroll
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -73,7 +74,7 @@ internal fun MonthScroll(state: AgendaUiState, actions: AgendaActions, targets: 
     LaunchedEffect(state.scrollRequest) {
         if (state.scrollRequest != request) list.animateScrollToItem(indexOf(state.today))
     }
-    LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
+    LazyColumn(state = list, modifier = Modifier.fillMaxSize().reportsScroll(list), contentPadding = PaddingValues(bottom = 120.dp)) {
         items(weeks, key = { it.toEpochDay() }) { monday -> WeekRow(state, actions, targets, monday, prepare) }
     }
 }
@@ -114,21 +115,7 @@ private fun DayCell(state: AgendaUiState, actions: AgendaActions, day: LocalDate
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Box(
-            Modifier.size(24.dp).background(if (today) colors.ink else androidx.compose.ui.graphics.Color.Transparent, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                day.dayOfMonth.toString(),
-                fontSize = 13.sp,
-                fontWeight = if (today) FontWeight.SemiBold else FontWeight.Normal,
-                color = when {
-                    today -> colors.canvas
-                    outside || day.isWeekend -> colors.ink2
-                    else -> colors.ink
-                },
-            )
-        }
+        DayNumber(day, filled = today, size = 13.sp, diameter = 26.dp, color = if (outside) colors.ink2 else colors.ink)
         shown.forEach { Chip(state, it) }
         if (items.size > shown.size) Text("+${items.size - shown.size}", fontSize = 10.sp, color = colors.ink2)
     }
@@ -173,7 +160,7 @@ internal fun YearScroll(state: AgendaUiState, actions: AgendaActions, targets: Z
     LaunchedEffect(state.scrollRequest) {
         if (state.scrollRequest != request) list.animateScrollToItem((state.today.year - years.first()).coerceIn(0, years.size - 1))
     }
-    LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
+    LazyColumn(state = list, modifier = Modifier.fillMaxSize().reportsScroll(list), contentPadding = PaddingValues(bottom = 120.dp)) {
         items(years, key = { it }) { year -> YearBlock(state, actions, targets, year, prepare) }
     }
 }

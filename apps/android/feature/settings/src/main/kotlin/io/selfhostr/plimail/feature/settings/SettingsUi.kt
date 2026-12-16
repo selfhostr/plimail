@@ -22,7 +22,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,19 +37,18 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.FootNote
-import io.selfhostr.plimail.core.designsystem.PlimailIcons
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
-import io.selfhostr.plimail.core.designsystem.RoundIconButton
 import io.selfhostr.plimail.core.designsystem.Space
 
-/** The rounded group of rows of the mockup: 16 corners, `surfaceRaised`, a `line` border, rows split by a line. */
+/** iOS `Card`: 14 corners, `surfaceRaised`, a `line` border, rows split by a line. */
 @Composable
 internal fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
     val colors = PlimailTheme.colors
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         color = colors.surfaceRaised,
         border = BorderStroke(1.dp, colors.line),
         modifier = Modifier.fillMaxWidth(),
@@ -97,7 +95,10 @@ internal fun SettingsRow(
     }
 }
 
-/** A screen under Réglages: back button and title, then a scrolling column of groups. */
+/**
+ * A screen under Réglages (iOS `SettingsPage`): the inline bar (back chevron, the title centred in 17 semibold,
+ * an action on the right), then the groups on the canvas, 16 around and between them.
+ */
 @Composable
 internal fun SettingsSubScreen(
     title: String,
@@ -106,27 +107,23 @@ internal fun SettingsSubScreen(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = PlimailTheme.colors
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    Surface(modifier = Modifier.fillMaxSize(), color = colors.canvas) {
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Space.s8, vertical = Space.s4),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.s6),
-            ) {
-                RoundIconButton(PlimailIcons.Back, stringResource(R.string.settings_back), onClick = onBack)
+            Box(modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 4.dp)) {
+                Box(Modifier.align(Alignment.CenterStart)) { BackButton(onBack) }
                 Text(
                     title,
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                    style = TextStyle(fontSize = FontSize.navTitle, fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 56.dp).semantics { heading() },
+                    style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
                     color = colors.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                action?.invoke()
+                if (action != null) Box(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)) { action() }
             }
             Column(
-                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.s8, vertical = Space.s6),
-                verticalArrangement = Arrangement.spacedBy(Space.s10),
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 content()
                 Spacer(Modifier.navigationBarsPadding())

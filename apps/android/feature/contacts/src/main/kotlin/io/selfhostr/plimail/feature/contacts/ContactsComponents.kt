@@ -1,11 +1,5 @@
 package io.selfhostr.plimail.feature.contacts
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,7 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -166,38 +159,6 @@ internal fun FilterChip(label: String, selected: Boolean, role: Role = Role.Tab,
                 label,
                 style = TextStyle(fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
                 color = if (selected) colors.onPrimary else colors.ink,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-/**
- * The new-thing button at the bottom right (iOS FloatingButton): a 56 high rounded rectangle with its symbol and
- * label; [expanded] false (the list scrolled down) shrinks it, animated, to the symbol alone.
- */
-@Composable
-internal fun FloatingButton(icon: ImageVector, title: String, expanded: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = PlimailTheme.colors
-    val shape = RoundedCornerShape(18.dp)
-    Row(
-        modifier = modifier.shadow(8.dp, shape).clip(shape).background(colors.primary)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = title }
-            .height(56.dp).padding(start = if (expanded) 16.dp else 17.dp, end = if (expanded) 20.dp else 17.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(22.dp))
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandHorizontally(tween(220)) + fadeIn(tween(220)),
-            exit = shrinkHorizontally(tween(220)) + fadeOut(tween(220)),
-        ) {
-            Text(
-                title,
-                modifier = Modifier.padding(start = Space.s5).clearAndSetSemantics {},
-                style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                color = colors.onPrimary,
                 maxLines = 1,
             )
         }

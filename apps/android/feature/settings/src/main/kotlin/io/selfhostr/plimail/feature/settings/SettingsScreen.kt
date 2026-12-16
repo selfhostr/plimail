@@ -2,23 +2,27 @@ package io.selfhostr.plimail.feature.settings
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,39 +33,49 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.selfhostr.plimail.core.designsystem.FontSize
-import io.selfhostr.plimail.core.designsystem.MainTab
-import io.selfhostr.plimail.core.designsystem.MainTabBar
-import io.selfhostr.plimail.core.designsystem.PlimailIcons
+import io.selfhostr.plimail.core.designsystem.LocalTasksTab
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
-import io.selfhostr.plimail.core.designsystem.Space
-import java.util.Locale
+import io.selfhostr.plimail.core.designsystem.Symbols
 
-/** The rows of Réglages that open a screen. */
-/** [ScanQr]: the QR scan of the sign-in module, to approve a browser that shows a sign-in code (flow B). */
-enum class SettingsEntry { Accounts, Signatures, Rules, Labels, AutoReply, Notifications, Appearance, Lock, Devices, ScanQr, About, Pgp }
+/**
+ * The rows of Réglages that open something. [ScanQr]: the QR scan of the sign-in module, to approve a browser
+ * that shows a sign-in code (flow B). [Tasks]: the Tâches screen, a row only while tasks are on.
+ */
+enum class SettingsEntry { Signatures, Rules, Labels, AutoReply, Tasks, Notifications, Appearance, Lock, ScanQr, Devices, Pgp }
 
 interface SettingsActions {
+    fun back() {}
     fun open(entry: SettingsEntry) {}
+    fun openAccount(id: String) {}
     fun signOut() {}
 }
 
 @Composable
-fun SettingsRoute(onOpen: (SettingsEntry) -> Unit, onTab: (MainTab) -> Unit = {}, viewModel: SettingsViewModel = hiltViewModel()) {
+fun SettingsRoute(
+    onBack: () -> Unit,
+    onOpen: (SettingsEntry) -> Unit,
+    onOpenAccount: (String) -> Unit,
+    viewModel: SettingsViewModel = hiltViewModel(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    // Back from a sub-screen: the counts may have changed.
+    // Back from a sub-screen: the accounts and the devices may have changed.
     LifecycleResumeEffect(Unit) {
         viewModel.refresh()
         onPauseOrDispose {}
@@ -69,118 +83,103 @@ fun SettingsRoute(onOpen: (SettingsEntry) -> Unit, onTab: (MainTab) -> Unit = {}
     SettingsScreen(
         state,
         object : SettingsActions {
+            override fun back() = onBack()
             override fun open(entry: SettingsEntry) = onOpen(entry)
+            override fun openAccount(id: String) = onOpenAccount(id)
             override fun signOut() = viewModel.signOut()
         },
-        onTab,
     )
 }
 
+/**
+ * Réglages (iOS SettingsView): Comptes, Courrier and Appareil, each a small heading over a card of rows, then
+ * « Se déconnecter » and the server line. Opened from the Boîtes page, so a back arrow and no tab bar. No account
+ * is added from the phone: each account row opens its form.
+ */
 @Composable
-fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onTab: (MainTab) -> Unit = {}) {
+fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, tasksOn: Boolean = LocalTasksTab.current) {
     val colors = PlimailTheme.colors
     var confirm by rememberSaveable { mutableStateOf(false) }
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier.weight(1f).fillMaxWidth().statusBarsPadding().verticalScroll(rememberScrollState())
-                    .padding(start = Space.s8, end = Space.s8, top = Space.s6, bottom = Space.s8),
-                verticalArrangement = Arrangement.spacedBy(22.dp),
-            ) {
+    Surface(modifier = Modifier.fillMaxSize(), color = colors.canvas) {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                BackButton(actions::back)
                 Text(
                     stringResource(R.string.settings_title),
-                    modifier = Modifier.semantics { heading() },
-                    style = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.padding(start = 4.dp).semantics { heading() },
+                    style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold),
                     color = colors.ink,
                 )
-                UserCard(state)
-                SettingsGroup {
-                    SettingsRow(
-                        stringResource(R.string.settings_accounts),
-                        icon = SettingsIcons.Accounts,
-                        value = state.accountCount?.toString(),
-                        chevron = true,
-                        onClick = { actions.open(SettingsEntry.Accounts) },
-                    )
-                    GroupDivider()
-                    SettingsRow(stringResource(R.string.settings_signatures), icon = SettingsIcons.Signatures, chevron = true, onClick = { actions.open(SettingsEntry.Signatures) })
-                    GroupDivider()
-                    SettingsRow(stringResource(R.string.settings_rules), icon = SettingsIcons.Rules, chevron = true, onClick = { actions.open(SettingsEntry.Rules) })
-                    GroupDivider()
-                    SettingsRow(stringResource(R.string.settings_labels), icon = SettingsIcons.Labels, chevron = true, onClick = { actions.open(SettingsEntry.Labels) })
-                    GroupDivider()
-                    SettingsRow(stringResource(R.string.settings_autoreply), icon = SettingsIcons.AutoReply, chevron = true, onClick = { actions.open(SettingsEntry.AutoReply) })
-                    GroupDivider()
-                    SettingsRow(stringResource(R.string.settings_pgp), icon = SettingsIcons.Key, chevron = true, onClick = { actions.open(SettingsEntry.Pgp) })
-                    GroupDivider()
-                    SettingsRow(
-                        stringResource(R.string.settings_notifications),
-                        icon = SettingsIcons.Notifications,
-                        value = notificationsValue(state),
-                        chevron = true,
-                        onClick = { actions.open(SettingsEntry.Notifications) },
-                    )
-                    GroupDivider()
-                    SettingsRow(
-                        stringResource(R.string.settings_appearance),
-                        icon = SettingsIcons.Appearance,
-                        value = themeLabel(state.theme),
-                        chevron = true,
-                        onClick = { actions.open(SettingsEntry.Appearance) },
-                    )
+            }
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
+                RowGroup(stringResource(R.string.settings_group_accounts)) {
+                    state.accounts.orEmpty().forEach { account ->
+                        SettingsLinkRow(
+                            Symbols.Mail,
+                            account.email,
+                            modifier = Modifier.testTag("account-${account.id}"),
+                            onClick = { actions.openAccount(account.id) },
+                        )
+                    }
                 }
-                SettingsGroup {
-                    SettingsRow(
-                        stringResource(R.string.settings_lock),
-                        icon = SettingsIcons.Lock,
-                        value = lockValue(state.lock),
-                        chevron = true,
-                        onClick = { actions.open(SettingsEntry.Lock) },
-                    )
-                    GroupDivider()
-                    SettingsRow(
-                        stringResource(R.string.settings_devices),
-                        icon = SettingsIcons.Devices,
-                        value = state.deviceCount?.toString(),
-                        chevron = true,
-                        onClick = { actions.open(SettingsEntry.Devices) },
-                    )
-                    GroupDivider()
-                    SettingsRow(
-                        stringResource(R.string.settings_scan_qr),
-                        icon = PlimailIcons.ScanQr,
-                        supporting = stringResource(R.string.settings_scan_qr_note),
-                        chevron = true,
-                        onClick = { actions.open(SettingsEntry.ScanQr) },
-                    )
-                    GroupDivider()
-                    SettingsRow(stringResource(R.string.settings_about), icon = SettingsIcons.About, chevron = true, onClick = { actions.open(SettingsEntry.About) })
+                RowGroup(stringResource(R.string.settings_group_mail)) {
+                    SettingsLinkRow(Symbols.Signature, stringResource(R.string.settings_signatures)) { actions.open(SettingsEntry.Signatures) }
+                    SettingsLinkRow(Symbols.FilterList, stringResource(R.string.settings_rules)) { actions.open(SettingsEntry.Rules) }
+                    SettingsLinkRow(Symbols.Sell, stringResource(R.string.settings_labels)) { actions.open(SettingsEntry.Labels) }
+                    SettingsLinkRow(Symbols.Bedtime, stringResource(R.string.settings_autoreply)) { actions.open(SettingsEntry.AutoReply) }
+                    if (tasksOn) {
+                        SettingsLinkRow(Symbols.Checklist, stringResource(R.string.settings_tasks), Modifier.testTag("tasksRow")) {
+                            actions.open(SettingsEntry.Tasks)
+                        }
+                    }
+                }
+                RowGroup(stringResource(R.string.settings_group_device)) {
+                    SettingsLinkRow(Symbols.Notifications, stringResource(R.string.settings_notifications)) { actions.open(SettingsEntry.Notifications) }
+                    SettingsLinkRow(Symbols.DarkMode, stringResource(R.string.settings_appearance), value = themeLabel(state.theme)) {
+                        actions.open(SettingsEntry.Appearance)
+                    }
+                    SettingsLinkRow(Symbols.Lock, stringResource(R.string.settings_lock)) { actions.open(SettingsEntry.Lock) }
+                    SettingsLinkRow(Symbols.QrCodeScanner, stringResource(R.string.settings_scan_qr)) { actions.open(SettingsEntry.ScanQr) }
+                    SettingsLinkRow(Symbols.Smartphone, stringResource(R.string.settings_devices), value = state.deviceCount?.toString()) {
+                        actions.open(SettingsEntry.Devices)
+                    }
+                    SettingsLinkRow(Symbols.Key, stringResource(R.string.settings_pgp)) { actions.open(SettingsEntry.Pgp) }
                 }
                 Surface(
                     onClick = { confirm = true },
                     enabled = !state.signingOut,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = colors.surfaceRaised,
                     border = BorderStroke(1.dp, colors.line),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().heightIn(min = 48.dp).testTag("signOutButton"),
                 ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.heightIn(min = 50.dp)) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.heightIn(min = 48.dp)) {
                         if (state.signingOut) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = colors.warningInk)
                         } else {
-                            Text(stringResource(R.string.settings_sign_out), style = TextStyle(fontSize = FontSize.input, fontWeight = FontWeight.Medium), color = colors.warningInk)
+                            Text(
+                                stringResource(R.string.settings_sign_out),
+                                style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium),
+                                color = colors.warningInk,
+                            )
                         }
                     }
                 }
+                Text(
+                    serverLine(state),
+                    modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 24.dp),
+                    style = TextStyle(fontSize = 13.sp),
+                    color = colors.ink2,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.navigationBarsPadding())
             }
-            MainTabBar(selected = MainTab.Settings, onSelect = onTab)
         }
     }
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text(stringResource(R.string.settings_sign_out_title)) },
-            text = { Text(stringResource(R.string.settings_sign_out_body)) },
             confirmButton = {
                 TextButton(onClick = { confirm = false; actions.signOut() }) {
                     Text(stringResource(R.string.settings_sign_out), color = colors.warningInk)
@@ -191,56 +190,103 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, onTab: (Mai
     }
 }
 
+/** "mail.example.org · 4 comptes"; the host alone until the accounts are known. */
 @Composable
-private fun UserCard(state: SettingsUiState) {
-    val colors = PlimailTheme.colors
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = colors.surfaceRaised,
-        border = BorderStroke(1.dp, colors.line),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.padding(Space.s7),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.s7),
-        ) {
-            Box(Modifier.size(48.dp).clip(CircleShape).background(colors.lineStrong), contentAlignment = Alignment.Center) {
-                Text(
-                    state.username.firstOrNull()?.uppercase(Locale.FRENCH) ?: "?",
-                    style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
-                    color = colors.ink,
-                )
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
-                Text(state.username, style = TextStyle(fontSize = FontSize.input, fontWeight = FontWeight.SemiBold), color = colors.ink)
-                val count = state.accountCount
-                Text(
-                    if (count == null) state.server else "${state.server} · ${pluralStringResource(R.plurals.settings_account_count, count, count)}",
-                    style = TextStyle(fontSize = FontSize.md),
-                    color = colors.ink2,
-                )
-            }
+private fun serverLine(state: SettingsUiState): String {
+    val count = state.accounts?.size ?: return state.server
+    return "${state.server} · ${pluralStringResource(R.plurals.settings_account_count, count, count)}"
+}
+
+/** The iOS `chevron.left` IconButton: the glyph alone in 44 dp. */
+@Composable
+internal fun BackButton(onClick: () -> Unit) {
+    Box(Modifier.size(44.dp).clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(
+            Symbols.ChevronLeft,
+            contentDescription = stringResource(R.string.settings_back),
+            modifier = Modifier.size(26.dp),
+            tint = PlimailTheme.colors.ink,
+        )
+    }
+}
+
+/** A small heading (13, medium, ink2) over a card of rows; 24 under it. */
+@Composable
+private fun RowGroup(title: String, rows: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+        Text(
+            title,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).semantics { heading() },
+            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+            color = PlimailTheme.colors.ink2,
+        )
+        IosCard(Modifier.padding(horizontal = 16.dp)) {
+            // Each row draws its line under it; the last one goes under the card's border (iOS `.padding(.bottom, -1)`).
+            Column(
+                Modifier.layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    val height = (placeable.height - 1.dp.roundToPx()).coerceAtLeast(0)
+                    layout(placeable.width, height) { placeable.place(0, 0) }
+                },
+                content = rows,
+            )
         }
     }
 }
 
+/** iOS `Card`: `surfaceRaised` in a 14 rounded box with a `line` border. */
 @Composable
-private fun notificationsValue(state: SettingsUiState): String? {
-    val total = state.accountCount ?: return null
-    val on = state.notifiedCount ?: return null
-    return when {
-        total == 0 -> null
-        on == total -> stringResource(R.string.settings_notifications_on)
-        on == 0 -> stringResource(R.string.settings_notifications_off)
-        else -> stringResource(R.string.settings_notifications_some, on, total)
-    }
+internal fun IosCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val colors = PlimailTheme.colors
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = colors.surfaceRaised,
+        border = BorderStroke(1.dp, colors.line),
+        modifier = modifier.fillMaxWidth(),
+    ) { Column(content = content) }
 }
 
-/** "30 min" as in the mockup, "Désactivé" without a PIN or a delay. */
+/** iOS `SettingsRow`: glyph (17, ink2, 20 wide), title (15), value (15, ink2), chevron; 48 high, a line under it. */
 @Composable
-internal fun lockValue(lock: io.selfhostr.plimail.core.auth.LockSettings): String =
-    if (lock.enabled) stringResource(R.string.settings_lock_minutes, lock.autoLockMinutes) else stringResource(R.string.settings_lock_off)
+internal fun SettingsLinkRow(
+    icon: ImageVector,
+    title: String,
+    modifier: Modifier = Modifier,
+    value: String? = null,
+    onClick: () -> Unit,
+) {
+    val colors = PlimailTheme.colors
+    Column(modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 47.dp).padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = colors.ink2)
+            }
+            Text(
+                title,
+                modifier = Modifier.padding(start = 12.dp).weight(1f),
+                style = TextStyle(fontSize = 15.sp),
+                color = colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (value != null) {
+                Text(
+                    value,
+                    modifier = Modifier.padding(start = 8.dp),
+                    style = TextStyle(fontSize = 15.sp),
+                    color = colors.ink2,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(Symbols.ChevronRight, contentDescription = null, modifier = Modifier.padding(start = 12.dp).size(16.dp), tint = colors.ink2)
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+    }
+}
 
 @Composable
 internal fun themeLabel(mode: ThemeMode): String = stringResource(

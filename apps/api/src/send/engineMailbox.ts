@@ -17,7 +17,17 @@ export interface SendMailbox extends DraftMailbox {
   fetchPart(ref: EngineRef, partId: string): Promise<{ data: Uint8Array; contentType: string } | null>;
   addFlag(ref: EngineRef, flag: string): Promise<void>;
   removeFlag(ref: EngineRef, flag: string): Promise<void>;
+  /**
+   * Adds an IMAP keyword (`$Forwarded`, `$ReplyAll`) and says whether the server kept it: false when the
+   * folder's PERMANENTFLAGS cannot hold it or the ref no longer names its message. Throws on a failure.
+   */
+  addKeyword(ref: EngineRef, keyword: string): Promise<boolean>;
 }
+
+/** The keyword extra of the engine (mail/engine.ts EngineExtras), when it has one. */
+type KeywordEngine = MailEngine & {
+  setKeywords?(refs: MessageRef[], keywords: string[], mode: 'add'): Promise<{ applied: MessageRef[] }>;
+};
 
 /** The engine's outcome as the smtp port wants it (INV-01). An unconfirmed expunge is an error. */
 function removal(outcome: RemoveOutcome | undefined): GuardedRemoval {
@@ -57,5 +67,16 @@ export function engineMailbox(engine: MailEngine): SendMailbox {
 
     addFlag: (ref, flag) => engine.setFlags([ref], [flag], 'add'),
     removeFlag: (ref, flag) => engine.setFlags([ref], [flag], 'remove'),
+
+    async addKeyword(ref, keyword) {
+      const { setKeywords } = engine as KeywordEngine;
+      // Without the extra there is no PERMANENTFLAGS check to ask for: a plain STORE, as before.
+      if (typeof setKeywords !== 'function') {
+        await engine.setFlags([ref], [keyword], 'add');
+        return true;
+      }
+      const report = await setKeywords.call(engine, [ref], [keyword], 'add');
+      return report.applied.length > 0;
+    },
   };
 }

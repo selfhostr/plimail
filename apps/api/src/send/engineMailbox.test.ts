@@ -84,4 +84,33 @@ describe('the rest of the port', () => {
       [[ref], ['$Forwarded'], 'remove'],
     ]);
   });
+
+  it('adds a keyword through setKeywords, so a folder whose PERMANENTFLAGS cannot keep it answers false', async () => {
+    const calls: unknown[] = [];
+    const report = (applied: MessageRef[]) => ({ applied, gone: [], refused: [], unsupported: [] });
+    let applied: MessageRef[] = [ref];
+    const m = mailbox({
+      setKeywords: async (...a: unknown[]) => {
+        calls.push(a);
+        return report(applied);
+      },
+      setFlags: async () => {
+        throw new Error('not this path');
+      },
+    });
+    expect(await m.addKeyword(ref, '$Forwarded')).toBe(true);
+    applied = [];
+    expect(await m.addKeyword(ref, '$Forwarded')).toBe(false);
+    expect(calls).toEqual([
+      [[ref], ['$Forwarded'], 'add'],
+      [[ref], ['$Forwarded'], 'add'],
+    ]);
+  });
+
+  it('falls back to a plain STORE when the engine has no setKeywords', async () => {
+    const calls: unknown[] = [];
+    const m = mailbox({ setFlags: async (...a: unknown[]) => void calls.push(a) });
+    expect(await m.addKeyword(ref, '$Forwarded')).toBe(true);
+    expect(calls).toEqual([[[ref], ['$Forwarded'], 'add']]);
+  });
 });

@@ -77,6 +77,13 @@ export const WsFlagChange = z.object({
   is_starred: z.boolean().optional(),
   /** The message's label ids after a labelling (`labels.apply`), the whole list. */
   labels: z.array(z.string()).optional(),
+  /**
+   * Set (true) once a reply, a reply to all or a forward of the message left and the mail server kept
+   * `\Answered`, `$ReplyAll` or `$Forwarded`, as `is_answered`, `is_replied_all` and `is_forwarded` of the rows.
+   */
+  is_answered: z.boolean().optional(),
+  is_replied_all: z.boolean().optional(),
+  is_forwarded: z.boolean().optional(),
 });
 
 const event = <T extends string, S extends z.ZodRawShape>(type: T, shape: S) =>

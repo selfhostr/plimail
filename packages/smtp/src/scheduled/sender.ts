@@ -391,6 +391,7 @@ export class ScheduledSender {
       readReceipt: payload.readReceipt,
       composeFont: payload.composeFont,
       ...(payload.aliasId ? { aliasId: payload.aliasId } : {}),
+      ...(payload.handled ? { handled: payload.handled } : {}),
       // The signature was fixed at schedule time.
       editedSignature: payload.signature ?? null,
     });

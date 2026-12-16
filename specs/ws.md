@@ -405,6 +405,11 @@ whole list) instead of or beside `is_read` and `is_starred`.
 - `POST /api/mail/messages/bulk-read` and `bulk-star`: one change per updated message, **without**
   `accountId`.
 - Each change has `id` and exactly one of `is_read` or `is_starred` (boolean).
+- New backend only: after a reply, a reply to all or a forward that carried `handled` left (at once, after an
+  undo-send hold, or from the scheduled sender), one change with `accountId` for the original:
+  `is_answered`, `is_replied_all` and `is_forwarded` set to `true` for the flags (`\Answered`, `$ReplyAll`,
+  `$Forwarded`) the mail server kept. A keyword the folder's PERMANENTFLAGS cannot keep is neither cached
+  nor sent.
 
 Frontend: for each change with an `id`, patches the message in the store with the boolean fields it
 finds; then `GET /api/mail/unread-counts` debounced by 400 ms. The tab that made the change also

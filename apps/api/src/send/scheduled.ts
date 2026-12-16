@@ -264,6 +264,7 @@ async function buildSpec(
     priority: input.priority,
     ...(input.readReceipt ? { readReceipt: true } : {}),
     ...(input.composeFont ? { composeFont: input.composeFont } : {}),
+    ...(input.handled ? { handled: input.handled } : {}),
     ...(compose && typeof compose === 'object' && !Array.isArray(compose)
       ? { compose: compose as Record<string, unknown> }
       : {}),

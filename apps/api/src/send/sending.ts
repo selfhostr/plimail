@@ -528,10 +528,23 @@ export const HANDLED_FLAGS = {
   forward: ['$Forwarded'],
 } as const;
 
-/** Flags the user's own message as answered or forwarded. A message that is not theirs is left alone; never throws. */
+/** The row fields (`is_answered`, ...) each handled flag stands for, for the `message_flags` event. */
+const HANDLED_FIELD = {
+  '\\Answered': 'is_answered',
+  $ReplyAll: 'is_replied_all',
+  $Forwarded: 'is_forwarded',
+} as const;
+
+/**
+ * Flags the user's own message as answered or forwarded, once the mail left. `\Answered` is a system flag;
+ * a keyword (`$ReplyAll`, `$Forwarded`) is stored only where the folder's PERMANENTFLAGS can keep it. The flags
+ * the server kept go into the row's synced flags and a `message_flags` event, so the list and the reader show
+ * them before the next sync. A message that is not theirs is left alone; never throws.
+ */
 export async function markHandled(
   store: SendStore,
   mailbox: SendMailbox,
+  push: Push,
   log: Logger,
   userId: string,
   handled: { messageId: string; kind: keyof typeof HANDLED_FLAGS },
@@ -539,7 +552,20 @@ export async function markHandled(
   try {
     const row = await store.message(userId, handled.messageId);
     if (!row) return;
-    for (const flag of HANDLED_FLAGS[handled.kind]) await mailbox.addFlag(refOf(row), flag);
+    const ref = refOf(row);
+    const kept: Array<keyof typeof HANDLED_FIELD> = [];
+    for (const flag of HANDLED_FLAGS[handled.kind]) {
+      if (flag === '\\Answered') {
+        await mailbox.addFlag(ref, flag);
+        kept.push(flag);
+      } else if (await mailbox.addKeyword(ref, flag)) kept.push(flag);
+      else log.info({ flag }, 'original: the server does not keep this keyword here');
+    }
+    if (kept.length === 0) return;
+    await store.addRowFlags(row.id, kept);
+    const change: Record<string, unknown> = { id: row.id };
+    for (const flag of kept) change[HANDLED_FIELD[flag]] = true;
+    push(userId, { type: 'message_flags', accountId: row.account_id, changes: [change as { id: string }] });
   } catch (err) {
     log.warn({ err: scrubEmails(String(err)) }, 'original not marked as answered');
   }
@@ -556,7 +582,7 @@ export function sendBookkeeping(
     writeSentRow: (accountId, folder, uid, meta) => store.writeSentRow(accountId, folder, uid, meta),
     deleteSentDraft: (userId, draft) => deleteSentDraft(store, mailbox, push, log, userId, draft),
     learnRecipients: (userId, addresses, at) => store.learnRecipients(userId, addresses, at),
-    markHandled: (userId, handled) => markHandled(store, mailbox, log, userId, handled),
+    markHandled: (userId, handled) => markHandled(store, mailbox, push, log, userId, handled),
   };
 }
 

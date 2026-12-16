@@ -100,6 +100,11 @@ export interface SendTables extends Omit<DraftBookkeeping, 'changed' | 'ownsAcco
   preferences(userId: string): Promise<Record<string, unknown>>;
   /** A live (not deleted) message row of the user, or null. */
   message(userId: string, id: string): Promise<MessageRow | null>;
+  /**
+   * Adds flags the mail server confirmed to the row's synced flags, keeping whatever a sync wrote since.
+   * A row gone meanwhile is left alone.
+   */
+  addRowFlags(id: string, flags: string[]): Promise<void>;
   /** The folder's role for read receipts: its special use or well-known name, lower-cased (`sent`, `junk`, ...). */
   folderRole(accountId: string, folder: string): Promise<string>;
   /** The Sent folder: mapping when it names a selectable folder, else `\Sent`. */

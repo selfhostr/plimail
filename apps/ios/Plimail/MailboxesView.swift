@@ -183,11 +183,12 @@ struct MailboxesSheet: View {
         let shown = all.filter { !$0.isHidden }
         let hidden = all.filter(\.isHidden)
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Circle().fill(Color(accountHex: account.color) ?? Color.info).frame(width: 8, height: 8)
+            // The account heads its folders: bigger and darker than the rows under it.
+            HStack(spacing: 10) {
+                Circle().fill(Color(accountHex: account.color) ?? Color.info).frame(width: 12, height: 12)
                 Text(account.email)
-                    .plimailFont(13, weight: .medium)
-                    .foregroundStyle(Color.ink2)
+                    .plimailFont(17, weight: .semibold)
+                    .foregroundStyle(Color.ink)
                     .lineLimit(1)
                 Spacer()
                 if account.hasError {

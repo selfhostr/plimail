@@ -4,8 +4,6 @@ import io.selfhostr.plimail.api.endpoints.AiApi
 import io.selfhostr.plimail.api.models.AiConversation
 import io.selfhostr.plimail.api.models.AiConversationBody
 import io.selfhostr.plimail.api.models.AiConversationSummary
-import io.selfhostr.plimail.api.models.AiResult
-import io.selfhostr.plimail.api.models.AiRunBody
 import io.selfhostr.plimail.api.models.AiSettings
 import io.selfhostr.plimail.api.models.AiStoredMessage
 import io.selfhostr.plimail.core.network.ApiException
@@ -32,8 +30,6 @@ class AssistantRepository @Inject constructor(private val ai: AiApi) {
     suspend fun deleteAll() {
         ai.aiDeleteConversations().bodyOrThrow()
     }
-
-    suspend fun run(body: AiRunBody): AiResult = ai.aiRun(body).bodyOrThrow()
 }
 
 /** Why the assistant did not answer, as the screens word it. */

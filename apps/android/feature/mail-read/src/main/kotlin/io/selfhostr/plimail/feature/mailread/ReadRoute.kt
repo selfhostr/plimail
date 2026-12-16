@@ -64,7 +64,7 @@ fun ReadRoute(onBack: () -> Unit, onCompose: (ComposeMode, String, String?) -> U
         }
     }
     val renderBody: BodyRenderer = { id, body -> MessageBodyView(id, body, viewModel.bodyResources, onLink = viewModel::onLink) }
-    ReadScreen(state, actions, renderBody)
+    ReadScreen(state, actions, renderBody, viewModel.favicons)
 }
 
 /** The browser (or the mail or phone app), never inside Plimail. */

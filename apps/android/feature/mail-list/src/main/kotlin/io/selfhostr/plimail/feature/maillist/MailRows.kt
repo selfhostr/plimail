@@ -64,7 +64,7 @@ import kotlinx.coroutines.delay
 // `EmptyState`, `SectionLabel`, `RowDivider`), shared by the list and the search.
 
 /** Where the rows get their senders' icons; null (previews, screenshots) draws the initials. */
-internal val LocalFavicons = staticCompositionLocalOf<FaviconSource?> { null }
+val LocalFavicons = staticCompositionLocalOf<FaviconSource?> { null }
 
 /** The line under a row. */
 @Composable
@@ -180,7 +180,7 @@ private fun ThreadCount(count: Int) {
  * initial. While the row is on screen, a failed icon is asked again once its retry delay has passed.
  */
 @Composable
-internal fun SenderAvatar(initial: String, background: Color, domain: String?, chosen: Boolean, modifier: Modifier = Modifier) {
+fun SenderAvatar(initial: String, background: Color, domain: String?, chosen: Boolean, modifier: Modifier = Modifier) {
     val colors = PlimailTheme.colors
     val source = LocalFavicons.current
     var image by remember(domain, source) { mutableStateOf<ImageBitmap?>(domain?.let { source?.cached(it) }) }

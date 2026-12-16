@@ -46,10 +46,16 @@ data class MailAssistantState(
 
 /** One per message (the sheet keys it by the message id): the answer stays while the sheet is closed and opened again. */
 @HiltViewModel
-class MailAssistantViewModel @Inject constructor(private val repo: AssistantRepository) : ViewModel() {
+class MailAssistantViewModel @Inject constructor(
+    private val repo: AssistantRepository,
+    private val stream: AssistantRunStream,
+) : ViewModel() {
     private val _state = MutableStateFlow(MailAssistantState())
     val state: StateFlow<MailAssistantState> = _state.asStateFlow()
     private var job: Job? = null
+
+    /** The settings' `translateTo`, asked once: "Traduire" names it, as iOS does. */
+    private var translateTo: String? = null
 
     fun setQuestion(text: String) = _state.update { it.copy(question = text) }
 
@@ -84,20 +90,39 @@ class MailAssistantViewModel @Inject constructor(private val repo: AssistantRepo
         val zone = if (action == MailAction.Tasks || action == MailAction.Event) ZoneId.systemDefault().id else null
         job = viewModelScope.launch {
             try {
-                val result = repo.run(
-                    AiRunBody(
-                        action = action.action,
-                        messageId = id,
-                        // The translation goes to the language of the settings (`translateTo`), which the server uses when none is given.
-                        options = if (prompt != null || zone != null) AiRunBodyOptions(prompt = prompt, timeZone = zone) else null,
-                    ),
-                )
-                _state.update { it.copy(text = result.text, running = false, tasks = result.tasks.orEmpty(), event = result.event, done = true) }
+                // The translation goes to the language of the settings; when they cannot be read, the server picks the same one.
+                val language = if (action == MailAction.Translate) language() else null
+                val options = if (prompt != null || zone != null || language != null) {
+                    AiRunBodyOptions(prompt = prompt, language = language, timeZone = zone)
+                } else {
+                    null
+                }
+                var finished = false
+                // A streamed answer comes in pieces (or, from some providers, in one): each one shows as it comes.
+                stream.run(AiRunBody(action = action.action, messageId = id, options = options)).collect { event ->
+                    when (event) {
+                        is RunEvent.Delta -> _state.update { it.copy(text = it.text + event.text) }
+                        is RunEvent.Result -> {
+                            finished = true
+                            val result = event.result
+                            _state.update { it.copy(text = result.text, running = false, tasks = result.tasks.orEmpty(), event = result.event, done = true) }
+                        }
+                    }
+                }
+                if (!finished) _state.update { it.copy(running = false, failure = AssistantFailure.Unreachable) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _state.update { it.copy(running = false, failure = e.toAssistantFailure()) }
             }
         }
+    }
+
+    private suspend fun language(): String? = translateTo ?: try {
+        repo.settings().translateTo.takeIf { it.isNotBlank() }?.also { translateTo = it }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 }

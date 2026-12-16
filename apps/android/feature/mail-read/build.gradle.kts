@@ -7,4 +7,6 @@ dependencies {
     implementation(project(":core:database"))
     // "Assistant" on the open message: summarize, write a reply, translate, ask.
     implementation(project(":feature:assistant"))
+    // The sender's icon in the top line, from the same session cache as the list's rows.
+    implementation(project(":feature:mail-list"))
 }

@@ -125,7 +125,9 @@ final class AgendaPinchUITests: XCTestCase {
         XCTAssertTrue(view("agendaMonth", in: app).waitForDisappearance(timeout: 5))
         XCTAssertTrue(listButton.isSelected, "the button shows the list is on")
         XCTAssertTrue(app.staticTexts["Aujourd'hui"].waitForExistence(timeout: 5), "today's heading")
-        XCTAssertTrue(app.staticTexts["Demain"].exists, "tomorrow's heading")
+        XCTAssertTrue(app.staticTexts["demain"].exists, "tomorrow's tag")
+        XCTAssertGreaterThanOrEqual(
+            app.buttons.matching(identifier: "planningBar").count, 7, "the week's seven bars")
         let row = app.buttons.matching(NSPredicate(format: "label == %@", "Revue du trimestre")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5), "one row per event, read as one element")
         XCTAssertTrue(row.value as? String ?? "" != "", "the row reads its time")

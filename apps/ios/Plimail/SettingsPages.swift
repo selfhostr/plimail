@@ -69,12 +69,10 @@ struct SignaturesView: View {
                                 AccountChip(account: account, size: 28)
                                 Text(account.email).plimailFont(15).foregroundStyle(Color.ink).lineLimit(1)
                                 Spacer(minLength: 8)
-                                Picker("Signature", selection: assigned(account, signatures)) {
-                                    Text("Aucune").tag(String?.none)
-                                    ForEach(signatures) { Text($0.name).tag(String?.some($0.id)) }
-                                }
-                                .labelsHidden()
-                                .tint(Color.ink2)
+                                ThemedPicker(
+                                    title: String(localized: "Signature"), selection: assigned(account, signatures),
+                                    options: [(String?.none, String(localized: "Aucune"))]
+                                        + signatures.map { (String?.some($0.id), $0.name) })
                             }
                             .padding(.horizontal, 14)
                             .frame(minHeight: 52)
@@ -202,8 +200,10 @@ private struct SignatureEditor: View {
                     .accessibilityIdentifier("saveSignatureButton")
             }
         }
-        .confirmationDialog("Supprimer cette signature ?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Supprimer", role: .destructive) { Task { await delete() } }
+        .themedConfirmation(String(localized: "Supprimer cette signature ?"), isPresented: $confirmingDelete) {
+            [MenuAction(title: String(localized: "Supprimer"), role: .destructive, identifier: "confirmDeleteSignature") {
+                Task { await delete() }
+            }]
         }
     }
 
@@ -265,12 +265,10 @@ struct NotificationsView: View {
                 HStack {
                     Text("Aperçu des notifications").plimailFont(16).foregroundStyle(Color.ink)
                     Spacer()
-                    Picker("Aperçu des notifications", selection: $preview) {
-                        ForEach(NotificationPreview.allCases, id: \.self) { Text(Self.label($0)).tag($0) }
-                    }
-                    .labelsHidden()
-                    .tint(Color.ink2)
-                    .accessibilityIdentifier("notificationPreviewPicker")
+                    ThemedPicker(
+                        title: String(localized: "Aperçu des notifications"), selection: $preview,
+                        options: NotificationPreview.allCases.map { ($0, Self.label($0)) },
+                        identifier: "notificationPreviewPicker")
                 }
                 .padding(.horizontal, 14)
                 .frame(minHeight: 50)
@@ -487,12 +485,9 @@ struct LockSettingsView: View {
                 HStack {
                     Text("Verrouiller après").plimailFont(16).foregroundStyle(Color.ink)
                     Spacer()
-                    Picker("Verrouiller après", selection: delay) {
-                        ForEach(Self.delays, id: \.self) { Text(label($0)).tag($0) }
-                    }
-                    .labelsHidden()
-                    .tint(Color.ink2)
-                    .accessibilityIdentifier("autoLockPicker")
+                    ThemedPicker(
+                        title: String(localized: "Verrouiller après"), selection: delay,
+                        options: Self.delays.map { ($0, label($0)) }, identifier: "autoLockPicker")
                 }
                 .padding(.horizontal, 14)
                 .frame(minHeight: 50)
@@ -727,20 +722,21 @@ struct PGPKeysView: View {
                 FingerprintText(fingerprint: key.fingerprint)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Menu {
-                Button {
-                    Task { await setVerified(key, !key.verified) }
-                } label: {
-                    Label(
-                        key.verified ? "Marquer comme non vérifiée" : "Marquer comme vérifiée",
-                        systemImage: key.verified ? "xmark.seal" : "checkmark.seal")
-                }
-                Button(role: .destructive) {
-                    Task { await remove(key) }
-                } label: {
-                    Label("Retirer du trousseau", systemImage: "trash")
-                }
-            } label: {
+            ThemedMenu(sections: {
+                [
+                    MenuSection([
+                        MenuAction(
+                            title: key.verified ? String(localized: "Marquer comme non vérifiée") : String(localized: "Marquer comme vérifiée"),
+                            symbol: key.verified ? "xmark.seal" : "checkmark.seal"
+                        ) { Task { await setVerified(key, !key.verified) } }
+                    ]),
+                    MenuSection([
+                        MenuAction(title: String(localized: "Retirer du trousseau"), symbol: "trash", role: .destructive) {
+                            Task { await remove(key) }
+                        }
+                    ]),
+                ]
+            }) {
                 Image(systemName: "ellipsis").plimailFont(16).foregroundStyle(Color.ink2)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())

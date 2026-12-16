@@ -27,8 +27,10 @@ struct AgendaView: View {
     @State private var detail: CalendarEvent?
     @State private var editing: CalendarEvent?
     @State private var managingCalendars = false
-    /// The invitations waiting for an answer: the bell's badge and the first part of "À traiter".
-    @State private var invitations: [PendingInvitation] = []
+    /// The invitations without the shell around (the previews); in the app they are the shell's, shared with the tab.
+    @State private var ownInvitations: [PendingInvitation] = []
+    /// The list is scrolled to its top, where today is.
+    @State private var listAtTop = true
     @State private var showingInbox = false
     @Environment(\.timeFormat) private var timeFormat
     @AppStorage("agendaMode") private var mode = AgendaMode.day
@@ -126,8 +128,7 @@ struct AgendaView: View {
             }
         }
         .sheet(isPresented: $showingInbox) {
-            AgendaInboxSheet(invitations: $invitations, calendars: calendars) {
-                chrome?.pendingInvitations = invitations.count
+            AgendaInboxSheet(invitations: invitationsBinding, calendars: calendars) {
                 Task { await load(remindersChanged: true) }
             }
         }
@@ -144,6 +145,34 @@ struct AgendaView: View {
             NewEventSheet(calendars: calendars.filter { !$0.readOnly }, day: creatingAt ?? selected, start: creatingAt) {
                 Task { await load(remindersChanged: true) }
             }
+        }
+    }
+
+    /// The invitations waiting for an answer: the bell's badge, the tab's, and the first part of "À traiter".
+    private var invitations: [PendingInvitation] { chrome?.invitations ?? ownInvitations }
+
+    private var invitationsBinding: Binding<[PendingInvitation]> {
+        Binding(
+            get: { invitations },
+            set: { list in
+                if let chrome { chrome.invitations = list } else { ownInvitations = list }
+            })
+    }
+
+    /// Whether today is on screen: the day or one of the three days shown, the month or the year at the top, the list
+    /// at its top. "Aujourd'hui" shows only when it is not.
+    private var todayInView: Bool {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: .now)
+        if showsYear { return visibleYear == calendar.component(.year, from: today) }
+        switch mode {
+        case .day: return calendar.isDate(selected, inSameDayAs: today)
+        case .threeDays:
+            let first = calendar.startOfDay(for: selected)
+            let days = calendar.dateComponents([.day], from: first, to: today).day ?? -1
+            return (0..<3).contains(days)
+        case .month: return calendar.isDate(visibleMonth, equalTo: today, toGranularity: .month)
+        case .list: return listAtTop
         }
     }
 
@@ -184,17 +213,9 @@ struct AgendaView: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("agendaTitle")
             Spacer(minLength: 8)
-            Button("Aujourd'hui") {
-                selected = Calendar.current.startOfDay(for: .now)
-                visibleMonth = MonthLayout.start(of: .now)
-                scrollRequest += 1
+            if !todayInView {
+                todayButton.transition(.scale(scale: 0.5).combined(with: .opacity))
             }
-            .plimailFont(13, weight: .medium)
-            .foregroundStyle(Color.ink)
-            .padding(.horizontal, 12)
-            .frame(height: 32)
-            .overlay(Capsule().stroke(Color.lineStrong, lineWidth: 1))
-            .accessibilityIdentifier("todayButton")
             listButton
             bellButton
             IconButton(symbol: "calendar", label: String(localized: "Agendas"), size: 20) {
@@ -205,6 +226,29 @@ struct AgendaView: View {
             .accessibilityIdentifier("agendaCalendarsButton")
         }
         .frame(height: 44)
+        .animation(.snappy(duration: 0.25), value: todayInView)
+    }
+
+    /// Back to today: its date in a ring, as small as the header's other round buttons.
+    private var todayButton: some View {
+        Button {
+            selected = Calendar.current.startOfDay(for: .now)
+            visibleMonth = MonthLayout.start(of: .now)
+            visibleYear = Calendar.current.component(.year, from: .now)
+            scrollRequest += 1
+        } label: {
+            Text(Date.now.formatted(.dateTime.day()))
+                .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                .foregroundStyle(Color.ink)
+                .frame(width: 30, height: 30)
+                .overlay(Circle().stroke(Color.ink, lineWidth: 1.5))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.trailing, -6)
+        .accessibilityLabel("Aujourd'hui")
+        .accessibilityIdentifier("todayButton")
     }
 
     /// Switches between the list and the grid view it was opened from: filled while the list is on screen.
@@ -423,7 +467,7 @@ struct AgendaView: View {
             let key = LoadKey(start: range.start, end: range.end)
             AgendaListView(
                 events: events, horizon: range.end, ready: loadedRange == key, failed: failed,
-                atEnd: listSpan >= AgendaListSpan.most, scrollRequest: scrollRequest, color: color(of:),
+                atEnd: listSpan >= AgendaListSpan.most, scrollRequest: scrollRequest, atTop: $listAtTop, color: color(of:),
                 calendarName: { event in calendars.first { $0.id == event.calendarId }?.name },
                 open: { if !pinching { detail = $0 } },
                 loadMore: {
@@ -605,8 +649,7 @@ struct AgendaView: View {
             ReminderCenter.shared.refresh(
                 client: store.client, format: timeFormat, force: remindersChanged, mayAsk: tabActive)
             if let pending = try? await store.client.pendingInvitations() {
-                invitations = pending
-                chrome?.pendingInvitations = pending.count
+                invitationsBinding.wrappedValue = pending
             }
         } catch {
             guard model.failure(error) != nil else { return }
@@ -923,14 +966,14 @@ private struct NewEventSheet: View {
             choices = EventReminder.timedPresets.map { .before(minutes: $0) }
         }
         let open = choices.filter { !list.contains($0) }
-        return Menu {
-            ForEach(open, id: \.self) { choice in
-                Button(choice.label(allDay: allDay, start: anchor, format: timeFormat)) {
+        return ThemedMenu(actions: {
+            open.map { choice in
+                MenuAction(title: choice.label(allDay: allDay, start: anchor, format: timeFormat), symbol: "bell") {
                     remindersTouched = true
                     reminders = EventReminder.normalized(reminders + [choice], start: anchor)
                 }
             }
-        } label: {
+        }) {
             HStack(spacing: 8) {
                 Image(systemName: "plus").plimailFont(14, weight: .semibold)
                 Text("Ajouter un rappel").plimailFont(15)
@@ -969,19 +1012,14 @@ private struct NewEventSheet: View {
     /// The calendars that can take an event, as the composer offers its senders.
     private var calendarMenu: some View {
         let chosen = calendars.first { $0.id == calendarId }
-        return Menu {
-            ForEach(calendars) { calendar in
-                Button {
-                    calendarId = calendar.id
-                } label: {
-                    if calendar.id == calendarId {
-                        Label(calendar.name, systemImage: "checkmark")
-                    } else {
-                        Text(calendar.name)
-                    }
-                }
+        return ThemedMenu(actions: {
+            calendars.map { calendar in
+                MenuAction(
+                    title: calendar.name, dot: Color(accountHex: calendar.color) ?? Color.info,
+                    checked: calendar.id == calendarId, identifier: "eventCalendar-\(calendar.name)"
+                ) { calendarId = calendar.id }
             }
-        } label: {
+        }) {
             HStack(spacing: 8) {
                 Circle()
                     .fill(chosen.flatMap { Color(accountHex: $0.color) } ?? Color.info)
@@ -1178,8 +1216,8 @@ private struct EventDetailSheet: View {
         .background(Color.canvas)
         .presentationDetents([.height(event.awaitsAnswer ? 360 : 300), .large])
         .presentationBackground(Color.canvas)
-        .confirmationDialog("Supprimer cet événement ?", isPresented: $confirming, titleVisibility: .visible) {
-            Button("Supprimer", role: .destructive, action: delete)
+        .themedConfirmation(String(localized: "Supprimer cet événement ?"), isPresented: $confirming) {
+            [MenuAction(title: String(localized: "Supprimer"), role: .destructive, identifier: "confirmDeleteEvent", action: delete)]
         }
     }
 }

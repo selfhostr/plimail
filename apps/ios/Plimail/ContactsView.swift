@@ -362,13 +362,22 @@ struct ContactDetailView: View {
         .toolbarBackground(Color.canvas, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    Button("Modifier", systemImage: "pencil") { editing = true }
-                        .accessibilityIdentifier("editContactButton")
-                    Button("Supprimer", systemImage: "trash", role: .destructive) { confirmingDelete = true }
-                        .accessibilityIdentifier("deleteContactButton")
-                } label: {
-                    Image(systemName: "ellipsis.circle")
+                ThemedMenu(actions: {
+                    [
+                        MenuAction(title: String(localized: "Modifier"), symbol: "pencil", identifier: "editContactButton") {
+                            editing = true
+                        },
+                        MenuAction(
+                            title: String(localized: "Supprimer"), symbol: "trash", role: .destructive,
+                            identifier: "deleteContactButton"
+                        ) { confirmingDelete = true },
+                    ]
+                }) {
+                    Image(systemName: "ellipsis")
+                        .plimailFont(17, weight: .semibold)
+                        .foregroundStyle(Color.ink)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Actions du contact")
                 .accessibilityIdentifier("contactMenu")
@@ -380,8 +389,12 @@ struct ContactDetailView: View {
                 onSaved(saved)
             }
         }
-        .confirmationDialog("Supprimer ce contact ?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Supprimer", role: .destructive) { onDelete(contact) }
+        .themedConfirmation(String(localized: "Supprimer ce contact ?"), isPresented: $confirmingDelete) {
+            [
+                MenuAction(title: String(localized: "Supprimer"), role: .destructive, identifier: "confirmDeleteContact") {
+                    onDelete(contact)
+                }
+            ]
         }
     }
 }

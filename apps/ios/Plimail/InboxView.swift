@@ -130,7 +130,6 @@ struct InboxView: View {
     /// The chips of the search screen: they narrow the answers on screen.
     enum SearchFilter: Hashable {
         case all, unread, attachments
-        case account(String)
     }
 
     private struct LoadKey: Equatable {
@@ -253,14 +252,11 @@ struct InboxView: View {
             }
         }
         .onChange(of: scope) { selection = nil }
-        .confirmationDialog(
+        .themedConfirmation(
             String(localized: "Marquer tous les messages de « \(title) » comme lus ?"), isPresented: $confirmingMarkAll,
-            titleVisibility: .visible
+            message: String(localized: "Cela concerne tous les messages du dossier, y compris ceux qui ne sont pas affichés.")
         ) {
-            Button("Tout marquer comme lu") { markAllRead() }.accessibilityIdentifier("confirmMarkAllRead")
-            Button("Annuler", role: .cancel) {}
-        } message: {
-            Text("Cela concerne tous les messages du dossier, y compris ceux qui ne sont pas affichés.")
+            [MenuAction(title: String(localized: "Tout marquer comme lu"), identifier: "confirmMarkAllRead") { markAllRead() }]
         }
         // A firm tap when a long press starts the selection.
         .sensoryFeedback(trigger: selection != nil) { was, now in
@@ -292,12 +288,14 @@ struct InboxView: View {
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("selectAllButton")
                     if !markAllTargets.isEmpty {
-                        Menu {
-                            Button { confirmingMarkAll = true } label: {
-                                Label("Tout marquer comme lu", systemImage: "envelope.open")
-                            }
-                            .accessibilityIdentifier("markAllReadButton")
-                        } label: {
+                        ThemedMenu(actions: {
+                            [
+                                MenuAction(
+                                    title: String(localized: "Tout marquer comme lu"), symbol: "envelope.open",
+                                    identifier: "markAllReadButton"
+                                ) { confirmingMarkAll = true }
+                            ]
+                        }) {
                             Image(systemName: "ellipsis").plimailFont(17).foregroundStyle(Color.info)
                                 .frame(width: 44, height: 44).contentShape(Rectangle())
                         }
@@ -446,28 +444,15 @@ struct InboxView: View {
                 FilterChip(title: String(localized: "Pièces jointes"), selected: searchFilter == .attachments) {
                     searchFilter = .attachments
                 }
-                ForEach(store.accounts) { account in
-                    FilterChip(title: account.name, selected: searchFilter == .account(account.id)) {
-                        searchFilter = .account(account.id)
-                    }
-                }
             }
         }
         .contentMargins(.horizontal, 16, for: .scrollContent)
     }
 
-    /// "Dans : …": the folder open, every folder of its mailbox (the default), or every mailbox.
+    /// "Dans : …": every mailbox, one mailbox (every folder of it), or the folder open. The list on screen decides the
+    /// default: its account, or every mailbox from the unified list.
     private var placeMenu: some View {
         let place = effectivePlace
-        var places: [(SearchPlace, String)] = []
-        if case .mailbox(let mailbox) = scope {
-            places.append((.folder(accountId: mailbox.accountId, path: mailbox.path), String(localized: "Ce dossier : \(mailbox.title)")))
-        }
-        if let id = scopeAccountId {
-            let name = store.account(id)?.name ?? String(localized: "cette boîte mail")
-            places.append((.account(id), String(localized: "Toute la boîte mail \(name)")))
-        }
-        places.append((.everywhere, String(localized: "Toutes les boîtes mail")))
         let title: String =
             switch place {
             case .folder(_, let path):
@@ -475,15 +460,34 @@ struct InboxView: View {
             case .account(let id): store.account(id)?.name ?? String(localized: "Boîte mail")
             case .everywhere: String(localized: "Toutes les boîtes")
             }
-        return Menu {
-            ForEach(places, id: \.0) { option, label in
-                Button {
-                    searchPlace = option
-                } label: {
-                    if option == place { Label(label, systemImage: "checkmark") } else { Text(label) }
-                }
+        return ThemedMenu(sections: {
+            var boxes = [
+                MenuAction(
+                    title: String(localized: "Toutes les boîtes"), symbol: "tray.2", checked: place == .everywhere,
+                    identifier: "searchPlace-all"
+                ) { searchPlace = .everywhere }
+            ]
+            for account in store.accounts {
+                boxes.append(
+                    MenuAction(
+                        title: account.name, subtitle: account.name == account.email ? nil : account.email,
+                        dot: Color(accountHex: account.color) ?? Color.info, checked: place == .account(account.id),
+                        identifier: "searchPlace-\(account.email)"
+                    ) { searchPlace = .account(account.id) })
             }
-        } label: {
+            var sections = [MenuSection(boxes)]
+            if case .mailbox(let mailbox) = scope {
+                let folder = SearchPlace.folder(accountId: mailbox.accountId, path: mailbox.path)
+                sections.append(
+                    MenuSection([
+                        MenuAction(
+                            title: String(localized: "Ce dossier : \(mailbox.title)"), symbol: "folder",
+                            checked: place == folder, identifier: "searchPlace-folder"
+                        ) { searchPlace = folder }
+                    ]))
+            }
+            return sections
+        }) {
             HStack(spacing: 4) {
                 Text("Dans : \(title)").lineLimit(1)
                 Image(systemName: "chevron.down").plimailFont(10, weight: .semibold)
@@ -521,7 +525,6 @@ struct InboxView: View {
         case .all: true
         case .unread: !message.isRead
         case .attachments: message.hasAttachments
-        case .account(let id): message.accountId == id
         }
     }
 
@@ -661,19 +664,22 @@ struct InboxView: View {
             SelectionButton(symbol: "trash", title: String(localized: "Corbeille"), id: "selectionTrash") {
                 removeSelection(.trash)
             }
-            Menu {
+            ThemedMenu(actions: {
                 let allStarred = messages.allSatisfy(\.isStarred)
-                Button { starSelection(!allStarred) } label: {
-                    Label(allStarred ? "Retirer l'étoile" : "Étoile", systemImage: allStarred ? "star.slash" : "star")
-                }
-                .accessibilityIdentifier("selectionStar")
-                Button { removeSelection(inJunk ? .notSpam : .spam) } label: {
-                    Label(inJunk ? "Pas indésirable" : "Indésirable", systemImage: inJunk ? "tray.and.arrow.down" : "xmark.bin")
-                }
-                .accessibilityIdentifier("selectionJunk")
-                Button { labellingSelection = true } label: { Label("Étiquettes…", systemImage: "tag") }
-                    .accessibilityIdentifier("selectionLabels")
-            } label: {
+                return [
+                    MenuAction(
+                        title: allStarred ? String(localized: "Retirer l'étoile") : String(localized: "Étoile"),
+                        symbol: allStarred ? "star.slash" : "star", identifier: "selectionStar"
+                    ) { starSelection(!allStarred) },
+                    MenuAction(
+                        title: inJunk ? String(localized: "Pas indésirable") : String(localized: "Indésirable"),
+                        symbol: inJunk ? "tray.and.arrow.down" : "xmark.bin", identifier: "selectionJunk"
+                    ) { removeSelection(inJunk ? .notSpam : .spam) },
+                    MenuAction(title: String(localized: "Étiquettes…"), symbol: "tag", identifier: "selectionLabels") {
+                        labellingSelection = true
+                    },
+                ]
+            }) {
                 SelectionLabel(symbol: "ellipsis", title: String(localized: "Plus"))
             }
             .accessibilityIdentifier("selectionMore")
@@ -1059,11 +1065,12 @@ struct InboxView: View {
             results = nil
             return
         }
-        results = filtered
+        let place = effectivePlace
+        results = filtered.filter { place.accountId == nil || $0.accountId == place.accountId }
         guard store.sample == nil else { return }
         do {
             try await Task.sleep(for: .milliseconds(350))
-            results = try await store.client.search(text, in: effectivePlace)
+            results = try await store.client.search(text, in: place)
         } catch is CancellationError {
             return
         } catch PlimailError.rejected(let reason, _) where reason == "tooManyRequests" {

@@ -115,14 +115,20 @@ struct ComposeView: View {
         .sheet(isPresented: $choosingTime) {
             SendLaterSheet { date in Task { await schedule(at: date) } }
         }
-        .confirmationDialog("Fermer ce message ?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
-            Button("Enregistrer le brouillon") { Task { await saveAndClose() } }
-            if saved != nil {
-                Button("Supprimer le brouillon", role: .destructive) { Task { await deleteAndClose() } }
-            } else {
-                Button("Abandonner", role: .destructive) { dismiss() }
-            }
-            Button("Continuer l'écriture", role: .cancel) {}
+        .themedConfirmation(
+            String(localized: "Fermer ce message ?"), isPresented: $confirmingDiscard,
+            cancel: String(localized: "Continuer l'écriture")
+        ) {
+            [
+                MenuAction(title: String(localized: "Enregistrer le brouillon"), identifier: "saveDraftAndClose") {
+                    Task { await saveAndClose() }
+                },
+                saved != nil
+                    ? MenuAction(title: String(localized: "Supprimer le brouillon"), role: .destructive, identifier: "deleteDraftAndClose") {
+                        Task { await deleteAndClose() }
+                    }
+                    : MenuAction(title: String(localized: "Abandonner"), role: .destructive, identifier: "discardAndClose") { dismiss() },
+            ]
         }
     }
 
@@ -201,19 +207,16 @@ struct ComposeView: View {
     private var fromRow: some View {
         HStack(spacing: 10) {
             Text("De").plimailFont(15).foregroundStyle(Color.ink2).frame(minWidth: 44, alignment: .leading)
-            Menu {
-                ForEach(store.identities) { identity in
-                    Button {
-                        fromId = identity.id
-                    } label: {
-                        if identity.id == fromId {
-                            Label("\(identity.name) <\(identity.email)>", systemImage: "checkmark")
-                        } else {
-                            Text("\(identity.name) <\(identity.email)>")
-                        }
-                    }
+            ThemedMenu(actions: {
+                store.identities.map { identity in
+                    MenuAction(
+                        title: identity.name.isEmpty ? identity.email : identity.name,
+                        subtitle: identity.name.isEmpty ? nil : identity.email,
+                        dot: store.account(identity.accountId).flatMap { Color(accountHex: $0.color) },
+                        checked: identity.id == sender?.id, identifier: "from-\(identity.email)"
+                    ) { fromId = identity.id }
                 }
-            } label: {
+            }) {
                 HStack {
                     Text(sender?.email ?? "")
                         .plimailFont(15)
@@ -325,6 +328,35 @@ struct ComposeView: View {
     /// The files of the original that go with the message: those that have a chip (an inline image does not).
     private var forwardedChips: [ForwardedPart] { forwarded.filter { $0.contentId == nil } }
 
+    /// "Options": the two switches, ticked when on, sending later, then the templates to insert.
+    private func optionSections() -> [MenuSection] {
+        var sections = [
+            MenuSection([
+                MenuAction(
+                    title: String(localized: "Priorité haute"), symbol: "exclamationmark", checked: highPriority,
+                    identifier: "highPriorityOption"
+                ) { highPriority.toggle() },
+                MenuAction(
+                    title: String(localized: "Demander un accusé de lecture"), symbol: "checkmark.message",
+                    checked: readReceipt, identifier: "readReceiptOption"
+                ) { readReceipt.toggle() },
+                MenuAction(
+                    title: String(localized: "Envoyer plus tard"), symbol: "clock", enabled: !sending && hasRecipient,
+                    identifier: "sendLaterOption"
+                ) { choosingTime = true },
+            ])
+        ]
+        sections.append(
+            MenuSection(
+                String(localized: "Modèles"),
+                templates.isEmpty
+                    ? [MenuAction(title: String(localized: "Aucun modèle"), symbol: "doc.text", enabled: false) {}]
+                    : templates.map { template in
+                        MenuAction(title: template.name, symbol: "doc.text") { insert(template) }
+                    }))
+        return sections
+    }
+
     private var toolbar: some View {
         HStack(spacing: 2) {
             ToolButton(symbol: "paperclip", label: String(localized: "Joindre un fichier")) { importing = true }
@@ -339,23 +371,7 @@ struct ComposeView: View {
                 ToolButton(symbol: "sparkles", label: String(localized: "Assistant")) { assisting = true }
             }
             Spacer()
-            Menu {
-                Toggle("Priorité haute", isOn: $highPriority)
-                Toggle("Demander un accusé de lecture", isOn: $readReceipt)
-                Button("Envoyer plus tard") { choosingTime = true }
-                    .disabled(sending || !hasRecipient)
-                Menu {
-                    if templates.isEmpty {
-                        Text("Aucun modèle")
-                    } else {
-                        ForEach(templates) { template in
-                            Button(template.name) { insert(template) }
-                        }
-                    }
-                } label: {
-                    Label("Modèles", systemImage: "doc.text")
-                }
-            } label: {
+            ThemedMenu(sections: optionSections) {
                 Image(systemName: "ellipsis").plimailFont(19)
                     .foregroundStyle(Color.inkSoft)
                     .frame(width: 44, height: 44)

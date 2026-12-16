@@ -88,7 +88,12 @@ final class AgendaPinchUITests: XCTestCase {
         app.buttons["weekDay-4"].tap()
         sleep(1)
         screenshot("agenda-jour-vendredi")
-        app.buttons["todayButton"].tap()
+        // "Aujourd'hui" shows only while today is off screen: not when the fourth day is today.
+        let today = app.buttons["todayButton"]
+        if today.waitForExistence(timeout: 2) {
+            today.tap()
+            XCTAssertTrue(today.waitForDisappearance(timeout: 5), "back on today, the button goes")
+        }
         sleep(1)
         screenshot("agenda-jour")
         // The day ends at 24:00: scrolled to the end, the last hour sits just above the bar.

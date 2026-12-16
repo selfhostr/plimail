@@ -133,8 +133,10 @@ struct SettingsView: View {
         .fullScreenCover(isPresented: $connectingComputer) {
             ConnectComputerFlow(server: store.client.serverURL)
         }
-        .confirmationDialog("Se déconnecter de Plimail ?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
-            Button("Se déconnecter", role: .destructive) { Task { await model.signOut() } }
+        .themedConfirmation(String(localized: "Se déconnecter de Plimail ?"), isPresented: $confirmingSignOut) {
+            [MenuAction(title: String(localized: "Se déconnecter"), role: .destructive, identifier: "confirmSignOut") {
+                Task { await model.signOut() }
+            }]
         }
     }
 

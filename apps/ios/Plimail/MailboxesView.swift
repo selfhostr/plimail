@@ -116,25 +116,28 @@ struct MailboxesSheet: View {
         } message: {
             if naming?.rename == nil { Text("Pour créer plusieurs niveaux d'un coup, séparez-les par une barre oblique : Projets/2027.") }
         }
-        .confirmationDialog(
+        .themedConfirmation(
             deleteTitle, isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-            titleVisibility: .visible
+            message: deleteMessage
         ) {
-            Button("Supprimer le dossier", role: .destructive) { Task { await confirmDelete() } }
-            Button("Annuler", role: .cancel) {}
-        } message: {
-            Text(deleteMessage)
+            let folder = deleting
+            return [
+                MenuAction(title: String(localized: "Supprimer le dossier"), role: .destructive, identifier: "confirmDeleteFolder") {
+                    if let folder { Task { await confirmDelete(folder) } }
+                }
+            ]
         }
-        .confirmationDialog(
+        .themedConfirmation(
             String(localized: "Marquer tous les messages de « \(markingRead?.title ?? "") » comme lus ?"),
             isPresented: Binding(get: { markingRead != nil }, set: { if !$0 { markingRead = nil } }),
-            titleVisibility: .visible
+            message: String(localized: "Cela concerne tous les messages du dossier, y compris ceux qui ne sont pas affichés.")
         ) {
-            Button("Tout marquer comme lu") { Task { await confirmMarkAllRead() } }
-                .accessibilityIdentifier("confirmMarkAllRead")
-            Button("Annuler", role: .cancel) {}
-        } message: {
-            Text("Cela concerne tous les messages du dossier, y compris ceux qui ne sont pas affichés.")
+            let folder = markingRead
+            return [
+                MenuAction(title: String(localized: "Tout marquer comme lu"), identifier: "confirmMarkAllRead") {
+                    if let folder { Task { await confirmMarkAllRead(folder) } }
+                }
+            ]
         }
         .sheet(item: $moving) { folder in
             MoveFolderSheet(folder: folder, list: mailboxes[folder.accountId] ?? [], email: store.account(folder.accountId)?.email ?? "") {
@@ -238,22 +241,32 @@ struct MailboxesSheet: View {
                     selected: scope == .mailbox(mailbox), identifier: "mailbox-\(account.name)-\(mailbox.path)",
                     quiet: true
                 ) { choose(.mailbox(mailbox)) }
-                .contextMenu {
-                    Button { markingRead = mailbox } label: { Label("Tout marquer comme lu…", systemImage: "envelope.open") }
-                        .accessibilityIdentifier("markAllRead-\(mailbox.path)")
-                    Button { ask(NameRequest(accountId: account.id, parent: mailbox)) } label: {
-                        Label("Nouveau sous-dossier", systemImage: "folder.badge.plus")
-                    }
+                .themedContextMenu {
+                    var first = [
+                        MenuAction(
+                            title: String(localized: "Tout marquer comme lu…"), symbol: "envelope.open",
+                            identifier: "markAllRead-\(mailbox.path)"
+                        ) { markingRead = mailbox },
+                        MenuAction(title: String(localized: "Nouveau sous-dossier"), symbol: "folder.badge.plus") {
+                            ask(NameRequest(accountId: account.id, parent: mailbox))
+                        },
+                    ]
                     // INBOX and the special folders keep their place and their name: only the others can change.
-                    if FolderRules.isOwn(mailbox) {
-                        Button { ask(NameRequest(accountId: account.id, rename: mailbox)) } label: {
-                            Label("Renommer", systemImage: "pencil")
-                        }
-                        Button { moving = mailbox } label: { Label("Déplacer vers…", systemImage: "folder") }
-                        Button(role: .destructive) { deleting = mailbox } label: {
-                            Label("Supprimer le dossier…", systemImage: "trash")
-                        }
-                    }
+                    guard FolderRules.isOwn(mailbox) else { return [MenuSection(mailbox.title, first)] }
+                    first += [
+                        MenuAction(title: String(localized: "Renommer"), symbol: "pencil") {
+                            ask(NameRequest(accountId: account.id, rename: mailbox))
+                        },
+                        MenuAction(title: String(localized: "Déplacer vers…"), symbol: "folder") { moving = mailbox },
+                    ]
+                    return [
+                        MenuSection(mailbox.title, first),
+                        MenuSection([
+                            MenuAction(title: String(localized: "Supprimer le dossier…"), symbol: "trash", role: .destructive) {
+                                deleting = mailbox
+                            }
+                        ]),
+                    ]
                 }
             }
             if !hidden.isEmpty {
@@ -355,8 +368,7 @@ struct MailboxesSheet: View {
         }
     }
 
-    private func confirmMarkAllRead() async {
-        guard let folder = markingRead else { return }
+    private func confirmMarkAllRead(_ folder: Mailbox) async {
         markingRead = nil
         guard store.requireOnline() else { return }
         let store = self.store
@@ -374,8 +386,7 @@ struct MailboxesSheet: View {
         }
     }
 
-    private func confirmDelete() async {
-        guard let folder = deleting else { return }
+    private func confirmDelete(_ folder: Mailbox) async {
         let store = self.store
         do {
             try await store.client.deleteFolder(accountId: folder.accountId, path: folder.path)
@@ -492,8 +503,10 @@ private struct MenuRow: View {
     var quiet = false
     let action: () -> Void
 
+    // A tap gesture rather than a Button: a Button would also fire at the end of the long press that opens the
+    // folder's menu (themedContextMenu).
     var body: some View {
-        Button(action: action) {
+        Group {
             HStack(spacing: 12) {
                 if let symbol {
                     Image(systemName: symbol).plimailFont(17)
@@ -511,8 +524,10 @@ private struct MenuRow: View {
             .padding(.horizontal, 8)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .onTapGesture(perform: action)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { action() }
         .accessibilityIdentifier(identifier)
     }
 }

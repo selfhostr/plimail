@@ -135,11 +135,13 @@ struct AccountFormView: View {
             }
         }
         .tint(Color.ink)
-        .confirmationDialog(
-            "Supprimer ce compte de Plimail ? Ses messages enregistrés ici seront effacés ; ceux du serveur restent.",
-            isPresented: $confirmingDelete, titleVisibility: .visible
+        .themedConfirmation(
+            String(localized: "Supprimer ce compte de Plimail ?"), isPresented: $confirmingDelete,
+            message: String(localized: "Ses messages enregistrés ici seront effacés ; ceux du serveur restent.")
         ) {
-            Button("Supprimer le compte", role: .destructive) { Task { await remove() } }
+            [MenuAction(title: String(localized: "Supprimer le compte"), role: .destructive, identifier: "confirmDeleteAccount") {
+                Task { await remove() }
+            }]
         }
     }
 
@@ -582,8 +584,10 @@ private struct RuleEditor: View {
             }
         }
         .tint(Color.ink)
-        .confirmationDialog("Supprimer cette règle ?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Supprimer la règle", role: .destructive) { Task { await remove() } }
+        .themedConfirmation(String(localized: "Supprimer cette règle ?"), isPresented: $confirmingDelete) {
+            [MenuAction(title: String(localized: "Supprimer la règle"), role: .destructive, identifier: "confirmDeleteRule") {
+                Task { await remove() }
+            }]
         }
     }
 
@@ -676,14 +680,15 @@ struct LabelsView: View {
                 await save(saved)
             }
         }
-        .confirmationDialog(
-            "Supprimer cette étiquette ? Elle est retirée de tous les messages.",
+        .themedConfirmation(
+            String(localized: "Supprimer cette étiquette ?"),
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-            titleVisibility: .visible
+            message: String(localized: "Elle est retirée de tous les messages.")
         ) {
-            Button("Supprimer l'étiquette", role: .destructive) {
-                if let label = removing { Task { await remove(label) } }
-            }
+            let label = removing
+            return [MenuAction(title: String(localized: "Supprimer l'étiquette"), role: .destructive, identifier: "confirmDeleteLabel") {
+                if let label { Task { await remove(label) } }
+            }]
         }
     }
 

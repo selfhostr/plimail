@@ -206,6 +206,40 @@ describe('openManageSieve', () => {
     expect(err).toMatchObject({ code: 'auth_failed', serverCode: 'AUTH-TOO-WEAK' });
   });
 
+  it('cancels a SASL continuation at once instead of waiting for the deadline', async () => {
+    const f = await fake({
+      handler: (cmd) => {
+        if (cmd.startsWith('AUTHENTICATE')) return '""\r\n';
+        if (cmd === '"*"') return 'NO "Authentication aborted"\r\n';
+        return undefined;
+      },
+    });
+    const t0 = Date.now();
+    const err = await openManageSieve(base(f.port, { timeoutMs: 5000 })).catch((e) => e);
+    expect(err).toMatchObject({ code: 'auth_failed' });
+    expect(Date.now() - t0).toBeLessThan(2500);
+    expect(f.commands.map((c) => c.cmd)).toContain('"*"');
+  });
+
+  it('works with a server older than RFC 5804: no VERSION, no CAPABILITY, no CHECKSCRIPT', async () => {
+    const old = CAPS_TLS.replace('"VERSION" "1.0"\r\n', '');
+    const f = await fake({
+      implicit: true,
+      greeting: old,
+      handler: (cmd) => (cmd === 'CAPABILITY' ? 'NO "Unknown command"\r\n' : undefined),
+    });
+    const s = await openManageSieve(base(f.port, { tls: 'implicit' }));
+    expect(s.capabilities).toMatchObject({ version: null, sieve: ['fileinto', 'vacation'] });
+    expect(s.canCheckScript).toBe(false);
+    await s.logout();
+    // a server with VERSION that refuses CAPABILITY is still an error
+    const g = await fake({
+      implicit: true,
+      handler: (cmd) => (cmd === 'CAPABILITY' ? 'NO "Unknown command"\r\n' : undefined),
+    });
+    expect(await codeOf(openManageSieve(base(g.port, { tls: 'implicit' })))).toBe('rejected');
+  });
+
   it('reports no SASL PLAIN', async () => {
     const f = await fake({ greeting: CAPS_PLAIN.replace('"STARTTLS"\r\n', '') });
     expect(

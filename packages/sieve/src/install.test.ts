@@ -28,11 +28,25 @@ const filters: SieveFilters = {
 };
 
 // A server's scripts in memory, with the calls made to it.
-function fakeServer(scripts: Record<string, string>, active: string | null, extensions = EXT) {
+function fakeServer(
+  scripts: Record<string, string>,
+  active: string | null,
+  extensions = EXT,
+  opts: { version?: string | null; space?: 'yes' | 'quota' | 'unknown' } = {},
+) {
   const calls: string[] = [];
   let current = active;
+  const version = opts.version === undefined ? '1.0' : opts.version;
   const session = {
-    capabilities: { sieve: extensions },
+    capabilities: { sieve: extensions, version, maxRedirects: null },
+    get canCheckScript() {
+      return version !== null;
+    },
+    async haveSpace(name: string, size: number) {
+      calls.push(`space ${name} ${size}`);
+      if (opts.space === 'unknown') throw new SieveError('rejected', 'Unknown command');
+      return opts.space !== 'quota';
+    },
     async listScripts() {
       return Object.keys(scripts).map((name) => ({ name, active: name === current }));
     },
@@ -121,14 +135,57 @@ describe('saveFilters', () => {
   it("includes its script in the user's active one, written after its own", async () => {
     const f = fakeServer({ mine: MINE }, 'mine');
     expect(await saveFilters(f.session, filters)).toEqual({ placement: 'included', active: 'mine' });
-    expect(f.calls.filter((c) => !c.startsWith('check'))).toEqual(['put plimail', 'put mine']);
+    expect(f.calls.filter((c) => c.startsWith('put'))).toEqual(['put plimail', 'put mine']);
     expect(f.scripts.mine).toBe(addInclude(MINE));
     expect(f.active()).toBe('mine');
     // the next save leaves the user's script alone
     f.calls.length = 0;
     await saveFilters(f.session, { rules: [], vacation: null });
-    expect(f.calls.filter((c) => !c.startsWith('check'))).toEqual(['put plimail']);
+    expect(f.calls.filter((c) => c.startsWith('put'))).toEqual(['put plimail']);
     expect(f.scripts.mine).toBe(addInclude(MINE));
+  });
+
+  it('ends a stopping rule with return, so an including script still runs after it', async () => {
+    const f = fakeServer({ mine: MINE }, 'mine');
+    await saveFilters(f.session, filters);
+    const own = f.scripts.plimail ?? '';
+    expect(own).toContain('require ["fileinto", "include"];');
+    expect(own).toContain('  return;\r\n');
+    expect(own).not.toContain('stop;');
+    // without include on the server the script can only be the active one: stop stays
+    const g = fakeServer({}, null, ['fileinto']);
+    await saveFilters(g.session, filters);
+    expect(g.scripts.plimail).toContain('  stop;\r\n');
+    expect(g.scripts.plimail).not.toContain('include');
+  });
+
+  it('skips CHECKSCRIPT on a server older than RFC 5804 and lets PUTSCRIPT check', async () => {
+    const f = fakeServer({ mine: MINE }, 'mine', EXT, { version: null });
+    await saveFilters(f.session, filters);
+    expect(f.calls.filter((c) => c.startsWith('check'))).toEqual([]);
+    expect(f.calls.filter((c) => c.startsWith('put'))).toEqual(['put plimail', 'put mine']);
+  });
+
+  it('writes nothing when either script would not fit the quota', async () => {
+    const f = fakeServer({ mine: MINE }, 'mine', EXT, { space: 'quota' });
+    await expect(saveFilters(f.session, filters)).rejects.toMatchObject({
+      code: 'rejected',
+      serverCode: 'QUOTA',
+    });
+    expect(f.calls.filter((c) => c.startsWith('put'))).toEqual([]);
+    expect(f.scripts).toEqual({ mine: MINE });
+    const content = generateScript(filters, { extensions: EXT });
+    const g = fakeServer({ mine: MINE }, 'mine');
+    await saveFilters(g.session, filters);
+    expect(g.calls.filter((c) => c.startsWith('space'))).toEqual([
+      `space plimail ${Buffer.byteLength(content)}`,
+      `space mine ${Buffer.byteLength(addInclude(MINE))}`,
+    ]);
+  });
+
+  it('saves anyway when the server does not answer HAVESPACE', async () => {
+    const f = fakeServer({}, null, EXT, { space: 'unknown' });
+    expect(await saveFilters(f.session, filters)).toEqual({ placement: 'active', active: PLIMAIL_SCRIPT });
   });
 
   it('writes nothing when the server cannot include it next to an active script', async () => {

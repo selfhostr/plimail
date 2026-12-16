@@ -4,7 +4,8 @@
 // - `plimail` is active, or the active script already includes it: nothing to do;
 // - the user's script is active and the server has `include` (RFC 6609): two lines go after its
 //   leading `require`s, `require "include";` and `include :personal "plimail";`. The rest of it is
-//   kept byte for byte, and Plimail's rules run first;
+//   kept byte for byte, and Plimail's rules run first. A rule of Plimail's that stops ends with
+//   `return` there (see generate.ts), so the user's script still runs after it;
 // - otherwise the save stops with `active_conflict`, before anything is written, naming the
 //   active script: the user chooses (activate Plimail's script, or add the include by hand).
 import type { ManageSieveSession } from './client.ts';
@@ -89,6 +90,28 @@ export type FiltersOnServer = ScriptRead & {
   canInclude: boolean;
 };
 
+// CHECKSCRIPT came with RFC 5804, which servers announce with VERSION; an older one answers it with
+// NO. PUTSCRIPT checks the script anyway, so nothing invalid is stored without it.
+async function check(session: ManageSieveSession, content: string): Promise<void> {
+  if (session.canCheckScript) await session.checkScript(content);
+}
+
+// HAVESPACE first, so a full quota stops the save before anything is written (the include case
+// writes two scripts). A server that does not answer it is let through: PUTSCRIPT still says QUOTA.
+async function ensureSpace(session: ManageSieveSession, name: string, content: string): Promise<void> {
+  let fits = true;
+  try {
+    fits = await session.haveSpace(name, Buffer.byteLength(content, 'utf8'));
+  } catch (err) {
+    if (!(err instanceof SieveError) || err.code !== 'rejected') throw err;
+  }
+  if (!fits) {
+    throw new SieveError('rejected', `There is no room on the server for the script "${name}"`, {
+      serverCode: 'QUOTA',
+    });
+  }
+}
+
 async function getOrNull(session: ManageSieveSession, name: string): Promise<string | null> {
   try {
     return await session.getScript(name);
@@ -139,8 +162,8 @@ export async function saveFilters(
   filters: SieveFilters,
   opts: { force?: boolean } = {},
 ): Promise<{ placement: 'active' | 'included'; active: string }> {
-  const extensions = session.capabilities.sieve;
-  const content = generateScript(filters, { extensions });
+  const { sieve: extensions, maxRedirects } = session.capabilities;
+  const content = generateScript(filters, { extensions, maxRedirects });
   const { own, active } = await snapshot(session);
   if (readScript(own).status === 'edited' && !opts.force) {
     throw new SieveScriptError('managed_edited', "Plimail's script was edited by hand");
@@ -153,11 +176,13 @@ export async function saveFilters(
       { active: plan.active },
     );
   }
-  await session.checkScript(content);
+  await check(session, content);
+  await ensureSpace(session, PLIMAIL_SCRIPT, content);
+  if (plan.kind === 'include') await ensureSpace(session, plan.active, plan.content);
   await session.putScript(PLIMAIL_SCRIPT, content);
   if (plan.kind === 'include') {
     // checked only now: the include needs Plimail's script to exist
-    await session.checkScript(plan.content);
+    await check(session, plan.content);
     await session.putScript(plan.active, plan.content);
   }
   if (plan.kind === 'activate') await session.setActive(PLIMAIL_SCRIPT);

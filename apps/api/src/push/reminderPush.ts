@@ -155,7 +155,9 @@ export class ReminderPusher {
     if (pushDisabled(this.deps.env ?? process.env)) return { sent: 0, skipped: true };
     const nowMs = (this.deps.now ?? Date.now)();
     const fromMs = nowMs - REMINDER_CATCH_UP_MS;
-    const devices = mobile ? sql<boolean>` OR EXISTS (SELECT 1 FROM push_devices d WHERE d.user_id = e.user_id)` : sql``;
+    const devices = mobile
+      ? sql<boolean>` OR EXISTS (SELECT 1 FROM push_devices d WHERE d.user_id = e.user_id)`
+      : sql``;
     const { rows } = await sql<{ id: string; user_id: string; ical: string }>`
       SELECT e.id, e.user_id, e.ical
       FROM calendar_events e
@@ -170,9 +172,9 @@ export class ReminderPusher {
     const zones = new Map<string, string | null>();
     const zoneOf = async (userId: string) => {
       if (!zones.has(userId)) {
-        const r = await sql<{ tz: unknown }>`SELECT preferences->'calendarTimezone' AS tz FROM users WHERE id = ${userId}`.execute(
-          db,
-        );
+        const r = await sql<{
+          tz: unknown;
+        }>`SELECT preferences->'calendarTimezone' AS tz FROM users WHERE id = ${userId}`.execute(db);
         const tz = r.rows[0]?.tz;
         zones.set(userId, typeof tz === 'string' && tz.length < 100 ? tz : null);
       }

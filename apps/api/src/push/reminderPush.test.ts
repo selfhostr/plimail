@@ -55,13 +55,23 @@ describe('the reminder push', () => {
       )
     ).rows[0]?.id;
     if (withSubscription)
-      await q("INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES ($1, 'https://p.test/1', 'k', 'a')", [user]);
+      await q(
+        "INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES ($1, 'https://p.test/1', 'k', 'a')",
+        [user],
+      );
     let n = 0;
     const add = async (ical: string, rangeStart: number, rangeEnd: number | null) =>
       (
         await q(
           'INSERT INTO calendar_events (calendar_id, user_id, href, ical, range_start, range_end) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
-          [cal, user, `e${n++}.ics`, ical, new Date(rangeStart), rangeEnd === null ? null : new Date(rangeEnd)],
+          [
+            cal,
+            user,
+            `e${n++}.ics`,
+            ical,
+            new Date(rangeStart),
+            rangeEnd === null ? null : new Date(rangeEnd),
+          ],
         )
       ).rows[0]?.id as string;
     const sent: { userId: string; payload: ReminderPayload }[] = [];
@@ -76,7 +86,17 @@ describe('the reminder push', () => {
         now: () => clock,
         ...over,
       });
-    return { q, user, add, sent, mobile, make, setClock: (ms: number) => void (clock = ms) };
+    return {
+      q,
+      user,
+      add,
+      sent,
+      mobile,
+      make,
+      setClock: (ms: number) => {
+        clock = ms;
+      },
+    };
   }
 
   it('sends a reminder that came due, once, even from a second process or after a restart', async () => {
@@ -206,8 +226,12 @@ describe('the payload', () => {
   };
 
   it('opens the agenda on the day of the event in the user zone', () => {
-    expect(reminderPayload(due, Date.parse(due.at), 'Pacific/Auckland').url).toBe('/calendar?view=day&week=2026-12-17&open=e');
-    expect(reminderPayload(due, Date.parse(due.at), null).url).toBe('/calendar?view=day&week=2026-12-16&open=e');
+    expect(reminderPayload(due, Date.parse(due.at), 'Pacific/Auckland').url).toBe(
+      '/calendar?view=day&week=2026-12-17&open=e',
+    );
+    expect(reminderPayload(due, Date.parse(due.at), null).url).toBe(
+      '/calendar?view=day&week=2026-12-16&open=e',
+    );
   });
 
   it('cuts a very long title', () => {

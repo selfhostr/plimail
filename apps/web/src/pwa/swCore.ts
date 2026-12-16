@@ -151,11 +151,7 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== 
  * The notification for a push. The sender and the subject are all it shows; with `hideContent` neither is, only
  * that something arrived. A tag per message means the same message never shows twice.
  */
-export function cardFor(
-  data: PushData,
-  prefs: NotifyPrefs,
-  ctx: { now?: Date; locale?: string } = {},
-): Card {
+export function cardFor(data: PushData, prefs: NotifyPrefs, ctx: { now?: Date; locale?: string } = {}): Card {
   if (data.kind === 'reminder') return reminderCard(data, prefs, ctx.now ?? new Date(), ctx.locale);
   const messageId = str(data.messageId);
   const body = str(data.body) ?? '';
@@ -184,11 +180,15 @@ export function cardFor(
 
 /** "in 15 minutes (9:15 AM)", "tomorrow, 9:00", "started 5 minutes ago": from the start, in the browser's language and zone. */
 export function reminderWhen(data: PushData, now: Date, locale?: string): string | undefined {
-  const startMs = typeof data.start === 'string' ? Date.parse(data.allDay === true ? `${data.start.slice(0, 10)}T00:00:00` : data.start) : Number.NaN;
+  const startMs =
+    typeof data.start === 'string'
+      ? Date.parse(data.allDay === true ? `${data.start.slice(0, 10)}T00:00:00` : data.start)
+      : Number.NaN;
   if (!Number.isFinite(startMs)) return undefined;
   const start = new Date(startMs);
   const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
-  const clock = (d: Date) => new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(d);
+  const clock = (d: Date) =>
+    new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(d);
   const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((dayStart(start) - dayStart(now)) / 86_400_000);
   if (data.allDay === true) {

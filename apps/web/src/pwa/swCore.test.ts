@@ -216,7 +216,11 @@ describe('a calendar reminder', () => {
   };
 
   it('shows the title, the time left and the place, and opens the agenda on the event', () => {
-    const card = cardFor({ ...base, start: at(8, 15), allDay: false }, { hideContent: false }, { now, locale: 'en' });
+    const card = cardFor(
+      { ...base, start: at(8, 15), allDay: false },
+      { hideContent: false },
+      { now, locale: 'en' },
+    );
     expect(card.title).toBe('Standup');
     expect(card.options.body).toMatch(/^in 15 minutes \(.*\) - Room 4$/);
     expect(card.options.tag).toBe('reminder:ev1||123');
@@ -224,12 +228,28 @@ describe('a calendar reminder', () => {
   });
 
   it('says tomorrow with the hour, and now for an event that starts', () => {
-    expect(cardFor({ ...base, location: null, start: at(9, 0, 17), allDay: false }, { hideContent: false }, { now, locale: 'en' }).options.body).toMatch(/^tomorrow, /);
-    expect(cardFor({ ...base, location: null, start: at(8, 0), allDay: false }, { hideContent: false }, { now, locale: 'en' }).options.body).toBe('now');
+    expect(
+      cardFor(
+        { ...base, location: null, start: at(9, 0, 17), allDay: false },
+        { hideContent: false },
+        { now, locale: 'en' },
+      ).options.body,
+    ).toMatch(/^tomorrow, /);
+    expect(
+      cardFor(
+        { ...base, location: null, start: at(8, 0), allDay: false },
+        { hideContent: false },
+        { now, locale: 'en' },
+      ).options.body,
+    ).toBe('now');
   });
 
   it('hides the event with the content preference and is not the new mail card', () => {
-    const card = cardFor({ ...base, start: at(8, 15), allDay: false }, { hideContent: true }, { now, locale: 'en' });
+    const card = cardFor(
+      { ...base, start: at(8, 15), allDay: false },
+      { hideContent: true },
+      { now, locale: 'en' },
+    );
     expect(card.title).toBe('Plimail');
     expect(card.options.body).not.toContain('Room');
   });

@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.core.network.bodyOrThrow
+import io.selfhostr.plimail.core.ui.TimeFormatStore
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
@@ -74,27 +75,8 @@ abstract class AppearanceModule {
     abstract fun appearanceStore(store: SharedPreferencesAppearanceStore): AppearanceStore
 }
 
-/**
- * The clock of the times shown (`timeFormat` of the preferences, kept in the account as on the web): the
- * phone's, 24 or 12 hours. [wire] is the API's value; missing or unknown is [Auto].
- */
-enum class TimeFormat(val wire: String) {
-    Auto("auto"),
-    TwelveHour("12"),
-    TwentyFourHour("24"),
-    ;
-
-    /** 14:30 as this clock writes it; [phone24] is the phone's own setting, for [Auto]. */
-    fun example(phone24: Boolean): String = when (this) {
-        TwentyFourHour -> "14:30"
-        TwelveHour -> "2:30 PM"
-        Auto -> if (phone24) "14:30" else "2:30 PM"
-    }
-
-    companion object {
-        fun of(wire: String?): TimeFormat = entries.firstOrNull { it.wire == wire } ?: Auto
-    }
-}
+/** The clock of the times shown, in the account; shared with Mail and Agenda by `core:ui`. */
+typealias TimeFormat = io.selfhostr.plimail.core.ui.TimeFormat
 
 data class AppearanceUiState(
     val mode: ThemeMode = ThemeMode.System,
@@ -105,7 +87,12 @@ data class AppearanceUiState(
 
 /** Apparence: the theme (on this phone) and the time format (in the account, `auth.patchPreferences`). */
 @HiltViewModel
-class AppearanceViewModel @Inject constructor(private val store: AppearanceStore, private val api: AuthApi) : ViewModel() {
+class AppearanceViewModel @Inject constructor(
+    private val store: AppearanceStore,
+    private val api: AuthApi,
+    /** What Mail and Agenda follow: set from the server's answer and from each choice. */
+    private val clock: TimeFormatStore,
+) : ViewModel() {
     private val _state = MutableStateFlow(AppearanceUiState(mode = store.mode.value))
     val state: StateFlow<AppearanceUiState> = _state.asStateFlow()
 
@@ -113,7 +100,11 @@ class AppearanceViewModel @Inject constructor(private val store: AppearanceStore
         viewModelScope.launch { store.mode.collect { m -> _state.update { it.copy(mode = m) } } }
         viewModelScope.launch {
             attempt(SettingsError.Load) { api.authGetPreferences().bodyOrThrow().timeFormat?.value }
-                .onSuccess { wire -> _state.update { it.copy(timeFormat = TimeFormat.of(wire)) } }
+                .onSuccess { wire ->
+                    val format = TimeFormat.of(wire)
+                    clock.set(format)
+                    _state.update { it.copy(timeFormat = format) }
+                }
                 .onFailure { e -> _state.update { it.copy(error = e.settingsError) } }
         }
     }
@@ -125,9 +116,13 @@ class AppearanceViewModel @Inject constructor(private val store: AppearanceStore
         val before = _state.value.timeFormat ?: return
         if (before == format) return
         _state.update { it.copy(timeFormat = format, error = null) }
+        clock.set(format)
         viewModelScope.launch {
             attempt(SettingsError.Save) { api.authPatchPreferences(mapOf("timeFormat" to JsonPrimitive(format.wire))).bodyOrThrow() }
-                .onFailure { e -> _state.update { it.copy(timeFormat = before, error = e.settingsError) } }
+                .onFailure { e ->
+                    clock.set(before)
+                    _state.update { it.copy(timeFormat = before, error = e.settingsError) }
+                }
         }
     }
 }

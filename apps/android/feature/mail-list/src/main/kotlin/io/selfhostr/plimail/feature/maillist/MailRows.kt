@@ -1,6 +1,8 @@
 package io.selfhostr.plimail.feature.maillist
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import io.selfhostr.plimail.core.ui.clockText
+import io.selfhostr.plimail.core.ui.uses24Hour
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -297,7 +299,11 @@ internal fun ListToast(text: String, modifier: Modifier = Modifier, isError: Boo
 
 @Composable
 internal fun timeText(time: ListTime): String = when (time) {
-    is ListTime.Clock -> time.text
+    // Kept in 24 hours by the list; written in the user's clock (Réglages > Apparence > Format de l'heure).
+    is ListTime.Clock -> {
+        val h24 = uses24Hour()
+        if (h24) time.text else runCatching { clockText(java.time.LocalTime.parse(time.text), h24) }.getOrDefault(time.text)
+    }
     ListTime.Yesterday -> stringResource(R.string.mail_yesterday)
     is ListTime.Day -> time.text
     ListTime.Unknown -> ""

@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.agenda
 
+import io.selfhostr.plimail.core.ui.uses24Hour
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -92,7 +93,7 @@ private fun InvitationCard(state: AgendaUiState, invitation: PendingInvitation, 
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(invitation.whenLabel(state.zone, stringResource(R.string.agenda_all_day)), fontSize = FontSize.md, color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(invitation.whenLabel(state.zone, stringResource(R.string.agenda_all_day), uses24Hour()), fontSize = FontSize.md, color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
         invitation.location?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = FontSize.md, color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         val organizer = invitation.organizer.name?.takeIf { it.isNotBlank() } ?: invitation.organizer.email
         if (organizer != null) Text(stringResource(R.string.invitations_from, organizer), fontSize = FontSize.md, color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)

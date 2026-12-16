@@ -4,7 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.api.endpoints.CalendarApi
+import io.selfhostr.plimail.api.models.CalendarAnswerShareRequest
 import io.selfhostr.plimail.api.models.CalendarDeleteEventRequest
+import io.selfhostr.plimail.api.models.CalendarSubscribeIcsRequest
 import io.selfhostr.plimail.api.models.CalendarReplyEventRequest
 import io.selfhostr.plimail.api.models.CalendarReplyInvitationRequest
 import io.selfhostr.plimail.api.models.CalendarSetEventRemindersRequest
@@ -17,6 +19,7 @@ import io.selfhostr.plimail.api.models.PendingInvitation
 import io.selfhostr.plimail.api.models.Reminder
 import io.selfhostr.plimail.api.models.ReminderAbsolute
 import io.selfhostr.plimail.api.models.ReminderRelative
+import io.selfhostr.plimail.api.models.SharedWithMe
 import io.selfhostr.plimail.api.models.UpdateEventBody
 import io.selfhostr.plimail.api.models.UpdateEventBodyRecurrence
 import io.selfhostr.plimail.core.network.ApiException
@@ -52,7 +55,7 @@ class AgendaViewModel @Inject constructor(
 ) : ViewModel() {
     private val _state = MutableStateFlow(
         clock.now().let {
-            AgendaUiState(today = it.toLocalDate(), zone = it.zone, view = viewStore.view, now = it.toLocalDateTime(), later = laterKeys(it.toInstant().toEpochMilli()))
+            AgendaUiState(today = it.toLocalDate(), zone = it.zone, view = viewStore.view, now = it.toLocalDateTime())
         },
     )
     val state: StateFlow<AgendaUiState> = _state.asStateFlow()
@@ -278,11 +281,13 @@ class AgendaViewModel @Inject constructor(
         }
     }
 
-    /** "Plus tard": off the bell's count for a day, still in its list. */
-    fun later(invitation: PendingInvitation) {
-        val until = clock.now().toInstant().toEpochMilli() + LaterMillis
-        viewStore.later = viewStore.later + (invitation.key to until)
-        _state.update { it.copy(later = it.later + invitation.key) }
+    /**
+     * "Plus tard", as iOS 0.1.17: the invitation stays open and counted (the bell counts what waits for an answer),
+     * the sheet closes. A put-off kept by an older version is forgotten.
+     */
+    fun later(@Suppress("UNUSED_PARAMETER") invitation: PendingInvitation) {
+        if (viewStore.later.isNotEmpty()) viewStore.later = emptyMap()
+        _state.update { it.copy(later = emptySet(), showInvitations = false) }
     }
 
     private fun forgetLater(key: String) {
@@ -290,16 +295,75 @@ class AgendaViewModel @Inject constructor(
         _state.update { it.copy(later = it.later - key) }
     }
 
-    /** The invitations still put off at [now]; the others are dropped from the store. */
-    private fun laterKeys(now: Long): Set<String> {
-        val kept = viewStore.later.filterValues { it > now }
-        if (kept.size != viewStore.later.size) viewStore.later = kept
-        return kept.keys
-    }
-
     // ---- Calendars --------------------------------------------------------------------------------------
 
-    fun showCalendars(show: Boolean) = _state.update { it.copy(showCalendars = show) }
+    /** iOS `AgendaCalendarsSheet`: opening it reads the shares too (the ones to accept, the ones followed). */
+    fun showCalendars(show: Boolean) {
+        _state.update { it.copy(showCalendars = show) }
+        if (show) viewModelScope.launch { calendarWrite { reloadCalendars() } }
+    }
+
+    /** "S'abonner à un agenda…": a `.ics` address (`https://` or `webcal://`); the server names it after the feed. */
+    fun subscribe(url: String) {
+        val address = url.trim()
+        if (address.isEmpty()) return
+        viewModelScope.launch {
+            calendarWrite {
+                api.calendarSubscribeIcs(CalendarSubscribeIcsRequest(url = address)).bodyOrThrow()
+                reloadCalendars()
+            }
+        }
+    }
+
+    /** "Se désabonner" of a subscription by `.ics` address. */
+    fun unsubscribe(id: String) {
+        viewModelScope.launch {
+            calendarWrite {
+                api.calendarDeleteCalendar(id).bodyOrThrow()
+                reloadCalendars()
+            }
+        }
+    }
+
+    /** "Accepter" or "Refuser" a calendar someone shares. */
+    fun answerShare(share: SharedWithMe, accept: Boolean) {
+        viewModelScope.launch {
+            calendarWrite {
+                api.calendarAnswerShare(share.id, CalendarAnswerShareRequest(accept = accept)).bodyOrThrow()
+                reloadCalendars()
+            }
+        }
+    }
+
+    /** "Ne plus suivre" a calendar someone shares: the owner keeps it. */
+    fun leaveShare(share: SharedWithMe) {
+        viewModelScope.launch {
+            calendarWrite {
+                api.calendarLeaveShare(share.id).bodyOrThrow()
+                reloadCalendars()
+            }
+        }
+    }
+
+    /** The calendars and the shares again, then the events of what changed. */
+    private suspend fun reloadCalendars() {
+        val shares = api.calendarListSharedWithMe().bodyOrThrow().calendars
+        val calendars = api.calendarListCalendars().bodyOrThrow()
+        val changed = calendars != _state.value.calendars
+        _state.update { it.copy(shares = shares, calendars = calendars) }
+        if (changed) fetchEvents()
+    }
+
+    private suspend fun calendarWrite(block: suspend () -> Unit) {
+        try {
+            _state.update { it.copy(error = null) }
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _state.update { it.copy(error = writeError(e)) }
+        }
+    }
 
     /** Shows or hides a calendar: the server only lists the events of the visible ones. */
     fun toggleCalendar(id: String) {

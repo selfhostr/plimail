@@ -9,6 +9,9 @@ import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.network.NetworkMonitor
+import io.selfhostr.plimail.core.network.bodyOrThrow
+import io.selfhostr.plimail.core.ui.TimeFormat
+import io.selfhostr.plimail.core.ui.TimeFormatStore
 import io.selfhostr.plimail.core.push.PushRegistrar
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import kotlinx.coroutines.CancellationException
@@ -28,6 +31,7 @@ class AppViewModel @Inject constructor(
     private val appLock: AppLock,
     private val push: PushRegistrar,
     network: NetworkMonitor,
+    private val clock: TimeFormatStore,
 ) : ViewModel() {
     val auth: StateFlow<AuthState> = sessions.state
 
@@ -37,12 +41,17 @@ class AppViewModel @Inject constructor(
     /** The lock screen covers the app (PlimailApplication locks it after `autoLockMinutes` away). */
     val locked: StateFlow<Boolean> = appLock.locked
 
+    /** Réglages > Apparence > Format de l'heure: the clock of every time in Mail and Agenda. */
+    val timeFormat: StateFlow<TimeFormat> = clock.format
+
     init {
         // The session was read in PlimailApplication.onCreate, before the first frame.
         // Signed out (here or elsewhere): the next user must not see this one's mail or lock, even for a frame.
         viewModelScope.launch {
             auth.collect {
                 // Not on Unavailable: the session is still there, only unreadable for now.
+                // The account's clock, as iOS reads it with the accounts; unreadable, the one kept stays.
+                if (it is AuthState.SignedIn) refreshTimeFormat()
                 if (it is AuthState.SignedOut) {
                     // The mail kept on the phone too (MailCache).
                     mail.clear()
@@ -50,6 +59,17 @@ class AppViewModel @Inject constructor(
                     // Signed out by a dead token too: this phone must not keep getting that user's pushes.
                     push.forget()
                 }
+            }
+        }
+    }
+
+    private fun refreshTimeFormat() {
+        viewModelScope.launch {
+            try {
+                clock.set(TimeFormat.of(authApi.authGetPreferences().bodyOrThrow().timeFormat?.value))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
             }
         }
     }

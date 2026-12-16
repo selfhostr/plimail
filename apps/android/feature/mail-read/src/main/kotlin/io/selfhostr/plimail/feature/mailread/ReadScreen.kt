@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.mailread
 
+import io.selfhostr.plimail.core.ui.uses24Hour
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -294,7 +295,7 @@ private fun recipientsLine(message: ReaderMessage): String {
 
 @Composable
 private fun readDate(instant: java.time.Instant): String {
-    val w = readWhen(instant, LocalReadClock.current)
+    val w = readWhen(instant, LocalReadClock.current, uses24Hour())
     return when (w.day) {
         Day.Today -> stringResource(R.string.read_today, w.time)
         Day.Yesterday -> stringResource(R.string.read_yesterday, w.time)
@@ -558,7 +559,7 @@ private const val THREAD_FOLDED = 4
 /** The date of a list row: the time today, else the day. */
 @Composable
 private fun listDate(instant: java.time.Instant): String {
-    val w = whenOf(instant, LocalReadClock.current)
+    val w = whenOf(instant, LocalReadClock.current, uses24Hour())
     return if (w.day == Day.Today) w.time else w.date
 }
 

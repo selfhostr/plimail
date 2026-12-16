@@ -141,15 +141,15 @@ private fun AgendaUiState.defaultDay(month: LocalDate): LocalDate = when {
 private val invitationDay = DateTimeFormatter.ofPattern("EEEE d MMMM", French)
 
 /** "Jeudi 10 décembre · 14:00 – 15:00", or "· Toute la journée" ([allDay]) for an invitation. */
-fun PendingInvitation.whenLabel(zone: ZoneId, allDayLabel: String): String {
+fun PendingInvitation.whenLabel(zone: ZoneId, allDayLabel: String, h24: Boolean = true): String {
     if (allDay) return "${invitationDay.format(LocalDate.parse(start.take(10))).capitalized()} · $allDayLabel"
     val s: ZonedDateTime = Instant.parse(start).atZone(zone)
     val e: ZonedDateTime = Instant.parse(end).atZone(zone)
     val day = invitationDay.format(s.toLocalDate()).capitalized()
     return if (s.toLocalDate() == e.toLocalDate()) {
-        "$day · ${formatTime(s.toLocalTime())} – ${formatTime(e.toLocalTime())}"
+        "$day · ${formatTime(s.toLocalTime(), h24)} – ${formatTime(e.toLocalTime(), h24)}"
     } else {
-        "$day ${formatTime(s.toLocalTime())} – ${shortDate(e.toLocalDate())} ${formatTime(e.toLocalTime())}"
+        "$day ${formatTime(s.toLocalTime(), h24)} – ${shortDate(e.toLocalDate())} ${formatTime(e.toLocalTime(), h24)}"
     }
 }
 

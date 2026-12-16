@@ -6,7 +6,7 @@ import io.selfhostr.plimail.core.designsystem.Symbols
 /** The icons of this screen: Material Symbols (retour 89). */
 internal object AgendaIcons {
     val Plus: ImageVector get() = Symbols.Add
-    val Calendars: ImageVector get() = Symbols.Layers
+    val Calendars: ImageVector get() = Symbols.CalendarToday
     val Back: ImageVector get() = Symbols.ArrowBack
     val Close: ImageVector get() = Symbols.Close
     val Prev: ImageVector get() = Symbols.ChevronLeft

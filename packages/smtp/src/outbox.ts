@@ -1,5 +1,5 @@
 import { type DeliverDeps, type Delivery, deliverAndRecord, type SendResult } from './deliver.ts';
-import { DeliveryError, SendError } from './errors.ts';
+import { DeliveryError, mayHaveBeenDelivered, SendError } from './errors.ts';
 import { SMTP_DISABLED_CODE } from './guard.ts';
 import {
   HELD_LOST_AFTER_MS,
@@ -8,6 +8,8 @@ import {
   holdMs,
   IdempotencyCache,
   type IdempotencyKeys,
+  isMaybeSentMark,
+  MAYBE_SENT_MARK,
   type StoredHeldAnswer,
 } from './held.ts';
 import { missingSendFields, type SendInput, validateSendInput } from './input.ts';
@@ -27,6 +29,20 @@ export type Prepare = (input: SendInput) => Promise<Delivery>;
 
 const ALREADY_SENDING = 'This message is already being sent.';
 const MAYBE_SENT = 'This message may already have been sent. Check the Sent folder before sending it again.';
+const CHECK_SENT = 'check_sent';
+
+/**
+ * A held send whose SMTP attempt may have delivered it (see mayHaveBeenDelivered): its status reads
+ * `failed` with `check_sent`, and its key keeps the "may have been sent" mark.
+ */
+export class MaybeSentError extends Error {
+  readonly publicMessage = MAYBE_SENT;
+  readonly publicCode = CHECK_SENT;
+  constructor(cause: unknown) {
+    super('send may have been delivered: the connection ended after DATA without a reply', { cause });
+    this.name = 'MaybeSentError';
+  }
+}
 
 /** Waits between the attempts at the `started` mark of a held send (three attempts in all). */
 const MARK_RETRY_DELAYS_MS = [100, 400];
@@ -94,6 +110,8 @@ export class Outbox {
     if (key) {
       const cached = await this.idempotency.get(userId, key);
       if (cached === 'inflight') return { status: 409, body: { error: ALREADY_SENDING } };
+      // An earlier attempt may have delivered it: never again without the user, who checks Sent.
+      if (isMaybeSentMark(cached)) return { status: 409, body: { error: MAYBE_SENT, code: CHECK_SENT } };
       if (cached && !('pending' in cached)) return { status: 200, body: cached };
       if (cached && 'pending' in cached) {
         const { started, ...answer } = cached as StoredHeldAnswer;
@@ -105,7 +123,7 @@ export class Outbox {
         if (this.held.status(userId, answer.pendingId).status !== 'unknown') return replay;
         // Not here: another process holds it, or held it and stopped. Once it started delivering, it may
         // have gone out: never send again, the client checks Sent.
-        if (started) return { status: 409, body: { error: MAYBE_SENT, code: 'check_sent' } };
+        if (started) return { status: 409, body: { error: MAYBE_SENT, code: CHECK_SENT } };
         // Never started and well past its time: its process stopped before delivering (a crash). The key is
         // freed and this sends anew. Before that, a live replica may still start it: replay.
         if (this.now() <= Date.parse(answer.sendAt) + HELD_LOST_AFTER_MS) return replay;
@@ -144,13 +162,24 @@ export class Outbox {
         this.log.warn({ err }, 'idempotency key release failed');
       }
     };
-    const remember = async (r: SendResult | StoredHeldAnswer) => {
+    const remember = async (r: SendResult | StoredHeldAnswer | typeof MAYBE_SENT_MARK) => {
       if (!key) return;
       try {
         await this.idempotency.store(userId, key, r);
       } catch (err) {
         this.log.error({ err }, 'idempotency key store failed: a retry of this send may send it again');
       }
+    };
+    // A failed delivery frees the key for a retry, unless the message may have gone out: then the key
+    // keeps the "may have been sent" mark, and a retry gets 409 check_sent instead of sending it twice.
+    const settleFailure = async (err: unknown): Promise<boolean> => {
+      if (!mayHaveBeenDelivered(err)) {
+        await free();
+        return false;
+      }
+      this.log.warn({ err }, 'smtp send may have been delivered: kept its idempotency key, not retried');
+      await remember(MAYBE_SENT_MARK);
+      return true;
     };
     // The held answer is stored before the job writes anything under the key: a held send started at once
     // (shutdown) must not have its `started` marker, its result or its release overwritten by it.
@@ -182,7 +211,7 @@ export class Outbox {
             await remember(result);
             return result;
           } catch (err) {
-            await free();
+            if (await settleFailure(err)) throw new MaybeSentError(err);
             throw err;
           }
         },
@@ -210,7 +239,7 @@ export class Outbox {
       await remember(result);
       return { status: 200, body: result };
     } catch (err) {
-      await free();
+      if (await settleFailure(err)) return { status: 500, body: { error: MAYBE_SENT, code: CHECK_SENT } };
       if (err instanceof DeliveryError) {
         return {
           // Sending switched off (SMTP_DISABLED) is the server's state, not a failed delivery.

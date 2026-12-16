@@ -205,8 +205,19 @@ export function isUnstartedHeld(v: IdempotencyValue | null, pendingId: string): 
   );
 }
 
-/** What a key holds: the in-flight marker, or the answer to replay. */
-export type IdempotencyValue = 'inflight' | SendResult | StoredHeldAnswer;
+/**
+ * Kept under a key whose send may have gone out: the body was handed to SMTP and then the connection
+ * dropped or timed out without a reply. A retry never sends it again: it gets `409 check_sent`.
+ */
+export type MaybeSentMark = { ok: false; maybeSent: true };
+
+export const MAYBE_SENT_MARK: MaybeSentMark = { ok: false, maybeSent: true };
+
+export const isMaybeSentMark = (v: IdempotencyValue | null): v is MaybeSentMark =>
+  v !== null && typeof v === 'object' && 'maybeSent' in v && v.maybeSent === true;
+
+/** What a key holds: the in-flight marker, the answer to replay, or the "may have been sent" mark. */
+export type IdempotencyValue = 'inflight' | SendResult | StoredHeldAnswer | MaybeSentMark;
 
 type IdemEntry = { value: IdempotencyValue; until: number };
 
@@ -228,7 +239,7 @@ export interface IdempotencyKeys {
   /** Takes the in-flight marker (5 min); false when the key is already taken (answer 409). */
   reserve(userId: string, key: string): boolean | Promise<boolean>;
   /** Replaces the marker by the answer (24 h). */
-  store(userId: string, key: string, value: SendResult | StoredHeldAnswer): void | Promise<void>;
+  store(userId: string, key: string, value: Exclude<IdempotencyValue, 'inflight'>): void | Promise<void>;
   release(userId: string, key: string): void | Promise<void>;
   /**
    * Frees the key only while it still holds the never-started held answer `pendingId` (compare and
@@ -239,7 +250,8 @@ export interface IdempotencyKeys {
 
 /**
  * The `X-Idempotency-Key` of a send, per user, in memory. A reservation is taken just before delivery
- * (5 min), replaced by the answer (24 h), freed by a failure before delivery or by Undo.
+ * (5 min), replaced by the answer (24 h), freed by a failure before delivery or by Undo. A failure that
+ * may have delivered the message keeps it, as the "may have been sent" mark (24 h).
  */
 export class IdempotencyCache implements IdempotencyKeys {
   private readonly entries = new Map<string, IdemEntry>();
@@ -275,7 +287,7 @@ export class IdempotencyCache implements IdempotencyKeys {
     return true;
   }
 
-  store(userId: string, key: string, value: SendResult | StoredHeldAnswer): void {
+  store(userId: string, key: string, value: Exclude<IdempotencyValue, 'inflight'>): void {
     this.set(userId, key, value, RESULT_TTL_MS);
   }
 

@@ -114,6 +114,7 @@ struct InboxView: View {
     @State private var path: [MessageSummary] = []
     /// The long-press selection: nil when not selecting.
     @State private var selection: Set<String>?
+    @State private var confirmingMarkAll = false
     @State private var movingSelection = false
     @State private var labellingSelection = false
     @State private var moveTarget: Mailbox?
@@ -239,6 +240,15 @@ struct InboxView: View {
             }
         }
         .onChange(of: scope) { selection = nil }
+        .confirmationDialog(
+            String(localized: "Marquer tous les messages de « \(title) » comme lus ?"), isPresented: $confirmingMarkAll,
+            titleVisibility: .visible
+        ) {
+            Button("Tout marquer comme lu") { markAllRead() }.accessibilityIdentifier("confirmMarkAllRead")
+            Button("Annuler", role: .cancel) {}
+        } message: {
+            Text("Cela concerne tous les messages du dossier, y compris ceux qui ne sont pas affichés.")
+        }
         // A firm tap when a long press starts the selection.
         .sensoryFeedback(trigger: selection != nil) { was, now in
             if !was && now { return SensoryFeedback.impact(weight: .medium) }
@@ -268,6 +278,19 @@ struct InboxView: View {
                     .minimumScaleFactor(0.8)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("selectAllButton")
+                    if !markAllTargets.isEmpty {
+                        Menu {
+                            Button { confirmingMarkAll = true } label: {
+                                Label("Tout marquer comme lu", systemImage: "envelope.open")
+                            }
+                            .accessibilityIdentifier("markAllReadButton")
+                        } label: {
+                            Image(systemName: "ellipsis").plimailFont(17).foregroundStyle(Color.info)
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Plus d'actions")
+                        .accessibilityIdentifier("selectionHeaderMore")
+                    }
                     Button("Terminé") { selection = nil }
                         .plimailFont(15)
                         .foregroundStyle(Color.info)
@@ -504,6 +527,43 @@ struct InboxView: View {
     }
 
     // MARK: Selection
+
+    /// The folders « Tout marquer comme lu » reaches: what the list shows, one per account. Empty for a label,
+    /// which spans folders the server cannot mark in one call.
+    private var markAllTargets: [(accountId: String, path: String)] {
+        switch scope {
+        case .all: store.accounts.map { ($0.id, "INBOX") }
+        case .account(let id): [(id, "INBOX")]
+        case .mailbox(let mailbox): [(mailbox.accountId, mailbox.path)]
+        case .label: []
+        }
+    }
+
+    /// The whole folder, not only the loaded rows: the loaded ones turn read at once, and come back if no call took.
+    private func markAllRead() {
+        guard store.requireOnline() else { return }
+        let targets = markAllTargets
+        let unread = messages.filter { !$0.isRead }.map(\.id)
+        selection = nil
+        for id in unread { update(id) { $0.isRead = true } }
+        guard store.sample == nil else { return }
+        let store = self.store
+        let model = self.model
+        Task {
+            var failure: (any Error)?
+            var done = 0
+            for target in targets {
+                do {
+                    try await store.client.markAllRead(accountId: target.accountId, folder: target.path)
+                    done += 1
+                } catch { failure = error }
+            }
+            if done == 0 { for id in unread { update(id) { $0.isRead = false } } }
+            if let failure, let text = model.failure(failure) { store.show(text, isError: true) }
+            store.mailChanged()
+            await PushCenter.shared.refreshBadge(client: store.client)
+        }
+    }
 
     private var selectedMessages: [MessageSummary] {
         let chosen = selection ?? []

@@ -98,6 +98,73 @@ describe('moveMessages', () => {
     expect(folders.INBOX).toHaveLength(1);
   });
 
+  it('without MOVE or UIDPLUS, a foreign \\Deleted message blocks the expunge: not moved, copy reported', async () => {
+    const { client, folders } = fakeClient({
+      capabilities: [],
+      folders: {
+        INBOX: [
+          { uid: 5, messageId: '<a@x>' },
+          { uid: 9, messageId: '<z@x>', deleted: true },
+        ],
+      },
+    });
+    const out = await moveMessages(async (_a, fn) => fn(client), [ref(5, '<a@x>')], 'Archive');
+    expect(out.moved).toEqual([]);
+    expect(out.failed).toEqual([{ ref: ref(5, '<a@x>'), reason: 'not_moved' }]);
+    expect(out.warnings.join(' ')).toMatch(/copied to Archive but still in INBOX/);
+    expect(folders.INBOX?.map((m) => m.uid)).toEqual([5, 9]);
+    expect(folders.INBOX?.find((m) => m.uid === 9)?.deleted).toBe(true);
+  });
+
+  it('without MOVE, a failed expunge after a good COPY is not reported moved', async () => {
+    const { client, folders } = fakeClient({
+      capabilities: ['UIDPLUS'],
+      folders: { INBOX: [{ uid: 5, messageId: '<a@x>' }] },
+      onCopy: () => ({ path: 'INBOX', destination: 'Archive', uidMap: new Map([[5, 9]]) }),
+      deleteResult: false,
+    });
+    const out = await moveMessages(async (_a, fn) => fn(client), [ref(5, '<a@x>')], 'Archive');
+    expect(out.moved).toEqual([]);
+    expect(out.failed).toEqual([{ ref: ref(5, '<a@x>'), reason: 'not_moved' }]);
+    expect(out.warnings).toHaveLength(1);
+    expect(folders.INBOX).toHaveLength(1);
+  });
+
+  it('without MOVE or UIDPLUS, a failed expunge after a good COPY is not reported moved', async () => {
+    const { client } = fakeClient({
+      capabilities: [],
+      folders: { INBOX: [{ uid: 5, messageId: '<a@x>' }] },
+      deleteResult: false,
+    });
+    const out = await moveMessages(async (_a, fn) => fn(client), [ref(5, '<a@x>')], 'Archive');
+    expect(out.failed).toEqual([{ ref: ref(5, '<a@x>'), reason: 'not_moved' }]);
+  });
+
+  it('a MOVE answered OK without a complete UID map is checked by search', async () => {
+    const { client, calls } = fakeClient({
+      capabilities: ['MOVE', 'UIDPLUS'],
+      folders: {
+        INBOX: [
+          { uid: 5, messageId: '<a@x>' },
+          { uid: 6, messageId: '<b@x>' },
+        ],
+      },
+      onMove: () => ({ path: 'INBOX', destination: 'Archive', uidMap: new Map([[5, 77]]) }),
+      moveKeepsSource: true,
+    });
+    const out = await moveMessages(
+      async (_a, fn) => fn(client),
+      [ref(5, '<a@x>'), ref(6, '<b@x>')],
+      'Archive',
+    );
+    expect(calls.some((c) => c.name === 'search')).toBe(true);
+    expect(out.moved).toEqual([]);
+    expect(out.failed.map((f) => [f.ref.uid, f.reason])).toEqual([
+      [5, 'not_moved'],
+      [6, 'not_moved'],
+    ]);
+  });
+
   it('without UIDPLUS, pairs the new UID by content among the arrivals, never reusing the source UID', async () => {
     const msg = { messageId: '<a@x>', subject: 'one', size: 321 };
     const { client } = fakeClient({

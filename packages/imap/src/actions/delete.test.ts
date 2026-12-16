@@ -94,8 +94,8 @@ describe('removeMessages', () => {
     expect(calls.find((c) => c.name === 'messageDelete')?.args[0]).toBe('6');
   });
 
-  it("without UIDPLUS, spares other clients' \\Deleted messages", async () => {
-    const { client, folders } = fakeClient({
+  it("without UIDPLUS, never expunges other clients' \\Deleted messages: the delete is reported failed", async () => {
+    const { client, folders, calls } = fakeClient({
       capabilities: [],
       folders: {
         INBOX: [
@@ -104,8 +104,29 @@ describe('removeMessages', () => {
         ],
       },
     });
-    await removeMessages(async (_a, fn) => fn(client), [ref(5, '<a@x>')]);
-    expect(folders.INBOX).toEqual([{ uid: 9, messageId: '<z@x>', deleted: true }]);
+    const report = await removeMessages(async (_a, fn) => fn(client), [ref(5, '<a@x>')]);
+    expect(report.failed.map((r) => r.uid)).toEqual([5]);
+    expect(report.deleted).toEqual([]);
+    expect(folders.INBOX).toEqual([
+      { uid: 5, messageId: '<a@x>' },
+      { uid: 9, messageId: '<z@x>', deleted: true },
+    ]);
+    expect(calls.some((c) => c.name === 'flagsRemove')).toBe(false);
+  });
+
+  it('without UIDPLUS and no foreign \\Deleted message, deletes ours', async () => {
+    const { client, folders } = fakeClient({
+      capabilities: [],
+      folders: {
+        INBOX: [
+          { uid: 5, messageId: '<a@x>' },
+          { uid: 6, messageId: '<b@x>' },
+        ],
+      },
+    });
+    const report = await removeMessages(async (_a, fn) => fn(client), [ref(5, '<a@x>')]);
+    expect(report.deleted.map((r) => r.uid)).toEqual([5]);
+    expect(folders.INBOX?.map((m) => m.uid)).toEqual([6]);
   });
 
   it('with the twin evidence for ID-less mail, accepts only a matching message', async () => {

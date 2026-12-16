@@ -211,37 +211,48 @@ async function moveGroup(
     }
 
     let uidMap: Map<number, number> | undefined;
-    let movedUids: number[];
+    /** The server's answer alone does not prove which UIDs left the source: ask it by UID SEARCH. */
+    let verifyBySearch = false;
+    /** MOVE or COPY returned success: whatever is still in the source may also be in the destination. */
+    let landed = false;
     try {
       let response: Awaited<ReturnType<ImapFlow['messageMove']>>;
       if (hasCapability(client, 'MOVE') || hasCapability(client, 'IMAP4rev2')) {
         response = await client.messageMove(uidSet(uids), target, { uid: true });
         if (!response) throw new Error('server refused MOVE');
+        landed = true;
       } else {
         // imapflow's own emulation expunges even when COPY failed: do the two steps by hand.
         response = await client.messageCopy(uidSet(uids), target, { uid: true });
         if (!response) throw new Error('server refused COPY');
+        landed = true;
+        verifyBySearch = true;
         try {
-          await guardedExpunge(client, uids);
+          await guardedExpunge(client, { accountId: first.accountId, folder: first.folder }, uids);
         } catch (error) {
-          out.warnings.push(
-            `copied to ${target} but could not remove the source copies, left in both folders`,
-          );
           log.warn('copy succeeded but the source copies were not removed', { error: String(error) });
         }
       }
       uidMap = response.uidMap;
-      movedUids = uids;
+      if (!uidMap || uids.some((uid) => !uidMap?.has(uid))) verifyBySearch = true;
     } catch (error) {
       log.warn('move failed, classifying by search', { error: String(error) });
+      verifyBySearch = true;
+      uidMap = undefined;
+    }
+    let movedUids: number[] = uids;
+    if (verifyBySearch) {
       const remaining = await client.search({ uid: uidSet(uids) }, { uid: true }).catch(() => null);
-      const verdict = classifyMoveBySearch({
+      movedUids = classifyMoveBySearch({
         requested: uids,
         remaining: Array.isArray(remaining) ? remaining : null,
         presentBefore: new Set(uids),
-      });
-      movedUids = verdict.moved;
-      uidMap = undefined;
+      }).moved;
+      const left = uids.length - movedUids.length;
+      if (left > 0 && landed)
+        out.warnings.push(
+          `${left} message(s) copied to ${target} but still in ${first.folder}: possibly in both folders, sync ${target}`,
+        );
     }
     const movedSet = new Set(movedUids);
     for (const ref of verified) {

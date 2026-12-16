@@ -74,7 +74,7 @@ export async function removeMessages(
         if (verified.length === 0) return;
         const uids = verified.map((t) => t.uid);
         try {
-          await guardedExpunge(client, uids);
+          await guardedExpunge(client, { accountId: first.accountId, folder: first.folder }, uids);
         } catch (error) {
           log.warn('expunge failed, verifying by search', { error: String(error) });
         }

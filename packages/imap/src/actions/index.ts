@@ -1,7 +1,7 @@
 export { type AppendResult, appendMessage } from './append.ts';
 export { type CopyFailureReason, type CopyOutcome, type CopyTarget, copyMessages } from './copy.ts';
 export { type DeleteReport, type DeleteTarget, removeMessages } from './delete.ts';
-export { guardedExpunge } from './expunge.ts';
+export { EXPUNGE_BLOCKED, type ExpungeScope, guardedExpunge, withDestructiveLock } from './expunge.ts';
 export {
   type FlagPushHooks,
   type FlagPushOp,

@@ -64,17 +64,23 @@ It does **not** apply to `folders/empty` (whole folder by design) or to moves.
 
 ### I2. Expunge never takes another client's `\Deleted` messages
 
-Without UIDPLUS, a plain EXPUNGE removes every `\Deleted` message in the mailbox. So the other `\Deleted`
-uids are unflagged first and flagged again after; if the searches fail or the unflag is refused,
-nothing is expunged. A refused `\Deleted` STORE on our own uids also stops the delete
-(`imapManager.js` l. 2655-2696, `expungeUids`).
+Without UIDPLUS, a plain EXPUNGE removes every `\Deleted` message in the mailbox. So the engine expunges
+only when no other message of the folder carries `\Deleted`, checked before and again after its own
+`\Deleted` STORE; otherwise nothing is expunged, its own flag is taken back, and the delete is reported
+failed. Other clients' flags are never touched (the old backend unflagged and reflagged them, which lost
+their `\Deleted` when the session died in between; `imapManager.js` l. 2655-2696, `expungeUids`). If a
+search fails or the STORE is refused, nothing is expunged. Every expunge of the engine (delete, emulated
+move, draft removal, empty folder) is serialised per account and folder, so two sessions of the pool never
+see or take each other's `\Deleted` messages. The one window left is another client flagging a message
+between the last check and the EXPUNGE; only UIDPLUS closes it.
 
 ### I3. MOVE fallback never deletes before the copy is confirmed
 
 When the server has no MOVE (RFC 6851) and is not IMAP4rev2, the move is done as COPY, then expunge
 (with I2) only if the COPY returned success. imapflow's own fallback expunges even when COPY failed
-(full quota, missing folder) and loses the message. A failed expunge after a good copy leaves the message
-in both folders and is still reported as moved, so a retry does not copy it again
+(full quota, missing folder) and loses the message. After the copy, a UID SEARCH of the source decides:
+a message still there (failed or blocked expunge, I2) is reported `not_moved` with a warning that it may
+be in both folders, and the destination is synced; the old backend reported it moved
 (`imapManager.js` l. 2698-2715, `moveUids`). The MOVE capability test must never be looser than the
 library's, or the library's unchecked fallback runs.
 
@@ -102,9 +108,10 @@ library's, or the library's unchecked fallback runs.
 
 ### I5. A bulk move reports only what the server really moved
 
-- With UIDPLUS, a requested uid missing from the server's uid map is reported failed (stale uid), and
-  its row is left for the next sync (`imapManager.js` l. 7705-7718, #407).
-- With no map, or when the command threw, the outcome is rebuilt by searching which uids are still in
+- With UIDPLUS, a requested uid missing from the server's uid map is not taken on trust: the search below
+  decides. Still in the source, it is failed and its row is left for the next sync; gone, it moved with an
+  unknown new uid (I4). The old backend failed it outright (`imapManager.js` l. 7705-7718, #407).
+- With no map or an incomplete one, after an emulated move, or when the command threw, the outcome is rebuilt by searching which uids are still in
   the source (`imapManager.js` l. 7720-7830, `classifyMoveBySearch` l. 2449-2476):
   - source search fails or returns a non-array: everything failed, nothing touched;
   - with the pre-move FETCH: a uid that was there and left moved, one that was not there is stale and failed;

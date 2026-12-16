@@ -186,3 +186,71 @@ describe('copy on Dovecot', () => {
     expect(await uidsIn(dst)).toHaveLength(before + 1);
   });
 });
+
+describe('destructive guards on Dovecot without UIDPLUS (capability hidden from the client)', () => {
+  // Plain EXPUNGE and COPY: what a server without UIDPLUS and MOVE leaves the engine.
+  const withoutUidplus: WithClient = async (_account, fn) => {
+    const client = await connect({ user: USER });
+    client.capabilities.delete('UIDPLUS');
+    client.capabilities.delete('MOVE');
+    try {
+      return await fn(client);
+    } finally {
+      client.close();
+    }
+  };
+  const folderFor = async (name: string) => {
+    const path = `guards-${name}-${Date.now().toString(36)}`;
+    await reader.mailboxCreate(path);
+    return path;
+  };
+
+  it("never expunges another client's \\Deleted message: the delete is reported failed", async () => {
+    const folder = await folderFor('foreign');
+    const id = unique();
+    const uid = await other.add(folder, mail(id));
+    const bystander = await other.add(folder, mail(unique()), ['\\Deleted']);
+    const report = await removeMessages(withoutUidplus, [ref(folder, uid, `<${id}>`)]);
+    expect(report.failed.map((r) => r.uid)).toEqual([uid]);
+    expect(await uidsIn(folder)).toEqual([uid, bystander]);
+    expect(await uidsIn(folder, { deleted: true })).toEqual([bystander]);
+  });
+
+  it('two concurrent deletes in one folder each remove only their own message', async () => {
+    const folder = await folderFor('concurrent');
+    const ids = [unique(), unique(), unique()];
+    const uids: number[] = [];
+    for (const id of ids) uids.push(await other.add(folder, mail(id)));
+    const [a, b, keep] = uids as [number, number, number];
+    const [ra, rb] = await Promise.all([
+      removeMessages(withoutUidplus, [ref(folder, a, `<${ids[0]}>`)]),
+      removeMessages(withoutUidplus, [ref(folder, b, `<${ids[1]}>`)]),
+    ]);
+    expect(ra.failed).toEqual([]);
+    expect(rb.failed).toEqual([]);
+    expect(await uidsIn(folder)).toEqual([keep]);
+  });
+
+  it('an emulated move whose expunge is blocked is reported not moved, and the copy is named', async () => {
+    const folder = await folderFor('move');
+    const id = unique();
+    const uid = await other.add(folder, mail(id));
+    const bystander = await other.add(folder, mail(unique()), ['\\Deleted']);
+    const out = await moveMessages(withoutUidplus, [ref(folder, uid, `<${id}>`)], 'Archive');
+    expect(out.moved).toEqual([]);
+    expect(out.failed).toEqual([{ ref: ref(folder, uid, `<${id}>`), reason: 'not_moved' }]);
+    expect(out.warnings.join(' ')).toMatch(/still in/);
+    expect(await uidsIn(folder)).toEqual([uid, bystander]);
+    expect(await uidsIn(folder, { deleted: true })).toEqual([bystander]);
+  });
+
+  it('an emulated move with no foreign \\Deleted message moves and removes the source', async () => {
+    const folder = await folderFor('moveok');
+    const id = unique();
+    const uid = await other.add(folder, mail(id));
+    const out = await moveMessages(withoutUidplus, [ref(folder, uid, `<${id}>`)], 'Archive');
+    expect(out.failed).toEqual([]);
+    expect(out.moved).toHaveLength(1);
+    expect(await uidsIn(folder)).toEqual([]);
+  });
+});

@@ -434,11 +434,12 @@ fun EditorHeader(
 ) {
     val colors = PlimailTheme.colors
     Row(
-        modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
+        modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 10.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // 48 dp touch targets (the Android minimum) around the iOS 36 and 44 dp circles.
         Box(
-            Modifier.size(44.dp).clickable(role = Role.Button, onClick = onClose)
+            Modifier.size(48.dp).clickable(role = Role.Button, onClick = onClose)
                 .semantics { contentDescription = closeLabel }.testTag("closeEditorButton"),
             contentAlignment = Alignment.Center,
         ) {
@@ -450,15 +451,19 @@ fun EditorHeader(
         if (center != null) center() else if (title != null) EditorTitle(title)
         Spacer(Modifier.weight(1f))
         Box(
-            Modifier.size(44.dp).alpha(if (canConfirm) 1f else 0.4f).clip(CircleShape).background(colors.primary)
-                .clickable(enabled = canConfirm && !busy, role = Role.Button, onClick = onConfirm)
+            Modifier.size(48.dp).clickable(enabled = canConfirm && !busy, role = Role.Button, onClick = onConfirm)
                 .semantics { contentDescription = confirmLabel }.testTag("confirmEditorButton"),
             contentAlignment = Alignment.Center,
         ) {
-            if (busy) {
-                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = colors.onPrimary)
-            } else {
-                Icon(confirmIcon, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(22.dp))
+            Box(
+                Modifier.size(44.dp).alpha(if (canConfirm) 1f else 0.4f).clip(CircleShape).background(colors.primary),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = colors.onPrimary)
+                } else {
+                    Icon(confirmIcon, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(22.dp))
+                }
             }
         }
     }

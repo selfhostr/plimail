@@ -4,7 +4,6 @@
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
     <string name="compose_title_new">Nouveau message</string>
     <string name="compose_title_reply">Réponse</string>
-    <string name="compose_title_forward">Transfert</string>
     <string name="compose_send">Envoyer</string>
     <string name="compose_from">De</string>
     <string name="compose_to">À</string>
@@ -23,16 +22,11 @@
     <string name="compose_bold">Gras</string>
     <string name="compose_italic">Italique</string>
     <string name="compose_list">Liste</string>
-    <string name="compose_emoji">Emoji</string>
     <string name="compose_options">Options</string>
     <string name="compose_templates">Modèles</string>
     <string name="compose_no_templates">Aucun modèle</string>
-    <string name="compose_ai">Assistant IA</string>
+    <string name="compose_ai">Assistant</string>
     <string name="compose_ai_close">Fermer l\'assistant</string>
-    <string name="compose_ai_hint">Demandez une réponse, une reformulation ou un résumé. L\'assistant lit votre brouillon et le message auquel vous répondez.</string>
-    <string name="compose_ai_field">Votre demande</string>
-    <string name="compose_ai_ask">Demander</string>
-    <string name="compose_ai_insert">Insérer</string>
     <string name="compose_ai_not_configured">L\'assistant n\'est pas configuré. Réglez-le sur ordinateur.</string>
     <string name="compose_ai_quota">Le quota de l\'assistant est atteint. Réessayez plus tard.</string>
     <string name="compose_ai_unreachable">L\'assistant n\'a pas répondu. Vérifiez la connexion et réessayez.</string>
@@ -49,16 +43,11 @@
     <string name="compose_schedule">Programmer</string>
     <string name="compose_scheduled">Envoi programmé %1$s</string>
     <string name="compose_delete_draft">Supprimer le brouillon</string>
-    <string name="compose_show_quote">Afficher le message d\'origine</string>
-    <string name="compose_hide_quote">Masquer le message d\'origine</string>
-    <string name="compose_quoted_note">Le message d\'origine sera cité à la suite.</string>
     <string name="compose_remove_signature">Retirer la signature</string>
     <string name="compose_add_signature">Ajouter la signature</string>
     <string name="compose_no_signature">Sans signature</string>
-    <string name="compose_forwarded">Pièce jointe du message transféré</string>
     <string name="compose_uploading">%1$s, %2$d %%</string>
     <string name="compose_saving">Enregistrement…</string>
-    <string name="compose_saved_at">Brouillon enregistré à %1$s</string>
     <string name="compose_save_failed">Brouillon non enregistré.</string>
     <string name="compose_held">Envoi dans %1$d s</string>
     <string name="compose_sending">Envoi…</string>
@@ -66,6 +55,17 @@
     <string name="compose_retry">Réessayer</string>
     <string name="compose_close">Fermer</string>
     <string name="compose_dismiss">Masquer le message</string>
+    <string name="compose_saved">Brouillon enregistré</string>
+    <string name="compose_body_prompt">Votre message</string>
+    <string name="compose_quoted">Message cité</string>
+    <string name="compose_ai_title">Assistant</string>
+    <string name="compose_ai_ok">OK</string>
+    <string name="compose_ai_empty">Écrivez d\'abord quelques mots : l\'assistant travaille sur le texte du message.</string>
+    <string name="compose_ai_fix">Corriger</string>
+    <string name="compose_ai_improve">Reformuler</string>
+    <string name="compose_ai_shorten">Raccourcir</string>
+    <string name="compose_ai_replace">Remplacer mon texte</string>
+    <string name="compose_ai_copy">Copier</string>
     <!-- Dialogs -->
     <string name="compose_confirm_title">Envoyer quand même ?</string>
     <string name="compose_confirm_no_subject">Le message n\'a pas d\'objet.</string>

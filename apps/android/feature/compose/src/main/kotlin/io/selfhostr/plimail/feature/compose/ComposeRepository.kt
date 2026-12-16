@@ -7,6 +7,8 @@ import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.endpoints.MailApi
 import io.selfhostr.plimail.api.endpoints.MailSendApi
 import io.selfhostr.plimail.api.models.AccountWithAliases
+import io.selfhostr.plimail.api.models.AiResult
+import io.selfhostr.plimail.api.models.AiRunBody
 import io.selfhostr.plimail.api.models.CancelSendResult
 import io.selfhostr.plimail.api.models.CreateScheduledBody
 import io.selfhostr.plimail.api.models.ScheduledAccepted
@@ -114,6 +116,9 @@ class ComposeRepository @Inject constructor(
      * (a stored key, an address, a model). Anything else hides "Assistant IA".
      */
     suspend fun aiReady(): Boolean = ai.aiGetSettings().bodyOrThrow().isReady()
+
+    /** One write action of the assistant on [AiRunBody.text] (`ai.run`: fix, improve, shorten), answered whole. */
+    suspend fun aiRun(body: AiRunBody): AiResult = ai.aiRun(body).bodyOrThrow()
 
     suspend fun status(pendingId: String): HeldSendStatus = send.mailSendSendStatus(pendingId).bodyOrThrow()
 

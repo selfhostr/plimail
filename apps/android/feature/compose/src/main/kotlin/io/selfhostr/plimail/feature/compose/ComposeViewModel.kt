@@ -6,12 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.api.models.CreateScheduledBody
-import io.selfhostr.plimail.api.models.AiChatBody
-import io.selfhostr.plimail.api.models.AiChatContext
-import io.selfhostr.plimail.api.models.AiChatContextDraft
-import io.selfhostr.plimail.api.models.AiChatContextReplyTo
-import io.selfhostr.plimail.api.models.AiChatMessage
-import io.selfhostr.plimail.api.models.AiChatRole
+import io.selfhostr.plimail.api.models.AiAction
+import io.selfhostr.plimail.api.models.AiRunBody
 import io.selfhostr.plimail.api.models.CancelSendResult
 import io.selfhostr.plimail.api.models.DraftPointer
 import io.selfhostr.plimail.api.models.ForwardedAttachment
@@ -60,7 +56,6 @@ class ComposeViewModel @Inject constructor(
     private val repo: ComposeRepository,
     private val uploader: AttachmentUploader,
     private val timings: ComposeTimings,
-    private val aiChat: AiChatClient,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ComposeUiState())
     val state: StateFlow<ComposeUiState> = _state.asStateFlow()
@@ -197,7 +192,7 @@ class ComposeViewModel @Inject constructor(
 
     /** "Modèles": the template's text goes into the message at the cursor. */
     fun insertTemplate(template: MailTemplate) {
-        if (template.text.isNotBlank()) insert(template.text)
+        if (template.text.isNotBlank()) edit { it.copy(body = RichText.insert(it.body, template.text)) }
     }
 
     /** The reply draft saved earlier for message [id], or null (none, or the lookup failed: a fresh reply then). */
@@ -267,9 +262,7 @@ class ComposeViewModel @Inject constructor(
 
     fun list() = edit { it.copy(body = RichText.toggleList(it.body), rich = true) }
 
-    fun insert(text: String) = edit { it.copy(body = RichText.insert(it.body, text)) }
 
-    fun toggleQuote() = _state.update { it.copy(showQuote = !it.showQuote) }
 
     fun toggleSignature() = edit { it.copy(signatureRemoved = !it.signatureRemoved) }
 
@@ -690,7 +683,7 @@ class ComposeViewModel @Inject constructor(
     // ---- Assistant ----------------------------------------------------------------------------------------
 
     fun openAi() {
-        if (_state.value.aiReady && _state.value.editable) _state.update { it.copy(ai = it.ai ?: AiChatState()) }
+        if (_state.value.aiReady && _state.value.editable) _state.update { it.copy(ai = it.ai ?: AiDraftState()) }
     }
 
     fun closeAi() {
@@ -698,65 +691,45 @@ class ComposeViewModel @Inject constructor(
         _state.update { it.copy(ai = null) }
     }
 
-    fun onAiInput(text: String) = _state.update { s -> s.copy(ai = s.ai?.copy(input = text)) }
-
-    /** Sends what is typed, with the whole conversation and the message being written (`ai.chat` is stateless). */
-    fun askAi() {
+    /** Corriger, Reformuler or Raccourcir the text being written (`ai.run` with the text itself, not a message). */
+    fun runAi(action: DraftAction) {
         val s = _state.value
-        val chat = s.ai ?: return
-        val question = chat.input.trim()
-        if (question.isEmpty() || chat.streaming) return
-        val turns = chat.turns + AiTurn(fromUser = true, text = question)
-        _state.update { it.copy(ai = AiChatState(turns = turns + AiTurn(fromUser = false, text = ""), streaming = true)) }
-        val body = AiChatBody(
-            messages = turns.filter { it.text.isNotBlank() }.takeLast(AI_MAX_MESSAGES).map {
-                AiChatMessage(if (it.fromUser) AiChatRole.USER else AiChatRole.ASSISTANT, it.text.take(AI_MAX_CONTENT))
+        if (s.ai == null || s.ai.running || s.body.text.isBlank()) return
+        _state.update { it.copy(ai = AiDraftState(action = action, running = true)) }
+        val body = AiRunBody(
+            action = when (action) {
+                DraftAction.Fix -> AiAction.FIX
+                DraftAction.Improve -> AiAction.IMPROVE
+                DraftAction.Shorten -> AiAction.SHORTEN
             },
-            context = AiChatContext(
-                draft = AiChatContextDraft(
-                    subject = s.subject.take(1_000),
-                    text = s.body.text.take(AI_MAX_TEXT),
-                    to = (s.to + s.cc).map { it.email }.take(100),
-                ),
-                replyTo = sourceId?.takeIf { mode == ComposeMode.Reply || mode == ComposeMode.ReplyAll }?.let(::AiChatContextReplyTo),
-            ),
+            text = s.body.text.take(AI_MAX_TEXT),
         )
         aiJob?.cancel()
         aiJob = viewModelScope.launch {
             try {
-                aiChat.chat(body).collect { piece -> updateAnswer { it + piece } }
-                _state.update { st -> st.copy(ai = st.ai?.copy(streaming = false)) }
+                val result = repo.aiRun(body)
+                _state.update { st -> st.copy(ai = st.ai?.copy(text = result.text, running = false)) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { st ->
-                    // An answer cut short is kept: what came is shown, with the failure under it.
-                    val kept = st.ai?.turns.orEmpty().let { t -> if (t.lastOrNull()?.let { !it.fromUser && it.text.isEmpty() } == true) t.dropLast(1) else t }
-                    st.copy(ai = st.ai?.copy(turns = kept, streaming = false, failure = e.toAiFailure()))
-                }
+                _state.update { st -> st.copy(ai = st.ai?.copy(running = false, failure = e.toAiFailure())) }
             }
         }
     }
 
-    private fun updateAnswer(change: (String) -> String) = _state.update { st ->
-        val chat = st.ai ?: return@update st
-        val last = chat.turns.lastOrNull()?.takeIf { !it.fromUser } ?: return@update st
-        st.copy(ai = chat.copy(turns = chat.turns.dropLast(1) + last.copy(text = change(last.text))))
-    }
-
-    /** "Insérer": the last answer goes into the message at the cursor, and the sheet closes. */
-    fun insertAi() {
-        val text = _state.value.ai?.lastAnswer ?: return
+    /** "Remplacer mon texte": the answer takes the place of the text, and the sheet closes. */
+    fun applyAi() {
+        val text = _state.value.ai?.answer ?: return
         closeAi()
-        insert(text)
+        edit { it.copy(body = TextFieldValue(text, TextRange(text.length))) }
     }
 
     private fun Throwable.toAiFailure(): AiFailure {
-        val code = (this as? AiStreamException)?.code ?: (this as? ApiException)?.payload?.code
+        val code = (this as? ApiException)?.payload?.code
         return when {
             code == "ai_disabled" || code == "ai_not_configured" -> AiFailure.NotConfigured
             code == "ai_quota" || (this is ApiException && status == 429) -> AiFailure.Quota
-            code == "ai_unreachable" || this is IOException && this !is AiStreamException -> AiFailure.Unreachable
+            code == "ai_unreachable" || (this is ApiException && (status == 502 || status == 504)) || this is IOException -> AiFailure.Unreachable
             else -> AiFailure.Failed
         }
     }
@@ -861,9 +834,7 @@ class ComposeViewModel @Inject constructor(
 
         val HHMM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
-        // The limits of `AiChatBody` (AI_CHAT_MAX_MESSAGES, AI_CHAT_MAX_CONTENT, AI_MAX_TEXT).
-        const val AI_MAX_MESSAGES = 30
-        const val AI_MAX_CONTENT = 20_000
+        // The limit of `AiRunBody.text` (AI_MAX_TEXT).
         const val AI_MAX_TEXT = 50_000
     }
 }

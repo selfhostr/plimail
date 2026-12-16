@@ -103,7 +103,6 @@ data class ComposeUiState(
     val body: TextFieldValue = TextFieldValue(""),
     val rich: Boolean = false,
     val quote: Quote? = null,
-    val showQuote: Boolean = false,
     val signatureRemoved: Boolean = false,
     /** A reopened draft: its text already holds the signature it was saved with, so none is added. */
     val signatureInText: Boolean = false,
@@ -124,7 +123,7 @@ data class ComposeUiState(
     /** The assistant is set up for this user (`ai.getSettings`): "Assistant IA" is shown. */
     val aiReady: Boolean = false,
     /** The assistant's sheet, while it is open. */
-    val ai: AiChatState? = null,
+    val ai: AiDraftState? = null,
 ) {
     fun recipients(field: RecipientField): List<Recipient> = when (field) {
         RecipientField.To -> to
@@ -148,21 +147,28 @@ data class ComposeUiState(
     val pristine: Boolean get() = !edited && draft == null
 
     val editable: Boolean get() = phase == SendPhase.Editing && !loading && loadError == null
+
+    /** Someone to send to, as a chip or still typed: "Envoyer" is dimmed without. */
+    val hasRecipient: Boolean
+        get() = (to + cc + bcc).isNotEmpty() || inputs.values.any { it.isNotBlank() }
 }
 
-/** One message of the conversation with the assistant. */
-data class AiTurn(val fromUser: Boolean, val text: String)
+/** What the assistant does to the text being written (iOS `AIDraftSheet`, `ai.run` write actions). */
+enum class DraftAction { Fix, Improve, Shorten }
 
-/** Why the assistant did not answer, by the codes of `ai.chat`. */
+/** Why the assistant did not answer, by the codes of `ai.run`. */
 enum class AiFailure { NotConfigured, Quota, Unreachable, Failed }
 
-/** The assistant's sheet: the conversation (oldest first), what is being typed, the answer coming in. */
-data class AiChatState(
-    val turns: List<AiTurn> = emptyList(),
-    val input: String = "",
-    val streaming: Boolean = false,
+/**
+ * The assistant's sheet over the composer: the action run on the text, its answer as it is, and why it failed. The
+ * answer replaces the text only when the user asks for it.
+ */
+data class AiDraftState(
+    val action: DraftAction? = null,
+    val text: String = "",
+    val running: Boolean = false,
     val failure: AiFailure? = null,
 ) {
-    /** The last answer, the text "Insérer" puts into the message; null while none is complete (or it was cut). */
-    val lastAnswer: String? get() = if (streaming || failure != null) null else turns.lastOrNull()?.takeIf { !it.fromUser }?.text?.trim()?.ifEmpty { null }
+    /** The answer "Remplacer mon texte" puts in place of the text; null while there is none. */
+    val answer: String? get() = if (running) null else text.trim().ifEmpty { null }
 }

@@ -8,6 +8,7 @@ import { useAccounts } from '../app/api.ts';
 import { foldersQuery } from '../screens/mail/queries.ts';
 import { folderLabel, sidebarFolders } from '../shell/folders.ts';
 import { t } from '../strings.ts';
+import { ALL_ACCOUNTS } from './queries.ts';
 import { type Filters, type Period, periodOf, withPeriod } from './query.ts';
 import s from './Search.module.css';
 import { useSavedSearchActions } from './store.ts';
@@ -41,7 +42,7 @@ export function FilterPanel({
 }: Props) {
   const f_ = t.search.filters;
   const accounts = useAccounts();
-  const list = (accounts.data ?? []).filter((a) => !account || a.id === account);
+  const list = (accounts.data ?? []).filter((a) => account === ALL_ACCOUNTS || a.id === account);
   const folderResults = useQueries({ queries: list.map((a) => foldersQuery(a.id)) });
   const paths = new Map<string, string>();
   for (const r of folderResults) {
@@ -69,7 +70,7 @@ export function FilterPanel({
         <TextField label={f_.subject} value={f.subject} onChange={(subject) => set({ subject }, false)} />
         <TextField label={f_.text} value={f.text} onChange={(text) => set({ text }, false)} />
         <Select label={f_.account} value={account} onChange={onAccount}>
-          <option value="">{f_.allAccounts}</option>
+          <option value={ALL_ACCOUNTS}>{f_.allAccounts}</option>
           {(accounts.data ?? []).map((a) => (
             <option key={a.id} value={a.id}>
               {a.name}

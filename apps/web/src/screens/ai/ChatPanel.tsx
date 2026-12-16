@@ -3,7 +3,7 @@
 // its buttons. Text is rendered as text, never as markup.
 
 import type { AiFoundMessage } from '@plimail/contract';
-import { IconButton, IconClose, IconPlus, Button as UiButton } from '@plimail/ui';
+import { IconButton, IconChevronLeft, IconClose, IconPlus, Button as UiButton } from '@plimail/ui';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button, Link } from 'react-aria-components';
 import { locale } from '../../i18n/core.ts';
@@ -11,8 +11,8 @@ import { folderHref } from '../../shell/MailNav.tsx';
 import s from './Ai.module.css';
 import { aiBlocker } from './AiMenu.tsx';
 import { History } from './History.tsx';
-import { IconHistory, IconSparkle } from './icons.tsx';
-import { providerOf, useAiSettings } from './queries.ts';
+import { IconHistory, IconSend, IconSparkle, IconStop } from './icons.tsx';
+import { useAiSettings } from './queries.ts';
 import { RunFailure } from './ResultPanel.tsx';
 import { AiRunError } from './run.ts';
 import { ta } from './strings.ts';
@@ -38,9 +38,7 @@ export function ChatPanel({
   id,
   chat,
   title = c.title,
-  intro = c.context,
   about,
-  suggestions = c.suggestions,
   placeholder = c.placeholder,
   actions,
   onClose,
@@ -51,11 +49,8 @@ export function ChatPanel({
   id?: string;
   chat: ReturnType<typeof useChat>;
   title?: string;
-  /** What the assistant reads, said before the first message. */
-  intro?: ReactNode;
-  /** What the conversation is about (the subject of the message open), under the title. */
+  /** What the conversation is about (the subject of the message open), a discreet line under the bar. */
   about?: string;
-  suggestions?: readonly string[];
   placeholder?: string;
   /** The buttons under an answer, before Copier. */
   actions: readonly AnswerAction[];
@@ -99,7 +94,6 @@ export function ChatPanel({
   };
   const settingsError =
     state.error instanceof AiRunError && SETTINGS_CODES.has(state.error.code) ? state.error.code : null;
-  const provider = providerOf(settings.data);
 
   return (
     <section
@@ -117,23 +111,31 @@ export function ChatPanel({
       }}
     >
       <div className={s.panelHead}>
-        <span className={s.panelIcon}>
-          <IconSparkle size="sm" />
-        </span>
-        <h3 className={s.panelTitle}>
-          {title}
-          {about ? <span className={s.chatAbout}>{about}</span> : null}
-        </h3>
-        {!blocked ? (
+        {history ? (
+          <IconButton
+            size="sm"
+            aria-label={c.history.back}
+            icon={<IconChevronLeft size="sm" />}
+            onPress={() => {
+              setHistory(false);
+              input.current?.focus();
+            }}
+          />
+        ) : (
+          <span className={s.panelIcon}>
+            <IconSparkle size="sm" />
+          </span>
+        )}
+        <h3 className={s.panelTitle}>{history ? c.history.title : title}</h3>
+        {!blocked && !history ? (
           <IconButton
             size="sm"
             aria-label={c.history.open}
-            aria-pressed={history}
             icon={<IconHistory size="sm" />}
-            onPress={() => setHistory((v) => !v)}
+            onPress={() => setHistory(true)}
           />
         ) : null}
-        {state.messages.length > 0 && !history ? (
+        {(state.messages.length > 0 || history) && !blocked ? (
           <IconButton
             size="sm"
             aria-label={c.reset}
@@ -148,6 +150,7 @@ export function ChatPanel({
         ) : null}
         <IconButton size="sm" aria-label={ta.panel.close} icon={<IconClose size="sm" />} onPress={onClose} />
       </div>
+      {about && !history && !blocked ? <p className={s.chatContext}>{about}</p> : null}
       {blocked ? (
         <div className={s.chatOff}>{blocked}</div>
       ) : history ? (
@@ -163,23 +166,6 @@ export function ChatPanel({
         <>
           {notice ? <p className={s.chatNotice}>{notice}</p> : null}
           <div className={s.chatLog} ref={log} role="log" aria-label={c.log} aria-live="polite">
-            {state.messages.length === 0 ? (
-              <>
-                <p className={s.chatHint}>{intro}</p>
-                {provider && !notice ? (
-                  <p className={s.chatHint}>
-                    {provider.local ? ta.sendsToLocal(provider.label) : ta.sendsTo(provider.label)}
-                  </p>
-                ) : null}
-                <div className={s.suggestions}>
-                  {suggestions.map((q) => (
-                    <Button key={q} className={s.suggestion} onPress={() => ask(q)}>
-                      {q}
-                    </Button>
-                  ))}
-                </div>
-              </>
-            ) : null}
             {state.messages.map((m, i) => {
               const last = i === state.messages.length - 1;
               const writing = last && state.running && m.role === 'assistant';
@@ -252,29 +238,36 @@ export function ChatPanel({
           </div>
           {/* Not a form: Entrée here asks the assistant, it must never send the message. */}
           <div className={s.chatForm}>
-            <textarea
-              ref={input}
-              className={s.chatInput}
-              aria-label={c.inputLabel}
-              placeholder={placeholder}
-              rows={2}
-              maxLength={4000}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  submit();
-                }
-              }}
-            />
-            {state.running ? (
-              <UiButton onPress={stop}>{c.stop}</UiButton>
-            ) : (
-              <UiButton variant="primary" onPress={submit} isDisabled={!text.trim()}>
-                {c.send}
-              </UiButton>
-            )}
+            <div className={s.chatField}>
+              <textarea
+                ref={input}
+                className={s.chatInput}
+                aria-label={c.inputLabel}
+                placeholder={placeholder}
+                rows={1}
+                maxLength={4000}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    submit();
+                  }
+                }}
+              />
+              {state.running ? (
+                <IconButton size="sm" aria-label={c.stop} icon={<IconStop size="sm" />} onPress={stop} />
+              ) : (
+                <IconButton
+                  size="sm"
+                  className={s.chatSend}
+                  aria-label={c.send}
+                  icon={<IconSend size="sm" />}
+                  onPress={submit}
+                  isDisabled={!text.trim()}
+                />
+              )}
+            </div>
           </div>
         </>
       )}

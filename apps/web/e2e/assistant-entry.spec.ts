@@ -25,21 +25,25 @@ test('no assistant chat button in the search bar or the reader: the reader keeps
   await expect(page.getByRole('menuitem')).toHaveCount(5);
 });
 
-test('the sidebar button sits just above the profile and opens the assistant, as does Ctrl J', async ({
+test('the assistant button sits right of the calendar icon, in Courrier, Agenda and Contacts, and opens it', async ({
   page,
 }) => {
+  for (const path of ['/calendar', '/contacts']) {
+    await page.goto(path);
+    await expect(sidebarButton(page)).toBeVisible();
+  }
   await page.goto('/mail');
   const button = sidebarButton(page);
-  const profile = page.getByRole('button', { name: /Profil et réglages/ });
+  const calendar = page.locator('aside nav').getByRole('link', { name: 'Agenda' });
   await expect(button).toBeVisible();
-  await expect(button).toContainText('Assistant');
   const b = await box(button);
-  const p = await box(profile);
-  expect(b.y + b.height).toBeLessThanOrEqual(p.y + 1);
-  expect(p.y - (b.y + b.height)).toBeLessThan(40);
-  // the same row style as the other items of the column
-  const item = await box(page.locator('aside nav a').first());
-  expect(Math.abs(b.height - item.height)).toBeLessThanOrEqual(1);
+  const c = await box(calendar);
+  // The next icon of the same row, as big as the others, and none left in the old place above the profile.
+  expect(Math.abs(b.y - c.y)).toBeLessThanOrEqual(1);
+  expect(b.x).toBeGreaterThanOrEqual(c.x + c.width - 1);
+  expect(b.x - (c.x + c.width)).toBeLessThan(16);
+  expect(Math.abs(b.width - c.width)).toBeLessThanOrEqual(1);
+  await expect(page.locator('aside').getByRole('button', { name: /^Assistant/ })).toHaveCount(1);
   const dock = page.getByRole('region', { name: 'Assistant' });
   await button.click();
   await expect(dock).toBeVisible();

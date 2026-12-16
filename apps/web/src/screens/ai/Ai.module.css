@@ -366,33 +366,6 @@
   line-height: 1.45;
 }
 
-.suggestions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-}
-
-.suggestion {
-  height: var(--size-control-sm);
-  padding: 0 var(--space-6);
-  border: 1px solid var(--c-line-strong);
-  border-radius: var(--radius-chip);
-  background: transparent;
-  color: var(--c-ink);
-  font: var(--fs-sm) var(--font-ui);
-  cursor: pointer;
-  outline: none;
-}
-
-.suggestion[data-hovered] {
-  background: var(--c-line);
-}
-
-.suggestion[data-focus-visible] {
-  outline: 2px solid var(--c-ink);
-  outline-offset: 2px;
-}
-
 .turn {
   display: flex;
   flex-direction: column;
@@ -433,18 +406,34 @@
 }
 
 .chatForm {
+  padding: var(--space-4) var(--space-6) var(--space-6);
+}
+
+/* A chat field: the text and the send button in one rounded box, which takes the ring while it has the caret. */
+.chatField {
   display: flex;
   align-items: flex-end;
-  gap: var(--space-4);
-  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-6);
-  border-top: 1px solid var(--c-line);
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-6);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-2);
+}
+
+.chatField:focus-within {
+  border-color: var(--c-ink-2);
+}
+
+.chatSend:not([data-disabled]) {
+  background: var(--c-ink);
+  color: var(--c-surface);
 }
 
 .chatInput {
   flex: 1;
   min-width: 0;
-  max-height: 96px;
-  padding: var(--space-2) 0;
+  max-height: 120px;
+  padding: var(--space-4) 0;
   border: 0;
   background: transparent;
   color: var(--c-ink);
@@ -622,23 +611,87 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--space-4);
   min-height: 0;
-  padding: var(--space-4) var(--space-6);
   overflow-y: auto;
+  animation: historyIn 120ms ease-out;
 }
 
-.historyBar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
+@keyframes historyIn {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
 }
 
-.historyTitle {
+@media (prefers-reduced-motion: reduce) {
+  .history {
+    animation: none;
+  }
+}
+
+.historyNote {
   margin: 0;
+  padding: var(--space-4) var(--space-6);
   color: var(--c-ink-2);
   font-size: var(--fs-sm);
+}
+
+.historyEmpty {
+  margin: auto;
+  padding: var(--space-8) var(--space-6);
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+
+.historyFoot {
+  margin-top: auto;
+  padding: var(--space-4) var(--space-6);
+  border-top: 1px solid var(--c-line);
+}
+
+.historyAsk {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) 0;
+  font-size: var(--fs-sm);
+}
+
+.historyAskText {
+  flex: 1 1 100%;
+  color: var(--c-ink);
+}
+
+.historyLink,
+.historyDanger {
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: transparent;
+  color: var(--c-ink-2);
+  font: var(--fs-sm) var(--font-ui);
+  cursor: pointer;
+  outline: none;
+}
+
+.historyDanger {
+  color: var(--c-danger, var(--c-ink));
   font-weight: var(--fw-medium);
+}
+
+.historyLink[data-hovered],
+.historyDanger[data-hovered] {
+  background: var(--c-line);
+  color: var(--c-ink);
+}
+
+.historyLink[data-focus-visible],
+.historyDanger[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
 }
 
 .historyList {
@@ -653,7 +706,13 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  padding: 0 var(--space-4) 0 var(--space-6);
   border-bottom: 1px solid var(--c-line);
+}
+
+.historyItem:hover,
+.historyItem:focus-within {
+  background: var(--c-surface);
 }
 
 .historyOpen {
@@ -688,6 +747,8 @@
 }
 
 .historyDelete {
+  opacity: 0;
+  transition: opacity 120ms;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -714,4 +775,28 @@
 .historyDelete[data-focus-visible] {
   outline: 2px solid var(--c-ink);
   outline-offset: 2px;
+}
+
+/* What the conversation is about (the message open), one quiet line under the bar. */
+.chatContext {
+  margin: 0;
+  padding: var(--space-2) var(--space-6);
+  overflow: hidden;
+  border-bottom: 1px solid var(--c-line);
+  color: var(--c-ink-2);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The delete icon shows on hover or focus; with no hover (touch) it is always there. */
+.historyItem:hover .historyDelete,
+.historyItem:focus-within .historyDelete {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .historyDelete {
+    opacity: 1;
+  }
 }

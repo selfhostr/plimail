@@ -452,7 +452,7 @@ export const part2: Pick<
       folder: 'Folder',
       account: 'Account',
       allFolders: 'All folders',
-      allAccounts: 'All accounts',
+      allAccounts: 'All mailboxes',
       period: 'Period',
       periods: {
         any: 'Any date',

@@ -46,7 +46,7 @@ test('the Assistant column talks about the open message, keeps its conversation,
   await openAssistant(page);
   const dock = page.getByRole('region', { name: 'Assistant' });
   await expect(dock).toBeVisible();
-  await expect(dock).toContainText('À propos de « Re: shadow run G3 »');
+  await expect(dock).toContainText('À propos de : Re: shadow run G3');
 
   // A column at the right edge of the window, the full height, the reading pane still wide beside it.
   const view = page.viewportSize() ?? { width: 1440, height: 900 };
@@ -60,7 +60,8 @@ test('the Assistant column talks about the open message, keeps its conversation,
 
   const field = dock.getByRole('textbox', { name: 'Votre demande à l’assistant' });
   await expect(field).toBeFocused();
-  await dock.getByRole('button', { name: 'Résume ce fil' }).click();
+  await field.fill('Résume ce fil');
+  await field.press('Enter');
   // Streaming: Arrêter while it writes, then the answer and its actions.
   await expect(dock.getByRole('button', { name: 'Arrêter' })).toBeVisible();
   await expect(dock.getByText(/Je lis le message ouvert et son fil/)).toBeVisible();
@@ -74,11 +75,11 @@ test('the Assistant column talks about the open message, keeps its conversation,
   const list = page.getByRole('region', { name: 'Liste des mails' });
   await list.locator(`a[href*="${BANK}"]`).first().click();
   await expect(dock).toBeVisible();
-  await expect(dock).toContainText("À propos de « Calendrier de l'Avent »");
+  await expect(dock).toContainText("À propos de : Calendrier de l'Avent");
   await expect(dock.getByText(/Résumé du fil/)).toHaveCount(1);
   await expect(field).not.toBeFocused();
   await list.locator(`a[href*="${THREAD}"]`).first().click();
-  await expect(dock).toContainText('À propos de « Re: shadow run G3 »');
+  await expect(dock).toContainText('À propos de : Re: shadow run G3');
   await expect(dock.getByText(/Résumé du fil/)).toBeVisible();
 
   // A reply: Écrire opens on the open message with the answer, beside the column and not over it.
@@ -102,7 +103,11 @@ test('Ctrl J opens the column on any screen and closes it again', async ({ page 
   await page.keyboard.press('Control+j');
   const dock = page.getByRole('region', { name: 'Assistant' });
   await expect(dock).toBeVisible();
-  await expect(dock).toContainText('Aucun mail ouvert');
+  await expect(dock).not.toContainText('Aucun mail ouvert');
+  await expect(dock.getByRole('textbox', { name: 'Votre demande à l’assistant' })).toHaveAttribute(
+    'placeholder',
+    'Écrire à l’assistant…',
+  );
   await page.keyboard.press('Escape');
   await expect(dock).toHaveCount(0);
   await page.keyboard.press('Control+j');
@@ -115,7 +120,9 @@ for (const theme of ['dark', 'light'] as const) {
     await openMessage(page);
     await openAssistant(page);
     const dock = page.getByRole('region', { name: 'Assistant' });
-    await dock.getByRole('button', { name: 'Propose une réponse' }).click();
+    const field = dock.getByRole('textbox', { name: 'Votre demande à l’assistant' });
+    await field.fill('Propose une réponse');
+    await field.press('Enter');
     await expect(dock.getByRole('button', { name: 'Répondre avec ce texte' })).toBeVisible();
     await expect(dock).toHaveAttribute('aria-busy', 'false');
     expect(await axe(page)).toEqual([]);

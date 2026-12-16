@@ -1,9 +1,11 @@
 import { cx, IconCalendar, IconMail, IconTasks, NavItem } from '@plimail/ui';
+import { Fragment } from 'react';
 import { useMe } from '../app/api.ts';
 import { ProfileMenu } from '../pages/ProfileMenu.tsx';
 import { useTasksEnabled } from '../settings/prefs.ts';
 import { t } from '../strings.ts';
 import { NotificationBell } from '../syncstatus/NotificationBell.tsx';
+import { AssistantButton } from './AssistantButton.tsx';
 import s from './BottomBar.module.css';
 
 /** Contacts is not in this row: it opens from the profile menu (pages/ProfileMenu.tsx), the address book being a place to look something up rather than one to live in. */
@@ -37,14 +39,17 @@ export function BottomBar({ app }: { app: AppId }) {
         {apps
           .filter((a) => a.id !== 'tasks' || tasksOn || app === 'tasks')
           .map((a) => (
-            <NavItem
-              key={a.id}
-              variant="app"
-              href={a.href}
-              aria-label={a.label}
-              icon={a.icon}
-              isActive={app === a.id}
-            />
+            <Fragment key={a.id}>
+              <NavItem
+                variant="app"
+                href={a.href}
+                aria-label={a.label}
+                icon={a.icon}
+                isActive={app === a.id}
+              />
+              {/* Right of the calendar: the assistant is one click away in every app. */}
+              {a.id === 'calendar' ? <AssistantButton /> : null}
+            </Fragment>
           ))}
       </nav>
     </div>

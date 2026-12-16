@@ -41,6 +41,7 @@ test('context menu, category submenu, pin mark and filter', async ({ page }) => 
   await open(page, '/mail');
   const row = list(page).getByRole('link', { name: /^Banque Raiffeisen,/ });
   await expect(row).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Catégorie', exact: true })).toHaveCount(0);
   await row.click({ button: 'right' });
   await expect(page.getByRole('menu', { name: 'Actions sur ce mail' })).toBeVisible();
   await axe(page);
@@ -59,7 +60,7 @@ test('context menu, category submenu, pin mark and filter', async ({ page }) => 
   await page.getByRole('menuitem', { name: /Épingler en haut/ }).click();
   await expect(list(page).getByRole('link', { name: /^La Poste,/ })).toHaveAccessibleName(/Épinglé/);
   await expect(list(page).getByRole('img', { name: 'Épinglé' })).toBeVisible();
-  // The category filter sits inside the search field (retour 11).
+  // The category filter sits inside the search field (retour 11), and only once some mail has a category.
   await page.getByRole('button', { name: 'Catégorie', exact: true }).click();
   await expect(page.getByRole('menuitemradio', { name: 'Promotions' })).toBeVisible();
   await axe(page);

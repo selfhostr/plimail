@@ -37,7 +37,6 @@ import { t } from '../strings.ts';
 import { ts } from '../syncstatus/strings.ts';
 import { applyTheme, toTheme } from '../theme.ts';
 import { ToastRegion } from '../toast/ToastRegion.tsx';
-import { AssistantButton } from './AssistantButton.tsx';
 import { type AppId, BottomBar } from './BottomBar.tsx';
 import { ConnectionBanner } from './ConnectionBanner.tsx';
 import { MailNav } from './MailNav.tsx';
@@ -235,7 +234,6 @@ export function Shell() {
           )}
         </div>
         <div className={s.hideCompact}>{mailNav && upcomingOn && <Upcoming />}</div>
-        <AssistantButton />
         <BottomBar app={app} />
         {!narrow && (
           <>

@@ -94,6 +94,10 @@ private struct ScrollReporter: ViewModifier {
     /// jitter or the rubber band does not.
     @State private var anchor: CGFloat = 0
     @State private var last: CGFloat = 0
+    /// Folding needs this much to scroll with the bar shown, and only less than `unfoldBelow` with it folded
+    /// brings it back: the gap is more than the bar and the search capsule give back to the list.
+    private static let foldFrom: CGFloat = 240
+    private static let unfoldBelow: CGFloat = 40
 
     private struct Metrics: Equatable {
         var offset: CGFloat
@@ -125,6 +129,15 @@ private struct ScrollReporter: ViewModifier {
             }
             // At the top (and while the pull to refresh stretches it) everything is shown.
             if now.offset <= 8 {
+                anchor = now.offset
+                last = now.offset
+                if chrome.scrolledDown { chrome.scrolledDown = false }
+                return
+            }
+            // A list barely taller than the screen does not fold the bar: hiding it grows the list's frame,
+            // which shrinks the travel to nothing and bounces the offset, and the bar would come and go.
+            // Two thresholds, further apart than the bar is tall, so folding it cannot unfold it again.
+            if now.maxOffset < (chrome.scrolledDown ? Self.unfoldBelow : Self.foldFrom) {
                 anchor = now.offset
                 last = now.offset
                 if chrome.scrolledDown { chrome.scrolledDown = false }

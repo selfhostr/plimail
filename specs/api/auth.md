@@ -1562,7 +1562,10 @@ each push (`webPushSender` in `packages/push`) resolves the endpoint again, refu
 private or reserved or its port is not 443, and connects to the addresses it checked.
 New delivery rules (`packages/push/src/notify.ts`): a send answered 429 or 5xx is retried twice, after 1 s
 then 5 s, or after the push service's `Retry-After` when longer (one past 30 s ends the retries). A
-subscription answered 400, 403, 404, 410 or 413, or whose endpoint the sender refuses, is deleted.
+subscription answered 404 or 410 (gone, RFC 8030) is deleted, and only then. 400, 403 and 413, or an
+endpoint the sender refuses, keep the subscription (they may come from our side: a payload too big, a
+misconfigured VAPID key would otherwise erase every subscription) and are logged once per subscription,
+status and process.
 
 Source: `backend/src/routes/auth.js:1347-1382`
 

@@ -162,19 +162,33 @@ describe('notifyNewMail', () => {
     expect(sent).toHaveLength(3);
   });
 
-  it('prunes dead subscriptions (400, 403, 404, 410, 413, refused endpoint) and keeps the others', async () => {
+  it('prunes only gone subscriptions (404, 410) and keeps the others', async () => {
     const { notifier, sent, failures, removed, logs } = setup({ subs: 8 });
     failures.set('https://push.test/1', { statusCode: 410 });
     failures.set('https://push.test/2', { statusCode: 404 });
     failures.set('https://push.test/3', Object.assign(new Error('boom'), { statusCode: 500 }));
-    failures.set('https://push.test/4', { statusCode: 400 });
-    failures.set('https://push.test/5', { statusCode: 403 });
-    failures.set('https://push.test/6', { statusCode: 413 });
+    failures.set('https://push.test/4', Object.assign(new Error('bad'), { statusCode: 400 }));
+    failures.set('https://push.test/5', Object.assign(new Error('vapid'), { statusCode: 403 }));
+    failures.set('https://push.test/6', Object.assign(new Error('big'), { statusCode: 413 }));
     failures.set('https://push.test/7', new PushEndpointRefused('private address'));
     await notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
     expect(sent.map((s) => s.target.endpoint)).toEqual(['https://push.test/8']);
-    expect(removed.map((r) => [...r].sort())).toEqual([[1, 2, 4, 5, 6, 7]]);
-    expect(logs).toEqual(['warn boom']);
+    expect(removed.map((r) => [...r].sort())).toEqual([[1, 2]]);
+    expect([...logs].sort()).toEqual(
+      ['warn bad', 'warn big', 'warn boom', 'warn private address', 'warn vapid'].sort(),
+    );
+  });
+
+  it('keeps a 400, 403 or 413 subscription and logs its refusal once', async () => {
+    const { notifier, failures, removed, logs } = setup({ subs: 3 });
+    failures.set('https://push.test/1', Object.assign(new Error('bad'), { statusCode: 400 }));
+    failures.set('https://push.test/2', Object.assign(new Error('vapid'), { statusCode: 403 }));
+    failures.set('https://push.test/3', Object.assign(new Error('big'), { statusCode: 413 }));
+    await notifier.notifyNewMail('u1', 'acc', [msg('m1')]);
+    await notifier.notifyNewMail('u1', 'acc', [msg('m2')]);
+    await notifier.notifyNewMail('u1', 'acc', [msg('m3')]);
+    expect(removed).toEqual([]);
+    expect([...logs].sort()).toEqual(['warn bad', 'warn big', 'warn vapid']);
   });
 
   it('keeps a 401 subscription (a relay refusing the instance token, not a dead device)', async () => {

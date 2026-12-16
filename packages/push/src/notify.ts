@@ -106,16 +106,23 @@ export type BrowserRetryOptions = {
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
- * What a browser push service answers when the subscription itself is dead or unusable: 404 and 410 (gone,
- * RFC 8030), 400 (malformed subscription), 403 (signed with another VAPID key than the one it was made
- * for), 413 (a payload it will never take), or an endpoint the sender refuses (private address, port).
+ * What a browser push service answers when the subscription itself is gone: 404 and 410 (RFC 8030). Only
+ * these delete it. 400, 403 and 413 may come from our side (a payload we built too big, a misconfigured
+ * VAPID key signing every push), and an endpoint the sender refuses may be a resolver or policy hiccup:
+ * deleting on those could silently erase every subscription, so they are logged once and kept.
  */
-const DEAD_STATUSES = new Set([400, 403, 404, 410, 413]);
+const GONE_STATUSES = new Set([404, 410]);
+const KEPT_REFUSALS = new Set([400, 403, 413]);
 
 export function isDeadSubscription(err: unknown): boolean {
+  return GONE_STATUSES.has((err as { statusCode?: number })?.statusCode as number);
+}
+
+/** A refusal that a retry will not fix but that does not prove the subscription dead: logged once, kept. */
+export function isKeptRefusal(err: unknown): boolean {
   if (err instanceof PushEndpointRefused) return true;
   const e = err as { statusCode?: number; code?: string };
-  return e?.code === 'ERR_PUSH_ENDPOINT_REFUSED' || DEAD_STATUSES.has(e?.statusCode as number);
+  return e?.code === 'ERR_PUSH_ENDPOINT_REFUSED' || KEPT_REFUSALS.has(e?.statusCode as number);
 }
 
 /** 429 or 5xx: the push service is busy or failing, the subscription may well be fine. */
@@ -181,6 +188,8 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
   const seen = new Map<string, number>();
   /** Message ids a delivery is sending right now: a concurrent delivery of the same mail skips them. */
   const inflight = new Set<string>();
+  /** Subscription refusals already logged (`id:status`), bounded like the dedup. */
+  const refusalsLogged = new Set<string>();
 
   /** The messages not pushed yet and not being pushed, claimed until `settle`. */
   function claim(messages: AlertMessage[]): AlertMessage[] {
@@ -323,11 +332,19 @@ export function createNewMailNotifier(deps: NotifierDeps): NewMailNotifier {
             await sendBrowserWithRetry(send, s, body, deps.browserRetry);
             reached++;
           } catch (err) {
+            const status = (err as { statusCode?: number }).statusCode;
             if (isDeadSubscription(err)) dead.push(s.id);
-            else {
-              const status = (err as { statusCode?: number }).statusCode;
-              log.warn({ err, userId, endpoint: originOf(s.endpoint), status }, 'push: send failed');
-            }
+            else if (isKeptRefusal(err)) {
+              // Once per subscription and kind of refusal per process, so a refusal on every push stays one line.
+              const key = `${s.id}:${status ?? 'refused'}`;
+              if (refusalsLogged.has(key)) return;
+              if (refusalsLogged.size >= DEDUP_CAP) refusalsLogged.clear();
+              refusalsLogged.add(key);
+              log.warn(
+                { err, userId, endpoint: originOf(s.endpoint), status },
+                'push: send refused, subscription kept',
+              );
+            } else log.warn({ err, userId, endpoint: originOf(s.endpoint), status }, 'push: send failed');
           }
         }),
       );

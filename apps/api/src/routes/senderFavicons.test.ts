@@ -1,4 +1,5 @@
 // senderFavicons.get against a fake network (mail/fakeOutbound.ts): nothing here opens a socket.
+import pngjs from 'pngjs';
 import { describe, expect, it } from 'vitest';
 import { fakeOutbound, PNG } from '../mail/fakeOutbound.ts';
 import { FaviconCache } from '../mail/senderFavicon.ts';
@@ -138,6 +139,38 @@ describe('senderFavicons.get', () => {
     expect(net.requests.length).toBe(seen);
     now += 5 * 60_000 + 1;
     expect((await get('slow.ch')).status).toBe(200);
+  });
+
+  it('tells a transient miss from a definitive one', async () => {
+    const { net, get } = await build();
+    net.dns.set('slow.ch', ['93.184.216.34']);
+    net.replies.set('https://slow.ch/favicon.ico', { status: 503 });
+    net.dns.set('none.ch', ['93.184.216.34']);
+    for (const path of ['favicon.ico', '', 'apple-touch-icon.png'])
+      net.replies.set(`https://none.ch/${path}`, { status: 404 });
+    expect((await get('slow.ch')).headers.get('x-favicon-miss')).toBe('transient');
+    expect((await get('none.ch')).headers.get('x-favicon-miss')).toBe('not-found');
+  });
+
+  it('serves a multi-size favicon.ico as the PNG of its largest entry', async () => {
+    const { net, get } = await build();
+    const inner = new Uint8Array(pngjs.PNG.sync.write(new pngjs.PNG({ width: 48, height: 48 })));
+    const file = new Uint8Array(6 + 16 + inner.byteLength + 200 * 1024);
+    const v = new DataView(file.buffer);
+    v.setUint16(2, 1, true);
+    v.setUint16(4, 1, true);
+    file[6] = 48;
+    file[7] = 48;
+    v.setUint32(6 + 8, inner.byteLength, true);
+    v.setUint32(6 + 12, 22, true);
+    file.set(inner, 22);
+    net.dns.set('multi.ch', ['93.184.216.34']);
+    // Past the 100 KiB served cap as a whole file (trailing padding), within it once reduced.
+    net.replies.set('https://multi.ch/favicon.ico', { status: 200, body: file });
+    const res = await get('multi.ch');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('image/png');
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(inner);
   });
 
   it('refuses a bad domain with an empty 400 before any fetch', async () => {

@@ -5,6 +5,7 @@ import {
   faviconProviderFrom,
   fetchDomainFavicon,
   iconLinks,
+  manifestIcons,
   normalizeSenderDomain,
   registrableDomain,
 } from './senderFavicon.ts';
@@ -176,6 +177,86 @@ describe('fetchDomainFavicon fallbacks', () => {
     expect(net.requests.some((q) => q.url.hostname === '10.0.0.1')).toBe(false);
     net.replies.set('https://a.example.com/favicon.ico', { status: 503 });
     expect(await fetchDomainFavicon(get, 'a.example.com')).toEqual({ kind: 'miss', reason: 'transient' });
+  });
+
+  it('finds an icon link past 200 KB of inline CSS', async () => {
+    const { net, get } = setup();
+    const css = `<style>${'a{b:c}'.repeat(40_000)}</style>`;
+    net.replies.set('https://a.example.com/', html(`<head>${css}<link rel="icon" href="/late.png"></head>`));
+    net.replies.set('https://a.example.com/late.png', { status: 200, body: PNG });
+    expect((await fetchDomainFavicon(get, 'a.example.com')).kind).toBe('image');
+  });
+
+  it('takes an icon from the web app manifest when the page links none', async () => {
+    const { net, get } = setup();
+    net.replies.set('https://a.example.com/', html('<link rel="manifest" href="/app/site.webmanifest">'));
+    net.replies.set('https://a.example.com/app/site.webmanifest', {
+      status: 200,
+      headers: { 'content-type': 'application/manifest+json' },
+      body: new TextEncoder().encode(
+        JSON.stringify({
+          icons: [
+            { src: 'logo.svg', type: 'image/svg+xml', sizes: 'any' },
+            { src: 'i-512.png', sizes: '512x512' },
+            { src: 'i-192.png', sizes: '192x192' },
+          ],
+        }),
+      ),
+    });
+    net.replies.set('https://a.example.com/app/i-192.png', { status: 200, body: PNG });
+    expect((await fetchDomainFavicon(get, 'a.example.com')).kind).toBe('image');
+    expect(net.requests.map((q) => q.url.pathname)).not.toContain('/app/logo.svg');
+  });
+
+  it('orders manifest icons smallest sharp first, leaving SVG, data: and monochrome out', () => {
+    const json = JSON.stringify({
+      icons: [
+        { src: '/16.png', sizes: '16x16' },
+        { src: '/512.png', sizes: '512x512' },
+        { src: '/96.png', sizes: '96x96' },
+        { src: '/m.png', sizes: '96x96', purpose: 'monochrome' },
+        { src: 'data:image/png;base64,AA', sizes: '64x64' },
+        { src: '/v.svg', sizes: 'any' },
+      ],
+    });
+    expect(manifestIcons(json, 'https://a.example.com/m.json')).toEqual([
+      'https://a.example.com/96.png',
+      'https://a.example.com/512.png',
+      'https://a.example.com/16.png',
+    ]);
+    expect(manifestIcons('not json', 'https://a.example.com/')).toEqual([]);
+  });
+
+  it('does not retry over http a host that answered on https, and still tries www', async () => {
+    const { net } = setup();
+    const get = (url: string, accept: string) =>
+      guardedFetch(net.outbound, url, {
+        method: 'GET',
+        headers: { Accept: accept },
+        headersTimeoutMs: 1000,
+        timeoutMs: 1000,
+        lenient: true,
+      });
+    net.replies.set('https://a.example.com/favicon.ico', { status: 404 });
+    net.replies.set('https://a.example.com/', { status: 503 });
+    net.replies.set('https://a.example.com/apple-touch-icon.png', { status: 404 });
+    net.replies.set('https://www.a.example.com/favicon.ico', { status: 200, body: PNG });
+    expect((await fetchDomainFavicon(get, 'a.example.com')).kind).toBe('image');
+    expect(net.requests.some((q) => q.url.protocol === 'http:')).toBe(false);
+  });
+
+  it('asks a URL a redirect already reached only once', async () => {
+    const { net, get } = setup();
+    for (const path of ['favicon.ico', '', 'apple-touch-icon.png'])
+      net.replies.set(`https://a.example.com/${path}`, {
+        status: 301,
+        headers: { location: `https://www.a.example.com/${path}` },
+      });
+    for (const path of ['favicon.ico', '', 'apple-touch-icon.png'])
+      net.replies.set(`https://www.a.example.com/${path}`, { status: 403 });
+    expect(await fetchDomainFavicon(get, 'a.example.com')).toEqual({ kind: 'miss', reason: 'not-found' });
+    const www = net.requests.filter((q) => q.url.hostname === 'www.a.example.com');
+    expect(www).toHaveLength(3);
   });
 
   it('reads the provider from the environment: none unless an https:// URL is set', () => {

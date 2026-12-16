@@ -85,7 +85,8 @@ export function senderFaviconRoutes(opts: SenderFaviconOptions = {}): RouteModul
           );
           cache.markRead(domain, userId);
         }
-        if (result.kind !== 'image') return empty(c, 404);
+        // The iPhone app keeps a plain 404 for the session but asks again after a transient one.
+        if (result.kind !== 'image') return empty(c, 404, { 'X-Favicon-Miss': result.reason });
         return new Response(result.bytes, {
           status: 200,
           headers: {

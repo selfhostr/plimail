@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import type Mail from 'nodemailer/lib/mailer/index.js';
+import { SendError } from './errors.ts';
 import { renderTransport } from './guard.ts';
 import type { ComposeFont, SendInput } from './input.ts';
-import { headerSafe } from './input.ts';
+import { headerSafe, MAX_RECIPIENTS, TOO_MANY_RECIPIENTS } from './input.ts';
 
 // Builds the outgoing message (specs/api/mail-send.md, "Building the message"). The result is a
 // nodemailer message object: the SMTP transport sends it (Bcc left out of the wire copy, kept in the
@@ -157,7 +158,32 @@ export function keepKnownCids(html: string, known: ReadonlySet<string>): { html:
 
 const SIGNATURE_STYLE = 'margin-top:16px;color:#555;font-size:13px';
 
-/** A forwarded message as an attachment: raw source, every header kept, named after its subject. */
+const BLIND_FIELD_RE = /^(?:resent-)?bcc[ \t]*:/i;
+
+/**
+ * The raw message without its Bcc and Resent-Bcc fields (folded lines included); every other byte kept. The
+ * user's own Sent copy carries the Bcc header, and forwarding it must not tell the new recipients who got a
+ * blind copy. A source without such a field is returned as it is, not copied.
+ */
+export function withoutBcc(raw: Buffer): Buffer {
+  // Only the header block is read as text: a large source is not copied to find it.
+  const crlf = raw.indexOf('\r\n\r\n');
+  const lf = raw.indexOf('\n\n');
+  const ends = [crlf < 0 ? -1 : crlf + 2, lf < 0 ? -1 : lf + 1].filter((n) => n >= 0);
+  const end = ends.length ? Math.min(...ends) : raw.length;
+  const head = raw.subarray(0, end).toString('latin1');
+  // A field starts on a line that does not begin with a space or a tab; its lines keep their own line ends.
+  const fields = head.split(/(?<=\n)(?![ \t])/);
+  const kept = fields.filter((f) => !BLIND_FIELD_RE.test(f));
+  if (kept.length === fields.length) return raw;
+  const out = Buffer.from(kept.join(''), 'latin1');
+  return Buffer.concat([out, raw.subarray(end)]);
+}
+
+/**
+ * A forwarded message as an attachment: raw source, every header kept but Bcc and Resent-Bcc, named after its
+ * subject.
+ */
 export function forwardedMessageAttachment(subject: string | null, raw: Buffer): OutgoingAttachment {
   const base =
     // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters cannot be in a filename
@@ -165,7 +191,7 @@ export function forwardedMessageAttachment(subject: string | null, raw: Buffer):
     'message';
   return {
     filename: `${base}.eml`,
-    content: raw,
+    content: withoutBcc(raw),
     contentType: 'message/rfc822',
     contentDisposition: 'attachment',
   };
@@ -272,6 +298,12 @@ export function buildMessage(
   }
 
   const envelope = { from: identity.fromEmail, to: [...input.to, ...input.cc, ...input.bcc].map(addressOf) };
+  // The input already holds one mailbox per entry within the cap; this is the cap on what is actually handed to
+  // SMTP, whichever path made the input (send, forward, reply-all, a scheduled row read back). A draft is never sent.
+  if (!options.draft && envelope.to.length > MAX_RECIPIENTS) throw new SendError(400, TOO_MANY_RECIPIENTS);
+  // RCPT TO is this list, not nodemailer's own reading of the To, Cc and Bcc headers: what was counted is what
+  // is sent to. The rendered copies (Sent, Drafts) do not depend on it.
+  mail.envelope = envelope;
   return { mail, messageId, date, envelope, recipients: [...input.to, ...input.cc, ...input.bcc] };
 }
 

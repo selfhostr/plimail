@@ -40,6 +40,7 @@ import {
   singleUid,
   smtpDisabled,
   uploadedBytes,
+  withoutBcc,
 } from '@plimail/smtp';
 import { scrubEmails } from '../logging.ts';
 import { sendAccessToken } from '../oauth/sendToken.ts';
@@ -349,10 +350,14 @@ export async function resolveForwarded(
   const partAttachments = parts.map(({ w, got }): OutgoingAttachment => {
     total += got.data.length;
     if (total > MAX_ATTACHMENT_BYTES) throw tooBig();
+    const contentType = got.contentType || 'application/octet-stream';
     const out: OutgoingAttachment = {
       filename: w.filename,
-      content: Buffer.from(got.data),
-      contentType: got.contentType || 'application/octet-stream',
+      // An attached message forwarded on (a .eml inside the original) loses its Bcc too, as a whole message does.
+      content: /^message\/rfc822\b/i.test(contentType)
+        ? withoutBcc(Buffer.from(got.data))
+        : Buffer.from(got.data),
+      contentType,
     };
     // Only a picture the reader can show goes inline under its Content-ID; anything else is a plain file,
     // and the quote's reference to it is dropped when the message is built.

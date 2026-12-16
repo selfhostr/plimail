@@ -222,7 +222,7 @@ struct AgendaDayGrid: View {
         return ZStack(alignment: .topLeading) {
             (today ? Color.ink.opacity(0.03) : Color.clear)
                 .contentShape(Rectangle())
-                .onTapGesture(coordinateSpace: .local) { location in tapped(day, at: location.y) }
+                .onHold { location in tapped(day, at: location.y) }
                 .accessibilityHidden(true)
             ForEach(blocks) { block in card(block, width: width) }
             if today {

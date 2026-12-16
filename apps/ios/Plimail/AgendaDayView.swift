@@ -209,7 +209,7 @@ struct AgendaDayView: View {
         return ZStack(alignment: .topLeading) {
             Color.clear
                 .contentShape(Rectangle())
-                .onTapGesture(coordinateSpace: .local) { location in tapped(page, at: location.y) }
+                .onHold { location in tapped(page, at: location.y) }
                 .accessibilityHidden(true)
             ForEach(blocks) { block in card(block, width: width) }
             if today {
@@ -344,4 +344,18 @@ struct AgendaDayView: View {
 /// The id of an hour's row for `scrollTo`, a type of its own so it never matches the hours' `ForEach` ids.
 private struct DayHourAnchor: Hashable {
     let hour: Int
+}
+
+extension View {
+    /// Creating an event on an empty slot takes a short hold, as in Calendar: a tap lands there by mistake too
+    /// easily while scrolling. The tick says the hold was taken; the event starts where the finger first touched.
+    func onHold(perform action: @escaping (CGPoint) -> Void) -> some View {
+        gesture(
+            LongPressGesture(minimumDuration: 0.4)
+                .onEnded { _ in UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+                .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .local))
+                .onEnded { value in
+                    if case .second(true, let drag?) = value { action(drag.startLocation) }
+                })
+    }
 }

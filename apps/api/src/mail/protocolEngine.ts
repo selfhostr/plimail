@@ -100,7 +100,7 @@ const EXTRAS_BY_ACCOUNT = [
   'syncNow',
   'reloadSyncSelection',
 ] as const;
-const EXTRAS_BY_REFS = ['copy', 'setKeywords'] as const;
+const EXTRAS_BY_REFS = ['copy', 'setKeywords', 'setFlagsReport'] as const;
 const EXTRAS_BY_REF = ['readPartWindow'] as const;
 /** Synchronous, account first; an unsupported account reads null. */
 const SYNC_EXTRAS = ['statusCadence'] as const;

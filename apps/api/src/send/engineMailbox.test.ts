@@ -85,6 +85,35 @@ describe('the rest of the port', () => {
     ]);
   });
 
+  it('adds a flag through setFlagsReport: true only when stored, false when gone, throws when refused', async () => {
+    const calls: unknown[] = [];
+    let report: { applied: MessageRef[]; gone: MessageRef[]; refused: unknown[]; skipped: MessageRef[] } = {
+      applied: [ref],
+      gone: [],
+      refused: [],
+      skipped: [],
+    };
+    const m = mailbox({
+      setFlagsReport: async (...a: unknown[]) => {
+        calls.push(a);
+        return report;
+      },
+      setFlags: async () => {
+        throw new Error('not this path');
+      },
+    });
+    expect(await m.addFlag(ref, '\\Answered')).toBe(true);
+    report = { applied: [], gone: [ref], refused: [], skipped: [] };
+    expect(await m.addFlag(ref, '\\Answered')).toBe(false);
+    report = { applied: [], gone: [], refused: [{ ref, reason: 'uidvalidity_changed' }], skipped: [] };
+    await expect(m.addFlag(ref, '\\Answered')).rejects.toThrow(/uidvalidity_changed/);
+    expect(calls).toEqual([
+      [[ref], ['\\Answered'], 'add'],
+      [[ref], ['\\Answered'], 'add'],
+      [[ref], ['\\Answered'], 'add'],
+    ]);
+  });
+
   it('adds a keyword through setKeywords, so a folder whose PERMANENTFLAGS cannot keep it answers false', async () => {
     const calls: unknown[] = [];
     const report = (applied: MessageRef[]) => ({ applied, gone: [], refused: [], unsupported: [] });

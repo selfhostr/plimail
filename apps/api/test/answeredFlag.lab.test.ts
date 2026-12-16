@@ -40,6 +40,8 @@ const ids = {
   held: `<held-${stamp}@lab.test>`,
   cancelled: `<cancelled-${stamp}@lab.test>`,
   scheduled: `<scheduled-${stamp}@lab.test>`,
+  stale: `<stale-${stamp}@lab.test>`,
+  gone: `<gone-${stamp}@lab.test>`,
 };
 
 const message = (id: string) =>
@@ -277,5 +279,49 @@ describe.skipIf(!url)('the original is marked answered or forwarded once the mai
     await sender.idle();
     expect(await serverFlags(ids.scheduled)).toEqual(['$ReplyAll', '\\Answered']);
     expect((await rowOf(ids.scheduled))?.flags).toEqual(expect.arrayContaining(['\\Answered', '$ReplyAll']));
+  });
+
+  it('a reply whose original was expunged meanwhile caches no \\Answered and announces nothing', async () => {
+    const row = (await rowOf(ids.gone)) as { id: string };
+    const client = await connect({ user: lease.user });
+    try {
+      const lock = await client.getMailboxLock('INBOX');
+      try {
+        const uids = await client.search({ header: { 'message-id': ids.gone } }, { uid: true });
+        await client.messageDelete(uids || [], { uid: true });
+      } finally {
+        lock.release();
+      }
+    } finally {
+      await client.logout().catch(() => {});
+    }
+    const before = events.length;
+    expect((await reply(row.id, 'reply')).status).toBe(200);
+    expect((await rowOf(ids.gone))?.flags ?? []).not.toContain('\\Answered');
+    const marked = events
+      .slice(before)
+      .filter((e) => e.event.type === 'message_flags')
+      .flatMap((e) => (e.event as { changes: Array<Record<string, unknown>> }).changes)
+      .filter((c) => c.id === row.id);
+    expect(marked).toEqual([]);
+  });
+
+  // Last: the folder's cached UIDVALIDITY is made stale, which the next sync of INBOX repairs.
+  it('a reply whose original has a stale UIDVALIDITY marks nothing: not on the server, the row or an event', async () => {
+    const row = (await rowOf(ids.stale)) as { id: string };
+    await pool.query(
+      `UPDATE folders SET uid_validity = uid_validity + 1000 WHERE account_id = $1 AND path = 'INBOX'`,
+      [accountId],
+    );
+    const before = events.length;
+    expect((await reply(row.id, 'replyAll')).status).toBe(200);
+    expect(await serverFlags(ids.stale)).toEqual([]);
+    expect((await rowOf(ids.stale))?.flags ?? []).not.toContain('\\Answered');
+    const marked = events
+      .slice(before)
+      .filter((e) => e.event.type === 'message_flags')
+      .flatMap((e) => (e.event as { changes: Array<Record<string, unknown>> }).changes)
+      .filter((c) => c.is_answered === true || c.is_replied_all === true);
+    expect(marked).toEqual([]);
   });
 });

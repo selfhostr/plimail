@@ -718,7 +718,12 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
       const fetchBody = deps.engine.fetchBody.bind(deps.engine);
       deps.engine.fetchBody = async (ref) => {
         const body = await fetchBody(ref);
-        await q('UPDATE messages SET attachments = $2 WHERE id = $1', [m.id, JSON.stringify(engineStored)]);
+        // storeBody marks a body of attachments only as fetched with an empty text (an attachment list alone
+        // is not a stored body: the old backend's sync wrote one before any fetch).
+        await q("UPDATE messages SET body_text = '', attachments = $2 WHERE id = $1", [
+          m.id,
+          JSON.stringify(engineStored),
+        ]);
         return body;
       };
       const first = await get(`/api/mail/messages/${m.id}/body`);
@@ -1217,7 +1222,7 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
         offset: 0,
       });
       expect(odd?.map((m) => m.id)).toEqual([toText.id, toObject.id]);
-      // The row shape the front reads is unchanged: the search columns plus the account and the thread.
+      // The row shape the front reads: the search columns plus the account, the labels and the thread.
       const { data } = await get('/api/search?q=eleve');
       expect(data).toEqual({ messages: [expect.any(Object)], query: 'eleve' });
       expect(Object.keys(data.messages[0] as Row).sort()).toEqual(
@@ -1244,6 +1249,7 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
           'account_email',
           'account_color',
           'delivery_addresses',
+          'labels',
           'thread_id',
         ].sort(),
       );

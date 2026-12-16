@@ -11,6 +11,7 @@ struct MainView: View {
     }
 
     @State private var store: MailStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var assistant = AIAvailability.shared
     @State private var chrome = ShellChrome()
     @State private var tab = Self.startTab()
@@ -59,14 +60,16 @@ struct MainView: View {
         }
         .overlay(alignment: .bottom) {
             if let toast = store.toast {
-                ToastView(toast: toast, undo: { store.undoToast() }, dismiss: { store.dismissToast() })
+                ToastView(
+                    toast: toast, undo: { store.undoToast() }, dismiss: { store.dismissToast() },
+                    seconds: MailStore.undoSeconds)
                     // Above the bar while it is shown, never over it.
                     .padding(.bottom, chrome.barVisible ? ShellBar.contentHeight + 8 : 8)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .offset(y: 24).combined(with: .opacity))
                     .id(toast.id)
             }
         }
-        .animation(.easeOut(duration: 0.2), value: store.toast?.id)
+        .animation(.easeInOut(duration: 0.3), value: store.toast?.id)
         // A light tap for an action that can be undone, the error pattern for a failure, nothing for a notice.
         .sensoryFeedback(trigger: store.toast.map(ToastFeel.init)) { _, feel in
             guard let feel else { return nil }

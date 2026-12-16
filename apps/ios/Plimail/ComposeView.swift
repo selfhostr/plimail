@@ -156,10 +156,11 @@ struct ComposeView: View {
                     field: .bcc, identifier: "bccField")
             }
             if !suggestions.isEmpty, focus == .to || focus == .cc || focus == .bcc {
-                suggestionList
+                suggestionList.padding(.horizontal, 16)
             }
             subjectRow
-            if !files.isEmpty || !forwardedChips.isEmpty { fileList }
+            if !files.isEmpty || !forwardedChips.isEmpty { fileList.padding(.horizontal, 16) }
+            VStack(alignment: .leading, spacing: 0) {
             TextField("", text: $text, prompt: Text("Votre message").foregroundStyle(Color.ink3), axis: .vertical)
                 .plimailFont(16)
                 .lineSpacing(5)
@@ -180,8 +181,9 @@ struct ComposeView: View {
                     .padding(.bottom, 24)
                     .accessibilityLabel("Message cité")
             }
+            }
+            .padding(.horizontal, 16)
         }
-        .padding(.horizontal, 16)
     }
 
     private var header: some View {
@@ -206,7 +208,7 @@ struct ComposeView: View {
 
     private var fromRow: some View {
         HStack(spacing: 10) {
-            Text("De").plimailFont(15).foregroundStyle(Color.ink2).frame(minWidth: 44, alignment: .leading)
+            Text("De").plimailFont(15).foregroundStyle(Color.ink3).frame(minWidth: 44, alignment: .leading)
             ThemedMenu(actions: {
                 store.identities.map { identity in
                     MenuAction(
@@ -232,13 +234,14 @@ struct ComposeView: View {
             .accessibilityLabel("De : \(sender?.email ?? "")")
             .accessibilityIdentifier("fromMenu")
         }
+        .padding(.horizontal, 16)
         .overlay(alignment: .bottom) { RowDivider() }
     }
 
     private var subjectRow: some View {
         HStack(spacing: 10) {
-            Text("Objet").plimailFont(15).foregroundStyle(Color.ink2).frame(minWidth: 44, alignment: .leading)
-            TextField("", text: $subject)
+            Text("Objet").plimailFont(15).foregroundStyle(Color.ink3).frame(minWidth: 44, alignment: .leading)
+            TextField("", text: $subject, prompt: Text("Objet du message").foregroundStyle(Color.ink3))
                 .plimailFont(15)
                 .foregroundStyle(Color.ink)
                 .focused($focus, equals: .subject)
@@ -248,6 +251,11 @@ struct ComposeView: View {
                 .accessibilityIdentifier("subjectField")
         }
         .frame(minHeight: 48)
+        .padding(.horizontal, 16)
+        // The whole row is the field: a tap beside the text still lands in it.
+        .background(focus == .subject ? Color.surface : Color.clear)
+        .contentShape(Rectangle())
+        .onTapGesture { focus = .subject }
         .overlay(alignment: .bottom) { RowDivider() }
     }
 
@@ -852,7 +860,7 @@ private struct RecipientField<Accessory: View>: View {
         HStack(alignment: .top, spacing: 10) {
             Text(label)
                 .plimailFont(15)
-                .foregroundStyle(Color.ink2)
+                .foregroundStyle(Color.ink3)
                 .frame(minWidth: 44, alignment: .leading)
                 .frame(minHeight: 48)
             FlowLayout(spacing: 6) {
@@ -875,7 +883,8 @@ private struct RecipientField<Accessory: View>: View {
                     .accessibilityLabel(address)
                     .accessibilityHint("Retire ce destinataire")
                 }
-                TextField("", text: $text)
+                TextField("", text: $text, prompt: addresses.isEmpty && text.isEmpty
+                    ? Text("Destinataires").foregroundStyle(Color.ink3) : nil)
                     .plimailFont(15)
                     .foregroundStyle(Color.ink)
                     .keyboardType(.emailAddress)
@@ -895,6 +904,11 @@ private struct RecipientField<Accessory: View>: View {
             .padding(.vertical, 2)
             accessory
         }
+        .padding(.horizontal, 16)
+        // The whole row is the field: a tap beside the chips still lands in it.
+        .background(focus.wrappedValue == field ? Color.surface : Color.clear)
+        .contentShape(Rectangle())
+        .onTapGesture { focus.wrappedValue = field }
         .overlay(alignment: .bottom) { RowDivider() }
     }
 

@@ -249,14 +249,17 @@ private struct TitleWidthKey: PreferenceKey {
 }
 
 /// The message at the bottom of the screen, with "Annuler" when the action can be undone. Dark on a light
-/// screen and light on a dark one, like a snackbar, so it reads apart from the list under it; a swipe down sends
-/// it away at once.
+/// screen and light on a dark one, so it reads apart from the list under it; a swipe down sends it away at once.
+/// With "Annuler", a ring around its icon empties over the undo window.
 struct ToastView: View {
     let toast: MailStore.Toast
     let undo: () -> Void
     var dismiss: () -> Void = {}
+    /// How long the toast stays: the ring empties over this time.
+    var seconds: Double = MailStore.undoSeconds
 
     @State private var drag: CGFloat = 0
+    @State private var remaining: CGFloat = 1
 
     var body: some View {
         HStack(spacing: 12) {
@@ -274,24 +277,42 @@ struct ToastView: View {
                 .accessibilityIdentifier("toastText")
             if toast.canUndo {
                 Button(action: undo) {
-                    Text("Annuler")
-                        .plimailFont(15, weight: .semibold)
-                        .foregroundStyle(Color.onPrimary)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 34)
-                        .background(Color.onPrimary.opacity(0.14), in: Capsule())
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                    HStack(spacing: 7) {
+                        // The ring empties over the whole undo window, so the time left shows where the tap is.
+                        ZStack {
+                            Circle().stroke(Color.onPrimary.opacity(0.22), lineWidth: 2.5)
+                            Circle()
+                                .trim(from: 0, to: remaining)
+                                .stroke(Color.onPrimary, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                                .rotationEffect(.degrees(-90))
+                            Image(systemName: "arrow.uturn.backward")
+                                .plimailFont(13, weight: .semibold)
+                                .foregroundStyle(Color.onPrimary)
+                        }
+                        .frame(width: 34, height: 34)
+                        .accessibilityHidden(true)
+                        Text("Annuler")
+                            .plimailFont(15, weight: .semibold)
+                            .foregroundStyle(Color.onPrimary)
+                    }
+                    .padding(.leading, 4)
+                    .padding(.trailing, 12)
+                    .frame(minHeight: 46)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("toastUndo")
             }
         }
         .padding(.leading, 18)
-        .padding(.trailing, toast.canUndo ? 8 : 18)
-        .frame(minHeight: 52)
-        .background(Color.primaryFill, in: RoundedRectangle(cornerRadius: 16))
-        .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
+        .padding(.trailing, toast.canUndo ? 6 : 18)
+        .frame(minHeight: 56)
+        .background(Color.primaryFill, in: RoundedRectangle(cornerRadius: 28))
+        .shadow(color: .black.opacity(0.25), radius: 8, y: 6)
+        .onAppear {
+            guard toast.canUndo else { return }
+            withAnimation(.linear(duration: seconds)) { remaining = 0 }
+        }
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
         .offset(y: max(drag, 0))

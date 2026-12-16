@@ -39,6 +39,14 @@ account `{ accountId, connected, idling, mode, lastSyncAt, lastError, problem? }
   the plain `{ "status" }` answer even with the right token, until the window ends. A right token is not
   counted.
 
+Remote DAV accounts (address books, specs/api/address-books.md#periodic-sync, and calendars,
+specs/api/calendar.md) are checked under the same rule: `status` is `"degraded"` when one has a `problem`,
+that is its last sync stored an error (`error: <lastError>`), or no sync went through for three of its
+intervals (15 minutes for CardDAV, `interval_min` for CalDAV; one that never synced counts from the start of
+the process): `no successful sync recently`. With `accounts`, the detail adds `davAccounts`, one entry per
+CardDAV and CalDAV account of every user `{ accountId, kind: "carddav" | "caldav", lastSyncAt, lastError,
+problem? }`. There is no connection state: each sync is its own set of requests.
+
 Neither the front nor `deploy/` reads anything but the HTTP code.
 
 Source: `backend/src/index.js` l. 219.

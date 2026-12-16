@@ -28,8 +28,8 @@ page as "later"). Their shapes follow the calendar routes (specs/api/calendar.md
   address and only when the admin allows private hosts (`allow_private_hosts`); the host must pass the admin
   host policy. The client checks again at every connection (pinned IP, redirects included) and sends the
   password to the server URL's origin only.
-- No WebSocket event. No periodic sync: a sync runs when an account is added (in the background) and on
-  `addressBooks.syncAccount`.
+- No WebSocket event. A sync runs when an account is added (in the background), on
+  `addressBooks.syncAccount`, and on its own every 15 minutes (see "Periodic sync" below).
 - Text inputs (`RemoteContactInput`, account `name`, `serverUrl`, `username`) refuse any control character
   (`\x00`-`\x1f`, `\x7f`): `400 { "error": "Invalid body: ..." }`, nothing sent. Leading and trailing white
   space (line breaks included) is trimmed first.
@@ -38,6 +38,31 @@ page as "later"). Their shapes follow the calendar routes (specs/api/calendar.md
   `Sync failed`), never its own message.
 - What comes from the server is stored without NUL (Postgres refuses it in text and JSON): vCard text, book
   name and description, etag, sync state. A `%00` in an address is dropped from its key.
+
+### Periodic sync
+
+`apps/api/src/addressBooks/refresher.ts` (`CarddavRefresher`, started and stopped by `main.ts`) looks every
+minute for the CardDAV accounts that are due and syncs them one at a time, through the same `AddressBookSync`
+as the routes: at most `MAX_PARALLEL_SYNCS` (2) account syncs run in the process, the scheduler takes at most
+one of them, so a sync the user asks for always finds a free slot, and an account already syncing is skipped.
+Each run is the incremental sync of every book: `sync-collection` (RFC 6578) when the server offers it, else
+the ctag and etag listing (`packages/carddav`).
+
+- Interval: 15 minutes after the last successful sync (`CARDDAV_SYNC_MS`). The `syncInterval` preference is
+  not used: it is the IMAP poll (15 to 120 seconds), far too often for a CardDAV listing, and a CardDAV
+  account has no interval of its own (adding one needs a table, not done).
+- Failures (the account's error, or a book's): the wait doubles after each one in a row, from 30 minutes up
+  to 6 hours (`BACKOFF_MAX_MS`), and goes back to 15 minutes after a sync that goes through. A sync the user
+  asks for that goes through resets the schedule from its time; a cleared error (a new password) makes the
+  account due at the next tick.
+- Every wait is drawn within 10% of its value (`JITTER`). After a restart, an account already due is synced
+  within 5 minutes (`START_SPREAD_MS`, drawn per account), not all at the first tick; one that never synced is
+  due at once.
+- The schedule is in memory only (no table): a restart starts from `last_sync_at`.
+- A removed account is never synced again: the account is read again just before its run, and its schedule is
+  dropped at the next listing.
+- `CARDDAV_READ_ONLY` does not stop it: a sync only reads.
+- Health: every CardDAV account is in `system.health` (`davAccounts`, specs/api/system.md#systemhealth).
 
 ### Address book writes switched off
 

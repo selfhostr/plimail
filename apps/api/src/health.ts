@@ -59,3 +59,37 @@ export function aggregateHealth(
   });
   return { status: reports.some((r) => r.problem) ? 'degraded' : 'ok', accounts: reports };
 }
+
+/** A remote CardDAV or CalDAV account as stored: its sync interval and the outcome of its last sync. */
+export type DavAccountState = {
+  accountId: string;
+  kind: 'carddav' | 'caldav';
+  /** How often the account is synced when all goes well. */
+  intervalMs: number;
+  lastSyncAt: string | null;
+  lastError: string | null;
+};
+
+export type DavAccountReport = Omit<DavAccountState, 'intervalMs'> & { problem?: string };
+
+/**
+ * Syncs an account may miss before it counts as stale: its scheduler runs it every interval (plus up to one
+ * minute of tick and 10% of jitter), so three intervals without a successful sync is not a slow tick.
+ */
+export const DAV_STALE_INTERVALS = 3;
+
+/**
+ * The rule of `aggregateHealth` for the remote DAV accounts: a problem when the last sync stored an error, or
+ * when no sync went through for DAV_STALE_INTERVALS intervals (an account that never synced counts from
+ * `startedAt`). There is no connection to report: each sync is its own set of requests.
+ */
+export function davHealth(accounts: DavAccountState[], now: number, startedAt: number): DavAccountReport[] {
+  return accounts.map(({ intervalMs, ...a }): DavAccountReport => {
+    const report: DavAccountReport = { ...a };
+    const lastSync = a.lastSyncAt ? Date.parse(a.lastSyncAt) : Number.NaN;
+    const since = Number.isNaN(lastSync) ? startedAt : lastSync;
+    if (a.lastError) report.problem = `error: ${a.lastError}`;
+    else if (now - since > DAV_STALE_INTERVALS * intervalMs) report.problem = 'no successful sync recently';
+    return report;
+  });
+}

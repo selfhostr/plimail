@@ -16,6 +16,7 @@ import {
 import { type FakeCalendarServices, fakeCalendarServices } from './calendar/fakes.ts';
 import type { ApiConfig, AppDeps, AppEnv, UserDirectory, UserRecord } from './env.ts';
 import { FakeMailEngine } from './fakeEngine.ts';
+import type { DavAccountState } from './health.ts';
 import { createOAuthSettings } from './oauth/settings.ts';
 import { MemoryPasswordVerifier, MemoryPgpDirectory } from './pgpDirectory.ts';
 import { engineMailbox } from './send/engineMailbox.ts';
@@ -88,7 +89,13 @@ export type TestDeps = AppDeps & {
   pgp: MemoryPgpDirectory;
   passwords: MemoryPasswordVerifier;
   /** Ids the health check watches. */
-  accounts: { ids: string[]; listEnabledIds(): Promise<string[]> };
+  accounts: {
+    ids: string[];
+    listEnabledIds(): Promise<string[]>;
+    /** Remote CardDAV and CalDAV accounts the health check watches. */
+    dav: DavAccountState[];
+    listDav(): Promise<DavAccountState[]>;
+  };
   /** The send side's tables behind `send.store`. */
   sendTables: MemorySendStore;
   smtp: FakeSmtp;
@@ -174,6 +181,10 @@ export function createTestDeps(config: Partial<ApiConfig> = {}, db: Database = e
       ids: [] as string[],
       async listEnabledIds() {
         return this.ids;
+      },
+      dav: [] as DavAccountState[],
+      async listDav() {
+        return this.dav;
       },
     },
     system: createSystemInfo({ version: '0.1.0', sha: 'test', disabled: true }),

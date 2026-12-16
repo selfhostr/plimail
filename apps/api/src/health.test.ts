@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { aggregateHealth, STALE_SYNC_MS } from './health.ts';
+import {
+  aggregateHealth,
+  DAV_STALE_INTERVALS,
+  type DavAccountReport,
+  davHealth,
+  STALE_SYNC_MS,
+} from './health.ts';
 
 const NOW = Date.parse('2026-01-01T12:00:00Z');
 const START = NOW - 60 * 60 * 1000;
@@ -67,5 +73,37 @@ describe('aggregateHealth', () => {
       NOW - 1000,
     );
     expect(fresh.status).toBe('ok');
+  });
+});
+
+describe('davHealth', () => {
+  const now = Date.parse('2026-12-16T12:00:00Z');
+  const startedAt = now - 60 * 60_000;
+  const interval = 15 * 60_000;
+  const at = (agoMs: number) => new Date(now - agoMs).toISOString();
+  const one = (lastSyncAt: string | null, lastError: string | null = null) =>
+    davHealth(
+      [{ accountId: 'a', kind: 'carddav', intervalMs: interval, lastSyncAt, lastError }],
+      now,
+      startedAt,
+    )[0] as DavAccountReport;
+
+  it('is fine within DAV_STALE_INTERVALS intervals of the last successful sync', () => {
+    expect(one(at(DAV_STALE_INTERVALS * interval)).problem).toBeUndefined();
+    expect(one(at(DAV_STALE_INTERVALS * interval + 1)).problem).toBe('no successful sync recently');
+  });
+
+  it('names a stored error first', () => {
+    expect(one(at(0), 'Unauthorized').problem).toBe('error: Unauthorized');
+  });
+
+  it('counts an account that never synced from the start of the process', () => {
+    expect(one(null).problem).toBe('no successful sync recently');
+    const late = davHealth(
+      [{ accountId: 'a', kind: 'caldav', intervalMs: 2 * 60 * 60_000, lastSyncAt: null, lastError: null }],
+      now,
+      startedAt,
+    )[0] as DavAccountReport;
+    expect(late).toEqual({ accountId: 'a', kind: 'caldav', lastSyncAt: null, lastError: null });
   });
 });

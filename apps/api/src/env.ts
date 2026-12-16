@@ -9,6 +9,7 @@ import type { AuthServices } from './auth/services.ts';
 import type { CalendarServices } from './calendar/services.ts';
 import type { CategoryListDeps } from './categories/sources.ts';
 import type { DavDiscoveryServices } from './davDiscovery/services.ts';
+import type { DavAccountState } from './health.ts';
 import type { Outbound } from './mail/outbound.ts';
 import type { OAuthSignIn } from './oauth/service.ts';
 import type { OAuthSettings } from './oauth/settings.ts';
@@ -70,6 +71,8 @@ export interface UserDirectory {
 export interface AccountDirectory {
   /** Ids of every enabled account of every user. */
   listEnabledIds(): Promise<string[]>;
+  /** The remote CardDAV and CalDAV accounts of every user (none when absent). */
+  listDav?(): Promise<DavAccountState[]>;
 }
 
 export type AppDeps = {

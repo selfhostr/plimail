@@ -69,7 +69,7 @@ class AgendaA11yTest {
     fun `a calendar's row says whether it is shown`() {
         compose.setContent {
             PlimailTheme {
-                AtFontScale { CalendarsPanel(base.calendars.map { if (it.id == "c-team") it.copy(visible = false) else it }, object : AgendaActions {}) }
+                AtFontScale { CalendarsPanel(base.copy(calendars = Fixtures.calendarsMore, shares = Fixtures.shares), object : AgendaActions {}) }
             }
         }
         compose.onNodeWithText("Équipe", substring = true).assertIsOff()

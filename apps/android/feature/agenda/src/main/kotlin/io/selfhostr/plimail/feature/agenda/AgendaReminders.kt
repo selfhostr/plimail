@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.agenda
 
+import io.selfhostr.plimail.core.ui.TimeFormatStore
 import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationChannel
@@ -203,6 +204,7 @@ internal class ReminderNotifier(private val context: Context) {
             todayLabel = res.getString(R.string.reminder_notification_today),
             tomorrowLabel = res.getString(R.string.reminder_notification_tomorrow),
             allDayLabel = res.getString(R.string.agenda_all_day),
+            h24 = TimeFormatStore.uses24Hour(context),
         )
         ensureChannel()
         val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
@@ -252,6 +254,7 @@ internal class ReminderNotifier(private val context: Context) {
             todayLabel: String,
             tomorrowLabel: String,
             allDayLabel: String,
+            h24: Boolean = true,
         ): String {
             val day: LocalDate
             val time: String
@@ -261,7 +264,7 @@ internal class ReminderNotifier(private val context: Context) {
             } else {
                 val s = Instant.parse(start).atZone(zone)
                 day = s.toLocalDate()
-                time = formatTime(s.toLocalTime())
+                time = formatTime(s.toLocalTime(), h24)
             }
             val dayText = when (day) {
                 today -> todayLabel

@@ -1,9 +1,11 @@
 package io.selfhostr.plimail.feature.agenda
 
+import io.selfhostr.plimail.core.ui.clockText
 import androidx.compose.ui.graphics.Color
 import io.selfhostr.plimail.api.models.Calendar
 import io.selfhostr.plimail.api.models.Occurrence
 import io.selfhostr.plimail.api.models.PendingInvitation
+import io.selfhostr.plimail.api.models.SharedWithMe
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -109,7 +111,6 @@ val Occurrence.awaitsAnswer: Boolean get() = !organizerIsMe && myStatus == "NEED
 fun List<Occurrence>.on(day: LocalDate, zone: ZoneId): List<Occurrence> =
     filter { it.covers(day, zone) }.sortedWith(compareBy({ !it.allDay }, { it.start }, { it.summary }))
 
-private val timeFormat = DateTimeFormatter.ofPattern("HH:mm", French)
 private val dayMonthFormat = DateTimeFormatter.ofPattern("EEEE d MMMM", French)
 private val dayMonthYearFormat = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", French)
 private val monthFormat = DateTimeFormatter.ofPattern("LLLL", French)
@@ -128,21 +129,22 @@ fun dayTitle(day: LocalDate, today: LocalDate): String =
 
 fun shortDate(day: LocalDate): String = shortDateFormat.format(day).capitalized()
 
-fun formatTime(time: LocalTime): String = timeFormat.format(time)
+/** "09:30", or "9:30 AM" when [h24] is off: the user's clock (Réglages > Apparence > Format de l'heure). */
+fun formatTime(time: LocalTime, h24: Boolean = true): String = clockText(time, h24)
 
 /** "L M M J V S D": the first letter of each day of the week. */
 fun dayLetter(day: LocalDate): String =
     day.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW_STANDALONE, French).uppercase(French)
 
-/** "09:00 – 09:30", or null for an all-day event (the screen says "Toute la journée"). */
-fun Occurrence.timeRange(zone: ZoneId): String? {
+/** "09:00 – 09:30", or null for an all-day event (the screen says "Toute la journée"); [h24] as [formatTime]. */
+fun Occurrence.timeRange(zone: ZoneId, h24: Boolean = true): String? {
     val s = startTime(zone) ?: return null
     val e = endTime(zone) ?: return null
     val sameDay = s.toLocalDate() == e.toLocalDate() || (e.toLocalTime() == LocalTime.MIDNIGHT && s.toLocalDate().plusDays(1) == e.toLocalDate())
     return if (sameDay) {
-        "${formatTime(s.toLocalTime())} – ${formatTime(e.toLocalTime())}"
+        "${formatTime(s.toLocalTime(), h24)} – ${formatTime(e.toLocalTime(), h24)}"
     } else {
-        "${shortDate(s.toLocalDate())} ${formatTime(s.toLocalTime())} – ${shortDate(e.toLocalDate())} ${formatTime(e.toLocalTime())}"
+        "${shortDate(s.toLocalDate())} ${formatTime(s.toLocalTime(), h24)} – ${shortDate(e.toLocalDate())} ${formatTime(e.toLocalTime(), h24)}"
     }
 }
 
@@ -250,6 +252,8 @@ data class AgendaUiState(
     val syncing: Boolean = false,
     val error: AgendaError? = null,
     val showCalendars: Boolean = false,
+    /** The calendars others share with the user, accepted or to accept; read when the Agendas sheet opens. */
+    val shares: List<SharedWithMe> = emptyList(),
     val detail: Occurrence? = null,
     val editor: EditorState? = null,
     val prompt: Prompt? = null,
@@ -264,6 +268,16 @@ data class AgendaUiState(
 
     val canCreate: Boolean get() = writableCalendars.isNotEmpty()
 
-    /** The number on the bell: the invitations not answered and not put off. */
-    val bellCount: Int get() = invitations.count { it.key !in later }
+    /** Whether today is on screen (iOS `todayInView`): the "Aujourd'hui" button shows only when it is not. */
+    val todayInView: Boolean get() = when (view) {
+        AgendaView.Day -> selected == today
+        AgendaView.ThreeDays -> !today.isBefore(selected) && today.isBefore(selected.plusDays(3))
+        AgendaView.Month -> visibleMonth.year == today.year && visibleMonth.month == today.month
+        AgendaView.Year -> visibleYear == today.year
+        // The list starts on today.
+        AgendaView.List -> true
+    }
+
+    /** The number on the bell and on the tab (iOS 0.1.17): every invitation waiting for an answer, nothing else. */
+    val bellCount: Int get() = invitations.size
 }

@@ -1,7 +1,9 @@
 package io.selfhostr.plimail.feature.agenda
 
+import io.selfhostr.plimail.core.ui.uses24Hour
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -20,7 +22,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,7 +29,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -40,9 +40,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -92,9 +89,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.selfhostr.plimail.api.models.Calendar
 import io.selfhostr.plimail.api.models.Occurrence
 import io.selfhostr.plimail.api.models.PendingInvitation
+import io.selfhostr.plimail.api.models.SharedWithMe
 import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.FootNote
@@ -105,6 +102,8 @@ import io.selfhostr.plimail.core.designsystem.LocalShellChrome
 import io.selfhostr.plimail.core.designsystem.reportsScroll
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Space
+import io.selfhostr.plimail.core.designsystem.MenuAction
+import io.selfhostr.plimail.core.designsystem.ThemedConfirmation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -131,6 +130,10 @@ interface AgendaActions {
     fun dismissError() {}
     fun showCalendars(show: Boolean) {}
     fun toggleCalendar(id: String) {}
+    fun subscribe(url: String) {}
+    fun unsubscribe(id: String) {}
+    fun answerShare(share: SharedWithMe, accept: Boolean) {}
+    fun leaveShare(share: SharedWithMe) {}
     fun showInvitations(show: Boolean) {}
     fun answerInvitation(invitation: PendingInvitation, answer: Answer) {}
     fun later(invitation: PendingInvitation) {}
@@ -180,6 +183,10 @@ fun AgendaRoute(onTab: (MainTab) -> Unit = {}, viewModel: AgendaViewModel = hilt
             override fun dismissError() = viewModel.dismissError()
             override fun showCalendars(show: Boolean) = viewModel.showCalendars(show)
             override fun toggleCalendar(id: String) = viewModel.toggleCalendar(id)
+            override fun subscribe(url: String) = viewModel.subscribe(url)
+            override fun unsubscribe(id: String) = viewModel.unsubscribe(id)
+            override fun answerShare(share: SharedWithMe, accept: Boolean) = viewModel.answerShare(share, accept)
+            override fun leaveShare(share: SharedWithMe) = viewModel.leaveShare(share)
             override fun showInvitations(show: Boolean) = viewModel.showInvitations(show)
             override fun answerInvitation(invitation: PendingInvitation, answer: Answer) = viewModel.answerInvitation(invitation, answer)
             override fun later(invitation: PendingInvitation) = viewModel.later(invitation)
@@ -222,7 +229,7 @@ fun AgendaRoute(onTab: (MainTab) -> Unit = {}, viewModel: AgendaViewModel = hilt
     AgendaScreen(state, actions, onTab)
 }
 
-/** The agenda, or the event over it, or the editor over both. */
+/** The agenda, with the event in a sheet over it, or the editor in place of both. */
 @Composable
 fun AgendaScreen(state: AgendaUiState, actions: AgendaActions, onTab: (MainTab) -> Unit = {}) {
     val editor = state.editor
@@ -232,14 +239,11 @@ fun AgendaScreen(state: AgendaUiState, actions: AgendaActions, onTab: (MainTab) 
             BackHandler { actions.closeEditor() }
             EventEditorScreen(state, editor, actions)
         }
-        detail != null -> {
-            BackHandler { actions.closeDetail() }
-            Box(Modifier.fillMaxSize()) {
-                EventDetailScreen(state, detail, actions)
-                UndoBar(state, actions, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(Space.s8))
-            }
+        else -> {
+            AgendaHome(state, actions, onTab)
+            // iOS `EventDetailSheet`: over the agenda, which stays in sight above it.
+            if (detail != null) EventDetailSheet(state, detail, actions)
         }
-        else -> AgendaHome(state, actions, onTab)
     }
     PromptDialog(state, actions)
 }
@@ -277,8 +281,8 @@ fun AgendaHome(state: AgendaUiState, actions: AgendaActions, onTab: (MainTab) ->
         ModalBottomSheet(
             onDismissRequest = { actions.showCalendars(false) },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = colors.surface,
-        ) { CalendarsPanel(state.calendars, actions) }
+            containerColor = colors.surfaceRaised,
+        ) { CalendarsPanel(state, actions) }
     }
     if (state.showInvitations) {
         ModalBottomSheet(
@@ -406,21 +410,14 @@ private fun Header(state: AgendaUiState, actions: AgendaActions) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            // 32 high as on the iOS app, inside a 48 high touch target.
-            Box(
-                modifier = Modifier.heightIn(min = Size.touch).clickable(role = Role.Button) { actions.today() }.padding(horizontal = Space.s1),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .height(32.dp)
-                        .border(1.dp, colors.lineStrong, RoundedCornerShape(16.dp))
-                        .padding(horizontal = Space.s6),
-                    contentAlignment = Alignment.Center,
-                ) { Text(stringResource(R.string.agenda_today), color = colors.ink, fontSize = FontSize.md, fontWeight = FontWeight.Medium) }
-            }
-            BellButton(state.bellCount) { actions.showInvitations(true) }
+            // iOS 0.1.17: only while today is off screen, its date in a ring.
+            AnimatedVisibility(
+                visible = !state.todayInView,
+                enter = scaleIn(initialScale = 0.5f) + fadeIn(),
+                exit = scaleOut(targetScale = 0.5f) + fadeOut(),
+            ) { TodayButton(state.today) { actions.today() } }
             HeaderToggle(AgendaIcons.List, stringResource(R.string.agenda_list), state.view == AgendaView.List) { actions.toggleList() }
+            BellButton(state.bellCount) { actions.showInvitations(true) }
             HeaderIcon(AgendaIcons.Calendars, stringResource(R.string.agenda_calendars)) { actions.showCalendars(true) }
         }
         when (state.view) {
@@ -435,7 +432,8 @@ private fun Header(state: AgendaUiState, actions: AgendaActions) {
 @Composable
 private fun HeaderIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
     IconButton(onClick = onClick, modifier = Modifier.size(Size.touch)) {
-        Icon(icon, contentDescription = label, tint = PlimailTheme.colors.ink2, modifier = Modifier.size(20.dp))
+        // In ink, as iOS's IconButton.
+        Icon(icon, contentDescription = label, tint = PlimailTheme.colors.ink, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -456,6 +454,21 @@ private fun HeaderToggle(icon: androidx.compose.ui.graphics.vector.ImageVector, 
     }
 }
 
+/** Back to today: the day of the month in a ring, the size of the header's other round buttons. */
+@Composable
+private fun TodayButton(today: LocalDate, onClick: () -> Unit) {
+    val colors = PlimailTheme.colors
+    val label = stringResource(R.string.agenda_today)
+    Box(
+        Modifier.size(Size.touch).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(30.dp).border(1.5.dp, colors.ink, CircleShape), contentAlignment = Alignment.Center) {
+            Text(today.dayOfMonth.toString(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.ink, style = TextStyle(fontFeatureSettings = "tnum"))
+        }
+    }
+}
+
 /** The bell of the invitations, with their number when some wait for an answer. */
 @Composable
 private fun BellButton(count: Int, onClick: () -> Unit) {
@@ -465,13 +478,21 @@ private fun BellButton(count: Int, onClick: () -> Unit) {
         Modifier.size(Size.touch).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(AgendaIcons.Bell, contentDescription = null, tint = if (count > 0) colors.ink else colors.ink2, modifier = Modifier.size(20.dp))
+        Icon(AgendaIcons.Bell, contentDescription = null, tint = colors.ink, modifier = Modifier.size(20.dp))
+        // iOS 0.1.17: the count on an info capsule ringed with the canvas, "99+" past 99.
         if (count > 0) {
             Box(
-                Modifier.align(Alignment.Center).offset(x = 8.dp, y = (-8).dp).sizeIn(minWidth = 16.dp, minHeight = 16.dp).background(colors.warning, CircleShape).padding(horizontal = 3.dp),
+                Modifier
+                    .align(Alignment.Center)
+                    .offset(x = 9.dp, y = (-8).dp)
+                    .sizeIn(minWidth = 18.dp, minHeight = 18.dp)
+                    .border(2.dp, colors.canvas, CircleShape)
+                    .padding(1.dp)
+                    .background(colors.info, CircleShape)
+                    .padding(horizontal = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(if (count > 9) "9+" else count.toString(), fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text(if (count > 99) "99+" else count.toString(), fontSize = 11.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
             }
         }
     }
@@ -582,7 +603,7 @@ private fun DayHeader(text: String, modifier: Modifier = Modifier) {
 /** "09:00 – 09:30 · Salle 2". */
 @Composable
 internal fun eventSubtitle(event: Occurrence, state: AgendaUiState): String {
-    val time = event.timeRange(state.zone) ?: stringResource(R.string.agenda_all_day)
+    val time = event.timeRange(state.zone, uses24Hour()) ?: stringResource(R.string.agenda_all_day)
     val location = event.location?.takeIf { it.isNotBlank() }
     return if (location != null) "$time · $location" else time
 }
@@ -705,90 +726,31 @@ private fun ErrorBanner(error: AgendaError, actions: AgendaActions) {
     }
 }
 
-/** The calendars by account, with their colour and a box to show or hide each one. */
-@Composable
-fun CalendarsPanel(calendars: List<Calendar>, actions: AgendaActions) {
-    val colors = PlimailTheme.colors
-    Column(Modifier.fillMaxWidth().padding(horizontal = Space.s8).padding(bottom = Space.s12), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-        Text(
-            stringResource(R.string.agenda_calendars),
-            modifier = Modifier.semantics { heading() }.padding(bottom = Space.s4),
-            fontSize = FontSize.navTitle,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.ink,
-        )
-        calendars.filterNot { it.ignored }.groupBy { it.accountName }.forEach { (account, list) ->
-            Text(account, fontSize = FontSize.md, fontWeight = FontWeight.Medium, color = colors.ink2, modifier = Modifier.padding(top = Space.s6, bottom = Space.s2))
-            list.forEach { calendar ->
-                val name = calendar.label
-                val color = parseColor(calendar.color, colors.info)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .toggleable(value = calendar.visible, role = Role.Checkbox) { actions.toggleCalendar(calendar.id) },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Space.s6),
-                ) {
-                    Box(Modifier.size(12.dp).background(color, CircleShape))
-                    Column(Modifier.weight(1f)) {
-                        Text(name, fontSize = FontSize.lg, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (calendar.readOnly) Text(stringResource(R.string.agenda_read_only), fontSize = FontSize.sm, color = colors.ink2)
-                    }
-                    val description = stringResource(R.string.agenda_show_calendar, name)
-                    Checkbox(
-                        checked = calendar.visible,
-                        onCheckedChange = null,
-                        modifier = Modifier.semantics { contentDescription = description },
-                        colors = CheckboxDefaults.colors(checkedColor = color, checkmarkColor = colors.canvas, uncheckedColor = colors.lineStrong),
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(Space.s4))
-        FootNote(stringResource(R.string.agenda_calendars_hint))
-    }
-}
-
 /** The scope of an edit or a delete of a repeated event, or the confirmation of a delete. */
 @Composable
 private fun PromptDialog(state: AgendaUiState, actions: AgendaActions) {
     val prompt = state.prompt ?: return
-    val colors = PlimailTheme.colors
+    val cancel = stringResource(R.string.event_cancel)
+    // iOS 0.1.17 `themedConfirmation`: from the bottom, in the app's theme.
     when (prompt) {
-        Prompt.ConfirmDelete -> AlertDialog(
-            onDismissRequest = actions::dismissPrompt,
-            title = { Text(stringResource(R.string.event_delete_title)) },
-            text = if (state.detail?.organizerIsMe == true && state.detail.attendees.isNotEmpty()) {
-                { Text(stringResource(R.string.event_delete_body)) }
-            } else {
-                null
-            },
-            confirmButton = {
-                TextButton(onClick = { actions.delete(EditScope.All) }) { Text(stringResource(R.string.event_delete), color = colors.warningInk) }
-            },
-            dismissButton = { TextButton(onClick = actions::dismissPrompt) { Text(stringResource(R.string.event_cancel)) } },
-            containerColor = colors.surfaceRaised,
+        Prompt.ConfirmDelete -> ThemedConfirmation(
+            title = stringResource(R.string.event_delete_title),
+            message = if (state.detail?.organizerIsMe == true && state.detail.attendees.isNotEmpty()) stringResource(R.string.event_delete_body) else null,
+            actions = listOf(MenuAction(stringResource(R.string.event_delete), destructive = true) { actions.delete(EditScope.All) }),
+            cancel = cancel,
+            onDismiss = actions::dismissPrompt,
         )
         Prompt.EditScope, Prompt.DeleteScope -> {
             val delete = prompt == Prompt.DeleteScope
             val run = { scope: EditScope -> if (delete) actions.delete(scope) else actions.edit(scope) }
-            AlertDialog(
-                onDismissRequest = actions::dismissPrompt,
-                title = { Text(stringResource(if (delete) R.string.event_scope_delete_title else R.string.event_scope_edit_title)) },
-                text = {
-                    Column {
-                        TextButton(onClick = { run(EditScope.This) }, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.event_scope_this), modifier = Modifier.fillMaxWidth())
-                        }
-                        TextButton(onClick = { run(EditScope.All) }, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.event_scope_all), modifier = Modifier.fillMaxWidth())
-                        }
-                    }
-                },
-                confirmButton = {},
-                dismissButton = { TextButton(onClick = actions::dismissPrompt) { Text(stringResource(R.string.event_cancel)) } },
-                containerColor = colors.surfaceRaised,
+            ThemedConfirmation(
+                title = stringResource(if (delete) R.string.event_scope_delete_title else R.string.event_scope_edit_title),
+                actions = listOf(
+                    MenuAction(stringResource(R.string.event_scope_this), destructive = delete) { run(EditScope.This) },
+                    MenuAction(stringResource(R.string.event_scope_all), destructive = delete) { run(EditScope.All) },
+                ),
+                cancel = cancel,
+                onDismiss = actions::dismissPrompt,
             )
         }
     }

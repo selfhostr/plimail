@@ -10,6 +10,7 @@ import java.util.Locale
 
 /** When a row was received, as the list says it (iOS `Date.listLabel`): `10:42`, `Hier`, `Lun.`, `12 nov.`. */
 sealed interface ListTime {
+    /** "10:42": the 24-hour clock; the row writes it in the user's clock. */
     data class Clock(val text: String) : ListTime
     data object Yesterday : ListTime
     data class Day(val text: String) : ListTime

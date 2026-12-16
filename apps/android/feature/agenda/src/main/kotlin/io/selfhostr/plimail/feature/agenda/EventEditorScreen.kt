@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.agenda
 
+import io.selfhostr.plimail.core.ui.uses24Hour
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -30,8 +31,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -66,7 +65,9 @@ import androidx.compose.ui.unit.dp
 import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.FootNote
 import io.selfhostr.plimail.core.designsystem.PlimailTextField
+import io.selfhostr.plimail.core.designsystem.MenuAction
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
+import io.selfhostr.plimail.core.designsystem.ThemedMenu
 import io.selfhostr.plimail.core.designsystem.EditorHeader
 import io.selfhostr.plimail.core.designsystem.Symbols
 import io.selfhostr.plimail.core.designsystem.Size
@@ -239,7 +240,7 @@ private fun DateTimeRow(label: String, value: LocalDateTime, allDay: Boolean, er
             }
             if (!allDay) {
                 FieldBox(error = error, onClick = onTime) {
-                    Text(formatTime(value.toLocalTime()), fontSize = FontSize.input, color = PlimailTheme.colors.ink)
+                    Text(formatTime(value.toLocalTime(), uses24Hour()), fontSize = FontSize.input, color = PlimailTheme.colors.ink)
                 }
             }
         }
@@ -268,18 +269,12 @@ private fun Chooser(
                     if (options.isNotEmpty()) Icon(AgendaIcons.Next, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(18.dp))
                 }
             }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                options.forEachIndexed { i, (text, color) ->
-                    DropdownMenuItem(
-                        text = { Text(text) },
-                        leadingIcon = color?.let { c -> { Box(Modifier.size(12.dp).background(c, CircleShape)) } },
-                        onClick = {
-                            open = false
-                            onPick(i)
-                        },
-                    )
-                }
-            }
+            // iOS 0.1.17 `ThemedMenu`: the choices in the app's theme, the current one ticked.
+            ThemedMenu(
+                expanded = open,
+                onDismiss = { open = false },
+                sections = listOf(options.mapIndexed { i, (text, color) -> MenuAction(text, dot = color, checked = text == value) { onPick(i) } }),
+            )
         }
     }
 }
@@ -397,7 +392,7 @@ private fun DateDialog(initial: LocalDate, onDismiss: () -> Unit, onPick: (Local
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TimeDialog(initial: LocalTime, onDismiss: () -> Unit, onPick: (LocalTime) -> Unit) {
-    val picker = rememberTimePickerState(initialHour = initial.hour, initialMinute = initial.minute, is24Hour = true)
+    val picker = rememberTimePickerState(initialHour = initial.hour, initialMinute = initial.minute, is24Hour = uses24Hour())
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {

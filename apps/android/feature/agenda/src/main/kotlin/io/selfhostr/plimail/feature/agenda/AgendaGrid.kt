@@ -1,5 +1,7 @@
 package io.selfhostr.plimail.feature.agenda
 
+import io.selfhostr.plimail.core.ui.hourText
+import io.selfhostr.plimail.core.ui.uses24Hour
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -255,12 +257,13 @@ private fun AllDayPill(state: AgendaUiState, event: Occurrence, actions: AgendaA
 private fun HourLabels(state: AgendaUiState, metrics: GridMetrics, todayShown: Boolean) {
     val colors = PlimailTheme.colors
     val nowMinute = state.now.hour * 60 + state.now.minute
+    val h24 = uses24Hour()
     Box(Modifier.width(metrics.timeWidth).height(metrics.hour * 24)) {
         (0 until 24).forEach { hour ->
             val near = todayShown && kotlin.math.abs(nowMinute - hour * 60) * metrics.hour.value / 60 < 14
             if (!near) {
                 Text(
-                    formatTime(java.time.LocalTime.of(hour, 0)),
+                    hourText(hour, h24),
                     modifier = Modifier.align(Alignment.TopEnd).offset(y = metrics.hour * hour - 7.dp).padding(end = 6.dp),
                     fontSize = 11.sp,
                     color = colors.ink2,
@@ -270,9 +273,11 @@ private fun HourLabels(state: AgendaUiState, metrics: GridMetrics, todayShown: B
         }
         if (todayShown) {
             Text(
-                formatTime(state.now.toLocalTime()),
+                formatTime(state.now.toLocalTime(), h24),
                 modifier = Modifier.align(Alignment.TopEnd).offset(y = metrics.hour * (nowMinute / 60f) - 7.dp).padding(end = 6.dp),
-                fontSize = 11.sp,
+                // "10:45 PM" is wider than "22:45": a point smaller so it stays in the gutter.
+                fontSize = if (h24) 11.sp else 10.sp,
+                softWrap = false,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.ink,
                 maxLines = 1,
@@ -336,8 +341,9 @@ private fun EventBlock(state: AgendaUiState, actions: AgendaActions, block: Bloc
     val minutes = maxOf(block.endMinute - block.startMinute, metrics.minimumMinutes)
     val height = metrics.hour * (minutes / 60f)
     val title = event.summary.ifBlank { stringResource(R.string.event_untitled) }
-    val time = event.timeRange(state.zone).orEmpty()
-    val start = event.startTime(state.zone)?.toLocalTime()?.let(::formatTime).orEmpty()
+    val h24 = uses24Hour()
+    val time = event.timeRange(state.zone, h24).orEmpty()
+    val start = event.startTime(state.zone)?.toLocalTime()?.let { formatTime(it, h24) }.orEmpty()
     Row(
         Modifier
             .offset(x = slot * block.column + 1.dp, y = metrics.hour * (block.startMinute / 60f))

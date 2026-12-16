@@ -71,7 +71,7 @@ class AgendaScreenshotTest {
     @Test
     fun invitations() = shot("invitations") {
         Surface(color = PlimailTheme.colors.surface) {
-            Box { InvitationsPanel(withBell.copy(later = setOf("uid-2")), actions) }
+            Box { InvitationsPanel(withBell, actions) }
         }
     }
 
@@ -112,27 +112,48 @@ class AgendaScreenshotTest {
     @Test
     fun error() = screen("error", base.copy(events = emptyList(), error = AgendaError.Network))
 
-    @Test
-    fun detailInvitation() = screen("detail_invitation", base.copy(detail = Fixtures.event("e-jeudi")))
+    /** The sheet's body on the canvas, as the sheet shows it (the sheet itself is a window of its own). */
+    private fun detail(name: String, id: String) = shot(name) {
+        Surface(color = PlimailTheme.colors.canvas) { EventDetailContent(base, Fixtures.event(id), actions) }
+    }
 
     @Test
-    fun detailOwnEvent() = screen("detail_own", base.copy(detail = Fixtures.event("e-sport")))
+    fun detailInvitation() = detail("detail_invitation", "e-jeudi")
+
+    @Test
+    fun detailOwnEvent() = detail("detail_own", "e-sport")
 
     @Test
     fun detailButtonsAreReachable() {
-        compose.setContent { PlimailTheme { AgendaScreen(base.copy(detail = Fixtures.event("e-sport")), actions) } }
-        listOf("Modifier", "Supprimer").forEach { compose.onNodeWithContentDescription(it).assertHeightIsAtLeast(48.dp).assertHasClickAction() }
+        compose.setContent { PlimailTheme { EventDetailContent(base, Fixtures.event("e-sport"), actions) } }
+        listOf("Modifier", "Supprimer").forEach { compose.onNodeWithText(it).assertHeightIsAtLeast(48.dp).assertHasClickAction() }
     }
 
     @Test
     fun readOnlyCalendarHidesEditAndDelete() {
-        compose.setContent { PlimailTheme { AgendaScreen(base.copy(detail = Fixtures.event("e-jeudi")), actions) } }
-        compose.onNodeWithContentDescription("Modifier").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Supprimer").assertDoesNotExist()
+        compose.setContent { PlimailTheme { EventDetailContent(base, Fixtures.event("e-jeudi"), actions) } }
+        compose.onNodeWithText("Modifier").assertDoesNotExist()
+        compose.onNodeWithText("Supprimer").assertDoesNotExist()
+        compose.onNodeWithText("Cet agenda est en lecture seule.").assertExists()
     }
 
     @Test
-    fun detailSeries() = screen("detail_series", base.copy(detail = Fixtures.event("e-hebdo:2026-12-03T09:00:00")))
+    fun detailSeries() = detail("detail_series", "e-hebdo:2026-12-03T09:00:00")
+
+    /** Réglages > Apparence > Format de l'heure on 12 hours: the grid's hours, the cards, the line of now. */
+    @Test
+    fun dayTwelveHour() = shot("day_12h") {
+        androidx.compose.runtime.CompositionLocalProvider(io.selfhostr.plimail.core.ui.LocalTimeFormat provides io.selfhostr.plimail.core.ui.TimeFormat.TwelveHour) {
+            AgendaScreen(withBell, actions)
+        }
+    }
+
+    @Test
+    fun threeDaysTwelveHour() = shot("three_days_12h") {
+        androidx.compose.runtime.CompositionLocalProvider(io.selfhostr.plimail.core.ui.LocalTimeFormat provides io.selfhostr.plimail.core.ui.TimeFormat.TwelveHour) {
+            AgendaScreen(withBell.copy(view = AgendaView.ThreeDays, selected = LocalDate.of(2026, 12, 3)), actions)
+        }
+    }
 
     @Test
     fun editorNew() {
@@ -176,9 +197,20 @@ class AgendaScreenshotTest {
     @Test
     fun touchTargetsAreAtLeast44() {
         compose.setContent { PlimailTheme { AgendaScreen(base.copy(view = AgendaView.List), actions) } }
-        listOf("Accepter", "Peut-être", "Refuser", "Aujourd'hui").forEach {
+        listOf("Accepter", "Peut-être", "Refuser").forEach {
             compose.onNodeWithText(it).assertHeightIsAtLeast(48.dp).assertHasClickAction()
         }
+    }
+
+    /** iOS 0.1.17: "Aujourd'hui" only while today is off screen, a 48 dp target. */
+    @Test
+    fun todayButtonOnlyAwayFromToday() {
+        var state by mutableStateOf(base)
+        compose.setContent { PlimailTheme { AgendaScreen(state, actions) } }
+        compose.onNodeWithContentDescription("Aujourd'hui").assertDoesNotExist()
+        state = base.copy(selected = LocalDate.of(2026, 12, 10))
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Aujourd'hui").assertHeightIsAtLeast(48.dp).assertHasClickAction()
     }
 
     @Test
@@ -204,8 +236,21 @@ class AgendaScreenshotTest {
 
     @Test
     fun calendars() = shot("calendars") {
-        Surface(color = PlimailTheme.colors.surface) {
-            Box { CalendarsPanel(base.calendars.map { if (it.id == "c-team") it.copy(visible = false) else it }, actions) }
+        Surface(color = PlimailTheme.colors.surfaceRaised) {
+            Box { CalendarsPanel(base.copy(calendars = Fixtures.calendarsMore, shares = Fixtures.shares), actions) }
         }
+    }
+
+    /** iOS 0.1.17: away from today, the small "Aujourd'hui" ring shows; the bell counts the two invitations. */
+    @Test
+    fun dayAwayFromToday() = screen("day_away", withBell.copy(selected = LocalDate.of(2026, 12, 10)))
+
+    /** The themed confirmation from the bottom, over the event's sheet (a window of its own: the whole screen). */
+    @OptIn(com.github.takahirom.roborazzi.ExperimentalRoborazziApi::class)
+    @Test
+    fun deleteConfirmation() {
+        compose.setContent { PlimailTheme { AgendaScreen(base.copy(detail = Fixtures.event("e-hebdo:2026-12-03T09:00:00"), prompt = Prompt.DeleteScope), actions) } }
+        compose.waitForIdle()
+        com.github.takahirom.roborazzi.captureScreenRoboImage("build/outputs/roborazzi/agenda_delete_scope_light.png")
     }
 }

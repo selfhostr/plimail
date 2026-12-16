@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.selfhostr.plimail.core.designsystem.LabelOption
@@ -71,6 +72,17 @@ class MailListScreenshotTest {
 
     @Test
     fun inbox() = shot("inbox") { InboxScreen(inbox, object : InboxActions {}) }
+
+    /** Réglages > Apparence > Format de l'heure on 12 hours: "10:42 AM" on today's rows. */
+    @Test
+    fun inboxTwelveHour() {
+        shot("inbox_12h") {
+            androidx.compose.runtime.CompositionLocalProvider(io.selfhostr.plimail.core.ui.LocalTimeFormat provides io.selfhostr.plimail.core.ui.TimeFormat.TwelveHour) {
+                InboxScreen(inbox, object : InboxActions {})
+            }
+        }
+        compose.onNodeWithText("10:42 AM", useUnmergedTree = true).assertExists()
+    }
 
     @Test
     fun inboxAccount() = shot("inbox_account") {

@@ -450,16 +450,16 @@ class AgendaViewModelTest {
     }
 
     @Test
-    fun `the bell counts the invitations, answers them, and puts one off for a day`() = runTest {
+    fun `the bell counts every invitation waiting, answers them, and Plus tard only closes the sheet`() = runTest {
         val s = until { it.invitations.isNotEmpty() }
         assertEquals(2, s.bellCount)
         val first = s.invitations.first()
+        vm.showInvitations(true)
         vm.later(first)
-        assertEquals(1, vm.state.value.bellCount)
-        assertTrue(first.key in store.later)
-        // Another start of the screen still has it put off.
-        val again = AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store, scheduler)
-        assertTrue(first.key in again.state.value.later)
+        // As iOS 0.1.17: still waiting, still counted; the sheet closes.
+        assertEquals(2, vm.state.value.bellCount)
+        assertFalse(vm.state.value.showInvitations)
+        assertTrue(store.later.isEmpty())
         val second = s.invitations[1]
         vm.answerInvitation(second, Answer.Accepted)
         until { it.invitations.size == 1 && it.answering == null }
@@ -467,5 +467,43 @@ class AgendaViewModelTest {
         assertEquals("uid-2", body["uid"]!!.jsonPrimitive.content)
         assertEquals("ACCEPTED", body["status"]!!.jsonPrimitive.content)
         assertEquals("c-work", body["calendarId"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `the Agendas sheet reads the shares, subscribes, answers and drops`() = runTest {
+        loaded()
+        routes["GET /api/calendar/shared-with-me"] = 200 to Fixtures.SHARES
+        vm.showCalendars(true)
+        assertEquals(2, until { it.shares.isNotEmpty() }.shares.size)
+
+        routes["POST /api/calendar/subscriptions"] = 200 to """{"id":"c-ferie","accountId":"sub-1","accountName":"Jours fériés","name":"Jours fériés","serverName":"Jours fériés","ignored":false,"color":"#8a7dff","visible":true,"readOnly":true,"displayName":null}"""
+        routes["GET /api/calendar/calendars"] = 200 to Fixtures.CALENDARS_MORE
+        vm.subscribe("  webcal://exemple.ch/feries.ics ")
+        until { s -> s.calendars.any { it.id == "c-ferie" } }
+        assertEquals("webcal://exemple.ch/feries.ics", json(sent("POST", "/api/calendar/subscriptions").second)["url"]!!.jsonPrimitive.content)
+
+        var before = requests.size
+        vm.answerShare(Fixtures.shares.first(), accept = true)
+        awaitRequests(before + 3)
+        assertEquals("true", json(sent("POST", "/api/calendar/shared-with-me/s-1").second)["accept"]!!.jsonPrimitive.content)
+
+        before = requests.size
+        vm.leaveShare(Fixtures.shares[1])
+        awaitRequests(before + 3)
+        sent("DELETE", "/api/calendar/shared-with-me/s-2")
+
+        before = requests.size
+        vm.unsubscribe("c-ferie")
+        awaitRequests(before + 3)
+        sent("DELETE", "/api/calendar/calendars/c-ferie")
+        assertNull(vm.state.value.error)
+    }
+
+    @Test
+    fun `a refused subscription says so in the sheet`() = runTest {
+        loaded()
+        routes["POST /api/calendar/subscriptions"] = 400 to """{"error":"bad url"}"""
+        vm.subscribe("https://nowhere")
+        assertEquals(AgendaError.Save, until { it.error != null }.error)
     }
 }

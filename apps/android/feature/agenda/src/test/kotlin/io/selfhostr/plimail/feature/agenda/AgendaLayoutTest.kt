@@ -90,10 +90,16 @@ class AgendaLayoutTest {
         assertEquals("Aujourd'hui 09:00 · Visio", text("2026-12-03T08:00:00.000Z", false, "Visio"))
         assertEquals("Demain · Toute la journée", text("2026-12-04", true))
         assertEquals("Lundi 7 décembre 14:00", text("2026-12-07T13:00:00.000Z", false))
+        // In the 12-hour clock of Réglages > Apparence.
+        assertEquals(
+            "Aujourd'hui 9:00 AM · Visio",
+            ReminderNotifier.whenText("2026-12-03T08:00:00.000Z", false, "Visio", zone, today, "Aujourd'hui", "Demain", "Toute la journée", h24 = false),
+        )
     }
 
     @Test
     fun `an invitation says when it is`() {
         assertEquals("Vendredi 4 décembre · 10:00 – 11:00", Fixtures.invitations.first().whenLabel(zone, "Toute la journée"))
+        assertEquals("Vendredi 4 décembre · 10:00 AM – 11:00 AM", Fixtures.invitations.first().whenLabel(zone, "Toute la journée", h24 = false))
     }
 }

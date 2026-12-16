@@ -1,5 +1,6 @@
 package io.selfhostr.plimail.feature.compose
 
+import io.selfhostr.plimail.core.ui.uses24Hour
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -702,7 +703,7 @@ private fun BottomBar(state: ComposeUiState, actions: ComposeActions) {
         HorizontalDivider(color = colors.line)
         when (val phase = state.phase) {
             is SendPhase.Held -> HeldBar(stringResource(R.string.compose_held, phase.secondsLeft), actions::undo)
-            is SendPhase.Scheduled -> HeldBar(stringResource(R.string.compose_scheduled, scheduleLabel(phase.at)), null)
+            is SendPhase.Scheduled -> HeldBar(stringResource(R.string.compose_scheduled, scheduleLabel(phase.at, h24 = uses24Hour())), null)
             SendPhase.Sending, SendPhase.Delivering, SendPhase.Sent -> HeldBar(stringResource(R.string.compose_sending), null)
             else -> Row(
                 modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 4.dp),

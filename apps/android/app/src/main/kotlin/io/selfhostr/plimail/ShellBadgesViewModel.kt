@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.api.endpoints.CalendarApi
+import io.selfhostr.plimail.api.models.PendingInvitation
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import kotlinx.coroutines.CancellationException
@@ -11,13 +12,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.time.LocalDate
-import java.time.ZoneId
 import javax.inject.Inject
 
 /**
  * The badges of the bottom bar (iOS `MainView.refreshBadges`): Courrier counts the unread messages of the inboxes
- * (`mail.unreadCounts`, which the mail list also refreshes), Agenda today's events.
+ * (`mail.unreadCounts`, which the mail list also refreshes), Agenda the invitations waiting for an answer.
  */
 @HiltViewModel
 class ShellBadgesViewModel @Inject constructor(
@@ -26,19 +25,17 @@ class ShellBadgesViewModel @Inject constructor(
 ) : ViewModel() {
     val unread: StateFlow<Int?> = mail.unreadTotal
 
+    /** Agenda's badge (still `ShellChrome.todayEvents`): the invitations waiting for an answer. */
     private val _todayEvents = MutableStateFlow(0)
     val todayEvents: StateFlow<Int> = _todayEvents.asStateFlow()
 
     fun refresh() {
         viewModelScope.launch {
             quietly { mail.refreshUnread() }
+            // As iOS 0.1.17: the invitations waiting for an answer, the number on the agenda's bell too.
             quietly {
-                val zone = ZoneId.systemDefault()
-                val today = LocalDate.now(zone)
-                val from = today.atStartOfDay(zone).toInstant()
-                val to = today.plusDays(1).atStartOfDay(zone).toInstant()
-                val events = calendar.calendarListEvents(from.toString(), to.toString(), zone.id).bodyOrThrow().events
-                _todayEvents.value = events.size
+                val invitations = calendar.calendarListInvitations().bodyOrThrow().invitations
+                _todayEvents.value = invitations.count { it.status == PendingInvitation.Status.NEEDS_ACTION }
             }
         }
     }

@@ -1,6 +1,7 @@
 package io.selfhostr.plimail.feature.mailread
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import io.selfhostr.plimail.core.ui.clockText
 import java.time.Clock
 import java.time.Instant
 import java.time.ZonedDateTime
@@ -19,7 +20,8 @@ private val time = DateTimeFormatter.ofPattern("HH:mm", Locale.FRENCH)
 private val sameYear = DateTimeFormatter.ofPattern("d MMM", Locale.FRENCH)
 private val otherYear = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.FRENCH)
 
-internal fun whenOf(instant: Instant, clock: Clock): When {
+/** [h24]: the user's clock (Réglages > Apparence > Format de l'heure), "10:42" or "10:42 AM". */
+internal fun whenOf(instant: Instant, clock: Clock, h24: Boolean = true): When {
     val now = ZonedDateTime.now(clock)
     val at = instant.atZone(clock.zone)
     val day = when (at.toLocalDate()) {
@@ -28,12 +30,12 @@ internal fun whenOf(instant: Instant, clock: Clock): When {
         else -> Day.Other
     }
     val date = if (at.year == now.year) sameYear.format(at) else otherYear.format(at)
-    return When(day, time.format(at), date)
+    return When(day, if (h24) time.format(at) else clockText(at.toLocalTime(), false), date)
 }
 
 /** The day of the reader's line (iOS `readLabel`): an older day always carries its year ("3 déc. 2026"). */
-internal fun readWhen(instant: Instant, clock: Clock): When {
-    val w = whenOf(instant, clock)
+internal fun readWhen(instant: Instant, clock: Clock, h24: Boolean = true): When {
+    val w = whenOf(instant, clock, h24)
     return if (w.day == Day.Other) w.copy(date = otherYear.format(instant.atZone(clock.zone))) else w
 }
 

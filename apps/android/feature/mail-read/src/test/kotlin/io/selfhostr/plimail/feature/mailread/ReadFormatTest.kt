@@ -20,6 +20,8 @@ class ReadFormatTest {
         assertEquals(When(Day.Today, "10:42", "3 déc."), readWhen(Instant.parse("2026-12-03T09:42:00Z"), clock))
         assertEquals(Day.Yesterday, readWhen(Instant.parse("2026-12-02T09:42:00Z"), clock).day)
         assertEquals(When(Day.Other, "09:00", "28 nov. 2026"), readWhen(Instant.parse("2026-11-28T08:00:00Z"), clock))
+        // Réglages > Apparence > Format de l'heure on 12 hours.
+        assertEquals(When(Day.Today, "10:42 AM", "3 déc."), readWhen(Instant.parse("2026-12-03T09:42:00Z"), clock, h24 = false))
     }
 
     @Test

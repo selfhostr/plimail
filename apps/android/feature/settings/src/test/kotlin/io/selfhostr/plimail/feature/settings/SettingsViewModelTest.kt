@@ -77,10 +77,14 @@ class SettingsViewModelTest {
     fun `the time format is read from the preferences, saved there, and goes back when the server refuses`() = runTest {
         routes.on("GET /api/auth/preferences", 200, """{"timeFormat":"24"}""")
         routes.on("PATCH /api/auth/preferences", 200, """{}""")
-        val vm = AppearanceViewModel(InMemoryAppearanceStore(ThemeMode.Dark), mock.api<AuthApi>())
+        val clock = io.selfhostr.plimail.core.ui.TimeFormatStore()
+        val vm = AppearanceViewModel(InMemoryAppearanceStore(ThemeMode.Dark), mock.api<AuthApi>(), clock)
         assertEquals(TimeFormat.TwentyFourHour, vm.state.until { it.timeFormat != null }.timeFormat)
+        // Mail and Agenda follow the account's clock, then each choice.
+        assertEquals(TimeFormat.TwentyFourHour, clock.format.value)
         vm.select(TimeFormat.TwelveHour)
         assertEquals(TimeFormat.TwelveHour, vm.state.value.timeFormat)
+        assertEquals(TimeFormat.TwelveHour, clock.format.value)
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             kotlinx.coroutines.withTimeout(5_000) { while (routes.calls("PATCH /api/auth/preferences").isEmpty()) kotlinx.coroutines.delay(10) }
         }
@@ -92,6 +96,7 @@ class SettingsViewModelTest {
         vm.select(TimeFormat.Auto)
         val back = vm.state.until { it.error != null }
         assertEquals(TimeFormat.TwelveHour, back.timeFormat)
+        assertEquals(TimeFormat.TwelveHour, clock.format.value)
     }
 
     @Test

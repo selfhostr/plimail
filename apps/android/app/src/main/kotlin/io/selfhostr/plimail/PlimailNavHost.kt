@@ -16,6 +16,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import io.selfhostr.plimail.core.auth.AuthState
+import io.selfhostr.plimail.core.ui.LocalTimeFormat
 import io.selfhostr.plimail.feature.compose.ComposeMode
 import io.selfhostr.plimail.feature.compose.composeGraph
 import io.selfhostr.plimail.feature.compose.navigateToCompose
@@ -128,8 +129,10 @@ fun PlimailNavHost(
         if (!tasksOn && current != null && current.hasRoute<TasksDestination>()) onTab(MainTab.Mail)
     }
 
+    val timeFormat by app.timeFormat.collectAsStateWithLifecycle()
     CompositionLocalProvider(
         LocalShellChrome provides chrome,
+        LocalTimeFormat provides timeFormat,
         LocalAssistantAvailable provides assistantReady, LocalTasksTab provides (tasksOn && signedIn)) {
         NavHost(navController = navController, startDestination = start) {
             loginGraph(

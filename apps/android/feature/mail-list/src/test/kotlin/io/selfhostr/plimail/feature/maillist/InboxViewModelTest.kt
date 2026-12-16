@@ -6,6 +6,7 @@ import io.selfhostr.plimail.core.testing.MockServer
 import io.selfhostr.plimail.core.testing.TestNetwork
 import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.feature.maillist.data.FailReason
+import io.selfhostr.plimail.feature.maillist.data.FolderKind
 import io.selfhostr.plimail.feature.maillist.data.MailAction
 import io.selfhostr.plimail.feature.maillist.data.MailFailure
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
@@ -90,7 +91,9 @@ class InboxViewModelTest {
         assertEquals("Projets/2026", url.queryParameter("folder"))
         val s = vm.state.await { it.rows.isNotEmpty() }
         assertNull(s.rows[0].accountColor)
-        assertEquals(ACCOUNT_A, s.selectedAccount)
+        // As on iOS, an account's chip is lit for its inbox only.
+        assertNull(s.selectedAccount)
+        assertEquals(InboxTitle.Folder(FolderKind.Other("Projets/2026")), s.title)
     }
 
     @Test
@@ -391,10 +394,10 @@ class InboxViewModelTest {
         routes.on("GET /api/mail/messages", 200, list(today))
         routes.on("GET /api/mail/messages", 503, """{"error":"down"}""")
         vm().state.await { it.rows.isNotEmpty() }
-        // A new screen on the same cache: the rows are there at once, the failed read only adds a notice.
+        // A new screen on the same cache: the rows are there at once, the failed read only adds the banner.
         val again = vm()
         assertEquals(1, again.state.value.rows.size)
-        assertEquals(Notice.Offline, again.state.await { it.notice != null }.notice)
+        assertTrue(again.state.await { it.stale }.stale)
     }
 
     @Test
@@ -407,12 +410,11 @@ class InboxViewModelTest {
         // The next start: a new repository (nothing in memory) on what the phone kept.
         val restarted = MailRepository(mock.api(), mock.api(), mock.api(), cache, network)
         val vm = InboxViewModel(restarted, { NOON }, undo)
-        val s = vm.state.await { it.rows.size == 2 && it.notice != null }
+        val s = vm.state.await { it.rows.size == 2 && it.stale }
         assertEquals(listOf("11111111-0000-4000-8000-000000000001", "22222222-0000-4000-8000-000000000002"), s.rows.map { it.id })
         assertEquals("Camille Rochat", s.rows[0].sender)
         assertFalse(s.loading)
         assertTrue(s.endReached)
-        assertEquals(Notice.Offline, s.notice)
     }
 
     @Test
@@ -447,5 +449,71 @@ class InboxViewModelTest {
         vm.state.await { it.rows.size == 1 }
         network.online.value = true
         vm.state.await { it.rows.size == 2 }
+    }
+
+    @Test
+    fun `the selection stays open with nothing chosen, and selects everything or nothing`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        val vm = vm()
+        val (a, b) = vm.state.await { it.rows.size == 2 }.rows.map { it.id }
+        vm.select(a)
+        vm.select(a)
+        vm.state.await { it.selecting && it.selection.isEmpty() }
+        vm.toggleSelectAll()
+        assertEquals(setOf(a, b), vm.state.await { it.allSelected }.selection)
+        vm.toggleSelectAll()
+        assertTrue(vm.state.await { it.selection.isEmpty() }.selecting)
+        vm.clearSelection()
+        assertFalse(vm.state.await { !it.selecting }.selecting)
+    }
+
+    @Test
+    fun `Tout marquer comme lu marks every inbox of the unified list, the rows at once`() = runBlocking<Unit> {
+        routes.on("GET /api/accounts", 200, "[${account(ACCOUNT_A, "Noé", "noe@exemple.ch", "#7da9ff")},${account(ACCOUNT_B, "Hello", "hello@exemple.ch", "#2fd17c")}]")
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        // Read again once marked: the server's answer has them read.
+        routes.on("GET /api/mail/messages", 200, list(row(today.id(), "2026-12-03T09:42:00.000Z", count = 3, read = true), yesterday))
+        routes.on("POST /api/mail/mark-all-read", 200, """{"ok":true}""")
+        repo.refreshAccounts() // the one-account answer of every test; the screen reads the two-account one
+        val vm = vm()
+        vm.state.await { it.rows.size == 2 && it.accounts.size == 2 }
+        vm.askMarkAllRead()
+        assertTrue(vm.state.await { it.confirmMarkAll }.canMarkAll)
+        vm.confirmMarkAllRead()
+        val bodies = setOf(routes.take("POST /api/mail/mark-all-read").body.readUtf8(), routes.take("POST /api/mail/mark-all-read").body.readUtf8())
+        assertEquals(setOf("""{"accountId":"$ACCOUNT_A","folder":"INBOX"}""", """{"accountId":"$ACCOUNT_B","folder":"INBOX"}"""), bodies)
+        assertFalse(vm.state.await { s -> s.rows.none { it.unread } }.confirmMarkAll)
+    }
+
+    @Test
+    fun `a label's list cannot be marked read whole`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(today))
+        repo.select(Mailbox.Label(LABEL_BILLS, "Factures"))
+        val vm = vm()
+        assertFalse(vm.state.await { it.rows.isNotEmpty() }.canMarkAll)
+        vm.askMarkAllRead()
+        assertFalse(vm.state.value.confirmMarkAll)
+    }
+
+    @Test
+    fun `Déplacer lists the account's other folders and moves after the undo window`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        routes.on(
+            "GET /api/accounts/$ACCOUNT_A/folders",
+            200,
+            "[${folder(ACCOUNT_A, "INBOX", "INBOX")},${folder(ACCOUNT_A, "Archive", "Archive", "Archive")},${folder(ACCOUNT_A, "Vieux", "Vieux", synced = false)}]",
+        )
+        routes.on("POST /api/mail/messages/bulk-move", 200, """{"ok":true,"moved":["${today.id()}"]}""")
+        val vm = vm()
+        vm.state.await { it.rows.size == 2 && it.accounts.isNotEmpty() }
+        vm.select(today.id())
+        vm.moveSelection()
+        val picker = vm.state.await { it.movePicker?.sections?.isNotEmpty() == true }.movePicker!!
+        // Not the inbox the list shows, not a folder left out of the sync; one account: no header.
+        assertEquals(listOf("Archive"), picker.sections.single().targets.map { it.path })
+        assertNull(picker.sections.single().header)
+        vm.moveTo(picker.sections.single().targets.single())
+        assertEquals(listOf(yesterday.id()), vm.state.await { it.rows.size == 1 }.rows.map { it.id })
+        assertEquals("""{"ids":["${today.id()}"],"folder":"Archive"}""", routes.take("POST /api/mail/messages/bulk-move").body.readUtf8())
     }
 }

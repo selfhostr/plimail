@@ -66,7 +66,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -396,7 +400,13 @@ fun SearchCapsule(
             Box(
                 Modifier.weight(1f).heightIn(min = 48.dp)
                     .clickable(role = Role.Button, onClickLabel = prompt, onClick = onOpen)
-                    .testTag("searchButton"),
+                    // Named by the whole prompt, which a large font cuts on screen.
+                    .clearAndSetSemantics {
+                        contentDescription = prompt
+                        role = Role.Button
+                        onClick(label = prompt) { onOpen(); true }
+                        testTag = "searchButton"
+                    },
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Text(prompt, style = TextStyle(fontSize = 16.sp), color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -2,95 +2,116 @@ package io.selfhostr.plimail.feature.maillist
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import io.selfhostr.plimail.core.designsystem.PlimailIcons
-import io.selfhostr.plimail.core.designsystem.PlimailTheme
-import io.selfhostr.plimail.core.designsystem.Space
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Past this share of the width, a swipe acts: right toggles read, left archives. */
-internal const val SWIPE_ACT = 0.25f
-
-/** Past this share to the left, the swipe goes to the trash instead of the archive. */
+/** Past this share of the row's width, letting go runs the outermost button (iOS full swipe). */
 internal const val SWIPE_FULL = 0.6f
 
-/** What a swipe released at [fraction] of the width does (positive to the right). */
-internal enum class SwipeOutcome { None, ToggleRead, Archive, Trash }
+/** The width of one swipe button, as iOS draws them. */
+internal val SwipeButtonWidth = 74.dp
 
-internal fun swipeOutcome(fraction: Float): SwipeOutcome = when {
-    fraction >= SWIPE_ACT -> SwipeOutcome.ToggleRead
-    fraction <= -SWIPE_FULL -> SwipeOutcome.Trash
-    fraction <= -SWIPE_ACT -> SwipeOutcome.Archive
-    else -> SwipeOutcome.None
+/** A button under the row, revealed by a swipe (iOS `swipeActions`). */
+internal class SwipeAction(val icon: ImageVector, val label: String, val color: Color, val onClick: () -> Unit)
+
+/** Where a row let go at [offset] (positive to the right) comes to rest. */
+internal enum class SwipeSettle { Close, OpenLeading, OpenTrailing, FullLeading, FullTrailing }
+
+internal fun swipeSettle(offset: Float, width: Float, leadingOpen: Float, trailingOpen: Float): SwipeSettle = when {
+    leadingOpen > 0 && offset >= width * SWIPE_FULL -> SwipeSettle.FullLeading
+    trailingOpen > 0 && offset <= -width * SWIPE_FULL -> SwipeSettle.FullTrailing
+    leadingOpen > 0 && offset >= leadingOpen / 2 -> SwipeSettle.OpenLeading
+    trailingOpen > 0 && offset <= -trailingOpen / 2 -> SwipeSettle.OpenTrailing
+    else -> SwipeSettle.Close
 }
 
 /**
- * A row that follows the finger (the mobile design notes): to the right, read or unread; to the left,
- * archive, and far to the left, trash. Behind the row, the colour and icon of what letting go will do.
- * The same actions are offered to accessibility services.
+ * A row with the iOS swipe actions: to the right, [leading] (read or unread); to the left, [trailing], the first one
+ * outermost (Corbeille, then Archiver, then Indésirable). A short swipe leaves the buttons open, a tap on one runs
+ * it; a long swipe runs the outermost at once. A tap on an open row closes it. The same actions are offered to
+ * accessibility services ([accessibility]).
  */
 @Composable
 internal fun SwipeRow(
-    unread: Boolean,
     enabled: Boolean,
-    onToggleRead: () -> Unit,
-    onArchive: () -> Unit,
-    onTrash: () -> Unit,
+    leading: SwipeAction?,
+    trailing: List<SwipeAction>,
+    accessibility: List<CustomAccessibilityAction>,
     content: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val offset = remember { Animatable(0f) }
     var width by remember { mutableFloatStateOf(1f) }
-    val a11y = swipeActions(unread, onToggleRead, onArchive, onTrash)
-    // The gesture detector lives across recompositions: it calls the latest callbacks.
-    val toggleRead by rememberUpdatedState(onToggleRead)
-    val archive by rememberUpdatedState(onArchive)
-    val trash by rememberUpdatedState(onTrash)
-
+    val button = with(LocalDensity.current) { SwipeButtonWidth.toPx() }
+    val start by rememberUpdatedState(leading)
+    val end by rememberUpdatedState(trailing)
     suspend fun settle() {
-        when (swipeOutcome(offset.value / width)) {
-            SwipeOutcome.ToggleRead -> {
-                toggleRead()
+        when (swipeSettle(offset.value, width, if (start != null) button else 0f, button * end.size)) {
+            SwipeSettle.Close -> offset.animateTo(0f)
+            SwipeSettle.OpenLeading -> offset.animateTo(button)
+            SwipeSettle.OpenTrailing -> offset.animateTo(-button * end.size)
+            SwipeSettle.FullLeading -> {
+                start?.onClick?.invoke()
                 offset.animateTo(0f)
             }
-            SwipeOutcome.Archive, SwipeOutcome.Trash -> {
-                val toTrash = swipeOutcome(offset.value / width) == SwipeOutcome.Trash
+            SwipeSettle.FullTrailing -> {
                 offset.animateTo(-width)
-                if (toTrash) trash() else archive()
+                end.firstOrNull()?.onClick?.invoke()
                 // The row leaves the list; if it stays (the action was refused), it slides back.
                 delay(400)
                 offset.snapTo(0f)
             }
-            SwipeOutcome.None -> offset.animateTo(0f)
         }
+    }
+
+    fun run(action: SwipeAction) {
+        scope.launch { offset.animateTo(0f) }
+        action.onClick()
     }
 
     Box(
         Modifier.fillMaxWidth()
             .onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }
-            .swipeSemantics(a11y, enabled)
+            .then(if (enabled) Modifier.semantics { customActions = accessibility } else Modifier)
             .then(
                 if (!enabled) {
                     Modifier
@@ -101,41 +122,56 @@ internal fun SwipeRow(
                             onDragCancel = { scope.launch { offset.animateTo(0f) } },
                         ) { change, amount ->
                             change.consume()
-                            scope.launch { offset.snapTo((offset.value + amount).coerceIn(-width, width)) }
+                            val min = if (end.isEmpty()) 0f else -width
+                            val max = if (start == null) 0f else width
+                            scope.launch { offset.snapTo((offset.value + amount).coerceIn(min, max)) }
                         }
                     }
                 },
             ),
     ) {
-        if (offset.value != 0f) SwipeBackground(offset.value / width, unread, Modifier.matchParentSize())
-        Box(Modifier.offset { IntOffset(offset.value.roundToInt(), 0) }) { content() }
+        val value = offset.value
+        if (value > 0 && leading != null) {
+            Row(Modifier.matchParentSize()) {
+                SwipeButton(leading, Modifier.width(with(LocalDensity.current) { value.toDp() }).fillMaxHeight()) { run(leading) }
+            }
+        } else if (value < 0 && trailing.isNotEmpty()) {
+            Row(Modifier.matchParentSize(), horizontalArrangement = Arrangement.End) {
+                val shown = with(LocalDensity.current) { abs(value).toDp() }
+                // Past the full swipe, the outermost button takes the whole width, as on iOS.
+                val full = abs(value) >= width * SWIPE_FULL
+                Row(Modifier.width(shown).fillMaxHeight()) {
+                    if (full) {
+                        SwipeButton(trailing.first(), Modifier.weight(1f).fillMaxHeight()) { run(trailing.first()) }
+                    } else {
+                        trailing.reversed().forEach { action ->
+                            SwipeButton(action, Modifier.weight(1f).fillMaxHeight()) { run(action) }
+                        }
+                    }
+                }
+            }
+        }
+        Box(Modifier.offset { IntOffset(value.roundToInt(), 0) }) {
+            content()
+            if (value != 0f) {
+                // An open row: a tap anywhere on it closes it instead of opening the mail.
+                Box(Modifier.matchParentSize().clickable(onClickLabel = null) { scope.launch { offset.animateTo(0f) } })
+            }
+        }
     }
 }
 
 @Composable
-private fun SwipeBackground(fraction: Float, unread: Boolean, modifier: Modifier) {
-    val colors = PlimailTheme.colors
-    val right = fraction > 0
-    val outcome = swipeOutcome(fraction)
-    val color = when {
-        right -> colors.info
-        outcome == SwipeOutcome.Trash -> colors.warning
-        else -> colors.signal
-    }
-    val icon = when {
-        right -> if (unread) PlimailIcons.MarkRead else PlimailIcons.Mail
-        abs(fraction) >= SWIPE_FULL -> PlimailIcons.Trash
-        else -> PlimailIcons.Archive
-    }
-    // Faint until the swipe would act, so letting go early visibly does nothing.
-    val alpha = if (outcome == SwipeOutcome.None) 0.45f else 1f
-    Box(modifier.background(color.copy(alpha = alpha))) {
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = colors.canvas,
-            modifier = Modifier.align(if (right) Alignment.CenterStart else Alignment.CenterEnd)
-                .padding(horizontal = Space.s12).size(24.dp),
-        )
+private fun SwipeButton(action: SwipeAction, modifier: Modifier, onClick: () -> Unit) {
+    Box(modifier.background(action.color).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 4.dp)) {
+            Icon(action.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+            Text(
+                action.label,
+                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center),
+                color = Color.White,
+                maxLines = 2,
+            )
+        }
     }
 }

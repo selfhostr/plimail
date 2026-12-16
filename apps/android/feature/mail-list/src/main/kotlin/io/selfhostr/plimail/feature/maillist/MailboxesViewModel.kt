@@ -12,6 +12,8 @@ import io.selfhostr.plimail.feature.maillist.data.kind
 import io.selfhostr.plimail.feature.maillist.data.sortedForDisplay
 import io.selfhostr.plimail.feature.maillist.data.unread
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,7 +47,17 @@ data class AccountSection(
     val loading: Boolean,
 )
 
+/** A folder whose « Tout marquer comme lu » waits for its confirmation. */
+data class MarkAllFolder(val accountId: String, val path: String, val kind: FolderKind)
+
+/** What the page says at its bottom after a folder action (iOS `MailboxesSheet.Notice`). */
+sealed interface MailboxesNotice {
+    data class MarkedRead(val kind: FolderKind) : MailboxesNotice
+    data object MarkReadFailed : MailboxesNotice
+}
+
 data class MailboxesUiState(
+    /** « Toutes les boîtes »: the unread of every account's inbox. */
     val unreadTotal: Int? = null,
     val sections: List<AccountSection> = emptyList(),
     val current: Mailbox = Mailbox.Unified,
@@ -53,6 +65,8 @@ data class MailboxesUiState(
     val failed: Boolean = false,
     /** The user's labels: each opens the messages that hold it, in every account. */
     val labels: List<LabelOption> = emptyList(),
+    val markingRead: MarkAllFolder? = null,
+    val notice: MailboxesNotice? = null,
 )
 
 interface MailboxesActions {
@@ -63,14 +77,24 @@ interface MailboxesActions {
 
     fun toggleHidden(accountId: String) {}
     fun retry() {}
+    fun settings() {}
+    fun askMarkAllRead(accountId: String, folder: FolderItem) {}
+    fun confirmMarkAllRead() {}
+    fun dismissMarkAllRead() {}
 }
 
 @HiltViewModel
 class MailboxesViewModel @Inject constructor(private val repo: MailRepository) : ViewModel() {
     private val expanded = MutableStateFlow<Set<String>>(emptySet())
     private val status = MutableStateFlow(Status())
+    private var noticeJob: Job? = null
 
-    private data class Status(val loading: Boolean = true, val failed: Boolean = false)
+    private data class Status(
+        val loading: Boolean = true,
+        val failed: Boolean = false,
+        val markingRead: MarkAllFolder? = null,
+        val notice: MailboxesNotice? = null,
+    )
 
     val state: StateFlow<MailboxesUiState> = combine(
         repo.accounts,
@@ -79,8 +103,9 @@ class MailboxesViewModel @Inject constructor(private val repo: MailRepository) :
         combine(repo.current, expanded, repo.labels, ::Triple),
         status,
     ) { accounts, folders, unread, (current, open, labels), st ->
+        val inboxes = accounts.orEmpty().mapNotNull { a -> folders[a.id]?.find { it.kind() == FolderKind.Inbox }?.unread }
         MailboxesUiState(
-            unreadTotal = unread,
+            unreadTotal = if (inboxes.isEmpty()) unread else inboxes.sum(),
             sections = accounts.orEmpty().map { a ->
                 val all = folders[a.id]?.sortedForDisplay()
                 val items = all.orEmpty().map {
@@ -101,6 +126,8 @@ class MailboxesViewModel @Inject constructor(private val repo: MailRepository) :
             loading = st.loading && accounts == null,
             failed = st.failed && accounts == null,
             labels = labels.map { it.toOption() },
+            markingRead = st.markingRead,
+            notice = st.notice,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, MailboxesUiState())
 
@@ -110,17 +137,17 @@ class MailboxesViewModel @Inject constructor(private val repo: MailRepository) :
 
     fun refresh() {
         viewModelScope.launch {
-            status.value = Status(loading = true)
+            status.update { it.copy(loading = true, failed = false) }
             try {
                 launch { runCatching { repo.refreshUnread() } }
                 launch { runCatching { repo.refreshLabels() } }
                 repo.refreshAccounts()
                 repo.accounts.value.orEmpty().map { a -> async { runCatching { repo.refreshFolders(a.id) } } }.awaitAll()
-                status.value = Status(loading = false)
+                status.update { it.copy(loading = false) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                status.value = Status(loading = false, failed = true)
+                status.update { it.copy(loading = false, failed = true) }
             }
         }
     }
@@ -132,4 +159,30 @@ class MailboxesViewModel @Inject constructor(private val repo: MailRepository) :
     fun showLabel(id: String, name: String) = repo.select(Mailbox.Label(id, name))
 
     fun toggleHidden(accountId: String) = expanded.update { if (accountId in it) it - accountId else it + accountId }
+
+    /** A long press on a folder: « Tout marquer comme lu… », confirmed first (iOS `markingRead`). */
+    fun askMarkAllRead(accountId: String, folder: FolderItem) =
+        status.update { it.copy(markingRead = MarkAllFolder(accountId, folder.path, folder.kind)) }
+
+    fun dismissMarkAllRead() = status.update { it.copy(markingRead = null) }
+
+    /** `mail.markAllRead` on the folder; its count goes to 0 and the open list reads again on return. */
+    fun confirmMarkAllRead() {
+        val folder = status.value.markingRead ?: return
+        status.update { it.copy(markingRead = null) }
+        viewModelScope.launch {
+            val done = repo.online.value &&
+                repo.markAllRead(Mailbox.Folder(folder.accountId, folder.path), listOf(folder.accountId to folder.path))
+            show(if (done) MailboxesNotice.MarkedRead(folder.kind) else MailboxesNotice.MarkReadFailed)
+        }
+    }
+
+    private fun show(notice: MailboxesNotice) {
+        noticeJob?.cancel()
+        status.update { it.copy(notice = notice) }
+        noticeJob = viewModelScope.launch {
+            delay(4_000)
+            status.update { if (it.notice === notice) it.copy(notice = null) else it }
+        }
+    }
 }

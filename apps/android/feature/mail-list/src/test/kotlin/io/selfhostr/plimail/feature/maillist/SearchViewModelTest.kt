@@ -2,6 +2,10 @@ package io.selfhostr.plimail.feature.maillist
 
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
+import io.selfhostr.plimail.core.testing.MemoryMailCache
+import io.selfhostr.plimail.core.testing.TestNetwork
+import io.selfhostr.plimail.feature.maillist.data.MailRepository
+import io.selfhostr.plimail.feature.maillist.data.Mailbox
 import io.selfhostr.plimail.feature.maillist.data.SearchRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
@@ -22,7 +26,16 @@ class SearchViewModelTest {
     private val mock = MockServer(token = "plmd_test")
     private val routes = Routes(mock)
 
-    private fun vm() = SearchViewModel(SearchRepository(mock.api()), { NOON })
+    private val repo = MailRepository(mock.api(), mock.api(), mock.api(), MemoryMailCache(), TestNetwork())
+    private val kept = object : RecentSearches {
+        var list = listOf("loyer")
+        override fun load() = list
+        override fun save(list: List<String>) {
+            this.list = list
+        }
+    }
+
+    private fun vm() = SearchViewModel(SearchRepository(mock.api()), repo, { NOON }, kept)
 
     @AfterEach
     fun close() = mock.close()
@@ -35,7 +48,7 @@ class SearchViewModelTest {
   "account_email":"noe@exemple.ch","account_color":"#7da9ff","delivery_addresses":null,"thread_id":null}"""
 
     @Test
-    fun `typing searches every account after a pause and draws the hits`() = runBlocking<Unit> {
+    fun `typing searches what the list shows after a pause and draws the hits`() = runBlocking<Unit> {
         routes.on("GET /api/search", 200, """{"messages":[${hit("11111111-0000-4000-8000-000000000001")}],"query":"facture"}""")
         val vm = vm()
         vm.onQuery("fa")
@@ -43,50 +56,80 @@ class SearchViewModelTest {
         // Virtual time: the pause of typing ends here, not before.
         assertEquals(0, routes.count("GET /api/search"))
         main.dispatcher.scheduler.advanceTimeBy(400)
-        val s = vm.state.await { it.searched }
-        // The first text was replaced before its pause ended: one request only.
+        val s = vm.state.await { it.results.isNotEmpty() }
+        // The first text was replaced before its pause ended: one request only, over every account.
         assertEquals(1, routes.count("GET /api/search"))
-        assertEquals("facture", routes.take("GET /api/search").requestUrl!!.queryParameter("q"))
-        assertEquals(1, s.results.size)
+        val url = routes.take("GET /api/search").requestUrl!!
+        assertEquals("facture", url.queryParameter("q"))
+        assertEquals(null, url.queryParameter("accountId"))
+        assertEquals(null, url.queryParameter("folder"))
         assertEquals("Facture de décembre", s.results[0].subject)
         assertTrue(s.results[0].attachments)
+        assertTrue(s.typed)
     }
 
     @Test
-    fun `one letter does not search`() = runBlocking<Unit> {
+    fun `an account's inbox searches every folder of the account, another folder only itself`() = runBlocking<Unit> {
+        routes.on("GET /api/search", 200, """{"messages":[],"query":"facture"}""")
+        repo.select(Mailbox.inbox(ACCOUNT_A))
         val vm = vm()
+        vm.onQuery("facture")
+        main.dispatcher.scheduler.advanceTimeBy(400)
+        val first = routes.take("GET /api/search").requestUrl!!
+        assertEquals(ACCOUNT_A, first.queryParameter("accountId"))
+        assertEquals(null, first.queryParameter("folder"))
+
+        repo.select(Mailbox.Folder(ACCOUNT_A, "Archive"))
+        vm.onQuery("factures")
+        main.dispatcher.scheduler.advanceTimeBy(400)
+        val second = routes.take("GET /api/search").requestUrl!!
+        assertEquals(ACCOUNT_A, second.queryParameter("accountId"))
+        assertEquals("Archive", second.queryParameter("folder"))
+    }
+
+    @Test
+    fun `the chips narrow the answers`() = runBlocking<Unit> {
+        val unread = hit("11111111-0000-4000-8000-000000000001").replace("\"is_read\":true", "\"is_read\":false").replace("\"has_attachments\":true", "\"has_attachments\":false")
+        routes.on("GET /api/search", 200, """{"messages":[$unread,${hit("11111111-0000-4000-8000-000000000002")}],"query":"facture"}""")
+        val vm = vm()
+        vm.onQuery("facture")
+        main.dispatcher.scheduler.advanceTimeBy(400)
+        vm.state.await { it.results.size == 2 }
+        vm.setFilter(SearchFilter.Unread)
+        assertEquals(listOf("11111111-0000-4000-8000-000000000001"), vm.state.await { it.results.size == 1 }.results.map { it.id })
+        vm.setFilter(SearchFilter.Attachments)
+        assertEquals(listOf("11111111-0000-4000-8000-000000000002"), vm.state.await { it.results.firstOrNull()?.attachments == true }.results.map { it.id })
+        vm.setFilter(SearchFilter.Account(ACCOUNT_B))
+        assertTrue(vm.state.await { it.results.isEmpty() }.results.isEmpty())
+    }
+
+    @Test
+    fun `one letter does not search, and the recent searches are kept newest first`() = runBlocking<Unit> {
+        val vm = vm()
+        assertEquals(listOf("loyer"), vm.state.value.recents)
         vm.onQuery("f")
-        vm.submit()
-        assertFalse(vm.state.value.loading)
-        assertFalse(vm.state.value.searched)
+        vm.remember()
+        main.dispatcher.scheduler.advanceTimeBy(400)
+        assertFalse(vm.state.value.typed)
         assertEquals(0, routes.count("GET /api/search"))
+        vm.onQuery("Facture ")
+        vm.remember()
+        assertEquals(listOf("Facture", "loyer"), vm.state.await { it.recents.size == 2 }.recents)
+        assertEquals(listOf("Facture", "loyer"), kept.list)
+        assertEquals(listOf("LOYER", "Facture"), remembered(listOf("Facture", "loyer"), "LOYER"))
+        assertEquals(8, remembered((1..10).map { "mot $it" }, "neuf").size)
     }
 
     @Test
-    fun `a failed search says so instead of showing no result`() = runBlocking<Unit> {
-        routes.on("GET /api/search", 503, """{"error":"Search is busy"}""")
+    fun `a refused search says so and keeps the loaded list's matches`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(row("11111111-0000-4000-8000-000000000009", "2026-12-03T09:42:00.000Z", subject = "Facture du loyer")))
+        repo.loadFirst(Mailbox.Unified)
+        routes.on("GET /api/search", 429, """{"error":"Too many searches"}""")
         val vm = vm()
-        vm.onQuery("facture")
-        vm.submit()
-        val s = vm.state.await { it.failed }
-        assertFalse(s.searched)
-        assertTrue(s.results.isEmpty())
-    }
-
-    @Test
-    fun `a full page asks for the next one by offset`() = runBlocking<Unit> {
-        val page = (1..30).joinToString(",") { hit("11111111-0000-4000-8000-%012d".format(it)) }
-        val more = hit("22222222-0000-4000-8000-000000000001", "Suite")
-        routes.on("GET /api/search", 200, """{"messages":[$page],"query":"facture"}""")
-        routes.on("GET /api/search", 200, """{"messages":[$more],"query":"facture"}""")
-        val vm = vm()
-        vm.onQuery("facture")
-        vm.submit()
-        vm.state.await { it.searched && !it.endReached }
-        routes.take("GET /api/search")
-        vm.loadMore()
-        val s = vm.state.await { it.results.size == 31 }
-        assertEquals("30", routes.take("GET /api/search").requestUrl!!.queryParameter("offset"))
-        assertTrue(s.endReached)
+        vm.onQuery("loyer")
+        assertEquals(listOf("Facture du loyer"), vm.state.await { it.results.isNotEmpty() }.results.map { it.subject })
+        main.dispatcher.scheduler.advanceTimeBy(400)
+        assertEquals(SearchNotice.TooMany, vm.state.await { it.notice != null }.notice)
+        assertEquals(1, vm.state.value.results.size)
     }
 }

@@ -8,11 +8,13 @@ import io.selfhostr.plimail.api.models.AccountWithAliases
 import io.selfhostr.plimail.api.models.MailArchiveThreadsRequest
 import io.selfhostr.plimail.api.models.MailBulkDeleteRequest
 import io.selfhostr.plimail.api.models.MailBulkMoveRequest
+import io.selfhostr.plimail.api.models.MailBulkMoveToAccountRequest
 import io.selfhostr.plimail.api.models.MailBulkReadRequest
 import io.selfhostr.plimail.api.models.MailBulkStarRequest
 import io.selfhostr.plimail.api.models.MailFolder
 import io.selfhostr.plimail.api.models.MailLabel
 import io.selfhostr.plimail.api.models.MailLabelApplyBody
+import io.selfhostr.plimail.api.models.MailMarkAllReadRequest
 import io.selfhostr.plimail.api.models.MailSyncFolderRequest
 import io.selfhostr.plimail.api.models.MailSyncNowRequest
 import io.selfhostr.plimail.api.models.MailThreadInFolder
@@ -42,7 +44,7 @@ data class MailPage(val rows: List<MailRow>, val nextCursor: String?, val total:
     val endReached: Boolean get() = nextCursor == null
 }
 
-enum class MailAction { Read, Unread, Star, Unstar, Archive, Delete, Junk, NotSpam, Label }
+enum class MailAction { Read, Unread, Star, Unstar, Archive, Delete, Junk, NotSpam, Label, Move, MarkAllRead }
 
 /**
  * Why an action did not happen, worded by the screen (the web's `actionError`). [Offline]: the phone has no
@@ -400,6 +402,87 @@ class MailRepository @Inject constructor(
     }
 
     /**
+     * « Tout marquer comme lu » (`mail.markAllRead`), on whole folders ([targets]: account and path), not only the
+     * rows loaded: those of [mailbox] turn read at once, and come back unread if no call took. Returns whether one did.
+     */
+    suspend fun markAllRead(mailbox: Mailbox?, targets: List<Pair<String, String>>): Boolean {
+        val ids = mailbox?.let { _pages.value[it] }?.rows.orEmpty().filter { it.unread }.map { it.id }
+        val before = snapshot(ids)
+        editRows(ids) { it.copy(isRead = true, unreadCount = it.unreadCount?.let { 0 }) }
+        var done = 0
+        var error: Exception? = null
+        for ((accountId, path) in targets) {
+            try {
+                mail.mailMarkAllRead(MailMarkAllReadRequest(accountId, path)).bodyOrThrow()
+                done++
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = e
+            }
+        }
+        if (done == 0) restore(before) else keepFlags(ids)
+        error?.let { fail(MailAction.MarkAllRead, it, maxOf(1, ids.size)) }
+        // The folders' counts and the badge follow.
+        try {
+            refreshUnread()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The next read brings them.
+        }
+        _folders.update { all ->
+            all.mapValues { (accountId, list) ->
+                if (done == 0) list else list.map { f -> if (targets.any { it.first == accountId && it.second == f.path }) f.copy(unreadCount = 0, cachedUnreadCount = 0) else f }
+            }
+        }
+        return done > 0
+    }
+
+    /**
+     * Moves to the folder [path] of [accountId] (iOS `PlimailClient.move(rows:to:)`): the rows of that account by a
+     * plain move (`mail.bulkMove`), the others to another account five at a time (`mail.bulkMoveToAccount`, where the
+     * server copies, checks the copy, then removes the original), stopping at the first request that fails. The rows
+     * stay hidden until the server answered; those it did not move come back.
+     */
+    suspend fun move(ids: List<String>, accountId: String, path: String) {
+        _hidden.update { it + ids }
+        try {
+            val rows = snapshot(ids)
+            val same = ids.filter { (rows[it]?.accountId ?: accountId) == accountId }
+            val other = ids - same.toSet()
+            val done = HashSet<String>()
+            var error: Exception? = null
+            if (same.isNotEmpty()) {
+                try {
+                    done += mail.mailBulkMove(MailBulkMoveRequest(same, path)).bodyOrThrow().moved
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    error = e
+                }
+            }
+            for (chunk in other.chunked(CROSS_MOVE_CHUNK)) {
+                try {
+                    done += mail.mailBulkMoveToAccount(MailBulkMoveToAccountRequest(chunk, accountId, path)).bodyOrThrow().moved
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    error = error ?: e
+                    break
+                }
+            }
+            dropRows(done)
+            val failed = ids.count { it !in done }
+            if (failed > 0) {
+                if (error != null) fail(MailAction.Move, error, failed) else _failures.emit(MailFailure(MailAction.Move, FailReason.Other, failed))
+            }
+        } finally {
+            _hidden.update { it - ids.toSet() }
+        }
+    }
+
+    /**
      * « Indésirable » (`mail.markSpam`, one call per message: the server picks the junk folder of the message's
      * account). Like archive, the rows stay hidden until the server answered; an account without a junk folder
      * (422) leaves its rows where they were and says so.
@@ -538,6 +621,9 @@ class MailRepository @Inject constructor(
     companion object {
         const val PAGE_SIZE = 50
 
+        /** Messages per request of a move to another account: the server copies them one by one. */
+        private const val CROSS_MOVE_CHUNK = 5
+
         /** The server's cap on conversations per request. */
         private const val THREADS_PER_REQUEST = 100
         private const val TAG = "MailRepository"
@@ -546,6 +632,10 @@ class MailRepository @Inject constructor(
         private fun foldersKey(accountId: String) = "folders:$accountId"
     }
 }
+
+/** The user's own addresses, lower case: every account's address and its aliases (iOS `MailStore.ownAddresses`). */
+fun ownAddresses(accounts: List<AccountWithAliases>?): Set<String> =
+    accounts.orEmpty().flatMapTo(HashSet()) { a -> listOf(a.emailAddress.lowercase()) + a.aliases.map { it.email.lowercase() } }
 
 /** A list's name in the cache. */
 internal val Mailbox.key: String

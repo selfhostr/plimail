@@ -21,7 +21,6 @@ struct AgendaView: View {
     @State private var loaded = false
     @State private var failed = false
     @State private var syncing = false
-    @State private var answering: String?
     @State private var creating = false
     /// The time a tap on the grid chose for the new event.
     @State private var creatingAt: Date?
@@ -32,6 +31,12 @@ struct AgendaView: View {
     /// The year view, one pinch out of the month view; `mode` stays `.month` under it.
     @State private var showsYear = false
     @State private var visibleYear = Calendar.current.component(.year, from: .now)
+    /// The grid view the list button and a pinch on the list go back to.
+    @AppStorage("agendaModeBeforeList") private var modeBeforeList = AgendaMode.day
+    /// How far the list reaches, in days from today: it grows as the end of the list comes on screen.
+    @State private var listSpan = AgendaListSpan.initial
+    /// The range the events on screen were loaded for.
+    @State private var loadedRange: LoadKey?
     /// The way and the centre of the last zoom: the view leaving shrinks or grows from there, the new one the reverse.
     @State private var zoomingOut = true
     @State private var zoomAnchor = UnitPoint.center
@@ -55,7 +60,8 @@ struct AgendaView: View {
         case .month:
             return AgendaRange.months(around: visibleMonth)
         case .list:
-            return (selected, Calendar.current.date(byAdding: .day, value: 31, to: selected) ?? selected)
+            let today = Calendar.current.startOfDay(for: .now)
+            return (today, Calendar.current.date(byAdding: .day, value: listSpan, to: today) ?? today)
         }
     }
 
@@ -93,7 +99,6 @@ struct AgendaView: View {
             .disabled(!canCreate)
             .accessibilityIdentifier("newEventButton")
         }
-        .onAppear { if mode == .list { mode = .day } }
         .task(id: LoadKey(start: range.start, end: range.end)) { await load() }
         .sheet(item: $detail) { event in
             EventDetailSheet(
@@ -129,6 +134,7 @@ struct AgendaView: View {
     /// "Décembre", with the year when it is not this one: the chosen day's month, or the one on screen in the month view.
     private var title: String {
         if showsYear { return String(visibleYear) }
+        if mode == .list { return String(localized: "Planning") }
         let month = mode == .month ? visibleMonth : selected
         let thisYear = Calendar.current.isDate(month, equalTo: .now, toGranularity: .year)
         return (thisYear
@@ -173,6 +179,7 @@ struct AgendaView: View {
             .frame(height: 32)
             .overlay(Capsule().stroke(Color.lineStrong, lineWidth: 1))
             .accessibilityIdentifier("todayButton")
+            listButton
             IconButton(symbol: "calendar", label: String(localized: "Agendas"), size: 20) {
                 managingCalendars = true
             }
@@ -181,6 +188,40 @@ struct AgendaView: View {
             .accessibilityIdentifier("agendaCalendarsButton")
         }
         .frame(height: 44)
+    }
+
+    /// Switches between the list and the grid view it was opened from: filled while the list is on screen.
+    private var listButton: some View {
+        let on = mode == .list
+        return Button(action: toggleList) {
+            Image(systemName: "list.bullet")
+                .plimailFont(17, weight: .semibold)
+                .foregroundStyle(on ? Color.onPrimary : Color.ink)
+                .frame(width: 34, height: 34)
+                .background(on ? Color.primaryFill : Color.clear, in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, 4)
+        .padding(.trailing, -6)
+        .accessibilityLabel("Planning")
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("agendaListButton")
+    }
+
+    private func toggleList() {
+        guard !stepping else { return }
+        if mode == .list {
+            step(out: false, anchor: .top) { mode = modeBeforeList == .list ? .day : modeBeforeList }
+        } else {
+            modeBeforeList = mode
+            listSpan = AgendaListSpan.initial
+            step(out: true, anchor: .top) {
+                showsYear = false
+                mode = .list
+            }
+        }
     }
 
     /// "mar. 15" over each of the three columns of the grid, today on a disc.
@@ -196,11 +237,7 @@ struct AgendaView: View {
                     Text(day.formatted(.dateTime.weekday(.abbreviated)))
                         .plimailFont(13)
                         .foregroundStyle(Color.ink2)
-                    Text(day.formatted(.dateTime.day()))
-                        .plimailFont(17, weight: .semibold, digits: true)
-                        .foregroundStyle(today ? Color.canvas : Color.ink)
-                        .frame(minWidth: 30, minHeight: 30)
-                        .background(today ? Color.agendaToday : Color.clear, in: Circle())
+                    AgendaDayNumber(date: day, filled: today, size: 17, diameter: 34, weight: .semibold)
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -224,55 +261,6 @@ struct AgendaView: View {
         // The month view runs edge to edge: the letters sit over its columns.
         .padding(.horizontal, -16)
         .accessibilityHidden(true)
-    }
-
-    /// Every event of the next weeks, by day, from the chosen day.
-    private var list: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(listDays, id: \.self) { day in
-                    dayHeading(day)
-                    ForEach(events.filter { $0.occurs(on: day) }) { event in card(event) }
-                }
-                if loaded, listDays.isEmpty {
-                    Text(failed ? "Impossible de charger l'agenda." : "Aucun événement à venir.")
-                        .plimailFont(15)
-                        .foregroundStyle(Color.ink2)
-                        .padding(.top, 24)
-                        .frame(maxWidth: .infinity)
-                }
-                Color.clear.frame(height: 72)
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-        }
-        .refreshable { await sync() }
-    }
-
-    private func dayHeading(_ day: Date) -> some View {
-        Text(day.formatted(.dateTime.weekday(.wide).day().month(.wide)).capitalizedFirst)
-            .plimailFont(13, weight: .medium)
-            .foregroundStyle(Color.ink2)
-            .padding(.top, 6)
-            .accessibilityAddTraits(.isHeader)
-    }
-
-    private func card(_ event: CalendarEvent) -> some View {
-        EventCard(event: event, color: color(of: event), answering: answering == event.id) { answer in
-            Task { await reply(event, answer) }
-        }
-        .contentShape(RoundedRectangle(cornerRadius: 14))
-        .onTapGesture { detail = event }
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("event-\(event.id)")
-    }
-
-    /// The days of the list: the ones that have an event, from the chosen day.
-    private var listDays: [Date] {
-        let calendar = Calendar.current
-        let first = calendar.startOfDay(for: selected)
-        return (0..<31).compactMap { calendar.date(byAdding: .day, value: $0, to: first) }
-            .filter { day in events.contains { $0.occurs(on: day) } }
     }
 
     // MARK: Zooming
@@ -306,7 +294,7 @@ struct AgendaView: View {
         .allowsHitTesting(!pinching)
         .background {
             AgendaPinchCatcher(
-                enabled: tabActive && mode != .list,
+                enabled: tabActive,
                 began: {
                     pinchEnd?.cancel()
                     if !pinching { pinching = true }
@@ -381,7 +369,19 @@ struct AgendaView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("agendaDay")
         case .list:
-            list
+            let key = LoadKey(start: range.start, end: range.end)
+            AgendaListView(
+                events: events, horizon: range.end, ready: loadedRange == key, failed: failed,
+                atEnd: listSpan >= AgendaListSpan.most, scrollRequest: scrollRequest, color: color(of:),
+                calendarName: { event in calendars.first { $0.id == event.calendarId }?.name },
+                open: { if !pinching { detail = $0 } },
+                loadMore: {
+                    guard loadedRange == key, listSpan < AgendaListSpan.most else { return }
+                    listSpan = min(listSpan + AgendaListSpan.step, AgendaListSpan.most)
+                },
+                refresh: { await sync() })
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("agendaList")
         }
     }
 
@@ -397,10 +397,13 @@ struct AgendaView: View {
 
     /// One step along Année, Mois, 3 jours, Jour, on the day or the month under `point` when there is one.
     private func zoom(out: Bool, at point: CGPoint?, unit: UnitPoint) {
-        guard mode != .list, !stepping else { return }
+        guard !stepping else { return }
         let calendar = Calendar.current
         let change: (() -> Void)?
-        if out {
+        if screen == .list {
+            // A pinch either way leaves the list for the grid view it was opened from.
+            change = { mode = modeBeforeList == .list ? .day : modeBeforeList }
+        } else if out {
             switch screen {
             case .day: change = { mode = .threeDays }
             case .threeDays:
@@ -533,16 +536,19 @@ struct AgendaView: View {
         if let sample = store.sample {
             calendars = sample.calendars
             events = sample.events
+            loadedRange = LoadKey(start: range.start, end: range.end)
             loaded = true
             return
         }
         let (start, end) = range
+        let key = LoadKey(start: start, end: end)
         do {
             async let list = store.client.calendars()
             async let occurrences = store.client.events(from: start, to: end)
             let (loadedCalendars, loadedEvents) = try await (list, occurrences)
             calendars = loadedCalendars
             events = loadedEvents
+            loadedRange = key
             failed = false
         } catch {
             guard model.failure(error) != nil else { return }
@@ -589,8 +595,6 @@ struct AgendaView: View {
     private func reply(_ event: CalendarEvent, _ answer: CalendarEvent.Answer) async {
         let store = self.store
         let model = self.model
-        answering = event.id
-        defer { answering = nil }
         do {
             if store.sample == nil { try await store.client.answer(eventId: event.eventId, answer) }
             // Every occurrence of the event has the same answer.
@@ -610,57 +614,23 @@ struct AgendaView: View {
     }
 }
 
-/// The views of the agenda, reached by pinching: `day` is one day over the whole width, `threeDays` the hour grid
-/// over three days. `list` is no longer reachable; a stored one opens the day.
+/// The views of the agenda: `day` is one day over the whole width, `threeDays` the hour grid over three days, both
+/// reached by pinching with `month`; `list` is the "Planning", reached by its button in the header.
 enum AgendaMode: String {
     case month, threeDays, day, list
+}
+
+/// How far the list reaches, in days from today.
+private enum AgendaListSpan {
+    static let initial = 60
+    static let step = 60
+    static let most = 366
 }
 
 /// What the events on screen were loaded for: reloading when the range changes, not when the day does within it.
 private struct LoadKey: Hashable {
     let start: Date
     let end: Date
-}
-
-private struct EventCard: View {
-    @Environment(\.timeFormat) private var timeFormat
-    let event: CalendarEvent
-    let color: Color
-    let answering: Bool
-    let answer: (CalendarEvent.Answer) -> Void
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 4)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(event.summary.isEmpty ? String(localized: "(sans titre)") : event.summary)
-                    .plimailFont(15, weight: .medium)
-                    .foregroundStyle(Color.ink)
-                    .lineLimit(2)
-                    .truncationMode(.tail)
-                Text(event.timeLabel(format: timeFormat))
-                    .plimailFont(13)
-                    .foregroundStyle(Color.ink2)
-                    .lineLimit(1)
-                if event.awaitsAnswer {
-                    HStack(spacing: 8) {
-                        AnswerButton(title: String(localized: "Accepter"), filled: true, tint: .onPrimary) { answer(.accepted) }
-                        AnswerButton(title: String(localized: "Peut-être"), filled: false, tint: .ink) { answer(.tentative) }
-                        AnswerButton(title: String(localized: "Refuser"), filled: false, tint: .warningInk) { answer(.declined) }
-                        if answering { ProgressView().controlSize(.small) }
-                    }
-                    .disabled(answering)
-                    .padding(.top, 8)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(12)
-        .background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.line, lineWidth: 1))
-        .accessibilityElement(children: .contain)
-    }
 }
 
 private struct AnswerButton: View {
@@ -703,6 +673,7 @@ private struct NewEventSheet: View {
     @State private var location: String
     @State private var saving = false
     @State private var failure: String?
+    @State private var picking: Picking?
 
     /// `start`: the time a tap on the grid chose; else the next full hour of `day`.
     init(
@@ -738,50 +709,165 @@ private struct NewEventSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Titre", text: $summary)
-                        .accessibilityIdentifier("eventTitleField")
-                    TextField("Lieu", text: $location)
-                }
-                Section {
-                    Picker("Calendrier", selection: $calendarId) {
-                        ForEach(calendars) { calendar in
-                            Text(calendar.name).tag(calendar.id)
-                        }
-                    }
-                    Toggle("Toute la journée", isOn: $allDay)
-                    DatePicker("Début", selection: $start, displayedComponents: allDay ? [.date] : [.date, .hourAndMinute])
-                    DatePicker(
-                        "Fin", selection: $end, in: start...,
-                        displayedComponents: allDay ? [.date] : [.date, .hourAndMinute])
-                }
-                if let failure {
-                    Section { ErrorText(message: failure) }
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .background(Color.canvas)
-            .navigationTitle(editing == nil ? "Nouvel événement" : "Modifier l'événement")
-            .navigationBarTitleDisplayMode(.inline)
-            .onChange(of: start) { previous, next in
-                // Moving the start keeps the length.
-                end = end.addingTimeInterval(next.timeIntervalSince(previous))
-            }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Annuler") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(editing == nil ? "Ajouter" : "Enregistrer") { Task { await save() } }
-                        .disabled(saving || summary.trimmingCharacters(in: .whitespaces).isEmpty || calendarId.isEmpty)
-                        .accessibilityIdentifier("saveEventButton")
-                }
-            }
+        VStack(spacing: 0) {
+            EditorHeader(
+                title: editing == nil ? String(localized: "Nouvel événement") : String(localized: "Modifier l'événement"),
+                close: { dismiss() }, closeIdentifier: "cancelEventButton",
+                confirmLabel: editing == nil ? String(localized: "Ajouter") : String(localized: "Enregistrer"),
+                confirmIdentifier: "saveEventButton", canConfirm: canSave, busy: saving,
+                confirm: { Task { await save() } })
+            ScrollView { form }
+                .scrollDismissesKeyboard(.interactively)
         }
+        .background(Color.canvas.ignoresSafeArea())
         .tint(Color.ink)
         .presentationBackground(Color.canvas)
+        .onChange(of: start) { previous, next in
+            // Moving the start keeps the length.
+            end = end.addingTimeInterval(next.timeIntervalSince(previous))
+        }
+        .onChange(of: allDay) { picking = nil }
+    }
+
+    private var canSave: Bool {
+        !summary.trimmingCharacters(in: .whitespaces).isEmpty && !calendarId.isEmpty
+    }
+
+    private var form: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            EditorRow {
+                EditorTextField(prompt: String(localized: "Titre"), text: $summary, size: 17, weight: .semibold)
+                    .submitLabel(.next)
+                    .accessibilityIdentifier("eventTitleField")
+            }
+            EditorRow(label: String(localized: "Lieu"), labelWidth: 84) {
+                EditorTextField(prompt: String(localized: "Ajouter un lieu"), text: $location)
+                    .accessibilityIdentifier("eventLocationField")
+            }
+            EditorRow(label: String(localized: "Agenda"), labelWidth: 84) { calendarMenu }
+            EditorRow(label: String(localized: "Toute la journée")) {
+                Spacer(minLength: 0)
+                Toggle("Toute la journée", isOn: $allDay)
+                    .labelsHidden()
+                    .tint(Color(uiColor: UIColor.token(.signal)))
+                    .accessibilityIdentifier("eventAllDayToggle")
+            }
+            whenRow(String(localized: "Début"), date: $start, field: .start)
+            whenRow(String(localized: "Fin"), date: $end, field: .end)
+            if let failure {
+                ErrorText(message: failure).padding(.vertical, 12)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 24)
+    }
+
+    /// The calendars that can take an event, as the composer offers its senders.
+    private var calendarMenu: some View {
+        let chosen = calendars.first { $0.id == calendarId }
+        return Menu {
+            ForEach(calendars) { calendar in
+                Button {
+                    calendarId = calendar.id
+                } label: {
+                    if calendar.id == calendarId {
+                        Label(calendar.name, systemImage: "checkmark")
+                    } else {
+                        Text(calendar.name)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(chosen.flatMap { Color(accountHex: $0.color) } ?? Color.info)
+                    .frame(width: 10, height: 10)
+                Text(chosen?.name ?? "")
+                    .plimailFont(15)
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
+                Spacer()
+                Image(systemName: "chevron.up.chevron.down").plimailFont(12).foregroundStyle(Color.ink2)
+            }
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .disabled(calendars.count < 2)
+        .accessibilityLabel("Agenda : \(chosen?.name ?? "")")
+        .accessibilityIdentifier("eventCalendarMenu")
+    }
+
+    /// "Début" or "Fin": the day and the time as two chips; a tap opens its picker under the row, in the page.
+    @ViewBuilder
+    private func whenRow(_ label: String, date: Binding<Date>, field: Field) -> some View {
+        let lower = field == .end ? start : nil
+        EditorRow(label: label, labelWidth: 84) {
+            Spacer(minLength: 0)
+            chip(date.wrappedValue.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year()),
+                 open: picking == .date(field)) { toggle(.date(field)) }
+                .accessibilityLabel("\(label), \(date.wrappedValue.formatted(date: .complete, time: .omitted))")
+                .accessibilityIdentifier("event\(field.rawValue)Date")
+            if !allDay {
+                chip(date.wrappedValue.formatted(date: .omitted, time: .shortened), open: picking == .time(field)) {
+                    toggle(.time(field))
+                }
+                .accessibilityLabel("\(label), \(date.wrappedValue.formatted(date: .omitted, time: .shortened))")
+                .accessibilityIdentifier("event\(field.rawValue)Time")
+            }
+        }
+        if picking == .date(field) {
+            picker(date, lower: lower, components: .date)
+                .datePickerStyle(.graphical)
+        } else if picking == .time(field) {
+            picker(date, lower: lower, components: .hourAndMinute)
+                .datePickerStyle(.wheel)
+                .labelsHidden()
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    @ViewBuilder
+    private func picker(_ date: Binding<Date>, lower: Date?, components: DatePickerComponents) -> some View {
+        Group {
+            if let lower {
+                DatePicker("", selection: date, in: lower..., displayedComponents: components)
+            } else {
+                DatePicker("", selection: date, displayedComponents: components)
+            }
+        }
+        .labelsHidden()
+        .tint(Color.ink)
+        .padding(.vertical, 4)
+        .overlay(alignment: .bottom) { RowDivider() }
+    }
+
+    private func chip(_ text: String, open: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(text)
+                .plimailFont(15, digits: true)
+                .foregroundStyle(Color.ink)
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .frame(height: 32)
+                .background(open ? Color.selected : Color.surface2, in: RoundedRectangle(cornerRadius: 8))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(open ? .isSelected : [])
+    }
+
+    private func toggle(_ next: Picking) {
+        withAnimation(.snappy(duration: 0.25)) { picking = picking == next ? nil : next }
+    }
+
+    private enum Field: String {
+        case start = "Start", end = "End"
+    }
+
+    /// The picker open under a row: one at a time, as in Calendar.
+    private enum Picking: Equatable {
+        case date(Field), time(Field)
     }
 
     private func save() async {

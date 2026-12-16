@@ -13,8 +13,9 @@ final class AgendaPinchUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// Signed in by the pairing QR, on the agenda's day view.
     @MainActor
-    func testPinchMovesAlongTheChainBothWays() throws {
+    private func launchOnTheDay() -> XCUIApplication {
         let app = XCUIApplication()
         let pairing = "\(mockURL)/qr#pair=" + "pair" + String(repeating: "A", count: 39)
         app.launchArguments += [
@@ -28,6 +29,7 @@ final class AgendaPinchUITests: XCTestCase {
         XCTAssertTrue(agendaTab.waitForExistence(timeout: 45), "signed in")
         agendaTab.tap()
         // The agenda opens on the view it was left on (the day, the first time): opening the fingers reaches the day.
+        if view("agendaList", in: app).waitForExistence(timeout: 2) { app.buttons["agendaListButton"].tap() }
         let shown = Self.chain.map { view($0, in: app) }
         XCTAssertTrue(shown.contains { $0.waitForExistence(timeout: 3) }, "an agenda view is on screen")
         for _ in 0..<3 where !view("agendaDay", in: app).exists {
@@ -35,6 +37,12 @@ final class AgendaPinchUITests: XCTestCase {
             sleep(1)
         }
         XCTAssertTrue(view("agendaDay", in: app).waitForExistence(timeout: 5), "on the day")
+        return app
+    }
+
+    @MainActor
+    func testPinchMovesAlongTheChainBothWays() throws {
+        let app = launchOnTheDay()
         XCTAssertFalse(app.descendants(matching: .any)["agendaModePicker"].exists, "no picker any more")
 
         // Out, one step a pinch, up to the year; one more does nothing.
@@ -70,6 +78,104 @@ final class AgendaPinchUITests: XCTestCase {
         march.tap()
         XCTAssertTrue(view("agendaMonth", in: app).waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["agendaTitle"].label.hasPrefix("Mars"), app.staticTexts["agendaTitle"].label)
+    }
+
+    /// The list ("Planning") comes and goes with its button, and a pinch on it goes back to the grid it came from.
+    @MainActor
+    func testListOpensFromTheHeaderAndPinchesBack() throws {
+        let app = launchOnTheDay()
+        screenshot("agenda-jour")
+        // The day ends at 24:00: scrolled to the end, the last hour sits just above the bar.
+        let day = view("agendaDay", in: app)
+        for _ in 0..<4 { day.swipeUp(velocity: .fast) }
+        sleep(1)
+        screenshot("agenda-jour-fin")
+        day.pinch(withScale: 0.5, velocity: -1)
+        let three = view("agendaThreeDays", in: app)
+        XCTAssertTrue(three.waitForExistence(timeout: 5))
+        sleep(1)
+        screenshot("agenda-3jours")
+        for _ in 0..<4 { three.swipeUp(velocity: .fast) }
+        sleep(1)
+        screenshot("agenda-3jours-fin")
+        // The next three days, with the weekend's wash.
+        three.swipeLeft()
+        sleep(1)
+        screenshot("agenda-3jours-suivants")
+        three.pinch(withScale: 0.5, velocity: -1)
+        XCTAssertTrue(view("agendaMonth", in: app).waitForExistence(timeout: 5))
+        sleep(1)
+        screenshot("agenda-mois")
+
+        let listButton = app.buttons["agendaListButton"]
+        listButton.tap()
+        let list = view("agendaList", in: app)
+        XCTAssertTrue(list.waitForExistence(timeout: 5), "the list is on screen")
+        XCTAssertTrue(view("agendaMonth", in: app).waitForDisappearance(timeout: 5))
+        XCTAssertTrue(listButton.isSelected, "the button shows the list is on")
+        XCTAssertTrue(app.staticTexts["Aujourd'hui"].waitForExistence(timeout: 5), "today's heading")
+        XCTAssertTrue(app.staticTexts["Demain"].exists, "tomorrow's heading")
+        let row = app.buttons.matching(NSPredicate(format: "label == %@", "Revue du trimestre")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "one row per event, read as one element")
+        XCTAssertTrue(row.value as? String ?? "" != "", "the row reads its time")
+        screenshot("agenda-liste")
+
+        // A row opens the event, and its editor has the composer's buttons.
+        row.tap()
+        let edit = app.buttons["editEventButton"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        edit.tap()
+        let save = app.buttons["saveEventButton"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        XCTAssertEqual(save.label, "Enregistrer")
+        XCTAssertTrue(save.isEnabled)
+        XCTAssertTrue(app.textFields["eventTitleField"].exists)
+        app.buttons["eventStartDate"].tap()
+        sleep(1)
+        screenshot("agenda-editeur")
+        app.buttons["cancelEventButton"].tap()
+        XCTAssertTrue(save.waitForDisappearance(timeout: 5))
+
+        // A pinch on the list goes back to the month it was opened from.
+        list.pinch(withScale: 2, velocity: 1)
+        XCTAssertTrue(view("agendaMonth", in: app).waitForExistence(timeout: 5), "back to the month")
+        XCTAssertFalse(listButton.isSelected)
+        // And the button both ways.
+        listButton.tap()
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        listButton.tap()
+        XCTAssertTrue(view("agendaMonth", in: app).waitForExistence(timeout: 5))
+
+        // A new event: the check stays off until it has a title.
+        app.buttons["newEventButton"].tap()
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        XCTAssertEqual(save.label, "Ajouter")
+        XCTAssertFalse(save.isEnabled, "no title yet")
+        let title = app.textFields["eventTitleField"]
+        title.tap()
+        title.typeText("Café avec Léa")
+        XCTAssertTrue(save.isEnabled)
+        screenshot("agenda-nouvel-evenement")
+        save.tap()
+        XCTAssertTrue(app.staticTexts["toastText"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["toastText"].label, "Événement ajouté")
+
+        // The contact editor: the same bar. The toast sits over the "+" until it goes.
+        XCTAssertTrue(app.staticTexts["toastText"].waitForDisappearance(timeout: 20))
+        app.buttons["tab-contacts"].tap()
+        let newContact = app.buttons["newContactButton"]
+        XCTAssertTrue(newContact.waitForExistence(timeout: 15))
+        newContact.tap()
+        let saveContact = app.buttons["saveContactButton"]
+        XCTAssertTrue(saveContact.waitForExistence(timeout: 5))
+        XCTAssertFalse(saveContact.isEnabled, "nothing to save yet")
+        let name = app.textFields["contactNameField"]
+        name.tap()
+        name.typeText("Léa Martin")
+        XCTAssertTrue(saveContact.isEnabled)
+        screenshot("contact-editeur")
+        app.buttons["cancelContactButton"].tap()
+        XCTAssertTrue(saveContact.waitForDisappearance(timeout: 5))
     }
 
     private func view(_ identifier: String, in app: XCUIApplication) -> XCUIElement {

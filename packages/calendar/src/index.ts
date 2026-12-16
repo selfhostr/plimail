@@ -8,6 +8,7 @@ export * from './calendarInvites.ts';
 export * from './calendarSearch.ts';
 export * from './calendarStore.ts';
 export * from './errors.ts';
+export * from './eventColor.ts';
 export * from './icalEvents.ts';
 export * from './icsImport.ts';
 export * from './inviteParts.ts';

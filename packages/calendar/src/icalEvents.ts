@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import ICAL from 'ical.js';
 import { CalendarCodeError, CalendarNotFoundError, CostlyRecurrenceError, isCostly } from './errors.ts';
+import { icalColorHex, icalColorName } from './eventColor.ts';
 
 type Component = InstanceType<typeof ICAL.Component>;
 type Property = InstanceType<typeof ICAL.Property>;
@@ -475,6 +476,8 @@ export type Occurrence = {
   organizer: { name: string | null; email: string | null } | null;
   attendees: Person[];
   reminderMinutes: number | null;
+  /** The event's own colour (COLOR, RFC 7986) as `#rrggbb`; null: the calendar's. */
+  color: string | null;
   recurrenceId: string | null;
   isRecurring: boolean;
   recurrence?: Recurrence | null;
@@ -504,6 +507,7 @@ function describe(vevent: Component, b: Bounds, startMs: number, extra: Extra): 
     organizer,
     attendees: vevent.getAllProperties('attendee').map(person),
     reminderMinutes: reminderOf(vevent),
+    color: icalColorHex(text(vevent, 'color')),
     ...extra,
   };
 }
@@ -1065,6 +1069,8 @@ export type EventInput = {
     count?: number | null;
   } | null;
   reminderMinutes?: number | null;
+  /** `#rrggbb`, written as COLOR (RFC 7986); null removes it (the calendar's colour again). */
+  color?: string | null;
   attendees?: { email: string; name?: string | null }[];
   organizer?: { email: string; name?: string | null } | null;
 };
@@ -1133,6 +1139,18 @@ function setReminder(vevent: Component, minutes: number | null): void {
   alarm.addPropertyWithValue('description', vevent.getFirstPropertyValue('summary') || 'Reminder');
   alarm.addPropertyWithValue('trigger', ICAL.Duration.fromSeconds(-minutes * 60));
   vevent.addSubcomponent(alarm);
+}
+
+// COLOR holds a CSS3 name (RFC 7986). One that already stands for the same colour is kept as written.
+function setColor(vevent: Component, color: string | null): void {
+  if (color == null) {
+    vevent.removeAllProperties('color');
+    return;
+  }
+  const name = icalColorName(color);
+  if (icalColorHex(text(vevent, 'color')) === icalColorHex(name)) return;
+  vevent.removeAllProperties('color');
+  vevent.addPropertyWithValue('color', name);
 }
 
 // SEQUENCE is the organizer's to raise: an attendee's copy that claims a newer revision than the
@@ -1329,7 +1347,7 @@ export type ItipMethod = 'REQUEST' | 'CANCEL' | 'REPLY';
 
 /**
  * RFC 6047 message body for an invitation (REQUEST), a cancellation (CANCEL) or an answer (REPLY).
- * Alarms are the sender's own. `only` narrows the attendees: the people a CANCEL removes, or the
+ * Alarms and the colour are the sender's own. `only` narrows the attendees: the people a CANCEL removes, or the
  * one answering a REPLY.
  */
 export function itipMessage(
@@ -1343,6 +1361,7 @@ export function itipMessage(
   const keep = only ? new Set(only.map((e) => e.toLowerCase())) : null;
   for (const vevent of root.getAllSubcomponents('vevent')) {
     for (const alarm of vevent.getAllSubcomponents('valarm')) vevent.removeSubcomponent(alarm);
+    vevent.removeAllProperties('color');
     if (keep) {
       const orgEmail = emailOf(vevent.getFirstProperty('organizer'));
       for (const prop of vevent.getAllProperties('attendee')) {
@@ -1379,6 +1398,7 @@ export function buildEvent(
   setBounds(vevent, input, tzid, null);
   if (input.recurrence) setRecurrence(vevent, input.recurrence, input, tzid, null);
   if (input.reminderMinutes != null) setReminder(vevent, input.reminderMinutes);
+  if (input.color != null) setColor(vevent, input.color);
   if (input.attendees?.length) setAttendees(vevent, input.attendees, input.organizer);
   root.addSubcomponent(vevent);
   if (tzid) ensureTimezone(root, tzid);
@@ -1467,6 +1487,7 @@ function editComponent(
   const moved = input.start !== undefined && !sameBounds(current, input);
   if (moved) setBounds(target, input as DatedInput, tzid, zones);
   if (input.reminderMinutes !== undefined) setReminder(target, input.reminderMinutes);
+  if (input.color !== undefined) setColor(target, input.color);
   if (input.attendees !== undefined) setAttendees(target, input.attendees, input.organizer);
   if (!opts.asAttendee && timing(target, zones) !== before) askAgain(target);
   touch(target, opts);
@@ -1701,6 +1722,11 @@ function editSeries(
     for (const o of overrides) root.removeSubcomponent(o);
   }
   if (input.reminderMinutes !== undefined) setReminder(master, input.reminderMinutes);
+  // The colour is the whole series': its exceptions wear it too.
+  if (input.color !== undefined) {
+    setColor(master, input.color);
+    for (const o of masterAndOverrides(root).overrides) setColor(o, input.color);
+  }
   if (input.attendees !== undefined) {
     setAttendees(master, input.attendees, input.organizer);
     for (const o of masterAndOverrides(root).overrides) setAttendees(o, input.attendees, input.organizer);

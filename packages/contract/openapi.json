@@ -35698,6 +35698,12 @@
           },
           "subscription": {
             "$ref": "#/components/schemas/CalendarSubscription"
+          },
+          "eventColors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -37051,6 +37057,12 @@
             ],
             "minimum": 0,
             "maximum": 100000
+          },
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -40836,6 +40848,12 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "recurrenceId": {
             "type": [
               "string",
@@ -40917,6 +40935,7 @@
           "organizer",
           "attendees",
           "reminderMinutes",
+          "color",
           "recurrenceId",
           "isRecurring",
           "recurrence",
@@ -44898,6 +44917,12 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "recurrenceId": {
             "type": [
               "string",
@@ -44982,6 +45007,7 @@
           "organizer",
           "attendees",
           "reminderMinutes",
+          "color",
           "recurrenceId",
           "isRecurring",
           "recurrence",
@@ -48807,6 +48833,12 @@
             ],
             "minimum": 0,
             "maximum": 100000
+          },
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "scope": {
             "type": "string"

@@ -52,6 +52,7 @@ class AgendaViewModel @Inject constructor(
     private val clock: AgendaClock,
     private val viewStore: AgendaViewStore,
     private val reminders: ReminderScheduler,
+    private val workingHours: WorkingHoursRepository,
 ) : ViewModel() {
     private val _state = MutableStateFlow(
         clock.now().let {
@@ -70,6 +71,40 @@ class AgendaViewModel @Inject constructor(
 
     init {
         refresh()
+        viewModelScope.launch {
+            try {
+                val hours = workingHours.load()
+                _state.update { it.copy(workingHours = hours) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The default (8 to 18) stays: only the tint of the grid differs.
+            }
+        }
+    }
+
+    /**
+     * "Heures de travail": moves at once, back to the previous value if the server refuses it. A value out of
+     * bounds is never sent; the server's 400 (a value it does not accept) says the same.
+     */
+    fun setWorkingHours(hours: WorkingHours) {
+        val before = _state.value.workingHours
+        if (before == hours) return
+        if (!hours.valid) {
+            _state.update { it.copy(error = AgendaError.WorkingHours) }
+            return
+        }
+        _state.update { it.copy(workingHours = hours) }
+        viewModelScope.launch {
+            try {
+                workingHours.save(hours)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val error = if (e is IllegalArgumentException || (e is ApiException && e.status == 400)) AgendaError.WorkingHours else writeError(e)
+                _state.update { it.copy(workingHours = before, error = error) }
+            }
+        }
     }
 
     // ---- Days and views -------------------------------------------------------------------------------

@@ -51,7 +51,7 @@ class EventColorViewModelTest {
     }
 
     private val vm by lazy {
-        AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, InMemoryAgendaViewStore(), ReminderScheduler {}).also { it.undoWindowMs = Long.MAX_VALUE }
+        AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, InMemoryAgendaViewStore(), ReminderScheduler {}, InMemoryWorkingHoursRepository()).also { it.undoWindowMs = Long.MAX_VALUE }
     }
 
     @AfterEach

@@ -41901,6 +41901,25 @@
               "saturday"
             ]
           },
+          "workingHours": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 23
+              },
+              "end": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 24
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ]
+          },
           "defaultCalendarId": {
             "type": "string"
           },

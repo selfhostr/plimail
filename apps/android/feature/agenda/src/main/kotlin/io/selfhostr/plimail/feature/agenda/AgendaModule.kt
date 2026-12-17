@@ -20,6 +20,10 @@ object AgendaModule {
     @Singleton
     fun viewStore(@ApplicationContext context: Context): AgendaViewStore = SharedPreferencesAgendaViewStore(context)
 
+    /** The account's `workingHours` preference, shared with the web and iOS. */
+    @Provides
+    fun workingHours(repository: ServerWorkingHoursRepository): WorkingHoursRepository = repository
+
     @Provides
     fun reminders(scheduler: AlarmReminderScheduler): ReminderScheduler = scheduler
 }

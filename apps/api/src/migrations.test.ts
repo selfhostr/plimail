@@ -700,6 +700,7 @@ describe('applying to a database in each state', () => {
       'message_pins',
       'oauth_account_identities',
       'pending_flag_pushes',
+      'push_device_features',
       'push_devices',
       'recovery_email_changes',
       'send_idempotency',
@@ -993,6 +994,37 @@ describe('0073_calendar_reminder_pushes', () => {
     expect((await q('SELECT count(*)::int AS n FROM calendar_reminder_pushes')).rows[0]?.n).toBe(1);
     await q('DELETE FROM users WHERE id = $1', [user]);
     expect((await q('SELECT count(*)::int AS n FROM calendar_reminder_pushes')).rows[0]?.n).toBe(0);
+  });
+});
+
+describe('0075_push_device_features', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('keeps each feature of an install once, refuses a blank one, and goes with the install', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const user = (await q("INSERT INTO users (username) VALUES ('pf') RETURNING id")).rows[0]?.id;
+    const device = (
+      await q(
+        `INSERT INTO push_devices (user_id, platform, endpoint, p256dh, auth, app_version, locale)
+         VALUES ($1, 'ios', 'https://relay.test/push/x', 'k', 'a', '1', 'fr') RETURNING id`,
+        [user],
+      )
+    ).rows[0]?.id;
+    await q("INSERT INTO push_device_features (device_id, feature) VALUES ($1, 'calendar_reminder')", [
+      device,
+    ]);
+    await expect(
+      q("INSERT INTO push_device_features (device_id, feature) VALUES ($1, 'calendar_reminder')", [device]),
+    ).rejects.toThrow();
+    await expect(
+      q("INSERT INTO push_device_features (device_id, feature) VALUES ($1, '')", [device]),
+    ).rejects.toThrow();
+    await applyMigrations(t.db);
+    expect((await q('SELECT count(*)::int AS n FROM push_device_features')).rows[0]?.n).toBe(1);
+    await q('DELETE FROM push_devices WHERE id = $1', [device]);
+    expect((await q('SELECT count(*)::int AS n FROM push_device_features')).rows[0]?.n).toBe(0);
   });
 });
 

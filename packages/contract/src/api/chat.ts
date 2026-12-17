@@ -610,6 +610,14 @@ export const chatRoutes = defineRoutes([
   },
 ]);
 
+/** The Giphy key of the GIF search, as an admin sees it: never the key, only whether one is in force. */
+export const ChatGifSettings = z.object({
+  configured: z.boolean(),
+  /** `database`: set in the administration; `environment`: only `GIPHY_API_KEY`; null: none. */
+  source: z.enum(['database', 'environment']).nullable(),
+});
+export type ChatGifSettings = z.infer<typeof ChatGifSettings>;
+
 export const chatAdminRoutes = defineRoutes([
   {
     id: 'chatAdmin.listOrgs',
@@ -693,5 +701,30 @@ export const chatAdminRoutes = defineRoutes([
     params: MemberParams,
     responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 404: ErrorBody },
     spec: `${SPEC}#chatadminremovemember`,
+  },
+  {
+    id: 'chatAdmin.getGifs',
+    method: 'GET',
+    path: '/api/admin/chat/gifs',
+    auth: 'session',
+    responses: { 200: ChatGifSettings, 401: ErrorBody, 403: ErrorBody },
+    spec: `${SPEC}#chatadmingetgifs`,
+  },
+  {
+    id: 'chatAdmin.setGifKey',
+    method: 'PUT',
+    path: '/api/admin/chat/gifs/key',
+    auth: 'session',
+    body: z.object({ apiKey: z.string().trim().min(8).max(200) }),
+    responses: { 200: ChatGifSettings, 400: ErrorBody, 401: ErrorBody, 403: ErrorBody },
+    spec: `${SPEC}#chatadminsetgifkey`,
+  },
+  {
+    id: 'chatAdmin.deleteGifKey',
+    method: 'DELETE',
+    path: '/api/admin/chat/gifs/key',
+    auth: 'session',
+    responses: { 200: ChatGifSettings, 401: ErrorBody, 403: ErrorBody },
+    spec: `${SPEC}#chatadmindeletegifkey`,
   },
 ]);

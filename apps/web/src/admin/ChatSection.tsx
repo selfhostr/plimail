@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api } from '../app/api.ts';
 import { tc } from '../screens/chat/strings.ts';
+import { KeyRow } from '../settings/AiFields.tsx';
 import { Select } from '../settings/Controls.tsx';
 import {
   ConfirmDialog,
@@ -26,6 +27,7 @@ import { k } from '../settings/kit/strings.ts';
 import { isForbidden, useAdminUsers } from './queries.ts';
 
 const orgsKey = ['chatAdmin.listOrgs'] as const;
+const gifsKey = ['chatAdmin.getGifs'] as const;
 const membersKey = (id: string) => ['chatAdmin.listMembers', { id }] as const;
 
 function useOrgs() {
@@ -50,6 +52,48 @@ function useRefresh() {
     void qc.invalidateQueries({ queryKey: ['chatAdmin.listMembers'] });
     void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('chat.') });
   };
+}
+
+/** The Giphy key of the GIF search: typed, sent, forgotten. The server only says whether one is in force. */
+function GifKey() {
+  const g = tc.admin;
+  const qc = useQueryClient();
+  const state = useQuery({
+    queryKey: gifsKey,
+    queryFn: ({ signal }) => api.call(route('chatAdmin.getGifs'), {}, { signal }),
+  });
+  const save = useMutation({
+    mutationFn: (apiKey: string | null) =>
+      apiKey === null
+        ? api.call(route('chatAdmin.deleteGifKey'), {})
+        : api.call(route('chatAdmin.setGifKey'), { body: { apiKey } }),
+    onSuccess: (data) => {
+      qc.setQueryData(gifsKey, data);
+      // The GIF button of the chat follows `chat.me`.
+      void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('chat.') });
+    },
+  });
+  const data = state.data;
+  return (
+    <Group title={g.gifsTitle} hint={g.gifHelp} wide>
+      {state.isPending ? (
+        <Loading />
+      ) : !data ? (
+        isForbidden(state.error) ? null : (
+          <ErrorText>{k.loadError}</ErrorText>
+        )
+      ) : (
+        <KeyRow
+          label={g.gifKey}
+          hint={g.gifHelp}
+          hasKey={data.source === 'database'}
+          status={data.source === 'database' ? g.gifOn : data.source === 'environment' ? g.gifEnv : g.gifOff}
+          onSave={(key) => save.mutate(key)}
+        />
+      )}
+      {save.isError && <ErrorText>{g.gifFailed}</ErrorText>}
+    </Group>
+  );
 }
 
 function OrgDialog({ org, onClose }: { org?: ChatAdminOrg; onClose: () => void }) {
@@ -278,6 +322,7 @@ export function ChatSection({ onForbidden }: { onForbidden: () => void }) {
         )}
       </Group>
       {current && <Members key={current.id} org={current} />}
+      <GifKey />
       {creating && <OrgDialog onClose={() => setCreating(false)} />}
       {renaming && <OrgDialog org={renaming} onClose={() => setRenaming(null)} />}
       <ConfirmDialog

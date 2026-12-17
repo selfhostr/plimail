@@ -7,6 +7,7 @@ import type { Context } from 'hono';
 import { clientIp, tooMany } from '../auth/http.ts';
 import { rateLimitAddress } from '../auth/limits.ts';
 import { UnknownAttachmentError } from '../chat/files.ts';
+import { effectiveGiphyKey } from '../chat/gifKey.ts';
 import { presenceTracker } from '../chat/presence.ts';
 import {
   conversationKindOf,
@@ -145,12 +146,13 @@ export function registerChatRoutes(api: Api): void {
 
   api.route(me, async (c) => {
     const seat = await seatOf(c);
+    const gifs = (await effectiveGiphyKey(db, deps.config, deps.log)).key !== null;
     return c.json(
       {
         org: seat ? { id: seat.orgId, name: seat.orgName } : null,
         role: seat?.role ?? null,
         userId: c.get('userId'),
-        features: { gifs: !!deps.config.giphyApiKey, maxAttachmentBytes: maxFileBytes(deps) },
+        features: { gifs, maxAttachmentBytes: maxFileBytes(deps) },
         unreadTotal: seat ? await unreadTotal(db, seat.orgId, c.get('userId')) : 0,
       },
       200,

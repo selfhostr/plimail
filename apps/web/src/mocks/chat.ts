@@ -13,6 +13,7 @@ import type {
   ChatCard,
   ChatConversation,
   ChatGif,
+  ChatGifSettings,
   ChatMember,
   ChatMessage,
   ChatPresence,
@@ -67,6 +68,8 @@ let state: {
   messages: ChatMessage[];
   hooks: Hook[];
   orgs: { id: string; name: string; createdAt: string }[];
+  /** A Giphy key saved from the administration. */
+  gifKey: boolean;
 } | null = null;
 
 const chatOff = () => {
@@ -317,12 +320,18 @@ function seed() {
     messages,
     hooks,
     orgs: [{ id: ORG.id, name: ORG.name, createdAt: ago(60 * 24 * 30) }],
+    gifKey: false,
     attachments: stored,
     reactions: rx,
     photos: new Map([[uid(1), 1]]),
     mySettings: { status: null, calendarDnd: true },
   };
 }
+
+const gifSettings = (): ChatGifSettings => ({
+  configured: db().gifKey,
+  source: db().gifKey ? 'database' : null,
+});
 
 function db() {
   if (!state) seed();
@@ -814,6 +823,17 @@ export const chatHandlers = [
     const s = db();
     s.hooks = s.hooks.filter((h) => !(h.id === params.webhookId && h.conversationId === params.id));
     return { ok: true };
+  }),
+
+  // The Giphy key: only whether one is saved, like the server.
+  mockRoute(route('chatAdmin.getGifs'), () => gifSettings()),
+  mockRoute(route('chatAdmin.setGifKey'), () => {
+    db().gifKey = true;
+    return gifSettings();
+  }),
+  mockRoute(route('chatAdmin.deleteGifKey'), () => {
+    db().gifKey = false;
+    return gifSettings();
   }),
 
   // The instance admin's organisations: the one above, its people as members.

@@ -57,7 +57,7 @@ export type ApiConfig = {
   backupMaxBytes?: number;
   /** `CHAT_ATTACHMENT_MAX_BYTES`: the largest chat file (specs/api/chat.md#files). Left out: 25 MB. */
   chatAttachmentMaxBytes?: number;
-  /** `GIPHY_API_KEY`: GIF search in the chat. Left out or null: GIF search is off. Never logged. */
+  /** `GIPHY_API_KEY`: fallback of the key set in the administration. Neither: GIF search is off. Never logged. */
   giphyApiKey?: string | null;
 };
 

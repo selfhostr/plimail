@@ -92,7 +92,7 @@ Every route below needs a session (`401` otherwise) unless it says `auth: none`,
 
 `GET /api/chat/me`. 200 `{ "org": ChatOrg | null, "role": "admin" | "member" | null, "userId", "unreadTotal": number, "features": {
 "gifs": boolean, "maxAttachmentBytes": number } }`. Never a 404: this is how the web decides whether to show the
-chat. `features.gifs` is true when GIF search is set up on the server (`GIPHY_API_KEY`);
+chat. `features.gifs` is true when GIF search is set up on the server (a Giphy key saved by an admin, else `GIPHY_API_KEY`), and follows a change without a restart;
 `maxAttachmentBytes` is the largest file ([Files](#files)). `unreadTotal`: the sum of `unread` over the
 conversations [chat.conversations](#chatconversations) lists (a direct message whose other member left the
 organisation is not counted, as it is not listed), read in one query; 0 outside an organisation. It is not in any WebSocket event:
@@ -252,8 +252,8 @@ caller's conversations.
   `i.giphy.com`, `media.tenor.com`, `c.tenor.com`; path ending `.gif` or `.webp`; at most 4 per message) is
   listed in the message's `gifs` with a `src` on the server's proxy. The web shows `src`, never the link itself,
   so the host never sees the reader.
-- GIF search uses Giphy through the server ([chat.gifSearch](#chatgifsearch)), only when `GIPHY_API_KEY` is set
-  (`features.gifs`). A picked GIF is sent as a message whose text is its `url`.
+- GIF search uses Giphy through the server ([chat.gifSearch](#chatgifsearch)), only when a Giphy key is set
+  (`features.gifs`; the key saved in the administration comes before `GIPHY_API_KEY`, which is the fallback). A picked GIF is sent as a message whose text is its `url`.
 - The server calls Giphy and the GIF hosts itself, through the outbound guard (https only, public addresses
   only): no cookie, no referrer, no client address (`X-Forwarded-For`, `Forwarded`, `X-Real-IP` are never sent),
   no user id; Giphy's `random_id` is not used. The key never reaches the browser or a log.
@@ -262,7 +262,7 @@ caller's conversations.
 
 `GET /api/chat/gifs?q=<text>&offset=0&limit=24`. `q` up to 100 characters (empty or missing: Giphy's trending
 GIFs), `offset` 0 to 4999, `limit` 1 to 50 (default 24). Needs an organisation (`404 chat_not_found`
-otherwise). Without `GIPHY_API_KEY`, `404 { "error": "GIF search is not set up", "code": "chat_gifs_disabled"
+otherwise). Without a key, `404 { "error": "GIF search is not set up", "code": "chat_gifs_disabled"
 }`. 30 searches per user per minute, else `429 rate_limited`. Giphy failing or slow (8 s) is `502 { "error":
 "GIF search failed", "code": "chat_gifs_unavailable" }`. Rating `g`.
 
@@ -274,7 +274,7 @@ are those of `src`.
 
 `GET /api/chat/gifs/media?u=<url>`. Fetches `u`, a GIF or WebP URL of a known host ([GIFs](#gifs); the query of
 `u` is dropped), and answers its bytes. Needs an organisation (`404 chat_not_found` otherwise), works with or
-without `GIPHY_API_KEY`. Any other URL is `400 { "error": "Not a GIF link" }`. Up to 15 MB (`413`), only a GIF
+without a Giphy key. Any other URL is `400 { "error": "Not a GIF link" }`. Up to 15 MB (`413`), only a GIF
 or WebP recognized by its first bytes (`415`), upstream errors `502 { "code": "chat_gifs_unavailable" }`, a
 missing one `404`. 120 fetches per user per minute (`429 rate_limited`), 6 at once. Served with
 `Cache-Control: private, max-age=86400`, `nosniff`, `Content-Security-Policy: sandbox; default-src 'none'`,
@@ -392,6 +392,23 @@ organisation is `409 { "error": "This user is already in another organisation", 
 
 `DELETE /api/admin/chat/orgs/:id/members/:userId`. Removes the user from the organisation and its
 conversations. 200 `{ "ok": true }`; the user gets a `conversations` event.
+
+## chatAdmin.getGifs
+
+`GET /api/admin/chat/gifs`. 200 `{ "configured": boolean, "source": "database" | "environment" | null }`: whether a
+Giphy key is in force and where it comes from (the key saved here comes before `GIPHY_API_KEY`). The key itself
+is never returned, nor logged. `Cache-Control: no-store`.
+
+## chatAdmin.setGifKey
+
+`PUT /api/admin/chat/gifs/key`. Body `{ "apiKey": string (8 to 200, trimmed) }`. Saves it in `instance_keys`
+(row `chat_giphy_key`), encrypted under `ENCRYPTION_KEY` like the assistant's key. Takes effect at once. 200: the
+same shape as [chatAdmin.getGifs](#chatadmingetgifs); `400` for a bad key.
+
+## chatAdmin.deleteGifKey
+
+`DELETE /api/admin/chat/gifs/key`. Removes the saved key; `GIPHY_API_KEY`, if set, is used again. 200: the same
+shape as [chatAdmin.getGifs](#chatadmingetgifs).
 
 ## WebSocket
 

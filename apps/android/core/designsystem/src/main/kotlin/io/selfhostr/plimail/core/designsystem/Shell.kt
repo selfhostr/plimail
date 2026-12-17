@@ -1,6 +1,7 @@
 package io.selfhostr.plimail.core.designsystem
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -58,6 +59,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -222,7 +224,8 @@ fun MainTabBar(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
     )
     AnimatedVisibility(
         visible = !chrome.scrolledDown,
-        modifier = modifier,
+        // The app's toast sits above the bar and follows it as it slides.
+        modifier = modifier.holdsToastAbove(),
         enter = slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it } + expandVertically(tween(220), expandFrom = Alignment.Top),
         exit = slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it } + shrinkVertically(tween(220), shrinkTowards = Alignment.Top),
     ) {
@@ -308,12 +311,21 @@ fun FloatingButton(
     val chrome = LocalShellChrome.current
     val showsTitle = title != null && (expanded ?: !chrome.scrolledDown)
     val shape = RoundedCornerShape(18.dp)
+    // While the app's toast is shown it takes the button's place (as on iOS): the button steps aside, untouchable.
+    val toast = LocalToastSpace.current.shown
+    val presence by animateFloatAsState(if (toast) 0f else 1f, tween(220), label = "fab")
     Row(
         modifier
+            .graphicsLayer {
+                alpha = presence
+                scaleX = 0.85f + 0.15f * presence
+                scaleY = 0.85f + 0.15f * presence
+            }
+            .then(if (toast) Modifier.clearAndSetSemantics {} else Modifier)
             .shadow(8.dp, shape, ambientColor = Color.Black.copy(alpha = 0.55f), spotColor = Color.Black.copy(alpha = 0.55f))
             .clip(shape)
             .background(colors.primary)
-            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .clickable(enabled = !toast, role = Role.Button, onClickLabel = label, onClick = onClick)
             .semantics { contentDescription = label }
             .height(56.dp)
             .padding(start = if (showsTitle) 16.dp else 17.dp, end = if (showsTitle) 20.dp else 17.dp),

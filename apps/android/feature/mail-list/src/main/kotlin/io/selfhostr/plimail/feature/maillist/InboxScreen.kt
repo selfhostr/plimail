@@ -80,6 +80,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.core.designsystem.FloatingButton
 import io.selfhostr.plimail.core.designsystem.LabelPickerSheet
 import io.selfhostr.plimail.core.designsystem.LocalShellChrome
+import io.selfhostr.plimail.core.designsystem.holdsToastAbove
 import io.selfhostr.plimail.core.designsystem.MainTab
 import io.selfhostr.plimail.core.designsystem.MainTabBar
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
@@ -451,7 +452,7 @@ private fun SelectionBar(state: InboxUiState, actions: InboxActions) {
     val colors = PlimailTheme.colors
     val none = state.selection.isEmpty()
     val allRead = !state.selectionHasUnread
-    Column(Modifier.fillMaxWidth().background(colors.canvas).navigationBarsPadding()) {
+    Column(Modifier.fillMaxWidth().holdsToastAbove().background(colors.canvas).navigationBarsPadding()) {
         RowDivider()
         Row(Modifier.fillMaxWidth().alpha(if (none) 0.4f else 1f), verticalAlignment = Alignment.CenterVertically) {
             BarButton(

@@ -22,6 +22,17 @@ import io.selfhostr.plimail.core.designsystem.LabelOption
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.feature.maillist.data.FolderKind
 import io.selfhostr.plimail.feature.maillist.data.Mailbox
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import io.selfhostr.plimail.core.designsystem.LocalShellChrome
+import io.selfhostr.plimail.core.designsystem.LocalToastSpace
+import io.selfhostr.plimail.core.designsystem.ShellChrome
+import io.selfhostr.plimail.core.designsystem.ToastSpace
+import io.selfhostr.plimail.core.ui.ActionToastHost
+import io.selfhostr.plimail.core.ui.ToastText
+import io.selfhostr.plimail.core.ui.UndoCenter
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -216,4 +227,47 @@ class MailListScreenshotTest {
             manage = manage,
             notice = notice,
         )
+
+    /**
+     * The app's toast over the list (as `MainActivity`): above the bar, in the floating button's place (the
+     * button steps aside), the ring of « Annuler » a quarter gone. [folded]: the list read downward, the bar gone.
+     */
+    private fun toastShot(name: String, folded: Boolean = false, undo: Boolean = true) {
+        var dark by mutableStateOf(false)
+        val center = UndoCenter(CoroutineScope(Dispatchers.Unconfined), windowMs = 6_000)
+        val chrome = ShellChrome()
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            PlimailTheme(dark = dark) {
+                CompositionLocalProvider(LocalShellChrome provides chrome, LocalToastSpace provides remember { ToastSpace() }) {
+                    Box(Modifier.fillMaxSize()) {
+                        InboxScreen(inbox, object : InboxActions {})
+                        ActionToastHost(center)
+                    }
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(500)
+        // Once the list has said it is at the top: read downward, the bar slides away.
+        if (folded) chrome.scrolledDown = true
+        if (undo) {
+            center.offer(ToastText(R.string.mail_done_trashed_one)) {}
+        } else {
+            center.inform(ToastText(R.string.mail_error_no_trash))
+        }
+        compose.mainClock.advanceTimeBy(1_500)
+        captureScreenRoboImage("build/outputs/roborazzi/mail_${name}_light.png")
+        dark = true
+        compose.mainClock.advanceTimeBy(32)
+        captureScreenRoboImage("build/outputs/roborazzi/mail_${name}_dark.png")
+    }
+
+    @Test
+    fun inboxToast() = toastShot("inbox_toast")
+
+    @Test
+    fun inboxToastBarFolded() = toastShot("inbox_toast_folded", folded = true)
+
+    @Test
+    fun inboxToastNotice() = toastShot("inbox_toast_notice", undo = false)
 }

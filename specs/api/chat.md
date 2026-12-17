@@ -146,7 +146,7 @@ forward to `seq` (never back, never past the last message). 200 `{ "ok": true }`
 Optional, per team. A team member adds one with a name ([chat.createWebhook](#chatcreatewebhook)) and gets its
 URL once: `<APP_URL>/api/chat/hooks/plch_<43 base64url characters>` (256 random bits). Only the SHA-256 of the
 token is stored; a lost URL is replaced by a new webhook. Revoking deletes it at once (its messages stay, signed
-with its name). A webhook also goes when its creator leaves the team or the organisation. Webhooks exist for teams only (a direct message answers `404 chat_not_found`). At most 20 per
+with its name). A webhook also goes when its creator leaves the team or the organisation, or is deleted. Webhooks exist for teams only (a direct message answers `404 chat_not_found`). At most 20 per
 team (`409 { "error": "Too many webhooks", "code": "chat_webhook_limit" }`).
 
 ## chat.webhooks

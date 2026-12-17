@@ -546,6 +546,20 @@ describe('chat: review fixes', () => {
     expect((await post(w, hers.url, '{"text":"still"}')).status).toBe(201);
   });
 
+  it('a deleted user takes their webhooks with them: the URL answers 404', async () => {
+    const w = await world();
+    const a = await w.org('Gone', 2);
+    const [bob, ann] = a.members as [string, string];
+    const { team } = await w.ok(a.admin, 'POST', '/api/chat/teams', { name: 't', memberIds: [bob, ann] });
+    const mine = await w.ok(bob, 'POST', `/api/chat/conversations/${team.id}/webhooks`, { name: 'Bob' });
+    expect((await post(w, mine.url, '{"text":"before"}')).status).toBe(201);
+    await q('DELETE FROM users WHERE id = $1', [bob]);
+    expect((await post(w, mine.url, '{"text":"after"}')).status).toBe(404);
+    // The message it posted stays, signed with its name.
+    const { messages } = await w.ok(ann, 'GET', `/api/chat/conversations/${team.id}/messages`);
+    expect(messages.map((m: Row) => m.authorName)).toContain('Bob');
+  });
+
   it('the ingress body is capped at 64 KB', async () => {
     const w = await world();
     const a = await w.org('Big', 0);

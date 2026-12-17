@@ -216,6 +216,14 @@ final class ChatUITests: XCTestCase {
         XCTAssertFalse(app.buttons["chatGifButton"].exists)
     }
 
+    private func waitForStatus(_ expected: String?) -> Bool {
+        for _ in 0..<30 {
+            if MockServerControl.chatPresenceStatus() == expected { return true }
+            usleep(300_000)
+        }
+        return false
+    }
+
     @MainActor
     func testStatusAndNotDisturbInSettings() throws {
         let app = launchSignedIn()
@@ -228,11 +236,10 @@ final class ChatUITests: XCTestCase {
         for _ in 0..<8 where !(row.exists && row.isHittable) { app.swipeUp() }
         tapWhenReady(row)
         tapWhenReady(app.buttons["status-dnd"])
-        XCTAssertTrue(
-            MockServerControl.chatPresenceStatus() == "dnd", "the status reached the server")
+        XCTAssertTrue(waitForStatus("dnd"), "the status reached the server")
         screenshot("chat-s-statut")
         tapWhenReady(app.buttons["status-auto"])
-        XCTAssertTrue(MockServerControl.chatPresenceStatus() == nil)
+        XCTAssertTrue(waitForStatus(nil), "and back to automatic")
     }
 
     @MainActor

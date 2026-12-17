@@ -858,7 +858,7 @@ private struct BubbleRow: View {
         )
         .frame(maxWidth: 300, alignment: row.isMine ? .trailing : .leading)
         .frame(maxWidth: .infinity, alignment: row.isMine ? .trailing : .leading)
-        .textSelection(.enabled)
+        // No `textSelection`: it would take the long press that opens the reactions ("Copier le texte" is there).
     }
 }
 

@@ -9,8 +9,9 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 
 /**
- * The icons of the app, drawn in the current content colour via `Icon`: Material Symbols ([Symbols], retour 89),
- * but the logo of the sign-in screen, drawn from the mockup.
+ * The icons of the app, drawn in the current content colour via `Icon`: Material Symbols Rounded 500 ([Symbols], the
+ * weight of the iOS SF Symbols), but the logo of the sign-in screen, drawn from the mockup, and the few symbols drawn
+ * here with the same stroke ([SYMBOL_STROKE]).
  */
 object PlimailIcons {
     /** The envelope of the sign-in screen (Main.dc.html). */
@@ -69,7 +70,7 @@ object PlimailIcons {
 
     /** The Tâches tab: a ring with a tick, drawn bolder when current. */
     val TaskCircle: ImageVector by lazy {
-        icon("TaskCircle", 24f, 1.6f, listOf("M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17Z", "m8.2 12.3 2.6 2.6 5-5.2"))
+        icon("TaskCircle", 24f, SYMBOL_STROKE, listOf("M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17Z", "m8.2 12.3 2.6 2.6 5-5.2"))
     }
     val TaskCircleFilled: ImageVector by lazy {
         icon("TaskCircleFilled", 24f, 2.4f, listOf("M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17Z", "m8.2 12.3 2.6 2.6 5-5.2"))
@@ -81,7 +82,7 @@ object PlimailIcons {
      */
     val Sparkles: ImageVector by lazy {
         icon(
-            "Sparkles", 24f, 1.6f,
+            "Sparkles", 24f, SYMBOL_STROKE,
             listOf("M9 8Q9.9 13.6 15.5 14.5Q9.9 15.4 9 21Q8.1 15.4 2.5 14.5Q8.1 13.6 9 8Z"),
             filled = listOf(
                 "M17.5 2.5Q17.95 5.55 21 6Q17.95 6.45 17.5 9.5Q17.05 6.45 14 6Q17.05 5.55 17.5 2.5Z",
@@ -89,6 +90,9 @@ object PlimailIcons {
             ),
         )
     }
+
+    /** The stroke of Material Symbols weight 500 on a 24 grid (68 of 960), for the icons drawn here. */
+    private const val SYMBOL_STROKE = 1.7f
 
     private fun icon(name: String, size: Float, stroke: Float, paths: List<String>, filled: List<String> = emptyList()) =
         ImageVector.Builder(name, size.dp, size.dp, size, size).apply {

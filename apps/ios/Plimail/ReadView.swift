@@ -33,7 +33,7 @@ struct ReadView: View {
     @State private var snoozing = false
     @State private var moveTarget: Mailbox?
     @State private var confirmingDelete = false
-    @State private var preview: URL?
+    @State private var preview: SharedFile?
     @State private var shared: SharedFile?
     @State private var downloading: String?
     /// The OpenPGP reading of a signed or encrypted message.
@@ -140,7 +140,9 @@ struct ReadView: View {
         .themedConfirmation(String(localized: "Supprimer définitivement ce message ?"), isPresented: $confirmingDelete) {
             [MenuAction(title: String(localized: "Supprimer"), role: .destructive, identifier: "confirmDeleteMessage") { remove(.trash) }]
         }
-        .quickLookPreview($preview)
+        .sheet(item: $preview) { file in
+            QuickLookSheet(url: file.url).ignoresSafeArea()
+        }
         .sheet(item: $shared) { file in ActivitySheet(url: file.url).presentationDetents([.medium, .large]) }
         .sheet(isPresented: $labelling) {
             LabelPickerSheet(current: [detail?.labels ?? current.labels ?? []]) { add, remove in
@@ -703,32 +705,63 @@ struct ReadView: View {
     }
 
     private func open(_ attachment: Attachment) async {
-        preview = await download(attachment)
+        preview = await download(attachment).map(SharedFile.init)
     }
 
     private func share(_ attachment: Attachment) async {
         shared = await download(attachment).map(SharedFile.init)
     }
 
-    /// The attachment as a file in the temporary folder; nil in the previews or when the download failed.
+    /// The attachment as a file in the temporary folder, named with its extension; nil in the previews or when the
+    /// download failed (the failure is always shown: a tap must never end in silence). One download at a time, so a
+    /// second tap cannot present a second sheet over the first.
     private func download(_ attachment: Attachment) async -> URL? {
         let store = self.store
         let model = self.model
-        guard store.sample == nil else { return nil }
+        guard store.sample == nil, downloading == nil, preview == nil, shared == nil else { return nil }
         downloading = attachment.part
         defer { downloading = nil }
         do {
             let data = try await store.client.attachment(messageId: current.id, part: attachment.part)
-            let folder = FileManager.default.temporaryDirectory
-                .appending(path: "attachments/\(current.id)", directoryHint: .isDirectory)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let name = attachment.filename.replacingOccurrences(of: "/", with: "_")
-            let file = folder.appending(path: name.isEmpty ? "piece-jointe" : name, directoryHint: .notDirectory)
-            try data.write(to: file, options: [.atomic, .completeFileProtection])
-            return file
+            guard !data.isEmpty else { throw URLError(.zeroByteResource) }
+            return try AttachmentFile.write(
+                data, for: attachment, messageId: current.id, in: FileManager.default.temporaryDirectory)
         } catch {
-            if let message = model.failure(error) { store.show(message, isError: true) }
+            // `failure` is nil for a cancelled task or an ended session, which the app already handles.
+            if let message = model.failure(error) {
+                store.show(message, isError: true)
+            } else if case PlimailError.unauthorized = error {
+            } else if !(error is CancellationError) {
+                store.show(String(localized: "Impossible d'ouvrir la pièce jointe."), isError: true)
+            }
             return nil
+        }
+    }
+}
+
+/// QuickLook on a downloaded file, in a sheet with its own Done button.
+private struct QuickLookSheet: UIViewControllerRepresentable {
+    let url: URL
+    @Environment(\.dismiss) private var dismiss
+
+    func makeCoordinator() -> Coordinator { Coordinator(url: url) }
+
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let controller = QLPreviewController()
+        controller.dataSource = context.coordinator
+        controller.navigationItem.leftBarButtonItem = UIBarButtonItem(
+            systemItem: .done, primaryAction: UIAction { _ in dismiss() })
+        return UINavigationController(rootViewController: controller)
+    }
+
+    func updateUIViewController(_ controller: UINavigationController, context: Context) {}
+
+    final class Coordinator: NSObject, QLPreviewControllerDataSource {
+        let item: URL
+        init(url: URL) { item = url }
+        func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+        func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> any QLPreviewItem {
+            item as NSURL
         }
     }
 }

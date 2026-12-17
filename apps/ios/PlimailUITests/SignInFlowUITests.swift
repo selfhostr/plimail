@@ -194,17 +194,32 @@ final class SignInFlowUITests: XCTestCase {
         tap(keep, in: app)
         XCTAssertTrue(draftSubject.waitForDisappearance())
 
-        // The agenda: today's events, and the answer to an invitation, in the list (the grid's cards carry the
-        // answer only in their sheet).
+        // The agenda: today's events, and the answer to an invitation, in the "Planning" (the grid's cards carry
+        // the answer only in their sheet). The header's list button opens it.
         tap(app.buttons["tab-agenda"], in: app)
-        tap(app.segmentedControls.buttons["Liste"], in: app)
+        XCTAssertTrue(
+            tap(app.buttons["agendaListButton"], in: app, until: app.descendants(matching: .any)["agendaList"]),
+            "the Planning")
         XCTAssertTrue(app.staticTexts["Point hebdo"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Réunion de jeudi (déplacée)"].exists)
-        let accept = app.buttons["Accepter"]
-        XCTAssertTrue(accept.exists)
         screenshot("11-agenda")
-        tap(accept, in: app)
-        XCTAssertTrue(accept.waitForDisappearance())
+
+        // Invitations are answered in "À traiter" (the bell, shown while one waits), not in the Planning.
+        let bell = app.buttons["agendaInboxButton"]
+        XCTAssertTrue(bell.waitForExistence(timeout: 15))
+        tap(bell, in: app)
+        let accepts = app.buttons.matching(identifier: "acceptInvitationButton")
+        XCTAssertTrue(accepts.firstMatch.waitForExistence(timeout: 15))
+        let before = accepts.count
+        accepts.element(boundBy: 0).tap()
+        XCTAssertEqual(
+            XCTWaiter().wait(
+                for: [expectation(for: NSPredicate(format: "count == %d", before - 1), evaluatedWith: accepts)],
+                timeout: 10), .completed, "answering takes the invitation off the list")
+        XCTAssertTrue(bell.waitForExistence(timeout: 5), "one invitation still waits: the bell stays")
+        // The sheet may already have closed on reloading the Planning behind it.
+        let done = app.buttons["agendaInboxDoneButton"]
+        if done.waitForExistence(timeout: 3) { done.tap() }
 
         // Contacts: the list by letter, then the collected ones only.
         tap(app.buttons["tab-contacts"], in: app)
@@ -218,6 +233,8 @@ final class SignInFlowUITests: XCTestCase {
 
         // Editing a contact (the creation form, filled in), then deleting it with "Annuler" in the toast.
         tap(app.buttons["filter-saved"], in: app)
+        // Close the search: its keyboard would cover the toast of the deletion below, and "Annuler" with it.
+        tap(app.buttons["searchCancelButton"], in: app)
         XCTAssertTrue(app.staticTexts["Camille Durand"].waitForExistence(timeout: 15))
         tap(app.staticTexts["Camille Durand"], in: app)
         XCTAssertTrue(tap(app.buttons["contactMenu"], in: app, until: app.buttons["editContactButton"]))
@@ -274,6 +291,8 @@ final class SignInFlowUITests: XCTestCase {
         screenshot("18-verrouillage")
         // Four boxes for the account's four-digit PIN: the fourth digit unlocks by itself, without "OK".
         for digit in ["1", "2", "3", "4"] { tap(app.buttons["key-\(digit)"], in: app) }
+        sleep(3)
+        screenshot("18b-deverrouille")
         XCTAssertTrue(app.staticTexts["lockTitle"].waitForDisappearance())
         XCTAssertTrue(app.buttons["devicesRow"].exists)
     }

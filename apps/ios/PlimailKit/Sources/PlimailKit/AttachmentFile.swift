@@ -1,0 +1,66 @@
+import Foundation
+import UniformTypeIdentifiers
+
+/// Where a downloaded attachment lands so QuickLook and the share sheet can open it: a file whose name carries the
+/// right extension. QuickLook picks its viewer from the extension, so a name without one ("Facture", or a part
+/// sent as application/octet-stream) opened nothing.
+public enum AttachmentFile {
+    /// The file name to give the attachment: the one the mail carries, with an extension added when it lacks a
+    /// known one, from the MIME type first, then from the first bytes of the data.
+    public static func name(for attachment: Attachment, data: Data) -> String {
+        var name = attachment.filename
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: ":", with: "_")
+            .replacingOccurrences(of: "\0", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        while name.hasPrefix(".") { name.removeFirst() }
+        if name.isEmpty { name = "piece-jointe" }
+        let ext = (name as NSString).pathExtension
+        if !ext.isEmpty, UTType(filenameExtension: ext) != nil { return name }
+        guard let found = extensionFor(type: attachment.type, data: data) else { return name }
+        return name + "." + found
+    }
+
+    /// Writes the data under `directory/attachments/<message>/<part>/<name>`; each part has its own folder, so two
+    /// attachments of one name never overwrite each other.
+    public static func write(
+        _ data: Data, for attachment: Attachment, messageId: String, in directory: URL
+    ) throws -> URL {
+        let folder = directory
+            .appending(path: "attachments", directoryHint: .isDirectory)
+            .appending(path: safe(messageId), directoryHint: .isDirectory)
+            .appending(path: safe(attachment.part), directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: name(for: attachment, data: data), directoryHint: .notDirectory)
+        // Not `.completeFileProtection`: the QuickLook extension reads the file from its own process.
+        try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        return file
+    }
+
+    private static func safe(_ text: String) -> String {
+        let cleaned = text.map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" ? $0 : "_" }
+        let result = String(cleaned)
+        return result.isEmpty ? "_" : result
+    }
+
+    private static func extensionFor(type: String, data: Data) -> String? {
+        let mime = type.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
+        if !mime.isEmpty, mime != "application/octet-stream",
+            let ext = UTType(mimeType: mime)?.preferredFilenameExtension
+        {
+            return ext
+        }
+        return sniff(data)
+    }
+
+    private static func sniff(_ data: Data) -> String? {
+        let head = [UInt8](data.prefix(8))
+        func starts(_ bytes: [UInt8]) -> Bool { head.starts(with: bytes) }
+        if starts(Array("%PDF".utf8)) { return "pdf" }
+        if starts([0x89, 0x50, 0x4E, 0x47]) { return "png" }
+        if starts([0xFF, 0xD8, 0xFF]) { return "jpg" }
+        if starts(Array("GIF8".utf8)) { return "gif" }
+        if starts([0x50, 0x4B, 0x03, 0x04]) { return "zip" }
+        return nil
+    }
+}

@@ -94,6 +94,7 @@ final class AgendaRemindersUITests: XCTestCase {
         XCTAssertEqual(
             XCTWaiter().wait(for: [expectation(for: none, evaluatedWith: tab)], timeout: 10), .completed,
             "no badge once nothing waits")
+        XCTAssertTrue(bell.waitForDisappearance(timeout: 10), "no bell once no invitation waits")
     }
 
     @MainActor

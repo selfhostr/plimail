@@ -17,7 +17,7 @@ struct ServerView: View {
                         Text("Plimail")
                             .kerning(-0.28)
                             .plimailFont(28, weight: .semibold)
-                        Text("Bienvenue. Connectez-vous à votre serveur Plimail.")
+                        Text("Bienvenue")
                             .plimailFont(15)
                             .foregroundStyle(Color.ink2)
                             .multilineTextAlignment(.center)
@@ -47,14 +47,6 @@ struct ServerView: View {
                         .buttonStyle(SecondaryButtonStyle())
                         .disabled(model.busy)
                         .accessibilityIdentifier("credentialsButton")
-
-                        Text("Le QR code s'affiche dans Plimail sur ordinateur :\nRéglages › Sécurité › Appareils.")
-                            .plimailFont(13)
-                            .lineSpacing(3)
-                            .foregroundStyle(Color.ink2)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, 8)
                     }
                 }
                 .padding(.horizontal, 24)
@@ -83,8 +75,8 @@ struct SignInView: View {
 
     var body: some View {
         StepScreen(
-            back: "Retour", backAction: model.backToWelcome, title: "Connexion",
-            subtitle: String(localized: "Votre serveur et votre compte Plimail.")
+            back: String(localized: "Retour"), backAction: model.backToWelcome, title: "Connexion",
+            subtitle: ""
         ) {
             FieldBox(label: "Serveur") {
                 TextField("", text: $address, prompt: Text(verbatim: "mail.exemple.org").foregroundStyle(Color.ink3))
@@ -133,7 +125,7 @@ struct TOTPView: View {
 
     var body: some View {
         StepScreen(
-            back: "Annuler", backAction: model.cancelTOTP, title: "Double authentification",
+            back: String(localized: "Annuler"), backAction: model.cancelTOTP, title: "Double authentification",
             subtitle: model.codeHint.map { String(localized: "Entrez le code envoyé à \($0).") }
                 ?? String(localized: "Entrez le code à 6 chiffres de votre application d'authentification.")
         ) {
@@ -167,7 +159,7 @@ struct TOTPView: View {
 /// A sign-in step: back, title, fields, the error, and the button at the bottom.
 private struct StepScreen<Fields: View, Action: View>: View {
     @Environment(AppModel.self) private var model
-    let back: LocalizedStringKey
+    let back: String
     let backAction: () -> Void
     let title: LocalizedStringKey
     let subtitle: String
@@ -179,20 +171,20 @@ private struct StepScreen<Fields: View, Action: View>: View {
         GeometryReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Button(action: backAction) {
-                        Label(back, systemImage: "chevron.left").plimailFont(16)
-                    }
-                    .foregroundStyle(Color.info)
-                    .frame(minHeight: 44)
-                    .padding(.leading, -4)
+                    // The app's own back button, as in Réglages: the chevron alone, at the screen's edge.
+                    IconButton(symbol: "chevron.left", label: back, action: backAction)
+                        .accessibilityIdentifier("backButton")
+                        .padding(.leading, -24)
 
                     Text(title)
                         .plimailFont(28, weight: .semibold)
                         .padding(.top, 16)
-                    Text(subtitle)
-                        .plimailFont(15)
-                        .foregroundStyle(Color.ink2)
-                        .padding(.top, 6)
+                    if !subtitle.isEmpty {
+                        Text(subtitle)
+                            .plimailFont(15)
+                            .foregroundStyle(Color.ink2)
+                            .padding(.top, 6)
+                    }
 
                     VStack(spacing: 16) { fields }
                         .padding(.top, 32)

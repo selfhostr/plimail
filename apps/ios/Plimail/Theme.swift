@@ -155,25 +155,13 @@ struct FieldBox<Field: View>: View {
 /// The Plimail mark: an envelope with its corner folded.
 struct PlimailMark: View {
     var body: some View {
-        Canvas { context, size in
-            let s = size.width / 64
-            var outline = Path()
-            outline.addRect(CGRect(x: 10 * s, y: 18 * s, width: 44 * s, height: 28 * s))
-            outline.move(to: CGPoint(x: 10 * s, y: 18 * s))
-            outline.addLine(to: CGPoint(x: 32 * s, y: 34 * s))
-            outline.addLine(to: CGPoint(x: 54 * s, y: 18 * s))
-            var corner = Path()
-            corner.move(to: CGPoint(x: 42 * s, y: 46 * s))
-            corner.addLine(to: CGPoint(x: 54 * s, y: 34 * s))
-            corner.addLine(to: CGPoint(x: 54 * s, y: 46 * s))
-            corner.closeSubpath()
-            let style = StrokeStyle(lineWidth: 2.4 * s, lineJoin: .round)
-            context.stroke(outline, with: .color(.ink), style: style)
-            context.fill(corner, with: .color(.ink))
-            context.stroke(corner, with: .color(.ink), style: style)
-        }
-        .frame(width: 64, height: 64)
-        .accessibilityHidden(true)
+        // The app icon's own artwork (Logo.imageset is a copy of AppIcon).
+        Image("Logo")
+            .resizable()
+            .interpolation(.high)
+            .frame(width: 64, height: 64)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .accessibilityHidden(true)
     }
 }
 

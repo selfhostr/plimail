@@ -1,10 +1,11 @@
 # Plimail mobile : maquettes de référence (iOS et Android)
 
-Ces 11 écrans font foi pour les deux applications natives. iOS (SwiftUI) et Android (Jetpack Compose) doivent avoir les mêmes écrans, les mêmes libellés et les mêmes couleurs, celles des tokens de `packages/tokens`. Seules les conventions natives changent : barre de navigation, geste retour, feuilles modales, sélecteurs de date.
+Ces 12 écrans font foi pour les deux applications natives. iOS (SwiftUI) et Android (Jetpack Compose) doivent avoir les mêmes écrans, les mêmes libellés et les mêmes couleurs, celles des tokens de `packages/tokens`. Seules les conventions natives changent : barre de navigation, geste retour, feuilles modales, sélecteurs de date.
 
 | Fichier | Écran |
 |---|---|
-| Main.dc.html | Connexion : serveur, puis « Scanner un QR code » ou « Identifiant et mot de passe » |
+| Main.dc.html | Connexion, accueil : « Scanner le QR code » (principal) ou « Se connecter avec mes identifiants » |
+| Identifiants.dc.html | Connexion avec identifiants : Serveur, Identifiant, Mot de passe, « Se connecter », Retour |
 | Scan.dc.html | Scanner le QR code affiché par le web |
 | Approve.dc.html | Approuver la connexion d'un ordinateur (parcours B) |
 | Lock.dc.html | Verrouillage par code PIN, avec Face ID ou empreinte |

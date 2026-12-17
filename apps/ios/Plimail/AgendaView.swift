@@ -217,7 +217,8 @@ struct AgendaView: View {
                 todayButton.transition(.scale(scale: 0.5).combined(with: .opacity))
             }
             listButton
-            bellButton
+            // Only while an invitation waits for an answer: with none, the bell has nothing to count.
+            if !invitations.isEmpty { bellButton }
             IconButton(symbol: "calendar", label: String(localized: "Agendas"), size: 20) {
                 managingCalendars = true
             }

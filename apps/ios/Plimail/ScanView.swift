@@ -116,7 +116,7 @@ struct ScanView: View {
     private var hint: String {
         switch purpose {
         case .pair:
-            String(localized: "Sur ordinateur : Réglages › Sécurité › Appareils › Connecter un téléphone.")
+            String(localized: "Le QR code s'affiche dans Plimail sur ordinateur :\nRéglages › Sécurité › Appareils.")
         case .login:
             String(localized: "Sur ordinateur : « Se connecter avec le téléphone » sur la page de connexion de Plimail.")
         }

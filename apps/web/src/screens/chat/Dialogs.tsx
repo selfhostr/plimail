@@ -6,7 +6,7 @@ import { type FormEvent, type ReactNode, useState } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { type ChatMember, useDeleteTeam, useSaveTeam } from './api.ts';
 import s from './Chat.module.css';
-import { Avatar } from './ChatNav.tsx';
+import { nameOf, PeoplePicker } from './PeoplePicker.tsx';
 import { tc } from './strings.ts';
 
 export function ChatModal(props: {
@@ -72,8 +72,6 @@ export function ConfirmDialog(props: {
   );
 }
 
-const nameOf = (m: ChatMember) => m.displayName ?? m.username;
-
 /** A new team, or (`team`) one to rename, to change the members of, or to delete. */
 export function TeamDialog(props: {
   members: readonly ChatMember[];
@@ -138,31 +136,17 @@ export function TeamDialog(props: {
             }}
           />
         </label>
-        <fieldset className={s.pick}>
-          <legend className={s.fieldLegend}>{tc.teamMembers}</legend>
-          <div className={s.pickList}>
-            {props.members.map((m) => (
-              <label key={m.id} className={s.pickRow}>
-                <input
-                  type="checkbox"
-                  checked={picked.has(m.id)}
-                  onChange={(e) => {
-                    const next = new Set(picked);
-                    if (e.target.checked) next.add(m.id);
-                    else next.delete(m.id);
-                    setPicked(next);
-                  }}
-                />
-                <Avatar name={nameOf(m)} small />
-                <span className={s.pickName}>
-                  {nameOf(m)}
-                  {m.id === props.selfId ? ` (${tc.you})` : ''}
-                </span>
-                <span className={s.pickUser}>@{m.username}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <div className={s.field}>
+          <span>{tc.teamMembers}</span>
+          <PeoplePicker
+            mode="multi"
+            members={props.members}
+            selfId={props.selfId}
+            label={tc.teamMembers}
+            value={[...picked]}
+            onChange={(ids) => setPicked(new Set(ids))}
+          />
+        </div>
         {error && <p className={s.error}>{error}</p>}
         <div className={s.actions}>
           {props.team && (
@@ -183,39 +167,23 @@ export function TeamDialog(props: {
 /** Someone of the organisation to write to. */
 export function DirectDialog(props: {
   members: readonly ChatMember[];
+  selfId: string;
   onPick: (userId: string) => void;
   onClose: () => void;
 }) {
-  const [query, setQuery] = useState('');
-  const q = query.trim().toLowerCase();
-  const shown = props.members.filter(
-    (m) => !q || nameOf(m).toLowerCase().includes(q) || m.username.toLowerCase().includes(q),
-  );
   return (
     <ChatModal onClose={props.onClose}>
       <Heading slot="title" className={s.dialogTitle}>
         {tc.newDirect}
       </Heading>
-      <input
-        type="search"
-        className={s.input}
-        aria-label={tc.search}
-        placeholder={tc.searchPlaceholder}
-        value={query}
-        // biome-ignore lint/a11y/noAutofocus: the dialog's one field
+      <PeoplePicker
+        mode="single"
+        members={props.members}
+        selfId={props.selfId}
+        label={tc.search}
         autoFocus
-        onChange={(e) => setQuery(e.target.value)}
+        onPick={props.onPick}
       />
-      <div className={s.pickList}>
-        {shown.map((m) => (
-          <button key={m.id} type="button" className={s.personButton} onClick={() => props.onPick(m.id)}>
-            <Avatar name={nameOf(m)} online={m.online} small />
-            <span className={s.personName}>{nameOf(m)}</span>
-            <span className={s.pickUser}>@{m.username}</span>
-          </button>
-        ))}
-        {shown.length === 0 && <p className={s.navEmpty}>{tc.noMatch}</p>}
-      </div>
       <div className={s.actions}>
         <Button onPress={props.onClose}>{tc.close}</Button>
       </div>

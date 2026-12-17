@@ -66,6 +66,11 @@ class QrScreenshotTest {
     fun scan() = shot("scan") { QrScanScreen(CameraAccess.Granted, null, torch = false, actions = object : QrActions {}, camera = fakeCamera) }
 
     @Test
+    fun scanSignedIn() = shot("scan_signed_in") {
+        QrScanScreen(CameraAccess.Granted, null, torch = false, actions = object : QrActions {}, signedIn = true, camera = fakeCamera)
+    }
+
+    @Test
     fun scanNotPlimail() = shot("scan_not_plimail") {
         QrScanScreen(CameraAccess.Granted, ScanError.NotPlimail, torch = false, actions = object : QrActions {}, camera = fakeCamera)
     }

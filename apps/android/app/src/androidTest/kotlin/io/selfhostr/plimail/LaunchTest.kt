@@ -27,7 +27,7 @@ class LaunchTest {
 
     @Test
     fun opensOnSignIn() {
-        compose.onNodeWithText("Connectez-vous à votre serveur Plimail.").assertIsDisplayed()
+        compose.onNodeWithText("Bienvenue").assertIsDisplayed()
         compose.onNodeWithText("Scanner le QR code").performClick()
         compose.onNodeWithContentDescription("Fermer").performClick()
         compose.onNodeWithText("Se connecter avec mes identifiants").assertIsDisplayed()

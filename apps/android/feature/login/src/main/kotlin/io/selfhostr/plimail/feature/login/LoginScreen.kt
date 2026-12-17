@@ -16,6 +16,12 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -45,7 +51,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -75,11 +80,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.core.auth.SignInError
 import io.selfhostr.plimail.core.designsystem.FontSize
-import io.selfhostr.plimail.core.designsystem.FootNote
 import io.selfhostr.plimail.core.designsystem.PlimailIcons
 import io.selfhostr.plimail.core.designsystem.PlimailTextField
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.PrimaryButton
+import io.selfhostr.plimail.core.designsystem.RoundIconButton
 import io.selfhostr.plimail.core.designsystem.SecondaryButton
 import io.selfhostr.plimail.core.designsystem.Space
 
@@ -128,7 +133,8 @@ fun LoginRoute(onScanQr: () -> Unit, viewModel: LoginViewModel = hiltViewModel()
 /** The welcome (QR code or credentials), then the server and password, then the second factor, in the mockups' style. */
 @Composable
 fun LoginScreen(state: LoginUiState, actions: LoginActions) {
-    AuthFrame {
+    val back = if (state.step == LoginStep.Credentials && !state.loading) actions::backToWelcome else null
+    AuthFrame(onBack = back) {
         when (val step = state.step) {
             LoginStep.Welcome -> Welcome(actions)
             LoginStep.Credentials, LoginStep.Done -> Credentials(state, actions)
@@ -143,7 +149,7 @@ fun LoginScreen(state: LoginUiState, actions: LoginActions) {
 
 /** Full height column, 24 on the sides, scrollable above the keyboard. Steps put a top group and a bottom group. */
 @Composable
-internal fun AuthFrame(content: @Composable ColumnScope.() -> Unit) {
+internal fun AuthFrame(onBack: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
             val viewport = maxHeight
@@ -156,43 +162,68 @@ internal fun AuthFrame(content: @Composable ColumnScope.() -> Unit) {
                     content = content,
                 )
             }
+            // The round back button of the app's other screens (contacts, the QR scan's close), top left.
+            if (onBack != null) {
+                RoundIconButton(
+                    PlimailIcons.Back,
+                    stringResource(R.string.login_back),
+                    onClick = onBack,
+                    modifier = Modifier.padding(horizontal = Space.s8, vertical = Space.s4),
+                )
+            }
         }
     }
 }
 
-/** Logo, "Plimail" and the line under it, centred. */
+/** The app icon, "Plimail" and the line under it if any, centred. */
 @Composable
-private fun Brand(subtitle: String) {
+private fun Brand(subtitle: String? = null) {
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s8)) {
-        Icon(PlimailIcons.Logo, contentDescription = null, modifier = Modifier.size(64.dp), tint = PlimailTheme.colors.ink)
+        Image(rememberVectorPainter(AppIcon), contentDescription = null, modifier = Modifier.size(72.dp))
         Text(
             "Plimail",
             modifier = Modifier.semantics { heading() },
             style = TextStyle(fontSize = FontSize.display, fontWeight = FontWeight.SemiBold),
             color = PlimailTheme.colors.ink,
         )
-        Text(subtitle, style = TextStyle(fontSize = FontSize.lg, textAlign = TextAlign.Center), color = PlimailTheme.colors.ink2)
+        if (subtitle != null) {
+            Text(subtitle, style = TextStyle(fontSize = FontSize.lg, textAlign = TextAlign.Center), color = PlimailTheme.colors.ink2)
+        }
     }
+}
+
+/**
+ * The launcher icon (app/src/main/res/drawable/ic_launcher_foreground.xml, apps/web/pwa-public/favicon.svg): the
+ * light tray on its dark rounded square, in its own colours in both themes.
+ */
+private val AppIcon: ImageVector by lazy {
+    val light = SolidColor(Color(0xFFECEEF1))
+    ImageVector.Builder("PlimailAppIcon", 64.dp, 64.dp, 64f, 64f).apply {
+        addPath(PathParser().parsePathString("M15 0H49A15 15 0 0 1 64 15V49A15 15 0 0 1 49 64H15A15 15 0 0 1 0 49V15A15 15 0 0 1 15 0Z").toNodes(), fill = SolidColor(Color(0xFF111419)))
+        listOf("M11 35 19 17H45L53 35V47H11Z", "M11 35H23L27 41H37L41 35H53").forEach {
+            addPath(PathParser().parsePathString(it).toNodes(), stroke = light, strokeLineWidth = 4.5f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+        }
+        addPath(PathParser().parsePathString("M25 26H39").toNodes(), stroke = SolidColor(Color(0xFFE5E5E5)), strokeLineWidth = 4f, strokeLineCap = StrokeCap.Round)
+    }.build()
 }
 
 /** The first screen: no server field, the QR code carries the address. */
 @Composable
 private fun ColumnScope.Welcome(actions: LoginActions) {
-    Brand(stringResource(R.string.login_tagline))
+    Brand(stringResource(R.string.login_welcome))
     Spacer(Modifier.height(40.dp))
     Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
         PrimaryButton(stringResource(R.string.login_scan_qr), onClick = actions::scanQr, icon = PlimailIcons.ScanQr)
         SecondaryButton(stringResource(R.string.login_with_password), onClick = actions::useCredentials)
-        FootNote(stringResource(R.string.login_qr_where), modifier = Modifier.fillMaxWidth().padding(top = Space.s4), center = true)
     }
 }
 
-/** Server, username, password. The server is contacted on "Se connecter" only. */
+/** Server, username, password; back to the welcome at the top left. The server is contacted on "Se connecter" only. */
 @Composable
 private fun ColumnScope.Credentials(state: LoginUiState, actions: LoginActions) {
     Column {
         var showPassword by rememberSaveable { mutableStateOf(false) }
-        Brand(stringResource(R.string.login_credentials_hint))
+        Brand()
         Spacer(Modifier.height(40.dp))
         Column(verticalArrangement = Arrangement.spacedBy(Space.s8)) {
             PlimailTextField(
@@ -234,7 +265,6 @@ private fun ColumnScope.Credentials(state: LoginUiState, actions: LoginActions) 
     Spacer(Modifier.height(40.dp))
     Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
         PrimaryButton(stringResource(R.string.login_submit), onClick = actions::submitCredentials, loading = state.loading)
-        SecondaryButton(stringResource(R.string.login_back), onClick = actions::backToWelcome, enabled = !state.loading)
     }
 }
 

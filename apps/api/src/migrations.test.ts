@@ -680,6 +680,12 @@ describe('applying to a database in each state', () => {
       'carddav_accounts',
       'carddav_books',
       'carddav_cards',
+      'chat_conversation_members',
+      'chat_conversations',
+      'chat_messages',
+      'chat_org_members',
+      'chat_orgs',
+      'chat_webhooks',
       'device_token_history',
       'device_tokens',
       'email_account_verifications',
@@ -987,5 +993,77 @@ describe('0073_calendar_reminder_pushes', () => {
     expect((await q('SELECT count(*)::int AS n FROM calendar_reminder_pushes')).rows[0]?.n).toBe(1);
     await q('DELETE FROM users WHERE id = $1', [user]);
     expect((await q('SELECT count(*)::int AS n FROM calendar_reminder_pushes')).rows[0]?.n).toBe(0);
+  });
+});
+
+describe('0074_chat', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('holds every row in its org and goes with the org, the member and the user', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const user = async (name: string) =>
+      (await q('INSERT INTO users (username) VALUES ($1) RETURNING id', [name])).rows[0]?.id as string;
+    const org = async (name: string) =>
+      (await q('INSERT INTO chat_orgs (name) VALUES ($1) RETURNING id', [name])).rows[0]?.id as string;
+    const [ann, bob] = [await user('ann'), await user('bob')];
+    const [a, b] = [await org('A'), await org('B')];
+    await q(
+      "INSERT INTO chat_org_members (org_id, user_id, role) VALUES ($1, $2, 'admin'), ($3, $4, 'member')",
+      [a, ann, b, bob],
+    );
+    // One org per user.
+    await expect(
+      q('INSERT INTO chat_org_members (org_id, user_id) VALUES ($1, $2)', [b, ann]),
+    ).rejects.toThrow();
+    const team = (
+      await q(
+        "INSERT INTO chat_conversations (org_id, kind, name) VALUES ($1, 'team', 'support') RETURNING id",
+        [a],
+      )
+    ).rows[0]?.id as string;
+    await expect(
+      q("INSERT INTO chat_conversations (org_id, kind, name) VALUES ($1, 'team', 'Support')", [a]),
+    ).rejects.toThrow();
+    // A member of another org cannot join, and a row cannot claim another org than its conversation's.
+    await expect(
+      q('INSERT INTO chat_conversation_members (org_id, conversation_id, user_id) VALUES ($1, $2, $3)', [
+        a,
+        team,
+        bob,
+      ]),
+    ).rejects.toThrow();
+    await expect(
+      q('INSERT INTO chat_conversation_members (org_id, conversation_id, user_id) VALUES ($1, $2, $3)', [
+        b,
+        team,
+        bob,
+      ]),
+    ).rejects.toThrow();
+    await expect(
+      q("INSERT INTO chat_messages (org_id, conversation_id, author_name, body) VALUES ($1, $2, 'x', 'y')", [
+        b,
+        team,
+      ]),
+    ).rejects.toThrow();
+    await q('INSERT INTO chat_conversation_members (org_id, conversation_id, user_id) VALUES ($1, $2, $3)', [
+      a,
+      team,
+      ann,
+    ]);
+    await q(
+      "INSERT INTO chat_messages (org_id, conversation_id, author_id, author_name, body) VALUES ($1, $2, $3, 'ann', 'hi')",
+      [a, team, ann],
+    );
+    await applyMigrations(t.db);
+    expect((await q('SELECT count(*)::int AS n FROM chat_messages')).rows[0]?.n).toBe(1);
+    // Leaving the org leaves its conversations; the messages stay.
+    await q('DELETE FROM chat_org_members WHERE user_id = $1', [ann]);
+    expect((await q('SELECT count(*)::int AS n FROM chat_conversation_members')).rows[0]?.n).toBe(0);
+    expect((await q('SELECT count(*)::int AS n FROM chat_messages')).rows[0]?.n).toBe(1);
+    await q('DELETE FROM chat_orgs WHERE id = $1', [a]);
+    expect((await q('SELECT count(*)::int AS n FROM chat_messages')).rows[0]?.n).toBe(0);
+    expect((await q('SELECT count(*)::int AS n FROM chat_conversations')).rows[0]?.n).toBe(0);
   });
 });

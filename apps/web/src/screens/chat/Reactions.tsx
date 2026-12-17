@@ -4,9 +4,9 @@
 // "You and 2 others".
 import type { ChatReaction } from '@plimail/contract';
 import { cx } from '@plimail/ui';
-import { Button, Dialog, DialogTrigger, Popover } from 'react-aria-components';
+import { Button, Dialog, DialogTrigger, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
 import s from './Chat.module.css';
-import { IconReact } from './icons.tsx';
+import { IconMore, IconReact } from './icons.tsx';
 import { REACTION_PALETTE } from './model.ts';
 import { tc } from './strings.ts';
 
@@ -69,5 +69,29 @@ export function ReactionPicker({ onPick }: { onPick: (emoji: string) => void }) 
         </Dialog>
       </Popover>
     </DialogTrigger>
+  );
+}
+
+/** The « Plus » of a message: for now the text, to copy. */
+export function MessageMenu({ text }: { text: string }) {
+  return (
+    <MenuTrigger>
+      <Button className={s.toolButton} aria-label={tc.more}>
+        <IconMore />
+      </Button>
+      <Popover placement="bottom end" offset={4} className={s.menuPopover}>
+        <Menu aria-label={tc.more} className={s.menu}>
+          <MenuItem
+            id="copy"
+            textValue={tc.copyText}
+            className={s.menuItem}
+            isDisabled={text === ''}
+            onAction={() => void navigator.clipboard?.writeText(text)}
+          >
+            <span className={s.menuLabel}>{tc.copyText}</span>
+          </MenuItem>
+        </Menu>
+      </Popover>
+    </MenuTrigger>
   );
 }

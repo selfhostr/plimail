@@ -1,7 +1,7 @@
 // The composer at the bottom of a conversation: Enter sends, Shift+Enter goes to a new line, `@` offers the
 // members of the conversation and writes `@username`, which the server reads as a mention.
 import { CHAT_TEXT_MAX, type ChatAttachment, type ChatMember } from '@plimail/contract';
-import { cx, IconClose } from '@plimail/ui';
+import { Button, cx, IconClose } from '@plimail/ui';
 import {
   type ClipboardEvent,
   type DragEvent,
@@ -12,13 +12,16 @@ import {
   useRef,
   useState,
 } from 'react';
+import { errorMessage, isAvailable, isConfigured, useAiRun, useAiSettings } from '../ai/queries.ts';
+import { ta } from '../ai/strings.ts';
 import { formatSize } from '../compose/draft.ts';
 import { Avatar } from './Avatar.tsx';
 import { UploadFailure, uploadAttachment, useChatFeatures, useDeleteAttachment, useSend } from './api.ts';
 import s from './Chat.module.css';
+import { EmojiButton } from './EmojiPicker.tsx';
 import { GifButton } from './GifPicker.tsx';
-import { IconFile, IconPaperclip, IconSend } from './icons.tsx';
-import { filesOf, fitsLimit, insertMention, mentionAt } from './model.ts';
+import { IconFile, IconPaperclip, IconSend, IconSparkle } from './icons.tsx';
+import { filesOf, fitsLimit, insertAt, insertMention, mentionAt } from './model.ts';
 import { tc } from './strings.ts';
 
 /** Drafts kept per conversation while the page lives: a switch to another one and back keeps what was typed. */
@@ -42,6 +45,8 @@ export function Composer(props: {
   name: string;
   members: readonly ChatMember[];
   onSent: () => void;
+  /** A message to answer: its quote goes at the start of the text each time `key` changes. */
+  reply?: { key: number; text: string } | undefined;
 }) {
   const [text, setTextState] = useState(() => drafts.get(props.conversationId) ?? '');
   const [caret, setCaret] = useState(0);
@@ -56,6 +61,10 @@ export function Composer(props: {
   const features = useChatFeatures();
   const drop = useDeleteAttachment(props.conversationId);
   const send = useSend(props.conversationId);
+  const ai = useAiSettings().data;
+  const correct = useAiRun();
+  // Like the mail composer, the correction is offered only where the assistant is set up.
+  const aiOn = !!ai && isAvailable(ai) && isConfigured(ai);
   const listId = useId();
   const hintId = useId();
 
@@ -76,6 +85,28 @@ export function Composer(props: {
       nextCaret.current = null;
     }
   });
+
+  // A message to answer: its quote goes first and the caret to the end of the field.
+  const lastReply = useRef<number | null>(props.reply?.key ?? null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per `reply.key`; `setText` only writes state
+  useEffect(() => {
+    const r = props.reply;
+    if (!r || r.key === lastReply.current) return;
+    lastReply.current = r.key;
+    const next = r.text + text;
+    setText(next);
+    setCaret(next.length);
+    nextCaret.current = next.length;
+    field.current?.focus();
+  }, [props.reply, text]);
+
+  const putEmoji = (emoji: string) => {
+    const next = insertAt(text, caret, emoji);
+    setText(next.text);
+    setCaret(next.caret);
+    nextCaret.current = next.caret;
+    field.current?.focus();
+  };
 
   const at = mentionAt(text, caret);
   const q = at?.query.toLowerCase() ?? '';
@@ -259,6 +290,47 @@ export function Composer(props: {
           ))}
         </div>
       )}
+      {correct.state.status !== 'idle' && (
+        <section
+          className={s.correction}
+          aria-label={tc.correctionTitle}
+          aria-busy={correct.state.status === 'running'}
+        >
+          <h3 className={s.correctionTitle}>
+            <IconSparkle />
+            {tc.correctionTitle}
+          </h3>
+          {correct.state.status === 'error' ? (
+            <p className={s.error} role="alert">
+              {errorMessage(correct.state.error)}
+            </p>
+          ) : correct.state.text ? (
+            <p className={s.correctionText}>{correct.state.text}</p>
+          ) : (
+            <p className={s.correctionText} role="status">
+              {ta.panel.writing}
+            </p>
+          )}
+          <div className={s.actions}>
+            {correct.state.status === 'done' && correct.state.text && (
+              <Button
+                variant="primary"
+                onPress={() => {
+                  const fixed = correct.state.status === 'done' ? correct.state.text : '';
+                  setText(fixed);
+                  setCaret(fixed.length);
+                  nextCaret.current = fixed.length;
+                  correct.reset();
+                  field.current?.focus();
+                }}
+              >
+                {tc.replace}
+              </Button>
+            )}
+            <Button onPress={correct.reset}>{tc.cancel}</Button>
+          </div>
+        </section>
+      )}
       <div className={s.composer}>
         {pending.length > 0 && (
           <ul className={s.pendingList}>
@@ -302,7 +374,29 @@ export function Composer(props: {
             ))}
           </ul>
         )}
-        <div className={s.composerRow}>
+        <textarea
+          ref={field}
+          className={s.composerField}
+          rows={1}
+          value={text}
+          aria-label={tc.composer(props.name)}
+          placeholder={tc.composer(props.name)}
+          aria-describedby={hintId}
+          aria-autocomplete="list"
+          aria-controls={open ? listId : undefined}
+          aria-activedescendant={
+            open && suggestions[active] ? `${listId}-${suggestions[active].id}` : undefined
+          }
+          onChange={(e) => {
+            setText(e.target.value);
+            setCaret(e.target.selectionStart);
+            setActive(0);
+          }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+          onKeyDown={onKeyDown}
+          onPaste={onPaste}
+        />
+        <div className={s.toolbar}>
           <button
             type="button"
             className={s.toolButton}
@@ -322,6 +416,7 @@ export function Composer(props: {
               e.target.value = '';
             }}
           />
+          <EmojiButton onPick={putEmoji} />
           {features.gifs && (
             <GifButton
               onPick={(gif) =>
@@ -332,28 +427,23 @@ export function Composer(props: {
               }
             />
           )}
-          <textarea
-            ref={field}
-            className={s.composerField}
-            rows={1}
-            value={text}
-            aria-label={tc.composer(props.name)}
-            placeholder={tc.composer(props.name)}
-            aria-describedby={hintId}
-            aria-autocomplete="list"
-            aria-controls={open ? listId : undefined}
-            aria-activedescendant={
-              open && suggestions[active] ? `${listId}-${suggestions[active].id}` : undefined
-            }
-            onChange={(e) => {
-              setText(e.target.value);
-              setCaret(e.target.selectionStart);
-              setActive(0);
-            }}
-            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-            onKeyDown={onKeyDown}
-            onPaste={onPaste}
-          />
+          {aiOn && (
+            <>
+              <span className={s.toolSeparator} aria-hidden="true" />
+              <button
+                type="button"
+                className={s.correctButton}
+                disabled={text.trim() === '' || correct.state.status === 'running'}
+                onClick={() => void correct.run({ action: 'fix', text })}
+              >
+                <IconSparkle />
+                {tc.correct}
+              </button>
+            </>
+          )}
+          <span id={hintId} className={s.enterHint}>
+            {tc.enterToSend}
+          </span>
           <button
             type="button"
             className={s.sendButton}
@@ -365,9 +455,11 @@ export function Composer(props: {
           </button>
         </div>
       </div>
-      <p id={hintId} className={cx(s.composerHint, error && s.error)} role={error ? 'alert' : undefined}>
-        {error ?? tc.composerHint}
-      </p>
+      {error && (
+        <p className={cx(s.composerHint, s.error)} role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

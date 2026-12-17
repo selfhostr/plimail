@@ -27,9 +27,9 @@ import s from './Chat.module.css';
 import { ChatSearch } from './ChatSearch.tsx';
 import { Composer } from './Composer.tsx';
 import { ChatModal, TeamDialog } from './Dialogs.tsx';
-import { IconHash, IconPeople } from './icons.tsx';
-import { dayOf, groupMessages, plainText, splitMentions } from './model.ts';
-import { ReactionChips, ReactionPicker } from './Reactions.tsx';
+import { IconHash, IconPeople, IconReply } from './icons.tsx';
+import { dayOf, groupMessages, plainText, quoteOf, splitMentions } from './model.ts';
+import { MessageMenu, ReactionChips, ReactionPicker } from './Reactions.tsx';
 import { tc } from './strings.ts';
 import { Webhooks } from './Webhooks.tsx';
 
@@ -111,6 +111,7 @@ function Conversation({
   const [flash, setFlash] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const [reactError, setReactError] = useState(false);
+  const [reply, setReply] = useState<{ key: number; text: string } | undefined>();
   const [details, setDetails] = useState(true);
   const [editing, setEditing] = useState(false);
   const [settings, setSettings] = useState(false);
@@ -304,6 +305,7 @@ function Conversation({
                           showTime={i > 0}
                           flash={flash === m.seq}
                           onReact={toggleReaction}
+                          onReply={(m) => setReply({ key: Date.now(), text: quoteOf(m.authorName, m.text) })}
                         />
                       ))}
                     </div>
@@ -322,6 +324,7 @@ function Conversation({
           conversationId={id}
           name={title}
           members={members.filter((m) => m.id !== selfId)}
+          reply={reply}
           onSent={() => {
             stick.current = true;
           }}
@@ -389,6 +392,7 @@ function MessageView({
   showTime,
   flash,
   onReact,
+  onReply,
 }: {
   message: ChatMessage;
   usernames: readonly string[];
@@ -398,6 +402,7 @@ function MessageView({
   /** Brought into view by a search result: marked for a moment. */
   flash: boolean;
   onReact: (messageId: string, emoji: string, add: boolean) => void;
+  onReply: (message: ChatMessage) => void;
 }) {
   // The GIF links of the text are shown as pictures below it: the text keeps what is left.
   const shown = message.webhook
@@ -432,8 +437,18 @@ function MessageView({
   return (
     <div className={cx(s.message, flash && s.flash)} data-seq={message.seq}>
       {time}
-      <span className={s.messageTools}>
+      {/* Edit and delete are not offered: the chat API has no route to change or remove a message. */}
+      <span className={s.messageTools} role="toolbar" aria-label={tc.messageActions}>
         <ReactionPicker onPick={(emoji) => onReact(message.id, emoji, !mine(emoji))} />
+        <button
+          type="button"
+          className={s.toolButton}
+          aria-label={tc.replyTo}
+          onClick={() => onReply(message)}
+        >
+          <IconReply />
+        </button>
+        <MessageMenu text={shown} />
       </span>
       {message.card ? <WebhookCard card={message.card}>{text}</WebhookCard> : text}
       <MessageAttachments attachments={message.attachments} />

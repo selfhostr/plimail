@@ -5,9 +5,11 @@ import {
   fitsLimit,
   groupMessages,
   initials,
+  insertAt,
   insertMention,
   mentionAt,
   plainText,
+  quoteOf,
   snippet,
   splitMentions,
 } from './model.ts';
@@ -122,5 +124,17 @@ describe('files', () => {
     const file = new File(['a'], 'a.txt', { type: 'text/plain' });
     const folder = new File([], 'dossier', { type: '' });
     expect(filesOf([file, folder])).toEqual([file]);
+  });
+});
+
+describe('insertAt and quoteOf', () => {
+  it('puts text at the caret and moves the caret after it', () => {
+    expect(insertAt('Salut !', 5, '😂')).toEqual({ text: 'Salut😂 !', caret: 7 });
+    expect(insertAt('abc', 99, 'x')).toEqual({ text: 'abcx', caret: 4 });
+  });
+
+  it('quotes the first non-empty line of a message, cut when it is long', () => {
+    expect(quoteOf('Théo', '\nPause café ?\nà 15 h')).toBe('> Théo: Pause café ?\n\n');
+    expect(quoteOf('Théo', 'x'.repeat(200))).toBe(`> Théo: ${'x'.repeat(120)}…\n\n`);
   });
 });

@@ -6,7 +6,6 @@ import { useEffect, useState } from 'react';
 import { Button, Dialog, DialogTrigger, Popover } from 'react-aria-components';
 import { useGifSearch } from './api.ts';
 import s from './Chat.module.css';
-import { IconGif } from './icons.tsx';
 import { tc } from './strings.ts';
 
 /** How long the field rests before a search goes out. */
@@ -58,7 +57,9 @@ export function GifButton({ onPick }: { onPick: (gif: ChatGif) => void }) {
   return (
     <DialogTrigger>
       <Button className={s.toolButton} aria-label={tc.gifSearch}>
-        <IconGif />
+        <span className={s.gifGlyph} aria-hidden="true">
+          GIF
+        </span>
       </Button>
       <Popover placement="top start" offset={8} className={s.gifPopover}>
         <Dialog aria-label={tc.gifSearch} className={s.gifDialog}>

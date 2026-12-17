@@ -171,3 +171,44 @@ export function snippet(
 
 /** A palette of common emoji for the reaction button: nothing to load, nothing to search. */
 export const REACTION_PALETTE = ['👍', '❤️', '😂', '🎉', '😮', '😢', '🙏', '👀'] as const;
+
+/** The emoji of the composer's grid: 24 common ones. */
+export const EMOJI_GRID = [
+  '😀',
+  '😂',
+  '🙂',
+  '😉',
+  '😍',
+  '🤔',
+  '😅',
+  '😢',
+  '😮',
+  '😎',
+  '🙄',
+  '🥳',
+  '👍',
+  '👎',
+  '👏',
+  '🙏',
+  '💪',
+  '👀',
+  '❤️',
+  '🎉',
+  '🔥',
+  '✅',
+  '❌',
+  '☕',
+] as const;
+
+/** `text` with `insert` put at `caret`, and where the caret goes after it. */
+export function insertAt(text: string, caret: number, insert: string): { text: string; caret: number } {
+  const at = Math.min(Math.max(caret, 0), text.length);
+  return { text: text.slice(0, at) + insert + text.slice(at), caret: at + insert.length };
+}
+
+/** A message quoted at the start of an answer: `> Author: first line`, then a blank line. */
+export function quoteOf(author: string, text: string): string {
+  const first = text.split('\n').find((l) => l.trim() !== '') ?? '';
+  const short = first.length > 120 ? `${first.slice(0, 120)}…` : first;
+  return `> ${author}: ${short}\n\n`;
+}

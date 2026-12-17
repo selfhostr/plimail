@@ -90,6 +90,8 @@ export const ATTACHMENT_UPLOAD_BYTES = 26_214_400;
 const IMAGE_UPLOAD = /^\/api\/signature-images\/?$/;
 export const IMAGE_UPLOAD_BYTES = 5 * MB;
 export const DEFAULT_BODY_BYTES = 1 * MB;
+/** A chat webhook posts one short message (specs/api/chat.md#chatwebhookingress). */
+export const CHAT_WEBHOOK_BODY_BYTES = 64 * 1024;
 /** A .vcf import (`addressBooks.importContacts`) carries a whole address book, photos included. */
 const VCF_IMPORT = /^\/api\/address-books\/[^/]+\/import\/?$/;
 export const VCF_IMPORT_BYTES = 6 * MB;
@@ -134,6 +136,10 @@ export function bodyLimits(): MiddlewareHandler<AppEnv> {
     maxSize: MAIL_IMPORT_BYTES,
     onError: (c) => c.json({ error: 'The batch may be at most 35 MB: send fewer or smaller messages' }, 413),
   });
+  const chatHook = bodyLimit({
+    maxSize: CHAT_WEBHOOK_BODY_BYTES,
+    onError: (c) => c.json({ error: 'Request too large' }, 413),
+  });
   const icsImport = bodyLimit({
     maxSize: ICS_IMPORT_BYTES,
     onError: (c) => c.json({ error: 'The file may be at most 5 MB' }, 413),
@@ -166,6 +172,7 @@ export function bodyLimits(): MiddlewareHandler<AppEnv> {
       if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);
       return next();
     }
+    if (CHAT_WEBHOOK_INGRESS.test(c.req.path) && c.req.method === 'POST') return chatHook(c, next);
     return small(c, next);
   };
 }
@@ -225,17 +232,22 @@ export const screenLockGate: MiddlewareHandler<AppEnv> = async (c, next) => {
 
 export const notFound: NotFoundHandler<AppEnv> = (c) => c.json({ error: 'Not found' }, 404);
 
+/** A request path as it may be logged: the secret of a chat webhook URL never reaches a log. */
+export function loggedPath(path: string): string {
+  return path.replace(/^(\/api\/chat\/hooks\/)[^/]+/, '$1[redacted]');
+}
+
 export function errorHandler(log: Logger): ErrorHandler<AppEnv> {
   return (err, c) => {
     if (err instanceof HTTPException && err.status < 500) {
       return c.json({ error: err.message || 'Bad request' }, err.status);
     }
     if (err instanceof BcryptBusyError) {
-      log.warn({ method: c.req.method, path: c.req.path }, 'password hashing is saturated');
+      log.warn({ method: c.req.method, path: loggedPath(c.req.path) }, 'password hashing is saturated');
       c.header('Retry-After', '5');
       return c.json({ error: 'Too many requests, try again shortly' }, 429);
     }
-    log.error({ err, method: c.req.method, path: c.req.path }, 'unhandled route error');
+    log.error({ err, method: c.req.method, path: loggedPath(c.req.path) }, 'unhandled route error');
     return c.json({ error: 'Internal server error' }, 500);
   };
 }

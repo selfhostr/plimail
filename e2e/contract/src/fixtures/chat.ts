@@ -352,6 +352,14 @@ export default defineFixtures({
       expectStatus: 400,
     }),
     w({
+      name: 'body over 64 KB',
+      anonymous: true,
+      params: (ctx) => ({ token: stored<string>(ctx, 'chat:token') }),
+      body: { text: 'x', title: 'y'.repeat(70 * 1024) },
+      invalidInput: true,
+      expectStatus: 413,
+    }),
+    w({
       name: 'unknown token',
       anonymous: true,
       params: { token: `plch_${'x'.repeat(43)}` },

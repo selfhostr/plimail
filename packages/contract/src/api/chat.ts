@@ -278,7 +278,13 @@ export const chatRoutes = defineRoutes([
     auth: 'session',
     params: IdParams,
     body: z.object({ text: ChatText }),
-    responses: { 201: z.object({ message: ChatMessage }), 400: ErrorBody, 401: ErrorBody, 404: NotFound },
+    responses: {
+      201: z.object({ message: ChatMessage }),
+      400: ErrorBody,
+      401: ErrorBody,
+      404: NotFound,
+      409: CodedErrorBody,
+    },
     spec: `${SPEC}#chatsend`,
   },
   {
@@ -341,6 +347,7 @@ export const chatRoutes = defineRoutes([
       201: z.object({ ok: z.literal(true), id: z.string() }),
       400: ErrorBody,
       404: ErrorBody,
+      413: ErrorBody,
       429: CodedErrorBody,
     },
     spec: `${SPEC}#chatwebhookingress`,

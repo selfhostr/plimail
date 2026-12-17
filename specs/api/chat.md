@@ -132,6 +132,8 @@ the pair, creating it the first time (both become members; both get a `conversat
 `POST /api/chat/conversations/:id/messages`. Body `{ "text": string }` (1 to 4000 characters once trimmed;
 `400 { "error": "Invalid body: text: ..." }` otherwise). 201 `{ "message": ChatMessage }`. The sender's read
 mark moves to it. Each member gets a `chat` event `message`.
+In a direct message whose other member left the organisation, `409 { "error": "The other person is no longer in
+this conversation", "code": "chat_direct_closed" }` and nothing is stored.
 
 ## chat.markRead
 
@@ -144,7 +146,7 @@ forward to `seq` (never back, never past the last message). 200 `{ "ok": true }`
 Optional, per team. A team member adds one with a name ([chat.createWebhook](#chatcreatewebhook)) and gets its
 URL once: `<APP_URL>/api/chat/hooks/plch_<43 base64url characters>` (256 random bits). Only the SHA-256 of the
 token is stored; a lost URL is replaced by a new webhook. Revoking deletes it at once (its messages stay, signed
-with its name). Webhooks exist for teams only (a direct message answers `404 chat_not_found`). At most 20 per
+with its name). A webhook also goes when its creator leaves the team or the organisation. Webhooks exist for teams only (a direct message answers `404 chat_not_found`). At most 20 per
 team (`409 { "error": "Too many webhooks", "code": "chat_webhook_limit" }`).
 
 ## chat.webhooks
@@ -180,12 +182,15 @@ credential). A session cookie plays no part; an `Authorization: Bearer` value is
 - `text`: required, 1 to 4000 characters. `title`: optional, up to 200. `status`: optional, `ok`, `warn` or
   `bad`. `fields`: optional, up to 20 rows, `label` 1 to 100 and `value` 1 to 1000 characters.
 - A bad body is `400 { "error": "Invalid body: ..." }`; malformed JSON `400 { "error": "Invalid JSON body" }`.
-- An unknown or revoked token is `404 { "error": "Not found" }`. Unknown tokens count per client address: past
-  30 in 15 minutes the address gets `429 { "error": "Too many requests", "code": "rate_limited" }` with
+- The body is capped at 64 KB (not the 1 MB of other routes): `413 { "error": "Request too large" }`.
+- An unknown or revoked token is `404 { "error": "Not found" }`. Unknown tokens count per client address, checked
+  before the token is looked up (a known token gives its hit back): past 30 in 15 minutes the address gets `429 { "error": "Too many requests", "code": "rate_limited" }` with
   `Retry-After`.
 - One webhook may post 30 messages a minute; past that `429` as above.
 - Every refusal (unknown token, body that does not validate, rate limit) is logged as a warning with the reason, the webhook id when
   known and the client address; never the token or the body.
+- The token never reaches a log: wherever the API logs a request path (the 500 handler), it reads
+  `/api/chat/hooks/[redacted]`. `last_used_at` is written only when a message is accepted.
 
 201 `{ "ok": true, "id": "<message id>" }`. The message is signed with the webhook's name (`authorName`,
 `webhook: true`), carries a card when `title`, `status` or `fields` is given, mentions nobody, and is sent to

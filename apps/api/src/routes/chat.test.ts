@@ -5,6 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { chatAdminRoutes, chatRoutes, type RouteContract, type WsServerEvent } from '@plimail/contract';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { findMentions } from '../chat/store.ts';
+import { loggedPath } from '../middleware.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
 import { WEBHOOK_FAILURE_LIMIT, WEBHOOK_RATE_LIMIT } from './chat.ts';
@@ -509,5 +510,118 @@ describe('chat: security', () => {
       await t.pool.query('ALTER TABLE chat_messages_away RENAME TO chat_messages');
     }
     for (const s of spies) expect(s).not.toHaveBeenCalled();
+  });
+});
+
+describe('chat: review fixes', () => {
+  const post = (w: Awaited<ReturnType<typeof world>>, url: string, body: string) =>
+    w.app.request(new URL(url).pathname, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+    });
+
+  it('a member removed from the org takes their webhooks with them: the URL answers 404', async () => {
+    const w = await world();
+    const a = await w.org('Leave', 2);
+    const [bob, ann] = a.members as [string, string];
+    const { team } = await w.ok(a.admin, 'POST', '/api/chat/teams', { name: 't', memberIds: [bob, ann] });
+    const mine = await w.ok(bob, 'POST', `/api/chat/conversations/${team.id}/webhooks`, { name: 'Bob' });
+    const hers = await w.ok(ann, 'POST', `/api/chat/conversations/${team.id}/webhooks`, { name: 'Ann' });
+    expect((await post(w, mine.url, '{"text":"x"}')).status).toBe(201);
+    await w.ok(w.root, 'DELETE', `/api/admin/chat/orgs/${a.id}/members/${bob}`);
+    expect((await post(w, mine.url, '{"text":"after"}')).status).toBe(404);
+    expect((await post(w, hers.url, '{"text":"still"}')).status).toBe(201);
+  });
+
+  it('a member removed from a team takes the webhooks they made there: the URL answers 404', async () => {
+    const w = await world();
+    const a = await w.org('LeaveTeam', 2);
+    const [bob, ann] = a.members as [string, string];
+    const { team } = await w.ok(a.admin, 'POST', '/api/chat/teams', { name: 't', memberIds: [bob, ann] });
+    const mine = await w.ok(bob, 'POST', `/api/chat/conversations/${team.id}/webhooks`, { name: 'Bob' });
+    const hers = await w.ok(ann, 'POST', `/api/chat/conversations/${team.id}/webhooks`, { name: 'Ann' });
+    await w.ok(a.admin, 'PATCH', `/api/chat/teams/${team.id}`, { memberIds: [ann] });
+    expect((await post(w, mine.url, '{"text":"after"}')).status).toBe(404);
+    expect((await post(w, hers.url, '{"text":"still"}')).status).toBe(201);
+  });
+
+  it('the ingress body is capped at 64 KB', async () => {
+    const w = await world();
+    const a = await w.org('Big', 0);
+    const { team } = await w.ok(a.admin, 'POST', '/api/chat/teams', { name: 'b', memberIds: [a.admin] });
+    const { url } = await w.ok(a.admin, 'POST', `/api/chat/conversations/${team.id}/webhooks`, { name: 'B' });
+    const res = await post(w, url, JSON.stringify({ text: 'x', title: 'y'.repeat(70 * 1024) }));
+    expect(res.status).toBe(413);
+  });
+
+  it('an address past its budget of unknown tokens is refused before any lookup; last use is written on acceptance only', async () => {
+    const w = await world();
+    const a = await w.org('Budget', 0);
+    const { team } = await w.ok(a.admin, 'POST', '/api/chat/teams', { name: 'b', memberIds: [a.admin] });
+    const { url, webhook } = await w.ok(a.admin, 'POST', `/api/chat/conversations/${team.id}/webhooks`, {
+      name: 'B',
+    });
+    expect((await post(w, url, '{"title":"no text"}')).status).toBe(400);
+    expect(
+      (await q('SELECT last_used_at FROM chat_webhooks WHERE id = $1', [webhook.id]))[0]?.last_used_at,
+    ).toBeNull();
+    // Good tokens give their hit back.
+    for (let i = 0; i < WEBHOOK_FAILURE_LIMIT.max + 2; i++) {
+      w.deps.auth.limiter.reset(`chat-hook:${webhook.id}`);
+      expect((await post(w, url, '{"text":"ok"}')).status).toBe(201);
+    }
+    expect(
+      (await q('SELECT last_used_at FROM chat_webhooks WHERE id = $1', [webhook.id]))[0]?.last_used_at,
+    ).not.toBeNull();
+    for (let i = 0; i < WEBHOOK_FAILURE_LIMIT.max; i++) {
+      await post(w, `https://x/api/chat/hooks/plch_${'z'.repeat(43)}`, '{"text":"x"}');
+    }
+    // Past the budget no lookup runs: with the table gone, a lookup would be a 500.
+    await t.pool.query('ALTER TABLE chat_webhooks RENAME TO chat_webhooks_gone');
+    try {
+      expect((await post(w, url, '{"text":"good token, spent address"}')).status).toBe(429);
+    } finally {
+      await t.pool.query('ALTER TABLE chat_webhooks_gone RENAME TO chat_webhooks');
+    }
+  });
+
+  it('a direct message whose other member left takes no new message', async () => {
+    const w = await world();
+    const a = await w.org('Dm', 2);
+    const [bob, ann] = a.members as [string, string];
+    const { conversation } = await w.ok(ann, 'POST', '/api/chat/directs', { userId: bob });
+    await w.ok(w.root, 'DELETE', `/api/admin/chat/orgs/${a.id}/members/${bob}`);
+    const res = await w.call(ann, 'POST', `/api/chat/conversations/${conversation.id}/messages`, {
+      text: 'hello?',
+    });
+    expect(res.status).toBe(409);
+    expect((await jsonOf(res)).code).toBe('chat_direct_closed');
+    expect(
+      (
+        await q('SELECT count(*)::int AS n FROM chat_messages WHERE conversation_id = $1', [conversation.id])
+      )[0]?.n,
+    ).toBe(0);
+  });
+
+  it('the token of a webhook URL never reaches the error log', async () => {
+    expect(loggedPath(`/api/chat/hooks/plch_${'s'.repeat(43)}`)).toBe('/api/chat/hooks/[redacted]');
+    expect(loggedPath('/api/mail/folders')).toBe('/api/mail/folders');
+    const w = await world();
+    const errors = vi.fn();
+    w.deps.log.error = errors as never;
+    const a = await w.org('Leak', 0);
+    const { team } = await w.ok(a.admin, 'POST', '/api/chat/teams', { name: 'l', memberIds: [a.admin] });
+    const { url } = await w.ok(a.admin, 'POST', `/api/chat/conversations/${team.id}/webhooks`, { name: 'L' });
+    const token = url.split('/').pop() as string;
+    await t.pool.query('ALTER TABLE chat_webhooks RENAME TO chat_webhooks_away');
+    try {
+      expect((await post(w, url, '{"text":"x"}')).status).toBe(500);
+    } finally {
+      await t.pool.query('ALTER TABLE chat_webhooks_away RENAME TO chat_webhooks');
+    }
+    expect(errors).toHaveBeenCalled();
+    expect(JSON.stringify(errors.mock.calls)).toContain('/api/chat/hooks/[redacted]');
+    expect(JSON.stringify(errors.mock.calls)).not.toContain(token);
   });
 });

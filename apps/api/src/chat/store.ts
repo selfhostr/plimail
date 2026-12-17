@@ -252,6 +252,11 @@ export async function createTeam(
 
 async function setTeamMembers(db: Database, orgId: string, teamId: string, memberIds: readonly string[]) {
   const ids = [...new Set(memberIds)];
+  // Who leaves the team takes their webhooks with them: their URLs stop posting at once.
+  await sql`
+    DELETE FROM chat_webhooks
+    WHERE org_id = ${orgId}::uuid AND conversation_id = ${teamId}::uuid
+      AND created_by IS NOT NULL AND NOT (created_by = ANY(${ids}::uuid[]))`.execute(db);
   await sql`
     DELETE FROM chat_conversation_members
     WHERE org_id = ${orgId}::uuid AND conversation_id = ${teamId}::uuid
@@ -526,11 +531,22 @@ export type WebhookTarget = { id: string; orgId: string; conversationId: string;
 export async function webhookByToken(db: Database, token: string): Promise<WebhookTarget | null> {
   if (!isWebhookTokenShape(token)) return null;
   const { rows } = await sql<{ id: string; org_id: string; conversation_id: string; name: string }>`
-    UPDATE chat_webhooks SET last_used_at = NOW()
-    WHERE token_hash = ${hashWebhookToken(token)}
-    RETURNING id, org_id, conversation_id, name`.execute(db);
+    SELECT id, org_id, conversation_id, name FROM chat_webhooks
+    WHERE token_hash = ${hashWebhookToken(token)}`.execute(db);
   const r = rows[0];
   return r ? { id: r.id, orgId: r.org_id, conversationId: r.conversation_id, name: r.name } : null;
+}
+
+/** Records a message the webhook posted. */
+export async function touchWebhook(db: Database, id: string): Promise<void> {
+  await sql`UPDATE chat_webhooks SET last_used_at = NOW() WHERE id = ${id}::uuid`.execute(db);
+}
+
+/** A direct message only goes on while both of its people are in it. */
+export async function directIsOpen(db: Database, orgId: string, conversationId: string): Promise<boolean> {
+  const { rows } = await sql<{ n: number }>`SELECT count(*)::int AS n FROM chat_conversation_members
+    WHERE org_id = ${orgId}::uuid AND conversation_id = ${conversationId}::uuid`.execute(db);
+  return (rows[0]?.n ?? 0) >= 2;
 }
 
 // ── Instance admin ─────────────────────────────────────────────────────────────────────────────────────
@@ -615,10 +631,17 @@ export async function adminSetMember(
   }
 }
 
+/** Removes the user from the org, with the webhooks they made there (their URLs stop posting at once). */
 export async function adminRemoveMember(db: Database, orgId: string, userId: string): Promise<boolean> {
-  const { rows } = await sql`DELETE FROM chat_org_members
-    WHERE org_id = ${orgId}::uuid AND user_id = ${userId}::uuid RETURNING user_id`.execute(db);
-  return rows.length > 0;
+  return db.transaction().execute(async (trx) => {
+    const { rows } = await sql`DELETE FROM chat_org_members
+      WHERE org_id = ${orgId}::uuid AND user_id = ${userId}::uuid RETURNING user_id`.execute(trx);
+    if (!rows.length) return false;
+    await sql`DELETE FROM chat_webhooks WHERE org_id = ${orgId}::uuid AND created_by = ${userId}::uuid`.execute(
+      trx,
+    );
+    return true;
+  });
 }
 
 export async function orgMemberUserIds(db: Database, orgId: string): Promise<string[]> {

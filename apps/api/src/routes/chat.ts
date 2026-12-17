@@ -13,6 +13,7 @@ import {
   createTeam,
   createWebhook,
   deleteTeam,
+  directIsOpen,
   findMentions,
   insertMessage,
   listConversationMembers,
@@ -29,6 +30,7 @@ import {
   revokeWebhook,
   TeamExistsError,
   teamOf,
+  touchWebhook,
   updateTeam,
   WebhookLimitError,
   webhookByToken,
@@ -217,6 +219,12 @@ export function registerChatRoutes(api: Api): void {
     const found = await inConversation(c, params.id);
     if (!found) return notFound(c);
     const { orgId } = found.seat;
+    if (found.conversation.kind === 'direct' && !(await directIsOpen(db, orgId, params.id))) {
+      return c.json(
+        { error: 'The other person is no longer in this conversation', code: 'chat_direct_closed' },
+        409,
+      );
+    }
     const userId = c.get('userId');
     const people = await conversationUsernames(db, orgId, params.id);
     const self = await deps.db
@@ -299,17 +307,20 @@ export function registerChatRoutes(api: Api): void {
   api.route(
     ingress,
     async (c, { params, body }) => {
+      // The address's failure budget is spent before the lookup and handed back for a known token, so an address
+      // past its budget reaches no database query at all.
       const failures = `chat-hook-fail:${rateLimitAddress(clientIp(c))}`;
+      const attempt = limiter.consume(failures, WEBHOOK_FAILURE_LIMIT.max, WEBHOOK_FAILURE_LIMIT.windowMs);
+      if (attempt.limited) {
+        refuse(c, 'too many unknown tokens');
+        return tooMany(c, attempt.resetMs, { error: 'Too many requests', code: 'rate_limited' });
+      }
       const target = await webhookByToken(db, params.token);
       if (!target) {
-        const attempt = limiter.consume(failures, WEBHOOK_FAILURE_LIMIT.max, WEBHOOK_FAILURE_LIMIT.windowMs);
-        if (attempt.limited) {
-          refuse(c, 'too many unknown tokens');
-          return tooMany(c, attempt.resetMs, { error: 'Too many requests', code: 'rate_limited' });
-        }
         refuse(c, 'unknown token');
         return c.json({ error: 'Not found' }, 404);
       }
+      limiter.release(failures);
       const rate = limiter.consume(
         `chat-hook:${target.id}`,
         WEBHOOK_RATE_LIMIT.max,
@@ -331,6 +342,7 @@ export function registerChatRoutes(api: Api): void {
         card,
         mentions: [],
       });
+      await touchWebhook(db, target.id);
       tell(deps, await conversationMemberIds(db, target.orgId, target.conversationId), {
         type: 'chat',
         kind: 'message',

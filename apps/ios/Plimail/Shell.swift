@@ -2,7 +2,7 @@ import PlimailKit
 import SwiftUI
 import UIKit
 
-/// What the signed-in shell (the bar of Courrier / Agenda / Contacts) shares with the screens inside it: the
+/// What the signed-in shell (the bar of Courrier / Agenda / Messagerie) shares with the screens inside it: the
 /// scrolling lists tell it they were scrolled down or up, and the bar, the compose button and each screen's own
 /// header follow. docs: ios-mockups/SPEC.md.
 @MainActor @Observable
@@ -172,6 +172,8 @@ struct ShellBar: View {
     let unread: Int
     /// The invitations waiting for an answer, as on the agenda's bell.
     let agendaPending: Int
+    /// The unread messages of the chat.
+    var chatUnread = 0
 
     static let contentHeight: CGFloat = 58
 
@@ -187,7 +189,8 @@ struct ShellBar: View {
         let items = [
             Item(tab: .mail, symbol: "envelope", label: String(localized: "Courrier"), badge: unread),
             Item(tab: .agenda, symbol: "calendar", label: String(localized: "Agenda"), badge: agendaPending),
-            Item(tab: .contacts, symbol: "person.2", label: String(localized: "Contacts"), badge: 0),
+            Item(
+                tab: .chat, symbol: "bubble.left.and.bubble.right", label: String(localized: "Messagerie"), badge: chatUnread),
         ]
         HStack(spacing: 0) {
             ForEach(items) { item in

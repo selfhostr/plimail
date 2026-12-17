@@ -224,8 +224,9 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertEqual(accepts.count, 1)
         done.tap()
 
-        // Contacts: the list by letter, then the collected ones only.
-        tap(app.buttons["tab-contacts"], in: app)
+        // Contacts, behind the icon of Courrier's capsule: the list by letter, then the collected ones only.
+        tap(app.buttons["tab-mail"], in: app)
+        tap(app.buttons["contactsButton"], in: app)
         XCTAssertTrue(app.staticTexts["Camille Durand"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Claire Dubois"].exists, "a name made of first and last name")
         screenshot("12-contacts")
@@ -263,6 +264,7 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Camille Durand"].waitForExistence(timeout: 30), "\"Annuler\" puts it back")
 
         // Settings: the user, the accounts, the signed-in devices.
+        tap(app.buttons["contactsBack"], in: app)
         tap(app.buttons["tab-mail"], in: app)
         openSettings(app)
         XCTAssertTrue(app.buttons["devicesRow"].waitForExistence(timeout: 15))

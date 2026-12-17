@@ -426,6 +426,15 @@ struct SearchCapsule: View {
     let onOpen: () -> Void
     let onBack: () -> Void
     var onSubmit: () -> Void = {}
+    /// A button at the right end while the capsule is at rest (Courrier: the contacts).
+    var trailing: Trailing?
+
+    struct Trailing {
+        let symbol: String
+        let label: String
+        let identifier: String
+        let action: () -> Void
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -483,9 +492,19 @@ struct SearchCapsule: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(prompt)
                 .accessibilityIdentifier(tapIdentifier)
+                if let trailing {
+                    Button(action: trailing.action) {
+                        Image(systemName: trailing.symbol).plimailFont(20)
+                            .foregroundStyle(Color.ink)
+                            .frame(width: 48, height: 48)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(trailing.label)
+                    .accessibilityIdentifier(trailing.identifier)
+                }
             }
         }
-        .padding(.trailing, active ? 0 : 16)
+        .padding(.trailing, active || trailing != nil ? 0 : 16)
         .frame(height: 48)
         .background(Color.surface2, in: RoundedRectangle(cornerRadius: 24))
         .padding(.horizontal, 16)

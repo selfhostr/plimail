@@ -3,11 +3,11 @@ import PlimailPush
 import SwiftUI
 import UIKit
 
-/// The signed-in app: Courrier, Agenda and Contacts under the docked bar of the mockups (`ShellBar`), the composer
+/// The signed-in app: Courrier, Agenda and Messagerie under the docked bar of the mockups (`ShellBar`), the composer
 /// that any screen can open, and the toast. Réglages is reached from the mailboxes menu, Tâches from Réglages.
 struct MainView: View {
     enum Tab: String, Hashable {
-        case mail, agenda, contacts, tasks, settings
+        case mail, agenda, chat, tasks, settings
     }
 
     @State private var store: MailStore
@@ -27,12 +27,14 @@ struct MainView: View {
         ZStack {
             page(.mail) { InboxView() }
             page(.agenda) { AgendaView() }
-            page(.contacts) { ContactsView() }
+            page(.chat) { ChatView() }
         }
         .background(Color.canvas.ignoresSafeArea())
         .overlay(alignment: .bottom) {
             if chrome.barVisible {
-                ShellBar(tab: $tab, unread: chrome.unread, agendaPending: chrome.invitations.count)
+                ShellBar(
+                    tab: $tab, unread: chrome.unread, agendaPending: chrome.invitations.count,
+                    chatUnread: store.chat.totalUnread)
                     .transition(.move(edge: .bottom))
             }
         }
@@ -41,6 +43,11 @@ struct MainView: View {
         .tint(Color.ink)
         .task(id: scenePhase) { await refreshTasksOn() }
         .task(id: store.revision) { await refreshBadges() }
+        // The chat's unread count shows on its tab before the tab is opened.
+        .task(id: scenePhase) {
+            guard scenePhase == .active, store.sample == nil, tab != .chat else { return }
+            await store.chat.refresh()
+        }
         // The server's live updates while the app is on screen: a delete or a read on the computer shows here too.
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
@@ -120,13 +127,13 @@ struct MainView: View {
 
     /// Réglages and Tâches are no longer tabs: a request for them (a widget) shows the mail.
     private func select(_ requested: Tab) {
-        tab = [.mail, .agenda, .contacts].contains(requested) ? requested : .mail
+        tab = [.mail, .agenda, .chat].contains(requested) ? requested : .mail
     }
 
     /// The tab the app was left on; Réglages and Tâches are no longer tabs.
     private static func startTab() -> Tab {
         let tab = Tab(rawValue: UserDefaults.standard.string(forKey: "startTab") ?? "") ?? Tab.mail
-        return [.mail, .agenda, .contacts].contains(tab) ? tab : .mail
+        return [.mail, .agenda, .chat].contains(tab) ? tab : .mail
     }
 
     /// The badges of the bar: the unread messages of the inboxes, the invitations waiting for an answer.

@@ -1,7 +1,7 @@
 import PlimailKit
 import SwiftUI
 
-/// ios-mockups/Contacts.png, the third tab: the title and the search button, the list by letter with the index on
+/// docs/design/mobile/Contacts.dc.html, pushed from the icon at the right of Courrier's search capsule: the title and the search button, the list by letter with the index on
 /// the right, "Nouveau contact". The search (its own line, with the filters "Tous", "Contacts" (entered by the
 /// user) and "Collectés" (from sent mail)) opens from the button. A contact opens on its addresses and
 /// numbers; an address starts a message. Its "…" menu edits it (the creation form, filled in) or deletes it, with
@@ -30,29 +30,29 @@ struct ContactsView: View {
     /// The search and filter `contacts` answers.
     @State private var shown: Key?
     @State private var creating = false
-    @State private var path: [Contact] = []
+    @State private var opened: Contact?
+    @Environment(\.dismiss) private var dismiss
     @State private var searching = false
     @FocusState private var searchFocused: Bool
 
     var body: some View {
-        NavigationStack(path: $path) {
-            VStack(alignment: .leading, spacing: 0) {
-                header
-                list
-            }
-            .background(Color.canvas.ignoresSafeArea())
-            .overlay(alignment: .bottomTrailing) {
-                FloatingButton(
-                    symbol: "plus", title: String(localized: "Nouveau contact"), label: String(localized: "Nouveau contact")
-                ) { creating = true }
-                .accessibilityIdentifier("newContactButton")
-            }
-            .coversShellBar("contacts", !path.isEmpty)
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationTitle("Contacts")
-            .navigationDestination(for: Contact.self) { contact in
-                ContactDetailView(contact: contact, onSaved: replace, onDelete: remove)
-            }
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            list
+        }
+        .background(Color.canvas.ignoresSafeArea())
+        .overlay(alignment: .bottomTrailing) {
+            FloatingButton(
+                symbol: "plus", title: String(localized: "Nouveau contact"), label: String(localized: "Nouveau contact")
+            ) { creating = true }
+            .accessibilityIdentifier("newContactButton")
+        }
+        // Pushed from Courrier's capsule: it covers the bar while it is on screen.
+        .coversShellBarWhileShown("contacts")
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationTitle("Contacts")
+        .navigationDestination(item: $opened) { contact in
+            ContactDetailView(contact: contact, onSaved: replace, onDelete: remove)
         }
         .tint(Color.ink)
         .task(id: Key(query: query, filter: filter)) { await load() }
@@ -72,7 +72,7 @@ struct ContactsView: View {
     /// The contact leaves the list now; the server hears of it once the toast has gone, so "Annuler" has nothing
     /// to put back on the server.
     private func remove(_ contact: Contact) {
-        path.removeAll()
+        opened = nil
         let index = contacts.firstIndex(where: { $0.id == contact.id })
         if index != nil {
             contacts.removeAll { $0.id == contact.id }
@@ -108,6 +108,21 @@ struct ContactsView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if !searching {
+                HStack(spacing: 0) {
+                    Button { dismiss() } label: {
+                        Image(systemName: "chevron.left").plimailFont(20, weight: .medium)
+                            .foregroundStyle(Color.ink)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Retour")
+                    .accessibilityIdentifier("contactsBack")
+                    ScreenTitle(text: String(localized: "Contacts"), identifier: "contactsTitle", size: 24)
+                }
+                .padding(.leading, 8)
+                .padding(.top, 4)
+            }
             SearchCapsule(
                 prompt: searching ? searchPrompt : String(localized: "Rechercher dans les contacts"), hasMenu: false,
                 tapIdentifier: "contactSearchButton",
@@ -158,8 +173,8 @@ struct ContactsView: View {
                     ForEach(Array(group.contacts.enumerated()), id: \.element.id) { index, contact in
                         // A tap rather than a link: no disclosure chevron, the row drawn as in the mockup.
                         ContactRow(contact: contact, alternate: index.isMultiple(of: 2), last: index == group.contacts.count - 1)
-                            .onTapGesture { path.append(contact) }
-                            .accessibilityAction(named: Text("Ouvrir")) { path.append(contact) }
+                            .onTapGesture { opened = contact }
+                            .accessibilityAction(named: Text("Ouvrir")) { opened = contact }
                             .listRowStyle()
                     }
                 }

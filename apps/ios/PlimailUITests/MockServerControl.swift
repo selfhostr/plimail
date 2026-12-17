@@ -23,6 +23,9 @@ enum MockServerControl {
         return call("agenda?" + query.joined(separator: "&"))
     }
 
+    /// Takes the user out of the chat's organisation (until the next `reset`).
+    static func leaveChatOrganisation() -> Bool { call("chat?org=none") }
+
     /// What the mock holds now: the ids left in the first account's inbox, and the user's preferences.
     static func state() -> (inbox: [String], prefs: [String: Any])? {
         guard let url = URL(string: "\(url)/__mock/state") else { return nil }

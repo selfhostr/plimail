@@ -1074,6 +1074,7 @@ export const t = defineStrings('shell', {
       ai: 'Assistant IA',
       health: 'Santé',
       audit: "Journal d'audit",
+      chat: 'Organisations',
     },
   },
   groups: { display: 'Affichage', reading: 'Lecture', sending: 'Envoi' },

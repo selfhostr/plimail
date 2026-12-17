@@ -13,6 +13,7 @@ import { Announcer } from '../a11y/Announcer.tsx';
 import {
   AssistantDock,
   CalendarNav,
+  ChatNav,
   ContactsNav,
   OAuthResultNotice,
   ReminderToasts,
@@ -56,7 +57,11 @@ import { Upcoming } from './Upcoming.tsx';
 
 export function appOf(pathname: string): AppId {
   const first = pathname.split('/')[1];
-  return first === 'calendar' || first === 'contacts' || first === 'tasks' || first === 'settings'
+  return first === 'calendar' ||
+    first === 'contacts' ||
+    first === 'tasks' ||
+    first === 'chat' ||
+    first === 'settings'
     ? first
     : 'mail';
 }
@@ -204,6 +209,11 @@ export function Shell() {
           {app === 'tasks' && (
             <Suspense fallback={null}>
               <TasksNav />
+            </Suspense>
+          )}
+          {app === 'chat' && (
+            <Suspense fallback={null}>
+              <ChatNav />
             </Suspense>
           )}
           {action && (

@@ -31,6 +31,7 @@ Every route has a `## <route id>` heading in its spec and one entry in the contr
 | [api/tasks.md](api/tasks.md)                   | `api/tasks.ts`          | `/api/tasks`: CalDAV task lists (new, no old route)                                  | V1.1       |
 | [api/categories.md](api/categories.md)         | `api/categories.ts`     | `/api/categories`: category sources, Recategorize                                    | V1.1       |
 | [api/ai.md](api/ai.md)                         | `api/ai.ts`             | `/api/ai/settings`, `/api/ai/run`: the assistant of the new frontend, off by default | new        |
+| [api/chat.md](api/chat.md)                     | `api/chat.ts`           | `/api/chat`, `/api/admin/chat`: team chat of an organisation (new, no old route)     | new        |
 | [api/v1-1-empty.md](api/v1-1-empty.md)         | `api/v1-1-empty.ts`     | routes of V1.1 and removed features the frontend still calls                         | V1.1-empty |
 | [ws.md](ws.md)                                 | `ws.ts`                 | the `/ws` socket and its events                                                      | V1         |
 | [invariants.md](invariants.md)                 | none                    | rules the engine and API must hold                                                   | V1         |

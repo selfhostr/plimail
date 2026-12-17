@@ -240,6 +240,12 @@ export class WsHub {
     }
   }
 
+  /** Whether the user holds an open socket on this process (the chat's presence dot). */
+  isOnline(userId: string): boolean {
+    for (const c of this.clients) if (c.userId === userId && c.ws.readyState === c.ws.OPEN) return true;
+    return false;
+  }
+
   /** Logout (`Unauthorized`) or lock (`Locked`): the sockets of one session, on the next tick. */
   closeSession(sessionId: string, reason: 'Unauthorized' | 'Locked'): void {
     setImmediate(() => {

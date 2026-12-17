@@ -52,6 +52,10 @@ export const API_TOKEN_ALLOWLIST: Readonly<Record<string, AllowlistEntry>> = Obj
   'mailSend.send': { scope: 'mail:send', refuse: plainSend },
   'mailSend.sendStatus': { scope: 'mail:send' },
   'mailSend.cancelSend': { scope: 'mail:send' },
+
+  // No other chat route: the token is not what authenticates here (the secret in the URL is), and the token's
+  // user is never read. Listed so a monitoring tool that sends its token everywhere is not refused.
+  'chat.webhookIngress': { scope: null },
 });
 
 export const API_TOKEN_NOT_ALLOWED = 'token_not_allowed';

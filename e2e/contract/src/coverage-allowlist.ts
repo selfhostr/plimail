@@ -53,6 +53,12 @@ const justified: readonly Exemption[] = [
       'a screen-locked session: the run never locks its own session (apps/api routes/oauth.test.ts covers it)',
   },
   {
+    route: 'chat.send',
+    want: 409,
+    reason:
+      'a direct message whose other member left the org: the run removes members only after the chat routes (apps/api routes/chat.test.ts covers it)',
+  },
+  {
     route: 'mail.muteThread',
     want: 409,
     reason:

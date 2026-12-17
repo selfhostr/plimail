@@ -1,0 +1,363 @@
+// chat.* (specs/api/chat.md): the team chat of the caller's organisation. Every handler reads the caller's org
+// from the database first (`seatOf`) and passes it to every query of chat/store.ts; a conversation is reached
+// only through the caller's membership (`conversationOf`). What is not the caller's answers the same 404 as
+// what does not exist. Nothing here touches the mail engine: a chat error stays a chat error.
+import { type ChatCard, chatRoutes, type WsServerEvent } from '@plimail/contract';
+import type { Context } from 'hono';
+import { clientIp, tooMany } from '../auth/http.ts';
+import { rateLimitAddress } from '../auth/limits.ts';
+import {
+  conversationMemberIds,
+  conversationOf,
+  conversationUsernames,
+  createTeam,
+  createWebhook,
+  deleteTeam,
+  directIsOpen,
+  findMentions,
+  insertMessage,
+  listConversationMembers,
+  listConversations,
+  listMessages,
+  listOrgMembers,
+  listTeams,
+  listWebhooks,
+  markRead,
+  type OrgSeat,
+  openDirect,
+  orgMemberIds,
+  orgOf,
+  revokeWebhook,
+  TeamExistsError,
+  teamOf,
+  touchWebhook,
+  updateTeam,
+  WebhookLimitError,
+  webhookByToken,
+} from '../chat/store.ts';
+import type { AppDeps, AppEnv } from '../env.ts';
+import type { Api } from '../route.ts';
+
+export const CHAT_NOT_FOUND = 'chat_not_found';
+export const CHAT_ADMIN_REQUIRED = 'chat_admin_required';
+export const MESSAGES_DEFAULT = 50;
+export const MESSAGES_MAX = 100;
+/** Unknown webhook tokens one address may send per window before 429. */
+export const WEBHOOK_FAILURE_LIMIT = { max: 30, windowMs: 15 * 60 * 1000 };
+/** Messages one webhook may post per window. */
+export const WEBHOOK_RATE_LIMIT = { max: 30, windowMs: 60 * 1000 };
+
+type Ctx = Context<AppEnv>;
+
+const notFound = (c: Ctx) => c.json({ error: 'Not found', code: CHAT_NOT_FOUND }, 404);
+const adminRequired = (c: Ctx) =>
+  c.json({ error: 'Organisation admin required', code: CHAT_ADMIN_REQUIRED }, 403);
+
+/** Sends one event to each user; a failure to send never fails the request. */
+function tell(deps: AppDeps, userIds: Iterable<string>, event: WsServerEvent): void {
+  for (const id of new Set(userIds)) {
+    try {
+      deps.hub.send(id, event);
+    } catch (err) {
+      deps.log.warn({ err, type: event.type }, 'chat event not sent');
+    }
+  }
+}
+
+export function tellConversations(deps: AppDeps, userIds: Iterable<string>): void {
+  tell(deps, userIds, { type: 'chat', kind: 'conversations' });
+}
+
+export function registerChatRoutes(api: Api): void {
+  const { deps } = api;
+  const { db } = deps;
+  const online = (userId: string) => deps.hub.isOnline(userId);
+  const [
+    me,
+    members,
+    conversations,
+    teams,
+    createTeamRoute,
+    updateTeamRoute,
+    deleteTeamRoute,
+    openDirectRoute,
+    conversationMembers,
+    messages,
+    send,
+    read,
+    webhooks,
+    createWebhookRoute,
+    revokeWebhookRoute,
+    ingress,
+  ] = chatRoutes;
+
+  const seatOf = (c: Ctx): Promise<OrgSeat | null> => orgOf(db, c.get('userId'));
+
+  /** The caller's org and one of their conversations, or null (then the route answers 404). */
+  async function inConversation(c: Ctx, id: string) {
+    const seat = await seatOf(c);
+    if (!seat) return null;
+    const conversation = await conversationOf(db, seat.orgId, c.get('userId'), id);
+    return conversation ? { seat, conversation } : null;
+  }
+
+  api.route(me, async (c) => {
+    const seat = await seatOf(c);
+    return c.json(
+      {
+        org: seat ? { id: seat.orgId, name: seat.orgName } : null,
+        role: seat?.role ?? null,
+        userId: c.get('userId'),
+      },
+      200,
+    );
+  });
+
+  api.route(members, async (c) => {
+    const seat = await seatOf(c);
+    if (!seat) return notFound(c);
+    return c.json({ members: await listOrgMembers(db, seat.orgId, online) }, 200);
+  });
+
+  api.route(conversations, async (c) => {
+    const seat = await seatOf(c);
+    if (!seat) return notFound(c);
+    return c.json({ conversations: await listConversations(db, seat.orgId, c.get('userId'), online) }, 200);
+  });
+
+  api.route(teams, async (c) => {
+    const seat = await seatOf(c);
+    if (!seat) return notFound(c);
+    if (seat.role !== 'admin') return adminRequired(c);
+    return c.json({ teams: await listTeams(db, seat.orgId) }, 200);
+  });
+
+  /** Every id is a member of the org. */
+  const allInOrg = async (orgId: string, ids: readonly string[]) =>
+    (await orgMemberIds(db, orgId, ids)).size === new Set(ids.map((i) => i.toLowerCase())).size;
+
+  api.route(createTeamRoute, async (c, { body }) => {
+    const seat = await seatOf(c);
+    if (!seat) return notFound(c);
+    if (seat.role !== 'admin') return adminRequired(c);
+    const ids = body.memberIds.map((i) => i.toLowerCase());
+    if (!(await allInOrg(seat.orgId, ids))) return notFound(c);
+    try {
+      const team = await createTeam(db, seat.orgId, c.get('userId'), body.name, ids);
+      tellConversations(deps, team.memberIds);
+      return c.json({ team }, 201);
+    } catch (err) {
+      if (err instanceof TeamExistsError) return teamExists(c);
+      throw err;
+    }
+  });
+
+  const teamExists = (c: Ctx) =>
+    c.json({ error: 'A team with this name already exists', code: 'chat_team_exists' }, 409);
+
+  api.route(updateTeamRoute, async (c, { params, body }) => {
+    const seat = await seatOf(c);
+    if (!seat) return notFound(c);
+    if (seat.role !== 'admin') return adminRequired(c);
+    const before = await teamOf(db, seat.orgId, params.id);
+    if (!before) return notFound(c);
+    const ids = body.memberIds?.map((i) => i.toLowerCase());
+    if (ids && !(await allInOrg(seat.orgId, ids))) return notFound(c);
+    try {
+      await updateTeam(db, seat.orgId, before.id, { name: body.name, memberIds: ids });
+    } catch (err) {
+      if (err instanceof TeamExistsError) return teamExists(c);
+      throw err;
+    }
+    const team = await teamOf(db, seat.orgId, before.id);
+    if (!team) return notFound(c);
+    tellConversations(deps, [...before.memberIds, ...team.memberIds]);
+    return c.json({ team }, 200);
+  });
+
+  api.route(deleteTeamRoute, async (c, { params }) => {
+    const seat = await seatOf(c);
+    if (!seat) return notFound(c);
+    if (seat.role !== 'admin') return adminRequired(c);
+    const team = await teamOf(db, seat.orgId, params.id);
+    if (!team || !(await deleteTeam(db, seat.orgId, team.id))) return notFound(c);
+    tellConversations(deps, team.memberIds);
+    return c.json({ ok: true as const }, 200);
+  });
+
+  api.route(openDirectRoute, async (c, { body }) => {
+    const seat = await seatOf(c);
+    if (!seat) return notFound(c);
+    const userId = c.get('userId');
+    const other = body.userId.toLowerCase();
+    if (other === userId.toLowerCase()) {
+      return c.json({ error: 'Cannot open a conversation with yourself' }, 400);
+    }
+    if (!(await allInOrg(seat.orgId, [other]))) return notFound(c);
+    const id = await openDirect(db, seat.orgId, userId, other);
+    const [conversation] = await listConversations(db, seat.orgId, userId, online, id);
+    if (!conversation) return notFound(c);
+    tellConversations(deps, [userId, other]);
+    return c.json({ conversation }, 200);
+  });
+
+  api.route(conversationMembers, async (c, { params }) => {
+    const found = await inConversation(c, params.id);
+    if (!found) return notFound(c);
+    return c.json({ members: await listConversationMembers(db, found.seat.orgId, params.id, online) }, 200);
+  });
+
+  api.route(messages, async (c, { params, query }) => {
+    const found = await inConversation(c, params.id);
+    if (!found) return notFound(c);
+    const limit =
+      query.limit === undefined ? MESSAGES_DEFAULT : Math.min(Math.max(Number(query.limit), 1), MESSAGES_MAX);
+    return c.json(await listMessages(db, found.seat.orgId, params.id, query.before, limit), 200);
+  });
+
+  api.route(send, async (c, { params, body }) => {
+    const found = await inConversation(c, params.id);
+    if (!found) return notFound(c);
+    const { orgId } = found.seat;
+    if (found.conversation.kind === 'direct' && !(await directIsOpen(db, orgId, params.id))) {
+      return c.json(
+        { error: 'The other person is no longer in this conversation', code: 'chat_direct_closed' },
+        409,
+      );
+    }
+    const userId = c.get('userId');
+    const people = await conversationUsernames(db, orgId, params.id);
+    const self = await deps.db
+      .selectFrom('users')
+      .select(['username', 'display_name'])
+      .where('id', '=', userId)
+      .executeTakeFirst();
+    const message = await insertMessage(db, orgId, params.id, {
+      authorId: userId,
+      authorName: self?.display_name || self?.username || '',
+      webhookId: null,
+      text: body.text,
+      card: null,
+      mentions: findMentions(body.text, people),
+    });
+    tell(
+      deps,
+      people.map((p) => p.id),
+      { type: 'chat', kind: 'message', conversationId: params.id, message },
+    );
+    return c.json({ message }, 201);
+  });
+
+  api.route(read, async (c, { params, body }) => {
+    const found = await inConversation(c, params.id);
+    if (!found) return notFound(c);
+    const userId = c.get('userId');
+    const seq = await markRead(db, found.seat.orgId, params.id, userId, body.seq);
+    tell(deps, [userId], { type: 'chat', kind: 'read', conversationId: params.id, seq });
+    return c.json({ ok: true as const }, 200);
+  });
+
+  /** A team the caller is a member of (webhooks exist for teams only). */
+  async function inTeam(c: Ctx, id: string) {
+    const found = await inConversation(c, id);
+    return found?.conversation.kind === 'team' ? found : null;
+  }
+
+  api.route(webhooks, async (c, { params }) => {
+    const found = await inTeam(c, params.id);
+    if (!found) return notFound(c);
+    return c.json({ webhooks: await listWebhooks(db, found.seat.orgId, params.id) }, 200);
+  });
+
+  api.route(createWebhookRoute, async (c, { params, body }) => {
+    const found = await inTeam(c, params.id);
+    if (!found) return notFound(c);
+    try {
+      const { webhook, token } = await createWebhook(
+        db,
+        found.seat.orgId,
+        params.id,
+        c.get('userId'),
+        body.name,
+      );
+      const base = deps.config.appUrl ?? new URL(c.req.url).origin;
+      deps.log.info({ webhookId: webhook.id, conversationId: params.id }, 'chat webhook created');
+      return c.json({ webhook, url: `${base}/api/chat/hooks/${token}` }, 201);
+    } catch (err) {
+      if (err instanceof WebhookLimitError) {
+        return c.json({ error: 'Too many webhooks', code: 'chat_webhook_limit' }, 409);
+      }
+      throw err;
+    }
+  });
+
+  api.route(revokeWebhookRoute, async (c, { params }) => {
+    const found = await inTeam(c, params.id);
+    if (!found) return notFound(c);
+    if (!(await revokeWebhook(db, found.seat.orgId, params.id, params.webhookId))) return notFound(c);
+    deps.log.info({ webhookId: params.webhookId, conversationId: params.id }, 'chat webhook revoked');
+    return c.json({ ok: true as const }, 200);
+  });
+
+  // The ingress: no session, the token in the URL is the credential. Never log the token or the body.
+  const limiter = deps.auth.limiter;
+  const refuse = (c: Ctx, reason: string, extra: Record<string, unknown> = {}) =>
+    deps.log.warn({ reason, ip: clientIp(c), ...extra }, 'chat webhook refused');
+
+  api.route(
+    ingress,
+    async (c, { params, body }) => {
+      // The address's failure budget is spent before the lookup and handed back for a known token, so an address
+      // past its budget reaches no database query at all.
+      const failures = `chat-hook-fail:${rateLimitAddress(clientIp(c))}`;
+      const attempt = limiter.consume(failures, WEBHOOK_FAILURE_LIMIT.max, WEBHOOK_FAILURE_LIMIT.windowMs);
+      if (attempt.limited) {
+        refuse(c, 'too many unknown tokens');
+        return tooMany(c, attempt.resetMs, { error: 'Too many requests', code: 'rate_limited' });
+      }
+      const target = await webhookByToken(db, params.token);
+      if (!target) {
+        refuse(c, 'unknown token');
+        return c.json({ error: 'Not found' }, 404);
+      }
+      limiter.release(failures);
+      const rate = limiter.consume(
+        `chat-hook:${target.id}`,
+        WEBHOOK_RATE_LIMIT.max,
+        WEBHOOK_RATE_LIMIT.windowMs,
+      );
+      if (rate.limited) {
+        refuse(c, 'rate limited', { webhookId: target.id });
+        return tooMany(c, rate.resetMs, { error: 'Too many requests', code: 'rate_limited' });
+      }
+      const card: ChatCard | null =
+        body.title !== undefined || body.status !== undefined || body.fields?.length
+          ? { title: body.title ?? null, status: body.status ?? null, fields: body.fields ?? [] }
+          : null;
+      const message = await insertMessage(db, target.orgId, target.conversationId, {
+        authorId: null,
+        authorName: target.name,
+        webhookId: target.id,
+        text: body.text,
+        card,
+        mentions: [],
+      });
+      await touchWebhook(db, target.id);
+      tell(deps, await conversationMemberIds(db, target.orgId, target.conversationId), {
+        type: 'chat',
+        kind: 'message',
+        conversationId: target.conversationId,
+        message,
+      });
+      return c.json({ ok: true as const, id: message.id }, 201);
+    },
+    {
+      onInvalid: (c, part, error) => {
+        refuse(c, `invalid ${part}`);
+        const issue = error.issues[0];
+        const where = issue?.path.length ? `${issue.path.join('.')}: ` : '';
+        return c.json({ error: `Invalid ${part}: ${where}${issue?.message ?? ''}` }, 400);
+      },
+    },
+  );
+}

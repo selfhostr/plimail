@@ -122,6 +122,7 @@ export const part3: Pick<
       ai: 'KI-Assistent',
       health: 'Zustand',
       audit: 'Protokoll',
+      chat: 'Organisationen',
     },
   },
   groups: { display: 'Anzeige', reading: 'Lesen', sending: 'Senden' },

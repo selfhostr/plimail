@@ -75,6 +75,11 @@
   display: none;
 }
 
+/* Discussions makes five apps: the name has no room left either. */
+.bar:has([data-crowded]) .name {
+  display: none;
+}
+
 /* Very narrow: the initial alone. */
 @container (max-width: 200px) {
   .name {

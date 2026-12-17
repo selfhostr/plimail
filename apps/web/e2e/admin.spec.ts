@@ -119,7 +119,7 @@ for (const theme of themes) {
     mkdirSync(outDir, { recursive: true });
     await open(page, 'users', 'Utilisateurs', theme);
     await expect(page.getByRole('dialog', { name: 'Utilisateurs' })).toBeVisible();
-    await expect(adminNav(page).getByRole('link')).toHaveCount(8);
+    await expect(adminNav(page).getByRole('link')).toHaveCount(9);
     await page.screenshot({ path: join(outDir, `settings-group-${theme}.png`) });
     await page.goto('/admin/audit');
     await expect(page).toHaveURL(/\/settings\/admin\/audit$/);

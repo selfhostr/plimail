@@ -91,6 +91,8 @@ export const ATTACHMENT_UPLOAD_BYTES = 26_214_400;
 const IMAGE_UPLOAD = /^\/api\/signature-images\/?$/;
 export const IMAGE_UPLOAD_BYTES = 5 * MB;
 export const DEFAULT_BODY_BYTES = 1 * MB;
+/** A chat webhook posts one short message (specs/api/chat.md#chatwebhookingress). */
+export const CHAT_WEBHOOK_BODY_BYTES = 64 * 1024;
 /** A .vcf import (`addressBooks.importContacts`) carries a whole address book, photos included. */
 const VCF_IMPORT = /^\/api\/address-books\/[^/]+\/import\/?$/;
 export const VCF_IMPORT_BYTES = 6 * MB;
@@ -135,6 +137,10 @@ export function bodyLimits(): MiddlewareHandler<AppEnv> {
     maxSize: MAIL_IMPORT_BYTES,
     onError: (c) => c.json({ error: 'The batch may be at most 35 MB: send fewer or smaller messages' }, 413),
   });
+  const chatHook = bodyLimit({
+    maxSize: CHAT_WEBHOOK_BODY_BYTES,
+    onError: (c) => c.json({ error: 'Request too large' }, 413),
+  });
   const icsImport = bodyLimit({
     maxSize: ICS_IMPORT_BYTES,
     onError: (c) => c.json({ error: 'The file may be at most 5 MB' }, 413),
@@ -167,6 +173,7 @@ export function bodyLimits(): MiddlewareHandler<AppEnv> {
       if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);
       return next();
     }
+    if (CHAT_WEBHOOK_INGRESS.test(c.req.path) && c.req.method === 'POST') return chatHook(c, next);
     return small(c, next);
   };
 }
@@ -180,6 +187,13 @@ const CSRF_SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
 const DEVICE_LOGIN = /^\/api\/auth\/device-login(?:\/enrollment\/(?:setup|enable))?\/?$/;
 
 /**
+ * `chat.webhookIngress` (specs/api/chat.md#chatwebhookingress) is called by monitoring tools, not by a browser
+ * page: the secret token in its URL is the credential, and it reads no session, so a forged cross-site POST
+ * gains nothing it could not do with the URL itself.
+ */
+export const CHAT_WEBHOOK_INGRESS = /^\/api\/chat\/hooks\/[^/]+$/;
+
+/**
  * A mutating /api request must carry X-Requested-With (any value), which a cross-site form cannot set. Not
  * needed with a device or API token: a browser never attaches `Authorization: Bearer` on its own (a cross-site
  * page would need a CORS preflight the server refuses), so the header proves the caller holds the token.
@@ -189,6 +203,7 @@ export function csrfGuard(refusals: RefusalLog): MiddlewareHandler<AppEnv> {
     if (CSRF_SAFE.has(c.req.method) || c.req.header('x-requested-with')) return next();
     const session = c.get('session');
     if (session.deviceId || session.apiToken || DEVICE_LOGIN.test(c.req.path)) return next();
+    if (CHAT_WEBHOOK_INGRESS.test(c.req.path) && c.req.method === 'POST') return next();
     // A refusal otherwise leaves no trace. The auth routes of `logAuthRefusals` log their own (once).
     if (!AUTH_REFUSALS_LOGGED.test(c.req.path)) refusals.warn(c, 403, undefined, 'csrf header missing');
     return c.json({ error: 'Missing required X-Requested-With header' }, 403);
@@ -208,7 +223,13 @@ export const LOCK_ALLOWED = new Set([
 const SESSIONLESS = /^\/api\/s\/[^/]+\/(?:meta|open|reply)$/;
 
 export const screenLockGate: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (c.get('session').data.locked && !LOCK_ALLOWED.has(c.req.path) && !SESSIONLESS.test(c.req.path)) {
+  const path = c.req.path;
+  if (
+    c.get('session').data.locked &&
+    !LOCK_ALLOWED.has(path) &&
+    !SESSIONLESS.test(path) &&
+    !CHAT_WEBHOOK_INGRESS.test(path)
+  ) {
     return c.json({ error: 'Locked', locked: true }, 423);
   }
   return next();
@@ -216,17 +237,22 @@ export const screenLockGate: MiddlewareHandler<AppEnv> = async (c, next) => {
 
 export const notFound: NotFoundHandler<AppEnv> = (c) => c.json({ error: 'Not found' }, 404);
 
+/** A request path as it may be logged: the secret of a chat webhook URL never reaches a log. */
+export function loggedPath(path: string): string {
+  return path.replace(/^(\/api\/chat\/hooks\/)[^/]+/, '$1[redacted]');
+}
+
 export function errorHandler(log: Logger): ErrorHandler<AppEnv> {
   return (err, c) => {
     if (err instanceof HTTPException && err.status < 500) {
       return c.json({ error: err.message || 'Bad request' }, err.status);
     }
     if (err instanceof BcryptBusyError) {
-      log.warn({ method: c.req.method, path: c.req.path }, 'password hashing is saturated');
+      log.warn({ method: c.req.method, path: loggedPath(c.req.path) }, 'password hashing is saturated');
       c.header('Retry-After', '5');
       return c.json({ error: 'Too many requests, try again shortly' }, 429);
     }
-    log.error({ err, method: c.req.method, path: c.req.path }, 'unhandled route error');
+    log.error({ err, method: c.req.method, path: loggedPath(c.req.path) }, 'unhandled route error');
     return c.json({ error: 'Internal server error' }, 500);
   };
 }

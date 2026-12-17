@@ -61,6 +61,9 @@ still leaves the tokens: they are listed beside them and revoked one by one.
 Any valid token, whatever its scopes, may call `apiTokens.self` and `system.version`. Not `system.health`: an
 admin's token would read every account's health there; monitors have `HEALTH_TOKEN`.
 
+No team chat route takes a token (specs/api/chat.md), except `chat.webhookIngress`, which any valid token passes
+because the token plays no part there: the secret in its URL is the credential, and the token's user is never read.
+
 `mailSend.send` from a token sends only what the request holds: a body with `draft`, `forwardedMessages`,
 `forwardedAttachments` or `uploadedAttachments` answers `403 { error, code: "token_field_refused" }` (a draft
 would be expunged after the send, and attaching another message would read mail without `mail:read`).

@@ -1,0 +1,370 @@
+import type { HttpClient } from '../http.ts';
+import { invitedUser, NO_ID, stored } from './helpers.ts';
+import { type Ctx, defineFixtures, type FixtureCase } from './types.ts';
+
+/**
+ * Fixtures of the team chat (specs/api/chat.md): new routes, the old backend has none. Order of the run: the
+ * reads find the admin in no org (404), then the write phase makes the org (chatAdmin.* runs before chat.*), puts
+ * the admin in it as an org admin and an invited user as a member, and walks the chat routes; the destroy phase
+ * removes the member and deletes the org.
+ */
+const NEW = 'new route (team chat v1): the old backend has none';
+
+const orgId = (ctx: Ctx) => stored<string>(ctx, 'chat:org');
+const teamId = (ctx: Ctx) => stored<string>(ctx, 'chat:team');
+
+/** The invited user, a plain member of the run's org. */
+async function member(ctx: Ctx): Promise<{ id: string; client: HttpClient }> {
+  const user = await invitedUser(ctx, 'chatmember');
+  if (!ctx.store.has('chat:member-in')) {
+    const res = await ctx.http.request('PUT', `/api/admin/chat/orgs/${orgId(ctx)}/members/${user.id}`, {
+      json: { role: 'member' },
+    });
+    if (res.status !== 200) throw new Error(`chat member answered ${res.status}`);
+    ctx.store.set('chat:member-in', true);
+  }
+  return { id: String(user.id), client: user.client };
+}
+const asMember = async (ctx: Ctx) => (await member(ctx)).client;
+const asOutsider = async (ctx: Ctx) => (await invitedUser(ctx, 'chatoutsider')).client;
+
+/** A team made on the side (for a delete, a name clash or the webhook limit). */
+async function sideTeam(ctx: Ctx, name: string): Promise<string> {
+  const res = await ctx.http.post('/api/chat/teams', {
+    name: `${name}-${ctx.runId}`,
+    memberIds: [String(ctx.admin.id)],
+  });
+  if (res.status !== 201) throw new Error(`side team ${name} answered ${res.status}`);
+  return (res.body as { team: { id: string } }).team.id;
+}
+
+const w = <T extends FixtureCase>(c: T): T => ({ phase: 'write', legacySkip: NEW, ...c });
+const notAdmin = (params?: (ctx: Ctx) => Record<string, string>, body?: object): FixtureCase =>
+  w({
+    name: 'not an instance admin',
+    client: asOutsider,
+    ...(params ? { params } : {}),
+    ...(body ? { body } : {}),
+    expectStatus: 403,
+  });
+const malformed = (body?: object, extra: Record<string, string> = {}): FixtureCase =>
+  w({
+    name: 'malformed id',
+    params: { id: 'not-an-id', ...extra },
+    ...(body ? { body } : {}),
+    invalidInput: true,
+    expectStatus: 400,
+  });
+const unknown = (body?: object, extra: Record<string, string> = {}): FixtureCase =>
+  w({ name: 'unknown id', params: { id: NO_ID, ...extra }, ...(body ? { body } : {}), expectStatus: 404 });
+
+export default defineFixtures({
+  // ── Instance admin ──
+  'chatAdmin.listOrgs': [
+    { name: 'ok', legacySkip: NEW },
+    { name: 'not an instance admin', client: asOutsider, expectStatus: 403, legacySkip: NEW },
+  ],
+  'chatAdmin.createOrg': [
+    w({
+      name: 'ok',
+      body: (ctx) => ({ name: `Contract ${ctx.runId}` }),
+      after: (ctx, body) => {
+        ctx.store.set('chat:org', (body as { org: { id: string } }).org.id);
+      },
+    }),
+    w({ name: 'empty name', body: { name: '  ' }, invalidInput: true, expectStatus: 400 }),
+    notAdmin(undefined, { name: 'x' }),
+  ],
+  'chatAdmin.updateOrg': [
+    w({
+      name: 'ok',
+      params: (ctx) => ({ id: orgId(ctx) }),
+      body: (ctx) => ({ name: `Contract org ${ctx.runId}` }),
+    }),
+    malformed({ name: 'x' }),
+    unknown({ name: 'x' }),
+    notAdmin((ctx) => ({ id: orgId(ctx) }), { name: 'x' }),
+  ],
+  'chatAdmin.setMember': [
+    w({
+      name: 'the admin as org admin',
+      params: (ctx) => ({ id: orgId(ctx), userId: String(ctx.admin.id) }),
+      body: { role: 'admin' },
+    }),
+    w({
+      name: 'already in another org',
+      before: async (ctx) => {
+        const other = await ctx.http.post('/api/admin/chat/orgs', { name: `Other ${ctx.runId}` });
+        const otherId = (other.body as { org: { id: string } }).org.id;
+        ctx.store.set('chat:other-org', otherId);
+        await member(ctx);
+      },
+      params: async (ctx) => ({ id: stored<string>(ctx, 'chat:other-org'), userId: (await member(ctx)).id }),
+      body: { role: 'member' },
+      expectStatus: 409,
+      after: async (ctx) => {
+        await ctx.http.request('DELETE', `/api/admin/chat/orgs/${stored<string>(ctx, 'chat:other-org')}`);
+      },
+    }),
+    w({
+      name: 'invalid role',
+      params: (ctx) => ({ id: orgId(ctx), userId: NO_ID }),
+      body: { role: 'owner' },
+      invalidInput: true,
+      expectStatus: 400,
+    }),
+    w({
+      name: 'unknown user',
+      params: (ctx) => ({ id: orgId(ctx), userId: NO_ID }),
+      body: { role: 'member' },
+      expectStatus: 404,
+    }),
+    notAdmin((ctx) => ({ id: orgId(ctx), userId: NO_ID }), { role: 'member' }),
+  ],
+  'chatAdmin.listMembers': [
+    w({ name: 'ok', params: (ctx) => ({ id: orgId(ctx) }) }),
+    malformed(),
+    unknown(),
+    notAdmin((ctx) => ({ id: orgId(ctx) })),
+  ],
+  'chatAdmin.removeMember': [
+    // Write phase (chatAdmin.deleteOrg, a destroy, runs before this route's destroy cases would): a user put in
+    // the org for this case only.
+    w({
+      name: 'ok',
+      before: async (ctx) => {
+        const user = await invitedUser(ctx, 'chatleaver');
+        await ctx.http.request('PUT', `/api/admin/chat/orgs/${orgId(ctx)}/members/${user.id}`, {
+          json: { role: 'member' },
+        });
+      },
+      params: async (ctx) => ({ id: orgId(ctx), userId: String((await invitedUser(ctx, 'chatleaver')).id) }),
+    }),
+    malformed(undefined, { userId: NO_ID }),
+    w({ name: 'not a member', params: (ctx) => ({ id: orgId(ctx), userId: NO_ID }), expectStatus: 404 }),
+    notAdmin(() => ({ id: NO_ID, userId: NO_ID })),
+  ],
+  'chatAdmin.deleteOrg': [
+    {
+      name: 'malformed id',
+      params: { id: 'not-an-id' },
+      invalidInput: true,
+      expectStatus: 400,
+      legacySkip: NEW,
+    },
+    { name: 'unknown id', params: { id: NO_ID }, expectStatus: 404, legacySkip: NEW },
+    {
+      name: 'not an instance admin',
+      client: asOutsider,
+      params: { id: NO_ID },
+      expectStatus: 403,
+      legacySkip: NEW,
+    },
+    { name: 'ok', params: (ctx) => ({ id: orgId(ctx) }), legacySkip: NEW },
+  ],
+
+  // ── Chat (read phase: the admin is in no org yet) ──
+  'chat.me': [{ name: 'in no org', legacySkip: NEW }, w({ name: 'in the org' })],
+  'chat.members': [{ name: 'in no org', expectStatus: 404, legacySkip: NEW }, w({ name: 'ok' })],
+  'chat.conversations': [{ name: 'in no org', expectStatus: 404, legacySkip: NEW }, w({ name: 'ok' })],
+  'chat.teams': [
+    { name: 'in no org', expectStatus: 404, legacySkip: NEW },
+    w({ name: 'ok' }),
+    w({ name: 'not an org admin', client: asMember, expectStatus: 403 }),
+  ],
+
+  // ── Chat (write phase, after chatAdmin.*) ──
+  'chat.createTeam': [
+    w({
+      name: 'ok',
+      body: async (ctx) => ({
+        name: `#support-${ctx.runId}`,
+        memberIds: [String(ctx.admin.id), (await member(ctx)).id],
+      }),
+      after: (ctx, body) => {
+        ctx.store.set('chat:team', (body as { team: { id: string } }).team.id);
+      },
+    }),
+    w({
+      name: 'same name',
+      body: (ctx) => ({ name: `Support-${ctx.runId}`, memberIds: [] }),
+      expectStatus: 409,
+    }),
+    w({ name: 'empty name', body: { name: '#', memberIds: [] }, invalidInput: true, expectStatus: 400 }),
+    w({ name: 'a user outside the org', body: { name: 'x', memberIds: [NO_ID] }, expectStatus: 404 }),
+    w({ name: 'not an org admin', client: asMember, body: { name: 'x', memberIds: [] }, expectStatus: 403 }),
+  ],
+  'chat.updateTeam': [
+    w({
+      name: 'ok',
+      params: (ctx) => ({ id: teamId(ctx) }),
+      body: async (ctx) => ({
+        name: `support-${ctx.runId}`,
+        memberIds: [String(ctx.admin.id), (await member(ctx)).id],
+      }),
+    }),
+    w({
+      name: 'name of another team',
+      before: async (ctx) => {
+        ctx.store.set('chat:clash', await sideTeam(ctx, 'clash'));
+      },
+      params: (ctx) => ({ id: stored<string>(ctx, 'chat:clash') }),
+      body: (ctx) => ({ name: `support-${ctx.runId}` }),
+      expectStatus: 409,
+    }),
+    malformed({}),
+    unknown({}),
+    w({
+      name: 'not an org admin',
+      client: asMember,
+      params: (ctx) => ({ id: teamId(ctx) }),
+      body: {},
+      expectStatus: 403,
+    }),
+  ],
+  'chat.deleteTeam': [
+    w({ name: 'ok', params: (ctx) => ({ id: stored<string>(ctx, 'chat:clash') }) }),
+    malformed(),
+    unknown(),
+    w({
+      name: 'not an org admin',
+      client: asMember,
+      params: (ctx) => ({ id: teamId(ctx) }),
+      expectStatus: 403,
+    }),
+  ],
+  'chat.openDirect': [
+    w({ name: 'ok', body: async (ctx) => ({ userId: (await member(ctx)).id }) }),
+    w({ name: 'with oneself', body: (ctx) => ({ userId: String(ctx.admin.id) }), expectStatus: 400 }),
+    w({ name: 'a user outside the org', body: { userId: NO_ID }, expectStatus: 404 }),
+  ],
+  'chat.conversationMembers': [
+    w({ name: 'ok', params: (ctx) => ({ id: teamId(ctx) }) }),
+    malformed(),
+    unknown(),
+  ],
+  'chat.send': [
+    w({
+      name: 'ok',
+      params: (ctx) => ({ id: teamId(ctx) }),
+      body: { text: 'Hello from the contract run' },
+      after: (ctx, body) => {
+        ctx.store.set('chat:seq', (body as { message: { seq: string } }).message.seq);
+      },
+    }),
+    w({
+      name: 'empty text',
+      params: (ctx) => ({ id: teamId(ctx) }),
+      body: { text: ' ' },
+      invalidInput: true,
+      expectStatus: 400,
+    }),
+    malformed({ text: 'x' }),
+    unknown({ text: 'x' }),
+  ],
+  'chat.messages': [
+    w({ name: 'ok', params: (ctx) => ({ id: teamId(ctx) }), query: { limit: '20' } }),
+    w({
+      name: 'bad before',
+      params: (ctx) => ({ id: teamId(ctx) }),
+      query: { before: 'x' },
+      invalidInput: true,
+      expectStatus: 400,
+    }),
+    unknown(),
+  ],
+  'chat.markRead': [
+    w({
+      name: 'ok',
+      params: (ctx) => ({ id: teamId(ctx) }),
+      body: (ctx) => ({ seq: stored<string>(ctx, 'chat:seq') }),
+    }),
+    malformed({ seq: '1' }),
+    unknown({ seq: '1' }),
+  ],
+  'chat.webhooks': [w({ name: 'ok', params: (ctx) => ({ id: teamId(ctx) }) }), malformed(), unknown()],
+  'chat.createWebhook': [
+    w({
+      name: 'ok',
+      params: (ctx) => ({ id: teamId(ctx) }),
+      body: { name: 'Contract monitor' },
+      after: (ctx, body) => {
+        const b = body as { webhook: { id: string }; url: string };
+        ctx.store.set('chat:webhook', b.webhook.id);
+        ctx.store.set('chat:token', b.url.split('/').pop());
+      },
+    }),
+    w({
+      name: 'empty name',
+      params: (ctx) => ({ id: teamId(ctx) }),
+      body: { name: '' },
+      invalidInput: true,
+      expectStatus: 400,
+    }),
+    unknown({ name: 'x' }),
+    w({
+      name: 'over the limit',
+      before: async (ctx) => {
+        const id = await sideTeam(ctx, 'hooks');
+        ctx.store.set('chat:full', id);
+        for (let i = 0; i < 20; i++)
+          await ctx.http.post(`/api/chat/conversations/${id}/webhooks`, { name: `h${i}` });
+      },
+      params: (ctx) => ({ id: stored<string>(ctx, 'chat:full') }),
+      body: { name: 'one more' },
+      expectStatus: 409,
+      after: async (ctx) => {
+        await ctx.http.request('DELETE', `/api/chat/teams/${stored<string>(ctx, 'chat:full')}`);
+      },
+    }),
+  ],
+  'chat.revokeWebhook': [
+    w({
+      name: 'ok',
+      before: async (ctx) => {
+        const res = await ctx.http.post(`/api/chat/conversations/${teamId(ctx)}/webhooks`, {
+          name: 'to revoke',
+        });
+        ctx.store.set('chat:revoke', (res.body as { webhook: { id: string } }).webhook.id);
+      },
+      params: (ctx) => ({ id: teamId(ctx), webhookId: stored<string>(ctx, 'chat:revoke') }),
+    }),
+    malformed(undefined, { webhookId: NO_ID }),
+    w({
+      name: 'unknown webhook',
+      params: (ctx) => ({ id: teamId(ctx), webhookId: NO_ID }),
+      expectStatus: 404,
+    }),
+  ],
+  'chat.webhookIngress': [
+    w({
+      name: 'ok',
+      anonymous: true,
+      params: (ctx) => ({ token: stored<string>(ctx, 'chat:token') }),
+      body: { text: 'Disk at 91 %', title: 'lab', status: 'warn', fields: [{ label: 'Host', value: 'lab' }] },
+    }),
+    w({
+      name: 'no text',
+      anonymous: true,
+      params: (ctx) => ({ token: stored<string>(ctx, 'chat:token') }),
+      body: { title: 'x' },
+      invalidInput: true,
+      expectStatus: 400,
+    }),
+    w({
+      name: 'body over 64 KB',
+      anonymous: true,
+      params: (ctx) => ({ token: stored<string>(ctx, 'chat:token') }),
+      body: { text: 'x', title: 'y'.repeat(70 * 1024) },
+      invalidInput: true,
+      expectStatus: 413,
+    }),
+    w({
+      name: 'unknown token',
+      anonymous: true,
+      params: { token: `plch_${'x'.repeat(43)}` },
+      body: { text: 'x' },
+      expectStatus: 404,
+    }),
+  ],
+});

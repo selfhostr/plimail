@@ -83,6 +83,7 @@ describe('admin: access', () => {
       ['Google et Microsoft', '/settings/admin/oauth'],
       ['Sauvegarde', '/settings/admin/backup'],
       ['Assistant IA', '/settings/admin/ai'],
+      ['Organisations', '/settings/admin/chat'],
       ['Santé', '/settings/admin/health'],
       ["Journal d'audit", '/settings/admin/audit'],
     ]);

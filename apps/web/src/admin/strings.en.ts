@@ -12,6 +12,7 @@ export const ad: Shape<typeof fr> = {
     ai: 'AI assistant',
     health: 'Health',
     audit: 'Audit log',
+    chat: 'Organisations',
   },
   hints: {
     users: 'The accounts on this instance: roles, two-factor authentication, sessions and deletion.',
@@ -23,6 +24,7 @@ export const ad: Shape<typeof fr> = {
     ai: 'The providers the instance allows for the assistant, and their default model.',
     health: 'The state of every service and mail account. A failing account shows up here, never silently.',
     audit: 'Sign-ins and administrator actions, most recent first.',
+    chat: 'The organisations of Chat: their members see each other and can talk together.',
   },
 
   denied: {

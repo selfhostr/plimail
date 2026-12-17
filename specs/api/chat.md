@@ -53,7 +53,8 @@ migration `0074_chat` (new tables only).
 
 - `ChatOrg`: `{ id, name }`.
 - `ChatMember`: `{ id, username, displayName: string | null, role: "admin" | "member", online: boolean }`.
-  `online`: the user holds an open `/ws` socket on this process.
+  `online`: the user holds an open `/ws` socket on this process and does not appear offline
+  ([chat-presence.md](chat-presence.md)).
 - `ChatConversation`: `{ id, kind: "team" | "direct", name, peer: ChatMember | null, unread, mentioned,
   lastMessageAt: ISO | null, lastReadSeq }`. `name` is the team's name, or for a direct message the other
   member's display name (else username); `peer` is that member (null for a team).
@@ -245,6 +246,8 @@ One event, `chat` ([ws.md](../ws.md#chat)), sent per user like every other; the 
   organisation changed; read `chat.me` and `chat.conversations` again.
 - `profile`: `{ "type": "chat", "kind": "profile", "userId" }`: the name or chat photo of a member changed
   ([chat-profile.md](chat-profile.md#websocket)).
+- `presence`: `{ "type": "chat", "kind": "presence", "presence": ChatPresence }`: what a member shows changed
+  ([chat-presence.md](chat-presence.md#websocket)).
 
 On a reconnect the web reads `chat.conversations` and the open conversation's last page again.
 

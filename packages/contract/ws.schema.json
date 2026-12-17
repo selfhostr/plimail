@@ -199,7 +199,8 @@
             "message",
             "read",
             "conversations",
-            "profile"
+            "profile",
+            "presence"
           ]
         },
         "conversationId": {
@@ -320,6 +321,36 @@
         },
         "userId": {
           "type": "string"
+        },
+        "presence": {
+          "type": "object",
+          "properties": {
+            "userId": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "online",
+                "away",
+                "dnd",
+                "offline"
+              ]
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "manual",
+                "auto",
+                "calendar"
+              ]
+            }
+          },
+          "required": [
+            "userId",
+            "status",
+            "source"
+          ]
         }
       },
       "required": [

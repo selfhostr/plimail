@@ -46,6 +46,7 @@ import { sealPublicLinkTokens } from './calendar/shares.ts';
 import { SubscriptionRefresher, subscriptionDeps } from './calendar/subscriptions.ts';
 import { createCalendarServices } from './calendar/wire.ts';
 import { systemCategoryListDeps } from './categories/sources.ts';
+import { presenceTracker } from './chat/presence.ts';
 import { installCrashHandlers, installSignalHandlers } from './crash.ts';
 import { listDavAccounts } from './davHealth.ts';
 import {
@@ -327,6 +328,10 @@ const hub = createWsHub({
   mapEvent: muteAwareMapper(mailAccounts.store, new PushStore(db)),
 });
 hub.relay(bus);
+// Team chat presence: a look once a minute at the calendars of the connected chat members (do-not-disturb).
+// Created here, before anything that asks it (chat pushes: `chatPresence.isDoNotDisturb`).
+const chatPresence = presenceTracker({ db: () => db, hub, log });
+chatPresence.start();
 const sendStore = composeSendStore(accountsOf(mailAccounts.store), new PgSendStore(db));
 // One SMTP connector for every session opened with a user's account: sends and calendar invitations.
 const smtp = smtpConnector(sendStore, config.encryptionKey, process.env, log, { tokens });
@@ -545,6 +550,7 @@ shutdown = createShutdown({
     for (const t of housekeeping) clearInterval(t);
     signatureImageCleanup.stop();
     void reminderPusher.stop();
+    void chatPresence.stop();
     uploadPurge.stop();
     calendar.sync.stop();
     void calendarFeeds.stop();

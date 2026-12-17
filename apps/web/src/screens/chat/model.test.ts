@@ -1,6 +1,16 @@
 import type { ChatMessage } from '@plimail/contract';
 import { describe, expect, it } from 'vitest';
-import { groupMessages, initials, insertMention, mentionAt, splitMentions } from './model.ts';
+import {
+  filesOf,
+  fitsLimit,
+  groupMessages,
+  initials,
+  insertMention,
+  mentionAt,
+  plainText,
+  snippet,
+  splitMentions,
+} from './model.ts';
 
 const msg = (id: string, at: string, author: string, extra: Partial<ChatMessage> = {}): ChatMessage => ({
   id,
@@ -14,6 +24,9 @@ const msg = (id: string, at: string, author: string, extra: Partial<ChatMessage>
   card: null,
   mentions: [],
   createdAt: at,
+  attachments: [],
+  reactions: [],
+  gifs: [],
   ...extra,
 });
 
@@ -68,5 +81,46 @@ describe('mention typing', () => {
   it('makes initials', () => {
     expect(initials('Noé Martin')).toBe('NM');
     expect(initials('claire')).toBe('C');
+  });
+});
+
+describe('snippet', () => {
+  it('cuts around the first hit and marks it, whatever its case', () => {
+    const text = `${'a'.repeat(80)} Le Planning de la semaine ${'b'.repeat(80)}`;
+    const s = snippet(text, 'planning', 10);
+    expect(s.hit).toBe('Planning');
+    expect(s.before.startsWith('…')).toBe(true);
+    expect(s.after.endsWith('…')).toBe(true);
+    expect(s.before.length).toBeLessThanOrEqual(11);
+  });
+
+  it('keeps a short text whole and finds nothing to mark when the hit is elsewhere (a file name)', () => {
+    expect(snippet('Bonjour tout le monde', 'tout')).toEqual({
+      before: 'Bonjour ',
+      hit: 'tout',
+      after: ' le monde',
+    });
+    expect(snippet('plan.pdf', 'zzz')).toEqual({ before: '', hit: '', after: 'plan.pdf' });
+  });
+});
+
+describe('plainText', () => {
+  it('takes the GIF links out of a text and leaves the words', () => {
+    expect(plainText('Bravo ! https://x/a.gif', ['https://x/a.gif'])).toBe('Bravo !');
+    expect(plainText('https://x/a.gif', ['https://x/a.gif'])).toBe('');
+  });
+});
+
+describe('files', () => {
+  it('knows whether a file fits the largest the server takes, and takes any while that is not known', () => {
+    expect(fitsLimit(10, 10)).toBe(true);
+    expect(fitsLimit(11, 10)).toBe(false);
+    expect(fitsLimit(10_000_000_000, 0)).toBe(true);
+  });
+
+  it('leaves out what a drop carries that is not a file (a folder has no size and no type)', () => {
+    const file = new File(['a'], 'a.txt', { type: 'text/plain' });
+    const folder = new File([], 'dossier', { type: '' });
+    expect(filesOf([file, folder])).toEqual([file]);
   });
 });

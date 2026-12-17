@@ -1,0 +1,67 @@
+// The round avatar of the chat: the member's chat photo or their initials, and the dot of what they show.
+import { cx } from '@plimail/ui';
+import { useState } from 'react';
+import { statusOf, usePhotoUrl, usePresence } from './api.ts';
+import s from './Chat.module.css';
+import { initials, type Status } from './model.ts';
+import { tc } from './strings.ts';
+
+/**
+ * The dot on an avatar. The four statuses differ by shape as well as by colour: a full dot (online), a dot with
+ * a notch (away), a dot with a bar (do not disturb), a hollow ring (offline).
+ */
+export function Presence({ status }: { status: Status }) {
+  return (
+    <span
+      className={cx(s.presence, s[`presence_${status}`])}
+      role="img"
+      aria-label={tc.statuses[status]}
+      data-status={status}
+    />
+  );
+}
+
+/**
+ * A round avatar: the member's chat photo when they have one, else the initials. With `userId` it carries the
+ * member's presence (what `chat.presence` says, `online` standing in until it is read).
+ */
+export function Avatar({
+  name,
+  userId,
+  online,
+  small,
+  plain,
+}: {
+  name: string;
+  userId?: string | undefined;
+  online?: boolean | undefined;
+  small?: boolean;
+  /** The photo or the initials only, no status dot. */
+  plain?: boolean;
+}) {
+  const photo = usePhotoUrl(userId);
+  const presence = usePresence().data?.presence;
+  const status = plain
+    ? null
+    : userId
+      ? statusOf(presence, userId, online)
+      : online === undefined
+        ? null
+        : online
+          ? 'online'
+          : 'offline';
+  const [failed, setFailed] = useState<string | null>(null);
+  const showPhoto = photo && failed !== photo;
+  return (
+    <span className={cx(s.avatar, small && s.avatarSmall)} aria-hidden={status === null}>
+      {showPhoto ? (
+        <img src={photo} alt="" className={s.avatarImg} onError={() => setFailed(photo)} />
+      ) : small ? (
+        initials(name).slice(0, 1)
+      ) : (
+        initials(name)
+      )}
+      {status && <Presence status={status} />}
+    </span>
+  );
+}

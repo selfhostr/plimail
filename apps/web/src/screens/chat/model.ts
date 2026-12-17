@@ -125,3 +125,49 @@ export function initials(name: string): string {
     .filter(Boolean);
   return ((words[0]?.[0] ?? '?') + (words[1]?.[0] ?? '')).toUpperCase();
 }
+
+/** What a member shows: the four statuses the server speaks of. */
+export type Status = 'online' | 'away' | 'dnd' | 'offline';
+
+/** The files of a drop, a paste or a picker, folders (no type, no size) left out. */
+export function filesOf(list: FileList | readonly File[] | null | undefined): File[] {
+  return Array.from(list ?? []).filter((f) => f.size > 0 || f.type !== '');
+}
+
+/** Whether a file of the given size is accepted: the server's largest, once it is known (0: not yet). */
+export function fitsLimit(size: number, max: number): boolean {
+  return max <= 0 || size <= max;
+}
+
+/** The text of a message without its GIF links (they are shown as pictures). */
+export function plainText(text: string, gifUrls: readonly string[]): string {
+  let out = text;
+  for (const u of gifUrls) out = out.replace(u, '');
+  return out.trim();
+}
+
+/**
+ * The text of a search result around the first hit of `q`: some context before, the hit and some after,
+ * cut with an ellipsis. Returns the parts so the screen can mark the hit.
+ */
+export function snippet(
+  text: string,
+  q: string,
+  radius = 48,
+): { before: string; hit: string; after: string } {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  const at = q ? flat.toLowerCase().indexOf(q.trim().toLowerCase()) : -1;
+  if (at < 0)
+    return { before: '', hit: '', after: flat.length > radius * 2 ? `${flat.slice(0, radius * 2)}…` : flat };
+  const len = q.trim().length;
+  const from = Math.max(0, at - radius);
+  const to = Math.min(flat.length, at + len + radius);
+  return {
+    before: (from > 0 ? '…' : '') + flat.slice(from, at),
+    hit: flat.slice(at, at + len),
+    after: flat.slice(at + len, to) + (to < flat.length ? '…' : ''),
+  };
+}
+
+/** A palette of common emoji for the reaction button: nothing to load, nothing to search. */
+export const REACTION_PALETTE = ['👍', '❤️', '😂', '🎉', '😮', '😢', '🙏', '👀'] as const;

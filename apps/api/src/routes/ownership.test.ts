@@ -1292,6 +1292,27 @@ const EXEMPT: Record<string, string> = {
     'no id: reads only the session user’s events, read only, no CalDAV (calendar.test.ts, due reminders)',
   'auth.validateInvite': 'an invitation token, not a resource of a user',
   'senderFavicons.get': 'a public domain name, not a resource of a user; no engine, SMTP or CalDAV',
+  // Team chat: scoped by the caller's org (read from chat_org_members on each request) and by their membership of
+  // the conversation; anything else answers 404 chat_not_found and changes nothing. Proved per route in
+  // chat.test.ts ("chat: security"). No engine, SMTP or CalDAV.
+  'chat.createTeam': 'member ids outside the caller’s org answer 404 (chat.test.ts, chat: security)',
+  'chat.updateTeam':
+    'a team or member id outside the caller’s org answers 404 (chat.test.ts, chat: security)',
+  'chat.deleteTeam': 'a team outside the caller’s org answers 404 (chat.test.ts, chat: security)',
+  'chat.openDirect': 'a user outside the caller’s org answers 404 (chat.test.ts, chat: security)',
+  'chat.conversationMembers': 'not a member of the conversation: 404 (chat.test.ts, chat: security)',
+  'chat.messages': 'not a member of the conversation: 404 (chat.test.ts, chat: security)',
+  'chat.send': 'not a member of the conversation: 404, nothing stored (chat.test.ts, chat: security)',
+  'chat.markRead': 'not a member of the conversation: 404 (chat.test.ts, chat: security)',
+  'chat.webhooks': 'not a member of the team: 404 (chat.test.ts, chat: security)',
+  'chat.createWebhook': 'not a member of the team: 404, nothing stored (chat.test.ts, chat: security)',
+  'chat.revokeWebhook': 'not a member of the team: 404, the webhook is kept (chat.test.ts, chat: security)',
+  'chat.webhookIngress': 'a secret token, not a resource of a user; no session is read (chat.test.ts)',
+  'chatAdmin.updateOrg': 'instance admin only (is_admin re-read per request)',
+  'chatAdmin.deleteOrg': 'instance admin only (is_admin re-read per request)',
+  'chatAdmin.listMembers': 'instance admin only (is_admin re-read per request)',
+  'chatAdmin.setMember': 'instance admin only (is_admin re-read per request)',
+  'chatAdmin.removeMember': 'instance admin only (is_admin re-read per request)',
   'notifications.markRead':
     'scoped by user_id in SQL; another user’s id is not marked (notifications.test.ts); no engine, SMTP or CalDAV',
   'oidc.unlinkIdentity': 'the session user’s own identities (oidc tests); no engine, SMTP or CalDAV',

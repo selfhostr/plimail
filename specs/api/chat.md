@@ -22,9 +22,10 @@ migration `0074_chat` (new tables only).
 - **Unread.** Each member of a conversation keeps the last `seq` they read. `unread` counts the messages after
   it that someone else wrote (a webhook counts as someone else); `mentioned` is true when one of them mentions
   the member.
-- **Mentions.** `@username` (case-insensitive, the whole username, followed by the end of the text, a space or
-  punctuation other than `.`, `@`, `-`, `_` and `+`) names a member of the conversation; the server stores the
-  ids it found in `mentions`. A name that is not a member of the conversation stays plain text.
+- **Mentions.** `@username` (case-insensitive, the whole username: the character before the `@` and the one after
+  the name are not letters, digits, `_`, `@`, `.`, `+` or `-`, except a `.` followed by a space or the end of the
+  text) names a member of the conversation; the server stores the ids it found in `mentions`. A name that is not
+  a member of the conversation stays plain text.
 - **Webhook.** An incoming URL of a team ([Incoming webhooks](#incoming-webhooks)).
 
 ## Visibility and security
@@ -98,7 +99,8 @@ this name already exists", "code": "chat_team_exists" }`.
 ## chat.updateTeam
 
 `PATCH /api/chat/teams/:id`. Organisation admin. Body `{ "name"?: string, "memberIds"?: uuid[] }`, same rules.
-`memberIds` replaces the member list: who leaves keeps nothing of the conversation (no history, no unread).
+`memberIds` replaces the member list: who leaves keeps nothing of the conversation (no history, no unread); who joins sees the
+history, already read.
 
 200 `{ "team": ChatTeam }`. Members before and after get a `conversations` event.
 
@@ -163,7 +165,8 @@ unset) and is never shown again.
 ## chat.webhookIngress
 
 `POST /api/chat/hooks/:token`, `auth: none`. No session, no `X-Requested-With` needed (the token is the
-credential); a cookie or a token sent with it is ignored. Body JSON:
+credential). A session cookie plays no part; an `Authorization: Bearer` value is checked as on every `/api` route
+(a bad one is 401) but grants nothing here. Body JSON:
 
 ```json
 {
@@ -181,7 +184,7 @@ credential); a cookie or a token sent with it is ignored. Body JSON:
   30 in 15 minutes the address gets `429 { "error": "Too many requests", "code": "rate_limited" }` with
   `Retry-After`.
 - One webhook may post 30 messages a minute; past that `429` as above.
-- Every refusal (bad token, bad body, rate limit) is logged as a warning with the reason, the webhook id when
+- Every refusal (unknown token, body that does not validate, rate limit) is logged as a warning with the reason, the webhook id when
   known and the client address; never the token or the body.
 
 201 `{ "ok": true, "id": "<message id>" }`. The message is signed with the webhook's name (`authorName`,

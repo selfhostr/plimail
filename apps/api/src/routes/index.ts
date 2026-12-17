@@ -21,6 +21,8 @@ import { registerCalendarRecurrenceRoutes } from './calendarRecurrence.ts';
 import { registerCalendarShareRoutes } from './calendarShares.ts';
 import { registerCalendarSubscriptionRoutes } from './calendarSubscriptions.ts';
 import { CategoryTasks, categoryRoutes } from './categories.ts';
+import { registerChatRoutes } from './chat.ts';
+import { registerChatAdminRoutes } from './chatAdmin.ts';
 import { registerContactGroupRoutes } from './contactGroups.ts';
 import { registerContactsRoutes } from './contacts.ts';
 import { registerDavDiscoveryRoutes } from './davDiscovery.ts';
@@ -68,6 +70,8 @@ export const routeModules: RouteModule[] = [
   registerCalendarRecurrenceRoutes,
   registerCalendarSubscriptionRoutes,
   categoryRoutes(categoryTasks),
+  registerChatRoutes,
+  registerChatAdminRoutes,
   registerContactGroupRoutes,
   registerContactsRoutes,
   registerDavDiscoveryRoutes,

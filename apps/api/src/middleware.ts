@@ -179,6 +179,13 @@ const CSRF_SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
 const DEVICE_LOGIN = /^\/api\/auth\/device-login(?:\/enrollment\/(?:setup|enable))?\/?$/;
 
 /**
+ * `chat.webhookIngress` (specs/api/chat.md#chatwebhookingress) is called by monitoring tools, not by a browser
+ * page: the secret token in its URL is the credential, and it reads no session, so a forged cross-site POST
+ * gains nothing it could not do with the URL itself.
+ */
+export const CHAT_WEBHOOK_INGRESS = /^\/api\/chat\/hooks\/[^/]+$/;
+
+/**
  * A mutating /api request must carry X-Requested-With (any value), which a cross-site form cannot set. Not
  * needed with a device or API token: a browser never attaches `Authorization: Bearer` on its own (a cross-site
  * page would need a CORS preflight the server refuses), so the header proves the caller holds the token.
@@ -187,6 +194,7 @@ export const csrfGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (CSRF_SAFE.has(c.req.method) || c.req.header('x-requested-with')) return next();
   const session = c.get('session');
   if (session.deviceId || session.apiToken || DEVICE_LOGIN.test(c.req.path)) return next();
+  if (CHAT_WEBHOOK_INGRESS.test(c.req.path) && c.req.method === 'POST') return next();
   return c.json({ error: 'Missing required X-Requested-With header' }, 403);
 };
 
@@ -203,7 +211,13 @@ export const LOCK_ALLOWED = new Set([
 const SESSIONLESS = /^\/api\/s\/[^/]+\/(?:meta|open|reply)$/;
 
 export const screenLockGate: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (c.get('session').data.locked && !LOCK_ALLOWED.has(c.req.path) && !SESSIONLESS.test(c.req.path)) {
+  const path = c.req.path;
+  if (
+    c.get('session').data.locked &&
+    !LOCK_ALLOWED.has(path) &&
+    !SESSIONLESS.test(path) &&
+    !CHAT_WEBHOOK_INGRESS.test(path)
+  ) {
     return c.json({ error: 'Locked', locked: true }, 423);
   }
   return next();

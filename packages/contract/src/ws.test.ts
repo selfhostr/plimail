@@ -120,10 +120,37 @@ const examples: Record<WsServerEventType, unknown[]> = {
         card: { title: 'dev', status: 'warn', fields: [{ label: 'Host', value: 'dev' }] },
         mentions: [],
         createdAt: '2026-12-17T10:00:00.000Z',
+        attachments: [
+          {
+            id: '9c1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f',
+            filename: 'party.gif',
+            contentType: 'image/gif',
+            size: 48213,
+            width: 320,
+            height: 240,
+            inline: true,
+            url: '/api/chat/conversations/6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f/attachments/9c1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f',
+          },
+        ],
+        reactions: [],
+        gifs: [],
       },
+    },
+    {
+      type: 'chat',
+      kind: 'reaction',
+      conversationId: '6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f',
+      messageId: '7a1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f',
+      reactions: [{ emoji: '\u{1F44D}', count: 2, me: true }],
     },
     { type: 'chat', kind: 'read', conversationId: '6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f', seq: '42' },
     { type: 'chat', kind: 'conversations' },
+    { type: 'chat', kind: 'profile', userId: '6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f' },
+    {
+      type: 'chat',
+      kind: 'presence',
+      presence: { userId: '6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f', status: 'dnd', source: 'calendar' },
+    },
   ],
   calendar_reminder: [
     {

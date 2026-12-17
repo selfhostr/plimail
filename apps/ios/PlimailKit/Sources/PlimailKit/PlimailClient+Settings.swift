@@ -280,7 +280,7 @@ extension PlimailClient {
                     workingHours: preferences.workingHours.map {
                         WorkingHours(start: Int($0.start), end: Int($0.end))
                     } ?? .standard,
-                    eventReminderMinutes: preferences.eventReminderMinutes.map(Int.init)
+                    eventReminderMinutes: preferences.eventReminderMinutes.map { Int($0) }
                         ?? MailPreferences.defaultEventReminderMinutes)
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case let other: throw Self.rejection(other)

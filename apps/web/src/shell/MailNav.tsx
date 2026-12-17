@@ -98,14 +98,6 @@ const roleIcon: Record<FolderRole, ReactNode> = {
 const DRAG_TYPE = 'application/x-plimail-account';
 
 /** The first two letters of an account's name. */
-/**
- * Where a folder's fold arrow sits: its square ends one gap (--space-6) before the folder's icon, so each level's
- * arrow is beside its own folder, one step (--space-10) further in per level. A top-level folder's arrow is thus
- * indented from the account's arrow, which sits further left.
- */
-export const foldLeft = (depth: number) =>
-  `calc(${depth} * var(--space-10) - var(--size-nav-item) + var(--space-6))`;
-
 export function initials(name: string): string {
   return [...name.trim()].slice(0, 2).join('').toUpperCase() || '?';
 }
@@ -619,13 +611,16 @@ function AccountFolders(props: {
 
 function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder: string | undefined }) {
   const { accountId, folders, activeFolder } = props;
-  const { collapsed, toggle } = useCollapsedFolders();
+  const { collapsed, toggle, expand } = useCollapsedFolders();
   const key = (path: string) => `${accountId}:${path}`;
-  const paths = (set: Set<string>) =>
+  const paths = (set: ReadonlySet<string>) =>
     new Set([...set].filter((k) => k.startsWith(`${accountId}:`)).map((k) => k.slice(accountId.length + 1)));
-  // The folder being read is never hidden under a folded parent: its branch stays, the rest folds.
-  const open = ancestorsOf(activeFolder, folders);
-  const keep = new Set(activeFolder === undefined ? open : [...open, activeFolder]);
+  // The parents of the folder in the address open when it changes, once: their arrows still fold them after,
+  // even if that hides the folder being read.
+  const parents = [...ancestorsOf(activeFolder, folders)].map((p) => `${accountId}:${p}`).join('\n');
+  useEffect(() => {
+    if (parents) expand(parents.split('\n'));
+  }, [parents, expand]);
   const hiding = useHiddenFolders();
   const order = useFolderOrder();
   const [showHidden, setShowHidden] = useState(false);
@@ -637,7 +632,6 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
   const rows = folderTree(
     folders.filter((f) => !isHiddenRow(f)),
     paths(collapsed),
-    keep,
     order.of(accountId),
   );
   const siblings = new Map<string | null, string[]>();
@@ -668,18 +662,19 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
           siblings: group,
           index,
           // Below an open folder come its subfolders, not its next sibling: no gap to drop into there.
-          after: !expandable || (folded && !open.has(f.path)),
+          after: !expandable || folded,
           onPlace: (path, slot) => {
             const moved = folders.find((x) => x.path === path);
             if (moved) place(moved, parent, slotIndex(group, path, slot));
           },
         }}
         onLinger={folded ? () => toggle(key(f.path)) : undefined}
-        className={s.folderRow}
+        className={cx(s.folderRow, activeFolder === f.path && s.folderRowActive)}
+        depth={depth}
         onKeyDown={
-          expandable && !f.no_select
+          expandable
             ? (e) => {
-                // → opens a folded folder, ← folds an open one, as in a tree (the one being read stays on the page).
+                // → opens a folded folder, ← folds an open one, as in a tree.
                 if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
                 if (!(e.target instanceof HTMLElement) || e.target.closest('input, [role="menu"]')) return;
                 if ((e.key === 'ArrowRight' && folded) || (e.key === 'ArrowLeft' && !folded)) {
@@ -693,19 +688,18 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
         {expandable ? (
           <AriaButton
             className={s.fold}
-            style={{ left: foldLeft(depth) }}
             aria-expanded={!folded}
             aria-label={`${folded ? t.unfold : t.fold} ${folderLabel(f)}`}
             onPress={() => toggle(key(f.path))}
           >
             <IconChevronDown aria-hidden="true" className={cx(s.chevron, folded && s.chevronClosed)} />
           </AriaButton>
-        ) : null}
+        ) : (
+          <span aria-hidden="true" className={s.foldSpace} />
+        )}
         {f.no_select ? (
           <AriaButton
             className={s.noselect}
-            style={{ marginLeft: `calc(${depth} * var(--space-10))` }}
-            data-indent={depth > 0 ? depth : undefined}
             aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
             onPress={() => toggle(key(f.path))}
             onKeyDown={(e) => {
@@ -734,7 +728,6 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
             countUnconfirmed={folderCountUnconfirmed(f)}
             isActive={activeFolder === f.path}
             className={s.folderLink}
-            depth={depth}
             reorder={reorder}
           />
         )}
@@ -762,6 +755,7 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
           {showHidden &&
             hiddenFolders.map((f) => (
               <div key={f.id} className={s.folderRow}>
+                <span aria-hidden="true" className={s.foldSpace} />
                 <FolderNavItem
                   folder={f}
                   href={folderHref(accountId, f.path)}
@@ -812,6 +806,8 @@ function FolderDropZone(props: {
     | undefined;
   onLinger?: (() => void) | undefined;
   className?: string;
+  /** How deep the folder is in its account's tree: its row, arrow included, steps in by --space-10 a level. */
+  depth?: number;
   onKeyDown?: ((e: KeyboardEvent) => void) | undefined;
   children: ReactNode;
 }) {
@@ -862,6 +858,8 @@ function FolderDropZone(props: {
         over === 'after' && s.placeAfter,
         isSource && s.dragSource,
       )}
+      style={props.depth ? { marginLeft: `calc(${props.depth} * var(--space-10))` } : undefined}
+      data-indent={props.depth || undefined}
       data-folder-drop={target ?? ''}
       data-drop-zone={over ?? undefined}
       onKeyDown={props.onKeyDown}

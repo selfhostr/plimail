@@ -6,14 +6,7 @@ import { ApiError, NetworkError, route } from '@plimail/client';
 import { cx, IconButton, NavItem, type NavItemProps } from '@plimail/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
-import {
-  type CSSProperties,
-  type KeyboardEvent,
-  type ReactNode,
-  type RefObject,
-  useRef,
-  useState,
-} from 'react';
+import { type KeyboardEvent, type ReactNode, type RefObject, useRef, useState } from 'react';
 import { Menu, MenuItem, Popover } from 'react-aria-components';
 import { AccountDot } from '../../accounts/AccountDot.tsx';
 import { api, type Folder, useAccounts, useFolders, useUnreadCounts } from '../../app/api.ts';
@@ -323,29 +316,22 @@ export function keepFocus(el: HTMLElement, tries = 10) {
   }, 30);
 }
 
-/** How far a subfolder steps in per level: icon, name and the arrow that opens it move together. */
-export const indent = (depth: number): CSSProperties => ({
-  paddingLeft: `calc(${Math.max(depth, 0)} * var(--space-10))`,
-});
-
 /** "Monter" and "Descendre" of a row the user can reorder; null where the row cannot go further. */
 export type Reorder = { up: (() => void) | null; down: (() => void) | null };
 
 /**
- * One folder of an account in the left column. `depth` indents the whole row, icon and name together. `reorder` adds "Monter" and "Descendre" to the menu, and Alt + arrow up or down on the row.
+ * One folder of an account in the left column (the tree in shell/MailNav.tsx indents its row). `reorder` adds "Monter" and "Descendre" to the menu, and Alt + arrow up or down on the row.
  */
 export function FolderNavItem({
   folder,
   accountName,
   accountColor,
-  depth = 0,
   reorder,
   ...nav
 }: {
   folder: Folder;
   accountName?: string;
   accountColor?: string | undefined;
-  depth?: number;
   reorder?: Reorder | undefined;
 } & Omit<Extract<NavItemProps, { variant?: 'item' }>, 'children'>) {
   const label = folderLabel(folder);
@@ -456,12 +442,7 @@ export function FolderNavItem({
           ) : null
         }
       >
-        <div
-          className={f.drop}
-          style={indent(depth)}
-          data-indent={depth > 0 ? depth : undefined}
-          {...dropProps}
-        >
+        <div className={f.drop} {...dropProps}>
           {renaming ? (
             <RenameField
               folder={folder}

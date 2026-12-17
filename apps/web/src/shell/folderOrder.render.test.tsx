@@ -164,13 +164,17 @@ describe('folder order in the left column', () => {
   it('steps in the whole row of a subfolder, icon and name together', async () => {
     await renderApp(`/mail/${asso}/INBOX`);
     await within(nav()).findByRole('link', { name: /^Banque/ });
-    for (const path of ['Archive', 'Archive/2025', 'Archive/2025/Banque', 'Projets/Rénovation'])
-      expect(row(path).style.paddingLeft).toBe('');
-    expect(row('Archive').querySelector('[data-indent]')).toBeNull();
-    expect(row('Archive/2025').querySelector('[data-indent]')?.getAttribute('data-indent')).toBe('1');
-    expect(row('Archive/2025/Banque').querySelector('[data-indent]')?.getAttribute('data-indent')).toBe('2');
-    // The unselectable Projets steps in the same way.
-    expect(row('Projets').querySelector('[data-indent]')).toBeNull();
+    // The row steps in, arrow included; nothing inside it is indented on its own.
+    for (const path of ['Archive', 'Archive/2025', 'Archive/2025/Banque', 'Projets', 'Projets/Rénovation'])
+      expect(row(path).querySelector('[style*="padding-left"], [style*="margin-left"]')).toBeNull();
+    expect(row('Archive').dataset.indent).toBeUndefined();
+    expect(row('Archive/2025').dataset.indent).toBe('1');
+    expect(row('Archive/2025').style.marginLeft).toBe('calc(1 * var(--space-10))');
+    expect(row('Archive/2025/Banque').dataset.indent).toBe('2');
+    expect(row('Archive/2025/Banque').style.marginLeft).toBe('calc(2 * var(--space-10))');
+    // The unselectable Projets and its subfolders step in the same way.
+    expect(row('Projets').dataset.indent).toBeUndefined();
+    expect(row('Projets/Rénovation').dataset.indent).toBe('1');
   });
 });
 

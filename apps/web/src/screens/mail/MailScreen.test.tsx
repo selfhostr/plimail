@@ -131,14 +131,14 @@ describe('message list', () => {
     expect(calls).not.toContain('GET /api/mail/thread');
   });
 
-  it('lists one row per message when « Regrouper en fils de discussion » is off, and opens that message', async () => {
+  it('lists one row per message when « Regrouper les mails par conversation » is off, and opens that message', async () => {
     const asked: URLSearchParams[] = [];
     server.events.on('request:start', ({ request }) => {
       const url = new URL(request.url);
       if (url.pathname === '/api/mail/messages') asked.push(url.searchParams);
     });
     server.use(
-      http.get('*/api/auth/preferences', () => HttpResponse.json({ ...preferences, threadedView: false })),
+      http.get('*/api/auth/preferences', () => HttpResponse.json({ ...preferences, groupByConversation: false })),
     );
     await renderApp('/mail');
     const newest = await link(/^Mathieu, Re: shadow run G3, 09:52/);
@@ -151,7 +151,8 @@ describe('message list', () => {
       await within(reading()).findByRole('heading', { level: 2, name: 'Re: shadow run G3' }),
     ).toBeTruthy();
     expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toContain(thread);
-    expect(calls).not.toContain('GET /api/mail/thread');
+    // The rest of its conversation is context under it, loaded by the mail's own thread key.
+    expect(await within(reading()).findByText('Autres mails de cette conversation')).toBeTruthy();
   });
 
   it('shows the sender address beside the display name, in the list and in the reading pane', async () => {

@@ -17,6 +17,8 @@ import {
 import { cq } from './extra.ts';
 
 export type ComposeMode = 'new' | 'reply' | 'replyAll' | 'forward';
+/** `forwardThread` forwards every mail of a conversation at once (forwardThreadDraft). */
+export type ThreadForward = 'forwardThread';
 export type Message = CallResult<RouteById<'mail.getMessage'>>;
 export type Body = CallResult<RouteById<'mail.getBody'>>;
 export type Quote = CallResult<RouteById<'mailSend.getQuote'>>;
@@ -144,6 +146,37 @@ export function replyDraft(
       ...quote(m, body, 'reply', original),
       handled: { messageId: m.id, kind: mode },
       ...(inline.length ? { forwardedAttachments: inline } : {}),
+    },
+  };
+}
+
+/** A mail of the conversation being forwarded, with its body when it came. */
+export type ThreadPart = { message: Message; body: Body | undefined };
+
+/**
+ * The draft that forwards a whole conversation: every mail quoted from the oldest to the newest, each under its own
+ * header (De, Date, Objet, À), and the files of every mail attached, each as a part of its own mail.
+ */
+export function forwardThreadDraft(parts: ThreadPart[], from: string): ComposeDraft {
+  const newest = parts[parts.length - 1];
+  const draft = emptyDraft(from);
+  if (!newest) return draft;
+  const quoted = parts.map((p) => quote(p.message, p.body, 'forward', undefined));
+  return {
+    ...draft,
+    subject: prefixSubject('Fwd', newest.message.subject),
+    reply: {
+      quotedBody: quoted.map((q) => q.quotedBody).join(''),
+      quotedBodyHtml: quoted.map((q) => q.quotedBodyHtml).join(''),
+      handled: { messageId: newest.message.id, kind: 'forward' },
+      forwardedAttachments: parts.flatMap((p) =>
+        (p.body?.attachments ?? []).map((a) => ({
+          messageId: p.message.id,
+          part: a.part,
+          filename: a.filename,
+          size: a.size,
+        })),
+      ),
     },
   };
 }

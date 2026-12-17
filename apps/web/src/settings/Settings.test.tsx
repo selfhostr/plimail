@@ -25,12 +25,12 @@ describe('settings saving', () => {
     const bodies = preferencePatches;
     const { user } = await openGeneral();
     await user.click(screen.getByRole('radio', { name: 'Clair' }));
-    await user.click(screen.getByRole('switch', { name: 'Regrouper en fils de discussion' }));
+    await user.click(screen.getByRole('switch', { name: 'Regrouper les mails par conversation' }));
     await user.selectOptions(screen.getByRole('combobox', { name: 'Images distantes' }), 'always');
     await waitFor(() => expect(bodies).toHaveLength(3));
     expect(bodies).toEqual([
       { theme: 'selfhostr-light' },
-      { threadedView: false },
+      { groupByConversation: false },
       { remoteImages: 'always' },
     ]);
     expect(screen.getByRole('radio', { name: 'Clair' })).toHaveProperty('checked', true);
@@ -157,12 +157,12 @@ describe('settings saving', () => {
       http.patch('*/api/auth/preferences', () => HttpResponse.json({ error: 'non' }, { status: 400 })),
     );
     const { user } = await openGeneral();
-    await user.click(screen.getByRole('switch', { name: 'Regrouper en fils de discussion' }));
+    await user.click(screen.getByRole('switch', { name: 'Regrouper les mails par conversation' }));
     expect(await screen.findByRole('alert')).toHaveProperty(
       'textContent',
       "Impossible d'enregistrer ce réglage.",
     );
-    expect(screen.getByRole('switch', { name: 'Regrouper en fils de discussion' })).toHaveProperty(
+    expect(screen.getByRole('switch', { name: 'Regrouper les mails par conversation' })).toHaveProperty(
       'checked',
       true,
     );

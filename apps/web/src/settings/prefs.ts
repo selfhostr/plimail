@@ -154,7 +154,7 @@ export function useGeneral() {
   const general: General = {
     theme: toTheme(p?.theme),
     language: toLanguage(p?.language) ?? currentLanguage(),
-    threads: p?.threadedView ?? true,
+    threads: p?.groupByConversation ?? false,
     accountColors: p?.showAccountColors ?? true,
     sidebarColors: p?.sidebarAccountColors ?? true,
     allInboxes: p?.showAllInboxes ?? true,

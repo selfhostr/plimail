@@ -132,6 +132,8 @@ type Props = {
   onMove: (entry: Entry, to: MoveTarget) => void;
   /** The message leaves the list (snoozed or woken): the screen moves the cursor and closes the pane. */
   onLeave: (entry: Entry) => void;
+  /** Selects a mail of the open conversation in the list; false when it is not in the list. */
+  onSelect?: (m: { id: string }) => boolean;
 };
 
 /** What a message of the pane shows: the open one (`mail.getMessage`) or another of its thread. */
@@ -301,6 +303,43 @@ function Card({ id, children }: { id: string; children: ReactNode }) {
   );
 }
 
+/** Reply, Reply all and Forward of one mail: each mail of a conversation has its own, acting on that mail alone. */
+function ReplyMenu({ messageId }: { messageId: string }) {
+  const m = t.messages;
+  return (
+    <MenuTrigger>
+      <Button className={s.replyButton} icon={<IconReply />} aria-label={m.reply}>
+        <IconChevronDown size="sm" />
+      </Button>
+      <Popover placement="bottom end" className={p.popover}>
+        <Menu
+          className={p.menu}
+          aria-label={m.reply}
+          onAction={(key) =>
+            openCompose({
+              mode: key === 'replyAll' ? 'replyAll' : key === 'forward' ? 'forward' : 'reply',
+              messageId,
+            })
+          }
+        >
+          <MenuItem id="reply" className={p.item}>
+            <MenuIcon name="reply" />
+            {m.reply}
+          </MenuItem>
+          <MenuItem id="replyAll" className={p.item}>
+            <MenuIcon name="replyAll" />
+            {m.replyAll}
+          </MenuItem>
+          <MenuItem id="forward" className={p.item}>
+            <MenuIcon name="forward" />
+            {m.forward}
+          </MenuItem>
+        </Menu>
+      </Popover>
+    </MenuTrigger>
+  );
+}
+
 function Toolbar({
   detail,
   ai,
@@ -362,36 +401,7 @@ function Toolbar({
 
   return (
     <>
-      <MenuTrigger>
-        <Button className={s.replyButton} icon={<IconReply />} aria-label={m.reply}>
-          <IconChevronDown size="sm" />
-        </Button>
-        <Popover placement="bottom end" className={p.popover}>
-          <Menu
-            className={p.menu}
-            aria-label={m.reply}
-            onAction={(key) =>
-              openCompose({
-                mode: key === 'replyAll' ? 'replyAll' : key === 'forward' ? 'forward' : 'reply',
-                messageId: detail.id,
-              })
-            }
-          >
-            <MenuItem id="reply" className={p.item}>
-              <MenuIcon name="reply" />
-              {m.reply}
-            </MenuItem>
-            <MenuItem id="replyAll" className={p.item}>
-              <MenuIcon name="replyAll" />
-              {m.replyAll}
-            </MenuItem>
-            <MenuItem id="forward" className={p.item}>
-              <MenuIcon name="forward" />
-              {m.forward}
-            </MenuItem>
-          </Menu>
-        </Popover>
-      </MenuTrigger>
+      <ReplyMenu messageId={detail.id} />
       {ai}
       <IconButton aria-label={m.archive} icon={<IconArchive />} onPress={() => onArchive(entry)} />
       <IconButton aria-label={m.delete} icon={<IconTrash />} onPress={() => onDelete(entry)} />
@@ -517,7 +527,10 @@ const MAX_SHOWN = 4;
 
 function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: ReactNode }) {
   const { detail, ai, aiMenu, threadId, unified, actions } = props;
-  const thread = useThread(threadId, unified);
+  // One row per mail: the list row has no thread, the message names its own. The open mail stays first and the
+  // others sit folded under it as context; a click on one that is in the list selects it there.
+  const flat = threadId === null;
+  const thread = useThread(threadId ?? detail.thread_id ?? null, unified);
   const hidden = useHiddenIds();
   const others = (thread.data?.messages ?? []).filter(
     (m) => m.id !== detail.id && !hidden.has(m.id) && (unified || m.account_id === detail.account_id),
@@ -525,8 +538,8 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
   const all = byNewest<Shown>([detail, ...others]);
   const at = all.indexOf(detail);
   // The list row is the newest mail of its folder; a reply filed elsewhere (Envoyés) can be newer still.
-  const newer = all.slice(0, at) as ThreadMsg[];
-  const older = all.slice(at + 1) as ThreadMsg[];
+  const newer = flat ? [] : (all.slice(0, at) as ThreadMsg[]);
+  const older = flat ? (all.filter((m) => m !== detail) as ThreadMsg[]) : (all.slice(at + 1) as ThreadMsg[]);
 
   // Which mails were unread when the conversation came: they open by themselves, and stay open once read.
   const [unreadAtOpen, setUnreadAtOpen] = useState<ReadonlySet<string> | null>(null);
@@ -534,8 +547,9 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
     setUnreadAtOpen(new Set(thread.data.messages.filter((m) => !m.is_read).map((m) => m.id)));
   }
   const [chosen, setChosen] = useState<ReadonlyMap<string, boolean>>(() => new Map());
-  const isOpen = (id: string) => chosen.get(id) ?? unreadAtOpen?.has(id) ?? false;
+  const isOpen = (id: string) => chosen.get(id) ?? (flat ? false : (unreadAtOpen?.has(id) ?? false));
   const choose = (m: ThreadMsg, open: boolean) => {
+    if (flat && open && props.onSelect?.(m)) return;
     setChosen((map) => new Map(map).set(m.id, open));
     if (open && !m.is_read) actions.setRead([entryOfDetail(m)], true);
   };
@@ -551,6 +565,7 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
     />
   );
   const timeline = all.length > 1;
+  const newest = all[0] ?? detail;
   // A long conversation shows its farthest mail and the two nearest to the open one; the rest sits behind one row.
   const [expanded, setExpanded] = useState<{ newer: boolean; older: boolean }>({
     newer: false,
@@ -580,9 +595,27 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
 
   return (
     <article className={`${s.article} ${s.swapIn}`}>
-      <h2 className={s.subject}>
-        <Marked text={detail.subject?.trim() || t.messages.noSubject} />
-      </h2>
+      <div className={s.subjectRow}>
+        <h2 className={s.subject}>
+          <Marked text={detail.subject?.trim() || t.messages.noSubject} />
+        </h2>
+        {timeline ? (
+          <Button
+            className={s.forwardThread}
+            icon={<MenuIcon name="forward" />}
+            onPress={() =>
+              openCompose({
+                mode: 'forwardThread',
+                messageId: newest.id,
+                // The oldest first: the order they are quoted in.
+                thread: [...all].reverse().map((x) => x.id),
+              })
+            }
+          >
+            {t.thread.forward}
+          </Button>
+        ) : null}
+      </div>
       {detail.labels && detail.labels.length > 0 ? (
         <div className={s.labels}>
           <LabelChips ids={detail.labels} max={20} large />
@@ -614,7 +647,9 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
       {older.length > 0 ? (
         <section aria-labelledby={`${anchorOf(detail.id)}-older`} className={s.older}>
           <p className={s.separator}>
-            <span id={`${anchorOf(detail.id)}-older`}>{t.thread.older(older.length)}</span>
+            <span id={`${anchorOf(detail.id)}-older`}>
+              {flat ? t.thread.others(older.length) : t.thread.older(older.length)}
+            </span>
           </p>
           {fold(older, 'older', t.thread.hiddenOlder)}
         </section>
@@ -669,7 +704,16 @@ function ThreadMessage(
 function OpenedMessage(props: Props & { m: ThreadMsg; onFold: () => void }) {
   const { m, actions } = props;
   useAutoRead(m, () => actions.setRead([entryOfDetail(m)], true));
-  return <MessageView {...props} m={m} primary={false} count={1} onFold={props.onFold} />;
+  return (
+    <MessageView
+      {...props}
+      m={m}
+      primary={false}
+      count={1}
+      onFold={props.onFold}
+      toolbar={<ReplyMenu messageId={m.id} />}
+    />
+  );
 }
 
 const NO_PGP: PgpPart = { signs: [], body: null };

@@ -201,7 +201,7 @@ const DETAIL = sql`${ROW_COLUMNS}, ${LIST_EXTRA}, m.unsubscribed_at`;
 
 export async function getMessage(db: Database, userId: string, id: string) {
   const { rows } = await sql<Record<string, unknown>>`
-    SELECT ${DETAIL} FROM messages m JOIN email_accounts a ON a.id = m.account_id
+    SELECT ${DETAIL}, m.thread_key AS thread_id FROM messages m JOIN email_accounts a ON a.id = m.account_id
     WHERE m.id = ${id} AND a.user_id = ${userId} AND m.is_deleted = false`.execute(db);
   return withoutListOnly(rows[0]);
 }

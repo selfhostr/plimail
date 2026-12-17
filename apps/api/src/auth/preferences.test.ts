@@ -202,7 +202,14 @@ describe('frontend preference keys (#49)', () => {
       replyDefault: 'reply',
       markReadBehavior: 'immediate',
       markReadDelay: '1',
+      groupByConversation: false,
     });
+  });
+
+  it('groups by conversation only when the user stored true: threadedView, the old key, never turns it on', () => {
+    expect(effectivePreferences({ threadedView: true }).groupByConversation).toBe(false);
+    expect(effectivePreferences({ groupByConversation: true }).groupByConversation).toBe(true);
+    expect(effectivePreferences({ groupByConversation: 'yes' }).groupByConversation).toBe(false);
   });
 
   it('reads legacy-shaped JSON: new keys derived from the old ones, old keys as stored', () => {
@@ -213,6 +220,7 @@ describe('frontend preference keys (#49)', () => {
       undoSendDelay: 0,
       shortcutsEnabled: true,
       undoNotices: true,
+      groupByConversation: false,
     });
   });
 

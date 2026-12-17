@@ -7,15 +7,17 @@
 // (`foldToFit` of windowSize.ts, applied by ComposeWindow.tsx), and a press on the bar opens it again.
 import { create } from 'zustand';
 import type { ComposeDraft } from './draft.ts';
-import type { ComposeMode } from './reply.ts';
+import type { ComposeMode, ThreadForward } from './reply.ts';
 import { boxOf } from './sender.ts';
 
 /** `draft` reopens a message of the Drafts folder. */
-export type OpenMode = ComposeMode | 'draft';
+export type OpenMode = ComposeMode | ThreadForward | 'draft';
 
 export type OpenRequest = {
   mode?: OpenMode;
   messageId?: string;
+  /** The mails of the conversation to forward, oldest first (`forwardThread`); `messageId` is the newest. */
+  thread?: string[];
   /** Fields a new message starts with (a `mailto:` link). */
   prefill?: Partial<Pick<ComposeDraft, 'to' | 'cc' | 'bcc' | 'subject' | 'html' | 'text'>>;
   /** The account of the mailbox it is written from; by default the one on screen (`here`). */
@@ -29,6 +31,7 @@ export type ComposeSession = {
   localId: string;
   mode: OpenMode;
   messageId: string | undefined;
+  thread: string[] | undefined;
   prefill: OpenRequest['prefill'];
   /** The content to start from: a message whose send was undone or failed comes back as it was. */
   restore: ComposeDraft | undefined;
@@ -91,7 +94,7 @@ export const useCompose = create<ComposeState>()((set, get) => {
       if (here !== get().here) set({ here });
     },
     toast: null,
-    openCompose: ({ mode = 'new', messageId, prefill, box } = {}) => {
+    openCompose: ({ mode = 'new', messageId, thread, prefill, box } = {}) => {
       // A draft already open, or the same answer to the same mail, comes to the front rather than opening twice.
       const same =
         mode !== 'new' && !prefill
@@ -101,11 +104,27 @@ export const useCompose = create<ComposeState>()((set, get) => {
         set({ sessions: unfold(get().sessions, same.key) });
         return;
       }
-      add({ mode, messageId, prefill, restore: undefined, notice: undefined, box: box ?? get().here });
+      add({
+        mode,
+        messageId,
+        thread,
+        prefill,
+        restore: undefined,
+        notice: undefined,
+        box: box ?? get().here,
+      });
     },
     reopen: (draft, notice, localId) =>
       add(
-        { mode: 'new', messageId: undefined, prefill: undefined, restore: draft, notice, box: undefined },
+        {
+          mode: 'new',
+          messageId: undefined,
+          thread: undefined,
+          prefill: undefined,
+          restore: draft,
+          notice,
+          box: undefined,
+        },
         localId,
       ),
     closeCompose: (key) => set({ sessions: get().sessions.filter((x) => x.key !== key) }),

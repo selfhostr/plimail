@@ -3,7 +3,7 @@
 
 import { ApiError, route } from '@plimail/client';
 import { IconClose, IconTrash, Skeleton } from '@plimail/ui';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type DragEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { type Identity, identitiesOf, identityOption } from '../../accounts/identities.ts';
@@ -75,7 +75,7 @@ import { offerDraft } from './popout.ts';
 import { QuoteFold } from './Quote.tsx';
 import { type Field, RecipientRow } from './Recipients.tsx';
 import { rememberRecipients } from './recents.ts';
-import { type Body, type ComposeMode, replyDraft } from './reply.ts';
+import { type Body, type ComposeMode, forwardThreadDraft, replyDraft, type ThreadPart } from './reply.ts';
 import { SendButton } from './SendButton.tsx';
 import { SignatureBlock } from './Signature.tsx';
 import { savedDraftOf } from './savedDraft.ts';
@@ -93,10 +93,10 @@ export const LOCAL_MS = 300;
 /** How long the check mark of a file just read stays before its icon comes back. */
 export const ADDED_MARK_MS = 1_000;
 
-function titleOf(mode: ComposeMode, draft: ComposeDraft | undefined): string {
+function titleOf(mode: ComposeMode | 'forwardThread', draft: ComposeDraft | undefined): string {
   const reply = draft ? draft.reply : null;
   if (mode === 'reply' || mode === 'replyAll' || reply?.inReplyTo) return t.composer.titleReply;
-  if (mode === 'forward' || reply?.quotedBody) return t.composer.titleForward;
+  if (mode === 'forward' || mode === 'forwardThread' || reply?.quotedBody) return t.composer.titleForward;
   return t.composer.titleNew;
 }
 
@@ -167,7 +167,7 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
   });
   // The original as it is quoted, with its inline images: only for a mail that has HTML (a text one is quoted
   // as text) and only once its body has come. Read again from the mail server, so not kept once used.
-  const wantsQuote = needsMessage && !isDraft && !!body.data?.html;
+  const wantsQuote = needsMessage && !isDraft && session.mode !== 'forwardThread' && !!body.data?.html;
   const quote = useQuery({
     queryKey: ['mailSend.getQuote', { id }],
     queryFn: ({ signal }) => api.call(route('mailSend.getQuote'), { params: { id: id ?? '' } }, { signal }),
@@ -176,6 +176,25 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
     staleTime: 0,
     retry: 1,
   });
+  // A forwarded conversation quotes every mail of it, and attaches their files: each one is read here, under the
+  // same keys as the reading pane, so the ones it has already loaded do not load again.
+  const threadIds = session.mode === 'forwardThread' && needsMessage ? (session.thread ?? []) : [];
+  const threadMessages = useQueries({
+    queries: threadIds.map((mid) => ({
+      queryKey: ['mail.getMessage', { id: mid }],
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        api.call(route('mail.getMessage'), { params: { id: mid } }, { signal }),
+    })),
+  });
+  const threadBodies = useQueries({
+    queries: threadIds.map((mid) => ({
+      queryKey: ['mail.getBody', { id: mid }],
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        api.call(route('mail.getBody'), { params: { id: mid } }, { signal }),
+    })),
+  });
+  const threadFailed = threadMessages.some((q) => q.isError);
+  const threadReady = threadMessages.every((q) => q.isSuccess) && threadBodies.every((q) => !q.isPending);
   const files = useQuery({
     queryKey: ['compose.draftFiles', { id }],
     queryFn: ({ signal }) => draftFiles(id ?? '', body.data, signal),
@@ -184,7 +203,9 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
     staleTime: 0,
     retry: 1,
   });
-  const title = isDraft ? t.composer.titleNew : titleOf(session.mode as ComposeMode, session.restore);
+  const title = isDraft
+    ? t.composer.titleNew
+    : titleOf(session.mode as ComposeMode | 'forwardThread', session.restore);
   // Several windows of the same kind are several regions: each needs a name of its own (« Nouveau message (2) »).
   const rank = useCompose((st) => {
     const at = st.sessions.findIndex((x) => x.key === session.key);
@@ -222,6 +243,7 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
   const failed =
     accounts.isError ||
     (needsMessage && message.isError) ||
+    threadFailed ||
     // A draft opened without its body or its files would lose them at the next save.
     (isDraft && (body.isError || files.isError));
   if (failed) {
@@ -248,7 +270,8 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
     (needsMessage && message.isPending) ||
     !bodyReady ||
     !filesReady ||
-    !quoteReady
+    !quoteReady ||
+    !threadReady
   ) {
     return (
       <Frame title={title} sessionKey={session.key}>
@@ -280,15 +303,20 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
       const from =
         pickSender({ identities, reply: replyIdentity(m, accounts.data), box: session.box, pref }) ??
         fallback;
+      const parts: ThreadPart[] = threadMessages.flatMap((q, i) =>
+        q.data ? [{ message: q.data, body: threadBodies[i]?.data ?? undefined }] : [],
+      );
       initial = {
-        ...replyDraft(
-          session.mode as Exclude<ComposeMode, 'new'>,
-          m,
-          body.data ?? undefined,
-          own,
-          from,
-          quote.data ?? undefined,
-        ),
+        ...(session.mode === 'forwardThread'
+          ? forwardThreadDraft(parts, from)
+          : replyDraft(
+              session.mode as Exclude<ComposeMode, 'new'>,
+              m,
+              body.data ?? undefined,
+              own,
+              from,
+              quote.data ?? undefined,
+            )),
         // A reply written by the assistant starts with its text.
         ...session.prefill,
       };
@@ -1053,13 +1081,16 @@ export function ComposeForm(props: {
               onCancel={cancelUpload}
               onRetry={retryUpload}
               justAdded={justAdded}
-              onRemoveForwarded={(part) => {
+              onRemoveForwarded={(file) => {
                 const reply = draftRef.current.reply;
                 if (!reply) return;
                 update({
                   reply: {
                     ...reply,
-                    forwardedAttachments: (reply.forwardedAttachments ?? []).filter((f) => f.part !== part),
+                    forwardedAttachments: (reply.forwardedAttachments ?? []).filter(
+                      // Parts are numbered per mail: a forwarded conversation has a part "2" in several of them.
+                      (f) => !(f.part === file.part && f.messageId === file.messageId),
+                    ),
                   },
                 });
               }}

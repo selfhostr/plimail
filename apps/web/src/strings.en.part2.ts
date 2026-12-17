@@ -270,11 +270,13 @@ export const part2: Pick<
   },
   thread: {
     hiddenOlder: (n: number) => (n === 1 ? '1 older message' : `${n} older messages`),
+    forward: 'Forward the conversation',
     hiddenNewer: (n: number) => (n === 1 ? '1 newer message' : `${n} newer messages`),
     older: (n: number) =>
       n === 1 ? '1 older message in the conversation' : `${n} older messages in the conversation`,
     newer: (n: number) =>
       n === 1 ? '1 newer message in the conversation' : `${n} newer messages in the conversation`,
+    others: (n: number) => (n === 1 ? 'Other mail in this conversation' : 'Other mails in this conversation'),
   },
   find: {
     label: 'Find in message',

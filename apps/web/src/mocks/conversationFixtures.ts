@@ -80,3 +80,64 @@ export const conversationMails: Mail[] = [
     ],
   }),
 ];
+
+// A client's three mails since Tuesday (the forward of a conversation, and of each mail alone): the first two carry a
+// file each, the last one none. All read, so the conversation comes folded and a click opens a mail.
+export const CLIENT_THREAD = '<maquette@atelier-lumen.test>';
+export const CLIENT_NEWEST = id(7983);
+
+const sophie = { name: 'Sophie Martin', email: 'sophie.martin@atelier-lumen.test' };
+
+function clientMail(
+  n: number,
+  when: [number, number, number],
+  fields: Pick<Mail, 'snippet' | 'paragraphs'> & Partial<Mail>,
+  re = true,
+): Mail {
+  return mail(n, sophie, [me], when, {
+    subject: `${re ? 'Re: ' : ''}Retours sur la maquette du site`,
+    read: true,
+    threadId: CLIENT_THREAD,
+    messageId: `<${n}@atelier-lumen.test>`,
+    ...fields,
+  });
+}
+
+export const clientMails: Mail[] = [
+  clientMail(
+    7981,
+    [-6, 9, 15],
+    {
+      snippet: 'Voici nos retours sur la maquette, page par page, dans le PDF joint.',
+      paragraphs: [
+        'Bonjour,',
+        'Voici nos retours sur la maquette, page par page, dans le PDF joint. Le plus important : le bandeau de la page d’accueil est trop haut sur mobile.',
+        'Sophie',
+      ],
+      attachments: [
+        { part: '2', filename: 'retours-maquette-v1.pdf', type: 'application/pdf', size: 214 * 1024 },
+      ],
+    },
+    false,
+  ),
+  clientMail(7982, [-4, 14, 30], {
+    snippet: 'J’ajoute une capture de la page d’accueil avec nos remarques en rouge.',
+    paragraphs: [
+      'Bonjour,',
+      'J’ajoute une capture de la page d’accueil avec nos remarques en rouge. Le logo pourrait aussi être un peu plus grand.',
+      'Sophie',
+    ],
+    attachments: [
+      { part: '2', filename: 'accueil-remarques.png', type: 'image/png', size: 348 * 1024 },
+      { part: '3', filename: 'logo-agrandi.svg', type: 'image/svg+xml', size: 12 * 1024 },
+    ],
+  }),
+  clientMail(7983, [0, 8, 40], {
+    snippet: 'Dernier point : le texte du pied de page doit mentionner notre adresse de Lausanne.',
+    paragraphs: [
+      'Bonjour,',
+      'Dernier point : le texte du pied de page doit mentionner notre adresse de Lausanne. Pouvez-vous nous confirmer le calendrier ?',
+      'Sophie',
+    ],
+  }),
+];

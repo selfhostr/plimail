@@ -541,6 +541,11 @@ export function MailScreen({
   const paneArchive = useLatestFn((entry: Entry) => archive([entry]));
   const paneDelete = useLatestFn((entry: Entry) => void requestDelete([entry]));
   const paneMove = useLatestFn((entry: Entry, to: MoveTarget) => move([entry], to));
+  const paneSelect = useLatestFn((m: { id: string }) => {
+    if (!byId(m.id)) return false;
+    openMessage(m.id);
+    return true;
+  });
   const paneLeave = useLatestFn((entry: Entry) => leave([entry]));
 
   return (
@@ -677,6 +682,7 @@ export function MailScreen({
             onDelete={paneDelete}
             onMove={paneMove}
             onLeave={paneLeave}
+            onSelect={paneSelect}
           />
           <ConfirmDialog
             open={confirmAllRead}

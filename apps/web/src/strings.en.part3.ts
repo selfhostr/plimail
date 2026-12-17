@@ -158,7 +158,7 @@ export const part3: Pick<
     densityCompact: 'Compact',
     densityNormal: 'Normal',
     densityAiry: 'Comfortable',
-    threads: 'Group into conversations',
+    threads: 'Group mails by conversation',
     accountColors: 'Account colors',
     accountColorsHint: 'A color marker for each account in lists that combine several mailboxes.',
     sidebarColors: 'Show account colors in the sidebar',

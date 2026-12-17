@@ -39,6 +39,7 @@ const TEXT_KEYS = [
 const BOOLEAN_KEYS = [
   'blockRemoteImages',
   'threadedView',
+  'groupByConversation',
   'plaintextEmail',
   'hoverQuickActions',
   'showAppBadge',
@@ -464,6 +465,9 @@ export function effectivePreferences(stored: Record<string, unknown>): Record<st
   out.undoSend = undo;
   out.undoSendDelay = delay !== undefined && delay > 0 === undo ? delay : undo ? LEGACY_UNDO_SECONDS : 0;
 
+  // Grouping by conversation is opt-in: absent reads as off, for the web and the mobile apps alike. It is a key
+  // of its own: the old `threadedView` (absent read as on) is ignored, so no stored value turns grouping on.
+  out.groupByConversation = stored.groupByConversation === true;
   out.shortcutsEnabled = stored.shortcutsEnabled !== false;
   out.undoNotices = stored.undoNotices !== false;
   const readingTheme = oneOf(stored.readingTheme, ['light', 'dark']);

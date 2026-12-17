@@ -1226,7 +1226,7 @@ Normalized, silently dropped when invalid:
 - `aiActions`: at most 30 `{ id (64), label (60), prompt (2000) }`, entries missing one dropped.
 
 Stored as given (strings): `font`, `layout`, `notificationSound`, `pageSize`, `scrollMode`,
-`syncInterval`, `language`. Booleans: `blockRemoteImages`, `threadedView`, `plaintextEmail`,
+`syncInterval`, `language`. Booleans: `blockRemoteImages`, `threadedView` (superseded, no longer read), `groupByConversation` (« Regrouper les mails par conversation »; the answer always has it, `false` when never set: one row per mail), `plaintextEmail`,
 `hoverQuickActions`, `showAppBadge`, `showFaviconBadge`, `categorizationEnabled`, `showMobileAvatars`,
 `gravatarAvatars`, `showMessagePreviews`, `sidebarAccountColors`, `showAllInboxes` (the « Toutes les boîtes » entry of the sidebar; absent reads as shown, `false` hides it), `soundsEnabled` (the app's sounds; absent reads as on). JSON: `imageWhitelist`, `shortcuts`, `hiddenFolders`,
 `swipeActions`, `expandedAccounts`, `collapsedFolders`, `favoriteFolders`, `recentFolders`,

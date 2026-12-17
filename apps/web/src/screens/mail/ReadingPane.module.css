@@ -34,7 +34,22 @@
   scrollbar-color: var(--c-line-strong) transparent;
 }
 
+.subjectRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-6);
+}
+
+.subjectRow .forwardThread {
+  flex-shrink: 0;
+  gap: var(--space-4);
+  padding: 0 var(--space-6);
+}
+
 .subject {
+  min-width: 0;
   margin: 0;
   font-size: var(--fs-xl);
   font-weight: var(--fw-semibold);

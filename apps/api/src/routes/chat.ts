@@ -2,12 +2,14 @@
 // from the database first (`seatOf`) and passes it to every query of chat/store.ts; a conversation is reached
 // only through the caller's membership (`conversationOf`). What is not the caller's answers the same 404 as
 // what does not exist. Nothing here touches the mail engine: a chat error stays a chat error.
-import { type ChatCard, chatRoutes, type WsServerEvent } from '@plimail/contract';
+import { type ChatCard, type ChatMessage, chatRoutes, type WsServerEvent } from '@plimail/contract';
 import type { Context } from 'hono';
 import { clientIp, tooMany } from '../auth/http.ts';
 import { rateLimitAddress } from '../auth/limits.ts';
 import { presenceTracker } from '../chat/presence.ts';
+import { UnknownAttachmentError } from '../chat/files.ts';
 import {
+  conversationKindOf,
   conversationMemberIds,
   conversationOf,
   conversationUsernames,
@@ -15,6 +17,7 @@ import {
   createWebhook,
   deleteTeam,
   directIsOpen,
+  excerptOf,
   findMentions,
   insertMessage,
   listConversationMembers,
@@ -32,10 +35,12 @@ import {
   TeamExistsError,
   teamOf,
   touchWebhook,
+  unreadTotal,
   updateTeam,
   WebhookLimitError,
   webhookByToken,
 } from '../chat/store.ts';
+import { CHAT_ATTACHMENT_MAX_BYTES_DEFAULT } from '../config.ts';
 import type { AppDeps, AppEnv } from '../env.ts';
 import type { Api } from '../route.ts';
 
@@ -50,12 +55,12 @@ export const WEBHOOK_RATE_LIMIT = { max: 30, windowMs: 60 * 1000 };
 
 type Ctx = Context<AppEnv>;
 
-const notFound = (c: Ctx) => c.json({ error: 'Not found', code: CHAT_NOT_FOUND }, 404);
+export const notFound = (c: Ctx) => c.json({ error: 'Not found', code: CHAT_NOT_FOUND }, 404);
 const adminRequired = (c: Ctx) =>
   c.json({ error: 'Organisation admin required', code: CHAT_ADMIN_REQUIRED }, 403);
 
 /** Sends one event to each user; a failure to send never fails the request. */
-function tell(deps: AppDeps, userIds: Iterable<string>, event: WsServerEvent): void {
+export function tell(deps: AppDeps, userIds: Iterable<string>, event: WsServerEvent): void {
   for (const id of new Set(userIds)) {
     try {
       deps.hub.send(id, event);
@@ -69,30 +74,64 @@ export function tellConversations(deps: AppDeps, userIds: Iterable<string>): voi
   tell(deps, userIds, { type: 'chat', kind: 'conversations' });
 }
 
+/** The largest chat file (CHAT_ATTACHMENT_MAX_BYTES). */
+export const maxFileBytes = (deps: AppDeps): number =>
+  deps.config.chatAttachmentMaxBytes ?? CHAT_ATTACHMENT_MAX_BYTES_DEFAULT;
+
+/** The chat push of a new message, after the answer; never fails the send. */
+function pushMessage(
+  deps: AppDeps,
+  conversation: { id: string; kind: 'team' | 'direct'; name: string | null },
+  message: ChatMessage,
+  memberIds: readonly string[],
+): void {
+  const pusher = deps.chatPush;
+  if (!pusher) return;
+  void pusher
+    .notify(
+      {
+        conversationId: conversation.id,
+        kind: conversation.kind,
+        teamName: conversation.kind === 'team' ? conversation.name : null,
+        messageId: message.id,
+        authorId: message.authorId,
+        authorName: message.authorName,
+        excerpt: excerptOf(message.text, {
+          count: message.attachments.length,
+          first: message.attachments[0] ?? null,
+        }),
+        mentions: message.mentions,
+      },
+      memberIds,
+    )
+    .catch((err: unknown) => deps.log.warn({ err, conversationId: conversation.id }, 'chat push failed'));
+}
+
 export function registerChatRoutes(api: Api): void {
   const { deps } = api;
   const { db } = deps;
   // `ChatMember.online`: connected and not appearing offline (specs/api/chat-presence.md).
   const presence = presenceTracker({ db: () => deps.db, hub: deps.hub, log: deps.log });
   const online = (userId: string) => presence.visible(userId);
-  const [
-    me,
-    members,
-    conversations,
-    teams,
-    createTeamRoute,
-    updateTeamRoute,
-    deleteTeamRoute,
-    openDirectRoute,
-    conversationMembers,
-    messages,
-    send,
-    read,
-    webhooks,
-    createWebhookRoute,
-    revokeWebhookRoute,
-    ingress,
-  ] = chatRoutes;
+  const byId = Object.fromEntries(chatRoutes.map((r) => [r.id, r])) as {
+    [R in (typeof chatRoutes)[number] as R['id']]: R;
+  };
+  const me = byId['chat.me'];
+  const members = byId['chat.members'];
+  const conversations = byId['chat.conversations'];
+  const teams = byId['chat.teams'];
+  const createTeamRoute = byId['chat.createTeam'];
+  const updateTeamRoute = byId['chat.updateTeam'];
+  const deleteTeamRoute = byId['chat.deleteTeam'];
+  const openDirectRoute = byId['chat.openDirect'];
+  const conversationMembers = byId['chat.conversationMembers'];
+  const messages = byId['chat.messages'];
+  const send = byId['chat.send'];
+  const read = byId['chat.markRead'];
+  const webhooks = byId['chat.webhooks'];
+  const createWebhookRoute = byId['chat.createWebhook'];
+  const revokeWebhookRoute = byId['chat.revokeWebhook'];
+  const ingress = byId['chat.webhookIngress'];
 
   const seatOf = (c: Ctx): Promise<OrgSeat | null> => orgOf(db, c.get('userId'));
 
@@ -111,6 +150,8 @@ export function registerChatRoutes(api: Api): void {
         org: seat ? { id: seat.orgId, name: seat.orgName } : null,
         role: seat?.role ?? null,
         userId: c.get('userId'),
+        features: { gifs: !!deps.config.giphyApiKey, maxAttachmentBytes: maxFileBytes(deps) },
+        unreadTotal: seat ? await unreadTotal(db, seat.orgId, c.get('userId')) : 0,
       },
       200,
     );
@@ -215,7 +256,10 @@ export function registerChatRoutes(api: Api): void {
     if (!found) return notFound(c);
     const limit =
       query.limit === undefined ? MESSAGES_DEFAULT : Math.min(Math.max(Number(query.limit), 1), MESSAGES_MAX);
-    return c.json(await listMessages(db, found.seat.orgId, params.id, query.before, limit), 200);
+    return c.json(
+      await listMessages(db, found.seat.orgId, params.id, query.before, limit, c.get('userId')),
+      200,
+    );
   });
 
   api.route(send, async (c, { params, body }) => {
@@ -235,19 +279,26 @@ export function registerChatRoutes(api: Api): void {
       .select(['username', 'display_name'])
       .where('id', '=', userId)
       .executeTakeFirst();
-    const message = await insertMessage(db, orgId, params.id, {
-      authorId: userId,
-      authorName: self?.display_name || self?.username || '',
-      webhookId: null,
-      text: body.text,
-      card: null,
-      mentions: findMentions(body.text, people),
-    });
-    tell(
-      deps,
-      people.map((p) => p.id),
-      { type: 'chat', kind: 'message', conversationId: params.id, message },
-    );
+    let message: ChatMessage;
+    try {
+      message = await insertMessage(db, orgId, params.id, {
+        authorId: userId,
+        authorName: self?.display_name || self?.username || '',
+        webhookId: null,
+        text: body.text,
+        card: null,
+        mentions: findMentions(body.text, people),
+        attachmentIds: body.attachmentIds ?? [],
+      });
+    } catch (err) {
+      if (err instanceof UnknownAttachmentError) {
+        return c.json({ error: 'Unknown attachment', code: 'chat_attachment_invalid' }, 400);
+      }
+      throw err;
+    }
+    const memberIds = people.map((p) => p.id);
+    tell(deps, memberIds, { type: 'chat', kind: 'message', conversationId: params.id, message });
+    pushMessage(deps, found.conversation, message, memberIds);
     return c.json({ message }, 201);
   });
 
@@ -346,12 +397,15 @@ export function registerChatRoutes(api: Api): void {
         mentions: [],
       });
       await touchWebhook(db, target.id);
-      tell(deps, await conversationMemberIds(db, target.orgId, target.conversationId), {
+      const memberIds = await conversationMemberIds(db, target.orgId, target.conversationId);
+      tell(deps, memberIds, {
         type: 'chat',
         kind: 'message',
         conversationId: target.conversationId,
         message,
       });
+      const conversation = await conversationKindOf(db, target.orgId, target.conversationId);
+      if (conversation) pushMessage(deps, conversation, message, memberIds);
       return c.json({ ok: true as const, id: message.id }, 201);
     },
     {

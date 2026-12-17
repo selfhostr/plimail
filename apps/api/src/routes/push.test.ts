@@ -10,6 +10,7 @@ import {
   xwingKeyPair,
 } from '@plimail/push';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createChatPusher } from '../chat/push.ts';
 import { PgSessionStore } from '../pgSessionStore.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, loginCookie, type TestDeps } from '../testing.ts';
@@ -496,5 +497,57 @@ describe('push.registerDevice features', () => {
     );
     expect(reached).toBe(1);
     expect(sent).toEqual([endpoint('f3')]);
+  });
+
+  it('keeps chat, and a chat message reaches only the installs that declared it', async () => {
+    const w = await world();
+    await w.call(
+      'POST',
+      '/api/push/devices',
+      reg({ endpoint: endpoint('c1'), features: ['calendar_reminder'] }),
+    );
+    const res = await w.call(
+      'POST',
+      '/api/push/devices',
+      reg({ endpoint: endpoint('c2'), features: ['chat', 'calendar_reminder'] }),
+    );
+    expect(res.status).toBe(200);
+    const store = new PushDeviceStore(t.db);
+    expect((await store.targets(w.ann)).map((d) => d.features).sort()).toEqual([
+      ['calendar_reminder'],
+      ['calendar_reminder', 'chat'],
+    ]);
+    const sent: Array<{ endpoint: string; body: string }> = [];
+    const pusher = createChatPusher({
+      fanout: {
+        devices: store,
+        send: async (target, body) => void sent.push({ endpoint: target.endpoint, body: String(body) }),
+        log: { warn: () => {}, error: () => {} },
+        retry: { delays: [], sleep: async () => {} },
+      },
+      log: { warn: () => {}, error: () => {} },
+      online: () => false,
+      rules: async () => ({ quietHours: null }),
+      env: {},
+    });
+    const outcome = await pusher.notify(
+      {
+        conversationId: 'd0000000-0000-4000-8000-000000000004',
+        kind: 'team',
+        teamName: 'support',
+        messageId: 'e0000000-0000-4000-8000-000000000005',
+        authorId: null,
+        authorName: 'CI',
+        excerpt: 'build ok',
+        mentions: [],
+      },
+      [w.ann],
+    );
+    expect(outcome.get(w.ann)).toBe('sent');
+    expect(sent.map((s) => s.endpoint)).toEqual([endpoint('c2')]);
+    expect(JSON.parse(sent[0]?.body ?? '{}')).toMatchObject({
+      type: 'chat_message',
+      conversationName: 'support',
+    });
   });
 });

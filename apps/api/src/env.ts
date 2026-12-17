@@ -8,6 +8,7 @@ import type { DeviceLifetimes } from './auth/deviceTokens.ts';
 import type { AuthServices } from './auth/services.ts';
 import type { CalendarServices } from './calendar/services.ts';
 import type { CategoryListDeps } from './categories/sources.ts';
+import type { ChatPusher } from './chat/push.ts';
 import type { DavDiscoveryServices } from './davDiscovery/services.ts';
 import type { DavAccountState } from './health.ts';
 import type { Outbound } from './mail/outbound.ts';
@@ -54,6 +55,10 @@ export type ApiConfig = {
   deviceLifetimes?: DeviceLifetimes;
   /** `BACKUP_MAX_BYTES`: the largest backup upload a restore reads. Left out: 50 MiB. */
   backupMaxBytes?: number;
+  /** `CHAT_ATTACHMENT_MAX_BYTES`: the largest chat file (specs/api/chat.md#files). Left out: 25 MB. */
+  chatAttachmentMaxBytes?: number;
+  /** `GIPHY_API_KEY`: GIF search in the chat. Left out or null: GIF search is off. Never logged. */
+  giphyApiKey?: string | null;
 };
 
 /** One row of `users` as the guards need it. */
@@ -133,6 +138,12 @@ export type AppDeps = {
    * outbound fetch (mail/outbound.ts). Tests set a double.
    */
   calendarFeeds?: Outbound;
+  /** The chat's fetches of Giphy and the GIF hosts (chat/gifs.ts). Absent in production: the guarded fetch. */
+  chatOutbound?: Outbound;
+  /**
+   * Chat pushes to the native apps (chat/push.ts). Absent: no chat push (no VAPID pair or no relay).
+   */
+  chatPush?: ChatPusher;
   /** Backup settings for tests: a cheaper passphrase derivation (scrypt N = 2^kdfLogN). Default 2^17. */
   backup?: { kdfLogN?: number };
 };

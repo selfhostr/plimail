@@ -38,6 +38,33 @@ async function sideTeam(ctx: Ctx, name: string): Promise<string> {
   return (res.body as { team: { id: string } }).team.id;
 }
 
+/** The smallest GIF the server sniffs: a 1x1 header and trailer. */
+const GIF = Uint8Array.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0, 0, 0, 0, 0x3b]);
+/** Twenty emoji: one user's limit on one message. */
+const REACTIONS = [
+  '😀',
+  '😁',
+  '😂',
+  '🤣',
+  '😃',
+  '😄',
+  '😅',
+  '😆',
+  '😉',
+  '😊',
+  '😋',
+  '😎',
+  '😍',
+  '😘',
+  '🥰',
+  '😗',
+  '😙',
+  '😚',
+  '🙂',
+  '🤗',
+];
+const lastMessage = (ctx: Ctx) => stored<string>(ctx, 'chat:message');
+
 const w = <T extends FixtureCase>(c: T): T => ({ phase: 'write', legacySkip: NEW, ...c });
 const notAdmin = (params?: (ctx: Ctx) => Record<string, string>, body?: object): FixtureCase =>
   w({
@@ -249,7 +276,9 @@ export default defineFixtures({
       params: (ctx) => ({ id: teamId(ctx) }),
       body: { text: 'Hello from the contract run' },
       after: (ctx, body) => {
-        ctx.store.set('chat:seq', (body as { message: { seq: string } }).message.seq);
+        const m = (body as { message: { id: string; seq: string } }).message;
+        ctx.store.set('chat:seq', m.seq);
+        ctx.store.set('chat:message', m.id);
       },
     }),
     w({
@@ -281,6 +310,122 @@ export default defineFixtures({
     }),
     malformed({ seq: '1' }),
     unknown({ seq: '1' }),
+  ],
+  // ── Chat v2: files, reactions, search, GIFs ──
+  'chat.uploadAttachment': [
+    w({
+      name: 'ok',
+      params: (ctx) => ({ id: teamId(ctx) }),
+      raw: { bytes: GIF, type: 'image/gif' },
+      headers: { 'x-filename': 'party.gif' },
+      expectStatus: 201,
+      after: (ctx, body) => {
+        ctx.store.set('chat:file', (body as { attachment: { id: string } }).attachment.id);
+      },
+    }),
+    w({
+      name: 'no file name',
+      params: (ctx) => ({ id: teamId(ctx) }),
+      raw: { bytes: GIF, type: 'image/gif' },
+      invalidInput: true,
+      expectStatus: 400,
+    }),
+    w({
+      name: 'not a member',
+      client: asOutsider,
+      params: (ctx) => ({ id: teamId(ctx) }),
+      raw: { bytes: GIF, type: 'image/gif' },
+      headers: { 'x-filename': 'x.gif' },
+      expectStatus: 404,
+    }),
+  ],
+  'chat.deleteAttachment': [
+    w({
+      name: 'ok',
+      before: async (ctx) => {
+        const res = await ctx.http.request('POST', `/api/chat/conversations/${teamId(ctx)}/attachments`, {
+          raw: { bytes: GIF, type: 'image/gif' },
+          headers: { 'x-filename': 'drop.gif' },
+        });
+        ctx.store.set('chat:drop', (res.body as { attachment: { id: string } }).attachment.id);
+      },
+      params: (ctx) => ({ id: teamId(ctx), attachmentId: stored<string>(ctx, 'chat:drop') }),
+    }),
+    malformed(undefined, { attachmentId: NO_ID }),
+    w({
+      name: 'unknown file',
+      params: (ctx) => ({ id: teamId(ctx), attachmentId: NO_ID }),
+      expectStatus: 404,
+    }),
+  ],
+  'chat.getAttachment': [
+    w({ name: 'ok', params: (ctx) => ({ id: teamId(ctx), attachmentId: stored<string>(ctx, 'chat:file') }) }),
+    malformed(undefined, { attachmentId: NO_ID }),
+    w({
+      name: 'not the uploader of an unsent file',
+      client: asMember,
+      params: (ctx) => ({ id: teamId(ctx), attachmentId: stored<string>(ctx, 'chat:file') }),
+      expectStatus: 404,
+    }),
+  ],
+  'chat.addReaction': [
+    w({ name: 'ok', params: (ctx) => ({ id: teamId(ctx), messageId: lastMessage(ctx), emoji: '👍' }) }),
+    w({
+      name: 'not an emoji',
+      params: (ctx) => ({ id: teamId(ctx), messageId: lastMessage(ctx), emoji: 'abc' }),
+      invalidInput: true,
+      expectStatus: 400,
+    }),
+    w({
+      name: 'unknown message',
+      params: (ctx) => ({ id: teamId(ctx), messageId: NO_ID, emoji: '👍' }),
+      expectStatus: 404,
+    }),
+    w({
+      name: 'over the limit',
+      before: async (ctx) => {
+        for (const e of REACTIONS)
+          await ctx.http.request(
+            'PUT',
+            `/api/chat/conversations/${teamId(ctx)}/messages/${lastMessage(ctx)}/reactions/${encodeURIComponent(e)}`,
+          );
+      },
+      params: (ctx) => ({ id: teamId(ctx), messageId: lastMessage(ctx), emoji: '🤩' }),
+      expectStatus: 409,
+    }),
+  ],
+  'chat.removeReaction': [
+    w({ name: 'ok', params: (ctx) => ({ id: teamId(ctx), messageId: lastMessage(ctx), emoji: '👍' }) }),
+    w({
+      name: 'not an emoji',
+      params: (ctx) => ({ id: teamId(ctx), messageId: lastMessage(ctx), emoji: 'abc' }),
+      invalidInput: true,
+      expectStatus: 400,
+    }),
+    w({
+      name: 'not a member',
+      client: asOutsider,
+      params: (ctx) => ({ id: teamId(ctx), messageId: lastMessage(ctx), emoji: '👍' }),
+      expectStatus: 404,
+    }),
+  ],
+  'chat.search': [
+    w({ name: 'ok', query: { q: 'contract run' } }),
+    w({ name: 'too short', query: { q: 'x' }, invalidInput: true, expectStatus: 400 }),
+    w({ name: 'in no org', client: asOutsider, query: { q: 'contract' }, expectStatus: 404 }),
+  ],
+  'chat.gifSearch': [
+    w({ name: 'bad limit', query: { limit: 'x' }, invalidInput: true, expectStatus: 400 }),
+    w({ name: 'not set up (no GIPHY_API_KEY in the run)', query: { q: 'cat' }, expectStatus: 404 }),
+  ],
+  'chat.gifMedia': [
+    w({ name: 'not a GIF link', query: { u: 'https://example.com/x.gif' }, expectStatus: 400 }),
+    w({
+      name: 'in no org',
+      client: asOutsider,
+      query: { u: 'https://media.giphy.com/media/x/giphy.gif' },
+      expectStatus: 404,
+    }),
   ],
   'chat.webhooks': [w({ name: 'ok', params: (ctx) => ({ id: teamId(ctx) }) }), malformed(), unknown()],
   'chat.createWebhook': [

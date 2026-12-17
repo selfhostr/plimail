@@ -1,0 +1,183 @@
+// Files of the team chat (specs/api/chat.md#files, migration 0077_chat_v2). A file is uploaded to a conversation
+// first (`message_id` NULL: only its uploader sees it), then joins a message when it is sent. Every query is
+// bounded by the caller's org and conversation, which the route has already checked the caller is a member of.
+// The type is read from the first bytes: a PNG, JPEG, GIF or WebP is stored as that type with its size and may be
+// shown inline; anything else keeps the declared type and is only ever served as a download.
+import type { ChatAttachment } from '@plimail/contract';
+import type { Database } from '@plimail/core';
+import { sql } from 'kysely';
+import { imageSize, sniffImage } from '../send/images.ts';
+
+/** An unsent file older than this is gone (invisible at once, deleted by the next upload's sweep). */
+export const PENDING_TTL_MS = 24 * 3_600_000;
+/** What one user may keep unsent at once, in multiples of the largest file. */
+export const PENDING_QUOTA_FILES = 4;
+export const UPLOADS_PER_MINUTE = 60;
+/** Namespace of the per-user advisory lock that makes the quota check and the insert one step. */
+const QUOTA_LOCK = 7_936_355;
+
+const INLINE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+
+type FileRow = {
+  id: string;
+  conversation_id: string;
+  message_id: string | null;
+  filename: string;
+  content_type: string;
+  size: string | number;
+  width: number | null;
+  height: number | null;
+};
+
+export const attachmentUrl = (conversationId: string, id: string): string =>
+  `/api/chat/conversations/${conversationId}/attachments/${id}`;
+
+const view = (r: FileRow): ChatAttachment => ({
+  id: r.id,
+  filename: r.filename,
+  contentType: r.content_type,
+  size: Number(r.size),
+  width: r.width,
+  height: r.height,
+  inline: INLINE_TYPES.has(r.content_type),
+  url: attachmentUrl(r.conversation_id, r.id),
+});
+
+const COLUMNS = sql`id, conversation_id, message_id, filename, content_type, size, width, height`;
+
+/** What the bytes are: a sniffed image with its size, or the declared type as a download. */
+export function describeFile(
+  data: Buffer,
+  declared: string,
+): { contentType: string; width: number | null; height: number | null } {
+  const image = sniffImage(data);
+  // A file that only claims to be an image is not one: never shown inline.
+  if (!image) {
+    return {
+      contentType: INLINE_TYPES.has(declared) ? 'application/octet-stream' : declared,
+      width: null,
+      height: null,
+    };
+  }
+  const size = imageSize(data, image);
+  const ok = (n: number | undefined) => (n && n > 0 && n <= 100_000 ? n : null);
+  const width = ok(size?.width);
+  const height = ok(size?.height);
+  return {
+    contentType: image,
+    width: width && height ? width : null,
+    height: width && height ? height : null,
+  };
+}
+
+/** Stores an unsent file; `full` when the user already keeps too much unsent. */
+export async function storeFile(
+  db: Database,
+  orgId: string,
+  conversationId: string,
+  userId: string,
+  file: { filename: string; declaredType: string; data: Buffer },
+  maxBytes: number,
+  now: Date,
+): Promise<ChatAttachment | 'full'> {
+  await sql`DELETE FROM chat_attachments WHERE message_id IS NULL
+    AND created_at < ${new Date(now.getTime() - PENDING_TTL_MS)}`.execute(db);
+  const kind = describeFile(file.data, file.declaredType);
+  return db.transaction().execute(async (trx) => {
+    await sql`SELECT pg_advisory_xact_lock(${QUOTA_LOCK}, hashtext(${userId}))`.execute(trx);
+    const { rows } = await sql<{ bytes: string }>`
+      SELECT COALESCE(SUM(size), 0)::text AS bytes FROM chat_attachments
+      WHERE uploaded_by = ${userId}::uuid AND message_id IS NULL
+        AND created_at > ${new Date(now.getTime() - PENDING_TTL_MS)}`.execute(trx);
+    if (Number(rows[0]?.bytes ?? 0) + file.data.length > PENDING_QUOTA_FILES * maxBytes)
+      return 'full' as const;
+    const inserted = await sql<FileRow>`
+      INSERT INTO chat_attachments
+        (org_id, conversation_id, uploaded_by, filename, content_type, size, width, height, data)
+      VALUES (${orgId}::uuid, ${conversationId}::uuid, ${userId}::uuid, ${file.filename}, ${kind.contentType},
+        ${file.data.length}, ${kind.width}, ${kind.height}, ${file.data})
+      RETURNING ${COLUMNS}`.execute(trx);
+    return view(inserted.rows[0] as FileRow);
+  });
+}
+
+/** Deletes an unsent file of the caller; false when there is none such. */
+export async function deletePendingFile(
+  db: Database,
+  orgId: string,
+  conversationId: string,
+  userId: string,
+  id: string,
+): Promise<boolean> {
+  const res = await sql`DELETE FROM chat_attachments WHERE id = ${id}::uuid AND org_id = ${orgId}::uuid
+    AND conversation_id = ${conversationId}::uuid AND uploaded_by = ${userId}::uuid AND message_id IS NULL`.execute(
+    db,
+  );
+  return Number(res.numAffectedRows ?? 0) > 0;
+}
+
+/** A file with its bytes, as the caller may read it: sent in this conversation, or unsent and theirs. */
+export async function readFile(
+  db: Database,
+  orgId: string,
+  conversationId: string,
+  userId: string,
+  id: string,
+  now: Date,
+): Promise<(ChatAttachment & { data: Buffer }) | null> {
+  const { rows } = await sql<FileRow & { data: Buffer }>`
+    SELECT ${COLUMNS}, data FROM chat_attachments
+    WHERE id = ${id}::uuid AND org_id = ${orgId}::uuid AND conversation_id = ${conversationId}::uuid
+      AND (message_id IS NOT NULL OR (uploaded_by = ${userId}::uuid
+        AND created_at > ${new Date(now.getTime() - PENDING_TTL_MS)}))`.execute(db);
+  const r = rows[0];
+  return r ? { ...view(r), data: Buffer.from(r.data) } : null;
+}
+
+/**
+ * Joins the caller's unsent files to a new message, in the order given (inside the send's transaction). Throws
+ * UnknownAttachmentError when one is not an unsent file of the caller in this conversation.
+ */
+export class UnknownAttachmentError extends Error {}
+
+export async function attachFiles(
+  trx: Database,
+  orgId: string,
+  conversationId: string,
+  userId: string,
+  messageId: string,
+  ids: readonly string[],
+  now: Date,
+): Promise<void> {
+  if (ids.length === 0) return;
+  const unique = [...new Set(ids.map((i) => i.toLowerCase()))];
+  if (unique.length !== ids.length) throw new UnknownAttachmentError();
+  const res = await sql`
+    UPDATE chat_attachments SET message_id = ${messageId}::uuid,
+      -- created_at becomes the send time, one microsecond apart in the order given: the order of the message.
+      created_at = ${now}::timestamptz + make_interval(secs => array_position(${unique}::uuid[], id) * 0.000001)
+    WHERE id = ANY(${unique}::uuid[]) AND org_id = ${orgId}::uuid AND conversation_id = ${conversationId}::uuid
+      AND uploaded_by = ${userId}::uuid AND message_id IS NULL
+      AND created_at > ${new Date(now.getTime() - PENDING_TTL_MS)}`.execute(trx);
+  if (Number(res.numAffectedRows ?? 0) !== unique.length) throw new UnknownAttachmentError();
+}
+
+/** The files of these messages, by message id, each list in the order it was sent. */
+export async function filesOf(
+  db: Database,
+  orgId: string,
+  messageIds: readonly string[],
+): Promise<Map<string, ChatAttachment[]>> {
+  const out = new Map<string, ChatAttachment[]>();
+  if (messageIds.length === 0) return out;
+  const { rows } = await sql<FileRow>`
+    SELECT ${COLUMNS} FROM chat_attachments
+    WHERE org_id = ${orgId}::uuid AND message_id = ANY(${[...messageIds]}::uuid[])
+    ORDER BY created_at, id`.execute(db);
+  for (const r of rows) {
+    const list = out.get(r.message_id as string) ?? [];
+    list.push(view(r));
+    out.set(r.message_id as string, list);
+  }
+  return out;
+}

@@ -88,7 +88,13 @@ describe('chat: visibility', () => {
   it('a user in no org sees no chat: chat.me says null and every other route is 404', async () => {
     const w = await world();
     const lone = await user('lone');
-    expect(await w.ok(lone, 'GET', '/api/chat/me')).toEqual({ org: null, role: null, userId: lone });
+    expect(await w.ok(lone, 'GET', '/api/chat/me')).toEqual({
+      org: null,
+      role: null,
+      userId: lone,
+      features: { gifs: false, maxAttachmentBytes: 26_214_400 },
+      unreadTotal: 0,
+    });
     for (const path of ['/api/chat/members', '/api/chat/conversations', '/api/chat/teams']) {
       const res = await w.call(lone, 'GET', path);
       expect(res.status, path).toBe(404);

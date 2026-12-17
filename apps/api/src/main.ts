@@ -47,6 +47,7 @@ import { SubscriptionRefresher, subscriptionDeps } from './calendar/subscription
 import { createCalendarServices } from './calendar/wire.ts';
 import { systemCategoryListDeps } from './categories/sources.ts';
 import { presenceTracker } from './chat/presence.ts';
+import { createChatPusher } from './chat/push.ts';
 import { installCrashHandlers, installSignalHandlers } from './crash.ts';
 import { listDavAccounts } from './davHealth.ts';
 import {
@@ -359,8 +360,20 @@ send.scheduler = new ScheduledSender({
   log,
 });
 send.scheduler.start();
+// Chat pushes to the native apps (specs/api/chat.md#push-notifications): through the relay only, to installs that
+// declared `chat`. Do-not-disturb comes with chat presence; until then nobody is.
+const chatPush =
+  vapid && relay
+    ? createChatPusher({
+        fanout: { devices: new PushDeviceStore(db), send: webPushSender(vapid, relay), log },
+        log,
+        online: (userId) => hub.isOnline(userId),
+        rules: (userId) => new PushStore(db).notifyRules(userId),
+      })
+    : undefined;
 const deps: AppDeps = {
   config: api,
+  chatPush,
   calendar: createCalendarServices({ accounts: mailAccounts, engine, log, smtp }),
   log,
   auth,

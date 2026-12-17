@@ -130,9 +130,40 @@ JSON:
 ## Features
 
 What an install says it can show beyond new mail, in `features` of `push.registerDevice`. Known:
-`calendar_reminder`. An install that did not declare a feature never gets its pushes: the iOS app's notification
+`calendar_reminder` and `chat` ([Chat message](#chat-message)). An install that did not declare a feature never gets its pushes: the iOS app's notification
 service shows a push it cannot read as « Nouveau message », and the Android app drops it. Kept in
 `push_device_features` (migration `0075`), replaced by each registration.
+
+## Chat message
+
+To an install that declared the feature `chat` at registration (`features` of `push.registerDevice`, as for
+`calendar_reminder`), when a team chat message arrives in one of the user's conversations, under the rules of
+[chat.md#push-notifications](chat.md#push-notifications) (not the author, no open socket, not in
+do-not-disturb, quiet hours let mentions through, one per conversation every 10 s). Same encryption, relay and
+delivery rules as new mail, TTL 1 hour, urgency high. The decrypted JSON:
+
+```json
+{
+  "v": 1,
+  "type": "chat_message",
+  "key": "chat:6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f",
+  "conversationId": "6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f",
+  "messageId": "7a1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f",
+  "authorName": "Ann Example",
+  "conversationName": "support",
+  "mention": true,
+  "excerpt": "@bob can you look at the disk alert?"
+}
+```
+
+- `key`: `chat:<conversationId>`, the notification's identifier: a newer message of the conversation replaces
+  the previous notification.
+- `authorName` (a webhook's name for a webhook message) and `conversationName` (the team's name; for a direct
+  message the author's name) are always there, at most 120 JSON bytes each; `mention`: the message mentions the
+  user.
+- `excerpt` (as `ChatLastMessage.excerpt`, at most 400 JSON bytes) only when the install registered with
+  `previews: true`; without it the app shows the author and the conversation alone.
+- An install that did not declare `chat` never gets it.
 
 ## Post-quantum layer
 
@@ -199,7 +230,7 @@ the device tokens, matched by `deviceTokenId`.
 - `previews` (optional, default false): let pushes carry the sender, the subject and the start of the text.
 - `features` (optional): the pushes the install can show beyond new mail, at most 20 names of 1 to 40 lower case
   letters, digits and `_`, starting with a letter (anything else is 400). Those the instance knows are kept
-  (`calendar_reminder`, see [Features](#features)), others ignored. Each registration replaces the list: one without
+  (`calendar_reminder` and `chat`, see [Features](#features)), others ignored. Each registration replaces the list: one without
   `features` clears it.
 
 The sign-in it is tied to is the request's own (see above); a `deviceTokenId` in the body is ignored.

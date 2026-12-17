@@ -55,7 +55,7 @@ export const RegisterPushDeviceBody = z.object({
   previews: z.boolean().optional(),
   /**
    * The pushes this install knows beyond `new_mail`, so the instance sends it only what it can show (an iOS app shows
-   * a push it cannot read as « Nouveau message »). Known: `calendar_reminder` (specs/api/push.md#calendar-reminder).
+   * a push it cannot read as « Nouveau message »). Known: `calendar_reminder` (specs/api/push.md#calendar-reminder), `chat` (specs/api/push.md#chat-message).
    * Unknown names are ignored. Each registration replaces the list: absent is none.
    */
   features: z
@@ -65,7 +65,7 @@ export const RegisterPushDeviceBody = z.object({
 });
 
 /** The values of `features` the instance acts on. */
-export const PUSH_DEVICE_FEATURES = ['calendar_reminder'] as const;
+export const PUSH_DEVICE_FEATURES = ['calendar_reminder', 'chat'] as const;
 
 export const pushRoutes = defineRoutes([
   {

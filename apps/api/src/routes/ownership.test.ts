@@ -1310,6 +1310,17 @@ const EXEMPT: Record<string, string> = {
   'chat.webhookIngress': 'a secret token, not a resource of a user; no session is read (chat.test.ts)',
   'chat.photo':
     'a user outside the caller’s org, or without a photo, answers 404 (chatProfile.test.ts, visibility)',
+  'chat.uploadAttachment':
+    'not a member of the conversation: 404, nothing stored (chatV2.test.ts, chat v2: files)',
+  'chat.deleteAttachment':
+    'not a member, or not the uploader of the unsent file: 404, the file is kept (chatV2.test.ts, chat v2: files)',
+  'chat.getAttachment':
+    'not a member, another org, or an unsent file of someone else: 404 (chatV2.test.ts, chat v2: files)',
+  'chat.addReaction':
+    'not a member, another org, or a message of another conversation: 404, nothing stored (chatV2.test.ts)',
+  'chat.removeReaction': 'not a member of the conversation: 404 (chatV2.test.ts, chat v2: reactions)',
+  'chat.search':
+    'a conversation the caller is not a member of: 404; results only from their own (chatV2.test.ts, chat v2: search)',
   'chatAdmin.updateOrg': 'instance admin only (is_admin re-read per request)',
   'chatAdmin.deleteOrg': 'instance admin only (is_admin re-read per request)',
   'chatAdmin.listMembers': 'instance admin only (is_admin re-read per request)',

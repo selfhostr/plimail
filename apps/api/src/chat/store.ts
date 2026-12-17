@@ -6,8 +6,10 @@ import { createHash, randomBytes } from 'node:crypto';
 import type {
   ChatAdminMember,
   ChatAdminOrg,
+  ChatAttachment,
   ChatCard,
   ChatConversation,
+  ChatLastMessage,
   ChatMember,
   ChatMessage,
   ChatRole,
@@ -16,6 +18,9 @@ import type {
 } from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
+import { attachFiles, filesOf } from './files.ts';
+import { gifLinksOf, isOnlyGifs } from './gifs.ts';
+import { reactionsOf } from './reactions.ts';
 
 /** The caller's place in an org. */
 export type OrgSeat = { orgId: string; orgName: string; role: ChatRole };
@@ -146,7 +151,45 @@ type ConversationRow = {
   peer_username: string | null;
   peer_display_name: string | null;
   peer_role: ChatRole | null;
+  lm_seq: string | null;
+  lm_author_id: string | null;
+  lm_author_name: string | null;
+  lm_body: string | null;
+  lm_created_at: Date | null;
+  lm_files: number | null;
+  lm_file_name: string | null;
+  lm_file_type: string | null;
 };
+
+const EXCERPT_MAX = 140;
+const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/** At most `max` graphemes, `…` when cut. */
+function cutGraphemes(text: string, max: number): string {
+  let out = '';
+  let n = 0;
+  for (const { segment } of segmenter.segment(text)) {
+    if (n === max - 1 && text.length > out.length + segment.length) return `${out}…`;
+    out += segment;
+    n += 1;
+  }
+  return out;
+}
+
+/**
+ * A message in a few words (specs/api/chat.md#shapes, ChatLastMessage.excerpt): its text on one line, cut to 140
+ * characters; without text its first file (`📎 name`, a GIF file `GIF`) and how many more; only GIF links: `GIF`.
+ */
+export function excerptOf(
+  text: string,
+  files: { count: number; first: { filename: string; contentType: string } | null },
+): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  if (line) return isOnlyGifs(text) ? 'GIF' : cutGraphemes(line, EXCERPT_MAX);
+  if (!files.first) return '';
+  const label = files.first.contentType === 'image/gif' ? 'GIF' : `📎 ${files.first.filename}`;
+  return cutGraphemes(files.count > 1 ? `${label} (+${files.count - 1})` : label, EXCERPT_MAX);
+}
 
 /**
  * The caller's conversations: teams by name, then direct messages, most recent first. A direct message whose
@@ -168,13 +211,28 @@ export async function listConversations(
         WHERE x.conversation_id = c.id AND x.seq > m.last_read_seq
           AND ${userId}::uuid = ANY (x.mentions)) AS mentioned,
       p.user_id AS peer_id, pu.username AS peer_username, pu.display_name AS peer_display_name,
-      po.role AS peer_role
+      po.role AS peer_role,
+      lm.seq::text AS lm_seq, lm.author_id AS lm_author_id, lm.author_name AS lm_author_name,
+      lm.body AS lm_body, lm.created_at AS lm_created_at, lm.files AS lm_files,
+      lm.file_name AS lm_file_name, lm.file_type AS lm_file_type
     FROM chat_conversation_members m
     JOIN chat_conversations c ON c.id = m.conversation_id AND c.org_id = m.org_id
     LEFT JOIN LATERAL (
       SELECT user_id FROM chat_conversation_members o
       WHERE o.conversation_id = c.id AND o.user_id <> ${userId}::uuid AND c.kind = 'direct' LIMIT 1
     ) p ON true
+    LEFT JOIN LATERAL (
+      SELECT x.seq, x.author_id, x.author_name, x.body, x.created_at,
+        (SELECT count(*)::int FROM chat_attachments a WHERE a.message_id = x.id) AS files,
+        f.filename AS file_name, f.content_type AS file_type
+      FROM chat_messages x
+      LEFT JOIN LATERAL (
+        SELECT filename, content_type FROM chat_attachments a WHERE a.message_id = x.id
+        ORDER BY a.created_at, a.id LIMIT 1
+      ) f ON true
+      WHERE x.conversation_id = c.id AND x.org_id = c.org_id
+      ORDER BY x.seq DESC LIMIT 1
+    ) lm ON true
     LEFT JOIN users pu ON pu.id = p.user_id
     LEFT JOIN chat_org_members po ON po.org_id = c.org_id AND po.user_id = p.user_id
     WHERE m.org_id = ${orgId}::uuid AND m.user_id = ${userId}::uuid
@@ -202,9 +260,24 @@ export async function listConversations(
       mentioned: r.mentioned,
       lastMessageAt: iso(r.last_message_at),
       lastReadSeq: String(r.last_read_seq),
+      lastMessage: lastMessageOf(r),
     });
   }
   return out;
+}
+
+function lastMessageOf(r: ConversationRow): ChatLastMessage | null {
+  if (r.lm_seq === null || r.lm_created_at === null) return null;
+  return {
+    seq: String(r.lm_seq),
+    authorId: r.lm_author_id,
+    authorName: r.lm_author_name ?? '',
+    excerpt: excerptOf(r.lm_body ?? '', {
+      count: r.lm_files ?? 0,
+      first: r.lm_file_name ? { filename: r.lm_file_name, contentType: r.lm_file_type ?? '' } : null,
+    }),
+    createdAt: iso(r.lm_created_at) as string,
+  };
 }
 
 // ── Teams ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -332,7 +405,7 @@ type MessageRow = {
   created_at: Date;
 };
 
-const message = (r: MessageRow): ChatMessage => ({
+const message = (r: MessageRow, attachments: ChatAttachment[] = []): ChatMessage => ({
   id: r.id,
   seq: String(r.seq),
   conversationId: r.conversation_id,
@@ -344,7 +417,25 @@ const message = (r: MessageRow): ChatMessage => ({
   card: r.card,
   mentions: r.mentions ?? [],
   createdAt: iso(r.created_at) as string,
+  attachments,
+  reactions: [],
+  gifs: gifLinksOf(r.body),
 });
+
+/** The messages with their files and reactions (as `viewerId` sees them): two queries for the whole page. */
+async function enrich(
+  db: Database,
+  orgId: string,
+  viewerId: string,
+  rows: MessageRow[],
+): Promise<ChatMessage[]> {
+  const ids = rows.map((r) => r.id);
+  const [files, reactions] = await Promise.all([
+    filesOf(db, orgId, ids),
+    reactionsOf(db, orgId, ids, viewerId),
+  ]);
+  return rows.map((r) => ({ ...message(r, files.get(r.id)), reactions: reactions.get(r.id) ?? [] }));
+}
 
 const MESSAGE_COLUMNS = sql`id, seq::text AS seq, conversation_id, author_id, author_name, webhook_id,
   (source = 'webhook') AS is_webhook, body, card, mentions::text[] AS mentions, created_at`;
@@ -355,6 +446,7 @@ export async function listMessages(
   conversationId: string,
   before: string | undefined,
   limit: number,
+  viewerId: string,
 ): Promise<{ messages: ChatMessage[]; hasMore: boolean }> {
   const { rows } = await sql<MessageRow>`
     SELECT ${MESSAGE_COLUMNS} FROM (
@@ -364,7 +456,7 @@ export async function listMessages(
       ORDER BY seq DESC LIMIT ${limit + 1}
     ) m ORDER BY seq`.execute(db);
   const hasMore = rows.length > limit;
-  return { messages: (hasMore ? rows.slice(1) : rows).map(message), hasMore };
+  return { messages: await enrich(db, orgId, viewerId, hasMore ? rows.slice(1) : rows), hasMore };
 }
 
 export type NewMessage = {
@@ -374,6 +466,8 @@ export type NewMessage = {
   text: string;
   card: ChatCard | null;
   mentions: readonly string[];
+  /** Unsent files of the author (authorId) in this conversation, joined to the message in this order. */
+  attachmentIds?: readonly string[];
 };
 
 export async function insertMessage(
@@ -396,12 +490,90 @@ export async function insertMessage(
     const row = rows[0] as MessageRow;
     await sql`UPDATE chat_conversations SET last_message_at = ${row.created_at}
       WHERE id = ${conversationId}::uuid AND org_id = ${orgId}::uuid`.execute(trx);
+    let files: ChatAttachment[] = [];
+    if (m.authorId && m.attachmentIds?.length) {
+      await attachFiles(trx, orgId, conversationId, m.authorId, row.id, m.attachmentIds, new Date());
+      files = (await filesOf(trx, orgId, [row.id])).get(row.id) ?? [];
+    }
     if (m.authorId) {
       await sql`UPDATE chat_conversation_members SET last_read_seq = GREATEST(last_read_seq, ${row.seq}::bigint)
         WHERE conversation_id = ${conversationId}::uuid AND user_id = ${m.authorId}::uuid`.execute(trx);
     }
-    return message(row);
+    return message(row, files);
   });
+}
+
+/**
+ * Unread messages over the conversations `listConversations` lists (a direct message whose other member left
+ * the org is not listed, so not counted), in one query.
+ */
+export async function unreadTotal(db: Database, orgId: string, userId: string): Promise<number> {
+  const { rows } = await sql<{ n: number }>`
+    SELECT count(*)::int AS n
+    FROM chat_conversation_members m
+    JOIN chat_conversations c ON c.id = m.conversation_id AND c.org_id = m.org_id
+    JOIN chat_messages x ON x.conversation_id = c.id AND x.org_id = c.org_id AND x.seq > m.last_read_seq
+      AND x.author_id IS DISTINCT FROM ${userId}::uuid
+    WHERE m.org_id = ${orgId}::uuid AND m.user_id = ${userId}::uuid
+      AND (c.kind = 'team' OR EXISTS (SELECT 1 FROM chat_conversation_members o
+        WHERE o.conversation_id = c.id AND o.user_id <> ${userId}::uuid))`.execute(db);
+  return rows[0]?.n ?? 0;
+}
+
+/** A conversation of the org by id (no membership check: for the webhook ingress, which has none). */
+export async function conversationKindOf(
+  db: Database,
+  orgId: string,
+  conversationId: string,
+): Promise<ConversationRef | null> {
+  const { rows } = await sql<{ id: string; kind: 'team' | 'direct'; name: string | null }>`
+    SELECT id, kind, name FROM chat_conversations WHERE id = ${conversationId}::uuid AND org_id = ${orgId}::uuid`.execute(
+    db,
+  );
+  const r = rows[0];
+  return r ? { id: r.id, orgId, kind: r.kind, name: r.name } : null;
+}
+
+/** One message of the conversation, as `viewerId` sees it, or null. */
+export async function messageOf(
+  db: Database,
+  orgId: string,
+  conversationId: string,
+  messageId: string,
+  viewerId: string,
+): Promise<ChatMessage | null> {
+  const { rows } = await sql<MessageRow>`SELECT ${MESSAGE_COLUMNS} FROM chat_messages
+    WHERE id = ${messageId}::uuid AND org_id = ${orgId}::uuid AND conversation_id = ${conversationId}::uuid`.execute(
+    db,
+  );
+  return rows.length ? ((await enrich(db, orgId, viewerId, rows))[0] ?? null) : null;
+}
+
+export const SEARCH_DEFAULT = 20;
+
+/**
+ * Messages whose text holds `q` (case-insensitive substring, no wildcard), in the conversations `userId` is a
+ * member of now (or the one given, which the route checked), newest first, before `before`.
+ */
+export async function searchMessages(
+  db: Database,
+  orgId: string,
+  userId: string,
+  q: string,
+  opts: { conversationId?: string; before?: string; limit: number },
+): Promise<{ messages: ChatMessage[]; hasMore: boolean }> {
+  const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+  const { rows } = await sql<MessageRow>`
+    SELECT ${MESSAGE_COLUMNS} FROM chat_messages x
+    WHERE x.org_id = ${orgId}::uuid
+      AND x.conversation_id IN (SELECT conversation_id FROM chat_conversation_members
+        WHERE org_id = ${orgId}::uuid AND user_id = ${userId}::uuid)
+      AND (${opts.conversationId ?? null}::uuid IS NULL OR x.conversation_id = ${opts.conversationId ?? null}::uuid)
+      AND (${opts.before ?? null}::bigint IS NULL OR x.seq < ${opts.before ?? null}::bigint)
+      AND x.body ILIKE ${like} ESCAPE '\\'
+    ORDER BY x.seq DESC LIMIT ${opts.limit + 1}`.execute(db);
+  const hasMore = rows.length > opts.limit;
+  return { messages: await enrich(db, orgId, userId, rows.slice(0, opts.limit)), hasMore };
 }
 
 /** Moves the read mark forward, never back and never past the conversation's last message. Returns the mark. */

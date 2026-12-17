@@ -267,7 +267,7 @@ const table: Row[] = [
   {
     name: 'chat read',
     event: { type: 'chat', kind: 'read', conversationId: 'c1', seq: '7' },
-    invalidates: ['chatConversations'],
+    invalidates: ['chatConversations', 'chatMe'],
   },
   {
     name: 'chat conversations',
@@ -601,6 +601,9 @@ describe('chat message', () => {
     card: null,
     mentions: [],
     createdAt: '2026-12-17T10:00:00.000Z',
+    attachments: [],
+    reactions: [],
+    gifs: [],
   };
 
   it('goes at the end of the newest page of the open history, once, and the counters are read again', async () => {
@@ -626,5 +629,80 @@ describe('chat message', () => {
 
   it('leaves a history that is not cached alone', () => {
     expect(appendChatMessage(undefined, message)).toBeUndefined();
+  });
+
+  it('reads the unread total of chat.me again', async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(['chat.me'], { unreadTotal: 0 });
+    await applyEvent(
+      qc,
+      WsServerEvent.parse({ type: 'chat', kind: 'message', conversationId: 'c1', message }),
+    );
+    expect(qc.getQueryState(['chat.me'])?.isInvalidated).toBe(true);
+  });
+});
+
+describe('chat reaction, presence and profile', () => {
+  const history = () => ({
+    pages: [
+      {
+        messages: [
+          { id: 'm1', reactions: [] },
+          { id: 'm2', reactions: [] },
+        ],
+        hasMore: false,
+      },
+    ],
+    pageParams: [''],
+  });
+
+  it('writes the reactions of one message in place, without reading the history again', async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(['chat.messages', { id: 'c1' }], history());
+    await applyEvent(
+      qc,
+      WsServerEvent.parse({
+        type: 'chat',
+        kind: 'reaction',
+        conversationId: 'c1',
+        messageId: 'm2',
+        reactions: [{ emoji: '👍', count: 2, me: true }],
+      }),
+    );
+    const data = qc.getQueryData<ReturnType<typeof history>>(['chat.messages', { id: 'c1' }]);
+    expect(data?.pages[0]?.messages.map((m) => m.reactions.length)).toEqual([0, 1]);
+    expect(qc.getQueryState(['chat.messages', { id: 'c1' }])?.isInvalidated).toBe(false);
+  });
+
+  it('puts a member’s presence in the list, replacing the old one', async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(['chat.presence'], {
+      presence: [
+        { userId: 'u1', status: 'online', source: 'auto' },
+        { userId: 'u2', status: 'online', source: 'auto' },
+      ],
+    });
+    await applyEvent(
+      qc,
+      WsServerEvent.parse({
+        type: 'chat',
+        kind: 'presence',
+        presence: { userId: 'u2', status: 'dnd', source: 'calendar' },
+      }),
+    );
+    const data = qc.getQueryData<{ presence: { userId: string; status: string }[] }>(['chat.presence']);
+    expect(data?.presence.find((p) => p.userId === 'u2')?.status).toBe('dnd');
+    expect(data?.presence).toHaveLength(2);
+  });
+
+  it('reads the photos and the names again on a profile change, and nothing else', async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(['chat.profiles'], { profiles: [] });
+    qc.setQueryData(['chat.members'], { members: [] });
+    qc.setQueryData(['chat.presence'], { presence: [] });
+    await applyEvent(qc, WsServerEvent.parse({ type: 'chat', kind: 'profile', userId: 'u2' }));
+    expect(qc.getQueryState(['chat.profiles'])?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(['chat.members'])?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(['chat.presence'])?.isInvalidated).toBe(false);
   });
 });

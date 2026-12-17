@@ -8,7 +8,6 @@ import * as fx from '../mocks/fixtures.ts';
 import { resetPreferences } from '../mocks/handlers.ts';
 import { server } from '../mocks/server.ts';
 import { renderApp } from '../test/renderApp.tsx';
-import { foldLeft } from './MailNav.tsx';
 import { appOf } from './Shell.tsx';
 
 const perso = fx.accounts[0]?.id as string;
@@ -108,11 +107,10 @@ describe('mail sidebar', () => {
     await renderApp(`/mail/${asso}/INBOX`);
     const fold = await within(nav()).findByRole('button', { name: 'Replier Projets' });
     expect(within(nav()).getByRole('link', { name: /^Copropriété/ })).toBeTruthy();
-    // The arrow of a top-level folder is indented from the account's arrow (which is the column at 0 * step),
-    // and a deeper level's arrow steps in again.
-    expect(foldLeft(0)).not.toBe('calc(0 * var(--space-10) - var(--size-nav-item))');
-    expect(fold.style.left).toBe(foldLeft(0));
-    expect(foldLeft(1)).toContain('1 * var(--space-10)');
+    // The arrow is part of its folder's row, before the name: the row's background takes it in.
+    const projets = fold.closest('[data-folder-drop]') as HTMLElement;
+    expect(projets.dataset.folderDrop).toBe('Projets');
+    expect(fold.nextElementSibling?.textContent).toBe('Projets');
     await user.click(fold);
     expect(within(nav()).queryByRole('link', { name: /^Copropriété/ })).toBeNull();
     expect(JSON.parse(localStorage.getItem('plimail.folders.collapsed') ?? '[]')).toEqual([
@@ -123,17 +121,91 @@ describe('mail sidebar', () => {
     localStorage.clear();
   });
 
-  it('folds and unfolds the parent of the folder being read', async () => {
+  it('folds the folder being read', async () => {
     const user = userEvent.setup();
     localStorage.clear();
-    await renderApp(`/mail/${asso}/${encodeURIComponent('Projets/Rénovation')}`);
-    const fold = await within(nav()).findByRole('button', { name: 'Replier Projets' });
-    expect((fold as HTMLButtonElement).disabled).toBe(false);
-    await user.click(fold);
-    // The folder being read stays, its sibling goes.
-    expect(within(nav()).getByRole('link', { name: 'Rénovation' })).toBeTruthy();
+    await renderApp(`/mail/${asso}/${encodeURIComponent('Archive/2025')}`);
+    await user.click(await within(nav()).findByRole('button', { name: 'Replier 2025' }));
+    expect(within(nav()).queryByRole('link', { name: /^Banque/ })).toBeNull();
+    expect(within(nav()).getByRole('link', { name: '2025' }).getAttribute('aria-current')).toBe('page');
+    await user.click(within(nav()).getByRole('button', { name: 'Déplier 2025' }));
+    expect(within(nav()).getByRole('link', { name: /^Banque/ })).toBeTruthy();
+    localStorage.clear();
+  });
+
+  it('folds every parent of the folder being read, even if that hides it, and an unrelated folder', async () => {
+    const user = userEvent.setup();
+    localStorage.clear();
+    await renderApp(`/mail/${asso}/${encodeURIComponent('Archive/2025/Banque')}`);
+    // Its parent: the folder being read goes with the rest, as in any mail client.
+    await user.click(await within(nav()).findByRole('button', { name: 'Replier 2025' }));
+    expect(within(nav()).queryByRole('link', { name: /^Banque/ })).toBeNull();
+    await user.click(within(nav()).getByRole('button', { name: 'Déplier 2025' }));
+    expect(within(nav()).getByRole('link', { name: /^Banque/ })).toBeTruthy();
+    // Its grandparent, a top-level folder.
+    await user.click(within(nav()).getByRole('button', { name: 'Replier Archives' }));
+    expect(within(nav()).queryByRole('link', { name: '2025' })).toBeNull();
+    expect(within(nav()).queryByRole('link', { name: /^Banque/ })).toBeNull();
+    // A folder the folder being read is not under.
+    await user.click(within(nav()).getByRole('button', { name: 'Replier Projets' }));
     expect(within(nav()).queryByRole('link', { name: /^Copropriété/ })).toBeNull();
-    await user.click(within(nav()).getByRole('button', { name: 'Déplier Projets' }));
+    await user.click(within(nav()).getByRole('button', { name: 'Déplier Archives' }));
+    expect(within(nav()).getByRole('link', { name: /^Banque/ })).toBeTruthy();
+    expect(within(nav()).queryByRole('link', { name: /^Copropriété/ })).toBeNull();
+    expect(JSON.parse(localStorage.getItem('plimail.folders.collapsed') ?? '[]')).toEqual([
+      `${asso}:Projets`,
+    ]);
+    localStorage.clear();
+  });
+
+  it('opens the parents of the folder in the address once, then lets them fold', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(
+      'plimail.folders.collapsed',
+      JSON.stringify([`${asso}:Archive`, `${asso}:Archive/2025`, `${asso}:Projets`]),
+    );
+    await renderApp(`/mail/${asso}/${encodeURIComponent('Archive/2025/Banque')}`);
+    expect(await within(nav()).findByRole('link', { name: /^Banque/ })).toBeTruthy();
+    expect(within(nav()).getByRole('button', { name: 'Replier Archives' })).toBeTruthy();
+    // The other folds are left as they were.
+    expect(within(nav()).queryByRole('link', { name: /^Copropriété/ })).toBeNull();
+    expect(JSON.parse(localStorage.getItem('plimail.folders.collapsed') ?? '[]')).toEqual([
+      `${asso}:Projets`,
+    ]);
+    await user.click(within(nav()).getByRole('button', { name: 'Replier Archives' }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(within(nav()).queryByRole('link', { name: /^Banque/ })).toBeNull();
+    expect(within(nav()).getByRole('button', { name: 'Déplier Archives' })).toBeTruthy();
+    localStorage.clear();
+  });
+
+  it('folds the parent of the folder being read with the arrow keys', async () => {
+    const user = userEvent.setup();
+    localStorage.clear();
+    await renderApp(`/mail/${asso}/${encodeURIComponent('Archive/2025/Banque')}`);
+    // ← on the parent of the folder being read folds it, → opens it.
+    (await within(nav()).findByRole('link', { name: '2025' })).focus();
+    await user.keyboard('{ArrowLeft}');
+    expect(within(nav()).queryByRole('link', { name: /^Banque/ })).toBeNull();
+    await user.keyboard('{ArrowRight}');
+    expect(within(nav()).getByRole('link', { name: /^Banque/ })).toBeTruthy();
+    localStorage.clear();
+  });
+
+  it('folds an unselectable folder from its arrow, its name and the arrow keys', async () => {
+    const user = userEvent.setup();
+    localStorage.clear();
+    await renderApp(`/mail/${asso}/INBOX`);
+    await within(nav()).findByRole('link', { name: /^Copropriété/ });
+    await user.click(within(nav()).getByRole('button', { name: 'Replier Projets' }));
+    expect(within(nav()).queryByRole('link', { name: /^Copropriété/ })).toBeNull();
+    const name = within(nav()).getByRole('button', { name: 'Projets' });
+    await user.click(name);
+    expect(within(nav()).getByRole('link', { name: /^Copropriété/ })).toBeTruthy();
+    name.focus();
+    await user.keyboard('{ArrowLeft}');
+    expect(within(nav()).queryByRole('link', { name: /^Copropriété/ })).toBeNull();
+    await user.keyboard('{ArrowRight}');
     expect(within(nav()).getByRole('link', { name: /^Copropriété/ })).toBeTruthy();
     localStorage.clear();
   });

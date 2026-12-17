@@ -296,7 +296,8 @@
   flex-direction: column;
   gap: 1px;
   margin-bottom: var(--space-2);
-  padding-left: var(--space-12);
+  /* One step in from the account, whose arrow is the column at 0: a top-level folder's arrow is the next one. */
+  padding-left: var(--space-10);
 }
 
 .note {
@@ -323,20 +324,18 @@
   margin-bottom: var(--space-8);
 }
 
-/* The arrow sits just left of the icon it opens, so it follows the indentation; a subfolder's icon and name
-   steps in with its icon (indent in screens/mail/FolderNav.tsx), and its arrow with it. */
+/* A folder's row: its arrow (or the empty place of one), then its icon and name. A subfolder's row steps in by
+   --space-10 per level (MailNav.tsx), arrow included, so a level's arrow sits under its parent's icon and the
+   row's background (the folder being read, a drop) takes the arrow in with the rest. */
 .folderRow {
-  /* The fold chevron's target is a square as tall as the row (28 px at least), in the margin left of the icons. */
-  position: relative;
   display: flex;
   align-items: center;
   min-width: 0;
+  border-radius: var(--radius-item);
 }
 
-.folderRow > .fold {
-  position: absolute;
-  top: 0;
-  left: calc(var(--size-nav-item) * -1);
+.folderRowActive {
+  background: var(--c-line);
 }
 
 /* The accounts' arrow (.chevron), centred in its square: it has no row margin to pull it left here. */
@@ -364,9 +363,12 @@
   outline: 2px solid var(--c-ink);
 }
 
-.fold[data-disabled] {
-  cursor: default;
-  opacity: 0.5;
+/* The arrow's target, as tall as the row and 24 px wide; a folder without subfolders keeps the place empty, so
+   siblings have their icons in one column. */
+.folderRow > .fold,
+.foldSpace {
+  flex-shrink: 0;
+  width: var(--space-12);
 }
 
 /* A folder being dragged (screens/mail/folderMove.ts): the places that would refuse it are greyed, the one
@@ -423,6 +425,17 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* The row carries the background of the folder being read, so its link does not draw a second one. */
+.folderRowActive .folderLink {
+  background: transparent;
+}
+
+/* In a row the icon follows the arrow's column: the row, not the link, starts at the arrow. */
+.folderRow .folderLink,
+.folderRow .noselect {
+  padding-left: 0;
 }
 
 /* "Dossiers masqués (n)": folded under an account's folders, to find a hidden folder again. */

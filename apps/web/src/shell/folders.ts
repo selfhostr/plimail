@@ -82,15 +82,14 @@ function nearestParent(path: string, delimiter: string | null, known: Set<string
  * The sidebar as a tree: special folders stay at the top level in their fixed order; every other folder
  * goes under its nearest ancestor the server lists, by the delimiter the server reported. Parents that
  * cannot be opened (\Noselect) stay as rows to expand, but only when something selectable is under them.
- * `collapsed` holds the paths whose children are hidden, except the ones in `keep` (the folder being read and
- * its ancestors, which stay visible). `order` is the order the user gave by hand (the
- * `folderOrder` preference): among siblings, the paths it lists come first, in its order, then the others as
+ * `collapsed` holds the paths whose children are hidden, the folder being read included if it is under one:
+ * the arrows fold whatever the page shows. `order` is the order the user gave by hand (the `folderOrder`
+ * preference): among siblings, the paths it lists come first, in its order, then the others as
  * above. A row is returned with its depth and parent, in display order.
  */
 export function folderTree<F extends TreeFolder>(
   list: F[],
   collapsed: ReadonlySet<string>,
-  keep: ReadonlySet<string> = new Set(),
   order: readonly string[] = [],
 ): TreeRow<F>[] {
   const flat = sidebarFolders(list);
@@ -135,9 +134,7 @@ export function folderTree<F extends TreeFolder>(
   const walk = (f: F, depth: number, parent: string | null) => {
     const kids = (children.get(f.path) ?? []).sort(byUser);
     rows.push({ folder: f, depth, expandable: kids.length > 0, parent });
-    // A folded folder still shows the branch `keep` names, so the folder being read stays on the page.
-    const folded = collapsed.has(f.path);
-    for (const k of kids) if (!folded || keep.has(k.path)) walk(k, depth + 1, f.path);
+    if (!collapsed.has(f.path)) for (const k of kids) walk(k, depth + 1, f.path);
   };
   for (const f of roots.sort(byUser)) walk(f, 0, null);
   return rows;
@@ -148,7 +145,7 @@ function hasOtherRole<F extends Pick<Folder, 'path' | 'special_use'>>(f: F, flat
   return flat.find((x) => folderRole(x) === folderRole(f)) !== f;
 }
 
-/** The paths of the ancestors of `path`, to keep them open while it is the current folder. */
+/** The paths of the ancestors of `path`, to open them when it is the folder in the address. */
 export function ancestorsOf(
   path: string | undefined,
   list: Pick<Folder, 'path' | 'delimiter'>[],

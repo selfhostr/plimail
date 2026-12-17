@@ -1,7 +1,7 @@
 // The chevron that folds a folder (retour Noé: "c'est galère de cliquer sur le bouton"): its target is at least
 // 24 × 24 and as tall as the row, and a click on its very edge still folds. A click on the folder's own row
 // opens the folder and leaves the subfolders as they were. Against the MSW mailbox: the Association account
-// has Archives and its subfolder 2025.
+// has Archives, its subfolder 2025 and under that Banque.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Locator, type Page, test } from '@playwright/test';
@@ -94,4 +94,73 @@ test('a click on a folder with subfolders opens it and leaves them as they were'
   await expect(page).toHaveURL(/\/mail\/[^/]+\/Archive$/);
   await expect(nav(page).getByRole('button', { name: 'Replier Archives' })).toBeVisible();
   await expect(nav(page).getByRole('link', { name: '2025', exact: true })).toBeVisible();
+});
+
+const box = async (l: Locator) =>
+  (await l.boundingBox()) as { x: number; y: number; width: number; height: number };
+
+test('the arrow of a subfolder takes the click at every level, and its row takes it in', async ({ page }) => {
+  // Retour Noé: the arrows of subfolders did nothing, the row's indent lay over them and took the click.
+  await page.clock.setFixedTime(NOW);
+  await page.goto(`/mail/${ASSO}/${encodeURIComponent('Archive/2025')}`);
+  const banque = nav(page).getByRole('link', { name: 'Banque', exact: true });
+  await expect(banque).toBeVisible();
+  const fold = nav(page).getByRole('button', { name: 'Replier 2025' });
+  const b = await box(fold);
+  const hit = await page.evaluate(
+    ([x, y]) =>
+      document
+        .elementFromPoint(x as number, y as number)
+        ?.closest('button')
+        ?.getAttribute('aria-label'),
+    [b.x + b.width / 2, b.y + b.height / 2],
+  );
+  expect(hit).toBe('Replier 2025');
+  // The folder being read: its row's background spans its arrow, icon and name.
+  const row = nav(page).locator('[data-folder-drop="Archive/2025"]');
+  const r = await box(row);
+  expect(b.x).toBeGreaterThanOrEqual(r.x);
+  expect(b.x + b.width).toBeLessThanOrEqual(r.x + r.width);
+  expect(await row.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+  await page.screenshot({
+    path: join(outDir, 'subfolder-row.png'),
+    clip: { x: 0, y: 0, width: 360, height: 700 },
+  });
+  // The folder being read folds like any other, and so does its parent, even if that hides it.
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await expect(nav(page).getByRole('button', { name: 'Déplier 2025' })).toBeVisible();
+  await expect(banque).toHaveCount(0);
+  await nav(page).getByRole('button', { name: 'Déplier 2025' }).click();
+  await expect(banque).toBeVisible();
+  const parent = await box(nav(page).getByRole('button', { name: 'Replier Archives' }));
+  await page.mouse.click(parent.x + parent.width / 2, parent.y + parent.height / 2);
+  await expect(nav(page).getByRole('link', { name: '2025', exact: true })).toHaveCount(0);
+  await nav(page).getByRole('button', { name: 'Déplier Archives' }).click();
+  await expect(banque).toBeVisible();
+});
+
+test('every arrow is inside the column: one step in from the account, one step per level', async ({
+  page,
+}) => {
+  await open(page);
+  const account = nav(page).getByRole('button', { name: /^Association/ });
+  const centre = async (l: Locator) => {
+    const a = await box(l.locator('svg').first());
+    return a.x + a.width / 2;
+  };
+  const steps = [
+    await centre(account),
+    await centre(nav(page).getByRole('button', { name: 'Replier Archives' })),
+    await centre(nav(page).getByRole('button', { name: 'Replier 2025' })),
+  ];
+  const step = (steps[2] as number) - (steps[1] as number);
+  expect(step).toBeCloseTo(20, 0);
+  expect(Math.abs((steps[1] as number) - (steps[0] as number) - step)).toBeLessThanOrEqual(2);
+  // No arrow sits left of the account's own.
+  const nav0 = await box(nav(page));
+  for (const name of ['Replier Archives', 'Replier 2025', 'Replier Projets']) {
+    const b = await box(nav(page).getByRole('button', { name }));
+    expect(b.x).toBeGreaterThanOrEqual(nav0.x);
+    expect(b.x).toBeGreaterThanOrEqual(steps[0] as number);
+  }
 });

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- French copy of Messagerie, the chat of an organisation (vouvoiement). -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
+    <string name="chat_title">Messagerie</string>
+    <string name="chat_new">Nouveau message</string>
+    <string name="chat_refresh">Actualiser</string>
+    <string name="chat_retry">Réessayer</string>
+    <string name="chat_teams">Équipes</string>
+    <string name="chat_directs">Messages directs</string>
+    <string name="chat_you">Vous</string>
+    <string name="chat_no_message">Aucun message pour l’instant.</string>
+    <string name="chat_empty">Aucune discussion pour l’instant. Écrivez à quelqu’un avec « Nouveau message ».</string>
+    <string name="chat_no_org_title">Pas encore d’organisation</string>
+    <string name="chat_no_org_body">La messagerie réunit les personnes d’une même organisation. Vous n’en faites partie d’aucune : demandez à l’administrateur de votre instance de vous y ajouter.</string>
+    <plurals name="chat_unread_description">
+        <item quantity="one">%d message non lu</item>
+        <item quantity="many">%d messages non lus</item>
+        <item quantity="other">%d messages non lus</item>
+    </plurals>
+    <string name="chat_mentioned">Vous êtes mentionné</string>
+    <string name="chat_back">Retour</string>
+    <string name="chat_today">Aujourd’hui</string>
+    <string name="chat_yesterday">Hier</string>
+    <string name="chat_compose_hint">Écrire un message</string>
+    <string name="chat_send">Envoyer</string>
+    <string name="chat_too_long">Message trop long (4000 caractères au plus).</string>
+    <string name="chat_loading_older">Chargement des messages précédents</string>
+    <string name="chat_new_title">Nouveau message</string>
+    <string name="chat_new_search">Rechercher une personne</string>
+    <string name="chat_new_none">Personne d’autre dans votre organisation.</string>
+    <string name="chat_new_no_match">Aucun résultat.</string>
+    <string name="chat_close">Fermer</string>
+    <string name="chat_online">En ligne</string>
+    <string name="chat_error_network">Pas de connexion au serveur.</string>
+    <string name="chat_error_load">Impossible de charger la messagerie.</string>
+    <string name="chat_error_gone">Cette discussion n’est plus disponible.</string>
+    <string name="chat_error_direct_closed">Cette personne a quitté l’organisation : vous ne pouvez plus lui écrire.</string>
+    <string name="chat_error_send">Le message n’a pas pu être envoyé.</string>
+</resources>

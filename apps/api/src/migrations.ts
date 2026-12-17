@@ -899,6 +899,7 @@ const APP_MIGRATIONS: Migration[] = [
     // webhook can only point at a conversation of the same org, and a conversation member must be a member of
     // that org (removing someone from the org removes them from its conversations). One org per user in v1
     // (UNIQUE user_id). `seq` orders the messages and counts the unread ones (`last_read_seq`).
+    // A webhook goes with the user who made it (created_by ON DELETE CASCADE): its URL stops posting.
     name: '0074_chat',
     statements: [
       `CREATE TABLE IF NOT EXISTS chat_orgs (
@@ -947,7 +948,7 @@ const APP_MIGRATIONS: Migration[] = [
         conversation_id  UUID NOT NULL,
         name             TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
         token_hash       TEXT NOT NULL UNIQUE,
-        created_by       UUID REFERENCES users(id) ON DELETE SET NULL,
+        created_by       UUID REFERENCES users(id) ON DELETE CASCADE,
         created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         last_used_at     TIMESTAMPTZ,
         FOREIGN KEY (conversation_id, org_id) REFERENCES chat_conversations(id, org_id) ON DELETE CASCADE

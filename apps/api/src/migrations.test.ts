@@ -1066,4 +1066,22 @@ describe('0074_chat', () => {
     expect((await q('SELECT count(*)::int AS n FROM chat_messages')).rows[0]?.n).toBe(0);
     expect((await q('SELECT count(*)::int AS n FROM chat_conversations')).rows[0]?.n).toBe(0);
   });
+
+  it('deletes the webhooks of a deleted user', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const bob = (await q("INSERT INTO users (username) VALUES ('bob') RETURNING id")).rows[0]?.id;
+    const org = (await q("INSERT INTO chat_orgs (name) VALUES ('A') RETURNING id")).rows[0]?.id;
+    const team = (
+      await q("INSERT INTO chat_conversations (org_id, kind, name) VALUES ($1, 'team', 't') RETURNING id", [
+        org,
+      ])
+    ).rows[0]?.id;
+    await q(
+      "INSERT INTO chat_webhooks (org_id, conversation_id, name, token_hash, created_by) VALUES ($1, $2, 'w', 'h', $3)",
+      [org, team, bob],
+    );
+    await q('DELETE FROM users WHERE id = $1', [bob]);
+    expect((await q('SELECT count(*)::int AS n FROM chat_webhooks')).rows[0]?.n).toBe(0);
+  });
 });

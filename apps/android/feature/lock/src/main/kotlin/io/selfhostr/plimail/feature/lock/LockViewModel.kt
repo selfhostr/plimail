@@ -6,6 +6,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.models.AuthLogoutRequest
 import io.selfhostr.plimail.core.auth.AppLock
+import io.selfhostr.plimail.core.auth.BiometricRequest
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.UnlockResult
 import kotlinx.coroutines.CancellationException
@@ -33,7 +34,11 @@ data class LockUiState(
     /** The dots shown: the known length, else 4 growing with the digits typed, up to 6. */
     val dots: Int get() = pinLength ?: entered.coerceIn(MIN, MAX)
 
-    /** A PIN of unknown length is sent with "Déverrouiller" once 4 digits are in (the 6th sends it). */
+    /**
+     * The PIN's length comes from the server (`lockPinLength`), so its last digit sends it, no button. Only a PIN
+     * of unknown length (set before the server counted them) shows "Déverrouiller" once 4 digits are in, so that
+     * it never burns one of the 5 tries at its 4th digit; the 6th sends it (as iOS).
+     */
     val canSubmit: Boolean get() = pinLength == null && entered >= MIN && !busy
 
     companion object {
@@ -101,10 +106,10 @@ class LockViewModel @Inject constructor(
         }
     }
 
-    /** The cipher the prompt is bound to (CryptoObject); null: no biometric, the PIN only. */
-    fun biometricCipher(): Cipher? = appLock.biometricCipher()
+    /** What the prompt asks for: the strong kind bound to its cipher, or the weak kind; null: the PIN only. */
+    fun biometricRequest(): BiometricRequest? = appLock.biometricRequest()
 
-    /** The prompt succeeded: unlocks only when its cipher, now authenticated, works. */
+    /** The prompt succeeded: the strong kind unlocks only when its cipher, now authenticated, works. */
     fun biometricSucceeded(cipher: Cipher?) {
         appLock.unlockWithBiometric(cipher)
     }

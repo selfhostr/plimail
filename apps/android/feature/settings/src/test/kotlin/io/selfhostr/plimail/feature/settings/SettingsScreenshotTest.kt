@@ -129,7 +129,7 @@ class SettingsScreenshotTest {
     @Test
     fun lock() = shot("lock") {
         LockSettingsScreen(
-            LockSettingsUiState(lock = io.selfhostr.plimail.core.auth.LockSettings(hasPin = true, autoLockMinutes = 30, biometric = true), biometricAvailable = true),
+            LockSettingsUiState(lock = io.selfhostr.plimail.core.auth.LockSettings(hasPin = true, autoLockMinutes = 30, biometric = true), biometricLevel = io.selfhostr.plimail.core.auth.BiometricLevel.Strong),
             object : LockSettingsActions {},
         )
     }

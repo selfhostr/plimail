@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The fingerprint or face of the lock screen (androidx.biometric declares it too; kept explicit). -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <!-- No backup: the device token is sealed with a Keystore key that a restore would not bring along. -->
     <application

@@ -1,7 +1,11 @@
 package io.selfhostr.plimail.feature.lock
 
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
-import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
+import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
+import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -30,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,7 +55,12 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.selfhostr.plimail.core.auth.BiometricRequest
 import io.selfhostr.plimail.core.auth.BiometricSupport
 import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.FontSize
@@ -66,21 +76,53 @@ interface LockActions {
     fun signOut() {}
 }
 
-/** Covers the whole app while it is locked; Retour sends the app to the background, never past the lock. */
+/**
+ * Covers the whole app while it is locked; Retour sends the app to the background, never past the lock.
+ *
+ * With the fingerprint or face turned on (Réglages > Verrouillage), the system prompt opens by itself once the
+ * screen is resumed, at a launch as on a return, once per stay in the foreground (as iOS): cancelled, it leaves
+ * the key and the PIN, and its own sheet pausing the activity does not bring it back. A rotation keeps it asked.
+ */
 @Composable
 fun LockRoute(viewModel: LockViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val activity = LocalContext.current as? FragmentActivity
+    val activity = LocalContext.current.findFragmentActivity()
     val canBiometric = state.biometric && activity != null && BiometricSupport.available(activity)
     val title = stringResource(R.string.lock_biometric_title)
     val negative = stringResource(R.string.lock_biometric_negative)
+    var prompted by rememberSaveable { mutableStateOf(false) }
+    // A prompt is open: never two at once, and the phone's screen lock it may show over the app (a full
+    // activity before Android 11) is no return from the background.
+    var authenticating by remember { mutableStateOf(false) }
     val prompt: () -> Unit = {
-        val cipher = if (canBiometric) viewModel.biometricCipher() else null
-        if (cipher != null && activity != null) showBiometricPrompt(activity, title, negative, cipher, viewModel::biometricSucceeded)
+        val request = if (canBiometric && !authenticating) viewModel.biometricRequest() else null
+        if (request != null && activity != null) {
+            authenticating = true
+            showBiometricPrompt(
+                activity,
+                title,
+                negative,
+                request,
+                onSuccess = {
+                    authenticating = false
+                    viewModel.biometricSucceeded(it)
+                },
+                onEnd = { authenticating = false },
+            )
+        }
     }
     BackHandler { activity?.moveTaskToBack(true) }
-    // Offered once when the lock shows; the button asks again.
-    LaunchedEffect(canBiometric) { if (canBiometric) prompt() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (activity?.isChangingConfigurations != true && !authenticating) prompted = false
+    }
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val resumed = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
+    LaunchedEffect(canBiometric, resumed, prompted) {
+        if (canBiometric && resumed && !prompted) {
+            prompted = true
+            prompt()
+        }
+    }
     LockScreen(
         state.copy(biometric = canBiometric),
         object : LockActions {
@@ -93,12 +135,25 @@ fun LockRoute(viewModel: LockViewModel = hiltViewModel()) {
     )
 }
 
+/** BiometricPrompt needs the FragmentActivity, which a themed context may wrap. */
+private tailrec fun Context.findFragmentActivity(): FragmentActivity? = when (this) {
+    is FragmentActivity -> this
+    is ContextWrapper -> baseContext.findFragmentActivity()
+    else -> null
+}
+
+/**
+ * The strong kind: `BIOMETRIC_STRONG` bound to the Keystore key, with "Utiliser le code PIN" to close it. The
+ * weak kind: `BIOMETRIC_WEAK | DEVICE_CREDENTIAL`, where the system offers the phone's own screen lock instead
+ * (no negative button is allowed then).
+ */
 private fun showBiometricPrompt(
     activity: FragmentActivity,
     title: String,
     negative: String,
-    cipher: Cipher,
+    request: BiometricRequest,
     onSuccess: (Cipher?) -> Unit,
+    onEnd: () -> Unit,
 ) {
     val prompt = BiometricPrompt(
         activity,
@@ -106,16 +161,19 @@ private fun showBiometricPrompt(
         object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) =
                 onSuccess(result.cryptoObject?.cipher)
+
+            /** Cancelled, "Utiliser le code PIN", too many tries: the PIN pad stays, the key asks again. */
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) = onEnd()
         },
     )
-    prompt.authenticate(
-        BiometricPrompt.PromptInfo.Builder()
-            .setTitle(title)
-            .setNegativeButtonText(negative)
-            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-            .build(),
-        BiometricPrompt.CryptoObject(cipher),
-    )
+    val info = BiometricPrompt.PromptInfo.Builder().setTitle(title)
+    when (request) {
+        is BiometricRequest.Strong -> prompt.authenticate(
+            info.setNegativeButtonText(negative).setAllowedAuthenticators(BIOMETRIC_STRONG).build(),
+            BiometricPrompt.CryptoObject(request.cipher),
+        )
+        BiometricRequest.Weak -> prompt.authenticate(info.setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL).build())
+    }
 }
 
 /** the mobile mockup Lock: avatar, title, the PIN dots, the 3 x 4 pad, then "Se déconnecter". */

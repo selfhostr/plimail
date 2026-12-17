@@ -42,6 +42,12 @@ class LockScreenshotTest {
         LockScreen(LockUiState(initial = "N", pinLength = 4, error = LockError.WrongPin), object : LockActions {})
     }
 
+    /** The last digit of a known length sends the PIN by itself: no button, the spinner while it is checked. */
+    @Test
+    fun autoUnlock() = shot("auto_unlock") {
+        LockScreen(LockUiState(initial = "N", pinLength = 6, entered = 6, busy = true, biometric = true), object : LockActions {})
+    }
+
     @Test
     fun unknownLength() = shot("open_length") {
         LockScreen(LockUiState(initial = "N", entered = 5), object : LockActions {})

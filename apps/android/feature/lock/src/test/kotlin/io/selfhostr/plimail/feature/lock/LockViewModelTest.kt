@@ -107,6 +107,49 @@ class LockViewModelTest {
     }
 
     @Test
+    fun `the length from the server makes the right PIN unlock by itself, never a button`() = runTest {
+        // A PIN set on the web: unknown here until auth.me says how many digits it has.
+        mock.enqueueJson(
+            200,
+            """{"user":{"id":"u1","username":"noe","displayName":null,"avatar":null,"isAdmin":false,"totpEnabled":false,
+               "hasPassword":true,"hasLockPin":true,"lockPinLength":4,"locked":false}}""",
+        )
+        mock.enqueueJson(200, """{"autoLockMinutes":"5"}""")
+        appLock.sync()
+        mock.server.takeRequest(5, TimeUnit.SECONDS)
+        mock.server.takeRequest(5, TimeUnit.SECONDS)
+        assertEquals(4, vm.state.value.pinLength)
+
+        mock.enqueueJson(200, """{"ok":true}""")
+        "123".forEach {
+            vm.digit(it.digitToInt())
+            assertFalse(vm.state.value.canSubmit)
+        }
+        vm.digit(4)
+        assertFalse(vm.state.value.canSubmit)
+        val sent = mock.server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("/api/auth/unlock", sent.path)
+        assertEquals("""{"pin":"1234"}""", sent.body.readUtf8())
+        appLock.locked.test {
+            var locked = awaitItem()
+            while (locked) locked = awaitItem()
+            assertFalse(locked)
+        }
+    }
+
+    @Test
+    fun `the weak biometric opens the lock with no cipher, the strong one never does`() {
+        prefs.biometric = true
+        prefs.biometricWeak = false
+        vm.biometricSucceeded(null)
+        assertTrue(appLock.locked.value)
+        appLock.setBiometric(true, io.selfhostr.plimail.core.auth.BiometricLevel.Weak)
+        assertEquals(io.selfhostr.plimail.core.auth.BiometricRequest.Weak, vm.biometricRequest())
+        vm.biometricSucceeded(null)
+        assertFalse(appLock.locked.value)
+    }
+
+    @Test
     fun `Se deconnecter revokes the token then signs out, even offline`() = runTest {
         mock.enqueueJson(500, """{"error":"boom"}""")
         sessions.state.test {

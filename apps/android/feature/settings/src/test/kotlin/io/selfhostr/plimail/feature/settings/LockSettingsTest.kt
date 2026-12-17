@@ -2,6 +2,7 @@ package io.selfhostr.plimail.feature.settings
 
 import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.core.auth.AppLock
+import io.selfhostr.plimail.core.auth.BiometricLevel
 import io.selfhostr.plimail.core.auth.InMemoryLockPrefs
 import io.selfhostr.plimail.core.auth.InMemorySessionStore
 import io.selfhostr.plimail.core.auth.InMemoryWidgetPrivacyPrefs
@@ -36,13 +37,13 @@ class LockSettingsTest {
     @AfterEach
     fun close() = mock.close()
 
-    private fun lockPage() = LockSettingsViewModel(appLock) { true }
+    private fun lockPage() = LockSettingsViewModel(appLock) { BiometricLevel.Strong }
 
     @Test
     fun `masquer le contenu des widgets is off by default, kept, and independent of the PIN`() = runTest {
         val kept = InMemoryWidgetPrivacyPrefs()
         val privacy = WidgetPrivacy(kept)
-        val vm = LockSettingsViewModel(appLock, privacy) { true }
+        val vm = LockSettingsViewModel(appLock, privacy) { BiometricLevel.Strong }
         assertFalse(vm.state.value.widgetsHideContent)
         assertFalse(appLock.settings.value.hasPin)
         vm.setWidgetsHideContent(true)
@@ -96,11 +97,37 @@ class LockSettingsTest {
     fun `the delay is saved on the server, with the delays iOS offers`() = runTest {
         prefs.hasPin = true
         routes.on("PATCH /api/auth/preferences", 200, """{"ok":true}""")
-        val vm = LockSettingsViewModel(AppLock(prefs, sessions, mock.api<AuthApi>(), Clock.systemUTC())) { true }
+        val vm = LockSettingsViewModel(AppLock(prefs, sessions, mock.api<AuthApi>(), Clock.systemUTC())) { BiometricLevel.Strong }
         vm.setAutoLock(20)
         val s = vm.state.until { it.saving == null && it.lock.autoLockMinutes == 20 }
         assertTrue(s.lock.enabled)
         assertTrue(s.biometricAvailable)
         assertEquals("""{"autoLockMinutes":"20"}""", routes.calls("PATCH /api/auth/preferences").single().body.readUtf8())
+    }
+
+    @Test
+    fun `the switch shows only when the phone offers a fingerprint or face, read again on each visit`() = runTest {
+        var level = BiometricLevel.None
+        val vm = LockSettingsViewModel(appLock) { level }
+        assertFalse(vm.state.value.biometricAvailable)
+        // Enrolled in the system settings, then back to this page.
+        level = BiometricLevel.Weak
+        vm.refresh()
+        assertEquals(BiometricLevel.Weak, vm.state.value.biometricLevel)
+        assertTrue(vm.state.value.biometricAvailable)
+    }
+
+    @Test
+    fun `a weak face only turns on the weak kind, a strong one its key`() = runTest {
+        prefs.hasPin = true
+        val lock = AppLock(prefs, sessions, mock.api<AuthApi>(), Clock.systemUTC())
+        LockSettingsViewModel(lock) { BiometricLevel.Weak }.setBiometric(true)
+        assertTrue(prefs.biometric)
+        assertTrue(prefs.biometricWeak)
+        LockSettingsViewModel(lock) { BiometricLevel.Strong }.setBiometric(true)
+        assertTrue(prefs.biometric)
+        assertFalse(prefs.biometricWeak)
+        LockSettingsViewModel(lock) { BiometricLevel.Strong }.setBiometric(false)
+        assertFalse(prefs.biometric)
     }
 }

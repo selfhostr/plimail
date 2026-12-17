@@ -6,6 +6,11 @@ public import Foundation
 public struct ChatOrg: Codable, Equatable, Sendable {
     public var id: String
     public var name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
 }
 
 /// `GET /api/chat/me`: `org` is nil for a user who is in no organisation (the chat is then closed to them).

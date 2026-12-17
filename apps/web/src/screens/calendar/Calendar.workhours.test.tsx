@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { route } from '@plimail/client';
 import { screen } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
@@ -39,5 +40,14 @@ describe('agenda, working hours', () => {
     );
     await renderApp('/calendar?view=day&week=2026-12-01');
     await vi.waitFor(() => expect(bands('2026-12-01')).toEqual([['before', '0px', '540px']]));
+  });
+
+  it('draws the weekend in a stronger shade of the same neutral than the weekday hours', () => {
+    const css = readFileSync('src/screens/calendar/TimeGrid.module.css', 'utf8');
+    const level = (rule: RegExp) => Number(rule.exec(css)?.[1]);
+    const weekday = level(/\.off \{[^}]*color-mix\(in srgb, var\(--c-ink\) (\d+)%/);
+    const weekend = level(/\.off\[data-off=['"]day['"]\] \{[^}]*color-mix\(in srgb, var\(--c-ink\) (\d+)%/);
+    expect(weekday).toBe(5);
+    expect(weekend).toBeGreaterThanOrEqual(weekday * 2);
   });
 });

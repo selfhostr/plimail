@@ -135,6 +135,11 @@
   pointer-events: none;
 }
 
+/* Saturday and Sunday: a stronger level of the same neutral, so a weekend reads at a glance. */
+.off[data-off="day"] {
+  background: color-mix(in srgb, var(--c-ink) 12%, transparent);
+}
+
 .off[data-off="before"] {
   border-bottom: 1px solid var(--c-ink-3);
 }

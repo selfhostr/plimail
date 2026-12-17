@@ -42,6 +42,8 @@ internal fun Throwable.toChatError(fallback: ChatError): ChatError {
         payload?.code == "chat_not_found" -> ChatError.Gone
         payload?.code == "chat_team_exists" -> ChatError.TeamExists
         payload?.code == "chat_admin_required" -> ChatError.NotAdmin
+        // 413 also answers a full upload store (`chat_attachment_storage_full`): that is not a file over the limit.
+        payload?.code == "chat_attachment_storage_full" -> fallback
         payload?.code == "chat_attachment_too_large" || status == 413 -> ChatError.TooLarge
         else -> fallback
     }

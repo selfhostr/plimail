@@ -135,4 +135,12 @@ class ChatDecodingTest {
         val team = json.decodeFromString<TeamResponse>("""{"team":{"id":"$TEAM","name":"support","memberIds":["$ME"]}}""").team
         assertEquals(ChatTeam(TEAM, "support", listOf(ME)), team)
     }
+
+    @Test
+    fun `a full upload store is not a file over the limit`() {
+        val full = io.selfhostr.plimail.core.network.ApiException(413, io.selfhostr.plimail.core.network.ErrorPayload("Too many files waiting to be sent", "chat_attachment_storage_full"))
+        assertEquals(ChatError.Attach, full.toChatError(ChatError.Attach))
+        val big = io.selfhostr.plimail.core.network.ApiException(413, io.selfhostr.plimail.core.network.ErrorPayload("File too large", "chat_attachment_too_large"))
+        assertEquals(ChatError.TooLarge, big.toChatError(ChatError.Attach))
+    }
 }

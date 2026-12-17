@@ -33,7 +33,7 @@ class InboxViewModelTest {
     private val routes = Routes(mock)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val network = TestNetwork()
-    private val repo = MailRepository(mock.api(), mock.api(), mock.api(), MemoryMailCache(), network)
+    private val repo = MailRepository(mock.api(), mock.api(), mock.api(), MemoryMailCache(), network, mock.grouping())
     private val undo = UndoCenter(scope, windowMs = 300)
 
     private val today = row("11111111-0000-4000-8000-000000000001", "2026-12-03T09:42:00.000Z", count = 3, unread = 2, attachments = true)
@@ -51,6 +51,20 @@ class InboxViewModelTest {
     fun close() {
         scope.cancel()
         mock.close()
+    }
+
+    @Test
+    fun `off by default the list reads one row per mail, turned on it reads conversations again`() = runBlocking<Unit> {
+        val grouping = mock.grouping(on = false)
+        val flat = MailRepository(mock.api(), mock.api(), mock.api(), MemoryMailCache(), network, grouping)
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        val vm = InboxViewModel(flat, { NOON }, undo)
+        assertNull(routes.take("GET /api/mail/messages").requestUrl!!.queryParameter("threaded"))
+        vm.state.await { it.rows.size == 2 }
+
+        grouping.setGrouped(true)
+        assertEquals("true", routes.take("GET /api/mail/messages").requestUrl!!.queryParameter("threaded"))
     }
 
     @Test
@@ -405,10 +419,10 @@ class InboxViewModelTest {
         val cache = MemoryMailCache()
         routes.on("GET /api/mail/messages", 200, list(today, yesterday, next = "c1"))
         routes.on("GET /api/mail/messages", 503, """{"error":"down"}""")
-        MailRepository(mock.api(), mock.api(), mock.api(), cache, network).loadFirst(Mailbox.Unified)
+        MailRepository(mock.api(), mock.api(), mock.api(), cache, network, mock.grouping()).loadFirst(Mailbox.Unified)
 
         // The next start: a new repository (nothing in memory) on what the phone kept.
-        val restarted = MailRepository(mock.api(), mock.api(), mock.api(), cache, network)
+        val restarted = MailRepository(mock.api(), mock.api(), mock.api(), cache, network, mock.grouping())
         val vm = InboxViewModel(restarted, { NOON }, undo)
         val s = vm.state.await { it.rows.size == 2 && it.stale }
         assertEquals(listOf("11111111-0000-4000-8000-000000000001", "22222222-0000-4000-8000-000000000002"), s.rows.map { it.id })

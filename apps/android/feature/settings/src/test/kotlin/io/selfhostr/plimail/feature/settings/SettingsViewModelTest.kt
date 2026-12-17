@@ -11,6 +11,8 @@ import io.selfhostr.plimail.core.push.PushState
 import io.selfhostr.plimail.api.endpoints.SignaturesApi
 import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
+import io.selfhostr.plimail.core.auth.ConversationGrouping
+import io.selfhostr.plimail.core.auth.InMemoryConversationGroupingPrefs
 import io.selfhostr.plimail.core.auth.InMemoryLockPrefs
 import java.time.Clock
 import io.selfhostr.plimail.core.auth.InMemorySessionStore
@@ -56,7 +58,23 @@ class SettingsViewModelTest {
     @AfterEach
     fun close() = mock.close()
 
-    private fun settings() = SettingsViewModel(sessions, mock.api<AuthApi>(), mock.api<AccountsApi>(), InMemoryAppearanceStore(ThemeMode.Dark), AppLock(InMemoryLockPrefs(), sessions, mock.api<AuthApi>(), Clock.systemUTC()))
+    private val groupingPrefs = InMemoryConversationGroupingPrefs()
+    private val grouping = ConversationGrouping(groupingPrefs, mock.api<AuthApi>(), null)
+
+    private fun settings() = SettingsViewModel(
+        sessions, mock.api<AuthApi>(), mock.api<AccountsApi>(), InMemoryAppearanceStore(ThemeMode.Dark),
+        AppLock(InMemoryLockPrefs(), sessions, mock.api<AuthApi>(), Clock.systemUTC()), grouping,
+    )
+
+    @Test
+    fun `grouping by conversation is off by default and the switch keeps the choice`() = runTest {
+        val vm = settings()
+        assertFalse(vm.state.value.groupConversations)
+        vm.setGroupConversations(true)
+        assertTrue(vm.state.until { it.groupConversations }.groupConversations)
+        assertTrue(groupingPrefs.grouped)
+        assertTrue(grouping.grouped.value)
+    }
 
     @Test
     fun `the accounts, the server and the device count come from the session and the server`() = runTest {

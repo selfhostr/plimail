@@ -53,6 +53,16 @@ class SettingsScreenshotTest {
         )
     }
 
+    /** « Regrouper les mails par conversation » turned on (off, the default, is in [main]). */
+    @Test
+    fun mainGroupingOn() = shot("main_grouping_on") {
+        SettingsScreen(
+            SettingsUiState(server = "mail.exemple.ch", accounts = accounts, deviceCount = 3, theme = ThemeMode.Dark, groupConversations = true),
+            object : SettingsActions {},
+            tasksOn = true,
+        )
+    }
+
     @Test
     fun notifications() = shot("notifications") {
         NotificationsScreen(

@@ -24,7 +24,7 @@ class MailboxesViewModelTest {
     private val mock = MockServer(token = "plmd_test")
     private val routes = Routes(mock)
     private val network = TestNetwork()
-    private val repo = MailRepository(mock.api(), mock.api(), mock.api(), MemoryMailCache(), network)
+    private val repo = MailRepository(mock.api(), mock.api(), mock.api(), MemoryMailCache(), network, mock.grouping())
 
     @AfterEach
     fun close() = mock.close()

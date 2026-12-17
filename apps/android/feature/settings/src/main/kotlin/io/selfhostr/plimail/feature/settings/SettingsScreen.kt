@@ -18,12 +18,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -65,6 +68,7 @@ interface SettingsActions {
     fun open(entry: SettingsEntry) {}
     fun openAccount(id: String) {}
     fun signOut() {}
+    fun groupConversations(on: Boolean) {}
 }
 
 @Composable
@@ -87,6 +91,7 @@ fun SettingsRoute(
             override fun open(entry: SettingsEntry) = onOpen(entry)
             override fun openAccount(id: String) = onOpenAccount(id)
             override fun signOut() = viewModel.signOut()
+            override fun groupConversations(on: Boolean) = viewModel.setGroupConversations(on)
         },
     )
 }
@@ -127,6 +132,13 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, tasksOn: Bo
                     SettingsLinkRow(Symbols.FilterList, stringResource(R.string.settings_rules)) { actions.open(SettingsEntry.Rules) }
                     SettingsLinkRow(Symbols.Sell, stringResource(R.string.settings_labels)) { actions.open(SettingsEntry.Labels) }
                     SettingsLinkRow(Symbols.Bedtime, stringResource(R.string.settings_autoreply)) { actions.open(SettingsEntry.AutoReply) }
+                    SettingsSwitchRow(
+                        Symbols.Layers,
+                        stringResource(R.string.settings_group_conversations),
+                        checked = state.groupConversations,
+                        modifier = Modifier.testTag("groupConversationsRow"),
+                        onChange = actions::groupConversations,
+                    )
                     if (tasksOn) {
                         SettingsLinkRow(Symbols.Checklist, stringResource(R.string.settings_tasks), Modifier.testTag("tasksRow")) {
                             actions.open(SettingsEntry.Tasks)
@@ -283,6 +295,41 @@ internal fun SettingsLinkRow(
                 )
             }
             Icon(Symbols.ChevronRight, contentDescription = null, modifier = Modifier.padding(start = 12.dp).size(16.dp), tint = colors.ink2)
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+    }
+}
+
+/** [SettingsLinkRow] with a switch instead of the chevron: the whole row switches it, the switch in `info`. */
+@Composable
+internal fun SettingsSwitchRow(
+    icon: ImageVector,
+    title: String,
+    checked: Boolean,
+    modifier: Modifier = Modifier,
+    onChange: (Boolean) -> Unit,
+) {
+    val colors = PlimailTheme.colors
+    Column(modifier.fillMaxWidth().toggleable(value = checked, role = Role.Switch, onValueChange = onChange)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 47.dp).padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = colors.ink2)
+            }
+            Text(
+                title,
+                modifier = Modifier.padding(start = 12.dp).weight(1f),
+                style = TextStyle(fontSize = 15.sp),
+                color = colors.ink,
+            )
+            Switch(
+                checked = checked,
+                onCheckedChange = null,
+                modifier = Modifier.padding(start = 12.dp),
+                colors = SwitchDefaults.colors(checkedTrackColor = colors.info, checkedBorderColor = colors.info),
+            )
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
     }

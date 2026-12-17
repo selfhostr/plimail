@@ -279,6 +279,16 @@ class InboxViewModel @Inject constructor(
         viewModelScope.launch { repo.failures.collect { show(Notice.Failed(it)) } }
         viewModelScope.launch { quietly { repo.refreshAccounts() } }
         viewModelScope.launch { quietly { repo.refreshLabels() } }
+        viewModelScope.launch { quietly { repo.refreshGrouping() } }
+        // « Regrouper les mails par conversation » changed in Réglages: the list is read again in the other kind.
+        viewModelScope.launch {
+            repo.grouped.drop(1).collect {
+                val mailbox = repo.current.value
+                repo.keepOnlyPage(mailbox)
+                local.update { it.copy(selection = null) }
+                load { repo.loadFirst(mailbox) }
+            }
+        }
         // The network is back: the list shown (maybe the one kept on the phone) is read again from the server.
         viewModelScope.launch {
             repo.online.drop(1).filter { it }.collect {

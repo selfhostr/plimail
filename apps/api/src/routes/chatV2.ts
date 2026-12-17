@@ -5,6 +5,7 @@ import { CHAT_SEARCH_PAGE_MAX, chatRoutes } from '@plimail/contract';
 import type { Context } from 'hono';
 import { tooMany } from '../auth/http.ts';
 import { deletePendingFile, readFile, storeFile, UPLOADS_PER_MINUTE } from '../chat/files.ts';
+import { effectiveGiphyKey } from '../chat/gifKey.ts';
 import {
   fetchGif,
   GIF_MEDIA_AT_ONCE,
@@ -225,7 +226,7 @@ export function registerChatV2Routes(api: Api): void {
   api.route(byId['chat.gifSearch'], async (c, { query }) => {
     const userId = c.get('userId');
     if (!(await orgOf(db, userId))) return notFound(c);
-    const key = deps.config.giphyApiKey;
+    const { key } = await effectiveGiphyKey(db, deps.config, deps.log);
     if (!key) return c.json({ error: 'GIF search is not set up', code: 'chat_gifs_disabled' }, 404);
     const rate = limiter.consume(`chat-gifs:${userId}`, GIF_SEARCH_PER_MINUTE, 60_000);
     if (rate.limited) return rateLimited(c, rate.resetMs);

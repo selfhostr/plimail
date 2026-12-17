@@ -111,7 +111,7 @@ async function world(config: Partial<TestDeps['config']> = {}) {
       'x-filename': encodeURIComponent(name),
       'content-type': type,
     });
-  return { deps, app, net, call, ok, org, upload, sent, pushed, user };
+  return { deps, app, net, call, ok, org, upload, sent, pushed, user, root };
 }
 
 describe('chat v2: files', () => {
@@ -346,6 +346,79 @@ describe('chat v2: search', () => {
     ).toEqual(['secret deploy key']);
     expect((await w.call(a.m1, 'GET', '/api/chat/search?q=d')).status).toBe(400);
     expect((await w.call(await user('lone'), 'GET', '/api/chat/search?q=deploy')).status).toBe(404);
+  });
+});
+
+describe('chat v2: the Giphy key set by an admin', () => {
+  const search = (key: string) =>
+    `https://api.giphy.com/v1/gifs/trending?${new URLSearchParams({ api_key: key, limit: '24', offset: '0', rating: 'g' })}`;
+  const empty = { status: 200, body: JSON.stringify({ data: [], pagination: { total_count: 0, count: 0, offset: 0 } }) };
+
+  it('a saved key turns the search on without a restart, is never sent back, and deleting turns it off', async () => {
+    const w = await world();
+    const a = await w.org('KeyOn');
+    w.net.dns.set('api.giphy.com', ['151.101.1.1']);
+    w.net.replies.set(search('s3cret-key'), empty);
+    expect((await w.ok(a.m1, 'GET', '/api/chat/me')).features.gifs).toBe(false);
+    expect(await w.ok(w.root, 'GET', '/api/admin/chat/gifs')).toEqual({ configured: false, source: null });
+    const saved = await w.call(w.root, 'PUT', '/api/admin/chat/gifs/key', { apiKey: ' s3cret-key ' });
+    expect(saved.status).toBe(200);
+    const savedText = await saved.text();
+    expect(savedText).not.toContain('s3cret');
+    expect(JSON.parse(savedText)).toEqual({ configured: true, source: 'database' });
+    const listed = await w.call(w.root, 'GET', '/api/admin/chat/gifs');
+    expect(await listed.text()).not.toContain('s3cret');
+    expect((await w.ok(a.m1, 'GET', '/api/chat/me')).features.gifs).toBe(true);
+    const found = await w.call(a.m1, 'GET', '/api/chat/gifs');
+    expect(found.status).toBe(200);
+    expect(await found.text()).not.toContain('s3cret');
+    expect(w.net.requests.some((r) => r.url.href === search('s3cret-key'))).toBe(true);
+    // Encrypted at rest.
+    const row = await t.db
+      .selectFrom('instance_keys' as never)
+      .selectAll()
+      .where('name' as never, '=', 'chat_giphy_key' as never)
+      .executeTakeFirst();
+    expect(JSON.stringify(row)).not.toContain('s3cret');
+    expect(JSON.stringify(row)).toContain('enc:v1:');
+    const gone = await w.call(w.root, 'DELETE', '/api/admin/chat/gifs/key');
+    expect(await jsonOf(gone)).toEqual({ configured: false, source: null });
+    expect((await w.ok(a.m1, 'GET', '/api/chat/me')).features.gifs).toBe(false);
+    expect((await w.call(a.m1, 'GET', '/api/chat/gifs')).status).toBe(404);
+  });
+
+  it('the key in the database comes before the environment, which stays the fallback', async () => {
+    const w = await world({ giphyApiKey: 'env-key' });
+    const a = await w.org('KeyEnv');
+    w.net.dns.set('api.giphy.com', ['151.101.1.1']);
+    w.net.replies.set(search('env-key'), empty);
+    w.net.replies.set(search('db-key-1'), empty);
+    expect(await w.ok(w.root, 'GET', '/api/admin/chat/gifs')).toEqual({ configured: true, source: 'environment' });
+    expect((await w.call(a.m1, 'GET', '/api/chat/gifs')).status).toBe(200);
+    expect(w.net.requests.map((r) => r.url.href)).toEqual([search('env-key')]);
+    await w.ok(w.root, 'PUT', '/api/admin/chat/gifs/key', { apiKey: 'db-key-1' });
+    expect((await w.call(a.m1, 'GET', '/api/chat/gifs')).status).toBe(200);
+    expect(w.net.requests.at(-1)?.url.href).toBe(search('db-key-1'));
+    expect(await w.ok(w.root, 'DELETE', '/api/admin/chat/gifs/key')).toEqual({
+      configured: true,
+      source: 'environment',
+    });
+    expect((await w.ok(a.m1, 'GET', '/api/chat/me')).features.gifs).toBe(true);
+  });
+
+  it('only an admin reads or changes it, and a bad key is refused', async () => {
+    const w = await world();
+    const a = await w.org('KeyAdmin');
+    for (const [method, body] of [
+      ['GET', undefined],
+      ['PUT', { apiKey: 'abcdefgh' }],
+      ['DELETE', undefined],
+    ] as const) {
+      const path = `/api/admin/chat/gifs${method === 'GET' ? '' : '/key'}`;
+      expect((await w.call(a.admin, method, path, body)).status).toBe(403);
+    }
+    expect((await w.call(w.root, 'PUT', '/api/admin/chat/gifs/key', { apiKey: 'short' })).status).toBe(400);
+    expect((await w.ok(w.root, 'GET', '/api/admin/chat/gifs')).configured).toBe(false);
   });
 });
 

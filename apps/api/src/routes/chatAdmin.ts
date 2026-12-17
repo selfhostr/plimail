@@ -1,6 +1,7 @@
 // chatAdmin.* (specs/api/chat.md#instance-admin): the instance admin makes the chat organisations by hand and
 // puts existing users in them. Every route runs behind the admin guard (users.is_admin, re-read per request).
 import { chatAdminRoutes } from '@plimail/contract';
+import { deleteGiphyKey, giphyKeyState, saveGiphyKey } from '../chat/gifKey.ts';
 import {
   adminCreateOrg,
   adminDeleteOrg,
@@ -19,7 +20,18 @@ import { tellConversations } from './chat.ts';
 export function registerChatAdminRoutes(api: Api): void {
   const { deps } = api;
   const { db } = deps;
-  const [listOrgs, createOrg, updateOrg, deleteOrg, listMembers, setMember, removeMember] = chatAdminRoutes;
+  const [
+    listOrgs,
+    createOrg,
+    updateOrg,
+    deleteOrg,
+    listMembers,
+    setMember,
+    removeMember,
+    getGifs,
+    setGifKey,
+    deleteGifKey,
+  ] = chatAdminRoutes;
   const admin = { guard: 'admin' as const };
   const notFound = { error: 'Not found' };
 
@@ -94,6 +106,40 @@ export function registerChatAdminRoutes(api: Api): void {
       if (!(await adminRemoveMember(db, params.id, params.userId))) return c.json(notFound, 404);
       tellConversations(deps, [params.userId]);
       return c.json({ ok: true as const }, 200);
+    },
+    admin,
+  );
+
+  // The Giphy key: never in an answer or a log, only whether one is in force and where it comes from.
+  const gifState = () => giphyKeyState(db, deps.config, deps.log);
+
+  api.route(
+    getGifs,
+    async (c) => {
+      c.header('Cache-Control', 'no-store');
+      return c.json(await gifState(), 200);
+    },
+    admin,
+  );
+
+  api.route(
+    setGifKey,
+    async (c, { body }) => {
+      await saveGiphyKey(db, deps.config.encryptionKey, body.apiKey);
+      deps.log.info({ by: c.get('userId') }, 'chat Giphy key saved');
+      c.header('Cache-Control', 'no-store');
+      return c.json(await gifState(), 200);
+    },
+    admin,
+  );
+
+  api.route(
+    deleteGifKey,
+    async (c) => {
+      await deleteGiphyKey(db);
+      deps.log.info({ by: c.get('userId') }, 'chat Giphy key deleted');
+      c.header('Cache-Control', 'no-store');
+      return c.json(await gifState(), 200);
     },
     admin,
   );

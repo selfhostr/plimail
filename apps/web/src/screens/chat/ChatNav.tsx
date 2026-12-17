@@ -3,33 +3,38 @@
 import { Button, cx, IconButton, IconCompose, IconPlus, NavItem } from '@plimail/ui';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useState } from 'react';
-import { type ChatMember, useChatMe, useConversations, useMembers, useOpenDirect } from './api.ts';
+import { Avatar } from './Avatar.tsx';
+import {
+  type ChatConversation,
+  type ChatMember,
+  useChatMe,
+  useConversations,
+  useMembers,
+  useOpenDirect,
+} from './api.ts';
 import s from './Chat.module.css';
 import { DirectDialog, TeamDialog } from './Dialogs.tsx';
 import { IconHash } from './icons.tsx';
-import { initials } from './model.ts';
+import { SelfMenu } from './SelfMenu.tsx';
 import { tc } from './strings.ts';
 
-export function Presence({ online }: { online: boolean }) {
-  return (
-    <span
-      className={cx(s.presence, online && s.presenceOn)}
-      role="img"
-      aria-label={online ? tc.online : tc.offline}
-    />
-  );
-}
+const nameOf = (m: Pick<ChatMember, 'displayName' | 'username'>) => m.displayName ?? m.username;
 
-export function Avatar({ name, online, small }: { name: string; online?: boolean; small?: boolean }) {
+/** A conversation's row: its name over the newest message (`lastMessage` of the conversation), when there is one. */
+function RowText({ c, selfId }: { c: ChatConversation; selfId: string }) {
+  const last = c.lastMessage;
+  if (!last) return <>{c.name}</>;
+  const who = last.authorId === selfId ? tc.youPrefix : c.kind === 'team' ? `${last.authorName}: ` : '';
   return (
-    <span className={cx(s.avatar, small && s.avatarSmall)} aria-hidden={online === undefined}>
-      {small ? initials(name).slice(0, 1) : initials(name)}
-      {online !== undefined && <Presence online={online} />}
+    <span className={s.rowStack}>
+      <span className={s.rowTitle}>{c.name}</span>
+      <span className={s.rowPreview}>
+        {who}
+        {last.excerpt}
+      </span>
     </span>
   );
 }
-
-const nameOf = (m: Pick<ChatMember, 'displayName' | 'username'>) => m.displayName ?? m.username;
 
 export function ChatNav() {
   const search = useSearch({ strict: false }) as { c?: string };
@@ -103,9 +108,13 @@ export function ChatNav() {
             isActive={search.c === c.id}
             count={c.unread}
             countLabel={(n) => (c.mentioned ? `${tc.unread(n)}, ${tc.mentioned}` : tc.unread(n))}
-            className={cx(c.unread > 0 && s.unreadItem, c.mentioned && s.mentionItem)}
+            className={cx(
+              c.unread > 0 && s.unreadItem,
+              c.mentioned && s.mentionItem,
+              c.lastMessage && s.withPreview,
+            )}
           >
-            {c.name}
+            <RowText c={c} selfId={me.userId} />
           </NavItem>
         ))}
         {teams.length === 0 && <p className={s.navEmpty}>{q ? tc.noMatch : tc.noTeams}</p>}
@@ -116,13 +125,13 @@ export function ChatNav() {
           <NavItem
             key={c.id}
             href={`/chat?c=${c.id}`}
-            icon={<Avatar name={c.name} online={c.peer?.online ?? false} small />}
+            icon={<Avatar name={c.name} userId={c.peer?.id} online={c.peer?.online ?? false} small />}
             isActive={search.c === c.id}
             count={c.unread}
             countLabel={tc.unread}
-            className={cx(c.unread > 0 && s.unreadItem)}
+            className={cx(c.unread > 0 && s.unreadItem, c.lastMessage && s.withPreview)}
           >
-            {c.name}
+            <RowText c={c} selfId={me.userId} />
           </NavItem>
         ))}
         {directs.length === 0 && people.length === 0 && (
@@ -133,13 +142,14 @@ export function ChatNav() {
             <h3 className={s.sectionTitle}>{tc.people}</h3>
             {people.map((m) => (
               <button key={m.id} type="button" className={s.personButton} onClick={() => startDirect(m.id)}>
-                <Avatar name={nameOf(m)} online={m.online} small />
+                <Avatar name={nameOf(m)} userId={m.id} online={m.online} small />
                 <span className={s.personName}>{nameOf(m)}</span>
               </button>
             ))}
           </div>
         )}
       </nav>
+      <SelfMenu />
       {newTeam && (
         <TeamDialog
           members={members}

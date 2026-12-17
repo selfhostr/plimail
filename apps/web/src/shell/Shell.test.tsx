@@ -343,13 +343,39 @@ describe('bottom bar', () => {
         within(screen.getByRole('navigation', { name: 'Applications' })).getAllByRole('link'),
       ).toHaveLength(4),
     );
+    // The mock's unread counters add up to 8 (`unreadTotal` of chat.me), said in the icon's name.
+    await screen.findByRole('link', { name: 'Discussions, 8 messages non lus' });
     const apps = within(screen.getByRole('navigation', { name: 'Applications' })).getAllByRole('link');
     expect(apps.map((a) => [a.getAttribute('aria-label'), a.getAttribute('aria-current')])).toEqual([
       ['Courrier', 'page'],
-      ['Discussions', null],
+      ['Discussions, 8 messages non lus', null],
       ['Agenda', null],
       ['Tâches', null],
     ]);
+  });
+
+  it('puts the unread total of the chat on the Discussions icon as a badge', async () => {
+    await renderApp('/mail');
+    const link = await screen.findByRole('link', { name: /^Discussions, / });
+    const badge = link.parentElement?.querySelector('[data-chat-badge]');
+    expect(badge?.textContent).toBe('8');
+  });
+
+  it('shows no badge on the Discussions icon when nothing is unread', async () => {
+    server.use(
+      http.get(`*${route('chat.me').path}`, () =>
+        HttpResponse.json({
+          org: { id: fx.id(7000), name: 'Atelier Martin' },
+          role: 'member',
+          userId: fx.me.id,
+          features: { gifs: false, maxAttachmentBytes: 1000 },
+          unreadTotal: 0,
+        }),
+      ),
+    );
+    await renderApp('/mail');
+    const link = await screen.findByRole('link', { name: 'Discussions' });
+    expect(link.parentElement?.querySelector('[data-chat-badge]')).toBeNull();
   });
 
   it('shows no Discussions to a user in no organisation', async () => {

@@ -8,29 +8,35 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Heading } from 'react-aria-components';
 import { formatDate } from '../../i18n/core.ts';
 import { useLanguage } from '../../i18n/react.ts';
+import { GifLinks, MessageAttachments } from './Attachments.tsx';
+import { Avatar } from './Avatar.tsx';
 import {
   flatten,
+  statusOf,
   useChatMe,
   useConversationMembers,
   useConversations,
   useMarkRead,
   useMembers,
   useMessages,
+  usePresence,
+  useReact,
   useTeams,
 } from './api.ts';
 import s from './Chat.module.css';
-import { Avatar } from './ChatNav.tsx';
+import { ChatSearch } from './ChatSearch.tsx';
 import { Composer } from './Composer.tsx';
 import { ChatModal, TeamDialog } from './Dialogs.tsx';
-import { IconHash, IconPeople } from './icons.tsx';
-import { dayOf, groupMessages, splitMentions } from './model.ts';
+import { IconHash, IconPeople, IconReply } from './icons.tsx';
+import { dayOf, groupMessages, plainText, quoteOf, splitMentions } from './model.ts';
+import { MessageMenu, ReactionChips, ReactionPicker } from './Reactions.tsx';
 import { tc } from './strings.ts';
 import { Webhooks } from './Webhooks.tsx';
 
 export function ChatPage() {
   useLanguage();
   const me = useChatMe();
-  const search = useSearch({ strict: false }) as { c?: string };
+  const search = useSearch({ strict: false }) as { c?: string; m?: string };
   const conversations = useConversations(!!me.data?.org);
   const navigate = useNavigate();
   const list = conversations.data?.conversations;
@@ -69,6 +75,7 @@ export function ChatPage() {
       conversation={current}
       selfId={me.data.userId}
       isAdmin={me.data.role === 'admin'}
+      target={search.m}
     />
   );
 }
@@ -85,10 +92,13 @@ function Conversation({
   conversation,
   selfId,
   isAdmin,
+  target,
 }: {
   conversation: ChatConversation;
   selfId: string;
   isAdmin: boolean;
+  /** `seq` of a message to bring into view (a search result): older pages are read until it is there. */
+  target: string | undefined;
 }) {
   const id = conversation.id;
   const history = useMessages(id);
@@ -96,6 +106,12 @@ function Conversation({
   const orgMembers = useMembers().data?.members ?? [];
   const teams = useTeams(isAdmin && conversation.kind === 'team');
   const markRead = useMarkRead();
+  const react = useReact(id);
+  const presence = usePresence().data?.presence;
+  const [flash, setFlash] = useState<string | null>(null);
+  const [missing, setMissing] = useState(false);
+  const [reactError, setReactError] = useState(false);
+  const [reply, setReply] = useState<{ key: number; text: string } | undefined>();
   const [details, setDetails] = useState(true);
   const [editing, setEditing] = useState(false);
   const [settings, setSettings] = useState(false);
@@ -105,7 +121,7 @@ function Conversation({
   const usernames = useMemo(() => members.map((m) => m.username), [members]);
   const self = members.find((m) => m.id === selfId)?.username;
   const scroller = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
+  const stick = useRef(!target);
   const before = useRef<{ height: number; top: number } | null>(null);
   const last = messages.at(-1);
 
@@ -138,6 +154,34 @@ function Conversation({
     void history.fetchNextPage();
   };
 
+  // A search result: read older pages until the message is in the list, then bring it to the middle and flash it.
+  const found = target ? messages.find((m) => m.seq === target) : undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `loadOlder` only reads refs and the query state below
+  useEffect(() => {
+    if (!target || !history.isSuccess || found) return;
+    if (history.hasNextPage) {
+      if (!history.isFetchingNextPage) loadOlder();
+    } else setMissing(true);
+  }, [target, found, history.isSuccess, history.hasNextPage, history.isFetchingNextPage]);
+  useEffect(() => {
+    if (!target || !found) return;
+    stick.current = false;
+    const el = scroller.current?.querySelector(`[data-seq="${found.seq}"]`);
+    el?.scrollIntoView?.({ block: 'center' });
+    setFlash(found.seq);
+    void navigate({ to: '/chat', search: { c: id }, replace: true });
+  }, [target, found, id, navigate]);
+  useEffect(() => {
+    if (!flash) return;
+    const t = setTimeout(() => setFlash(null), 2500);
+    return () => clearTimeout(t);
+  }, [flash]);
+
+  const toggleReaction = (messageId: string, emoji: string, add: boolean) => {
+    setReactError(false);
+    react.mutate({ messageId, emoji, add }, { onError: () => setReactError(true) });
+  };
+
   const team = teams.data?.teams.find((x) => x.id === id);
   const title = conversation.kind === 'team' ? `#${conversation.name}` : conversation.name;
 
@@ -149,7 +193,12 @@ function Conversation({
             {conversation.kind === 'team' ? (
               <IconHash />
             ) : (
-              <Avatar name={conversation.name} online={conversation.peer?.online ?? false} small />
+              <Avatar
+                name={conversation.name}
+                userId={conversation.peer?.id}
+                online={conversation.peer?.online ?? false}
+                small
+              />
             )}
           </span>
           <h1 className={s.headTitle}>{conversation.name}</h1>
@@ -157,9 +206,12 @@ function Conversation({
             <span className={s.headSub}>{tc.membersCount(members.length)}</span>
           )}
           {conversation.kind === 'direct' && conversation.peer && (
-            <span className={s.headSub}>{conversation.peer.online ? tc.online : tc.offline}</span>
+            <span className={s.headSub}>
+              {tc.statuses[statusOf(presence, conversation.peer.id, conversation.peer.online) ?? 'offline']}
+            </span>
           )}
           <span className={s.headTools}>
+            <ChatSearch />
             {conversation.kind === 'team' && (
               <IconButton
                 icon={<IconSettings />}
@@ -184,6 +236,11 @@ function Conversation({
             if (el.scrollTop < 120) loadOlder();
           }}
         >
+          {missing && !found && (
+            <p className={s.note} role="status">
+              {tc.searchMissing}
+            </p>
+          )}
           {history.isPending && <p className={s.note}>{tc.loading}</p>}
           {history.isError && (
             <p className={s.note}>
@@ -208,7 +265,7 @@ function Conversation({
               <p className={s.note}>{tc.start}</p>
             ) : (
               <div className={s.emptyConversation}>
-                <Avatar name={conversation.name} />
+                <Avatar name={conversation.name} userId={conversation.peer?.id} plain />
                 <h2 className={s.emptyTitle}>{tc.emptyConversationTitle}</h2>
                 <p className={s.emptyText}>
                   {conversation.kind === 'team'
@@ -230,7 +287,7 @@ function Conversation({
                     className={s.group}
                     aria-label={`${g.authorName}, ${timeOf(g.messages[0]?.createdAt ?? '')}`}
                   >
-                    <Avatar name={g.authorName} />
+                    <Avatar name={g.authorName} userId={g.messages[0]?.authorId ?? undefined} />
                     <div className={s.groupBody}>
                       <div className={s.groupHead}>
                         <span className={s.author}>{g.authorName}</span>
@@ -246,6 +303,9 @@ function Conversation({
                           usernames={usernames}
                           self={self}
                           showTime={i > 0}
+                          flash={flash === m.seq}
+                          onReact={toggleReaction}
+                          onReply={(m) => setReply({ key: Date.now(), text: quoteOf(m.authorName, m.text) })}
                         />
                       ))}
                     </div>
@@ -255,10 +315,16 @@ function Conversation({
             ))}
           </ol>
         </div>
+        {reactError && (
+          <p className={cx(s.note, s.error)} role="alert">
+            {tc.reactionFailed}
+          </p>
+        )}
         <Composer
           conversationId={id}
           name={title}
           members={members.filter((m) => m.id !== selfId)}
+          reply={reply}
           onSent={() => {
             stick.current = true;
           }}
@@ -272,7 +338,7 @@ function Conversation({
           <ul className={s.memberList}>
             {members.map((m) => (
               <li key={m.id} className={s.memberRow}>
-                <Avatar name={m.displayName ?? m.username} online={m.online} small />
+                <Avatar name={m.displayName ?? m.username} userId={m.id} online={m.online} small />
                 <span className={s.memberName}>
                   {m.displayName ?? m.username}
                   {m.id === selfId ? ` (${tc.you})` : ''}
@@ -324,45 +390,73 @@ function MessageView({
   usernames,
   self,
   showTime,
+  flash,
+  onReact,
+  onReply,
 }: {
   message: ChatMessage;
   usernames: readonly string[];
   self: string | undefined;
   /** The follow-up messages of a group carry their time in the gutter, visible on hover. */
   showTime: boolean;
+  /** Brought into view by a search result: marked for a moment. */
+  flash: boolean;
+  onReact: (messageId: string, emoji: string, add: boolean) => void;
+  onReply: (message: ChatMessage) => void;
 }) {
-  const parts = message.webhook ? [{ text: message.text }] : splitMentions(message.text, usernames, self);
-  const text = (
-    <p className={s.text}>
-      {parts.map((p, i) =>
-        p.mention ? (
-          // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never move
-          <mark key={i} className={cx(s.mention, p.mention.self && s.mentionSelf)}>
-            {p.text}
-          </mark>
-        ) : (
-          // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never move
-          <span key={i}>{p.text}</span>
-        ),
-      )}
-    </p>
-  );
+  // The GIF links of the text are shown as pictures below it: the text keeps what is left.
+  const shown = message.webhook
+    ? message.text
+    : plainText(
+        message.text,
+        message.gifs.map((g) => g.url),
+      );
+  const parts = message.webhook ? [{ text: message.text }] : splitMentions(shown, usernames, self);
+  const text =
+    shown === '' ? null : (
+      <p className={s.text}>
+        {parts.map((p, i) =>
+          p.mention ? (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never move
+            <mark key={i} className={cx(s.mention, p.mention.self && s.mentionSelf)}>
+              {p.text}
+            </mark>
+          ) : (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never move
+            <span key={i}>{p.text}</span>
+          ),
+        )}
+      </p>
+    );
   const time = showTime && (
     <time className={s.hoverTime} dateTime={message.createdAt}>
       {timeOf(message.createdAt)}
     </time>
   );
-  if (!message.card)
-    return (
-      <div className={s.message}>
-        {time}
-        {text}
-      </div>
-    );
+  const mine = (emoji: string) => message.reactions.some((r) => r.emoji === emoji && r.me);
   return (
-    <div className={s.message}>
+    <div className={cx(s.message, flash && s.flash)} data-seq={message.seq}>
       {time}
-      <WebhookCard card={message.card}>{text}</WebhookCard>
+      {/* Edit and delete are not offered: the chat API has no route to change or remove a message. */}
+      <span className={s.messageTools} role="toolbar" aria-label={tc.messageActions}>
+        <ReactionPicker onPick={(emoji) => onReact(message.id, emoji, !mine(emoji))} />
+        <button
+          type="button"
+          className={s.toolButton}
+          aria-label={tc.replyTo}
+          onClick={() => onReply(message)}
+        >
+          <IconReply />
+        </button>
+        <MessageMenu text={shown} />
+      </span>
+      {message.card ? <WebhookCard card={message.card}>{text}</WebhookCard> : text}
+      <MessageAttachments attachments={message.attachments} />
+      <GifLinks gifs={message.gifs} />
+      <ReactionChips
+        reactions={message.reactions}
+        onToggle={(emoji, add) => onReact(message.id, emoji, add)}
+      />
     </div>
   );
 }

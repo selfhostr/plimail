@@ -164,20 +164,51 @@ const effects: { [T in WsServerEventType]: (event: Event<T>, own: boolean) => Ef
   secure_message_reply: () => ({ invalidate: [{ queryKey: ['secureMessages.list'] }] }),
   notification: () => ({ invalidate: [{ queryKey: ['notifications.list'] }] }),
   // The team chat (specs/api/chat.md#websocket). A message is added to the open history in place (no refetch of
-  // its pages) and the counters are read again; a read mark moved on another tab, the counters only; anything
-  // else about the user's conversations or organisation, every chat query.
+  // its pages) and the counters (the list, and `unreadTotal` of chat.me) are read again; a read mark moved on
+  // another tab, the counters only. What the event carries is written in place: the reactions of a message
+  // (`reaction`) and what a member shows (`presence`); a `profile` change reads the photos and the names again;
+  // anything else about the user's conversations or organisation, every chat query.
   chat: (e) => {
+    const counters = [{ queryKey: ['chat.conversations'] }, { queryKey: ['chat.me'] }];
     if (e.kind === 'message' && e.conversationId && e.message) {
       const message = e.message;
       return {
-        invalidate: [{ queryKey: ['chat.conversations'] }],
+        invalidate: counters,
         write: (cache) =>
           cache.setQueryData(['chat.messages', { id: e.conversationId }], (old: unknown) =>
             appendChatMessage(old, message),
           ),
       };
     }
-    if (e.kind === 'read') return { invalidate: [{ queryKey: ['chat.conversations'] }] };
+    if (e.kind === 'read') return { invalidate: counters };
+    if (e.kind === 'reaction' && e.conversationId && e.messageId && e.reactions) {
+      const { conversationId, messageId, reactions } = e;
+      return {
+        write: (cache) =>
+          cache.setQueryData(['chat.messages', { id: conversationId }], (old: unknown) =>
+            setChatReactions(old, messageId, reactions),
+          ),
+      };
+    }
+    if (e.kind === 'presence' && e.presence) {
+      const presence = e.presence;
+      return {
+        // The caller's own `effective` status of the settings may have moved too (an event began).
+        invalidate: [{ queryKey: ['chat.presenceSettings'] }],
+        write: (cache) =>
+          cache.setQueryData(['chat.presence'], (old: unknown) => setChatPresence(old, presence)),
+      };
+    }
+    if (e.kind === 'profile') {
+      return {
+        invalidate: [
+          { queryKey: ['chat.profiles'] },
+          { queryKey: ['chat.members'] },
+          { queryKey: ['chat.conversationMembers'] },
+          { queryKey: ['chat.conversations'] },
+        ],
+      };
+    }
     return { invalidate: [{ predicate: (q) => String(q.queryKey[0]).startsWith('chat.') }] };
   },
   // A reminder came due: the toasts read the due list again (the notification itself is the web's business).
@@ -295,4 +326,25 @@ export function appendChatMessage(data: unknown, message: { id: string }): unkno
   if (pages.some((p) => p.messages?.some((m) => m.id === message.id))) return data;
   const [first, ...rest] = pages;
   return { ...d, pages: [{ ...first, messages: [...(first?.messages ?? []), message] }, ...rest] };
+}
+
+/** The cached history of a conversation with the reactions of one message replaced (not cached: left alone). */
+export function setChatReactions(data: unknown, messageId: string, reactions: unknown): unknown {
+  if (data === null || typeof data !== 'object') return data;
+  const d = data as { pages?: unknown };
+  if (!Array.isArray(d.pages)) return data;
+  const pages = (d.pages as { messages?: { id: string }[] }[]).map((p) => ({
+    ...p,
+    messages: p.messages?.map((m) => (m.id === messageId ? { ...m, reactions } : m)),
+  }));
+  return { ...d, pages };
+}
+
+/** The cached presence list with the entry of that member put in (added when it was not there). */
+export function setChatPresence(data: unknown, presence: { userId: string }): unknown {
+  if (data === null || typeof data !== 'object') return data;
+  const d = data as { presence?: { userId: string }[] };
+  if (!Array.isArray(d.presence)) return data;
+  const rest = d.presence.filter((p) => p.userId !== presence.userId);
+  return { ...d, presence: [...rest, presence] };
 }

@@ -5,9 +5,9 @@
 import { cx } from '@plimail/ui';
 import type { KeyboardEvent } from 'react';
 import { useId, useState } from 'react';
+import { Avatar } from './Avatar.tsx';
 import type { ChatMember } from './api.ts';
 import s from './Chat.module.css';
-import { Avatar } from './ChatNav.tsx';
 import { tc } from './strings.ts';
 
 export const nameOf = (m: Pick<ChatMember, 'displayName' | 'username'>) => m.displayName ?? m.username;
@@ -88,7 +88,7 @@ export function PeoplePicker(
             if (!m) return null;
             return (
               <span key={id} className={s.chip} title={`@${m.username}`}>
-                <Avatar name={nameOf(m)} small />
+                <Avatar name={nameOf(m)} userId={m.id} plain small />
                 <span className={s.chipName}>
                   {nameOf(m)}
                   {id === selfId ? ` (${tc.you})` : ''}
@@ -155,7 +155,7 @@ export function PeoplePicker(
                 take(m);
               }}
             >
-              <Avatar name={nameOf(m)} online={props.mode === 'single' ? m.online : undefined} />
+              <Avatar name={nameOf(m)} userId={m.id} online={m.online} plain={props.mode !== 'single'} />
               <span className={s.suggestText}>
                 <span className={s.suggestName}>
                   {nameOf(m)}

@@ -1,6 +1,15 @@
 // Texts of Réglages > Comptes.
 import { defineStrings } from '../../i18n/core.ts';
 export const a = defineStrings('settings.accounts.strings.a', {
+  profile: {
+    title: 'Mon profil',
+    label: 'Nom affiché',
+    hint: 'Le nom que les autres voient dans la messagerie. Vide : votre identifiant.',
+    placeholder: (username: string) => username,
+    save: 'Enregistrer',
+    saved: 'Nom enregistré.',
+    failed: 'Le nom n’a pas pu être enregistré.',
+  },
   oauth: {
     title: 'Connexion par le fournisseur',
     hint: 'Sans mot de passe : vous confirmez chez le fournisseur, Plimail ne voit jamais votre mot de passe.',

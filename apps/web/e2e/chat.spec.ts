@@ -106,13 +106,19 @@ test('Discussions: teams, cards, sending, unread counters, live messages', async
   }, SUPPORT);
   await expect(nav.getByRole('link', { name: /support/ })).toContainText('1');
   await nav.getByRole('link', { name: /support/ }).click();
-  await expect(page.getByText('Le serveur est reparti.')).toBeVisible();
+  // Also the preview under « support » in the list: the thread is the region.
+  await expect(
+    page.getByRole('region', { name: '#support' }).getByText('Le serveur est reparti.'),
+  ).toBeVisible();
 });
 
 test('a new webhook shows its address once, then can be revoked', async ({ page }) => {
   await start(page);
   await page.goto(`/chat?c=${SUPPORT}`);
-  const details = page.getByRole('complementary', { name: 'Détails de la discussion' });
+  // The webhooks are managed from the gear of the team's header, in a folded group.
+  await page.getByRole('button', { name: 'Réglages de l’équipe' }).click();
+  const details = page.getByRole('dialog', { name: /Réglages de l’équipe/ });
+  await details.getByText('Webhooks entrants').click();
   await expect(details.getByText('Monitoring')).toBeVisible();
   await details.getByRole('button', { name: 'Ajouter un webhook' }).click();
   await details.getByRole('textbox', { name: 'Nom du webhook' }).fill('Uptime');
@@ -135,7 +141,8 @@ test('an organisation admin creates a team', async ({ page }) => {
   await page.getByRole('button', { name: 'Nouvelle équipe' }).click();
   const dialog = page.getByRole('dialog', { name: 'Nouvelle équipe' });
   await dialog.getByRole('textbox', { name: 'Nom de l’équipe' }).fill('#compta');
-  await dialog.getByRole('checkbox', { name: /Léa Monnet/ }).check();
+  await dialog.getByRole('combobox').fill('Léa');
+  await page.getByRole('option', { name: /Léa Monnet/ }).click();
   await dialog.getByRole('button', { name: 'Créer' }).click();
   await expect(page.getByRole('region', { name: '#compta' })).toBeVisible();
   await expect(page.getByRole('complementary').getByText('Léa Monnet')).toBeVisible();
@@ -144,7 +151,9 @@ test('an organisation admin creates a team', async ({ page }) => {
 test('Discussions in the light theme', async ({ page }) => {
   await start(page, { light: true });
   await page.goto(`/chat?c=${SUPPORT}`);
-  await expect(page.getByText('Le service IMAP ne répond plus.')).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: '#support' }).getByText('Le service IMAP ne répond plus.'),
+  ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Atelier Martin' })).toBeVisible();
   await shot(page, 'chat-light');
 });

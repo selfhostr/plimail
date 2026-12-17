@@ -324,8 +324,11 @@ const tasks = createRoute({
 const chat = createRoute({
   getParentRoute: () => root,
   path: '/chat',
-  validateSearch: (search: Record<string, unknown>): { c?: string } =>
-    typeof search.c === 'string' && search.c !== '' ? { c: search.c } : {},
+  validateSearch: (search: Record<string, unknown>): { c?: string; m?: string } => ({
+    ...(typeof search.c === 'string' && search.c !== '' ? { c: search.c } : {}),
+    // `m`: the `seq` of a message to bring into view (a search result).
+    ...(typeof search.m === 'string' && /^\d{1,18}$/.test(search.m) ? { m: search.m } : {}),
+  }),
   loader: () => load(ChatPage, ChatNav),
   wrapInSuspense: true,
   component: ChatPage,

@@ -34,6 +34,15 @@ data class LockSettings(
 
 enum class UnlockResult { Unlocked, WrongPin, SignedOut, Network, Failed }
 
+/** What the lock screen's biometric prompt asks for. */
+sealed interface BiometricRequest {
+    /** `BIOMETRIC_STRONG`, bound to the Keystore key through this cipher (the prompt's CryptoObject). */
+    class Strong(val cipher: Cipher) : BiometricRequest
+
+    /** `BIOMETRIC_WEAK | DEVICE_CREDENTIAL`, with no key: the phone has no strong biometric. */
+    data object Weak : BiometricRequest
+}
+
 /** Why a PIN change failed, sorted for the screen. */
 enum class PinError { Format, CurrentWrong, Network, Failed }
 
@@ -123,7 +132,10 @@ class AppLock @Inject constructor(
         if (lock) setLocked(true)
     }
 
-    /** Reads `hasLockPin` and `autoLockMinutes` from the server; offline, the last values stay. */
+    /**
+     * Reads `hasLockPin`, `lockPinLength` and `autoLockMinutes` from the server; offline, the last values stay.
+     * The length lets the lock screen send the PIN at its last digit, with no button, as on iOS and the web.
+     */
     suspend fun sync() {
         if (sessions.session == null) return
         val me = runCatching { api.authMe().bodyOrThrow().user }.onFailure { if (it is CancellationException) throw it }.getOrNull()
@@ -132,6 +144,7 @@ class AppLock @Inject constructor(
         if (me != null) {
             if (prefs.hasPin && !me.hasLockPin) prefs.pinLength = null
             prefs.hasPin = me.hasLockPin
+            me.lockPinLength?.takeIf { me.hasLockPin && it in PIN_MIN..PIN_MAX }?.let { prefs.pinLength = it }
             // A PIN removed elsewhere: nothing could open the lock any more.
             if (!me.hasLockPin) {
                 if (prefs.biometric) disableBiometric()
@@ -179,28 +192,35 @@ class AppLock @Inject constructor(
     }
 
     /**
-     * The cipher for the biometric prompt's CryptoObject, or null when the biometric unlock is off or its key
-     * is gone (a fingerprint or face enrolled since): then it turns itself off, the PIN opens the app.
+     * What the biometric prompt asks for, or null when the biometric unlock is off, or when its strong key is
+     * gone (a fingerprint or face enrolled since): then it turns itself off, the PIN opens the app.
      */
-    fun biometricCipher(): Cipher? {
+    fun biometricRequest(): BiometricRequest? {
         if (!prefs.biometric || !prefs.hasPin) return null
+        if (prefs.biometricWeak) return BiometricRequest.Weak
         val cipher = biometricKeys.cipher()
         if (cipher == null) {
             disableBiometric()
             publish()
+            return null
         }
-        return cipher
+        return BiometricRequest.Strong(cipher)
     }
 
-    /** The biometric prompt succeeded with [cipher]: unlocks only when the Keystore key accepts it. */
+    /**
+     * The biometric prompt succeeded: the strong kind unlocks only when the Keystore key accepts [cipher], the
+     * weak kind (no key, [cipher] null) on the prompt's word.
+     */
     fun unlockWithBiometric(cipher: Cipher?): Boolean {
-        if (!prefs.biometric || !prefs.hasPin || !_locked.value || !biometricKeys.verify(cipher)) return false
+        if (!prefs.biometric || !prefs.hasPin || !_locked.value) return false
+        if (!prefs.biometricWeak && !biometricKeys.verify(cipher)) return false
         setLocked(false)
         return true
     }
 
     private fun disableBiometric() {
         prefs.biometric = false
+        prefs.biometricWeak = false
         biometricKeys.delete()
     }
 
@@ -247,9 +267,22 @@ class AppLock @Inject constructor(
         publish()
     }
 
-    /** On makes the Keystore key (none without a strong biometric enrolled: stays off), off destroys it. */
-    fun setBiometric(on: Boolean) {
-        if (on && prefs.hasPin && biometricKeys.create()) prefs.biometric = true else disableBiometric()
+    /**
+     * On with a [level] of [BiometricLevel.Strong] makes the Keystore key (it stays off if the key cannot be
+     * made); [BiometricLevel.Weak] needs no key; off, or [BiometricLevel.None], destroys it.
+     */
+    fun setBiometric(on: Boolean, level: BiometricLevel = BiometricLevel.Strong) {
+        disableBiometric()
+        if (on && prefs.hasPin) {
+            when (level) {
+                BiometricLevel.Strong -> if (biometricKeys.create()) prefs.biometric = true
+                BiometricLevel.Weak -> {
+                    prefs.biometric = true
+                    prefs.biometricWeak = true
+                }
+                BiometricLevel.None -> Unit
+            }
+        }
         publish()
     }
 
@@ -281,6 +314,7 @@ class AppLock @Inject constructor(
         /** The delays the server keeps (`AUTO_LOCK_MINUTES` of apps/api), as iOS offers them. */
         val AUTO_LOCK_CHOICES = listOf(0, 1, 5, 15, 20, 30, 60)
         val PIN = Regex("^\\d{4,6}$")
+        const val PIN_MIN = 4
         const val PIN_MAX = 6
 
         internal fun parseMinutes(value: StringOrNumber?): Int {

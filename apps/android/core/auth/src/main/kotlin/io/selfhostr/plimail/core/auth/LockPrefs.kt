@@ -20,6 +20,12 @@ interface LockPrefs {
     /** Réglages > Verrouillage > biometric unlock, a convenience of this phone on top of the PIN. */
     var biometric: Boolean
 
+    /**
+     * The biometric unlock is the weak kind ([BiometricLevel.Weak]: a class 2 face, or the phone's screen lock),
+     * with no Keystore key behind it; false for the strong kind, bound to its key.
+     */
+    var biometricWeak: Boolean
+
     /** When the app went to the background (epoch ms), to lock on its return even after the process died. */
     var backgroundAt: Long?
 
@@ -37,6 +43,7 @@ class InMemoryLockPrefs : LockPrefs {
     override var autoLockMinutes = 0
     override var pinLength: Int? = null
     override var biometric = false
+    override var biometricWeak = false
     override var backgroundAt: Long? = null
     override var backgroundUptime: Long? = null
     override var locked = false
@@ -45,6 +52,7 @@ class InMemoryLockPrefs : LockPrefs {
         autoLockMinutes = 0
         pinLength = null
         biometric = false
+        biometricWeak = false
         backgroundAt = null
         backgroundUptime = null
         locked = false
@@ -66,6 +74,9 @@ class SharedPreferencesLockPrefs(context: Context) : LockPrefs {
     override var biometric: Boolean
         get() = prefs.getBoolean("biometric", false)
         set(v) = prefs.edit { putBoolean("biometric", v) }
+    override var biometricWeak: Boolean
+        get() = prefs.getBoolean("biometricWeak", false)
+        set(v) = prefs.edit { putBoolean("biometricWeak", v) }
     override var backgroundAt: Long?
         get() = prefs.getLong("backgroundAt", 0).takeIf { it > 0 }
         // Committed at once, as [locked]: the process may be killed right after it goes to the background.

@@ -6,7 +6,7 @@ import io.selfhostr.plimail.core.testing.MockServer
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -112,9 +112,9 @@ class SessionHardeningTest {
         assertFalse(lock.unlockWithBiometric(null))
         assertTrue(lock.locked.value)
 
-        val cipher = lock.biometricCipher()
-        assertNotNull(cipher)
-        assertTrue(lock.unlockWithBiometric(cipher))
+        val request = lock.biometricRequest()
+        assertTrue(request is BiometricRequest.Strong)
+        assertTrue(lock.unlockWithBiometric((request as BiometricRequest.Strong).cipher))
         assertFalse(lock.locked.value)
     }
 
@@ -125,7 +125,7 @@ class SessionHardeningTest {
         val lock = lock()
         lock.setBiometric(true)
         keys.invalidate()
-        assertNull(lock.biometricCipher())
+        assertNull(lock.biometricRequest())
         assertFalse(lock.settings.value.biometric)
         assertFalse(prefs.biometric)
         assertTrue(lock.locked.value)
@@ -137,6 +137,38 @@ class SessionHardeningTest {
         val lock = lock(InMemoryBiometricKeys(available = false))
         lock.setBiometric(true)
         assertFalse(lock.settings.value.biometric)
+    }
+
+    @Test
+    fun `the weak kind needs no key, opens on the prompt's word, and only while locked`() {
+        enabled()
+        prefs.locked = true
+        val lock = lock(InMemoryBiometricKeys(available = false))
+        lock.setBiometric(true, BiometricLevel.Weak)
+        assertTrue(lock.settings.value.biometric)
+        assertTrue(prefs.biometricWeak)
+        assertEquals(BiometricRequest.Weak, lock.biometricRequest())
+        assertTrue(lock.unlockWithBiometric(null))
+        assertFalse(lock.locked.value)
+        // Not locked: nothing to open.
+        assertFalse(lock.unlockWithBiometric(null))
+    }
+
+    @Test
+    fun `turning it off, or the strong kind, forgets the weak kind`() {
+        enabled()
+        val lock = lock()
+        lock.setBiometric(true, BiometricLevel.Weak)
+        lock.setBiometric(true, BiometricLevel.Strong)
+        assertFalse(prefs.biometricWeak)
+        assertTrue(lock.biometricRequest() is BiometricRequest.Strong)
+        lock.setBiometric(true, BiometricLevel.Weak)
+        lock.setBiometric(false)
+        assertFalse(prefs.biometric)
+        assertFalse(prefs.biometricWeak)
+        assertNull(lock.biometricRequest())
+        lock.setBiometric(true, BiometricLevel.None)
+        assertFalse(prefs.biometric)
     }
 
     @Test

@@ -88,6 +88,21 @@ class AppLockTest {
     }
 
     @Test
+    fun `sync reads the PIN length the server knows, for the last digit to send it`() = runTest {
+        mock.enqueueJson(200, me(true).replace("\"locked\"", "\"lockPinLength\":6,\"locked\""))
+        mock.enqueueJson(200, """{"autoLockMinutes":"5"}""")
+        val lock = lock()
+        lock.sync()
+        assertEquals(6, lock.settings.value.pinLength)
+
+        // No length on the server (a PIN set before it counted them): the one known here stays.
+        mock.enqueueJson(200, me(true))
+        mock.enqueueJson(200, """{"autoLockMinutes":"5"}""")
+        lock.sync()
+        assertEquals(6, lock.settings.value.pinLength)
+    }
+
+    @Test
     fun `a PIN removed on the web opens the lock and forgets its length`() = runTest {
         prefs.hasPin = true
         prefs.pinLength = 4

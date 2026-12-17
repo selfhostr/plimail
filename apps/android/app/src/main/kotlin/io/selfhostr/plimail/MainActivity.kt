@@ -3,6 +3,7 @@ package io.selfhostr.plimail
 import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -38,6 +39,7 @@ import io.selfhostr.plimail.core.push.EXTRA_OPEN_MESSAGE_ID
 import io.selfhostr.plimail.core.ui.ActionToastHost
 import io.selfhostr.plimail.core.ui.OfflineBanner
 import io.selfhostr.plimail.core.ui.UndoCenter
+import io.selfhostr.plimail.feature.lock.LockGate
 import io.selfhostr.plimail.feature.lock.LockRoute
 import io.selfhostr.plimail.feature.login.StartupScreen
 import io.selfhostr.plimail.feature.settings.AppearanceStore
@@ -93,9 +95,10 @@ class MainActivity : FragmentActivity() {
 }
 
 /**
- * The app under its lock: the lock screen covers the NavHost, which stays composed (its back stack is kept)
- * but hidden from accessibility services and out of reach of the focus (a hardware keyboard, the IME of a
- * field focused before the lock) while locked. The lock screen's Surface takes every touch.
+ * The app under its lock: while locked, [LockGate] shows the lock screen instead of the app, whose dialogs,
+ * sheets and menus (windows of their own) would otherwise stay above the lock. The app's saved state (the back
+ * stack, each screen's) comes back at the unlock. Until the accounts are known, [StartupScreen] covers both,
+ * which are then hidden from accessibility services and the focus.
  */
 @Composable
 private fun PlimailApp(undo: UndoCenter, app: AppViewModel = hiltViewModel()) {
@@ -116,7 +119,9 @@ private fun PlimailApp(undo: UndoCenter, app: AppViewModel = hiltViewModel()) {
             keyboard?.hide()
         }
     }
-    val hidden = if (showLock || starting) {
+    val activity = LocalActivity.current
+    // Under the startup view, the app (or its lock) is out of reach of TalkBack and of the focus.
+    val hidden = if (starting) {
         Modifier.clearAndSetSemantics {}.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()
     } else {
         Modifier
@@ -124,16 +129,19 @@ private fun PlimailApp(undo: UndoCenter, app: AppViewModel = hiltViewModel()) {
     // Signed in only: the sign-in says on its own that the server cannot be reached.
     val offline = !online && auth is AuthState.SignedIn
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().then(hidden)) {
-            if (offline) OfflineBanner()
-            // Under the banner, the screens start below it: it took the status bar.
-            Box(Modifier.weight(1f).then(if (offline) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) {
-                PlimailNavHost(app)
-                // Over every screen, above the bottom bar and the Écrire button of the lists.
-                ActionToastHost(undo, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 136.dp))
+        Box(Modifier.fillMaxSize().then(hidden)) {
+            LockGate(showLock, onLockedBack = { activity?.moveTaskToBack(true) }, lock = { LockRoute() }) {
+                Column(Modifier.fillMaxSize()) {
+                    if (offline) OfflineBanner()
+                    // Under the banner, the screens start below it: it took the status bar.
+                    Box(Modifier.weight(1f).then(if (offline) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) {
+                        PlimailNavHost(app)
+                        // Over every screen, above the bottom bar and the Écrire button of the lists.
+                        ActionToastHost(undo, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 136.dp))
+                    }
+                }
             }
         }
-        if (showLock) LockRoute()
         // Over the lock too: the splash's icon until the accounts are known, then the app as it is.
         if (starting) StartupScreen()
     }

@@ -10,6 +10,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.components.SingletonComponent
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.selfhostr.plimail.core.auth.AppLock
+import io.selfhostr.plimail.core.auth.BiometricLevel
 import io.selfhostr.plimail.core.auth.BiometricSupport
 import io.selfhostr.plimail.core.auth.LockSettings
 import io.selfhostr.plimail.core.auth.PinError
@@ -24,14 +25,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** Is a strong biometric enrolled on this phone; a seam for the tests. */
+/** What `BiometricManager.canAuthenticate` offers on this phone ([BiometricSupport.level]); a seam for the tests. */
 fun interface BiometricAvailability {
-    fun available(): Boolean
+    fun level(): BiometricLevel
 }
 
 data class LockSettingsUiState(
     val lock: LockSettings = LockSettings(),
-    val biometricAvailable: Boolean = false,
+    /** Strong or weak: the switch shows; none: it is hidden. */
+    val biometricLevel: BiometricLevel = BiometricLevel.None,
     /** The delay being saved. */
     val saving: Int? = null,
     val error: SettingsError? = null,
@@ -45,6 +47,8 @@ data class LockSettingsUiState(
     val widgetsHideContent: Boolean = false,
 ) {
     val canSavePin: Boolean get() = newPin.length >= 4 && !pinBusy
+
+    val biometricAvailable: Boolean get() = biometricLevel != BiometricLevel.None
 }
 
 /** « Code enregistré. » or « Code supprimé. » */
@@ -69,9 +73,9 @@ enum class PinFormError(val message: Int) {
 class LockSettingsViewModel @Inject constructor(
     private val appLock: AppLock,
     private val widgetPrivacy: WidgetPrivacy = WidgetPrivacy(InMemoryWidgetPrivacyPrefs()),
-    biometric: BiometricAvailability,
+    private val biometric: BiometricAvailability,
 ) : ViewModel() {
-    private val _state = MutableStateFlow(LockSettingsUiState(biometricAvailable = biometric.available()))
+    private val _state = MutableStateFlow(LockSettingsUiState(biometricLevel = biometric.level()))
     val state: StateFlow<LockSettingsUiState> = _state.asStateFlow()
 
     init {
@@ -79,8 +83,9 @@ class LockSettingsViewModel @Inject constructor(
         viewModelScope.launch { widgetPrivacy.hidesContent.collect { h -> _state.update { it.copy(widgetsHideContent = h) } } }
     }
 
-    /** Each time the screen shows: the PIN may have been set or removed on the web. */
+    /** Each time the screen shows: the PIN may have been set or removed on the web, a finger or face enrolled. */
     fun refresh() {
+        _state.update { it.copy(biometricLevel = biometric.level()) }
         viewModelScope.launch { appLock.sync() }
     }
 
@@ -100,7 +105,8 @@ class LockSettingsViewModel @Inject constructor(
         }
     }
 
-    fun setBiometric(on: Boolean) = appLock.setBiometric(on)
+    /** The strong kind when the phone has it (bound to a Keystore key), else the weak one with the screen lock. */
+    fun setBiometric(on: Boolean) = appLock.setBiometric(on, _state.value.biometricLevel)
 
     /** The agenda widgets draw again on their own ([WidgetPrivacy.hidesContent] is followed by the widgets). */
     fun setWidgetsHideContent(hides: Boolean) = widgetPrivacy.setHidesContent(hides)
@@ -164,5 +170,5 @@ class LockSettingsViewModel @Inject constructor(
 object BiometricModule {
     @Provides
     fun biometricAvailability(@ApplicationContext context: Context): BiometricAvailability =
-        BiometricAvailability { BiometricSupport.available(context) }
+        BiometricAvailability { BiometricSupport.level(context) }
 }

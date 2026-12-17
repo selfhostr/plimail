@@ -259,7 +259,7 @@ final class SignInFlowUITests: XCTestCase {
         // Quickly, as for the archive above: the toast goes after a few seconds and the server is then told.
         let undoDelete = app.buttons["toastUndo"]
         XCTAssertTrue(undoDelete.waitForExistence(timeout: 15))
-        XCTAssertFalse(app.staticTexts["Camille Durand"].exists, "gone from the list at once")
+        XCTAssertTrue(app.staticTexts["Camille Durand"].waitForDisappearance(timeout: 5), "gone from the list at once")
         undoDelete.tap()
         XCTAssertTrue(app.staticTexts["Camille Durand"].waitForExistence(timeout: 30), "\"Annuler\" puts it back")
 

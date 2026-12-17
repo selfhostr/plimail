@@ -161,22 +161,22 @@ final class AppModel {
         MailCache.saveSession(MailCache.Session(serverURL: client.serverURL, user: user, lock: lockSettings), root: MailCache.root)
     }
 
-    func connect(to address: String) async {
+    /// The credentials form: the server is only contacted when it is submitted.
+    func showCredentials() {
+        errorMessage = nil
+        screen = .signIn
+    }
+
+    // MARK: Password sign-in
+
+    /// The server the user typed (checked and probed here, as the server step used to), then the password.
+    func signIn(address: String, username: String, password: String) async {
         await run {
             let url = try ServerAddress.parse(address)
             let client = PlimailClient(serverURL: url, store: store)
             try await client.probe()
             defaults.set(url, forKey: Self.serverKey)
             self.client = client
-            screen = .signIn
-        }
-    }
-
-    // MARK: Password sign-in
-
-    func signIn(username: String, password: String) async {
-        guard let client else { return }
-        await run {
             switch try await client.deviceLogin(username: username, password: password, deviceName: Self.deviceName) {
             case .signedIn(let user):
                 await signedIn(user)
@@ -259,7 +259,8 @@ final class AppModel {
         screen = .signIn
     }
 
-    func backToServer() {
+    /// Back to the welcome screen.
+    func backToWelcome() {
         errorMessage = nil
         screen = .server
     }

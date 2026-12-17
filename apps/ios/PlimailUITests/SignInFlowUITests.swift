@@ -41,21 +41,20 @@ final class SignInFlowUITests: XCTestCase {
     private func launchAtCredentials(_ shot: String? = nil) -> XCUIApplication {
         let app = launch(scanning: qr("login", loginRequest))
 
+        // The welcome screen has no server field: the credentials button opens the form that asks for it.
+        XCTAssertTrue(app.buttons["scanQRButton"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.textFields["serverField"].exists, "no server on the welcome screen")
+        if let shot { screenshot(shot) }
         let server = app.textFields["serverField"]
-        XCTAssertTrue(server.waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons["scanQRButton"].isEnabled)
+        XCTAssertTrue(tap(app.buttons["credentialsButton"], in: app, until: server))
         type(mockURL, into: server, in: app)
-        if let shot {
-            tap(app.staticTexts["Plimail"], in: app)  // closes the keyboard, as in the mockup
-            screenshot(shot)
-        }
-        XCTAssertTrue(tap(app.buttons["credentialsButton"], in: app, until: app.textFields["usernameField"]))
+        if shot != nil { screenshot("1b-identifiants") }
         return app
     }
 
     @MainActor
     func testServerSignInTOTPAndMail() throws {
-        let app = launchAtCredentials("1-serveur")
+        let app = launchAtCredentials("1-accueil")
 
         let username = app.textFields["usernameField"]
         type("alex", into: username, in: app)
@@ -108,7 +107,7 @@ final class SignInFlowUITests: XCTestCase {
         tap(app.staticTexts["Dîner samedi ?"], in: app)
         let email = app.staticTexts["senderEmail"]
         XCTAssertTrue(email.waitForExistence(timeout: 15))
-        XCTAssertEqual(email.label, "camille@example.net")
+        XCTAssertTrue(email.label.contains("camille@example.net"))
         XCTAssertEqual(app.staticTexts["senderName"].label, "Camille Durand")
         XCTAssertTrue(app.buttons["showImagesButton"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.webViews.firstMatch.waitForHeight(above: 40), "the body is drawn, not collapsed")

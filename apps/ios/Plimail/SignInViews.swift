@@ -1,16 +1,14 @@
 import PlimailKit
 import SwiftUI
 
-/// docs/design/mobile/Main.dc.html: the server, then "Scanner un QR code" or "Identifiant et mot de passe".
+/// docs/design/mobile/Main.dc.html: the welcome screen, "Scanner le QR code" or "Se connecter avec mes identifiants".
+/// No server here: the QR holds it, and the credentials form asks for it.
 struct ServerView: View {
     @Environment(AppModel.self) private var model
-    @State private var address = ""
     @State private var scanning = false
-    @FocusState private var editing: Bool
 
     var body: some View {
-        // Scrolls when the screen is too short for it (landscape, the keyboard, large text); else the buttons
-        // sit at the bottom.
+        // Scrolls when the screen is too short for it (landscape, large text); else the buttons sit at the bottom.
         GeometryReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
@@ -19,46 +17,35 @@ struct ServerView: View {
                         Text("Plimail")
                             .kerning(-0.28)
                             .plimailFont(28, weight: .semibold)
-                        Text("Connectez-vous à votre serveur Plimail.")
+                        Text("Bienvenue. Connectez-vous à votre serveur Plimail.")
                             .plimailFont(15)
                             .foregroundStyle(Color.ink2)
                             .multilineTextAlignment(.center)
                     }
-                    .padding(.top, 40)
-
-                    FieldBox(label: "Serveur") {
-                        TextField("", text: $address, prompt: Text(verbatim: "mail.exemple.org").foregroundStyle(Color.ink3))
-                            .keyboardType(.URL)
-                            .textContentType(.URL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .submitLabel(.continue)
-                            .onSubmit(connect)
-                            .focused($editing)
-                            .accessibilityIdentifier("serverField")
-                    }
-                    .padding(.top, 48)
+                    .padding(.top, 72)
 
                     ErrorText(message: model.errorMessage)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 12)
+                        .padding(.top, 24)
 
                     Spacer(minLength: 24)
 
                     VStack(spacing: 12) {
                         // Pairing with a signed-in computer: the QR holds the server, no address to type.
                         Button { scanning = true } label: {
-                            Label("Scanner un QR code", systemImage: "qrcode.viewfinder")
+                            if model.busy { ProgressView().tint(Color.onPrimary) } else {
+                                Label("Scanner le QR code", systemImage: "qrcode.viewfinder")
+                            }
                         }
                         .buttonStyle(PrimaryButtonStyle())
                         .disabled(model.busy)
                         .accessibilityIdentifier("scanQRButton")
 
-                        Button(action: connect) {
-                            if model.busy { ProgressView().tint(Color.ink) } else { Text("Identifiant et mot de passe") }
+                        Button(action: model.showCredentials) {
+                            Text("Se connecter avec mes identifiants")
                         }
                         .buttonStyle(SecondaryButtonStyle())
-                        .disabled(model.busy || address.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(model.busy)
                         .accessibilityIdentifier("credentialsButton")
 
                         Text("Le QR code s'affiche dans Plimail sur ordinateur :\nRéglages › Sécurité › Appareils.")
@@ -73,14 +60,11 @@ struct ServerView: View {
                 .padding(.horizontal, 24)
                 .padding(.bottom, 16)
                 .frame(minHeight: proxy.size.height)
-                .contentShape(Rectangle())
-                .onTapGesture { editing = false }
             }
             .scrollBounceBehavior(.basedOnSize)
         }
         .background(Color.canvas.ignoresSafeArea())
         .foregroundStyle(Color.ink)
-        .onAppear { address = model.savedAddress }
         .fullScreenCover(isPresented: $scanning) {
             ScanView(purpose: .pair) { payload in
                 scanning = false
@@ -88,22 +72,29 @@ struct ServerView: View {
             }
         }
     }
-
-    private func connect() {
-        Task { await model.connect(to: address) }
-    }
 }
 
-/// The step after "Identifiant et mot de passe", in the same style.
+/// "Se connecter avec mes identifiants": the server, then the account. The server is contacted on "Se connecter".
 struct SignInView: View {
     @Environment(AppModel.self) private var model
+    @State private var address = ""
     @State private var username = ""
     @State private var password = ""
 
     var body: some View {
         StepScreen(
-            back: "Serveur", backAction: model.backToServer, title: "Connexion", subtitle: model.serverHost
+            back: "Retour", backAction: model.backToWelcome, title: "Connexion",
+            subtitle: String(localized: "Votre serveur et votre compte Plimail.")
         ) {
+            FieldBox(label: "Serveur") {
+                TextField("", text: $address, prompt: Text(verbatim: "mail.exemple.org").foregroundStyle(Color.ink3))
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.next)
+                    .accessibilityIdentifier("serverField")
+            }
             FieldBox(label: "Identifiant") {
                 TextField("", text: $username)
                     .textContentType(.username)
@@ -123,14 +114,15 @@ struct SignInView: View {
                 if model.busy { ProgressView().tint(Color.onPrimary) } else { Text("Se connecter") }
             }
             .buttonStyle(PrimaryButtonStyle())
-            .disabled(model.busy || username.isEmpty || password.isEmpty)
+            .disabled(model.busy || address.trimmingCharacters(in: .whitespaces).isEmpty || username.isEmpty || password.isEmpty)
             .accessibilityIdentifier("signInButton")
         }
+        .onAppear { if address.isEmpty { address = model.savedAddress } }
     }
 
     private func signIn() {
-        guard !username.isEmpty, !password.isEmpty else { return }
-        Task { await model.signIn(username: username, password: password) }
+        guard !address.trimmingCharacters(in: .whitespaces).isEmpty, !username.isEmpty, !password.isEmpty else { return }
+        Task { await model.signIn(address: address, username: username, password: password) }
     }
 }
 

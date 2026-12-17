@@ -3,11 +3,13 @@
 // that follows a send ("Envoyé · Annuler" for the undo window).
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { Suspense, useEffect, useEffectEvent, useRef } from 'react';
+import { useMe } from '../../app/api.ts';
 import { ComposeWindow } from '../../app/lazy.ts';
 import { useCommand } from '../../palette/bus.ts';
 import { t } from '../../strings.ts';
 import { closeSlot, showToast } from '../../toast/store.ts';
 import { sendHeldNow, undoHeldSend } from './held.ts';
+import { listLocal, openElsewhere } from './localDraft.ts';
 import { openMailto } from './mailto.ts';
 import { useCompose } from './store.ts';
 
@@ -83,8 +85,32 @@ export function SendToast() {
   return null;
 }
 
+/**
+ * Messages left open when the page went away (a reload, a crash, an expired session) open again from the
+ * copy this browser kept (localDraft.ts), unless a window of this or another tab still has them.
+ */
+function useRestoreLocal() {
+  const user = useMe().data?.user.id;
+  useEffect(() => {
+    if (!user) return;
+    let live = true;
+    void openElsewhere().then((held) => {
+      if (!live) return;
+      const store = useCompose.getState();
+      const here = new Set(store.sessions.map((x) => x.localId));
+      for (const { id, entry } of listLocal(user)) {
+        if (!here.has(id) && !held.has(id)) store.reopen(entry.draft, undefined, id);
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [user]);
+}
+
 export function ComposeLayer() {
   useComposeEntries();
+  useRestoreLocal();
   const open = useCompose((st) => st.sessions.length > 0);
   return (
     <>

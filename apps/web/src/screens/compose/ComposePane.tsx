@@ -68,6 +68,7 @@ import {
   IconPopOut,
   IconRestore,
 } from './icons.tsx';
+import { composeUser, dropLocal, holdLocal, keepLocal, readLocal } from './localDraft.ts';
 import { EncryptedMark, OptionsButton } from './Options.tsx';
 import { Picker } from './Picker.tsx';
 import { offerDraft } from './popout.ts';
@@ -85,6 +86,10 @@ import { tc } from './strings.ts';
 
 /** How long typing pauses before the draft is saved. */
 export const AUTOSAVE_MS = 2_000;
+/** How long after a failed save the next one is tried, typing or not. */
+export const SAVE_RETRY_MS = 15_000;
+/** How long typing pauses before the copy in this browser is written (localDraft.ts). */
+export const LOCAL_MS = 300;
 /** How long the check mark of a file just read stays before its icon comes back. */
 export const ADDED_MARK_MS = 1_000;
 
@@ -129,11 +134,26 @@ async function draftFiles(id: string, body: Body | undefined, signal: AbortSigna
   return out;
 }
 
+type Started = {
+  initial: ComposeDraft;
+  notice: string | undefined;
+  accounts: readonly Account[];
+  /** From this browser's copy, which the server may not have yet. */
+  fromLocal?: boolean;
+};
+
 function ComposeLoader({ session }: { session: ComposeSession }) {
   const accounts = useAccounts();
   const prefs = usePreferences();
+  const queryClient = useQueryClient();
+  // Once the form is up it stays up: a query that fails or empties later (a reconnect refetches everything,
+  // the original of a reply moved away, the lock screen) must not take what is being written with it.
+  const started = useRef<Started | null>(null);
+  // A copy kept in this browser wins over what the window was opened with: it is what was being written.
+  const user = composeUser(queryClient);
+  const local = started.current ? null : user ? readLocal(user, session.localId) : null;
   const id = session.messageId;
-  const needsMessage = session.mode !== 'new' && !!id && !session.restore;
+  const needsMessage = session.mode !== 'new' && !!id && !session.restore && !local && !started.current;
   const isDraft = session.mode === 'draft';
   const message = useQuery({
     queryKey: ['mail.getMessage', { id }],
@@ -171,6 +191,33 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
     return st.sessions.slice(0, Math.max(at, 0)).filter((x) => x.mode === session.mode).length;
   });
   const landmark = rank > 0 ? `${title} (${rank + 1})` : title;
+
+  if (!started.current && local && accounts.data && !prefs.isPending) {
+    started.current = {
+      initial: local.draft,
+      notice: localNotice(local.missingFiles),
+      accounts: accounts.data,
+      fromLocal: true,
+    };
+  }
+  if (started.current) {
+    return (
+      <ComposeForm
+        sessionKey={session.key}
+        localId={session.localId}
+        title={title}
+        landmark={landmark}
+        initial={started.current.initial}
+        identities={identitiesOf(accounts.data ?? started.current.accounts)}
+        accounts={accounts.data ?? started.current.accounts}
+        notice={started.current.notice}
+        focusBody={session.mode === 'reply' || session.mode === 'replyAll'}
+        undoSeconds={undoDelayOf(prefs.data)}
+        replyToId={session.mode !== 'new' && session.mode !== 'draft' ? session.messageId : undefined}
+        unsaved={started.current.fromLocal}
+      />
+    );
+  }
 
   const failed =
     accounts.isError ||
@@ -249,20 +296,31 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
   }
   // A draft already carries the font it was opened with; a new message, a reply or a forward takes the defaults.
   initial = { ...initial, font: initial.font ?? composeFontOf(prefs.data) };
+  started.current = {
+    initial,
+    notice: wantsQuote && quote.isError ? tc.quoteFailed : session.notice,
+    accounts: accounts.data,
+  };
   return (
     <ComposeForm
       sessionKey={session.key}
+      localId={session.localId}
       title={title}
       landmark={landmark}
       initial={initial}
       identities={identities}
       accounts={accounts.data}
-      notice={wantsQuote && quote.isError ? tc.quoteFailed : session.notice}
+      notice={started.current.notice}
       focusBody={session.mode === 'reply' || session.mode === 'replyAll'}
       undoSeconds={undoDelayOf(prefs.data)}
       replyToId={needsMessage && !isDraft ? session.messageId : undefined}
     />
   );
+}
+
+/** What a window brought back from this browser's copy says. */
+function localNotice(missingFiles: string[] | undefined): string {
+  return missingFiles?.length ? tc.restoredWithoutFiles(missingFiles.join(', ')) : tc.restored;
 }
 
 /** The window's own controls, side by side at the right of its title: pop out, fold, enlarge, close. */
@@ -340,6 +398,8 @@ function errorText(err: unknown, fallback: string): string {
 export function ComposeForm(props: {
   /** The session of `useCompose` this form writes (store.ts). */
   sessionKey: number;
+  /** The name of its copy in this browser (localDraft.ts). */
+  localId: string;
   title: string;
   /** The name of its region, told apart from the other windows'. */
   landmark: string;
@@ -352,9 +412,12 @@ export function ComposeForm(props: {
   undoSeconds: number;
   /** The message being answered or forwarded: what "Discuter" reads besides the draft. */
   replyToId?: string | undefined;
+  /** What it starts with may not be on the server yet: it is saved as typing would. */
+  unsaved?: boolean | undefined;
 }) {
   const {
     sessionKey,
+    localId,
     title,
     landmark,
     initial,
@@ -364,11 +427,12 @@ export function ComposeForm(props: {
     focusBody,
     undoSeconds,
     replyToId,
+    unsaved,
   } = props;
   const closeSession = useCompose((st) => st.closeCompose);
-  const closeCompose = () => closeSession(sessionKey);
   const showToast = useCompose((st) => st.showToast);
   const queryClient = useQueryClient();
+  const user = composeUser(queryClient);
   const chrome = useChrome();
   // Several windows can be open at once: their fields need ids of their own.
   const uid = useId();
@@ -392,14 +456,32 @@ export function ComposeForm(props: {
 
   // The latest content, read by saves and sends that start from timers and key handlers.
   const draftRef = useRef(initial);
-  const dirty = useRef(false);
+  const dirty = useRef(!!unsaved);
   const finished = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const localTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const mounted = useRef(true);
+  /** A change not yet in the copy here. */
+  const pending = useRef(false);
   const chain = useRef<Promise<boolean>>(Promise.resolve(true));
   const fileInput = useRef<HTMLInputElement>(null);
   const readers = useRef(new Map<string, AbortController>());
   const reserved = useRef(0);
   const dragDepth = useRef(0);
+
+  /** Writes the copy in this browser now. */
+  const keepNow = () => {
+    clearTimeout(localTimer.current);
+    pending.current = false;
+    if (user && !finished.current) keepLocal(user, localId, draftRef.current);
+  };
+  /** The message is done with (sent, scheduled, saved and closed, deleted): its copy here goes with it. */
+  const closeCompose = () => {
+    finished.current = true;
+    clearTimeout(localTimer.current);
+    if (user) dropLocal(user, localId);
+    closeSession(sessionKey);
+  };
 
   const signatureHtml = signatureOf(accounts, draft.from);
   const pgpc = usePgpCompose({ draft, accounts, signatureHtml });
@@ -431,6 +513,9 @@ export function ComposeForm(props: {
             : { uid: res.uid, folder: res.folder, accountId: senderOf(d.from).accountId };
         draftRef.current = { ...draftRef.current, pointer };
         setDraft(draftRef.current);
+        // The copy here points at the new server copy, so that one restored replaces it. Once the window is
+        // gone, only a copy still kept is brought up to date.
+        if (mounted.current || (user && readLocal(user, localId))) keepNow();
         setSave({
           kind: 'saved',
           at: new Date(),
@@ -440,6 +525,11 @@ export function ComposeForm(props: {
       } catch {
         dirty.current = true;
         setSave({ kind: 'failed' });
+        // Tried again without waiting for more typing; the copy in this browser holds it meanwhile.
+        if (mounted.current && !finished.current) {
+          clearTimeout(timer.current);
+          timer.current = setTimeout(() => void saveNow(), SAVE_RETRY_MS);
+        }
         return false;
       }
     });
@@ -452,19 +542,33 @@ export function ComposeForm(props: {
     dirty.current = true;
     clearTimeout(timer.current);
     timer.current = setTimeout(() => void saveNow(), AUTOSAVE_MS);
+    clearTimeout(localTimer.current);
+    pending.current = true;
+    localTimer.current = setTimeout(keepNow, LOCAL_MS);
   };
 
   // Leaving without closing (another message opened, another screen): what was written is saved, and
   // files still being read are dropped.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once, on unmount; saveNow reads refs.
-  useEffect(
-    () => () => {
+  // The copy here is written on the way out too, and while the window is open no other tab reopens it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once, on unmount; saveNow and keepNow read refs.
+  useEffect(() => {
+    mounted.current = true;
+    if (dirty.current) timer.current = setTimeout(() => void saveNow(), AUTOSAVE_MS);
+    const release = holdLocal(localId);
+    const onHide = () => {
+      if (pending.current) keepNow();
+    };
+    window.addEventListener('pagehide', onHide);
+    return () => {
+      mounted.current = false;
+      window.removeEventListener('pagehide', onHide);
+      if (pending.current) keepNow();
+      release();
       clearTimeout(timer.current);
       for (const c of readers.current.values()) c.abort();
       if (!finished.current && dirty.current) void saveNow();
-    },
-    [],
-  );
+    };
+  }, []);
 
   /** Checks before anything leaves; null when it may go. */
   const blocked = (encrypt: boolean): string | null => {
@@ -774,7 +878,7 @@ export function ComposeForm(props: {
     save.kind === 'saving'
       ? t.composer.saving
       : save.kind === 'failed'
-        ? t.composer.saveFailed
+        ? tc.saveFailedKept
         : save.kind === 'saved'
           ? (save.withoutFiles ? t.composer.savedWithoutFiles : t.composer.savedAt)(clockLabel(save.at))
           : '';
@@ -998,7 +1102,10 @@ export function ComposeForm(props: {
             {editor ? <EmojiButton editor={editor} className={s.iconBtn} /> : null}
             {/* The AI menu, its name written, where people look for it: the Assistant column first, then the rewrites. */}
             {assistant.menu}
-            <span className={s.status} role="status">
+            <span
+              className={save.kind === 'failed' ? `${s.status} ${s.statusFailed}` : s.status}
+              role="status"
+            >
               {status}
             </span>
             {encrypt ? <EncryptedMark id={`${uid}-encrypted`} /> : null}

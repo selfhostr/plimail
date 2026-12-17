@@ -25,6 +25,8 @@ export type OpenRequest = {
 export type ComposeSession = {
   /** Unique to each open window, and new on every open, so that a form starts over. */
   key: number;
+  /** The name of its copy in this browser (localDraft.ts): kept across reloads, unlike `key`. */
+  localId: string;
   mode: OpenMode;
   messageId: string | undefined;
   prefill: OpenRequest['prefill'];
@@ -55,7 +57,8 @@ type ComposeState = {
   setHere: (pathname: string) => void;
   toast: Toast | null;
   openCompose: (request?: OpenRequest) => void;
-  reopen: (draft: ComposeDraft, notice?: string) => void;
+  /** `localId`: the copy in this browser it comes from, which it goes on writing. */
+  reopen: (draft: ComposeDraft, notice?: string, localId?: string) => void;
   closeCompose: (key: number) => void;
   setMinimized: (key: number, minimized: boolean) => void;
   /** Folds these windows to their bars, for want of room in the row (ComposeWindow.tsx). */
@@ -73,9 +76,12 @@ function unfold(sessions: ComposeSession[], key: number): ComposeSession[] {
 }
 
 export const useCompose = create<ComposeState>()((set, get) => {
-  const add = (session: Omit<ComposeSession, 'key' | 'minimized' | 'front'>) => {
+  const add = (
+    session: Omit<ComposeSession, 'key' | 'localId' | 'minimized' | 'front'>,
+    localId: string = crypto.randomUUID(),
+  ) => {
     const key = ++seq;
-    set({ sessions: [...get().sessions, { ...session, key, minimized: false, front: key }] });
+    set({ sessions: [...get().sessions, { ...session, key, localId, minimized: false, front: key }] });
   };
   return {
     sessions: [],
@@ -97,8 +103,11 @@ export const useCompose = create<ComposeState>()((set, get) => {
       }
       add({ mode, messageId, prefill, restore: undefined, notice: undefined, box: box ?? get().here });
     },
-    reopen: (draft, notice) =>
-      add({ mode: 'new', messageId: undefined, prefill: undefined, restore: draft, notice, box: undefined }),
+    reopen: (draft, notice, localId) =>
+      add(
+        { mode: 'new', messageId: undefined, prefill: undefined, restore: draft, notice, box: undefined },
+        localId,
+      ),
     closeCompose: (key) => set({ sessions: get().sessions.filter((x) => x.key !== key) }),
     setMinimized: (key, minimized) => {
       const sessions = get().sessions;

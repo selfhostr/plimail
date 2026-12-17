@@ -623,8 +623,9 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
   const key = (path: string) => `${accountId}:${path}`;
   const paths = (set: Set<string>) =>
     new Set([...set].filter((k) => k.startsWith(`${accountId}:`)).map((k) => k.slice(accountId.length + 1)));
-  // The folder being read is never hidden under a folded parent.
+  // The folder being read is never hidden under a folded parent: its branch stays, the rest folds.
   const open = ancestorsOf(activeFolder, folders);
+  const keep = new Set(activeFolder === undefined ? open : [...open, activeFolder]);
   const hiding = useHiddenFolders();
   const order = useFolderOrder();
   const [showHidden, setShowHidden] = useState(false);
@@ -636,7 +637,7 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
   const rows = folderTree(
     folders.filter((f) => !isHiddenRow(f)),
     paths(collapsed),
-    open,
+    keep,
     order.of(accountId),
   );
   const siblings = new Map<string | null, string[]>();
@@ -649,7 +650,7 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
       setAnnounce(t.folderActions.placed(folderLabel(folder), to + 1, group.length));
   };
   const treeRows = rows.map(({ folder: f, depth, expandable, parent }) => {
-    const folded = expandable && collapsed.has(key(f.path)) && !open.has(f.path);
+    const folded = expandable && collapsed.has(key(f.path));
     const group = siblings.get(parent) ?? [];
     const index = group.indexOf(f.path);
     const reorder: Reorder = {
@@ -667,7 +668,7 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
           siblings: group,
           index,
           // Below an open folder come its subfolders, not its next sibling: no gap to drop into there.
-          after: !expandable || folded,
+          after: !expandable || (folded && !open.has(f.path)),
           onPlace: (path, slot) => {
             const moved = folders.find((x) => x.path === path);
             if (moved) place(moved, parent, slotIndex(group, path, slot));
@@ -678,8 +679,8 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
         onKeyDown={
           expandable && !f.no_select
             ? (e) => {
-                // → opens a folded folder, ← folds an open one, as in a tree (the one being read stays open).
-                if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || open.has(f.path)) return;
+                // → opens a folded folder, ← folds an open one, as in a tree (the one being read stays on the page).
+                if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
                 if (!(e.target instanceof HTMLElement) || e.target.closest('input, [role="menu"]')) return;
                 if ((e.key === 'ArrowRight' && folded) || (e.key === 'ArrowLeft' && !folded)) {
                   e.preventDefault();
@@ -695,7 +696,6 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
             style={{ left: foldLeft(depth) }}
             aria-expanded={!folded}
             aria-label={`${folded ? t.unfold : t.fold} ${folderLabel(f)}`}
-            isDisabled={open.has(f.path)}
             onPress={() => toggle(key(f.path))}
           >
             <IconChevronDown aria-hidden="true" className={cx(s.chevron, folded && s.chevronClosed)} />

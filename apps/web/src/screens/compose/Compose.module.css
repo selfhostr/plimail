@@ -495,6 +495,11 @@
 }
 
 /* What stopped a send or a save, read whole above the foot. */
+.statusFailed {
+  color: var(--c-warning-ink);
+  white-space: normal;
+}
+
 .statusError {
   flex-shrink: 0;
   margin: var(--space-4) 0 0;

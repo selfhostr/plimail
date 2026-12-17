@@ -1,0 +1,126 @@
+// A copy of each open message in this browser, written as it is typed: what is written survives a reload, a
+// crash of the page, a session that expired, or a window drawn again from scratch, whether the server
+// saved the draft or not. It is dropped when the message is sent, scheduled, closed once saved, or deleted.
+// Each window holds a Web Lock under its id while it is open, so another tab does not reopen it twice.
+import type { QueryClient } from '@tanstack/react-query';
+import { type ComposeDraft, isBlank } from './draft.ts';
+
+const PREFIX = 'plimail.compose.';
+
+export type LocalEntry = {
+  draft: ComposeDraft;
+  /** When it was written (ms). */
+  at: number;
+  /** Files too large to keep in the browser: their names, to be attached again. */
+  missingFiles?: string[];
+};
+
+const keyOf = (user: string, id: string) => `${PREFIX}${user}.${id}`;
+const lockOf = (id: string) => `${PREFIX}${id}`;
+
+/** The signed-in user, from the cache the Gate filled; none outside the app (tests of the form alone). */
+export function composeUser(queryClient: QueryClient): string | undefined {
+  return queryClient.getQueryData<{ user?: { id?: string } }>(['auth.me'])?.user?.id;
+}
+
+/** Keeps `draft`; a blank one that was never saved leaves nothing. False when the browser refused it. */
+export function keepLocal(user: string, id: string, draft: ComposeDraft): boolean {
+  const key = keyOf(user, id);
+  try {
+    if (isBlank(draft) && !draft.pointer) {
+      localStorage.removeItem(key);
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  const entry: LocalEntry = { draft, at: Date.now() };
+  try {
+    localStorage.setItem(key, JSON.stringify(entry));
+    return true;
+  } catch {
+    // Over the quota: the text is what matters, the files are named so they can be attached again. The
+    // server copy may hold them, so this one must not replace it (no pointer).
+    if (draft.attachments.length === 0) return false;
+    const light: LocalEntry = {
+      draft: { ...draft, attachments: [], pointer: null },
+      at: entry.at,
+      missingFiles: draft.attachments.map((a) => a.filename),
+    };
+    try {
+      localStorage.setItem(key, JSON.stringify(light));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+export function readLocal(user: string, id: string): LocalEntry | null {
+  try {
+    const raw = localStorage.getItem(keyOf(user, id));
+    if (!raw) return null;
+    const entry = JSON.parse(raw) as LocalEntry;
+    return entry && typeof entry === 'object' && entry.draft && Array.isArray(entry.draft.to) ? entry : null;
+  } catch {
+    return null;
+  }
+}
+
+export function dropLocal(user: string, id: string): void {
+  try {
+    localStorage.removeItem(keyOf(user, id));
+  } catch {
+    // nothing kept, nothing to drop
+  }
+}
+
+/** The kept messages of `user`, oldest first. */
+export function listLocal(user: string): { id: string; entry: LocalEntry }[] {
+  const out: { id: string; entry: LocalEntry }[] = [];
+  const prefix = `${PREFIX}${user}.`;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith(prefix)) continue;
+      const id = key.slice(prefix.length);
+      const entry = readLocal(user, id);
+      if (entry) out.push({ id, entry });
+    }
+  } catch {
+    return [];
+  }
+  return out.sort((a, b) => a.entry.at - b.entry.at);
+}
+
+type Locks = {
+  request: (name: string, callback: () => Promise<void>) => Promise<unknown>;
+  query: () => Promise<{ held?: { name?: string }[] }>;
+};
+const locks = (): Locks | undefined => (globalThis.navigator as { locks?: Locks } | undefined)?.locks;
+
+/** Marks the window `id` open in this tab until the returned function is called. */
+export function holdLocal(id: string): () => void {
+  let release = () => {};
+  const done = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  locks()
+    ?.request(lockOf(id), () => done)
+    .catch(() => {});
+  return release;
+}
+
+/** The windows open in a tab of this browser (none known without Web Locks). */
+export async function openElsewhere(): Promise<Set<string>> {
+  const l = locks();
+  if (!l) return new Set();
+  try {
+    const { held = [] } = await l.query();
+    return new Set(
+      held.map((x) => x.name ?? '').flatMap((n) => (n.startsWith(PREFIX) ? [n.slice(PREFIX.length)] : [])),
+    );
+  } catch {
+    return new Set();
+  }
+}

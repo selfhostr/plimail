@@ -2,7 +2,7 @@
 process.env.TZ = 'Europe/Zurich';
 
 import { cleanup, configure } from '@testing-library/react';
-import { afterAll, afterEach, beforeAll } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
 import { resetAccountOpen } from '../accounts/collapsed.ts';
 import { resetContactGroups } from '../mocks/contactGroups.ts';
 import { resetContacts } from '../mocks/contactsFixtures.ts';
@@ -34,6 +34,11 @@ beforeAll(() => {
       ...init,
       signal: undefined,
     });
+});
+// A composer unmounted by the cleanup after the hook below can still write its copy (localDraft.ts): a test
+// starts without one, or it would open again in the next test.
+beforeEach(() => {
+  localStorage.clear();
 });
 afterEach(() => {
   cleanup();

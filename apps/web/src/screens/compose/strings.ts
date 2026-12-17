@@ -61,6 +61,10 @@ export const tc = defineStrings('screens.compose.strings.tc', {
   encryptOnHint: 'Chiffré avec PGP : seuls les destinataires pourront le lire.',
   encrypted: 'Chiffré',
   formatBar: 'Barre de mise en forme',
+  restored: 'Ce message n’avait pas été fermé : il est rouvert tel qu’il était.',
+  restoredWithoutFiles: (names: string) =>
+    `Ce message n’avait pas été fermé : il est rouvert tel qu’il était, sans ces fichiers trop lourds pour le navigateur : ${names}.`,
+  saveFailedKept: 'Brouillon non enregistré sur le serveur, gardé dans ce navigateur. Nouvel essai sous peu.',
 });
 
 /** The byte units `formatSize` writes after a number. */

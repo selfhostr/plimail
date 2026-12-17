@@ -58,6 +58,10 @@ export const tc: Shape<typeof fr> = {
   encryptOnHint: 'Cifrato con PGP: solo i destinatari potranno leggerlo.',
   encrypted: 'Cifrato',
   formatBar: 'Barra di formattazione',
+  restored: 'Questo messaggio non era stato chiuso: è di nuovo aperto com’era.',
+  restoredWithoutFiles: (names: string) =>
+    `Questo messaggio non era stato chiuso: è di nuovo aperto com’era, senza questi file troppo grandi per il browser: ${names}.`,
+  saveFailedKept: 'Bozza non salvata sul server, conservata in questo browser. Nuovo tentativo a breve.',
 };
 
 export const tcUnits: Shape<typeof frUnits> = {

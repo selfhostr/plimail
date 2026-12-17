@@ -32,6 +32,18 @@ input {
   text-overflow: ellipsis;
 }
 
+/* A native <select> list is drawn by the browser from the option's own colours; the app's selects are
+   transparent, which left the list white with pale text in the dark theme. Naming both fixes every select. */
+select {
+  color-scheme: inherit;
+}
+
+option,
+optgroup {
+  background-color: var(--c-surface-raised);
+  color: var(--c-ink);
+}
+
 a {
   color: var(--c-ink);
 }

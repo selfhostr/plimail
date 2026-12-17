@@ -972,6 +972,20 @@ const APP_MIGRATIONS: Migration[] = [
       'CREATE INDEX IF NOT EXISTS chat_messages_conversation_idx ON chat_messages (conversation_id, seq DESC)',
     ],
   },
+  {
+    // specs/api/push.md#features: what each native app install said it can show beyond new mail
+    // (`calendar_reminder`), so a push it cannot read never reaches it (an iOS app shows one as « Nouveau
+    // message »). A new table beside `push_devices` (0054, a table of this backend only) instead of a column, so
+    // nothing existing is altered; a row goes with its install. The old backend ignores it.
+    name: '0075_push_device_features',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS push_device_features (
+        device_id  UUID NOT NULL REFERENCES push_devices(id) ON DELETE CASCADE,
+        feature    TEXT NOT NULL CHECK (length(feature) BETWEEN 1 AND 40),
+        PRIMARY KEY (device_id, feature)
+      )`,
+    ],
+  },
 ];
 
 /**

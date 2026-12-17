@@ -798,6 +798,7 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   account_deletions: 'pending account deletions of this instance: asked again after a restore',
   push_subscriptions: 'tied to a browser and to the VAPID key of the .env',
   push_devices: 'tied to a device and to the push relay',
+  push_device_features: 'what each install of push_devices can show: registered again with it',
   passkeys: 'bound to the domain: users sign in with their password and add their passkeys again',
   api_tokens: 'credentials of this instance: users make their API tokens again',
   password_reset_tokens: 'short-lived token',

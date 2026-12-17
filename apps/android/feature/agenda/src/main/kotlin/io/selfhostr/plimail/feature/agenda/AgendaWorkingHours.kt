@@ -108,9 +108,17 @@ class InMemoryWorkingHoursRepository(var hours: WorkingHours = WorkingHours.Defa
     }
 }
 
-/** The tint of the hours not worked: the ink at 5 % over the grid, as on the web, so it holds in both themes. */
+/**
+ * The two tints of the grid, the ink at a few percent so they stay neutral in both themes. Set them to the web's
+ * values here, nowhere else: [OffHoursTint] for a weekday outside the working hours, [WeekendTint], clearly
+ * stronger, for the whole of Saturday and Sunday.
+ */
+internal const val OffHoursTint = 0.05f
+internal const val WeekendTint = 0.10f
+
+/** The tint of a day's hours not worked: light on a weekday, stronger on the weekend. */
 @Composable
-internal fun offHoursShade(): Color = PlimailTheme.colors.ink.copy(alpha = 0.05f)
+internal fun offHoursShade(weekend: Boolean = false): Color = PlimailTheme.colors.ink.copy(alpha = if (weekend) WeekendTint else OffHoursTint)
 
 /** "17:00", "24:00"; with a 12-hour clock "5 PM", and 24 is midnight. */
 internal fun hourLabel(hour: Int, h24: Boolean): String = when {

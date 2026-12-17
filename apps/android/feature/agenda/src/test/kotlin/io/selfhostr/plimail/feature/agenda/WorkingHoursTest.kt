@@ -77,6 +77,12 @@ class WorkingHoursTest {
     }
 
     @Test
+    fun `the weekend tint is clearly stronger than the off-hours one`() {
+        assertTrue(WeekendTint >= OffHoursTint * 1.5f)
+        assertTrue(WeekendTint <= 0.2f)
+    }
+
+    @Test
     fun `the hours read in the user's clock`() {
         assertEquals("08:00", hourLabel(8, h24 = true))
         assertEquals("24:00", hourLabel(24, h24 = true))

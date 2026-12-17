@@ -209,7 +209,7 @@ private fun AllDayRow(state: AgendaUiState, actions: AgendaActions, days: List<L
             perDay.forEachIndexed { i, items ->
                 Column(
                     Modifier.weight(1f).padding(horizontal = 1.dp).then(
-                        if (!state.workingHours.works(days[i].dayOfWeek)) Modifier.background(offHoursShade()) else Modifier,
+                        if (!state.workingHours.works(days[i].dayOfWeek)) Modifier.background(offHoursShade(weekend = true)) else Modifier,
                     ),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
@@ -289,7 +289,7 @@ private fun HourLabels(state: AgendaUiState, metrics: GridMetrics, todayShown: B
 }
 
 /**
- * One day: the hours not worked tinted (all of Saturday and Sunday) with a thin line where the working hours begin
+ * One day: the hours not worked tinted lightly (all of Saturday and Sunday, more strongly) with a thin line where the working hours begin
  * and end, as on the web, its hour lines, then its cards above them, the line of the time now on today.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -300,7 +300,7 @@ private fun DayColumn(state: AgendaUiState, actions: AgendaActions, day: LocalDa
     val today = day == state.today
     val wash = if (today && metrics.days > 1) colors.ink.copy(alpha = 0.03f) else Color.Transparent
     val line = colors.line
-    val shade = offHoursShade()
+    val shade = offHoursShade(weekend = !state.workingHours.works(day.dayOfWeek))
     val edge = colors.ink3
     val off = state.workingHours.offMinutes(day.dayOfWeek)
     val edges = state.workingHours.edgeMinutes(day.dayOfWeek)

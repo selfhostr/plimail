@@ -20,6 +20,7 @@ import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
 import { attachFiles, filesOf } from './files.ts';
 import { gifLinksOf, isOnlyGifs } from './gifs.ts';
+import { photoUrl } from './profile.ts';
 import { reactionsOf } from './reactions.ts';
 
 /** The caller's place in an org. */
@@ -62,7 +63,9 @@ type MemberRow = {
   username: string;
   display_name: string | null;
   role: ChatRole;
+  photo_etag?: string | null;
 };
+/** `status` is left to the route (the presence tracker); `photoUrl` comes from the same query. */
 const member =
   (online: Presence) =>
   (r: MemberRow): ChatMember => ({
@@ -71,12 +74,14 @@ const member =
     displayName: r.display_name || null,
     role: r.role,
     online: online(r.id),
+    photoUrl: r.photo_etag ? photoUrl(r.id, r.photo_etag) : null,
   });
 
 export async function listOrgMembers(db: Database, orgId: string, online: Presence): Promise<ChatMember[]> {
   const { rows } = await sql<MemberRow>`
-    SELECT u.id, u.username, u.display_name, m.role
+    SELECT u.id, u.username, u.display_name, m.role, ph.etag AS photo_etag
     FROM chat_org_members m JOIN users u ON u.id = m.user_id
+    LEFT JOIN chat_profile_photos ph ON ph.user_id = m.user_id
     WHERE m.org_id = ${orgId}::uuid
     ORDER BY lower(coalesce(nullif(u.display_name, ''), u.username)), u.username`.execute(db);
   return rows.map(member(online));
@@ -130,10 +135,11 @@ export async function listConversationMembers(
   online: Presence,
 ): Promise<ChatMember[]> {
   const { rows } = await sql<MemberRow>`
-    SELECT u.id, u.username, u.display_name, om.role
+    SELECT u.id, u.username, u.display_name, om.role, ph.etag AS photo_etag
     FROM chat_conversation_members cm
     JOIN chat_org_members om ON om.org_id = cm.org_id AND om.user_id = cm.user_id
     JOIN users u ON u.id = cm.user_id
+    LEFT JOIN chat_profile_photos ph ON ph.user_id = cm.user_id
     WHERE cm.org_id = ${orgId}::uuid AND cm.conversation_id = ${conversationId}::uuid
     ORDER BY lower(coalesce(nullif(u.display_name, ''), u.username)), u.username`.execute(db);
   return rows.map(member(online));
@@ -151,6 +157,7 @@ type ConversationRow = {
   peer_username: string | null;
   peer_display_name: string | null;
   peer_role: ChatRole | null;
+  peer_photo_etag: string | null;
   lm_seq: string | null;
   lm_author_id: string | null;
   lm_author_name: string | null;
@@ -162,6 +169,13 @@ type ConversationRow = {
 };
 
 const EXCERPT_MAX = 140;
+
+/**
+ * The message (alias `x`) is not deleted (0078_chat_v21): deleted messages are never unread nor a conversation's
+ * last message.
+ */
+const notDeleted = (x: 'x') =>
+  sql`NOT EXISTS (SELECT 1 FROM chat_message_edits e WHERE e.message_id = ${sql.ref(x)}.id AND e.deleted_at IS NOT NULL)`;
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 /** At most `max` graphemes, `…` when cut. */
@@ -206,12 +220,12 @@ export async function listConversations(
     SELECT c.id, c.kind, c.name, c.last_message_at, m.last_read_seq::text AS last_read_seq,
       (SELECT count(*)::int FROM chat_messages x
         WHERE x.conversation_id = c.id AND x.seq > m.last_read_seq
-          AND x.author_id IS DISTINCT FROM ${userId}::uuid) AS unread,
+          AND x.author_id IS DISTINCT FROM ${userId}::uuid AND ${notDeleted('x')}) AS unread,
       EXISTS (SELECT 1 FROM chat_messages x
         WHERE x.conversation_id = c.id AND x.seq > m.last_read_seq
           AND ${userId}::uuid = ANY (x.mentions)) AS mentioned,
       p.user_id AS peer_id, pu.username AS peer_username, pu.display_name AS peer_display_name,
-      po.role AS peer_role,
+      po.role AS peer_role, pph.etag AS peer_photo_etag,
       lm.seq::text AS lm_seq, lm.author_id AS lm_author_id, lm.author_name AS lm_author_name,
       lm.body AS lm_body, lm.created_at AS lm_created_at, lm.files AS lm_files,
       lm.file_name AS lm_file_name, lm.file_type AS lm_file_type
@@ -230,11 +244,12 @@ export async function listConversations(
         SELECT filename, content_type FROM chat_attachments a WHERE a.message_id = x.id
         ORDER BY a.created_at, a.id LIMIT 1
       ) f ON true
-      WHERE x.conversation_id = c.id AND x.org_id = c.org_id
+      WHERE x.conversation_id = c.id AND x.org_id = c.org_id AND ${notDeleted('x')}
       ORDER BY x.seq DESC LIMIT 1
     ) lm ON true
     LEFT JOIN users pu ON pu.id = p.user_id
     LEFT JOIN chat_org_members po ON po.org_id = c.org_id AND po.user_id = p.user_id
+    LEFT JOIN chat_profile_photos pph ON pph.user_id = po.user_id
     WHERE m.org_id = ${orgId}::uuid AND m.user_id = ${userId}::uuid
       AND (${only ?? null}::uuid IS NULL OR c.id = ${only ?? null}::uuid)
     ORDER BY (c.kind = 'direct'), CASE WHEN c.kind = 'team' THEN lower(c.name) END,
@@ -249,6 +264,7 @@ export async function listConversations(
         username: r.peer_username,
         display_name: r.peer_display_name,
         role: r.peer_role,
+        photo_etag: r.peer_photo_etag,
       });
     }
     out.push({
@@ -405,7 +421,11 @@ type MessageRow = {
   created_at: Date;
 };
 
-const message = (r: MessageRow, attachments: ChatAttachment[] = []): ChatMessage => ({
+const message = (
+  r: MessageRow,
+  attachments: ChatAttachment[] = [],
+  edit: EditDates = { editedAt: null, deletedAt: null },
+): ChatMessage => ({
   id: r.id,
   seq: String(r.seq),
   conversationId: r.conversation_id,
@@ -419,10 +439,28 @@ const message = (r: MessageRow, attachments: ChatAttachment[] = []): ChatMessage
   createdAt: iso(r.created_at) as string,
   attachments,
   reactions: [],
-  gifs: gifLinksOf(r.body),
+  gifs: edit.deletedAt ? [] : gifLinksOf(r.body),
+  editedAt: edit.editedAt,
+  deletedAt: edit.deletedAt,
 });
 
-/** The messages with their files and reactions (as `viewerId` sees them): two queries for the whole page. */
+type EditDates = { editedAt: string | null; deletedAt: string | null };
+
+/** When these messages were edited or deleted (0078_chat_v21), by message id; absent: never. */
+async function editsOf(db: Database, orgId: string, ids: readonly string[]): Promise<Map<string, EditDates>> {
+  const out = new Map<string, EditDates>();
+  if (ids.length === 0) return out;
+  const { rows } = await sql<{ message_id: string; edited_at: Date | null; deleted_at: Date | null }>`
+    SELECT message_id, edited_at, deleted_at FROM chat_message_edits
+    WHERE org_id = ${orgId}::uuid AND message_id = ANY(${[...ids]}::uuid[])`.execute(db);
+  for (const r of rows) out.set(r.message_id, { editedAt: iso(r.edited_at), deletedAt: iso(r.deleted_at) });
+  return out;
+}
+
+/**
+ * The messages with their files, reactions (as `viewerId` sees them) and edit dates: three queries for the whole
+ * page. A deleted message has no files nor reactions left (the delete removed them).
+ */
 async function enrich(
   db: Database,
   orgId: string,
@@ -430,33 +468,104 @@ async function enrich(
   rows: MessageRow[],
 ): Promise<ChatMessage[]> {
   const ids = rows.map((r) => r.id);
-  const [files, reactions] = await Promise.all([
+  const [files, reactions, edits] = await Promise.all([
     filesOf(db, orgId, ids),
     reactionsOf(db, orgId, ids, viewerId),
+    editsOf(db, orgId, ids),
   ]);
-  return rows.map((r) => ({ ...message(r, files.get(r.id)), reactions: reactions.get(r.id) ?? [] }));
+  return rows.map((r) => ({
+    ...message(r, files.get(r.id), edits.get(r.id)),
+    reactions: reactions.get(r.id) ?? [],
+  }));
 }
 
 const MESSAGE_COLUMNS = sql`id, seq::text AS seq, conversation_id, author_id, author_name, webhook_id,
   (source = 'webhook') AS is_webhook, body, card, mentions::text[] AS mentions, created_at`;
 
+/** Where a page of chat.messages sits: before a seq (or the newest), after one, or around one. */
+export type PageAnchor = { before?: string; after?: string; around?: string };
+
+/** Up to `n` messages of the conversation before (`<`, newest first) or after (`>`, oldest first) `seq`. */
+async function messagesBeside(
+  db: Database,
+  orgId: string,
+  conversationId: string,
+  side: '<' | '<=' | '>',
+  seq: string | null,
+  n: number,
+): Promise<MessageRow[]> {
+  if (n <= 0) return [];
+  // `ORDER BY chat_messages.seq`, the BIGINT: a bare `seq` would be the text column of MESSAGE_COLUMNS.
+  const older = side !== '>';
+  const bound =
+    seq === null
+      ? sql`TRUE`
+      : side === '<'
+        ? sql`seq < ${seq}::bigint`
+        : side === '<='
+          ? sql`seq <= ${seq}::bigint`
+          : sql`seq > ${seq}::bigint`;
+  const { rows } = await sql<MessageRow>`
+    SELECT ${MESSAGE_COLUMNS} FROM chat_messages
+    WHERE org_id = ${orgId}::uuid AND conversation_id = ${conversationId}::uuid AND ${bound}
+    ORDER BY chat_messages.seq ${older ? sql`DESC` : sql`ASC`} LIMIT ${n}`.execute(db);
+  return rows;
+}
+
+/**
+ * A page of the conversation, oldest first (specs/api/chat.md#chatmessages): the `limit` messages before
+ * `before` (or the newest), after `after`, or centred on `around` (up to it `ceil(limit / 2)`, after it the
+ * rest). `hasMore` is `hasBefore` (v2 clients).
+ */
 export async function listMessages(
   db: Database,
   orgId: string,
   conversationId: string,
-  before: string | undefined,
+  anchor: PageAnchor,
   limit: number,
   viewerId: string,
-): Promise<{ messages: ChatMessage[]; hasMore: boolean }> {
-  const { rows } = await sql<MessageRow>`
-    SELECT ${MESSAGE_COLUMNS} FROM (
-      SELECT * FROM chat_messages
-      WHERE org_id = ${orgId}::uuid AND conversation_id = ${conversationId}::uuid
-        AND (${before ?? null}::bigint IS NULL OR seq < ${before ?? null}::bigint)
-      ORDER BY seq DESC LIMIT ${limit + 1}
-    ) m ORDER BY seq`.execute(db);
-  const hasMore = rows.length > limit;
-  return { messages: await enrich(db, orgId, viewerId, hasMore ? rows.slice(1) : rows), hasMore };
+): Promise<{ messages: ChatMessage[]; hasMore: boolean; hasBefore: boolean; hasAfter: boolean }> {
+  let rows: MessageRow[];
+  let hasBefore: boolean;
+  let hasAfter: boolean;
+  if (anchor.after !== undefined) {
+    const newer = await messagesBeside(db, orgId, conversationId, '>', anchor.after, limit + 1);
+    hasAfter = newer.length > limit;
+    rows = newer.slice(0, limit);
+    const first = rows[0];
+    hasBefore =
+      (first
+        ? await messagesBeside(db, orgId, conversationId, '<', first.seq, 1)
+        : await messagesBeside(db, orgId, conversationId, '<=', anchor.after, 1)
+      ).length > 0;
+  } else if (anchor.around !== undefined) {
+    const up = Math.ceil(limit / 2);
+    const down = limit - up;
+    const [older, newer] = await Promise.all([
+      messagesBeside(db, orgId, conversationId, '<=', anchor.around, up + 1),
+      messagesBeside(db, orgId, conversationId, '>', anchor.around, down + 1),
+    ]);
+    hasBefore = older.length > up;
+    hasAfter = newer.length > down;
+    rows = [...older.slice(0, up).reverse(), ...newer.slice(0, down)];
+  } else {
+    const older = await messagesBeside(db, orgId, conversationId, '<', anchor.before ?? null, limit + 1);
+    hasBefore = older.length > limit;
+    rows = older.slice(0, limit).reverse();
+    hasAfter =
+      anchor.before !== undefined &&
+      (
+        await messagesBeside(
+          db,
+          orgId,
+          conversationId,
+          '>',
+          rows.at(-1)?.seq ?? String(BigInt(anchor.before) - 1n),
+          1,
+        )
+      ).length > 0;
+  }
+  return { messages: await enrich(db, orgId, viewerId, rows), hasMore: hasBefore, hasBefore, hasAfter };
 }
 
 export type NewMessage = {
@@ -513,7 +622,7 @@ export async function unreadTotal(db: Database, orgId: string, userId: string): 
     FROM chat_conversation_members m
     JOIN chat_conversations c ON c.id = m.conversation_id AND c.org_id = m.org_id
     JOIN chat_messages x ON x.conversation_id = c.id AND x.org_id = c.org_id AND x.seq > m.last_read_seq
-      AND x.author_id IS DISTINCT FROM ${userId}::uuid
+      AND x.author_id IS DISTINCT FROM ${userId}::uuid AND ${notDeleted('x')}
     WHERE m.org_id = ${orgId}::uuid AND m.user_id = ${userId}::uuid
       AND (c.kind = 'team' OR EXISTS (SELECT 1 FROM chat_conversation_members o
         WHERE o.conversation_id = c.id AND o.user_id <> ${userId}::uuid))`.execute(db);
@@ -547,6 +656,120 @@ export async function messageOf(
     db,
   );
   return rows.length ? ((await enrich(db, orgId, viewerId, rows))[0] ?? null) : null;
+}
+
+// ── Edit and delete (v2.1) ─────────────────────────────────────────────────────────────────────────────
+
+/** Why the caller may not change a message: not theirs, a webhook's, or already deleted (edit only). */
+export type MessageChangeCode =
+  | 'chat_not_author'
+  | 'chat_message_webhook'
+  | 'chat_message_deleted'
+  | 'chat_message_empty';
+
+export class MessageChangeError extends Error {
+  readonly code: MessageChangeCode;
+  constructor(code: MessageChangeCode) {
+    super(code);
+    this.code = code;
+  }
+}
+
+type Owned = {
+  id: string;
+  author_id: string | null;
+  is_webhook: boolean;
+  deleted: boolean;
+  files: number;
+  body: string;
+};
+
+/** Locks the message of the conversation (FOR UPDATE) and checks the caller wrote it; null when not there. */
+async function ownMessage(
+  trx: Database,
+  orgId: string,
+  conversationId: string,
+  messageId: string,
+  userId: string,
+): Promise<Owned | null> {
+  const { rows } = await sql<Owned>`
+    SELECT x.id, x.author_id, (x.source = 'webhook') AS is_webhook, x.body,
+      EXISTS (SELECT 1 FROM chat_message_edits e WHERE e.message_id = x.id AND e.deleted_at IS NOT NULL) AS deleted,
+      (SELECT count(*)::int FROM chat_attachments a WHERE a.message_id = x.id) AS files
+    FROM chat_messages x
+    WHERE x.id = ${messageId}::uuid AND x.org_id = ${orgId}::uuid AND x.conversation_id = ${conversationId}::uuid
+    FOR UPDATE OF x`.execute(trx);
+  const r = rows[0];
+  if (!r) return null;
+  if (r.is_webhook) throw new MessageChangeError('chat_message_webhook');
+  if (r.author_id?.toLowerCase() !== userId.toLowerCase()) throw new MessageChangeError('chat_not_author');
+  return r;
+}
+
+/**
+ * Replaces the text of the caller's own message and its mentions (files, reactions, seq unchanged); `changed`
+ * false when the text is the same. Null when the message is not of the conversation. Throws MessageChangeError.
+ */
+export async function editMessage(
+  db: Database,
+  orgId: string,
+  conversationId: string,
+  messageId: string,
+  userId: string,
+  text: string,
+  mentions: readonly string[],
+): Promise<{ changed: boolean } | null> {
+  return db.transaction().execute(async (trx) => {
+    const own = await ownMessage(trx, orgId, conversationId, messageId, userId);
+    if (!own) return null;
+    if (own.deleted) throw new MessageChangeError('chat_message_deleted');
+    if (text.trim().length === 0 && own.files === 0) throw new MessageChangeError('chat_message_empty');
+    if (text === own.body) return { changed: false };
+    await sql`UPDATE chat_messages SET body = ${text}, mentions = ${[...mentions]}::uuid[]
+      WHERE id = ${messageId}::uuid`.execute(trx);
+    await sql`INSERT INTO chat_message_edits (message_id, org_id, conversation_id, edited_at)
+      VALUES (${messageId}::uuid, ${orgId}::uuid, ${conversationId}::uuid, NOW())
+      ON CONFLICT (message_id) DO UPDATE SET edited_at = EXCLUDED.edited_at`.execute(trx);
+    return { changed: true };
+  });
+}
+
+/**
+ * Deletes the caller's own message softly: text and mentions emptied, files and reactions removed, the date in
+ * chat_message_edits. `changed` false when it was already deleted; null when not of the conversation.
+ */
+export async function deleteMessage(
+  db: Database,
+  orgId: string,
+  conversationId: string,
+  messageId: string,
+  userId: string,
+): Promise<{ changed: boolean } | null> {
+  return db.transaction().execute(async (trx) => {
+    const own = await ownMessage(trx, orgId, conversationId, messageId, userId);
+    if (!own) return null;
+    if (own.deleted) return { changed: false };
+    await sql`UPDATE chat_messages SET body = '', mentions = '{}', card = NULL WHERE id = ${messageId}::uuid`.execute(
+      trx,
+    );
+    await sql`DELETE FROM chat_attachments WHERE org_id = ${orgId}::uuid AND message_id = ${messageId}::uuid`.execute(
+      trx,
+    );
+    await sql`DELETE FROM chat_reactions WHERE org_id = ${orgId}::uuid AND message_id = ${messageId}::uuid`.execute(
+      trx,
+    );
+    await sql`INSERT INTO chat_message_edits (message_id, org_id, conversation_id, deleted_at)
+      VALUES (${messageId}::uuid, ${orgId}::uuid, ${conversationId}::uuid, NOW())
+      ON CONFLICT (message_id) DO UPDATE SET deleted_at = EXCLUDED.deleted_at`.execute(trx);
+    return { changed: true };
+  });
+}
+
+/** Whether the message was deleted (reactions are refused on it). */
+export async function isDeleted(db: Database, orgId: string, messageId: string): Promise<boolean> {
+  const { rows } = await sql`SELECT 1 FROM chat_message_edits
+    WHERE org_id = ${orgId}::uuid AND message_id = ${messageId}::uuid AND deleted_at IS NOT NULL`.execute(db);
+  return rows.length > 0;
 }
 
 export const SEARCH_DEFAULT = 20;

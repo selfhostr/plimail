@@ -216,10 +216,14 @@ describe('chat v2: reactions', () => {
     });
     const path = (e: string) =>
       `/api/chat/conversations/${a.team}/messages/${message.id}/reactions/${encodeURIComponent(e)}`;
+    /** The members who put it, in order (v2.1). */
+    const by = (...ids: string[]) => ids.map((userId) => ({ userId, name: expect.any(String) }));
     w.sent.length = 0;
-    expect((await w.ok(a.m1, 'PUT', path('👍'))).reactions).toEqual([{ emoji: '👍', count: 1, me: true }]);
+    expect((await w.ok(a.m1, 'PUT', path('👍'))).reactions).toEqual([
+      { emoji: '👍', count: 1, me: true, users: by(a.m1) },
+    ]);
     const second = await w.ok(a.m2, 'PUT', path('👍'));
-    expect(second.reactions).toEqual([{ emoji: '👍', count: 2, me: true }]);
+    expect(second.reactions).toEqual([{ emoji: '👍', count: 2, me: true, users: by(a.m1, a.m2) }]);
     // Idempotent: no second event.
     const before = w.sent.length;
     await w.ok(a.m2, 'PUT', path('👍'));
@@ -227,12 +231,12 @@ describe('chat v2: reactions', () => {
     const events = w.sent.filter(([, e]) => e.type === 'chat' && e.kind === 'reaction');
     expect(new Set(events.map(([u]) => u))).toEqual(new Set([a.m1, a.m2]));
     const adminEvent = events.filter(([u]) => u === a.m1).at(-1)?.[1] as Row;
-    expect(adminEvent.reactions).toEqual([{ emoji: '👍', count: 2, me: true }]);
+    expect(adminEvent.reactions).toEqual([{ emoji: '👍', count: 2, me: true, users: by(a.m1, a.m2) }]);
     expect((await w.ok(a.m1, 'DELETE', path('👍'))).reactions).toEqual([
-      { emoji: '👍', count: 1, me: false },
+      { emoji: '👍', count: 1, me: false, users: by(a.m2) },
     ]);
     const { messages } = await w.ok(a.m2, 'GET', `/api/chat/conversations/${a.team}/messages`);
-    expect(messages[0].reactions).toEqual([{ emoji: '👍', count: 1, me: true }]);
+    expect(messages[0].reactions).toEqual([{ emoji: '👍', count: 1, me: true, users: by(a.m2) }]);
     expect((await w.call(a.m1, 'PUT', path('abc'))).status).toBe(400);
   });
 

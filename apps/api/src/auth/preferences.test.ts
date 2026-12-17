@@ -203,6 +203,7 @@ describe('frontend preference keys (#49)', () => {
       markReadBehavior: 'immediate',
       markReadDelay: '1',
       groupByConversation: false,
+      workingHours: { start: 8, end: 18 },
     });
   });
 
@@ -221,6 +222,7 @@ describe('frontend preference keys (#49)', () => {
       shortcutsEnabled: true,
       undoNotices: true,
       groupByConversation: false,
+      workingHours: { start: 8, end: 18 },
     });
   });
 
@@ -685,6 +687,44 @@ describe('notification rules (notifyVips, mutedThreads, quietHours)', () => {
     expect(normalizePreferencesPatch({ mutedThreads: 'x', quietHours: 'x' })).toEqual(THREADS);
     expect(normalizePreferencesPatch({ savedSearches: 'x', notifyVips: 'x' })).toEqual({
       error: 'savedSearches must be an array of { id, name, q }',
+    });
+  });
+});
+
+describe('workingHours', () => {
+  it('reads 8 to 18 for a user who never set it', () => {
+    expect(effectivePreferences({}).workingHours).toEqual({ start: 8, end: 18 });
+    expect(effectivePreferences({ workingHours: { start: 18, end: 8 } }).workingHours).toEqual({
+      start: 8,
+      end: 18,
+    });
+  });
+
+  it('keeps a changed value, whole hours, and returns it', () => {
+    const patch = normalizePreferencesPatch({ workingHours: { start: 9, end: 17, extra: 1 } });
+    expect(patch).toEqual({ set: { workingHours: { start: 9, end: 17 } } });
+    expect(effectivePreferences({ workingHours: { start: 9, end: 17 } }).workingHours).toEqual({
+      start: 9,
+      end: 17,
+    });
+    expect(normalizePreferencesPatch({ workingHours: { start: 0, end: 24 } })).toEqual({
+      set: { workingHours: { start: 0, end: 24 } },
+    });
+  });
+
+  it.each([
+    { start: 18, end: 8 },
+    { start: 8, end: 8 },
+    { start: -1, end: 8 },
+    { start: 8, end: 25 },
+    { start: 8.5, end: 18 },
+    { start: '8', end: 18 },
+    { start: 8 },
+    [8, 18],
+    'work',
+  ])('refuses %j', (workingHours) => {
+    expect(normalizePreferencesPatch({ workingHours })).toEqual({
+      error: 'workingHours must be { start, end } in whole hours, 0 <= start < end <= 24',
     });
   });
 });

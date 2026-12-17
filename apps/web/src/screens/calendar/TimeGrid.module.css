@@ -125,8 +125,27 @@
   );
 }
 
-.column[data-weekend] {
-  background-color: var(--c-surface);
+/* Outside the working hours: the ink at a few percent over the grid, so it holds in every theme and the events
+   (later in the column, so above) stay as they are. A line marks where the working hours begin and end. */
+.off {
+  position: absolute;
+  right: 0;
+  left: 0;
+  background: color-mix(in srgb, var(--c-ink) 5%, transparent);
+  pointer-events: none;
+}
+
+/* Saturday and Sunday: a stronger level of the same neutral, so a weekend reads at a glance. */
+.off[data-off="day"] {
+  background: color-mix(in srgb, var(--c-ink) 12%, transparent);
+}
+
+.off[data-off="before"] {
+  border-bottom: 1px solid var(--c-ink-3);
+}
+
+.off[data-off="after"] {
+  border-top: 1px solid var(--c-ink-3);
 }
 
 .event {

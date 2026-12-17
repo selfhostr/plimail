@@ -1,5 +1,6 @@
 import { type CSSProperties, type PointerEvent, useLayoutEffect, useRef, useState } from 'react';
 import type { Calendar, Occurrence } from '../../app/api.ts';
+import type { WorkingHours } from '../../settings/calendar/calendarPrefs.ts';
 import { t } from '../../strings.ts';
 import { useActions } from './actions.ts';
 import { eventVars } from './color.ts';
@@ -34,13 +35,15 @@ type Props = {
   calendars: Calendar[];
   /** The event being drafted, drawn where it will be. */
   ghost: (Slot & { label: string }) | null;
+  /** Whole hours; the rest of the day, and the weekend, are drawn in a different shade. */
+  workingHours: WorkingHours;
 };
 
 /** The days as columns over a one-hour grid (1 px a minute), scrolled to the morning. */
 /** The current-time line, which « Aujourd'hui » brings into view when the period shown holds today. */
 export const NOW_LINE = 'agenda-now';
 
-export function TimeGrid({ days, now, zone, events, calendars, ghost }: Props) {
+export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHours }: Props) {
   const { create } = useActions();
   const [gesture, setGesture] = useState<{
     day: Date;
@@ -155,6 +158,26 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost }: Props) {
                 }}
                 onPointerCancel={() => setGesture(null)}
               >
+                {d.getUTCDay() % 6 === 0 ? (
+                  <div className={s.off} data-off="day" style={{ top: 0, height: 1440 }} />
+                ) : (
+                  <>
+                    {workingHours.start > 0 && (
+                      <div
+                        className={s.off}
+                        data-off="before"
+                        style={{ top: 0, height: workingHours.start * 60 }}
+                      />
+                    )}
+                    {workingHours.end < 24 && (
+                      <div
+                        className={s.off}
+                        data-off="after"
+                        style={{ top: workingHours.end * 60, height: (24 - workingHours.end) * 60 }}
+                      />
+                    )}
+                  </>
+                )}
                 {shownGhost && (
                   <div
                     aria-hidden="true"

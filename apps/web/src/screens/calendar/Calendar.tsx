@@ -632,6 +632,7 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
                 events={visible}
                 calendars={calendars}
                 ghost={ghost}
+                workingHours={calendarPrefs.workingHours}
               />
             )}
           </div>

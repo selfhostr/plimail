@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { api } from '../../app/api.ts';
 import { ColorChoice } from '../../screens/calendar/ColorChoice.tsx';
+import { hourLabel } from '../../screens/calendar/zone.ts';
 import { Row as ControlRow, Select, Toggle } from '../Controls.tsx';
 import {
   Empty,
@@ -173,6 +174,10 @@ function Calendars() {
   );
 }
 
+function hours(from: number, to: number) {
+  return Array.from({ length: to - from + 1 }, (_, i) => ({ value: from + i, label: hourLabel(from + i) }));
+}
+
 function Display() {
   const prefs = useCalendarPrefs();
   const writable = (useCalendars().data ?? []).filter((cal) => !cal.readOnly && !cal.ignored);
@@ -204,6 +209,26 @@ function Display() {
               { value: 'saturday', label: c.weeks.saturday },
               { value: 'sunday', label: c.weeks.sunday },
             ]}
+          />
+        )}
+      </ControlRow>
+      <ControlRow label={c.workStart} info={c.workHint}>
+        {(aria) => (
+          <Select
+            {...aria}
+            value={prefs.workingHours.start}
+            onChange={(start) => save.setWorkingHours({ ...prefs.workingHours, start })}
+            options={hours(0, prefs.workingHours.end - 1)}
+          />
+        )}
+      </ControlRow>
+      <ControlRow label={c.workEnd}>
+        {(aria) => (
+          <Select
+            {...aria}
+            value={prefs.workingHours.end}
+            onChange={(end) => save.setWorkingHours({ ...prefs.workingHours, end })}
+            options={hours(prefs.workingHours.start + 1, 24)}
           />
         )}
       </ControlRow>

@@ -70,6 +70,20 @@ describe('settings calendar', () => {
     );
   });
 
+  it('writes the working hours, 08:00 to 18:00 until chosen', async () => {
+    const user = userEvent.setup();
+    await renderApp('/settings/calendar');
+    const start = await screen.findByRole('combobox', { name: 'Début des heures de travail' });
+    expect((start as HTMLSelectElement).value).toBe('8');
+    expect(
+      (screen.getByRole('combobox', { name: 'Fin des heures de travail' }) as HTMLSelectElement).value,
+    ).toBe('18');
+    await user.selectOptions(start, '9');
+    await waitFor(() => expect(preferencePatches).toEqual([{ workingHours: { start: 9, end: 18 } }]));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Fin des heures de travail' }), '17');
+    await waitFor(() => expect(preferencePatches[1]).toEqual({ workingHours: { start: 9, end: 17 } }));
+  });
+
   it('turns the « À venir » tile of the mail sidebar off, on by default', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/calendar');

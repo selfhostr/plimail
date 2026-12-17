@@ -1,9 +1,9 @@
 # Team chat API
 
-A simple team chat for the people of one organisation (v1, server and web; the mobile apps come later).
+A simple team chat for the people of one organisation (v1 and v2, server and web; the mobile apps come later).
 New in the rewrite, no old route. Contract: `packages/contract/src/api/chat.ts`. Server:
 `apps/api/src/routes/chat.ts`, `apps/api/src/routes/chatAdmin.ts` and `apps/api/src/chat/`. Storage:
-migration `0074_chat` (new tables only).
+migrations `0074_chat` and `0077_chat_v2` (new tables only).
 
 ## Model
 
@@ -15,9 +15,10 @@ migration `0074_chat` (new tables only).
   organisation admin, who picks its members. One group conversation per team; a team is that conversation.
 - **Direct message.** A one-to-one conversation between two members of the same organisation, opened by either
   of them ([chat.openDirect](#chatopendirect)). Opening it again returns the same conversation.
-- **Message.** Plain text (1 to 4000 characters once trimmed of surrounding blank lines), the author's name, and
-  for a webhook message a card (title, status, key/value rows). No files, no reactions, no editing and no
-  deletion in v1. `seq` (a decimal string) orders the messages of the instance; the history is read by pages
+- **Message.** Plain text (up to 4000 characters once trimmed of surrounding blank lines; at least one
+  character unless files are attached), the author's name, for a webhook message a card (title, status,
+  key/value rows), up to 10 files ([Files](#files)), the members' emoji reactions ([Reactions](#reactions)) and
+  the GIF links of its text ([GIFs](#gifs)). No editing and no deletion. `seq` (a decimal string) orders the messages of the instance; the history is read by pages
   before a `seq`.
 - **Unread.** Each member of a conversation keeps the last `seq` they read. `unread` counts the messages after
   it that someone else wrote (a webhook counts as someone else); `mentioned` is true when one of them mentions
@@ -43,6 +44,8 @@ migration `0074_chat` (new tables only).
   "code": "chat_admin_required" }` otherwise. The instance admin routes (`/api/admin/chat/*`) need `is_admin`.
 - Personal API tokens reach no chat route (none is in the allowlist, specs/api/api-tokens.md), except
   [chat.webhookIngress](#chatwebhookingress), which a token does not authenticate: its URL does.
+- Files, reactions, search and the GIF proxy follow the same rules: every query is bounded by the caller's
+  organisation and membership, read on each request; what is not theirs is `404 chat_not_found`.
 - Chat is a module of its own (`apps/api/src/chat/`): it never calls the mail engine, and the engine never calls
   it. A chat error answers the chat request and goes no further.
 - Removing a user from an organisation removes them from its conversations (their messages stay, with their
@@ -53,12 +56,30 @@ migration `0074_chat` (new tables only).
 
 - `ChatOrg`: `{ id, name }`.
 - `ChatMember`: `{ id, username, displayName: string | null, role: "admin" | "member", online: boolean }`.
-  `online`: the user holds an open `/ws` socket on this process.
+  `online`: the user holds an open `/ws` socket on this process and does not appear offline
+  ([chat-presence.md](chat-presence.md)).
 - `ChatConversation`: `{ id, kind: "team" | "direct", name, peer: ChatMember | null, unread, mentioned,
-  lastMessageAt: ISO | null, lastReadSeq }`. `name` is the team's name, or for a direct message the other
-  member's display name (else username); `peer` is that member (null for a team).
+  lastMessageAt: ISO | null, lastReadSeq, lastMessage: ChatLastMessage | null }`. `name` is the team's name, or
+  for a direct message the other member's display name (else username); `peer` is that member (null for a team).
+  `lastMessage` is null while the conversation has no message.
+- `ChatLastMessage`: `{ seq, authorId: uuid | null, authorName, excerpt, createdAt }`. `authorName` is the
+  author's name as stored on the message (a webhook's name for a webhook). `excerpt`: the text on one line
+  (white space runs become one space), cut to 140 characters on a grapheme boundary with `…`; a message with no
+  text says its first file, `📎 <filename>` (an image GIF file or a message that is only a GIF link: `GIF`), with
+  ` (+N)` when more files follow. Read in the same query as the list (no query per conversation).
 - `ChatMessage`: `{ id, seq, conversationId, authorId: uuid | null, authorName, webhookId: uuid | null,
-  webhook: boolean, text, card: ChatCard | null, mentions: uuid[], createdAt }`.
+  webhook: boolean, text, card: ChatCard | null, mentions: uuid[], createdAt, attachments: ChatAttachment[],
+  reactions: ChatReaction[], gifs: ChatGifLink[] }`.
+- `ChatAttachment`: `{ id, filename, contentType, size, width: number | null, height: number | null, inline:
+  boolean, url }`. `url` is [chat.getAttachment](#chatgetattachment)'s path. `inline` is true for a PNG, JPEG,
+  GIF or WebP recognized by its first bytes (then `contentType` is that type, and `width`/`height` its size in
+  pixels when readable): the web shows it, a GIF animated. Any other file is a download (`inline: false`,
+  `width`/`height` null).
+- `ChatReaction`: `{ emoji, count, me }`: how many members put this emoji on the message and whether the caller
+  is one of them. In the order the emoji was first put on the message.
+- `ChatGifLink`: `{ url, src }`: a GIF link of a known host in the text (`url` as written) and the path that
+  shows it through the server ([chat.gifMedia](#chatgifmedia)).
+- `ChatGif`: `{ id, title, url, src, previewSrc, width, height }`: a result of [chat.gifSearch](#chatgifsearch).
 - `ChatCard`: `{ title: string | null, status: "ok" | "warn" | "bad" | null, fields: { label, value }[] }`.
 - `ChatTeam`: `{ id, name, memberIds: uuid[] }`.
 - `ChatWebhook`: `{ id, name, createdAt, lastUsedAt: ISO | null, createdBy: string | null }` (the creator's
@@ -69,8 +90,13 @@ Every route below needs a session (`401` otherwise) unless it says `auth: none`,
 
 ## chat.me
 
-`GET /api/chat/me`. 200 `{ "org": ChatOrg | null, "role": "admin" | "member" | null, "userId" }`. Never a 404:
-this is how the web decides whether to show the chat.
+`GET /api/chat/me`. 200 `{ "org": ChatOrg | null, "role": "admin" | "member" | null, "userId", "unreadTotal": number, "features": {
+"gifs": boolean, "maxAttachmentBytes": number } }`. Never a 404: this is how the web decides whether to show the
+chat. `features.gifs` is true when GIF search is set up on the server (`GIPHY_API_KEY`);
+`maxAttachmentBytes` is the largest file ([Files](#files)). `unreadTotal`: the sum of `unread` over the
+conversations [chat.conversations](#chatconversations) lists (a direct message whose other member left the
+organisation is not counted, as it is not listed), read in one query; 0 outside an organisation. It is not in any WebSocket event:
+on a `chat` event `message` or `read`, the apps read `chat.me` again (or add up the conversations they hold).
 
 ## chat.members
 
@@ -129,8 +155,13 @@ the pair, creating it the first time (both become members; both get a `conversat
 
 ## chat.send
 
-`POST /api/chat/conversations/:id/messages`. Body `{ "text": string }` (1 to 4000 characters once trimmed;
-`400 { "error": "Invalid body: text: ..." }` otherwise). 201 `{ "message": ChatMessage }`. The sender's read
+`POST /api/chat/conversations/:id/messages`. Body `{ "text"?: string, "attachmentIds"?: uuid[] }`. `text`: up to
+4000 characters once trimmed, may be empty or left out when `attachmentIds` names a file; `400 { "error":
+"Invalid body: text: ..." }` otherwise. `attachmentIds` (0 to 10): files the caller uploaded to this
+conversation ([chat.uploadAttachment](#chatuploadattachment)) and has not sent yet; any other id (another
+conversation, another uploader, already sent, unknown) is `400 { "error": "Unknown attachment", "code":
+"chat_attachment_invalid" }` and nothing is stored. 201 `{ "message": ChatMessage }`, its files in the order
+given. The sender's read
 mark moves to it. Each member gets a `chat` event `message`.
 In a direct message whose other member left the organisation, `409 { "error": "The other person is no longer in
 this conversation", "code": "chat_direct_closed" }` and nothing is stored.
@@ -140,6 +171,134 @@ this conversation", "code": "chat_direct_closed" }` and nothing is stored.
 `POST /api/chat/conversations/:id/read`. Body `{ "seq": string (digits) }`. Moves the caller's read mark
 forward to `seq` (never back, never past the last message). 200 `{ "ok": true }`; the caller's other tabs get a
 `chat` event `read`.
+
+## Files
+
+A file is uploaded first ([chat.uploadAttachment](#chatuploadattachment)), then sent with a message
+([chat.send](#chatsend), `attachmentIds`). Until it is sent only its uploader sees it, and may delete it
+([chat.deleteAttachment](#chatdeleteattachment)); a file never sent is deleted 24 hours after its upload. A sent
+file stays with its message (deleting the team deletes it; its uploader leaving or being deleted does not).
+
+- Largest file: `CHAT_ATTACHMENT_MAX_BYTES` bytes (default 26214400, 25 MB; at most 104857600).
+- Unsent files of one user: at most 4 times that in all, else `413` with `code: "chat_attachment_storage_full"`.
+- 60 uploads per user per minute, else `429 { "error": "Too many uploads. Try again in a minute.", "code":
+  "rate_limited" }` with `Retry-After`.
+- The type is read from the first bytes, never trusted from the client: a PNG, JPEG, GIF or WebP is stored as
+  that type with its size in pixels (`inline: true`). Anything else keeps the declared type (`application/
+  octet-stream` when it is not a plain `type/subtype`) and is served as a download only; a type a browser would
+  run or apply (HTML, XML, SVG, JavaScript, CSS, ...) is served as `application/octet-stream`.
+- Files are stored in Postgres (`chat_attachments`), like the compose uploads (`mail_attachment_uploads`).
+
+## chat.uploadAttachment
+
+`POST /api/chat/conversations/:id/attachments`. The raw file is the body, its type in `Content-Type`, its name in
+`X-Filename` (`encodeURIComponent`, at most 200 characters decoded, no `/`, `\` or control character: `400 {
+"error": "Invalid attachment filename" }`). An empty body is `415 { "error": "The file is empty" }`; a larger
+one than the limit `413 { "error": "File too large", "code": "chat_attachment_too_large", "maxBytes" }` (the body
+is not read past the limit). In a direct message whose other member left, `409 chat_direct_closed`.
+
+201 `{ "attachment": ChatAttachment }`.
+
+## chat.deleteAttachment
+
+`DELETE /api/chat/conversations/:id/attachments/:attachmentId`. Deletes a file the caller uploaded and has not
+sent. 200 `{ "ok": true }`; a sent file, someone else's or an unknown one is `404 chat_not_found`.
+
+## chat.getAttachment
+
+`GET /api/chat/conversations/:id/attachments/:attachmentId`. The file's bytes, for a member of the conversation
+(and, while unsent, for its uploader only); anyone else gets `404 chat_not_found`, as for an unknown id.
+
+- An `inline` image is served under its sniffed type with `Content-Disposition: inline; filename=...`.
+- Any other file: `Content-Disposition: attachment; filename=...` and the type above, never shown in the page.
+- Always `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox; default-src 'none'`,
+  `Cross-Origin-Resource-Policy: same-origin`, `Cache-Control: private, max-age=86400`.
+
+## Reactions
+
+A member of the conversation puts an emoji on a message, or takes theirs off. One emoji is one grapheme of
+emoji characters (modifiers, joiners, keycaps and flags included, at most 32 UTF-16 units; anything else is
+`400`). A user may put up to 20 different emoji on one message, and a message carries up to 50 different emoji:
+past that `409 { "error": "Too many reactions", "code": "chat_reaction_limit" }`. Reactions go with their user
+(deleted user); a member who leaves the conversation keeps theirs on the messages. Every member of the
+conversation gets a `chat` event `reaction` with the message's reactions as they see them.
+
+## chat.addReaction
+
+`PUT /api/chat/conversations/:id/messages/:messageId/reactions/:emoji` (`emoji` URL-encoded). Idempotent: putting
+an emoji already there changes nothing (and sends no event). 200 `{ "reactions": ChatReaction[] }`. A message
+not of this conversation is `404 chat_not_found`.
+
+## chat.removeReaction
+
+`DELETE /api/chat/conversations/:id/messages/:messageId/reactions/:emoji`. Takes the caller's emoji off; none
+there is fine. 200 `{ "reactions": ChatReaction[] }`.
+
+## chat.search
+
+`GET /api/chat/search?q=<text>&conversationId=<uuid>&before=<seq>&limit=20`. Finds the messages whose text holds
+`q` (2 to 200 characters once trimmed, case-insensitive substring; `%`, `_` and `\` are plain characters) in the
+conversations the caller is a member of now, or in one of them (`conversationId`: one they are not a member of
+is `404 chat_not_found`). Newest first; `before` pages to older ones, `limit` 1 to 50 (default 20). 200 `{
+"messages": ChatMessage[], "hasMore": boolean }`. 30 searches per user per minute, else `429 rate_limited`.
+Postgres full-text search is not used (the mail search does not use it either): an `ILIKE` bounded by the
+caller's conversations.
+
+## GIFs
+
+- A GIF stored as a file ([Files](#files)) is an `inline` attachment of type `image/gif`: the web shows it
+  animated.
+- A link in the text to a GIF or WebP of a known host (`https://media.giphy.com`, `media0` to `media4.giphy.com`,
+  `i.giphy.com`, `media.tenor.com`, `c.tenor.com`; path ending `.gif` or `.webp`; at most 4 per message) is
+  listed in the message's `gifs` with a `src` on the server's proxy. The web shows `src`, never the link itself,
+  so the host never sees the reader.
+- GIF search uses Giphy through the server ([chat.gifSearch](#chatgifsearch)), only when `GIPHY_API_KEY` is set
+  (`features.gifs`). A picked GIF is sent as a message whose text is its `url`.
+- The server calls Giphy and the GIF hosts itself, through the outbound guard (https only, public addresses
+  only): no cookie, no referrer, no client address (`X-Forwarded-For`, `Forwarded`, `X-Real-IP` are never sent),
+  no user id; Giphy's `random_id` is not used. The key never reaches the browser or a log.
+
+## chat.gifSearch
+
+`GET /api/chat/gifs?q=<text>&offset=0&limit=24`. `q` up to 100 characters (empty or missing: Giphy's trending
+GIFs), `offset` 0 to 4999, `limit` 1 to 50 (default 24). Needs an organisation (`404 chat_not_found`
+otherwise). Without `GIPHY_API_KEY`, `404 { "error": "GIF search is not set up", "code": "chat_gifs_disabled"
+}`. 30 searches per user per minute, else `429 rate_limited`. Giphy failing or slow (8 s) is `502 { "error":
+"GIF search failed", "code": "chat_gifs_unavailable" }`. Rating `g`.
+
+200 `{ "gifs": ChatGif[], "nextOffset": number | null }`. `url` is the GIF's address on its host (no query);
+`src` (the GIF) and `previewSrc` (a smaller one) are [chat.gifMedia](#chatgifmedia) paths; `width` and `height`
+are those of `src`.
+
+## chat.gifMedia
+
+`GET /api/chat/gifs/media?u=<url>`. Fetches `u`, a GIF or WebP URL of a known host ([GIFs](#gifs); the query of
+`u` is dropped), and answers its bytes. Needs an organisation (`404 chat_not_found` otherwise), works with or
+without `GIPHY_API_KEY`. Any other URL is `400 { "error": "Not a GIF link" }`. Up to 15 MB (`413`), only a GIF
+or WebP recognized by its first bytes (`415`), upstream errors `502 { "code": "chat_gifs_unavailable" }`, a
+missing one `404`. 120 fetches per user per minute (`429 rate_limited`), 6 at once. Served with
+`Cache-Control: private, max-age=86400`, `nosniff`, `Content-Security-Policy: sandbox; default-src 'none'`,
+`Referrer-Policy: no-referrer`.
+
+## Push notifications
+
+A chat message is pushed to the user's native app installs through the push relay, like new mail
+([push.md#chat-message](push.md#chat-message): same encryption, RFC 8291 and the post-quantum layer, same
+device table), only to the installs that declared the feature `chat` at registration. For each member of the
+conversation, in this order:
+
+1. Never to the author of the message (a webhook message has no author: every member is a candidate).
+2. Not while the member holds an open `/ws` socket (on this process): the web shows it.
+3. Not while the member is in do-not-disturb (chat presence, `specs/api/chat-presence.md`; without it,
+   nobody is).
+4. During the member's quiet hours (`quietHours` of the preferences, as for mail), only a message that mentions
+   them.
+5. At most one push per conversation and member every 10 seconds; a message in that window is not pushed
+   (the newest one shows when the app opens the conversation). The push's `key` is the conversation id, so the
+   phone replaces the previous notification of that conversation.
+
+A push never delays or fails the send: it runs after the answer, and an error is logged with the conversation
+and user ids only. `PUSH_DISABLED` stops it like every push.
 
 ## Incoming webhooks
 
@@ -241,17 +400,21 @@ One event, `chat` ([ws.md](../ws.md#chat)), sent per user like every other; the 
 - `message`: `{ "type": "chat", "kind": "message", "conversationId", "message": ChatMessage }`, to every member
   of the conversation (the sender's tabs too).
 - `read`: `{ "type": "chat", "kind": "read", "conversationId", "seq" }`, to the reader's sockets.
+- `reaction`: `{ "type": "chat", "kind": "reaction", "conversationId", "messageId", "reactions": ChatReaction[] }`,
+  to every member of the conversation, each with their own `me`, when a reaction was put or taken off.
 - `conversations`: `{ "type": "chat", "kind": "conversations" }`: the list of conversations or the
   organisation changed; read `chat.me` and `chat.conversations` again.
 - `profile`: `{ "type": "chat", "kind": "profile", "userId" }`: the name or chat photo of a member changed
   ([chat-profile.md](chat-profile.md#websocket)).
+- `presence`: `{ "type": "chat", "kind": "presence", "presence": ChatPresence }`: what a member shows changed
+  ([chat-presence.md](chat-presence.md#websocket)).
 
 On a reconnect the web reads `chat.conversations` and the open conversation's last page again.
 
-## v2
+## Later
 
-Not in v1: mobile apps, files, reactions, editing and deleting messages, threads, typing indicators, search
-in messages, several organisations per user, backup of the chat, push notifications to phones, outgoing
-webhooks.
+Not in v1 nor v2: mobile apps, editing and deleting messages, threads, typing indicators, several organisations
+per user, backup of the chat (files and reactions included), push notifications to phones, outgoing webhooks,
+GIF search through another provider than Giphy.
 
-Source: none in the old backend (new feature, asked by Noé, 2026-12-17).
+Source: none in the old backend (new feature, asked by Noé, 2026-12-17; v2 the same day).

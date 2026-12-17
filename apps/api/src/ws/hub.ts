@@ -61,6 +61,9 @@ export type WsHubOptions = {
   onSend?: (userId: string, event: WsServerEvent) => void;
 };
 
+/** A user's first socket on this process opened (`online` true), or their last one closed (false). */
+export type PresenceListener = (userId: string, online: boolean) => void;
+
 /** A device a token proves: who it acts for and the epoch it signed in under. */
 export type WsDevice = { id: string; userId: string; epoch: number };
 
@@ -114,6 +117,7 @@ export class WsHub {
   private readonly coalescer: FolderCountsCoalescer;
   private unsubscribe: (() => void) | null = null;
   private recheckTimer: NodeJS.Timeout | null = null;
+  private readonly presenceListeners = new Set<PresenceListener>();
 
   constructor(opts: WsHubOptions) {
     this.opts = opts;
@@ -246,6 +250,32 @@ export class WsHub {
     return false;
   }
 
+  /** The users holding an open socket on this process (the chat's presence job). */
+  onlineUsers(): string[] {
+    const ids = new Set<string>();
+    for (const c of this.clients) if (c.ws.readyState === c.ws.OPEN) ids.add(c.userId);
+    return [...ids];
+  }
+
+  /**
+   * Told when a user's first socket on this process is accepted (`true`) and when their last one closes
+   * (`false`). A listener that throws is logged and the others still run. Returns the unsubscribe.
+   */
+  onPresence(listener: PresenceListener): () => void {
+    this.presenceListeners.add(listener);
+    return () => this.presenceListeners.delete(listener);
+  }
+
+  private presenceChanged(userId: string, online: boolean): void {
+    for (const listener of this.presenceListeners) {
+      try {
+        listener(userId, online);
+      } catch (err) {
+        this.opts.log.error({ err }, 'websocket presence listener failed');
+      }
+    }
+  }
+
   /** Logout (`Unauthorized`) or lock (`Locked`): the sockets of one session, on the next tick. */
   closeSession(sessionId: string, reason: 'Unauthorized' | 'Locked'): void {
     setImmediate(() => {
@@ -357,8 +387,12 @@ export class WsHub {
     const client: Client = deviceId
       ? { ws, userId, sessionId, deviceId, seenAt: now }
       : { ws, userId, sessionId, seenAt: now };
+    const first = !this.isOnline(userId);
     this.clients.add(client);
-    ws.on('close', () => this.clients.delete(client));
+    ws.on('close', () => {
+      this.clients.delete(client);
+      if (!this.isOnline(userId)) this.presenceChanged(userId, false);
+    });
     ws.send(JSON.stringify({ type: 'connected' }));
     // Attached only now, so frames sent during the lookup or to a refused socket are never parsed.
     ws.on('message', (raw, isBinary) => {
@@ -371,6 +405,7 @@ export class WsHub {
         // anything that is not JSON is ignored
       }
     });
+    if (first) this.presenceChanged(userId, true);
     this.opts.onConnect?.(userId).catch((err: unknown) => log.error({ err }, 'account reconnect failed'));
   }
 

@@ -5,7 +5,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.selfhostr.plimail.api.models.AuthDevice
 import io.selfhostr.plimail.api.models.AuthSession
@@ -129,6 +132,36 @@ class SettingsScreenshotTest {
             LockSettingsUiState(lock = io.selfhostr.plimail.core.auth.LockSettings(hasPin = true, autoLockMinutes = 30, biometric = true), biometricAvailable = true),
             object : LockSettingsActions {},
         )
+    }
+
+    @Test
+    fun lockWidgetsHidden() = shot("lock_widgets_hidden") {
+        LockSettingsScreen(
+            LockSettingsUiState(lock = io.selfhostr.plimail.core.auth.LockSettings(hasPin = true, autoLockMinutes = 5), widgetsHideContent = true),
+            object : LockSettingsActions {},
+        )
+    }
+
+    @Test
+    fun lockWidgetsToggleSendsTheChoice() {
+        val sent = mutableListOf<Boolean>()
+        var hidden by mutableStateOf(false)
+        compose.setContent {
+            PlimailTheme {
+                LockSettingsScreen(
+                    LockSettingsUiState(widgetsHideContent = hidden),
+                    object : LockSettingsActions {
+                        override fun setWidgetsHideContent(hides: Boolean) {
+                            sent += hides
+                            hidden = hides
+                        }
+                    },
+                )
+            }
+        }
+        compose.onNodeWithText("Masquer le contenu des widgets").performScrollTo().performClick()
+        compose.onNodeWithText("Masquer le contenu des widgets").performClick()
+        org.junit.Assert.assertEquals(listOf(true, false), sent)
     }
 
     @Test

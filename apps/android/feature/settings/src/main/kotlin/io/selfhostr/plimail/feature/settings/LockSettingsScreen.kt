@@ -46,6 +46,7 @@ interface LockSettingsActions {
     fun currentPin(v: String) {}
     fun savePin() {}
     fun removePin() {}
+    fun setWidgetsHideContent(hides: Boolean) {}
 }
 
 @Composable
@@ -65,6 +66,7 @@ fun LockSettingsRoute(onBack: () -> Unit, viewModel: LockSettingsViewModel = hil
             override fun currentPin(v: String) = viewModel.currentPin(v)
             override fun savePin() = viewModel.savePin()
             override fun removePin() = viewModel.removePin()
+            override fun setWidgetsHideContent(hides: Boolean) = viewModel.setWidgetsHideContent(hides)
         },
     )
 }
@@ -72,8 +74,10 @@ fun LockSettingsRoute(onBack: () -> Unit, viewModel: LockSettingsViewModel = hil
 /**
  * iOS LockSettingsView: « Verrouiller après » in a card, then « Code PIN »: the new code and the current one typed
  * in the page, « Enregistrer le code » and « Supprimer le code ». The fingerprint or face row is Android's: iOS
- * offers Face ID on the lock screen by itself, Android needs a Keystore key made here first. No Widgets section
- * yet: iOS's « masquer le contenu des widgets » is not ported, so the agenda widgets show their events while locked.
+ * offers Face ID on the lock screen by itself, Android needs a Keystore key made here first. Then « Widgets », as
+ * on iOS: « Masquer le contenu des widgets », off by default and independent of the PIN; on, the agenda widgets
+ * show « Contenu masqué » instead of the events. The footnote is Android's: only the agenda has widgets here, and
+ * Android has no setting to hide them on the lock screen.
  */
 @Composable
 fun LockSettingsScreen(state: LockSettingsUiState, actions: LockSettingsActions) {
@@ -120,6 +124,15 @@ fun LockSettingsScreen(state: LockSettingsUiState, actions: LockSettingsActions)
             }
             Footnote(stringResource(R.string.settings_lock_biometric_note))
         }
+        PageLabel(stringResource(R.string.settings_lock_widgets))
+        IosCard {
+            Box(Modifier.testTag("hideWidgetContentToggle")) {
+                ToggleRow(stringResource(R.string.settings_lock_widgets_hide), state.widgetsHideContent, line = false) {
+                    actions.setWidgetsHideContent(it)
+                }
+            }
+        }
+        Footnote(stringResource(R.string.settings_lock_widgets_note))
     }
 }
 

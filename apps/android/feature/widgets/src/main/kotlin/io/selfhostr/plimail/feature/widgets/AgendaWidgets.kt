@@ -30,16 +30,20 @@ import dagger.hilt.components.SingletonComponent
 import io.selfhostr.plimail.api.endpoints.CalendarApi
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.SessionRepository
+import io.selfhostr.plimail.core.auth.WidgetPrivacy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
 // The home screen widgets: the agenda only, "Aujourd'hui" and "Semaine", as on iOS. They draw what
 // AgendaWidgetWorker last read from the server into AgendaWidgetStore, and nothing else: no network and no
-// credential in a widget. A tap opens the app on the Agenda ([EXTRA_OPEN_AGENDA]).
+// credential in a widget. A tap opens the app on the Agenda ([EXTRA_OPEN_AGENDA]). With « Masquer le contenu des
+// widgets » ([WidgetPrivacy]) they show « Contenu masqué » instead of the events.
 
 /** The extra of the intent a widget opens the app with: the app shows the Agenda tab. */
 const val EXTRA_OPEN_AGENDA = "io.selfhostr.plimail.extra.OPEN_AGENDA"
@@ -60,13 +64,15 @@ abstract class AgendaWidget(private val face: AgendaFace) : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
         val store = AgendaWidgetStore(context)
+        val privacy = EntryPointAccessors.fromApplication(context, AgendaWidgetEntryPoint::class.java).widgetPrivacy()
         val open = openAgenda(context)
         provideContent {
-            val states = remember { store.states(appWidgetId) }
-            val state by states.collectAsState(store.state(appWidgetId))
+            val states = remember { store.states(appWidgetId).combine(privacy.hidesContent) { s, h -> s to h } }
+            val drawn by states.collectAsState(store.state(appWidgetId) to privacy.hidesContent.value)
+            val (state, hidden) = drawn
             // Drawn again at each change of the store, the worker's runs included: the time moves on.
-            val now = remember(state) { System.currentTimeMillis() }
-            AgendaWidgetContent(face, state, now, ZoneId.systemDefault(), open)
+            val now = remember(drawn) { System.currentTimeMillis() }
+            AgendaWidgetContent(face, state, now, ZoneId.systemDefault(), open, hidden)
         }
     }
 
@@ -112,6 +118,7 @@ class WeekWidgetReceiver : AgendaWidgetReceiver() {
 interface AgendaWidgetEntryPoint {
     fun calendarApi(): CalendarApi
     fun sessions(): SessionRepository
+    fun widgetPrivacy(): WidgetPrivacy
 }
 
 /** When the widgets read the server: every 30 minutes while one is on the home screen, and when the app asks. */
@@ -162,10 +169,19 @@ object AgendaWidgets {
 
     /**
      * Follows the session for the whole app: signed out, nothing of the account stays on the home screen; signed
-     * in, the widgets read the server. Called once by the application.
+     * in, the widgets read the server. And « Masquer le contenu des widgets »: hidden at once from the snapshot
+     * already there, shown again after a fresh read (as iOS's `hidesContentChanged`). Called once by the application.
      */
     fun follow(context: Context, auth: StateFlow<AuthState>, scope: CoroutineScope) {
         val app = context.applicationContext
+        val privacy = EntryPointAccessors.fromApplication(app, AgendaWidgetEntryPoint::class.java).widgetPrivacy()
+        scope.launch {
+            privacy.hidesContent.drop(1).collect { hides ->
+                if (!hasWidgets(app)) return@collect
+                drawAll(app)
+                if (!hides) refresh(app)
+            }
+        }
         scope.launch {
             auth.distinctUntilChangedBy { it::class }.collect { state ->
                 when (state) {

@@ -1,6 +1,9 @@
 package io.selfhostr.plimail.feature.widgets
 
+import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
@@ -18,6 +21,8 @@ import androidx.glance.appwidget.GlanceRemoteViews
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -83,11 +88,14 @@ class AgendaWidgetScreenshotTest {
     private val small = DpSize(170.dp, 170.dp)
     private val medium = DpSize(350.dp, 170.dp)
 
-    private fun widget(name: String, face: AgendaFace, size: DpSize, state: AgendaWidgetStore.State) {
-        val context = RuntimeEnvironment.getApplication()
-        val views = runBlocking {
-            GlanceRemoteViews().compose(context, size) { AgendaWidgetContent(face, state, now, zone, open = null) }.remoteViews
-        }
+    private fun remoteViews(face: AgendaFace, size: DpSize, state: AgendaWidgetStore.State, hidden: Boolean = false) = runBlocking {
+        GlanceRemoteViews().compose(RuntimeEnvironment.getApplication(), size) {
+            AgendaWidgetContent(face, state, now, zone, open = null, hidden = hidden)
+        }.remoteViews
+    }
+
+    private fun widget(name: String, face: AgendaFace, size: DpSize, state: AgendaWidgetStore.State, hidden: Boolean = false) {
+        val views = remoteViews(face, size, state, hidden)
         val dark = isDark()
         compose.setContent {
             Box(Modifier.background(if (dark) Color(0xFF2B3440) else Color(0xFFB9C6D6)).padding(16.dp)) {
@@ -96,6 +104,18 @@ class AgendaWidgetScreenshotTest {
             }
         }
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/widget_${name}_${if (dark) "dark" else "light"}.png")
+    }
+
+    /** Every text of the widget, as the launcher would show it. */
+    private fun texts(face: AgendaFace, size: DpSize, state: AgendaWidgetStore.State, hidden: Boolean): List<String> {
+        val context = RuntimeEnvironment.getApplication()
+        val root = remoteViews(face, size, state, hidden).apply(context, FrameLayout(context))
+        fun walk(view: View): List<String> = when (view) {
+            is TextView -> listOf(view.text.toString())
+            is ViewGroup -> (0 until view.childCount).flatMap { walk(view.getChildAt(it)) }
+            else -> emptyList()
+        }
+        return walk(root)
     }
 
     private val ready = AgendaWidgetStore.State(snapshot, AgendaFilter.Everything, now)
@@ -136,6 +156,38 @@ class AgendaWidgetScreenshotTest {
 
     @Test
     fun signedOut() = widget("today_small_signed_out", AgendaFace.Today, small, ready.copy(snapshot = null))
+
+    // « Masquer le contenu des widgets »: no title, no time, no date, only « Contenu masqué » (iOS NoticeView.hidden).
+
+    @Test
+    fun hiddenToday() = widget("today_medium_hidden", AgendaFace.Today, medium, ready, hidden = true)
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun hiddenTodayDark() = widget("today_medium_hidden", AgendaFace.Today, medium, ready, hidden = true)
+
+    @Test
+    fun hiddenWeekSmall() = widget("week_small_hidden", AgendaFace.Week, small, ready, hidden = true)
+
+    @Test
+    fun hiddenShowsNoEvent() {
+        val titles = snapshot.events.orEmpty().map { it.title }.toSet()
+        for (face in AgendaFace.entries) {
+            for (size in listOf(small, medium)) {
+                val shown = texts(face, size, ready, hidden = false)
+                assertTrue("$face $size shows its events", shown.any { it in titles })
+                val hidden = texts(face, size, ready, hidden = true)
+                assertTrue("$face $size: $hidden", "Contenu masqué" in hidden)
+                assertFalse("$face $size: $hidden", hidden.any { text -> titles.any { it in text } })
+            }
+        }
+    }
+
+    @Test
+    fun hiddenSignedOutAsksToSignIn() {
+        val texts = texts(AgendaFace.Today, small, ready.copy(snapshot = null), hidden = true)
+        assertTrue(texts.toString(), "Ouvrez Plimail" in texts)
+    }
 
     private fun configuration(name: String) {
         val dark = isDark()

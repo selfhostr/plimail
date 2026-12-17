@@ -4,6 +4,8 @@ import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.InMemoryLockPrefs
 import io.selfhostr.plimail.core.auth.InMemorySessionStore
+import io.selfhostr.plimail.core.auth.InMemoryWidgetPrivacyPrefs
+import io.selfhostr.plimail.core.auth.WidgetPrivacy
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.auth.StoredSession
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
@@ -35,6 +37,25 @@ class LockSettingsTest {
     fun close() = mock.close()
 
     private fun lockPage() = LockSettingsViewModel(appLock) { true }
+
+    @Test
+    fun `masquer le contenu des widgets is off by default, kept, and independent of the PIN`() = runTest {
+        val kept = InMemoryWidgetPrivacyPrefs()
+        val privacy = WidgetPrivacy(kept)
+        val vm = LockSettingsViewModel(appLock, privacy) { true }
+        assertFalse(vm.state.value.widgetsHideContent)
+        assertFalse(appLock.settings.value.hasPin)
+        vm.setWidgetsHideContent(true)
+        assertTrue(vm.state.until { it.widgetsHideContent }.widgetsHideContent)
+        assertTrue(kept.hidesContent)
+        assertTrue(privacy.hidesContent.value)
+        // Read again at the next start of the app.
+        assertTrue(WidgetPrivacy(kept).hidesContent.value)
+        vm.setWidgetsHideContent(false)
+        assertFalse(vm.state.until { !it.widgetsHideContent }.widgetsHideContent)
+        assertFalse(kept.hidesContent)
+        assertTrue(routes.requests.isEmpty())
+    }
 
     @Test
     fun `the PIN typed in the page is checked before it is sent`() = runTest {

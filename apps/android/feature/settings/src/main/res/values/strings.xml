@@ -252,6 +252,9 @@
     <string name="settings_lock_after">Verrouiller après</string>
     <string name="settings_lock_biometric">Empreinte ou visage</string>
     <string name="settings_lock_biometric_note">Déverrouiller sans saisir le code PIN, sur ce téléphone.</string>
+    <string name="settings_lock_widgets">Widgets</string>
+    <string name="settings_lock_widgets_hide">Masquer le contenu des widgets</string>
+    <string name="settings_lock_widgets_note">Les widgets de l’agenda n’affichent alors plus aucun événement, seulement « Contenu masqué ».</string>
     <string name="settings_pin_new_prompt">Nouveau code (4 à 6 chiffres)</string>
     <string name="settings_pin_current_prompt">Code actuel, s’il y en a un</string>
     <string name="settings_pin_save">Enregistrer le code</string>

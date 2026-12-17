@@ -35,12 +35,14 @@ struct RootView: View {
         Group {
             switch model.screen {
             case .launching:
-                VStack(spacing: 20) {
-                    PlimailMark()
-                    ProgressView().tint(Color.ink2)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.canvas.ignoresSafeArea())
+                // The mark sits at the middle of the screen, as in the launch screen (Info.plist); the spinner hangs below it.
+                PlimailMark(size: 104, radius: 26)
+                    .overlay(alignment: .bottom) {
+                        ProgressView().tint(Color.ink2).offset(y: 44)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.canvas)
+                    .ignoresSafeArea()
             case .server:
                 ServerView()
             case .signIn:

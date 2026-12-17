@@ -280,6 +280,7 @@ export const part2: Pick<
   },
   thread: {
     hiddenOlder: (n: number) => (n === 1 ? '1 ältere Nachricht' : `${n} ältere Nachrichten`),
+    forward: 'Unterhaltung weiterleiten',
     hiddenNewer: (n: number) => (n === 1 ? '1 neuere Nachricht' : `${n} neuere Nachrichten`),
     older: (n: number) =>
       n === 1 ? '1 ältere Nachricht der Unterhaltung' : `${n} ältere Nachrichten der Unterhaltung`,

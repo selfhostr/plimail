@@ -12,7 +12,7 @@ import type {
   ThreadMessage,
 } from '@plimail/contract';
 import type { z } from 'zod';
-import { conversationMails } from './conversationFixtures.ts';
+import { clientMails, conversationMails } from './conversationFixtures.ts';
 import { accounts, id } from './fixtures.ts';
 import { previewMails } from './previewFixtures.ts';
 import { safetyMails } from './safetyFixtures.ts';
@@ -232,6 +232,7 @@ export const mails: Mail[] = [
   },
   ...previewMails,
   ...conversationMails,
+  ...clientMails,
 ];
 
 function single(

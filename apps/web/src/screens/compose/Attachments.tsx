@@ -70,7 +70,7 @@ export function Attachments(props: {
   onRetry: (id: string) => void;
   /** Files just read, whose check mark still shows. */
   justAdded: ReadonlySet<string>;
-  onRemoveForwarded: (part: string) => void;
+  onRemoveForwarded: (file: ForwardedFile) => void;
 }) {
   const { files, uploads, forwarded, usedBytes } = props;
   if (files.length + uploads.length + forwarded.length === 0) return null;
@@ -80,7 +80,7 @@ export function Attachments(props: {
         {forwarded.map((f) => {
           const name = f.filename ?? f.part;
           return (
-            <li key={`fwd-${f.part}`} className={s.file} title={tc.forwarded}>
+            <li key={`fwd-${f.messageId}-${f.part}`} className={s.file} title={tc.forwarded}>
               <FileIcon filename={name} type="" size={20} />
               {name}
               {f.size ? <span className={s.fileSize}>{formatSize(f.size)}</span> : null}
@@ -88,7 +88,7 @@ export function Attachments(props: {
                 type="button"
                 className={s.fileX}
                 aria-label={t.composer.removeAttachment(name)}
-                onClick={() => props.onRemoveForwarded(f.part)}
+                onClick={() => props.onRemoveForwarded(f)}
               >
                 <IconChipClose />
               </button>

@@ -301,6 +301,43 @@ function Card({ id, children }: { id: string; children: ReactNode }) {
   );
 }
 
+/** Reply, Reply all and Forward of one mail: each mail of a conversation has its own, acting on that mail alone. */
+function ReplyMenu({ messageId }: { messageId: string }) {
+  const m = t.messages;
+  return (
+    <MenuTrigger>
+      <Button className={s.replyButton} icon={<IconReply />} aria-label={m.reply}>
+        <IconChevronDown size="sm" />
+      </Button>
+      <Popover placement="bottom end" className={p.popover}>
+        <Menu
+          className={p.menu}
+          aria-label={m.reply}
+          onAction={(key) =>
+            openCompose({
+              mode: key === 'replyAll' ? 'replyAll' : key === 'forward' ? 'forward' : 'reply',
+              messageId,
+            })
+          }
+        >
+          <MenuItem id="reply" className={p.item}>
+            <MenuIcon name="reply" />
+            {m.reply}
+          </MenuItem>
+          <MenuItem id="replyAll" className={p.item}>
+            <MenuIcon name="replyAll" />
+            {m.replyAll}
+          </MenuItem>
+          <MenuItem id="forward" className={p.item}>
+            <MenuIcon name="forward" />
+            {m.forward}
+          </MenuItem>
+        </Menu>
+      </Popover>
+    </MenuTrigger>
+  );
+}
+
 function Toolbar({
   detail,
   ai,
@@ -362,36 +399,7 @@ function Toolbar({
 
   return (
     <>
-      <MenuTrigger>
-        <Button className={s.replyButton} icon={<IconReply />} aria-label={m.reply}>
-          <IconChevronDown size="sm" />
-        </Button>
-        <Popover placement="bottom end" className={p.popover}>
-          <Menu
-            className={p.menu}
-            aria-label={m.reply}
-            onAction={(key) =>
-              openCompose({
-                mode: key === 'replyAll' ? 'replyAll' : key === 'forward' ? 'forward' : 'reply',
-                messageId: detail.id,
-              })
-            }
-          >
-            <MenuItem id="reply" className={p.item}>
-              <MenuIcon name="reply" />
-              {m.reply}
-            </MenuItem>
-            <MenuItem id="replyAll" className={p.item}>
-              <MenuIcon name="replyAll" />
-              {m.replyAll}
-            </MenuItem>
-            <MenuItem id="forward" className={p.item}>
-              <MenuIcon name="forward" />
-              {m.forward}
-            </MenuItem>
-          </Menu>
-        </Popover>
-      </MenuTrigger>
+      <ReplyMenu messageId={detail.id} />
       {ai}
       <IconButton aria-label={m.archive} icon={<IconArchive />} onPress={() => onArchive(entry)} />
       <IconButton aria-label={m.delete} icon={<IconTrash />} onPress={() => onDelete(entry)} />
@@ -551,6 +559,7 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
     />
   );
   const timeline = all.length > 1;
+  const newest = all[0] ?? detail;
   // A long conversation shows its farthest mail and the two nearest to the open one; the rest sits behind one row.
   const [expanded, setExpanded] = useState<{ newer: boolean; older: boolean }>({
     newer: false,
@@ -580,9 +589,27 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
 
   return (
     <article className={`${s.article} ${s.swapIn}`}>
-      <h2 className={s.subject}>
-        <Marked text={detail.subject?.trim() || t.messages.noSubject} />
-      </h2>
+      <div className={s.subjectRow}>
+        <h2 className={s.subject}>
+          <Marked text={detail.subject?.trim() || t.messages.noSubject} />
+        </h2>
+        {timeline ? (
+          <Button
+            className={s.forwardThread}
+            icon={<MenuIcon name="forward" />}
+            onPress={() =>
+              openCompose({
+                mode: 'forwardThread',
+                messageId: newest.id,
+                // The oldest first: the order they are quoted in.
+                thread: [...all].reverse().map((x) => x.id),
+              })
+            }
+          >
+            {t.thread.forward}
+          </Button>
+        ) : null}
+      </div>
       {detail.labels && detail.labels.length > 0 ? (
         <div className={s.labels}>
           <LabelChips ids={detail.labels} max={20} large />
@@ -669,7 +696,16 @@ function ThreadMessage(
 function OpenedMessage(props: Props & { m: ThreadMsg; onFold: () => void }) {
   const { m, actions } = props;
   useAutoRead(m, () => actions.setRead([entryOfDetail(m)], true));
-  return <MessageView {...props} m={m} primary={false} count={1} onFold={props.onFold} />;
+  return (
+    <MessageView
+      {...props}
+      m={m}
+      primary={false}
+      count={1}
+      onFold={props.onFold}
+      toolbar={<ReplyMenu messageId={m.id} />}
+    />
+  );
 }
 
 const NO_PGP: PgpPart = { signs: [], body: null };

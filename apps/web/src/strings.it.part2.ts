@@ -278,6 +278,7 @@ export const part2: Pick<
   },
   thread: {
     hiddenOlder: (n: number) => (n === 1 ? '1 messaggio precedente' : `${n} messaggi precedenti`),
+    forward: 'Inoltra la conversazione',
     hiddenNewer: (n: number) => (n === 1 ? '1 messaggio più recente' : `${n} messaggi più recenti`),
     older: (n: number) =>
       n === 1 ? '1 messaggio precedente della conversazione' : `${n} messaggi precedenti della conversazione`,

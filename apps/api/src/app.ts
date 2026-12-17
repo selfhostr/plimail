@@ -8,6 +8,7 @@ import {
   corsMiddleware,
   csrfGuard,
   errorHandler,
+  logAuthRefusals,
   notFound,
   requestIsSecure,
   screenLockGate,
@@ -60,6 +61,8 @@ export function createApp(deps: AppDeps, opts: CreateAppOptions = {}): Hono<AppE
       'push route',
     );
   });
+  // QR sign-in and device login: every refusal is logged, wherever in the chain it is decided.
+  app.use('/api/auth/*', logAuthRefusals(deps.log));
   // `/api` also takes a device token (`Authorization: Bearer`, the native apps) in place of the cookie.
   app.use('/api/*', sessionOrBearer(sessionMw));
   app.use('/oauth/*', sessionMw);

@@ -164,10 +164,24 @@ public struct MailPreferences: Sendable, Hashable {
     /// One row per conversation (`groupByConversation`); off, and absent from an old server: one row per mail.
     public var groupByConversation: Bool
     public var workingHours: WorkingHours
+    /// The reminder every event gets (`eventReminderMinutes`), in minutes before its start; 0 off.
+    public var eventReminderMinutes: Int
+
+    /// The choices of Réglages › Agenda › Rappel par défaut, as the server takes them.
+    public static let eventReminderChoices = [0, 5, 10, 15, 30, 60, 120, 1440]
+    /// What a user who never chose gets: an hour before.
+    public static let defaultEventReminderMinutes = 60
+
+    /// "Aucun", "15 min avant", "1 h avant", "1 jour avant".
+    public static func eventReminderLabel(_ minutes: Int) -> String {
+        minutes <= 0 ? "Aucun" : EventReminder.offsetLabel(minutes)
+    }
 
     public init(
-        timeFormat: TimeFormat = .auto, groupByConversation: Bool = false, workingHours: WorkingHours = .standard
+        timeFormat: TimeFormat = .auto, groupByConversation: Bool = false, workingHours: WorkingHours = .standard,
+        eventReminderMinutes: Int = MailPreferences.defaultEventReminderMinutes
     ) {
+        self.eventReminderMinutes = eventReminderMinutes
         self.timeFormat = timeFormat
         self.groupByConversation = groupByConversation
         self.workingHours = workingHours
@@ -265,7 +279,9 @@ extension PlimailClient {
                     groupByConversation: preferences.groupByConversation ?? false,
                     workingHours: preferences.workingHours.map {
                         WorkingHours(start: Int($0.start), end: Int($0.end))
-                    } ?? .standard)
+                    } ?? .standard,
+                    eventReminderMinutes: preferences.eventReminderMinutes.map(Int.init)
+                        ?? MailPreferences.defaultEventReminderMinutes)
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case let other: throw Self.rejection(other)
             }
@@ -288,6 +304,11 @@ extension PlimailClient {
     public func setWorkingHours(_ hours: WorkingHours) async throws {
         let value: [String: any Sendable] = ["start": hours.start, "end": hours.end]
         try await patchPreferences(["workingHours": value])
+    }
+
+    /// 0 turns the default reminder off; the server refuses a value that is not one of the choices.
+    public func setEventReminderMinutes(_ minutes: Int) async throws {
+        try await patchPreferences(["eventReminderMinutes": minutes])
     }
 
     public func setQuietHours(_ hours: QuietHours) async throws {

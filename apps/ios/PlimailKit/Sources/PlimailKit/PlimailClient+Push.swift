@@ -60,6 +60,13 @@ public struct RelayRegistration: Sendable, Codable, Equatable {
     }
 }
 
+/// The pushes this app can show beyond a new mail, declared at each registration: the instance sends an install only
+/// these (it would otherwise show one it cannot read as "Nouveau message"), and each registration replaces the list.
+public enum PushFeatures {
+    public static let calendarReminder = "calendar_reminder"
+    public static let supported = [calendarReminder]
+}
+
 extension PlimailClient {
     public func pushConfig() async throws -> PushConfig {
         try await signedIn {
@@ -79,11 +86,11 @@ extension PlimailClient {
     /// layer). Returns the install's id, to unregister it.
     public func registerPushDevice(
         endpoint: String, p256dh: String, auth: String, xwing: String? = nil, appVersion: String, locale: String,
-        previews: Bool
+        previews: Bool, features: [String] = PushFeatures.supported
     ) async throws -> String {
         let body = Components.Schemas.RegisterPushDeviceBody(
             platform: .ios, endpoint: endpoint, keys: .init(p256dh: p256dh, auth: auth, xwing: xwing),
-            appVersion: appVersion, locale: locale, previews: previews)
+            appVersion: appVersion, locale: locale, previews: previews, features: features)
         return try await signedIn {
             switch try await client.pushRegisterDevice(body: .json(body)) {
             case .ok(let ok): return try ok.body.json.device.id

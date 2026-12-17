@@ -124,6 +124,22 @@ final class MailStore {
         }
     }
 
+    /// Réglages › Agenda › Rappel par défaut: shown at once, written to the server, back as it was if that fails.
+    /// The agenda's reminders (the bell, the phone's own) are read again once the server has it.
+    func setEventReminderMinutes(_ minutes: Int) async throws {
+        let previous = preferences.eventReminderMinutes
+        guard minutes != previous else { return }
+        preferences.eventReminderMinutes = minutes
+        guard sample == nil else { return }
+        do {
+            try await client.setEventReminderMinutes(minutes)
+            ReminderCenter.shared.refresh(client: client, format: preferences.timeFormat, force: true)
+        } catch {
+            preferences.eventReminderMinutes = previous
+            throw error
+        }
+    }
+
     /// The widgets read the clock from the App Group: they are drawn again when it changes.
     private func keepForWidgets(_ format: TimeFormat) {
         if format.store() { WidgetCenter.shared.reloadAllTimelines() }

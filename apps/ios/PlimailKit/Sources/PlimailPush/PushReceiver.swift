@@ -16,6 +16,23 @@ public enum PushReceiver {
 
     /// The decrypted push, nil when it cannot be read: the widgets' snapshot takes the new mail from it too.
     public static func push(userInfo: [AnyHashable: Any], keys: PushKeys?) -> NewMailPush? {
+        plaintext(userInfo: userInfo, keys: keys).flatMap(NewMailPush.parse)
+    }
+
+    /// What the extension shows of a push: the reminder of an event when it is one, else the new mail, else nothing
+    /// (the generic notification). The reminder is tried first: a push that is not a new mail is never "Nouveau message".
+    public enum Decrypted: Equatable, Sendable {
+        case mail(NewMailPush)
+        case calendarReminder(CalendarReminderPush)
+    }
+
+    public static func decrypted(userInfo: [AnyHashable: Any], keys: PushKeys?) -> Decrypted? {
+        guard let plain = plaintext(userInfo: userInfo, keys: keys) else { return nil }
+        if let reminder = CalendarReminderPush.parse(plain) { return .calendarReminder(reminder) }
+        return NewMailPush.parse(plain).map(Decrypted.mail)
+    }
+
+    private static func plaintext(userInfo: [AnyHashable: Any], keys: PushKeys?) -> Data? {
         guard let keys, let text = userInfo[ciphertextKey] as? String, let body = Base64URL.decode(text) else {
             log.error("push: no keys or no ciphertext, generic notification")
             return nil
@@ -28,7 +45,7 @@ public enum PushReceiver {
             return nil
         }
         do {
-            return NewMailPush.parse(try PushFrame.payload(plain, openXWing: xwingOpener(keys)))
+            return try PushFrame.payload(plain, openXWing: xwingOpener(keys))
         } catch {
             log.error("push: the payload did not open (\(String(describing: error), privacy: .public))")
             return nil

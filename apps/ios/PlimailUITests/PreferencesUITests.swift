@@ -265,4 +265,32 @@ final class PreferencesUITests: XCTestCase {
             XCTAssertTrue(changed.waitForExistence(timeout: 15), "the grid follows the new hours")
         }
     }
+
+    /// Réglages › Agenda › Rappel par défaut: an hour when the user never chose, written as a number of minutes.
+    @MainActor
+    func testDefaultReminderIsAnHourAndIsWritten() throws {
+        let app = launchSignedIn()
+        openSettings(app)
+        let row = app.buttons["defaultReminderRow"]
+        reveal(row, in: app)
+        XCTAssertTrue(row.label.contains("1 h avant"), "the default shown is an hour: \(row.label)")
+        row.tap()
+        let picker = app.buttons["defaultReminderPicker"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        XCTAssertEqual(picker.value as? String, "1 h avant")
+        let choice = app.buttons["15 min avant"]
+        for _ in 0..<3 where !choice.exists {
+            picker.tap()
+            _ = choice.waitForExistence(timeout: 4)
+        }
+        XCTAssertTrue(choice.exists)
+        XCTAssertTrue(app.buttons["Aucun"].exists, "0 turns it off")
+        XCTAssertTrue(app.buttons["1 jour avant"].exists)
+        choice.tap()
+        XCTAssertTrue(
+            waitForServer("the reminder", timeout: 15) { _, prefs in prefs["eventReminderMinutes"] as? Int == 15 },
+            "written as minutes")
+        XCTAssertEqual(picker.value as? String, "15 min avant")
+        screenshot("reglages-rappel-par-defaut")
+    }
 }

@@ -175,7 +175,7 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
             return try reply(
                 200, [
                     "autoLockMinutes": "1", "theme": "dark", "timeFormat": "12", "groupByConversation": true,
-                    "workingHours": ["start": 9, "end": 17],
+                    "workingHours": ["start": 9, "end": 17], "eventReminderMinutes": 15,
                 ])
         case "PATCH /api/auth/preferences":
             return try reply(200, ["ok": true])

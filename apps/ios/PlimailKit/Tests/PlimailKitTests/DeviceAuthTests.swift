@@ -275,7 +275,20 @@ private func signedInWithToken() async throws -> (PlimailClient, FixtureTranspor
         #expect(hours == ["start": 7, "end": 19])
     }
 
+    @Test func theDefaultReminderComesFromThePreferencesAndIsWrittenBack() async throws {
+        let (client, transport, _) = try await signedInWithToken()
+        #expect(try await client.mailPreferences().eventReminderMinutes == 15)
+        try await client.setEventReminderMinutes(0)
+        #expect(transport.requests.last?.method == .patch)
+        #expect(transport.lastBody?["eventReminderMinutes"] as? Int == 0)
+        #expect(MailPreferences.eventReminderChoices == [0, 5, 10, 15, 30, 60, 120, 1440])
+        #expect(MailPreferences.eventReminderLabel(0) == "Aucun")
+        #expect(MailPreferences.eventReminderLabel(60) == "1 h avant")
+        #expect(MailPreferences.eventReminderLabel(1440) == "1 jour avant")
+    }
+
     @Test func aServerThatDoesNotSayKeepsOneMailPerRowAndEightToSix() {
+        #expect(MailPreferences().eventReminderMinutes == 60)
         let none = MailPreferences()
         #expect(!none.groupByConversation)
         #expect(none.workingHours == WorkingHours(start: 8, end: 18))
@@ -361,6 +374,16 @@ private func signedInWithToken() async throws -> (PlimailClient, FixtureTranspor
         #expect(transport.lastBody?["previews"] as? Bool == false)
         try await client.unregisterPushDevice(id: id)
         #expect(transport.requests.last?.method == .delete)
+    }
+
+    @Test func everyRegistrationDeclaresTheReminderPushItCanShow() async throws {
+        let (client, transport, _) = try await signedInWithToken()
+        _ = try await client.registerPushDevice(
+            endpoint: "https://push.example.org/push/abc", p256dh: "BKey", auth: "secret", appVersion: "0.1.19",
+            locale: "fr-CH", previews: true)
+        // A registration without `features` clears the list on the instance: the install would get no reminder.
+        #expect(transport.lastBody?["features"] as? [String] == ["calendar_reminder"])
+        #expect(PushFeatures.supported == ["calendar_reminder"])
     }
 
     @Test func theXWingKeyGoesWithTheWebPushKeysWhenThereIsOne() async throws {

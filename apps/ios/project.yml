@@ -51,6 +51,9 @@ targets:
     dependencies:
       - package: PlimailKit
         product: PlimailPush
+      # The app's clock choice (24 h or 12 h) in the App Group, for a reminder's time.
+      - package: PlimailKit
+        product: PlimailWidgetData
     configFiles:
       Debug: NotificationService.xcconfig
       Release: NotificationService.xcconfig

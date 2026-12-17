@@ -66,6 +66,12 @@ struct SettingsView: View {
                             value: Self.hours(store.preferences.workingHours))
                     }
                     .accessibilityIdentifier("workingHoursRow")
+                    NavigationLink { DefaultReminderView() } label: {
+                        SettingsRow(
+                            symbol: "bell.badge", title: String(localized: "Rappel par défaut"),
+                            value: MailPreferences.eventReminderLabel(store.preferences.eventReminderMinutes))
+                    }
+                    .accessibilityIdentifier("defaultReminderRow")
                 }
                 group(String(localized: "Appareil")) {
                     NavigationLink { NotificationsView() } label: {
@@ -444,6 +450,59 @@ private struct WorkingHoursView: View {
         .padding(.horizontal, 14)
         .frame(minHeight: 50)
         .overlay(alignment: .bottom) { RowDivider() }
+    }
+}
+
+/// Réglages › Agenda › Rappel par défaut: the reminder every event gets on top of its own, here and in the pushes of
+/// the server. Written at once; back as it was if the server refuses.
+private struct DefaultReminderView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MailStore.self) private var store
+    @State private var failure: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Card {
+                    HStack {
+                        Text("Rappel").plimailFont(16).foregroundStyle(Color.ink)
+                        Spacer()
+                        Picker("Rappel", selection: Binding(
+                            get: { store.preferences.eventReminderMinutes },
+                            set: { value in
+                                Task {
+                                    do {
+                                        try await store.setEventReminderMinutes(value)
+                                        failure = nil
+                                    } catch {
+                                        failure = model.failure(error)
+                                    }
+                                }
+                            })
+                        ) {
+                            ForEach(MailPreferences.eventReminderChoices, id: \.self) {
+                                Text(MailPreferences.eventReminderLabel($0)).tag($0)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .tint(Color.info)
+                        .accessibilityIdentifier("defaultReminderPicker")
+                        .accessibilityValue(MailPreferences.eventReminderLabel(store.preferences.eventReminderMinutes))
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 50)
+                }
+                Footnote(
+                    text: String(
+                        localized: "Chaque événement reçoit ce rappel en plus des siens, sur l'iPhone et sur les autres appareils. Un événement sur la journée entière sonne à 9 h."))
+                if let failure { ErrorText(message: failure) }
+            }
+            .padding(16)
+        }
+        .background(Color.canvas.ignoresSafeArea())
+        .navigationTitle("Rappel par défaut")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.canvas, for: .navigationBar)
     }
 }
 

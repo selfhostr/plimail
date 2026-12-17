@@ -1,5 +1,6 @@
 import Foundation
 import PlimailPush
+import PlimailWidgetData
 import UserNotifications
 
 /// Runs for each push of the relay (`mutable-content`): decrypts the instance's ciphertext with this install's keys
@@ -16,14 +17,42 @@ final class NotificationService: UNNotificationServiceExtension {
         let content = (request.content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
         self.contentHandler = contentHandler
         self.content = content
-        let push = PushReceiver.push(userInfo: request.content.userInfo, keys: PushKeyStore.main.load())
-        let preview = NotificationPreview.load(from: NotificationPreview.mainDefaults)
-        deliver(push.map { MailNotification($0, preview: preview) } ?? .generic)
+        switch PushReceiver.decrypted(userInfo: request.content.userInfo, keys: PushKeyStore.main.load()) {
+        case .calendarReminder(let reminder):
+            // Before the generic fallback: a reminder is never "Nouveau message".
+            deliver(reminder: CalendarReminderNotification(reminder, time: { TimeFormat.stored().time($0) }))
+        case .mail(let push):
+            let preview = NotificationPreview.load(from: NotificationPreview.mainDefaults)
+            deliver(MailNotification(push, preview: preview))
+        case nil:
+            deliver(.generic)
+        }
     }
 
     /// iOS gives about 30 seconds; decrypting takes milliseconds, so this is only a safety net.
     override func serviceExtensionTimeWillExpire() {
         deliver(.generic)
+    }
+
+    private func deliver(reminder shown: CalendarReminderNotification) {
+        guard let contentHandler, let content else { return }
+        self.contentHandler = nil
+        content.title = shown.title
+        content.subtitle = ""
+        content.body = shown.body
+        content.threadIdentifier = shown.threadIdentifier
+        content.categoryIdentifier = shown.categoryIdentifier
+        content.targetContentIdentifier = shown.eventId
+        content.sound = .default
+        // The phone schedules the reminders it knows too (ReminderCenter): that twin, pending or already shown, goes.
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [shown.localIdentifier])
+        center.removeDeliveredNotifications(withIdentifiers: [shown.localIdentifier])
+        var userInfo = content.userInfo
+        userInfo.removeValue(forKey: PushReceiver.ciphertextKey)
+        for (key, value) in shown.userInfo { userInfo[key] = value }
+        content.userInfo = userInfo
+        contentHandler(content)
     }
 
     private func deliver(_ shown: MailNotification) {

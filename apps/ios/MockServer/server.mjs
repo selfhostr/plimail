@@ -9,7 +9,7 @@ const fixture = (name) => JSON.parse(readFileSync(new URL(`fixtures/${name}.json
 // The state the UI tests change (accounts muted, invitations answered, keys imported, reminders set, device
 // tokens...) is built here, and built again by `GET /__mock/reset`: each UI test starts from the fixtures, with
 // dates moved to the day of the reset.
-let user, accounts, folders, messages, bodies, pgp, ownKeys, keyring, contacts, sessions, calendar, tasks, draftUid, prefs;
+let pushDevices, user, accounts, folders, messages, bodies, pgp, ownKeys, keyring, contacts, sessions, calendar, tasks, draftUid, prefs;
 const day = 24 * 3600 * 1000;
 // OpenPGP: the user's key (Bob's test key, passphrase "bob passphrase"), the keyring (Alice, verified) and the raw
 // source of the two OpenPGP messages, all from PGPCore/testdata (made by OpenPGP.js, as the web app writes them).
@@ -55,6 +55,7 @@ function load() {
   inbox.total += conversation.length;
   bodies = fixture('bodies');
   prefs = { autoLockMinutes: '1', theme: 'dark', groupByConversation: false, workingHours: { start: 8, end: 18 } };
+  pushDevices = [];
   pgp = fixture('pgp');
   ownKeys = pgp.ownKeys.map(({ publicFile, privateFile, ...key }) => ({
     ...key,
@@ -283,11 +284,28 @@ createServer(async (req, res) => {
     }
     return send(res, 200, { invitations: calendar.invitations.length, reminders: calendar.due.length });
   }
+  // The plaintext of a `calendar_reminder` push as the server builds it (specs/api/push.md#calendar-reminder), for a
+  // test to feed the notification's decoding: `?previews=0` leaves out the summary and the location, `?allDay=1` makes
+  // it an all-day event.
+  if (route === 'GET /__mock/reminder-payload') {
+    const previews = url.searchParams.get('previews') !== '0';
+    const allDay = url.searchParams.get('allDay') === '1';
+    const start = new Date(Date.now() + 3600_000);
+    start.setUTCSeconds(0, 0);
+    const day = start.toISOString().slice(0, 10);
+    const eventId = 'd0000000-0000-4000-8000-000000000001';
+    return send(res, 200, {
+      v: 1, type: 'calendar_reminder', key: `${eventId}||${Math.floor(Date.now() / 60000)}`, eventId, recurrenceId: null,
+      at: new Date().toISOString(), start: allDay ? day : start.toISOString(),
+      end: allDay ? new Date(Date.parse(day) + 86400_000).toISOString().slice(0, 10) : new Date(+start + 3600_000).toISOString(),
+      allDay, ...(previews ? { summary: 'Point équipe', location: 'Salle 4' } : {}),
+    });
+  }
   // What the server holds now, for a test to compare with what the app did: the ids left in the first account's
   // inbox and the preferences.
   if (route === 'GET /__mock/state') {
     const inbox = messages['3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11/INBOX'].messages.map((m) => m.id);
-    return send(res, 200, { inbox, prefs });
+    return send(res, 200, { inbox, prefs, pushDevices });
   }
   if (offline) return req.socket.destroy();
   if (req.method !== 'GET' && !req.headers['x-requested-with']) {
@@ -359,8 +377,18 @@ createServer(async (req, res) => {
     });
   }
   // No relay on the mock, as on an instance without one: the app registers nothing.
+  // What an install registers with: kept for GET /__mock/state. Each registration replaces the device's `features`.
+  if (route === 'POST /api/push/devices') {
+    const body = await readJson(req);
+    const device = {
+      id: 'e0000000-0000-4000-8000-000000000001', platform: body.platform, appVersion: body.appVersion ?? '',
+      locale: body.locale ?? '', previews: body.previews ?? false, features: Array.isArray(body.features) ? body.features : [],
+    };
+    pushDevices = [device];
+    return send(res, 200, { device });
+  }
   if (route === 'GET /api/push/config') return send(res, 200, { vapidPublicKey: null, relayUrl: null });
-  if (route === 'GET /api/auth/preferences') return send(res, 200, prefs);
+  if (route === 'GET /api/auth/preferences') return send(res, 200, { eventReminderMinutes: 60, ...prefs });
   if (route === 'PATCH /api/auth/preferences') {
     const patch = await readJson(req);
     const hours = patch.workingHours;
@@ -372,6 +400,10 @@ createServer(async (req, res) => {
     }
     if (patch.groupByConversation !== undefined && typeof patch.groupByConversation !== 'boolean') {
       return send(res, 400, { error: 'groupByConversation must be a boolean' });
+    }
+    const reminder = patch.eventReminderMinutes;
+    if (reminder !== undefined && ![0, 5, 10, 15, 30, 60, 120, 1440].includes(reminder)) {
+      return send(res, 400, { error: 'eventReminderMinutes: one of 0, 5, 10, 15, 30, 60, 120, 1440' });
     }
     Object.assign(prefs, patch);
     return send(res, 200, { ok: true });

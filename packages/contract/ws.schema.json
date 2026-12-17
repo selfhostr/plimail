@@ -198,7 +198,8 @@
           "enum": [
             "message",
             "read",
-            "conversations"
+            "conversations",
+            "reaction"
           ]
         },
         "conversationId": {
@@ -298,6 +299,102 @@
             },
             "createdAt": {
               "type": "string"
+            },
+            "attachments": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "filename": {
+                    "type": "string"
+                  },
+                  "contentType": {
+                    "type": "string"
+                  },
+                  "size": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "width": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "height": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "inline": {
+                    "type": "boolean"
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "filename",
+                  "contentType",
+                  "size",
+                  "width",
+                  "height",
+                  "inline",
+                  "url"
+                ]
+              }
+            },
+            "reactions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "emoji": {
+                    "type": "string"
+                  },
+                  "count": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "me": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "emoji",
+                  "count",
+                  "me"
+                ]
+              }
+            },
+            "gifs": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "src": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "url",
+                  "src"
+                ]
+              }
             }
           },
           "required": [
@@ -311,11 +408,41 @@
             "text",
             "card",
             "mentions",
-            "createdAt"
+            "createdAt",
+            "attachments",
+            "reactions",
+            "gifs"
           ]
         },
         "seq": {
           "type": "string"
+        },
+        "messageId": {
+          "type": "string"
+        },
+        "reactions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "emoji": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "me": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "emoji",
+              "count",
+              "me"
+            ]
+          }
         }
       },
       "required": [

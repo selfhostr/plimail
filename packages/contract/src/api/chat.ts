@@ -1,7 +1,7 @@
 // Team chat of an organisation: teams, direct messages, incoming webhooks, and the instance admin's
 // organisations. Behaviour: specs/api/chat.md.
 import { z } from 'zod';
-import { CodedErrorBody, ErrorBody, OkBody, queryInt } from '../common.ts';
+import { BinaryBody, CodedErrorBody, ErrorBody, OkBody, queryInt } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 
 const SPEC = 'specs/api/chat.md';
@@ -16,6 +16,20 @@ export const CHAT_TEXT_MAX = 4000;
 export const CHAT_TEAM_NAME_MAX = 80;
 export const CHAT_ORG_NAME_MAX = 100;
 export const CHAT_PAGE_MAX = 100;
+/** Files one message may carry. */
+export const CHAT_ATTACHMENTS_MAX = 10;
+/** Longest reaction, in UTF-16 code units (a family emoji with skin tones fits). */
+export const CHAT_REACTION_MAX = 32;
+/** Distinct reactions one user may put on one message. */
+export const CHAT_REACTIONS_PER_USER = 20;
+/** Distinct reactions one message may carry. */
+export const CHAT_REACTIONS_PER_MESSAGE = 50;
+/** GIF links of known hosts shown animated per message. */
+export const CHAT_GIF_LINKS_MAX = 4;
+export const CHAT_SEARCH_MIN = 2;
+export const CHAT_SEARCH_MAX = 200;
+export const CHAT_SEARCH_PAGE_MAX = 50;
+export const CHAT_GIF_PAGE_MAX = 50;
 
 export const ChatRole = z.enum(['admin', 'member']);
 export type ChatRole = z.infer<typeof ChatRole>;
@@ -59,6 +73,38 @@ export const ChatCard = z.object({
 });
 export type ChatCard = z.infer<typeof ChatCard>;
 
+/**
+ * A file of a message. `url` is the authenticated download (chat.getAttachment). `inline` is true for a PNG,
+ * JPEG, GIF or WebP recognized by its first bytes: the web shows it (a GIF animated) at `width` x `height`;
+ * any other file is a download.
+ */
+export const ChatAttachment = z.object({
+  id: z.string(),
+  filename: z.string(),
+  contentType: z.string(),
+  size: z.number().int().nonnegative(),
+  width: z.number().int().positive().nullable(),
+  height: z.number().int().positive().nullable(),
+  inline: z.boolean(),
+  url: z.string(),
+});
+export type ChatAttachment = z.infer<typeof ChatAttachment>;
+
+/** One emoji on a message: how many members put it, and whether the caller is one of them. */
+export const ChatReaction = z.object({
+  emoji: z.string(),
+  count: z.number().int().positive(),
+  me: z.boolean(),
+});
+export type ChatReaction = z.infer<typeof ChatReaction>;
+
+/**
+ * A GIF link of a known host found in the text (`url`, as written), to show animated from `src`, the
+ * server's proxy (chat.gifMedia): the browser never loads the host itself.
+ */
+export const ChatGifLink = z.object({ url: z.string(), src: z.string() });
+export type ChatGifLink = z.infer<typeof ChatGifLink>;
+
 export const ChatMessage = z.object({
   id: z.string(),
   seq: z.string(),
@@ -71,8 +117,30 @@ export const ChatMessage = z.object({
   card: ChatCard.nullable(),
   mentions: z.array(z.string()),
   createdAt: IsoInstant,
+  attachments: z.array(ChatAttachment),
+  reactions: z.array(ChatReaction),
+  gifs: z.array(ChatGifLink),
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;
+
+/** A result of chat.gifSearch. `url` goes in a message's text; `src` and `previewSrc` load through the proxy. */
+export const ChatGif = z.object({
+  id: z.string(),
+  title: z.string(),
+  url: z.string(),
+  src: z.string(),
+  previewSrc: z.string(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+});
+export type ChatGif = z.infer<typeof ChatGif>;
+
+/** What the server offers the chat: GIF search (a provider key is set) and the largest file. */
+export const ChatFeatures = z.object({
+  gifs: z.boolean(),
+  maxAttachmentBytes: z.number().int().positive(),
+});
+export type ChatFeatures = z.infer<typeof ChatFeatures>;
 
 export const ChatTeam = z.object({ id: z.string(), name: z.string(), memberIds: z.array(z.string()) });
 export type ChatTeam = z.infer<typeof ChatTeam>;
@@ -127,6 +195,45 @@ export const ChatText = z
   );
 const MemberIds = z.array(uuid).max(500);
 
+/**
+ * chat.send: text (may be empty when files are attached; surrounding blank lines go) and the ids of files the
+ * caller uploaded to this conversation and has not sent yet.
+ */
+export const ChatSendBody = z
+  .object({
+    text: z
+      .string()
+      .transform((s) => s.replace(/^\s*\n/, '').trimEnd())
+      .pipe(z.string().max(CHAT_TEXT_MAX))
+      .default(''),
+    attachmentIds: z.array(uuid).max(CHAT_ATTACHMENTS_MAX).optional(),
+  })
+  .refine((b) => b.text.trim().length > 0 || (b.attachmentIds?.length ?? 0) > 0, {
+    message: 'Message is empty',
+    path: ['text'],
+  });
+export type ChatSendBody = z.infer<typeof ChatSendBody>;
+
+/** One emoji (with its modifiers, joiners and keycaps), nothing else. */
+export const ChatEmoji = z
+  .string()
+  .max(CHAT_REACTION_MAX)
+  .regex(
+    /^(?=.*(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3))(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[#*0-9]|\u200d|\ufe0f|\u20e3|[\u{e0020}-\u{e007f}])+$/u,
+    'Not an emoji',
+  );
+
+const UploadHeaders = z.object({
+  'X-Filename': z.string().meta({
+    description:
+      'The file name, `encodeURIComponent`-encoded (at most 200 characters decoded, no path separator or ' +
+      'control character): 400 when missing or unsafe.',
+  }),
+});
+const AttachmentParams = z.object({ id: uuid, attachmentId: uuid });
+const ReactionParams = z.object({ id: uuid, messageId: uuid, emoji: ChatEmoji });
+const TooLargeBody = CodedErrorBody.extend({ maxBytes: z.number().int() });
+
 const IdParams = z.object({ id: uuid });
 const WebhookParams = z.object({ id: uuid, webhookId: uuid });
 const MemberParams = z.object({ id: uuid, userId: uuid });
@@ -149,7 +256,12 @@ export const chatRoutes = defineRoutes([
     path: '/api/chat/me',
     auth: 'session',
     responses: {
-      200: z.object({ org: ChatOrg.nullable(), role: ChatRole.nullable(), userId: z.string() }),
+      200: z.object({
+        org: ChatOrg.nullable(),
+        role: ChatRole.nullable(),
+        userId: z.string(),
+        features: ChatFeatures,
+      }),
       401: ErrorBody,
     },
     spec: `${SPEC}#chatme`,
@@ -277,10 +389,10 @@ export const chatRoutes = defineRoutes([
     path: '/api/chat/conversations/:id/messages',
     auth: 'session',
     params: IdParams,
-    body: z.object({ text: ChatText }),
+    body: ChatSendBody,
     responses: {
       201: z.object({ message: ChatMessage }),
-      400: ErrorBody,
+      400: ErrorBody.extend({ code: z.string().optional() }),
       401: ErrorBody,
       404: NotFound,
       409: CodedErrorBody,
@@ -296,6 +408,131 @@ export const chatRoutes = defineRoutes([
     body: z.object({ seq: Seq }),
     responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 404: NotFound },
     spec: `${SPEC}#chatmarkread`,
+  },
+  {
+    id: 'chat.uploadAttachment',
+    method: 'POST',
+    path: '/api/chat/conversations/:id/attachments',
+    auth: 'session',
+    params: IdParams,
+    headers: UploadHeaders,
+    body: BinaryBody,
+    responses: {
+      201: z.object({ attachment: ChatAttachment }),
+      400: ErrorBody,
+      401: ErrorBody,
+      404: NotFound,
+      409: CodedErrorBody,
+      413: TooLargeBody,
+      415: ErrorBody,
+      429: CodedErrorBody,
+    },
+    spec: `${SPEC}#chatuploadattachment`,
+  },
+  {
+    id: 'chat.deleteAttachment',
+    method: 'DELETE',
+    path: '/api/chat/conversations/:id/attachments/:attachmentId',
+    auth: 'session',
+    params: AttachmentParams,
+    responses: { 200: OkBody, 400: ErrorBody, 401: ErrorBody, 404: NotFound },
+    spec: `${SPEC}#chatdeleteattachment`,
+  },
+  {
+    id: 'chat.getAttachment',
+    method: 'GET',
+    path: '/api/chat/conversations/:id/attachments/:attachmentId',
+    auth: 'session',
+    params: AttachmentParams,
+    responses: { 200: BinaryBody, 400: ErrorBody, 401: ErrorBody, 404: NotFound },
+    spec: `${SPEC}#chatgetattachment`,
+  },
+  {
+    id: 'chat.addReaction',
+    method: 'PUT',
+    path: '/api/chat/conversations/:id/messages/:messageId/reactions/:emoji',
+    auth: 'session',
+    params: ReactionParams,
+    responses: {
+      200: z.object({ reactions: z.array(ChatReaction) }),
+      400: ErrorBody,
+      401: ErrorBody,
+      404: NotFound,
+      409: CodedErrorBody,
+    },
+    spec: `${SPEC}#chataddreaction`,
+  },
+  {
+    id: 'chat.removeReaction',
+    method: 'DELETE',
+    path: '/api/chat/conversations/:id/messages/:messageId/reactions/:emoji',
+    auth: 'session',
+    params: ReactionParams,
+    responses: {
+      200: z.object({ reactions: z.array(ChatReaction) }),
+      400: ErrorBody,
+      401: ErrorBody,
+      404: NotFound,
+    },
+    spec: `${SPEC}#chatremovereaction`,
+  },
+  {
+    id: 'chat.search',
+    method: 'GET',
+    path: '/api/chat/search',
+    auth: 'session',
+    query: z.object({
+      q: z.string().trim().min(CHAT_SEARCH_MIN).max(CHAT_SEARCH_MAX),
+      conversationId: uuid.optional(),
+      before: Seq.optional(),
+      limit: queryInt(z.string().regex(/^\d{1,3}$/)).optional(),
+    }),
+    responses: {
+      200: z.object({ messages: z.array(ChatMessage), hasMore: z.boolean() }),
+      400: ErrorBody,
+      401: ErrorBody,
+      404: NotFound,
+      429: CodedErrorBody,
+    },
+    spec: `${SPEC}#chatsearch`,
+  },
+  {
+    id: 'chat.gifSearch',
+    method: 'GET',
+    path: '/api/chat/gifs',
+    auth: 'session',
+    query: z.object({
+      q: z.string().trim().max(100).optional(),
+      offset: queryInt(z.string().regex(/^\d{1,4}$/)).optional(),
+      limit: queryInt(z.string().regex(/^\d{1,2}$/)).optional(),
+    }),
+    responses: {
+      200: z.object({ gifs: z.array(ChatGif), nextOffset: z.number().int().nullable() }),
+      400: ErrorBody,
+      401: ErrorBody,
+      404: NotFound,
+      429: CodedErrorBody,
+      502: CodedErrorBody,
+    },
+    spec: `${SPEC}#chatgifsearch`,
+  },
+  {
+    id: 'chat.gifMedia',
+    method: 'GET',
+    path: '/api/chat/gifs/media',
+    auth: 'session',
+    query: z.object({ u: z.string().max(500) }),
+    responses: {
+      200: BinaryBody,
+      400: ErrorBody,
+      401: ErrorBody,
+      404: NotFound,
+      413: ErrorBody,
+      415: ErrorBody,
+      429: CodedErrorBody,
+      502: CodedErrorBody,
+    },
+    spec: `${SPEC}#chatgifmedia`,
   },
   {
     id: 'chat.webhooks',

@@ -1,6 +1,6 @@
 // Messages on the `/ws` WebSocket, as the existing frontend reads them. Behaviour: specs/ws.md.
 import { z } from 'zod';
-import { ChatMessage } from './api/chat.ts';
+import { ChatMessage, ChatReaction } from './api/chat.ts';
 
 /** Largest client frame the server accepts; a larger one, or a fragmented one, closes the socket. */
 export const WS_MAX_CLIENT_FRAME_BYTES = 16 * 1024;
@@ -158,13 +158,16 @@ export const WsQrPairing = event('qr_pairing', {
 
 /**
  * The team chat (specs/api/chat.md#websocket): a new message of a conversation of the user, the user's read mark
- * moved on another tab, or the user's conversations or organisation changed (read them again).
+ * moved on another tab, the reactions of a message changed (`reactions` as the recipient sees them, `me`
+ * included), or the user's conversations or organisation changed (read them again).
  */
 export const WsChat = event('chat', {
-  kind: z.enum(['message', 'read', 'conversations']),
+  kind: z.enum(['message', 'read', 'conversations', 'reaction']),
   conversationId: z.string().optional(),
   message: ChatMessage.optional(),
   seq: z.string().optional(),
+  messageId: z.string().optional(),
+  reactions: z.array(ChatReaction).optional(),
 });
 
 /**

@@ -1308,6 +1308,8 @@ const EXEMPT: Record<string, string> = {
   'chat.createWebhook': 'not a member of the team: 404, nothing stored (chat.test.ts, chat: security)',
   'chat.revokeWebhook': 'not a member of the team: 404, the webhook is kept (chat.test.ts, chat: security)',
   'chat.webhookIngress': 'a secret token, not a resource of a user; no session is read (chat.test.ts)',
+  'chat.photo':
+    'a user outside the caller’s org, or without a photo, answers 404 (chatProfile.test.ts, visibility)',
   'chatAdmin.updateOrg': 'instance admin only (is_admin re-read per request)',
   'chatAdmin.deleteOrg': 'instance admin only (is_admin re-read per request)',
   'chatAdmin.listMembers': 'instance admin only (is_admin re-read per request)',

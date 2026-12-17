@@ -91,6 +91,9 @@ export const ATTACHMENT_UPLOAD_BYTES = 26_214_400;
 const IMAGE_UPLOAD = /^\/api\/signature-images\/?$/;
 export const IMAGE_UPLOAD_BYTES = 5 * MB;
 export const DEFAULT_BODY_BYTES = 1 * MB;
+/** A chat photo (`chat.uploadPhoto`) is a raw image of at most 5 MB (its route answers its own 413 too). */
+const CHAT_PHOTO_UPLOAD = /^\/api\/chat\/profile\/photo\/?$/;
+export const CHAT_PHOTO_BYTES = 5 * MB;
 /** A chat webhook posts one short message (specs/api/chat.md#chatwebhookingress). */
 export const CHAT_WEBHOOK_BODY_BYTES = 64 * 1024;
 /** A .vcf import (`addressBooks.importContacts`) carries a whole address book, photos included. */
@@ -141,6 +144,10 @@ export function bodyLimits(): MiddlewareHandler<AppEnv> {
     maxSize: CHAT_WEBHOOK_BODY_BYTES,
     onError: (c) => c.json({ error: 'Request too large' }, 413),
   });
+  const chatPhoto = bodyLimit({
+    maxSize: CHAT_PHOTO_BYTES,
+    onError: (c) => c.json({ error: 'The photo may be at most 5 MB', maxBytes: CHAT_PHOTO_BYTES }, 413),
+  });
   const icsImport = bodyLimit({
     maxSize: ICS_IMPORT_BYTES,
     onError: (c) => c.json({ error: 'The file may be at most 5 MB' }, 413),
@@ -168,6 +175,10 @@ export function bodyLimits(): MiddlewareHandler<AppEnv> {
       return attachment(c, next);
     }
     if (IMAGE_UPLOAD.test(c.req.path) && c.req.method === 'POST') return image(c, next);
+    if (CHAT_PHOTO_UPLOAD.test(c.req.path) && c.req.method === 'PUT') {
+      if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);
+      return chatPhoto(c, next);
+    }
     if (UNREAD_UPLOAD.test(c.req.path) && c.req.method === 'POST') return next();
     if (BACKUP_UPLOAD.test(c.req.path) && c.req.method === 'POST') {
       if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);

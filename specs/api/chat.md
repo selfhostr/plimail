@@ -243,6 +243,8 @@ One event, `chat` ([ws.md](../ws.md#chat)), sent per user like every other; the 
 - `read`: `{ "type": "chat", "kind": "read", "conversationId", "seq" }`, to the reader's sockets.
 - `conversations`: `{ "type": "chat", "kind": "conversations" }`: the list of conversations or the
   organisation changed; read `chat.me` and `chat.conversations` again.
+- `profile`: `{ "type": "chat", "kind": "profile", "userId" }`: the name or chat photo of a member changed
+  ([chat-profile.md](chat-profile.md#websocket)).
 
 On a reconnect the web reads `chat.conversations` and the open conversation's last page again.
 

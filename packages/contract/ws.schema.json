@@ -198,7 +198,8 @@
           "enum": [
             "message",
             "read",
-            "conversations"
+            "conversations",
+            "profile"
           ]
         },
         "conversationId": {
@@ -315,6 +316,9 @@
           ]
         },
         "seq": {
+          "type": "string"
+        },
+        "userId": {
           "type": "string"
         }
       },

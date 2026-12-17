@@ -158,13 +158,15 @@ export const WsQrPairing = event('qr_pairing', {
 
 /**
  * The team chat (specs/api/chat.md#websocket): a new message of a conversation of the user, the user's read mark
- * moved on another tab, or the user's conversations or organisation changed (read them again).
+ * moved on another tab, the user's conversations or organisation changed (read them again), or the name or chat
+ * photo of a member of the organisation changed (`profile`, `userId` that member).
  */
 export const WsChat = event('chat', {
-  kind: z.enum(['message', 'read', 'conversations']),
+  kind: z.enum(['message', 'read', 'conversations', 'profile']),
   conversationId: z.string().optional(),
   message: ChatMessage.optional(),
   seq: z.string().optional(),
+  userId: z.string().optional(),
 });
 
 /**

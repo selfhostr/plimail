@@ -14,6 +14,8 @@ export type ThumbnailJob = {
   orientation: number;
   maxPixels: number;
   quality: number;
+  /** Keep only the centre square of the image: the result is `size` x `size` (or smaller, never upscaled). */
+  square?: boolean;
 };
 
 type Rgba = { width: number; height: number; data: Uint8Array };
@@ -116,8 +118,23 @@ export function orient(src: Rgba, orientation: number): Rgba {
   return { width: w, height: h, data: out };
 }
 
+/** The centre square of an image. */
+export function centreSquare(src: Rgba): Rgba {
+  const side = Math.min(src.width, src.height);
+  if (src.width === side && src.height === side) return src;
+  const x0 = Math.floor((src.width - side) / 2);
+  const y0 = Math.floor((src.height - side) / 2);
+  const out = new Uint8Array(side * side * 4);
+  for (let y = 0; y < side; y++) {
+    const from = ((y0 + y) * src.width + x0) * 4;
+    out.set(src.data.subarray(from, from + side * 4), y * side * 4);
+  }
+  return { width: side, height: side, data: out };
+}
+
 export function thumbnail(job: ThumbnailJob): Uint8Array {
-  const img = decode(job);
+  // the centre square is the same whichever way the image is turned: cut before orienting
+  const img = job.square ? centreSquare(decode(job)) : decode(job);
   const swap = job.orientation >= 5 && job.orientation <= 8;
   // fit the oriented image in size x size, never larger than it is
   const ow = swap ? img.height : img.width;

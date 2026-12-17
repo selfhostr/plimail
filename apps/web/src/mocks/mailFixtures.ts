@@ -557,6 +557,7 @@ export function thread(now: Date, threadId: string): { messages: In<typeof Threa
 export function detail(now: Date, m: Mail): In<typeof MessageDetail> {
   return {
     ...base(m, now),
+    thread_id: m.threadId,
     category: state.category.get(m.id) ?? null,
     ...unsubscribe(m),
     unsubscribed_at: state.unsubscribed.has(m.id) ? now.toISOString() : null,

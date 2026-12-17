@@ -158,7 +158,7 @@ export const part3: Pick<
     densityCompact: 'Compatta',
     densityNormal: 'Normale',
     densityAiry: 'Comoda',
-    threads: 'Raggruppa in conversazioni',
+    threads: 'Raggruppa le mail per conversazione',
     accountColors: 'Colori degli account',
     accountColorsHint: 'Un indicatore colorato per ogni account negli elenchi che riuniscono più caselle.',
     sidebarColors: 'Mostra i colori degli account nella barra laterale',

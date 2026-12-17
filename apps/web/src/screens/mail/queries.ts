@@ -58,7 +58,7 @@ export type Scope = {
 export const SNOOZED = 'Snoozed';
 
 /** The list's query: one row per thread when `threaded` (« Regrouper en fils de discussion »), else per message. */
-export function listQuery(scope: Scope, threaded = true, order: ListOrder = defaultOrder) {
+export function listQuery(scope: Scope, threaded = false, order: ListOrder = defaultOrder) {
   if (scope.snoozed) return { folder: SNOOZED };
   if (scope.label)
     return { ...orderQuery(order), label: scope.label, ...(threaded ? { threaded: 'true' } : {}) };
@@ -73,7 +73,7 @@ export function listQuery(scope: Scope, threaded = true, order: ListOrder = defa
 export function useMessageList(scope: Scope, enabled = true) {
   // The list waits for the preferences, so that it is not asked threaded and then again flat.
   const prefs = usePreferences();
-  const query = listQuery(scope, prefs.data?.threadedView ?? true, orderOf(prefs.data?.listSort, scope));
+  const query = listQuery(scope, prefs.data?.threadedView ?? false, orderOf(prefs.data?.listSort, scope));
   return useInfiniteQuery({
     queryKey: [...keys.lists, query],
     queryFn: ({ pageParam, signal }) =>

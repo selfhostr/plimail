@@ -286,6 +286,7 @@ export const part2: Pick<
       n === 1
         ? '1 messaggio più recente della conversazione'
         : `${n} messaggi più recenti della conversazione`,
+    others: (n: number) => (n === 1 ? 'Altra mail di questa conversazione' : 'Altre mail di questa conversazione'),
   },
   find: {
     label: 'Cerca nel messaggio',

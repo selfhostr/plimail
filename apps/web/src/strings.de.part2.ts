@@ -286,6 +286,7 @@ export const part2: Pick<
       n === 1 ? '1 ältere Nachricht der Unterhaltung' : `${n} ältere Nachrichten der Unterhaltung`,
     newer: (n: number) =>
       n === 1 ? '1 neuere Nachricht der Unterhaltung' : `${n} neuere Nachrichten der Unterhaltung`,
+    others: (n: number) => (n === 1 ? 'Weitere Mail dieser Unterhaltung' : 'Weitere Mails dieser Unterhaltung'),
   },
   find: {
     label: 'In der Nachricht suchen',

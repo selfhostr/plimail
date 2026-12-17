@@ -626,6 +626,7 @@ export const t = defineStrings('shell', {
       n === 1 ? '1 mail plus ancien de la conversation' : `${n} mails plus anciens de la conversation`,
     newer: (n: number) =>
       n === 1 ? '1 mail plus récent de la conversation' : `${n} mails plus récents de la conversation`,
+    others: (n: number) => (n === 1 ? 'Autre mail de cette conversation' : 'Autres mails de cette conversation'),
   },
   find: {
     label: 'Rechercher dans le mail',
@@ -1096,7 +1097,7 @@ export const t = defineStrings('shell', {
     densityCompact: 'Compacte',
     densityNormal: 'Normale',
     densityAiry: 'Aérée',
-    threads: 'Regrouper en fils de discussion',
+    threads: 'Regrouper les mails par conversation',
     accountColors: 'Couleur des comptes',
     accountColorsHint: 'Un repère de couleur par compte dans les listes qui réunissent plusieurs boîtes.',
     sidebarColors: 'Afficher la couleur des comptes dans la barre latérale',

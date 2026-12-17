@@ -132,6 +132,8 @@ type Props = {
   onMove: (entry: Entry, to: MoveTarget) => void;
   /** The message leaves the list (snoozed or woken): the screen moves the cursor and closes the pane. */
   onLeave: (entry: Entry) => void;
+  /** Selects a mail of the open conversation in the list; false when it is not in the list. */
+  onSelect?: (m: { id: string }) => boolean;
 };
 
 /** What a message of the pane shows: the open one (`mail.getMessage`) or another of its thread. */
@@ -525,7 +527,10 @@ const MAX_SHOWN = 4;
 
 function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: ReactNode }) {
   const { detail, ai, aiMenu, threadId, unified, actions } = props;
-  const thread = useThread(threadId, unified);
+  // One row per mail: the list row has no thread, the message names its own. The open mail stays first and the
+  // others sit folded under it as context; a click on one that is in the list selects it there.
+  const flat = threadId === null;
+  const thread = useThread(threadId ?? detail.thread_id ?? null, unified);
   const hidden = useHiddenIds();
   const others = (thread.data?.messages ?? []).filter(
     (m) => m.id !== detail.id && !hidden.has(m.id) && (unified || m.account_id === detail.account_id),
@@ -533,8 +538,8 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
   const all = byNewest<Shown>([detail, ...others]);
   const at = all.indexOf(detail);
   // The list row is the newest mail of its folder; a reply filed elsewhere (Envoyés) can be newer still.
-  const newer = all.slice(0, at) as ThreadMsg[];
-  const older = all.slice(at + 1) as ThreadMsg[];
+  const newer = flat ? [] : (all.slice(0, at) as ThreadMsg[]);
+  const older = flat ? (all.filter((m) => m !== detail) as ThreadMsg[]) : (all.slice(at + 1) as ThreadMsg[]);
 
   // Which mails were unread when the conversation came: they open by themselves, and stay open once read.
   const [unreadAtOpen, setUnreadAtOpen] = useState<ReadonlySet<string> | null>(null);
@@ -542,8 +547,9 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
     setUnreadAtOpen(new Set(thread.data.messages.filter((m) => !m.is_read).map((m) => m.id)));
   }
   const [chosen, setChosen] = useState<ReadonlyMap<string, boolean>>(() => new Map());
-  const isOpen = (id: string) => chosen.get(id) ?? unreadAtOpen?.has(id) ?? false;
+  const isOpen = (id: string) => chosen.get(id) ?? (flat ? false : (unreadAtOpen?.has(id) ?? false));
   const choose = (m: ThreadMsg, open: boolean) => {
+    if (flat && open && props.onSelect?.(m)) return;
     setChosen((map) => new Map(map).set(m.id, open));
     if (open && !m.is_read) actions.setRead([entryOfDetail(m)], true);
   };
@@ -641,7 +647,9 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
       {older.length > 0 ? (
         <section aria-labelledby={`${anchorOf(detail.id)}-older`} className={s.older}>
           <p className={s.separator}>
-            <span id={`${anchorOf(detail.id)}-older`}>{t.thread.older(older.length)}</span>
+            <span id={`${anchorOf(detail.id)}-older`}>
+              {flat ? t.thread.others(older.length) : t.thread.older(older.length)}
+            </span>
           </p>
           {fold(older, 'older', t.thread.hiddenOlder)}
         </section>

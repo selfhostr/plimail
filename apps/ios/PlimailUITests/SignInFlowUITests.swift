@@ -217,9 +217,12 @@ final class SignInFlowUITests: XCTestCase {
                 for: [expectation(for: NSPredicate(format: "count == %d", before - 1), evaluatedWith: accepts)],
                 timeout: 10), .completed, "answering takes the invitation off the list")
         XCTAssertTrue(bell.waitForExistence(timeout: 5), "one invitation still waits: the bell stays")
-        // The sheet may already have closed on reloading the Planning behind it.
+        // The Planning reloads behind the sheet, which stays while an invitation is left.
         let done = app.buttons["agendaInboxDoneButton"]
-        if done.waitForExistence(timeout: 3) { done.tap() }
+        sleep(3)
+        XCTAssertTrue(done.exists, "the sheet stays open while something is left to process")
+        XCTAssertEqual(accepts.count, 1)
+        done.tap()
 
         // Contacts: the list by letter, then the collected ones only.
         tap(app.buttons["tab-contacts"], in: app)
@@ -289,6 +292,8 @@ final class SignInFlowUITests: XCTestCase {
         app.activate()
         XCTAssertTrue(app.staticTexts["lockTitle"].waitForExistence(timeout: 15))
         screenshot("18-verrouillage")
+        // The lock is above whatever screen was open (here Réglages), not behind it.
+        XCTAssertTrue(app.buttons["key-1"].waitForHittable(timeout: 5), "the lock is on screen, not behind the mail")
         // Four boxes for the account's four-digit PIN: the fourth digit unlocks by itself, without "OK".
         for digit in ["1", "2", "3", "4"] { tap(app.buttons["key-\(digit)"], in: app) }
         sleep(3)
@@ -553,6 +558,12 @@ extension XCUIElement {
             usleep(250_000)
         }
         return false
+    }
+
+    func waitForHittable(timeout: TimeInterval = 15) -> Bool {
+        let predicate = NSPredicate(format: "isHittable == true")
+        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: self)], timeout: timeout)
+            == .completed
     }
 
     func waitForEnabled(timeout: TimeInterval = 15) -> Bool {

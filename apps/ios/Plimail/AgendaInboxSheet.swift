@@ -185,10 +185,13 @@ struct AgendaInboxSheet: View {
             }
             store.show(answer == .accepted ? String(localized: "Invitation acceptée") : String(localized: "Invitation refusée"))
             answered()
+            // The sheet stays while something is left to process, and closes once nothing is.
+            if invitations.isEmpty && reminders.isEmpty { dismiss() }
         } catch PlimailError.rejected("notFound", _) {
             // Answered elsewhere meanwhile: nothing left to answer here.
             invitations.removeAll { $0.id == invitation.id }
             answered()
+            if invitations.isEmpty && reminders.isEmpty { dismiss() }
         } catch {
             if let message = model.failure(error) { store.show(message, isError: true) }
         }

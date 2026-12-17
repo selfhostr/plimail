@@ -46,6 +46,7 @@ final class AgendaRemindersUITests: XCTestCase {
     /// are not on it.
     @MainActor
     func testTheBellCountsTheInvitationsAndAnswersThem() throws {
+        XCTAssertTrue(MockServerControl.setAgenda(reminders: 0), "no reminder in the next 24 hours")
         let app = launchOnTheAgenda()
         let bell = app.buttons["agendaInboxButton"]
         let tab = app.buttons["tab-agenda"]
@@ -87,14 +88,75 @@ final class AgendaRemindersUITests: XCTestCase {
         bell.tap()
         app.buttons.matching(identifier: "declineInvitationButton").element(boundBy: 0).tap()
         XCTAssertTrue(cards.firstMatch.waitForDisappearance(timeout: 10))
-        sleep(1)
-        screenshot("a-traiter-sans-invitation")
-        app.buttons["agendaInboxDoneButton"].tap()
+        // Nothing left to process: the sheet closes by itself.
+        XCTAssertTrue(app.buttons["agendaInboxDoneButton"].waitForDisappearance(timeout: 10))
         let none = NSPredicate(format: "value == nil OR value == ''")
         XCTAssertEqual(
             XCTWaiter().wait(for: [expectation(for: none, evaluatedWith: tab)], timeout: 10), .completed,
             "no badge once nothing waits")
-        XCTAssertTrue(bell.waitForDisappearance(timeout: 10), "no bell once no invitation waits")
+        XCTAssertTrue(bell.waitForDisappearance(timeout: 10), "no bell once neither an invitation nor a reminder waits")
+    }
+
+    /// The bell also opens the reminders of the next 24 hours: with no invitation it stays while one is due.
+    @MainActor
+    func testTheBellStaysForTheRemindersAlone() throws {
+        XCTAssertTrue(MockServerControl.setAgenda(invitations: 0, reminders: 2))
+        let app = launchOnTheAgenda()
+        let bell = app.buttons["agendaInboxButton"]
+        XCTAssertTrue(bell.waitForExistence(timeout: 15), "no invitation, two reminders: the bell shows")
+        XCTAssertTrue(wait(for: bell, value: ""), "nothing to count on it: \(String(describing: bell.value))")
+        bell.tap()
+        XCTAssertTrue(app.buttons["upcomingReminderRow"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons.matching(identifier: "upcomingReminderRow").count, 2)
+        XCTAssertFalse(app.descendants(matching: .any)["invitationCard"].exists)
+        screenshot("a-traiter-rappels")
+        app.buttons["agendaInboxDoneButton"].tap()
+    }
+
+    /// Neither an invitation nor a reminder: no bell.
+    @MainActor
+    func testNoBellWithNothingToProcess() throws {
+        XCTAssertTrue(MockServerControl.setAgenda(invitations: 0, reminders: 0))
+        let app = launchOnTheAgenda()
+        XCTAssertTrue(app.buttons["agendaCalendarsButton"].waitForExistence(timeout: 15))
+        sleep(3)
+        XCTAssertFalse(app.buttons["agendaInboxButton"].exists)
+    }
+
+    /// From the Planning, "À traiter" stays open while invitations remain after an answer, and closes of itself
+    /// only once nothing is left to process.
+    @MainActor
+    func testInboxStaysOpenInThePlanningWhileItemsRemain() throws {
+        XCTAssertTrue(MockServerControl.setAgenda(reminders: 0))
+        let app = launchOnTheAgenda()
+        let list = app.buttons["agendaListButton"]
+        XCTAssertTrue(list.waitForExistence(timeout: 15))
+        let planning = app.descendants(matching: .any)["agendaList"]
+        // A tap that lands while the agenda loads, or under the notification permission's alert, is lost: once more,
+        // never when the Planning already opened (the button toggles).
+        for _ in 0..<3 where !planning.exists {
+            list.tap()
+            _ = planning.waitForExistence(timeout: 6)
+        }
+        XCTAssertTrue(planning.exists, "the Planning")
+        let bell = app.buttons["agendaInboxButton"]
+        XCTAssertTrue(bell.waitForExistence(timeout: 15))
+        bell.tap()
+        let cards = app.descendants(matching: .any).matching(identifier: "invitationCard")
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(cards.count, 2)
+
+        app.buttons.matching(identifier: "acceptInvitationButton").element(boundBy: 0).tap()
+        XCTAssertEqual(
+            XCTWaiter().wait(for: [expectation(for: NSPredicate(format: "count == 1"), evaluatedWith: cards)], timeout: 10),
+            .completed)
+        // The Planning reloads behind the sheet: it must not take the sheet away.
+        sleep(4)
+        XCTAssertTrue(app.buttons["agendaInboxDoneButton"].exists, "the sheet is still open")
+        XCTAssertEqual(cards.count, 1, "the second invitation is still there to answer")
+
+        app.buttons.matching(identifier: "declineInvitationButton").element(boundBy: 0).tap()
+        XCTAssertTrue(app.buttons["agendaInboxDoneButton"].waitForDisappearance(timeout: 10), "nothing left: it closes")
     }
 
     @MainActor

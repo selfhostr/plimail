@@ -38,8 +38,12 @@ export type PushDevicesTable = {
   last_push_at: Date | null;
 };
 
+/** `push_device_features` (apps/api migration 0075): what each install said it can show beyond new mail. */
+export type PushDeviceFeaturesTable = { device_id: string; feature: string };
+
 type DevicesDb = Kysely<{
   push_devices: PushDevicesTable;
+  push_device_features: PushDeviceFeaturesTable;
   push_subscriptions: { user_id: string; endpoint: string };
 }>;
 
@@ -64,6 +68,8 @@ export type PushDeviceTarget = {
    * post-quantum layer (xwing.ts).
    */
   xwing?: string | null;
+  /** What the install said it can show beyond new mail (`calendar_reminder`); empty before migration 0075. */
+  features?: string[];
 };
 
 /** What the device list shows: no endpoint and no keys (capabilities). */
@@ -91,6 +97,8 @@ export type PushDeviceInput = {
   previews: boolean;
   /** The X-Wing public key (base64url, 1216 bytes); null or absent: RFC 8291 only. */
   xwing?: string | null;
+  /** The pushes the install can show beyond new mail; replaces the previous list, absent: none. */
+  features?: readonly string[];
 };
 
 /** Native app installs per user; one more is refused (409) until the user removes one. */
@@ -153,6 +161,7 @@ export class PushDeviceStore {
     // Asked before the transaction: on a single connection (PGlite) a query beside it would wait for it.
     // A registration without a key clears the previous one: the app no longer has it, or never had it.
     const xwing = (await this.supportsXWing()) ? { xwing_key: input.xwing ?? null } : {};
+    const features = (await this.supportsFeatures()) ? [...new Set(input.features ?? [])] : null;
     return this.db.transaction().execute(async (trx) => {
       // Serializes the count and the insert per user: two registrations at once cannot pass the cap together.
       await sql`SELECT pg_advisory_xact_lock(hashtext('push_devices'), hashtext(${userId}))`.execute(trx);
@@ -188,6 +197,15 @@ export class PushDeviceStore {
         .onConflict((oc) => oc.column('endpoint').doUpdateSet({ ...values, updated_at: sql`NOW()` }))
         .returning(INFO_COLUMNS)
         .executeTakeFirstOrThrow();
+      // Each registration says it all: an app downgraded to a version that cannot show a reminder stops getting them.
+      if (features) {
+        await trx.deleteFrom('push_device_features').where('device_id', '=', row.id).execute();
+        if (features.length > 0)
+          await trx
+            .insertInto('push_device_features')
+            .values(features.map((feature) => ({ device_id: row.id, feature })))
+            .execute();
+      }
       return info(row);
     });
   }
@@ -269,8 +287,13 @@ export class PushDeviceStore {
       AND s.expires_at > NOW()
       AND COALESCE((s.data->>'sessionEpoch')::int, 0) >= ${epoch})`;
     const xwing = (await this.supportsXWing()) ? sql`d.xwing_key` : sql`NULL`;
+    const features = (await this.supportsFeatures())
+      ? sql`COALESCE((SELECT array_agg(f.feature ORDER BY f.feature) FROM push_device_features f
+          WHERE f.device_id = d.id), '{}'::text[])`
+      : sql`'{}'::text[]`;
     const { rows } = await sql<PushDeviceTarget & { valid: boolean }>`
       SELECT d.id, d.platform, d.endpoint, d.p256dh, d.auth, d.previews, ${xwing} AS xwing,
+        ${features} AS features,
         CASE WHEN d.device_token_id IS NOT NULL THEN ${tokenValid}
              WHEN d.session_hash IS NOT NULL THEN ${sessionValid}
              ELSE false END AS valid
@@ -291,6 +314,18 @@ export class PushDeviceStore {
     );
     this.deviceTokensSeen = !!rows[0]?.t;
     return this.deviceTokensSeen;
+  }
+
+  private featuresSeen = false;
+
+  /** Whether `push_device_features` exists (migration 0075 has run). Once it exists it stays. */
+  async supportsFeatures(): Promise<boolean> {
+    if (this.featuresSeen) return true;
+    const { rows } = await sql<{
+      t: string | null;
+    }>`SELECT to_regclass('push_device_features')::text AS t`.execute(this.db);
+    this.featuresSeen = !!rows[0]?.t;
+    return this.featuresSeen;
   }
 
   private xwingSeen = false;

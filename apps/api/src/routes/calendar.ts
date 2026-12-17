@@ -31,6 +31,7 @@ import type { Context } from 'hono';
 import { sql } from 'kysely';
 import { davRoute } from '../addressBooks/davSlots.ts';
 import { InvitationService } from '../calendar/invitations.ts';
+import { defaultReach, reminderSettings } from '../calendar/reminderSettings.ts';
 import { calendarRuntime } from '../calendar/runtime.ts';
 import { acceptedCalendarIds, isPrivateEvent, sharedWithUser } from '../calendar/shares.ts';
 import {
@@ -133,16 +134,6 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
   const limit = searchLimiter();
   // The routes that ask the CalDAV server run at most DAV_PER_USER at once per user (the others wait).
   const dav = davRoute(api);
-
-  // The zone the user chose for the calendar (PATCH /api/auth/preferences `calendarTimezone`), if any.
-  async function preferredZone(userId: string): Promise<string | null> {
-    const row = await db
-      .selectFrom('users')
-      .select(sql<unknown>`preferences->'calendarTimezone'`.as('tz'))
-      .where('id', '=', userId)
-      .executeTakeFirst();
-    return typeof row?.tz === 'string' && row.tz.length < 100 ? row.tz : null;
-  }
 
   // Plaintext HTTP only for a genuinely private address the admin allowed; the client enforces it again on
   // every connection, redirects included.
@@ -671,8 +662,13 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
       if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs <= fromMs)
         return bad(c, 'Invalid date range');
       if (toMs - fromMs > MAX_REMINDER_WINDOW_MS) return bad(c, 'Date range too large');
+      const settings = await reminderSettings(db, userId);
       const floatingTz =
-        query.tz === undefined ? await preferredZone(userId) : query.tz.length < 100 ? query.tz : null;
+        query.tz === undefined ? (settings.zone ?? null) : query.tz.length < 100 ? query.tz : null;
+      const defaultMinutes = settings.defaultMinutes;
+      // Events with a VALARM within its reach of the window; with the default on, also every event that starts
+      // within the default's reach (specs/api/calendar.md#calendarduereminders).
+      const near = defaultReach(defaultMinutes);
       const rows = await db
         .selectFrom('calendar_events as e')
         .innerJoin('calendars as c', 'c.id', 'e.calendar_id')
@@ -680,21 +676,33 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
         .where('e.user_id', '=', userId)
         .where('c.visible', '=', true)
         .where('c.ignored', '=', false)
-        .where('e.ical', 'ilike', '%BEGIN:VALARM%')
-        .where('e.range_start', '<', new Date(toMs + REMINDER_REACH_MS))
-        .where((eb) =>
-          eb.or([
-            eb('e.range_end', 'is', null),
-            eb('e.range_end', '>', new Date(fromMs - REMINDER_REACH_MS)),
-          ]),
-        )
+        .where((eb) => {
+          const alarms = eb.and([
+            eb('e.ical', 'ilike', '%BEGIN:VALARM%'),
+            eb('e.range_start', '<', new Date(toMs + REMINDER_REACH_MS)),
+            eb.or([
+              eb('e.range_end', 'is', null),
+              eb('e.range_end', '>', new Date(fromMs - REMINDER_REACH_MS)),
+            ]),
+          ]);
+          if (near === 0) return alarms;
+          return eb.or([
+            alarms,
+            eb.and([
+              eb('e.range_start', '<', new Date(toMs + near)),
+              eb.or([eb('e.range_end', 'is', null), eb('e.range_end', '>', new Date(fromMs))]),
+            ]),
+          ]);
+        })
         .execute();
+      const myEmails = rows.length > 0 ? await rt.invites.knownAddresses(userId) : [];
       const reminders = [];
       const pause = eventLoopYielder();
       for (const row of rows) {
         await pause();
         try {
-          for (const due of await remindersBetween(row.ical, fromMs, toMs, { floatingTz }, pause)) {
+          const opts = { floatingTz, defaultMinutes, myEmails };
+          for (const due of await remindersBetween(row.ical, fromMs, toMs, opts, pause)) {
             reminders.push({
               key: `${row.id}|${due.recurrenceId ?? ''}|${Math.floor(Date.parse(due.at) / 60_000)}`,
               eventId: row.id,

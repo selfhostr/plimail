@@ -95,6 +95,45 @@ The decrypted JSON an app gets for new mail, at most 2897 bytes (1760 with the p
   it, says the device is gone) deletes the install. Other failures are logged with the install id.
   `lastPushAt` is set on each delivered push.
 
+## Calendar reminder
+
+To an install that declared `calendar_reminder` (see [features](#features)), when a reminder of one of the user's
+events comes due ([calendar.md#reminder-push](calendar.md#reminder-push)): a VALARM of the event or the user's
+default reminder (`eventReminderMinutes`, 60 minutes unless changed). Same encryption, relay and delivery rules as
+new mail (RFC 8291, the post-quantum layer when the install has a key), TTL 30 minutes, urgency high. The decrypted
+JSON:
+
+```json
+{
+  "v": 1,
+  "type": "calendar_reminder",
+  "key": "9f...||29956380",
+  "eventId": "uuid",
+  "recurrenceId": null,
+  "at": "2026-12-17T08:00:00.000Z",
+  "start": "2026-12-17T09:00:00.000Z",
+  "end": "2026-12-17T10:00:00.000Z",
+  "allDay": false,
+  "summary": "Dentist",
+  "location": "Bern"
+}
+```
+
+- `key`: one reminder of one occurrence (`<eventId>|<recurrenceId or empty>|<minute of at>`), the key of
+  `calendar.dueReminders`: the notification's identifier, so a second delivery replaces the first.
+- `eventId`, `recurrenceId` (null, or the occurrence's RECURRENCE-ID as `calendar.listEvents` gives it): what the tap
+  opens. `start`, `end`: UTC ISO, or plain dates for an all-day event (`end` exclusive). `at`: when it was due.
+- `summary` (the title, possibly empty) and `location` (null when none) only when the install registered with
+  `previews: true`, each at most 200 JSON bytes; without them the app shows the time alone.
+- Quiet hours do not apply to reminders.
+
+## Features
+
+What an install says it can show beyond new mail, in `features` of `push.registerDevice`. Known:
+`calendar_reminder`. An install that did not declare a feature never gets its pushes: the iOS app's notification
+service shows a push it cannot read as « Nouveau message », and the Android app drops it. Kept in
+`push_device_features` (migration `0075`), replaced by each registration.
+
 ## Post-quantum layer
 
 An install that registered an X-Wing public key (`keys.xwing`, ML-KEM-768 + X25519,
@@ -158,9 +197,13 @@ the device tokens, matched by `deviceTokenId`.
   encapsulate (ML-KEM's modulus check) is 400 too. Registering without it clears a key registered before.
 - `appVersion`: 1 to 32 characters. `locale`: BCP 47 (`fr-CH`), for the app's own wording.
 - `previews` (optional, default false): let pushes carry the sender, the subject and the start of the text.
+- `features` (optional): the pushes the install can show beyond new mail, at most 20 names of 1 to 40 lower case
+  letters, digits and `_`, starting with a letter (anything else is 400). Those the instance knows are kept
+  (`calendar_reminder`, see [Features](#features)), others ignored. Each registration replaces the list: one without
+  `features` clears it.
 
 The sign-in it is tied to is the request's own (see above); a `deviceTokenId` in the body is ignored.
-Registering the same endpoint again updates the row (keys, versions, locale, previews, sign-in) and keeps
+Registering the same endpoint again updates the row (keys, versions, locale, previews, features, sign-in) and keeps
 its id; registered by another user, it becomes theirs (new id). A browser subscription on the same endpoint
 (`push_subscriptions`) is deleted, so the device is not pushed twice.
 

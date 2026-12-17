@@ -534,7 +534,7 @@ otherwise, or for a zone Intl does not know, UTC midnight). Only the session use
 taken from the request (INV-24).
 
 Response 200 `{ "reminders": [DueReminder] }`: every reminder whose instant `at` is in `[from, to)`, sorted by
-`at`.
+`at`: the VALARMs below and the user's default reminder (`eventReminderMinutes`, below).
 
 ```json
 {
@@ -557,6 +557,15 @@ Response 200 `{ "reminders": [DueReminder] }`: every reminder whose instant `at`
   uses its own VALARMs, a cancelled or excluded occurrence has none. An absolute `TRIGGER;VALUE=DATE-TIME` is
   due once, on the occurrence of the VEVENT that holds it: the event, the override, or a series' first
   occurrence (DTSTART).
+- The default reminder (`eventReminderMinutes` of the preferences, `auth.md#authpatchpreferences`; 60 unless the
+  user set it, 0 off): every occurrence of every event is also due that many minutes before its start, VALARM or
+  not. An all-day occurrence has no hour to count back from: it is due at 9:00 (in `tz`, else the user's zone,
+  else UTC) on its first day, or, for a default of a day or more, that many whole days before (1440: 9:00 the day
+  before). A VALARM and the default due in the same minute give one entry (one key).
+- A cancelled occurrence (`STATUS:CANCELLED`) and one the user declined (an `ATTENDEE` with one of the user's
+  addresses, `invites.knownAddresses`, and `PARTSTAT=DECLINED`) give no reminder, VALARM or default.
+- Without `tz`, the zone is the user's `calendarTimezone`, else the zone saved with their quiet hours
+  (`quietHours.timezone`, the browser's when they were set), else UTC.
 - A relative trigger more than 100000 minutes (about 69 days) from its occurrence is ignored, so the rows read
   are those within that reach of the window. An alarm whose `ACKNOWLEDGED` (RFC 9074, set by another client
   when it was dismissed there) is at or after its instant is left out.
@@ -572,29 +581,50 @@ expansion is the one of `calendar.listEvents` (`services/icalEvents.js` 334-441)
 
 ### Reminder push
 
-Not a route: a background task of the API (`apps/api/src/push/reminderPush.ts`) that sends the same reminders
-as Web Push, so they ring with the tab closed or the PWA in the background. The web page keeps its toast; the
-service worker shows nothing while one of its windows is visible and focused, so the two do not double up.
+Not a route: a background task of the API (`apps/api/src/push/reminderPush.ts`) that sends each reminder of
+`calendar.dueReminders` (VALARMs and the default reminder) once, when it comes due, to every way the user can get it:
 
-- Every `REMINDER_PUSH_TICK_MS` (60 s) it reads, for the users with a browser subscription (`push_subscriptions`),
-  the events of visible, non-ignored calendars and computes the reminders due in `[now - 15 min, now)` with the
-  expansion of `calendar.dueReminders` (recurrences, overrides, absolute triggers, `ACKNOWLEDGED`), floating times
-  in the user's `calendarTimezone` (else UTC). Events only: tasks live on the CalDAV servers and are not
-  expanded here. A reminder of a timed event already over is dropped.
+- Web Push to the browsers subscribed (`push_subscriptions`), so it rings with the tab closed or the PWA in the
+  background. The service worker shows nothing while one of its windows is visible and focused.
+- Through the relay to the native apps whose install declared `calendar_reminder` (`push.md#features`), unless
+  `REMINDER_PUSH_MOBILE` is `0`, `false` or `off` (default on). An install that did not declare it gets nothing: an
+  iOS app shows a push it cannot read as « Nouveau message ». Payload: `push.md#calendar-reminder`.
+- A `calendar_reminder` WebSocket event (`ws.md#calendar_reminder`) to the open pages of the user in this process.
+  The web shows a desktop notification from it (Notification API, permission asked by the user's click) when the
+  page is hidden or not focused, and its toast (read from `calendar.dueReminders`) in any case.
+
+How:
+
+- At start, then every `REMINDER_PUSH_TICK_MS` (60 s) half a second after each whole minute (a reminder is due on a
+  whole minute, so it goes out within a second of it), it reads the events of visible, non-ignored calendars of every user: those
+  with a VALARM within its reach, and every event starting in the next 2 days (the widest default, a day, plus a
+  day for an all-day event), and computes the reminders due in `[now - 10 min, now)` with the expansion of
+  `calendar.dueReminders` (recurrences, overrides, absolute triggers, `ACKNOWLEDGED`, the default reminder,
+  cancelled and declined occurrences left out), floating times and all-day events in the user's `calendarTimezone`,
+  else `quietHours.timezone`, else UTC. Events of a user whose default is off and that have no VALARM are not
+  parsed. Events only: tasks live on the CalDAV servers and are not expanded here. A reminder of a timed event
+  already over is dropped.
 - Once per user and reminder, across restarts and API processes: the reminder (`key` as above) is claimed in
   `calendar_reminder_pushes (user_id, key, due_at, sent_at)` (migration `0073`) with `INSERT ... ON CONFLICT DO
   NOTHING`, and only the process whose insert took it sends. A crash between claim and send loses that reminder
   (at most once, never twice). Claims older than 2 days are deleted.
-- Catch-up is bounded: a reminder due up to 15 minutes ago is sent after a restart or a stall, older ones never.
-- Nothing is sent or claimed while `PUSH_DISABLED` / `IMAP_READ_ONLY` is on, or without VAPID keys.
-- Payload (JSON, on top of `push.md#payload`): `kind: "reminder"`, `title` (event title), `body` (English
+- Catch-up is bounded: a reminder due up to 10 minutes ago is sent after a restart or a stall, older ones never, so
+  a restart does not ring a burst of old reminders.
+- Quiet hours (`quietHours`) do not apply: they silence new mail, and a reminder is a time the user asked to be
+  told about (the phone's own calendar rings through the same quiet hours). The do-not-disturb of the device still
+  applies.
+- Nothing is sent or claimed while `PUSH_DISABLED` / `IMAP_READ_ONLY` is on. Without VAPID keys the browsers and
+  the apps get nothing, the WebSocket event still goes.
+- Logs: one `info` line `reminder sent` per reminder with `userId`, `eventId`, `key`, how many browsers (`web`) and
+  app installs (`apps`) got it, whether a page was open (`ws`) and how late it went (`lateS`); never the title or
+  the place. When a browser or an app of the user did not get it, the same line is a `warn`. A send that fails is
+  also logged by the push layer (`push: scheduled send alert failed`, `push: native app send failed`).
+- Web Push payload (JSON, on top of `push.md#payload`): `kind: "reminder"`, `title` (event title), `body` (English
   fallback), `url` (`/calendar?view=day&week=<day in the user's zone>&open=<eventId>`), `reminderKey`, `start`,
   `allDay`, `location`. The service worker rewrites the body in the browser's language ("in 15 minutes (9:15 AM)",
   "tomorrow, 9:00") plus the location, tags the notification `reminder:<key>`, and opens the agenda on the event
-  on a click. With "hide content" on it shows only the time.
-- The native apps get nothing: they schedule local notifications. `REMINDER_PUSH_MOBILE=1` also sends, through
-  the relay, `{ "v": 1, "type": "calendar_reminder", eventId, recurrenceId, at, start, allDay, summary,
-  location }` to every install (default off; no shipped app reads it yet).
+  on a click. With "hide content" on it shows only the time. TTL 30 minutes, urgency high: a reminder delivered
+  later is of no use.
 
 ## calendar.getEventReminders
 

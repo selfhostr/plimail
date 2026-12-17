@@ -2,7 +2,7 @@
 // (specs/api/auth.md#authpatchpreferences). Pure: returns the object to merge into
 // `users.preferences`, or the 400 message.
 
-import { Preferences } from '@plimail/contract';
+import { DEFAULT_EVENT_REMINDER_MINUTES, EVENT_REMINDER_MINUTES, Preferences } from '@plimail/contract';
 import type { z } from 'zod';
 import { sanitizeSignatureHtml } from '../signatureHtml.ts';
 
@@ -85,6 +85,13 @@ export function sanitizeWorkingHours(value: unknown): Json | undefined {
   if (!Number.isInteger(start) || !Number.isInteger(end)) return undefined;
   const [s, e] = [start as number, end as number];
   return s >= 0 && e <= 24 && s < e ? { start: s, end: e } : undefined;
+}
+
+/** The stored `eventReminderMinutes` (0: off), or the default when it is absent or not one of the choices. */
+export function eventReminderMinutesOf(value: unknown): number {
+  return (EVENT_REMINDER_MINUTES as readonly unknown[]).includes(value)
+    ? (value as number)
+    : DEFAULT_EVENT_REMINDER_MINUTES;
 }
 
 /** An IANA time zone name the runtime knows (`Europe/Zurich`, `UTC`); false for offsets and junk. */
@@ -347,6 +354,15 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
   if (body.weekStart != null && !oneOf(body.weekStart, WEEK_STARTS)) {
     return { error: 'weekStart must be monday, sunday or saturday' };
   }
+  // null turns it off as 0 does: an absent key would read as the default again.
+  let eventReminderMinutes: number | null = null;
+  if (Object.hasOwn(body, 'eventReminderMinutes')) {
+    const v = body.eventReminderMinutes === null ? 0 : body.eventReminderMinutes;
+    if (!(EVENT_REMINDER_MINUTES as readonly unknown[]).includes(v)) {
+      return { error: `eventReminderMinutes must be one of ${EVENT_REMINDER_MINUTES.join(', ')}` };
+    }
+    eventReminderMinutes = v as number;
+  }
   let workingHours: Json | null = null;
   if (body.workingHours != null) {
     const clean = sanitizeWorkingHours(body.workingHours);
@@ -398,6 +414,7 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
   if (body.calendarTimezone != null) put('calendarTimezone', body.calendarTimezone as string);
   if (body.weekStart != null) put('weekStart', body.weekStart as string);
   put('workingHours', workingHours);
+  put('eventReminderMinutes', eventReminderMinutes);
   put('savedSearches', savedSearches);
   put('replyTemplates', replyTemplates);
   put('notifyVips', notifyVips);
@@ -493,6 +510,7 @@ export function effectivePreferences(stored: Record<string, unknown>): Record<st
   const readingTheme = oneOf(stored.readingTheme, ['light', 'dark']);
   if (readingTheme) out.readingTheme = readingTheme;
   out.workingHours = sanitizeWorkingHours(stored.workingHours) ?? { ...DEFAULT_WORKING_HOURS };
+  out.eventReminderMinutes = eventReminderMinutesOf(stored.eventReminderMinutes);
   out.replyDefault = oneOf(stored.replyDefault, ['reply', 'replyAll']) ?? 'reply';
   out.markReadBehavior = oneOf(stored.markReadBehavior, ['immediate', 'delay', 'manual']) ?? 'immediate';
   out.markReadDelay = intIn(stored.markReadDelay, 1, 10) ?? '1';

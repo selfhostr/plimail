@@ -2,6 +2,7 @@ export { attachPushToEngine } from './attach.ts';
 export {
   MAX_PUSH_DEVICES,
   type MobilePlatform,
+  type PushDeviceFeaturesTable,
   type PushDeviceInfo,
   type PushDeviceInput,
   PushDeviceStore,

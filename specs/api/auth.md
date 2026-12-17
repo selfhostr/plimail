@@ -1178,6 +1178,13 @@ New keys (new backend only; the old backend ignores them and keeps them in the J
   (`{ "start": 8, "end": 18 }`), else `400 "workingHours must be { start, end } in whole hours, 0 <= start < end <= 24"`.
   Replaces the stored value as a whole. Saturday and Sunday are never worked days. `auth.getPreferences`
   always returns it: `{ start: 8, end: 18 }` for a user who never set it (or whose stored value is invalid).
+- `eventReminderMinutes`: the reminder every event gets on top of its own VALARMs, in minutes before its start
+  (Réglages › Agenda › Rappel par défaut): one of `0, 5, 10, 15, 30, 60, 120, 1440` (`EVENT_REMINDER_MINUTES` of
+  the contract), `0` off; `null` is stored as `0` (off stays off). Anything else is
+  `400 "eventReminderMinutes must be one of 0, 5, 10, 15, 30, 60, 120, 1440"`. `auth.getPreferences` always returns
+  it: `60` for a user who never set it (or whose stored value is not a choice), so every user gets a reminder an
+  hour before each event until they change it. Read by `calendar.dueReminders` and the
+  [reminder push](calendar.md#reminder-push). New key, no old one.
 - `savedSearches`: an array of at most 100 `{ id, name, q }` (`id` a uuid, unique in the array, stored in
   lower case; `name` 1 to 80 and `q` 1 to 500 characters after the trim, no control characters), replacing
   the stored array as a whole (`[]` empties it), else `400 "savedSearches must be an array of { id, name, q }"`.

@@ -204,6 +204,7 @@ describe('frontend preference keys (#49)', () => {
       markReadDelay: '1',
       groupByConversation: false,
       workingHours: { start: 8, end: 18 },
+      eventReminderMinutes: 60,
     });
   });
 
@@ -223,6 +224,7 @@ describe('frontend preference keys (#49)', () => {
       undoNotices: true,
       groupByConversation: false,
       workingHours: { start: 8, end: 18 },
+      eventReminderMinutes: 60,
     });
   });
 
@@ -688,6 +690,39 @@ describe('notification rules (notifyVips, mutedThreads, quietHours)', () => {
     expect(normalizePreferencesPatch({ savedSearches: 'x', notifyVips: 'x' })).toEqual({
       error: 'savedSearches must be an array of { id, name, q }',
     });
+  });
+});
+
+describe('eventReminderMinutes', () => {
+  it('reads 60 for a user who never set it, or whose value is not a choice', () => {
+    expect(effectivePreferences({}).eventReminderMinutes).toBe(60);
+    expect(effectivePreferences({ eventReminderMinutes: 7 }).eventReminderMinutes).toBe(60);
+    expect(effectivePreferences({ eventReminderMinutes: '15' }).eventReminderMinutes).toBe(60);
+  });
+
+  it('keeps each choice, 0 (off) included, and reads it back', () => {
+    for (const m of [0, 5, 10, 15, 30, 60, 120, 1440]) {
+      expect(normalizePreferencesPatch({ eventReminderMinutes: m })).toEqual({
+        set: { eventReminderMinutes: m },
+      });
+      expect(effectivePreferences({ eventReminderMinutes: m }).eventReminderMinutes).toBe(m);
+    }
+  });
+
+  it('stores null as 0, so off stays off instead of falling back to the default', () => {
+    expect(normalizePreferencesPatch({ eventReminderMinutes: null })).toEqual({
+      set: { eventReminderMinutes: 0 },
+    });
+  });
+
+  it.each([7, -5, 2000, '60', true, 60.5])('refuses %j', (eventReminderMinutes) => {
+    expect(normalizePreferencesPatch({ eventReminderMinutes })).toEqual({
+      error: 'eventReminderMinutes must be one of 0, 5, 10, 15, 30, 60, 120, 1440',
+    });
+  });
+
+  it('leaves it unchanged when the patch does not name it', () => {
+    expect(normalizePreferencesPatch({ weekStart: 'sunday' })).toEqual({ set: { weekStart: 'sunday' } });
   });
 });
 

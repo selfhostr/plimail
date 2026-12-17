@@ -182,4 +182,12 @@ import Testing
         let profile = try JSONDecoder().decode(ChatProfile.self, from: Data(#"{"userId":"u1","photoUrl":null}"#.utf8))
         #expect(profile.photoUrl == nil)
     }
+
+    @Test func anUploadNameIsOneTheServerAccepts() {
+        #expect(PlimailClient.uploadName("plan.png") == "plan.png")
+        #expect(PlimailClient.uploadName("a/b\\c\nd.txt") == "a_b_c_d.txt")
+        #expect(PlimailClient.uploadName("   ") == "file")
+        let long = PlimailClient.uploadName(String(repeating: "é", count: 300) + ".pdf")
+        #expect(long.utf16.count <= 200 && long.hasSuffix(".pdf"))
+    }
 }

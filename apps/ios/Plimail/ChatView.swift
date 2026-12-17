@@ -413,7 +413,7 @@ struct ChatThreadView: View {
 
     private var canSend: Bool {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        return (!text.isEmpty || !files.isEmpty) && !sending && text.count <= 4000
+        return (!text.isEmpty || !files.isEmpty) && !sending && text.utf16.count <= 4000
     }
 
     private var composer: some View {

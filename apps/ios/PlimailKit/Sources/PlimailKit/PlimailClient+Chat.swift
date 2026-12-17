@@ -79,10 +79,30 @@ extension PlimailClient {
         progress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> ChatAttachment {
         struct Body: Decodable { var attachment: ChatAttachment }
-        let encoded = filename.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(.init(charactersIn: "-_.!~*'()"))) ?? "file"
+        let encoded = Self.uploadName(filename)
+            .addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(.init(charactersIn: "-_.!~*'()"))) ?? "file"
         let raw = RawBody(data: data, contentType: contentType, headers: ["X-Filename": encoded], progress: progress)
         let body = try await manageCall("POST", ["chat", "conversations", conversationId, "attachments"], raw: raw)
         return try ChatCoding.decoder().decode(Body.self, from: body).attachment
+    }
+
+    /// A name the server accepts in `X-Filename`: at most 200 UTF-16 units (decoded), no `/`, `\\` or control character
+    /// (`400 Invalid attachment filename` otherwise). A long name keeps its extension.
+    static func uploadName(_ filename: String) -> String {
+        let cleaned = String(
+            String.UnicodeScalarView(
+                filename.unicodeScalars.map { $0 == "/" || $0 == "\\" || $0.properties.generalCategory == .control ? "_" : $0 }))
+        let name = cleaned.trimmingCharacters(in: .whitespaces)
+        if name.isEmpty { return "file" }
+        guard name.utf16.count > 200 else { return name }
+        let ext = (name as NSString).pathExtension
+        let tail = ext.isEmpty || ext.utf16.count > 20 ? "" : "." + ext
+        var stem = ""
+        for character in (name as NSString).deletingPathExtension {
+            if (stem + String(character)).utf16.count + tail.utf16.count > 200 { break }
+            stem.append(character)
+        }
+        return stem + tail
     }
 
     public func chatDeleteAttachment(conversationId: String, attachmentId: String) async throws {
@@ -126,7 +146,9 @@ extension PlimailClient {
             var nextOffset: Int?
         }
         var items = [URLQueryItem(name: "offset", value: String(offset)), URLQueryItem(name: "limit", value: String(limit))]
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The server takes at most 100 characters (UTF-16 units) of query.
+        var q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        while q.utf16.count > 100 { q.removeLast() }
         if !q.isEmpty { items.append(URLQueryItem(name: "q", value: q)) }
         let body = try ChatCoding.decoder().decode(Body.self, from: try await manageCall("GET", ["chat", "gifs"], query: items))
         return ChatGifPage(gifs: body.gifs, nextOffset: body.nextOffset)

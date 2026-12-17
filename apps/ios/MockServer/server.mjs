@@ -183,6 +183,7 @@ const chatPresenceOf = (p) => {
 };
 const excerptOf = (m) => {
   const line = m.text.split(/\s+/).filter(Boolean).join(' ');
+  if (line && m.gifs.some((g) => g.url === line)) return 'GIF';
   if (line) return line.length > 140 ? `${line.slice(0, 139)}…` : line;
   const first = m.attachments[0];
   if (!first) return '';
@@ -200,6 +201,16 @@ const chatConversation = (c) => {
 };
 // What the others see as the reactions of a message, for the user: `me` is the user's own.
 const chatReactions = (m) => m.reactions;
+// Teams first, by name; then the direct messages, the most recent first (specs/api/chat.md#chatconversations).
+const chatConversationList = () => {
+  const all = chat.conversations.map(chatConversation);
+  const teams = all.filter((c) => c.kind === 'team').sort((a, b) => a.name.localeCompare(b.name));
+  const directs = all.filter((c) => c.kind === 'direct').sort((a, b) => (b.lastMessageAt ?? '').localeCompare(a.lastMessageAt ?? ''));
+  return [...teams, ...directs];
+};
+const chatUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const chatEmoji = /^(?=.*(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3))(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[#*0-9]|\u200d|\ufe0f|\u20e3|[\u{e0020}-\u{e007f}])+$/u;
+const chatGifHost = /^https:\/\/(media[0-4]?\.giphy\.com|i\.giphy\.com|media\.tenor\.com|c\.tenor\.com)\/\S+\.(gif|webp)$/;
 const chatMembers = () => chat.people.map((p) => ({ ...p, online: chatPresenceOf(p).status !== 'offline' }));
 const chatUnreadTotal = () => chat.conversations.reduce((sum, c) => sum + chatConversation(c).unread, 0);
 
@@ -873,11 +884,13 @@ createServer(async (req, res) => {
     if (!chat.org) return closed();
     if (route === 'GET /api/chat/members') return send(res, 200, { members: chatMembers() });
     if (route === 'GET /api/chat/conversations')
-      return send(res, 200, { conversations: chat.conversations.map(chatConversation) });
+      return send(res, 200, { conversations: chatConversationList() });
     if (route === 'POST /api/chat/directs') {
       const { userId } = await readJson(req);
+      if (typeof userId !== 'string' || !chatUuid.test(userId)) return send(res, 400, { error: 'Invalid body: userId' });
+      if (userId === me.id) return send(res, 400, { error: 'Cannot open a conversation with yourself' });
       const person = chat.people.find((p) => p.id === userId);
-      if (!person || userId === me.id) return send(res, 400, { error: 'Cannot open a conversation with yourself' });
+      if (!person) return closed();
       let c = chat.conversations.find((x) => x.peer?.id === userId);
       if (!c) {
         c = { id: `b1000000-0000-4000-8000-${String(100 + chat.conversations.length).padStart(12, '0')}`, kind: 'direct', name: person.displayName ?? person.username, peer: person, lastReadSeq: '0' };
@@ -889,7 +902,9 @@ createServer(async (req, res) => {
       if (chat.role !== 'admin') return send(res, 403, { error: 'Organisation admin required', code: 'chat_admin_required' });
       const input = await readJson(req);
       const name = String(input.name ?? '').trim().replace(/^#+/, '').trim();
-      if (!name || !Array.isArray(input.memberIds)) return send(res, 400, { error: 'Invalid body: name' });
+      if (!name || name.length > 80) return send(res, 400, { error: 'Invalid body: name' });
+      if (!Array.isArray(input.memberIds) || input.memberIds.length > 500 || input.memberIds.some((id) => typeof id !== 'string' || !chatUuid.test(id)))
+        return send(res, 400, { error: 'Invalid body: memberIds' });
       if (chat.conversations.some((c) => c.kind === 'team' && c.name.toLowerCase() === name.toLowerCase()))
         return send(res, 409, { error: 'A team with this name already exists', code: 'chat_team_exists' });
       if (input.memberIds.some((id) => !chat.people.some((p) => p.id === id))) return closed();
@@ -918,12 +933,19 @@ createServer(async (req, res) => {
     if (photo) {
       const found = chat.photos[photo[1]];
       if (!found) return closed();
-      res.writeHead(200, { 'Content-Type': 'image/png', ETag: `"${found.version}"` });
+      // The real server answers a 256 px JPEG; the mock keeps the bytes it was given (a PNG for Camille's).
+      const etag = `"${found.version}"`;
+      if (req.headers['if-none-match'] === etag) {
+        res.writeHead(304, { ETag: etag });
+        return res.end();
+      }
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', ETag: etag, 'Cache-Control': 'private, max-age=86400' });
       return res.end(found.data);
     }
     if (route === 'PUT /api/chat/profile/photo') {
       const data = await readBody(req);
       const type = req.headers['content-type'];
+      if (data.length > 5 * 1024 * 1024) return send(res, 413, { error: 'The photo may be at most 5 MB', maxBytes: 5242880 });
       if (type !== 'image/jpeg' && type !== 'image/png') return send(res, 415, { error: 'The photo must be a JPEG or PNG image' });
       if (!data.length) return send(res, 400, { error: 'The photo is empty' });
       const version = (chat.photos[me.id]?.version ?? 0) + 1;
@@ -936,7 +958,10 @@ createServer(async (req, res) => {
     }
     if (route === 'GET /api/chat/gifs') {
       if (!chat.gifSearch) return send(res, 404, { error: 'GIF search is not set up', code: 'chat_gifs_disabled' });
-      const q = (url.searchParams.get('q') ?? '').toLowerCase();
+      const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();
+      const gifOffset = url.searchParams.get('offset'), gifLimit = url.searchParams.get('limit');
+      if (q.length > 100 || (gifOffset !== null && !/^\d{1,4}$/.test(gifOffset)) || (gifLimit !== null && (!/^\d{1,2}$/.test(gifLimit) || Number(gifLimit) < 1 || Number(gifLimit) > 50)))
+        return send(res, 400, { error: 'Invalid query' });
       const all = ['bravo', 'merci', 'ok', 'fete', 'chat', 'cafe'].filter((t) => !q || t.includes(q));
       const offset = Number(url.searchParams.get('offset') ?? 0);
       const page = all.slice(offset, offset + 4);
@@ -947,6 +972,8 @@ createServer(async (req, res) => {
       });
     }
     if (route === 'GET /api/chat/gifs/media') {
+      const u = url.searchParams.get('u') ?? '';
+      if (!chatGifHost.test(u.split('?')[0])) return send(res, 400, { error: 'Not a GIF link' });
       res.writeHead(200, { 'Content-Type': 'image/gif' });
       return res.end(mockGif());
     }
@@ -956,9 +983,11 @@ createServer(async (req, res) => {
       if (!c) return closed();
       if (attachments[1] === 'POST') {
         const data = await readBody(req);
+        if (data.length > 26214400) return send(res, 413, { error: 'File too large', code: 'chat_attachment_too_large', maxBytes: 26214400 });
         if (!data.length) return send(res, 415, { error: 'The file is empty' });
-        const name = decodeURIComponent(String(req.headers['x-filename'] ?? ''));
-        if (!name) return send(res, 400, { error: 'Invalid attachment filename' });
+        let name = '';
+        try { name = decodeURIComponent(String(req.headers['x-filename'] ?? '')); } catch { name = ''; }
+        if (!name || name.length > 200 || /[\\/\u0000-\u001f\u007f]/.test(name)) return send(res, 400, { error: 'Invalid attachment filename' });
         const type = chatTypeOf(data);
         const n = chat.files.length + 1;
         const f = {
@@ -975,16 +1004,23 @@ createServer(async (req, res) => {
         chat.files = chat.files.filter((x) => x !== f);
         return send(res, 200, { ok: true });
       }
-      res.writeHead(200, { 'Content-Type': f.inline ? f.contentType : 'application/octet-stream', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(f.filename)}` });
+      res.writeHead(200, {
+        'Content-Type': f.inline ? f.contentType : 'application/octet-stream',
+        'Content-Disposition': `${f.inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.filename)}`,
+        'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=86400',
+      });
       return res.end(f.data);
     }
     const reaction = /^(PUT|DELETE) \/api\/chat\/conversations\/([^/]+)\/messages\/([^/]+)\/reactions\/(.+)$/.exec(route);
     if (reaction) {
       const m = chat.messages.find((x) => x.id === reaction[3] && x.conversationId === reaction[2]);
       if (!m) return closed();
-      const emoji = decodeURIComponent(reaction[4]);
+      let emoji = '';
+      try { emoji = decodeURIComponent(reaction[4]); } catch { emoji = ''; }
+      if (!emoji || emoji.length > 32 || !chatEmoji.test(emoji)) return send(res, 400, { error: 'Invalid params: emoji' });
       const found = m.reactions.find((r) => r.emoji === emoji);
       if (reaction[1] === 'PUT') {
+        if (!found && m.reactions.length >= 50) return send(res, 409, { error: 'Too many reactions', code: 'chat_reaction_limit' });
         if (!found) m.reactions.push({ emoji, count: 1, me: true });
         else if (!found.me) { found.count += 1; found.me = true; }
       } else if (found?.me) {
@@ -1000,17 +1036,26 @@ createServer(async (req, res) => {
       if (!c) return closed();
       if (thread[3] === 'read') {
         const { seq } = await readJson(req);
-        c.lastReadSeq = String(Math.max(Number(c.lastReadSeq), Number(seq)));
+        if (typeof seq !== 'string' || !/^\d{1,18}$/.test(seq)) return send(res, 400, { error: 'Invalid body: seq' });
+        // Forward only, and never past the conversation's last message.
+        const newest = Math.max(0, ...chat.messages.filter((m) => m.conversationId === c.id).map((m) => Number(m.seq)));
+        c.lastReadSeq = String(Math.max(Number(c.lastReadSeq), Math.min(Number(seq), newest)));
         return send(res, 200, { ok: true });
       }
       if (thread[1] === 'POST') {
-        const { text = '', attachmentIds = [] } = await readJson(req);
-        if (typeof text !== 'string' || (!text.trim() && !attachmentIds.length)) return send(res, 400, { error: 'Invalid body: text: Message is empty' });
+        const input = await readJson(req);
+        const { text: rawText = '', attachmentIds = [] } = input;
+        if (typeof rawText !== 'string' || !Array.isArray(attachmentIds) || attachmentIds.length > 10 || attachmentIds.some((x) => typeof x !== 'string' || !chatUuid.test(x)))
+          return send(res, 400, { error: 'Invalid body' });
+        // As the server reads it: leading blank lines and trailing white space go, 4000 characters at most.
+        const text = rawText.replace(/^\s*\n/, '').trimEnd();
+        if (text.length > 4000) return send(res, 400, { error: 'Invalid body: text: Too big' });
+        if (!text.trim() && !attachmentIds.length) return send(res, 400, { error: 'Invalid body: text: Message is empty' });
         const sent = attachmentIds.map((id) => chat.files.find((f) => f.id === id && f.conversationId === c.id && !f.sent));
         if (sent.some((f) => !f)) return send(res, 400, { error: 'Unknown attachment', code: 'chat_attachment_invalid' });
         sent.forEach((f) => { f.sent = true; });
         chat.seq += 1;
-        const trimmed = text.trimEnd();
+        const trimmed = text;
         const gifs = /^https:\/\/media\.giphy\.com\/\S+\.gif$/.test(trimmed)
           ? [{ url: trimmed, src: `/api/chat/gifs/media?u=${encodeURIComponent(trimmed)}` }] : [];
         const message = {
@@ -1023,7 +1068,10 @@ createServer(async (req, res) => {
         return send(res, 201, { message });
       }
       const before = url.searchParams.get('before');
-      const limit = Number(url.searchParams.get('limit') ?? 50);
+      const limitText = url.searchParams.get('limit');
+      if ((before !== null && !/^\d{1,18}$/.test(before)) || (limitText !== null && (!/^\d{1,3}$/.test(limitText) || Number(limitText) < 1 || Number(limitText) > 100)))
+        return send(res, 400, { error: 'Invalid query' });
+      const limit = Number(limitText ?? 50);
       const all = chat.messages.filter((m) => m.conversationId === c.id && (before === null || Number(m.seq) < Number(before)));
       return send(res, 200, { messages: all.slice(-limit), hasMore: all.length > limit });
     }

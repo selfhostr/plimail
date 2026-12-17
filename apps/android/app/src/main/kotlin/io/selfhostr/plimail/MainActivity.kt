@@ -1,6 +1,7 @@
 package io.selfhostr.plimail
 
 import android.content.Intent
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.compose.setContent
@@ -18,10 +19,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -71,7 +74,14 @@ class MainActivity : FragmentActivity() {
         lifecycleScope.launch { appLock.secure.collect(::secureWindow) }
         setContent {
             val mode by appearance.mode.collectAsStateWithLifecycle()
-            PlimailTheme(dark = mode.isDark(isSystemInDarkTheme())) { PlimailApp(undo) }
+            PlimailTheme(dark = mode.isDark(isSystemInDarkTheme())) {
+                // The window's background is the canvas of the system's mode (values-night); Réglages >
+                // Apparence can differ from it, so the window follows the app's canvas: it shows in the gaps
+                // of a transition, a rotation or the keyboard's resize, never a light flash in dark.
+                val canvas = PlimailTheme.colors.canvas
+                SideEffect { window.setBackgroundDrawable(ColorDrawable(canvas.toArgb())) }
+                PlimailApp(undo)
+            }
         }
     }
 

@@ -1,10 +1,13 @@
 package io.selfhostr.plimail
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.Lifecycle
@@ -25,6 +28,7 @@ import io.selfhostr.plimail.core.designsystem.LocalShellChrome
 import io.selfhostr.plimail.core.designsystem.ShellChrome
 import io.selfhostr.plimail.core.designsystem.LocalTasksTab
 import io.selfhostr.plimail.core.designsystem.MainTab
+import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.feature.assistant.AssistantGate
 import io.selfhostr.plimail.feature.assistant.assistantGraph
 import io.selfhostr.plimail.feature.agenda.AgendaDestination
@@ -139,7 +143,16 @@ fun PlimailNavHost(
         LocalShellChrome provides chrome,
         LocalTimeFormat provides timeFormat,
         LocalAssistantAvailable provides assistantReady, LocalTasksTab provides (tasksOn && signedIn)) {
-        NavHost(navController = navController, startDestination = start) {
+        NavHost(
+            navController = navController,
+            startDestination = start,
+            // Under the screens the canvas of the app's appearance, not the window's (it follows the system).
+            modifier = Modifier.fillMaxSize().background(PlimailTheme.colors.canvas),
+            enterTransition = { ScreenTransitions.enter },
+            exitTransition = { ScreenTransitions.exit },
+            popEnterTransition = { ScreenTransitions.popEnter },
+            popExitTransition = { ScreenTransitions.popExit },
+        ) {
             loginGraph(
                 navController,
                 onOpenSessions = {

@@ -154,7 +154,10 @@ final class ThemedMenusUITests: XCTestCase {
 
         // A contact's "…": Modifier and Supprimer, then the confirmation, cancelled.
         app.buttons["backButton"].tap()
-        app.buttons["tab-contacts"].tap()
+        app.buttons["tab-mail"].tap()
+        let contactsButton = app.buttons["contactsButton"]
+        XCTAssertTrue(contactsButton.waitForExistence(timeout: 15))
+        contactsButton.tap()
         // The mail tab, kept alive behind, shows the name too: the one on screen.
         XCTAssertTrue(app.staticTexts["Camille Durand"].waitForExistence(timeout: 15))
         sleep(1)

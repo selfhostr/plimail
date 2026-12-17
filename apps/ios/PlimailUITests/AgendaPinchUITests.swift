@@ -175,7 +175,10 @@ final class AgendaPinchUITests: XCTestCase {
 
         // The contact editor: the same bar. The toast sits over the "+" until it goes.
         XCTAssertTrue(app.staticTexts["toastText"].waitForDisappearance(timeout: 20))
-        app.buttons["tab-contacts"].tap()
+        app.buttons["tab-mail"].tap()
+        let contactsButton = app.buttons["contactsButton"]
+        XCTAssertTrue(contactsButton.waitForExistence(timeout: 15))
+        contactsButton.tap()
         let newContact = app.buttons["newContactButton"]
         XCTAssertTrue(newContact.waitForExistence(timeout: 15))
         newContact.tap()

@@ -185,5 +185,13 @@ export const tc = defineStrings('screens.chat.strings.tc', {
     nameRequired: 'Donnez un nom à l’organisation.',
     failed: 'L’action a échoué.',
     add: 'Ajouter',
+    gifsTitle: 'Recherche de GIF',
+    gifKey: 'Clé API Giphy',
+    gifHelp:
+      'Créez une clé gratuite sur developers.giphy.com (type API). La recherche passe par le serveur ; Giphy ne voit pas vos utilisateurs.',
+    gifOn: 'Configurée',
+    gifEnv: 'Configurée (variable d’environnement GIPHY_API_KEY)',
+    gifOff: 'Non configurée',
+    gifFailed: 'La clé n’a pas pu être enregistrée.',
   },
 });

@@ -199,15 +199,20 @@ export function KeyRow({
   hasKey,
   onSave,
   hint = st.keyHint,
+  label = st.key,
+  status,
 }: {
   hasKey: boolean;
   onSave: (key: string | null) => void;
   hint?: string;
+  /** Another name than the assistant's `Clé API`, and a state line of its own. */
+  label?: string;
+  status?: string;
 }) {
   const [editing, setEditing] = useState(!hasKey);
   const [key, setKey] = useState('');
   return (
-    <Row label={st.key} hint={hasKey ? st.keyStored : st.keyNone} info={hint}>
+    <Row label={label} hint={status ?? (hasKey ? st.keyStored : st.keyNone)} info={hint}>
       {(aria) =>
         editing || !hasKey ? (
           <form

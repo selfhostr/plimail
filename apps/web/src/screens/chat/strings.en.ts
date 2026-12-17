@@ -185,5 +185,13 @@ export const tc: Shape<typeof fr> = {
     nameRequired: 'Give the organisation a name.',
     failed: 'The action failed.',
     add: 'Add',
+    gifsTitle: 'GIF search',
+    gifKey: 'Giphy API key',
+    gifHelp:
+      'Create a free key at developers.giphy.com (type API). Searches go through the server; Giphy never sees your users.',
+    gifOn: 'Configured',
+    gifEnv: 'Configured (GIPHY_API_KEY environment variable)',
+    gifOff: 'Not configured',
+    gifFailed: 'The key could not be saved.',
   },
 };

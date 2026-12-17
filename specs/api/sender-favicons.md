@@ -51,27 +51,41 @@ no walk from one domain to another: the registrable domain is the only one ever 
 lenient mode: public addresses only on every hop (redirects re-checked, at most 5, to any public host), socket
 pinned to the checked address, plain http and an invalid TLS certificate accepted, no cookie, no referrer.
 Each fetch must answer within 4 s and end within 5 s; one domain has 15 s in all. For the domain, then for
-`www.<domain>`, over https, and over plain http only when no request on https got an HTTP answer at all:
+`www.<domain>`, over https, and over plain http only when no request on https got an HTTP answer at all,
+sharpest first (the first icon kept wins):
 
-- `/favicon.ico`;
-- unless the name does not resolve: the home page `/` (`text/html` or XHTML only, first 512 KiB read), up to
-  3 of its `<link>` icons (`rel` holding `icon`, by `sizes` closest to 32 px, unknown size in between, `any`
-  late, then `apple-touch-icon`), then up to 2 icons of the web app manifest it links (`<link rel="manifest">`,
-  first 64 KiB, smallest of 48 px or more first, `monochrome`-only left out); `data:` URLs and SVG (by `type`
-  or `.svg` extension) are left out;
-- `/apple-touch-icon.png`.
+1. the home page `/` (`text/html` or XHTML only, first 512 KiB read); when its name does not resolve, nothing
+   else is asked on that host;
+2. up to 2 Apple touch icons it declares (`rel` holding `apple-touch-icon` or `apple-touch-icon-precomposed`),
+   largest declared size first (no `sizes` counts as Apple's 180 px);
+3. `/apple-touch-icon.png`;
+4. up to 3 of its `<link>` icons (`rel` holding `icon`) and of the icons of the web app manifest it links
+   (`<link rel="manifest">`, first 64 KiB, read only at this step, `monochrome`-only left out), merged and
+   ordered by declared size: largest first up to 256 px, then `any`, then larger ones smallest first, then
+   icons with no `sizes` (page links before manifest icons at equal rank);
+5. `/favicon.ico`, last resort.
+
+The declared size of a `sizes` value is its largest `WxH` entry, by the smaller side (`16x16 32x32 128x128`
+is 128; `any` is unbounded). An icon declared smaller than 64 px is not asked. `data:` URLs, `mask-icon` and
+SVG (by `type` or `.svg` extension) are left out.
 
 A URL already asked in the resolution, or already reached by a redirect, is not asked again (`revolut.com`
 redirecting to `www.revolut.com` costs one round, not two).
 
 An icon is kept when the answer is `200`, the declared type does not mention SVG, the body is at most
-512 KiB, and its first bytes are PNG, ICO, JPEG, GIF or WebP. The declared type is otherwise ignored (many
+512 KiB, its first bytes are PNG, ICO, JPEG, GIF or WebP, and **its smaller side, read from the image header,
+is at least 64 px** (`apps/api/src/mail/imageSize.ts`: PNG IHDR, GIF screen, JPEG SOF, WebP VP8/VP8L/VP8X,
+ICO largest directory entry; an ICO served as PNG is measured as that PNG). An icon below 64 px, one whose
+header announces a side over 4096 px (a tiny file can claim 60000 x 60000), or whose header gives no
+size, is refused whatever its `sizes` said: a blurry 16 px favicon is worse than the
+sender's initial, which the clients show on a `404`. The declared type is otherwise ignored (many
 servers send `favicon.ico` as `application/octet-stream`; an HTML "soft 404" is refused by the sniff). An ICO
 is served as the PNG of its best entry (largest, then deepest color, that fits in 100 KiB): an embedded PNG
 entry as is, a bitmap entry redrawn (`mail/faviconIco.ts`, with `pngjs`); the iPhone app would otherwise show
 the first entry, often 16 px. An ICO this does not read is served as fetched. Whatever is served is at most
-100 KiB; CSP, `nosniff` and the sniffed type make it inert. SVG is never served: the iPhone app cannot decode
-it, and rasterizing it would take a new dependency.
+100 KiB; CSP, `nosniff` and the sniffed type make it inert. SVG is never fetched nor served, even
+when it is the only sharp icon: the iPhone app cannot decode it, serving it to the web only would make the
+platforms differ, and rasterizing it safely would take a new dependency.
 
 A miss is **transient** after a timeout, a network error other than an unknown name, an upstream `429` or
 5xx; otherwise (unknown name, refused address, 4xx, no usable image) it is **not found**. The `404` carries
@@ -81,7 +95,10 @@ in the session, and remembers a definitive one.
 **Cache.** In memory, shared by every user (a domain's icon is public), keyed by registrable domain: image 7 days, not
 found 6 hours, transient 5 minutes; at most 5000 domains and 16 MiB of images, oldest first out. One
 resolution per domain runs at a time (concurrent requests share it), and at most 4 cache misses per user
-are fetched at once. A restart empties the cache. Being shared, a hit must not answer faster than a miss
+are fetched at once. A restart empties the cache. An image entry
+whose smaller side is under 64 px (cached before the minimum existed) is dropped on read and fetched again.
+Clients keep an image for up to 7 days (`max-age`), so a low-resolution icon a browser already cached
+before the minimum may still show until it expires. Being shared, a hit must not answer faster than a miss
 would: the first time a user reads an entry they did not fetch, the answer waits as long as the fetch took
 (capped at the 15 s budget), else a user could probe a domain and learn that another user had mail from it.
 Each entry remembers up to 256 readers; past that every other reader waits.

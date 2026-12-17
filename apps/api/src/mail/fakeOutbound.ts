@@ -45,3 +45,18 @@ export function fakeOutbound(): FakeNet {
 
 /** The smallest valid PNG header bytes the proxy recognizes. */
 export const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+
+/** PNG header bytes declaring a `side` x `side` image (signature and IHDR, which the favicon size check reads). */
+export function pngOfSide(side: number): Uint8Array {
+  const b = new Uint8Array(33);
+  b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  const v = new DataView(b.buffer);
+  v.setUint32(16, side);
+  v.setUint32(20, side);
+  b[24] = 8;
+  b[25] = 6;
+  return b;
+}
+
+/** A favicon big enough to be kept (64 px, the minimum side). */
+export const ICON_PNG = pngOfSide(64);

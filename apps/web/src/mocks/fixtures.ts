@@ -253,7 +253,7 @@ export function mockupWeekEvents(): In<typeof Occurrence>[] {
 export const preferences = {
   theme: 'selfhostr',
   language: 'fr',
-  threadedView: true,
+  groupByConversation: true,
   blockRemoteImages: true,
   remoteImages: 'ask',
   remoteImagesKnown: true,

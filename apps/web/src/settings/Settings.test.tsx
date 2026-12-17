@@ -30,7 +30,7 @@ describe('settings saving', () => {
     await waitFor(() => expect(bodies).toHaveLength(3));
     expect(bodies).toEqual([
       { theme: 'selfhostr-light' },
-      { threadedView: false },
+      { groupByConversation: false },
       { remoteImages: 'always' },
     ]);
     expect(screen.getByRole('radio', { name: 'Clair' })).toHaveProperty('checked', true);

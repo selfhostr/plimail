@@ -100,8 +100,13 @@ export const Preferences = z.object({
   markReadDelay: z.union([z.string(), z.number()]).optional(),
   autoLockMinutes: z.union([z.string(), z.number()]).optional(),
   folderSyncInterval: z.union([z.string(), z.number()]).optional(),
-  /** « Regrouper les mails par conversation »: one row per conversation when true. Off (absent reads false) by default. */
+  /** Superseded by `groupByConversation`; still stored, no longer read. */
   threadedView: z.boolean().optional(),
+  /**
+   * « Regrouper les mails par conversation »: the list has one row per conversation when `true`, one row per
+   * mail otherwise. The API always returns it, `false` when never set. Web, iOS and Android read this key.
+   */
+  groupByConversation: z.boolean().optional(),
   /**
    * Kept in step with `remoteImages`: `false` exactly when it is `always`. The new backend always
    * returns both (default `true` / `ask`); the old one returns what is stored.

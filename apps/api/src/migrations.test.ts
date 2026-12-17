@@ -989,27 +989,3 @@ describe('0073_calendar_reminder_pushes', () => {
     expect((await q('SELECT count(*)::int AS n FROM calendar_reminder_pushes')).rows[0]?.n).toBe(0);
   });
 });
-
-describe('0074_threaded_view_off', () => {
-  let t: TestDb;
-  afterEach(() => t?.close());
-
-  it('turns grouping off for every user once, and leaves a later choice alone', async () => {
-    t = await createTestDb();
-    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
-    const stored = async (name: string) =>
-      (await q('SELECT preferences->\'threadedView\' AS v FROM users WHERE username = $1', [name])).rows[0]?.v;
-    await q(
-      `INSERT INTO users (username, preferences) VALUES ('on', '{"threadedView": true}'), ('none', '{}'), ('off', '{"threadedView": false, "theme": "x"}')`,
-    );
-    const migration = MIGRATIONS.find((m) => m.name === '0074_threaded_view_off');
-    for (const statement of migration?.statements ?? []) await q(statement);
-    expect(await stored('on')).toBe(false);
-    expect(await stored('none')).toBe(false);
-    expect(await stored('off')).toBe(false);
-    expect((await q("SELECT preferences->>'theme' AS v FROM users WHERE username = 'off'")).rows[0]?.v).toBe('x');
-    await q(`UPDATE users SET preferences = '{"threadedView": true}' WHERE username = 'on'`);
-    await applyMigrations(t.db);
-    expect(await stored('on')).toBe(true);
-  });
-});

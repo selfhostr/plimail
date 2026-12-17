@@ -91,7 +91,7 @@ beforeEach(() => {
 
 // No `threadedView` stored: what a user who never touched the setting has.
 const unset = () => {
-  const { threadedView: _t, ...rest } = preferences;
+  const { groupByConversation: _g, ...rest } = preferences;
   server.use(http.get('*/api/auth/preferences', () => HttpResponse.json(rest)));
 };
 
@@ -152,7 +152,7 @@ describe('one row per mail', () => {
   });
 
   it('keeps grouping a conversation as one row, whole-thread actions included, when the setting is on', async () => {
-    await renderApp('/mail'); // fixtures say threadedView: true
+    await renderApp('/mail'); // fixtures say groupByConversation: true
     const row = await within(list()).findByRole('link', {
       name: /^Mathieu, moi, Re: shadow run G3, Conversation de 3 mails/,
     });

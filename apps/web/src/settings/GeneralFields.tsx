@@ -99,7 +99,7 @@ const groups: Record<GroupId, (h: ReturnType<typeof useGeneral>) => ReactNode> =
           <Toggle
             {...aria}
             checked={h.general.threads}
-            onChange={(threadedView) => h.patch.mutate({ threadedView })}
+            onChange={(groupByConversation) => h.patch.mutate({ groupByConversation })}
           />
         )}
       </Row>

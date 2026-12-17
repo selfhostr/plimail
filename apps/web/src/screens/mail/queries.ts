@@ -73,7 +73,7 @@ export function listQuery(scope: Scope, threaded = false, order: ListOrder = def
 export function useMessageList(scope: Scope, enabled = true) {
   // The list waits for the preferences, so that it is not asked threaded and then again flat.
   const prefs = usePreferences();
-  const query = listQuery(scope, prefs.data?.threadedView ?? false, orderOf(prefs.data?.listSort, scope));
+  const query = listQuery(scope, prefs.data?.groupByConversation ?? false, orderOf(prefs.data?.listSort, scope));
   return useInfiniteQuery({
     queryKey: [...keys.lists, query],
     queryFn: ({ pageParam, signal }) =>

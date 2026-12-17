@@ -188,6 +188,7 @@ describe('session routes', () => {
       replyDefault: 'reply',
       markReadBehavior: 'immediate',
       markReadDelay: '1',
+      groupByConversation: false,
     });
     const patch = await app.request('/api/auth/preferences', {
       method: 'PATCH',

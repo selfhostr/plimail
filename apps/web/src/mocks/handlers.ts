@@ -11,6 +11,7 @@ import { aiChatHandlers } from './aiChat.ts';
 import { aiHandlers } from './aiFixtures.ts';
 import { authHandlers } from './authHandlers.ts';
 import { calendarMoreHandlers } from './calendarMore.ts';
+import { chatHandlers, setChatBroadcaster } from './chat.ts';
 import { composeHandlers, signatureSwitch } from './compose.ts';
 import { contactGroupHandlers } from './contactGroups.ts';
 import * as cx from './contactsFixtures.ts';
@@ -206,6 +207,7 @@ export const mailHandlers = [
  */
 export const live = ws.link(/\/ws$/);
 setBroadcaster((message) => live.broadcast(message));
+setChatBroadcaster((message) => live.broadcast(message));
 
 function tasksHandlers() {
   const path = (r: { path: string }) => `*${r.path}`;
@@ -465,6 +467,7 @@ export const handlers = [
   ...aiChatHandlers,
   ...aiHandlers,
   ...adminHandlers,
+  ...chatHandlers,
   mock('system.health', () => ({ status: 'degraded', accounts: [] })),
   // Last: the routes only the settings call. A settings test puts its own section's handlers first.
   ...settingsHandlers,

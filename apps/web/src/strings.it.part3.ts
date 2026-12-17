@@ -123,6 +123,7 @@ export const part3: Pick<
       ai: 'Assistente IA',
       health: 'Stato',
       audit: 'Registro attività',
+      chat: 'Organizzazioni',
     },
   },
   groups: { display: 'Visualizzazione', reading: 'Lettura', sending: 'Invio' },

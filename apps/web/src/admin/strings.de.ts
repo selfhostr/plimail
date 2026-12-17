@@ -12,6 +12,7 @@ export const ad: Shape<typeof fr> = {
     ai: 'KI-Assistent',
     health: 'Zustand',
     audit: 'Protokoll',
+    chat: 'Organisationen',
   },
   hints: {
     users: 'Die Konten dieser Instanz: Rollen, Zwei-Faktor-Authentifizierung, Sitzungen und Löschung.',
@@ -25,6 +26,7 @@ export const ad: Shape<typeof fr> = {
     health:
       'Der Zustand aller Dienste und E-Mail-Konten. Ein fehlerhaftes Konto erscheint hier, nie stillschweigend.',
     audit: 'Anmeldungen und Aktionen von Administratoren, neueste zuerst.',
+    chat: 'Die Organisationen des Chats: Ihre Mitglieder sehen sich und können miteinander schreiben.',
   },
 
   denied: {

@@ -12,6 +12,7 @@ export const ad: Shape<typeof fr> = {
     ai: 'Assistente IA',
     health: 'Stato',
     audit: 'Registro attività',
+    chat: 'Organizzazioni',
   },
   hints: {
     users: 'Gli account di questa istanza: ruoli, autenticazione a due fattori, sessioni ed eliminazione.',
@@ -24,6 +25,7 @@ export const ad: Shape<typeof fr> = {
     health:
       'Lo stato di ogni servizio e account di posta. Un account in errore compare qui, mai in silenzio.',
     audit: 'Accessi e azioni degli amministratori, dal più recente.',
+    chat: 'Le organizzazioni della Chat: i loro membri si vedono e possono scriversi.',
   },
 
   denied: {

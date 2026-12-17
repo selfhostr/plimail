@@ -32,6 +32,8 @@ import {
   AttachmentsScreen,
   CalendarNav,
   CalendarScreen,
+  ChatNav,
+  ChatPage,
   ComposePopup,
   ContactsNav,
   ContactsPage,
@@ -318,6 +320,17 @@ const tasks = createRoute({
   },
 });
 
+/** Discussions, for a user in an organisation (the page sends anyone else to the mail). `?c=`: the open conversation. */
+const chat = createRoute({
+  getParentRoute: () => root,
+  path: '/chat',
+  validateSearch: (search: Record<string, unknown>): { c?: string } =>
+    typeof search.c === 'string' && search.c !== '' ? { c: search.c } : {},
+  loader: () => load(ChatPage, ChatNav),
+  wrapInSuspense: true,
+  component: ChatPage,
+});
+
 const settings = createRoute({
   getParentRoute: () => root,
   path: '/settings',
@@ -451,6 +464,7 @@ export const routeTree = top.addChildren([
     calendar,
     contacts,
     tasks,
+    chat,
     settings,
     settingsWindow.addChildren([settingsSection, settingsJournal, settingsAdmin]),
     help,

@@ -1,0 +1,161 @@
+// Discussions (team chat v1) on the mock server (src/mocks/chat.ts): the app icon, a team with its webhook cards,
+// sending with Enter and a new line with Shift+Enter, the unread counters, a live message from someone else, a
+// new webhook's address shown once, the instance admin's organisations, and screenshots in dark and light.
+// `CHAT_SHOTS` (a folder) also writes the screenshots there.
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, type Page, test } from '@playwright/test';
+
+const NOW = new Date('2026-12-17T10:00:00+01:00');
+const SUPPORT = '00000000-0000-4000-8000-000000007101';
+const GENERAL = '00000000-0000-4000-8000-000000007102';
+const shots = process.env.CHAT_SHOTS ?? join(import.meta.dirname, '..', 'test-results', 'chat');
+
+async function start(page: Page, opts: { light?: boolean; noChat?: boolean } = {}) {
+  await page.clock.setFixedTime(NOW);
+  await page.addInitScript(
+    ({ light, noChat }) => {
+      if (light) {
+        localStorage.setItem('plimail.mock.theme', 'light');
+        localStorage.setItem('plimail.theme', 'light');
+      }
+      if (noChat) localStorage.setItem('plimail.mock.chatOff', '1');
+    },
+    { light: !!opts.light, noChat: !!opts.noChat },
+  );
+}
+
+async function shot(page: Page, name: string) {
+  mkdirSync(shots, { recursive: true });
+  await page.mouse.move(0, 899);
+  await page.screenshot({ path: join(shots, `${name}.png`) });
+}
+
+const apps = (page: Page) => page.getByRole('navigation', { name: 'Applications' });
+
+test('a user in no organisation sees no Discussions', async ({ page }) => {
+  await start(page, { noChat: true });
+  await page.goto('/mail');
+  await expect(apps(page).getByRole('link', { name: 'Agenda' })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  await expect(apps(page).getByRole('link', { name: 'Discussions' })).toHaveCount(0);
+  // The address alone goes back to the mail.
+  await page.goto('/chat');
+  await expect(page).toHaveURL(/\/mail/);
+});
+
+test('Discussions: teams, cards, sending, unread counters, live messages', async ({ page }) => {
+  await start(page);
+  await page.goto('/mail');
+  await apps(page).getByRole('link', { name: 'Discussions' }).click();
+  // The first team opens (général, by name) and is read at once: its mention of the user is highlighted.
+  await expect(page).toHaveURL(new RegExp(`/chat\\?c=${GENERAL}`));
+  const nav = page.getByRole('navigation', { name: 'Discussions de l’organisation' });
+  await expect(page.getByRole('heading', { name: 'Atelier Martin' })).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: '#général' }).locator('mark', { hasText: '@noe' }),
+  ).toBeVisible();
+  await expect(nav.getByRole('link', { name: /général/ })).not.toContainText(/\d/);
+  // support has three unread webhook messages, the direct message one.
+  await expect(nav.getByRole('link', { name: /support/ })).toContainText('3');
+  await expect(nav.getByRole('link', { name: /Claire Dubois/ })).toContainText('1');
+  await nav.getByRole('link', { name: /support/ }).click();
+
+  const centre = page.getByRole('region', { name: '#support' });
+  // The webhook cards, one per status, with their rows.
+  for (const [title, status] of [
+    ['Sauvegarde mail-01', 'OK'],
+    ['dev VM', 'Attention'],
+    ['mail-02', 'Problème'],
+  ] as const) {
+    const card = centre.locator('[data-status]').filter({ hasText: title });
+    await expect(card).toBeVisible();
+    await expect(card.getByRole('img', { name: status })).toBeVisible();
+  }
+  await expect(centre.getByText('91 %')).toBeVisible();
+  await expect(centre.getByText('Webhook').first()).toBeVisible();
+
+  // Enter sends; Shift+Enter goes to a new line first.
+  const field = page.getByRole('textbox', { name: 'Écrire à #support' });
+  await field.fill('Première ligne');
+  await field.press('Shift+Enter');
+  await field.pressSequentially('deuxième ligne');
+  await expect(field).toHaveValue('Première ligne\ndeuxième ligne');
+  await field.press('Enter');
+  await expect(field).toHaveValue('');
+  await expect(centre.getByText(/Première ligne\s+deuxième ligne/)).toBeVisible();
+
+  // @ offers the members and writes the username.
+  await field.pressSequentially('Merci @cl');
+  await page.getByRole('option', { name: /Claire Dubois/ }).click();
+  await expect(field).toHaveValue('Merci @claire ');
+  await field.press('Enter');
+  await expect(centre.locator('mark', { hasText: '@claire' })).toBeVisible();
+  await shot(page, 'chat-dark');
+
+  // Opening support read it; a message from someone else there, while général is open, arrives by the socket
+  // and support counts it.
+  await expect(nav.getByRole('link', { name: /support/ })).not.toContainText(/\d/);
+  await nav.getByRole('link', { name: /général/ }).click();
+  await expect(page.getByRole('region', { name: '#général' })).toBeVisible();
+  await page.evaluate((id) => {
+    (window as unknown as { __mockChat: { incoming: (c: string, t: string) => void } }).__mockChat.incoming(
+      id,
+      'Le serveur est reparti.',
+    );
+  }, SUPPORT);
+  await expect(nav.getByRole('link', { name: /support/ })).toContainText('1');
+  await nav.getByRole('link', { name: /support/ }).click();
+  await expect(page.getByText('Le serveur est reparti.')).toBeVisible();
+});
+
+test('a new webhook shows its address once, then can be revoked', async ({ page }) => {
+  await start(page);
+  await page.goto(`/chat?c=${SUPPORT}`);
+  const details = page.getByRole('complementary', { name: 'Détails de la discussion' });
+  await expect(details.getByText('Monitoring')).toBeVisible();
+  await details.getByRole('button', { name: 'Ajouter un webhook' }).click();
+  await details.getByRole('textbox', { name: 'Nom du webhook' }).fill('Uptime');
+  await details.getByRole('button', { name: 'Créer' }).click();
+  const created = details.getByRole('status');
+  await expect(created).toContainText('elle ne sera plus affichée');
+  await expect(created.locator('code')).toContainText('/api/chat/hooks/plch_');
+  await expect(created.getByRole('button', { name: 'Copier l’adresse' })).toBeVisible();
+  await shot(page, 'chat-webhook-created');
+  await created.getByRole('button', { name: 'Terminé' }).click();
+  await expect(details.locator('code')).toHaveCount(0);
+  await details.getByRole('button', { name: 'Révoquer Uptime' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Révoquer' }).click();
+  await expect(details.getByText('Uptime')).toHaveCount(0);
+});
+
+test('an organisation admin creates a team', async ({ page }) => {
+  await start(page);
+  await page.goto(`/chat?c=${SUPPORT}`);
+  await page.getByRole('button', { name: 'Nouvelle équipe' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Nouvelle équipe' });
+  await dialog.getByRole('textbox', { name: 'Nom de l’équipe' }).fill('#compta');
+  await dialog.getByRole('checkbox', { name: /Léa Monnet/ }).check();
+  await dialog.getByRole('button', { name: 'Créer' }).click();
+  await expect(page.getByRole('region', { name: '#compta' })).toBeVisible();
+  await expect(page.getByRole('complementary').getByText('Léa Monnet')).toBeVisible();
+});
+
+test('Discussions in the light theme', async ({ page }) => {
+  await start(page, { light: true });
+  await page.goto(`/chat?c=${SUPPORT}`);
+  await expect(page.getByText('Le service IMAP ne répond plus.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Atelier Martin' })).toBeVisible();
+  await shot(page, 'chat-light');
+});
+
+for (const light of [false, true]) {
+  test(`the organisations in the administration (${light ? 'light' : 'dark'})`, async ({ page }) => {
+    await start(page, { light });
+    await page.goto('/settings/admin/chat');
+    const dialog = page.getByRole('dialog', { name: 'Organisations' });
+    await expect(dialog.getByText('Atelier Martin', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('Théo Rossier')).toBeVisible();
+    await shot(page, `admin-orgs-${light ? 'light' : 'dark'}`);
+  });
+}

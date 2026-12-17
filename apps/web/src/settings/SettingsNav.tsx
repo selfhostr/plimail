@@ -41,6 +41,9 @@ const adminIcons: Record<AdminSectionId, ReactNode> = {
   ai: (
     <Icon d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z" />
   ),
+  chat: (
+    <Icon d="M4 5h11a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H9l-4 3v-3H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM19 9h1a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-1v3l-4-3h-4" />
+  ),
   email: <Icon d="M3 6h18v12H3zM3 7l9 7 9-7" />,
   oauth: <Icon d="M8 12a4 4 0 1 1 0-.01M8 12h13M18 12v3M21 12v2" />,
   health: <Icon d="M3 12h4l3-7 4 14 3-7h4" />,

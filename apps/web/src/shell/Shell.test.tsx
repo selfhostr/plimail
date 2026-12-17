@@ -265,12 +265,33 @@ describe('bottom bar', () => {
     await renderApp('/mail');
     const profile = await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ });
     expect(profile.textContent).toContain('NNoé');
+    // Discussions shows once `chat.me` says the user is in an organisation (the mock's is).
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('navigation', { name: 'Applications' })).getAllByRole('link'),
+      ).toHaveLength(4),
+    );
     const apps = within(screen.getByRole('navigation', { name: 'Applications' })).getAllByRole('link');
     expect(apps.map((a) => [a.getAttribute('aria-label'), a.getAttribute('aria-current')])).toEqual([
       ['Courrier', 'page'],
+      ['Discussions', null],
       ['Agenda', null],
       ['Tâches', null],
     ]);
+  });
+
+  it('shows no Discussions to a user in no organisation', async () => {
+    (globalThis as { __mockNoChat?: boolean }).__mockNoChat = true;
+    try {
+      await renderApp('/mail');
+      await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ });
+      // Long enough for `chat.me` to have answered.
+      await new Promise((r) => setTimeout(r, 300));
+      const apps = within(screen.getByRole('navigation', { name: 'Applications' })).getAllByRole('link');
+      expect(apps.map((a) => a.getAttribute('aria-label'))).toEqual(['Courrier', 'Agenda', 'Tâches']);
+    } finally {
+      (globalThis as { __mockNoChat?: boolean }).__mockNoChat = false;
+    }
   });
 
   it('switches app: the left column follows', async () => {

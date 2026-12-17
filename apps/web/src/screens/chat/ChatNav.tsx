@@ -1,0 +1,160 @@
+// The top of the left column on the Discussions screen: the organisation's name, a search, its teams with their
+// unread counters, then the direct messages with a presence dot. An organisation admin creates teams from here.
+import { cx, IconButton, IconPlus, NavItem } from '@plimail/ui';
+import { useNavigate, useSearch } from '@tanstack/react-router';
+import { useState } from 'react';
+import { type ChatMember, useChatMe, useConversations, useMembers, useOpenDirect } from './api.ts';
+import s from './Chat.module.css';
+import { DirectDialog, TeamDialog } from './Dialogs.tsx';
+import { IconHash } from './icons.tsx';
+import { initials } from './model.ts';
+import { tc } from './strings.ts';
+
+export function Presence({ online }: { online: boolean }) {
+  return (
+    <span
+      className={cx(s.presence, online && s.presenceOn)}
+      role="img"
+      aria-label={online ? tc.online : tc.offline}
+    />
+  );
+}
+
+export function Avatar({ name, online, small }: { name: string; online?: boolean; small?: boolean }) {
+  return (
+    <span className={cx(s.avatar, small && s.avatarSmall)} aria-hidden={online === undefined}>
+      {small ? initials(name).slice(0, 1) : initials(name)}
+      {online !== undefined && <Presence online={online} />}
+    </span>
+  );
+}
+
+const nameOf = (m: Pick<ChatMember, 'displayName' | 'username'>) => m.displayName ?? m.username;
+
+export function ChatNav() {
+  const search = useSearch({ strict: false }) as { c?: string };
+  const navigate = useNavigate();
+  const me = useChatMe().data;
+  const conversations = useConversations(!!me?.org).data?.conversations ?? [];
+  const members = useMembers(!!me?.org).data?.members ?? [];
+  const openDirect = useOpenDirect();
+  const [query, setQuery] = useState('');
+  const [newTeam, setNewTeam] = useState(false);
+  const [newDirect, setNewDirect] = useState(false);
+  if (!me?.org) return null;
+
+  const q = query.trim().toLowerCase();
+  const match = (text: string) => !q || text.toLowerCase().includes(q);
+  const teams = conversations.filter((c) => c.kind === 'team' && match(c.name));
+  const directs = conversations.filter(
+    (c) => c.kind === 'direct' && (match(c.name) || (c.peer && match(c.peer.username))),
+  );
+  const withDirect = new Set(conversations.flatMap((c) => (c.peer ? [c.peer.id] : [])));
+  const people = q
+    ? members.filter(
+        (m) => m.id !== me.userId && !withDirect.has(m.id) && (match(nameOf(m)) || match(m.username)),
+      )
+    : [];
+  const isAdmin = me.role === 'admin';
+
+  const open = (id: string) => void navigate({ to: '/chat', search: { c: id } });
+  const startDirect = (userId: string) =>
+    openDirect.mutate(userId, { onSuccess: ({ conversation }) => open(conversation.id) });
+
+  return (
+    <>
+      <div className={s.navHead}>
+        <h2 className={s.orgName}>{me.org.name}</h2>
+        <input
+          type="search"
+          className={s.search}
+          aria-label={tc.search}
+          placeholder={tc.searchPlaceholder}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </div>
+      <nav aria-label={tc.nav} className={s.nav}>
+        <div className={s.sectionHead}>
+          <h3 className={s.sectionTitle}>{tc.teams}</h3>
+          {isAdmin && (
+            <IconButton
+              size="sm"
+              icon={<IconPlus size="sm" />}
+              aria-label={tc.newTeam}
+              onPress={() => setNewTeam(true)}
+            />
+          )}
+        </div>
+        {teams.map((c) => (
+          <NavItem
+            key={c.id}
+            href={`/chat?c=${c.id}`}
+            icon={<IconHash />}
+            isActive={search.c === c.id}
+            count={c.unread}
+            countLabel={(n) => (c.mentioned ? `${tc.unread(n)}, ${tc.mentioned}` : tc.unread(n))}
+            className={cx(c.unread > 0 && s.unreadItem, c.mentioned && s.mentionItem)}
+          >
+            {c.name}
+          </NavItem>
+        ))}
+        {teams.length === 0 && <p className={s.navEmpty}>{q ? tc.noMatch : tc.noTeams}</p>}
+        <div className={s.sectionHead}>
+          <h3 className={s.sectionTitle}>{tc.directs}</h3>
+          <IconButton
+            size="sm"
+            icon={<IconPlus size="sm" />}
+            aria-label={tc.newDirect}
+            onPress={() => setNewDirect(true)}
+          />
+        </div>
+        {directs.map((c) => (
+          <NavItem
+            key={c.id}
+            href={`/chat?c=${c.id}`}
+            icon={<Avatar name={c.name} online={c.peer?.online ?? false} small />}
+            isActive={search.c === c.id}
+            count={c.unread}
+            countLabel={tc.unread}
+            className={cx(c.unread > 0 && s.unreadItem)}
+          >
+            {c.name}
+          </NavItem>
+        ))}
+        {directs.length === 0 && people.length === 0 && (
+          <p className={s.navEmpty}>{q ? tc.noMatch : tc.noDirects}</p>
+        )}
+        {people.length > 0 && (
+          <div className={s.people}>
+            <h3 className={s.sectionTitle}>{tc.people}</h3>
+            {people.map((m) => (
+              <button key={m.id} type="button" className={s.personButton} onClick={() => startDirect(m.id)}>
+                <Avatar name={nameOf(m)} online={m.online} small />
+                <span className={s.personName}>{nameOf(m)}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </nav>
+      {newTeam && (
+        <TeamDialog
+          members={members}
+          onClose={() => setNewTeam(false)}
+          onSaved={(id) => open(id)}
+          selfId={me.userId}
+        />
+      )}
+      {newDirect && (
+        <DirectDialog
+          members={members.filter((m) => m.id !== me.userId)}
+          onClose={() => setNewDirect(false)}
+          onPick={(id) => {
+            setNewDirect(false);
+            startDirect(id);
+          }}
+        />
+      )}
+    </>
+  );
+}

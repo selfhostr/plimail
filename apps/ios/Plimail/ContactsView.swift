@@ -55,7 +55,12 @@ struct ContactsView: View {
             ContactDetailView(contact: contact, onSaved: replace, onDelete: remove)
         }
         .tint(Color.ink)
-        .task(id: Key(query: query, filter: filter)) { await load() }
+        .task(id: Key(query: query, filter: filter)) {
+            // Back from a contact the list is not read again: a contact deleted there is still on the server until
+            // its toast has gone, and would reappear. A pull reads it.
+            if loaded, shown == Key(query: query, filter: filter) { return }
+            await load()
+        }
         .sheet(isPresented: $creating) {
             ContactFormSheet { contact in
                 contacts.append(contact)

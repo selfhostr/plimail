@@ -605,6 +605,18 @@ Who: `apps/api`, to the sockets of the user whose QR pairing changed (flow A of
 
 Source: new (#49, 2026-12-03).
 
+### chat
+
+`{ "type": "chat", "kind": "message" | "read" | "conversations", "conversationId"?, "message"?, "seq"? }`
+
+Who: `apps/api` chat routes ([api/chat.md](api/chat.md#websocket)), to the users concerned only: `message` to
+every member of the conversation (`message` is the `ChatMessage` as `chat.messages` returns it), `read` to the
+reader's own sockets (`seq` the new read mark), `conversations` to whoever's list of conversations or
+organisation changed (no payload: read `chat.me` and `chat.conversations` again). The socket stays push-only:
+sending goes through REST. New in the rewrite; the old frontend ignores it.
+
+Source: new (team chat v1, 2026-12-17).
+
 ## Scope in V1
 
 | Event                                                                                                                                                    | Emitted by the new backend               | Producer                            |
@@ -618,6 +630,7 @@ Source: new (#49, 2026-12-03).
 | `secure_message_reply`                                                                                                                                   | no (removed)                             |                                     |
 | `notification`                                                                                                                                           | yes, when a notification is added        | `apps/api` notifications            |
 | `qr_pairing`                                                                                                                                             | yes, when a QR pairing changes           | `apps/api` QR sign-in routes        |
+| `chat`                                                                                                                                                   | yes, on a chat message, read or change   | `apps/api` chat routes              |
 
 The contract keeps every event the frontend handles, so a schema exists even for events V1 never
 sends (`WsEventsNotSentInV1` in `ws.ts`).

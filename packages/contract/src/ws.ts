@@ -1,5 +1,6 @@
 // Messages on the `/ws` WebSocket, as the existing frontend reads them. Behaviour: specs/ws.md.
 import { z } from 'zod';
+import { ChatMessage } from './api/chat.ts';
 
 /** Largest client frame the server accepts; a larger one, or a fragmented one, closes the socket. */
 export const WS_MAX_CLIENT_FRAME_BYTES = 16 * 1024;
@@ -155,6 +156,17 @@ export const WsQrPairing = event('qr_pairing', {
   status: z.enum(['waiting', 'claimed', 'approved', 'completed', 'denied', 'expired']),
 });
 
+/**
+ * The team chat (specs/api/chat.md#websocket): a new message of a conversation of the user, the user's read mark
+ * moved on another tab, or the user's conversations or organisation changed (read them again).
+ */
+export const WsChat = event('chat', {
+  kind: z.enum(['message', 'read', 'conversations']),
+  conversationId: z.string().optional(),
+  message: ChatMessage.optional(),
+  seq: z.string().optional(),
+});
+
 /** Every event the server pushes, discriminated on `type`. */
 export const WsServerEvent = z.discriminatedUnion('type', [
   WsConnected,
@@ -182,6 +194,7 @@ export const WsServerEvent = z.discriminatedUnion('type', [
   WsSecureMessageReply,
   WsNotification,
   WsQrPairing,
+  WsChat,
 ]);
 export type WsServerEvent = z.infer<typeof WsServerEvent>;
 export type WsServerEventType = WsServerEvent['type'];

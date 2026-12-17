@@ -335,6 +335,9 @@ describe('fetchDomainFavicon fallbacks', () => {
     net.replies.set('https://www.a.example.com/apple-touch-icon.png', { status: 404 });
     net.replies.set('https://www.a.example.com/favicon.ico', { status: 200, body: pngOfSide(63) });
     expect(await fetchDomainFavicon(get, 'a.example.com')).toEqual({ kind: 'miss', reason: 'not-found' });
+    // A header announcing more than 4096 px is no icon either.
+    net.replies.set('https://a.example.com/liar.png', { status: 200, body: pngOfSide(60000) });
+    expect(await fetchDomainFavicon(get, 'a.example.com')).toEqual({ kind: 'miss', reason: 'not-found' });
     // 64 px is enough, and an ICO is read by its largest entry.
     net.replies.set('https://a.example.com/favicon.ico', { status: 200, body: icoOf(64) });
     expect(await fetchDomainFavicon(get, 'a.example.com')).toMatchObject({

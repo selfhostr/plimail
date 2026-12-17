@@ -65,8 +65,10 @@ function icoSize(b: Uint8Array, v: DataView): ImageSize | null {
   return best;
 }
 
-/** Width and height of an image of a sniffed `type`, or null when its header does not say. */
-export function imageSize(bytes: Uint8Array, type: string): ImageSize | null {
+/** Largest side accepted: a 1 KB header may announce 60000 x 60000, a decompression bomb for clients. */
+export const IMAGE_MAX_SIDE = 4096;
+
+function sizeOf(bytes: Uint8Array, type: string): ImageSize | null {
   if (bytes.length < 10) return null;
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   switch (type) {
@@ -83,4 +85,15 @@ export function imageSize(bytes: Uint8Array, type: string): ImageSize | null {
     default:
       return null;
   }
+}
+
+/**
+ * Width and height of an image of a sniffed `type`, or null when its header does not say, declares a zero
+ * side, or a side larger than IMAGE_MAX_SIDE (every format, checked here once).
+ */
+export function imageSize(bytes: Uint8Array, type: string): ImageSize | null {
+  const size = sizeOf(bytes, type);
+  if (!size) return null;
+  const ok = (n: number) => Number.isInteger(n) && n > 0 && n <= IMAGE_MAX_SIDE;
+  return ok(size.width) && ok(size.height) ? size : null;
 }

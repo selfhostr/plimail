@@ -39,6 +39,29 @@ describe('imageSize', () => {
     expect(imageSize(ico, 'image/x-icon')).toEqual({ width: 256, height: 256 });
   });
 
+  it('refuses a side over 4096 px or of zero, in every format', () => {
+    const pngHeader = (w: number, h: number) => {
+      const b = new Uint8Array(33);
+      b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+      new DataView(b.buffer).setUint32(16, w);
+      new DataView(b.buffer).setUint32(20, h);
+      return b;
+    };
+    expect(imageSize(pngHeader(4096, 4096), 'image/png')).toEqual({ width: 4096, height: 4096 });
+    expect(imageSize(pngHeader(60000, 60000), 'image/png')).toBeNull();
+    expect(imageSize(pngHeader(64, 4097), 'image/png')).toBeNull();
+    expect(imageSize(pngHeader(0, 64), 'image/png')).toBeNull();
+    const gif = new Uint8Array([...new TextEncoder().encode('GIF89a'), 0x60, 0xea, 64, 0, 0, 0, 0]);
+    expect(imageSize(gif, 'image/gif')).toBeNull();
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0x13, 0x88, 0, 100, 1]);
+    expect(imageSize(jpeg, 'image/jpeg')).toBeNull();
+    const vp8x = new Uint8Array([
+      ...new TextEncoder().encode('RIFF\0\0\0\0WEBPVP8X'),
+      ...[0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0, 63, 0, 0],
+    ]);
+    expect(imageSize(vp8x, 'image/webp')).toBeNull();
+  });
+
   it('answers null for a header that does not say', () => {
     expect(
       imageSize(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]), 'image/png'),

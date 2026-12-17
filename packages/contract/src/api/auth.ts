@@ -69,6 +69,14 @@ export const MutedThread = z.object({ id: z.string().min(1).max(998), subject: z
  * When push stays silent: `start` to `end` (`HH:MM`, 24 h) on the wall clock of `timezone` (IANA), across
  * midnight when `start` is later than `end`, on the `days` (0 Sunday) the range starts on.
  */
+/**
+ * The choices of `eventReminderMinutes` (Réglages › Agenda › Rappel par défaut), in minutes before an event: 0 is
+ * off, 1440 a day.
+ */
+export const EVENT_REMINDER_MINUTES = [0, 5, 10, 15, 30, 60, 120, 1440] as const;
+/** What `eventReminderMinutes` reads as when the user never chose: an hour before. */
+export const DEFAULT_EVENT_REMINDER_MINUTES = 60;
+
 export const QuietHours = z.object({
   enabled: z.boolean(),
   start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
@@ -203,6 +211,12 @@ export const Preferences = z.object({
   showAllInboxes: z.boolean().optional(),
   /** New key, default `true`: the sender's address beside the display name, in the lists and when reading. `false`: the name alone, the address on hover. */
   showSenderAddress: z.boolean().optional(),
+  /**
+   * New key: the reminder every event gets, in minutes before its start, on top of its own (specs/api/calendar.md#reminder-push):
+   * one of EVENT_REMINDER_MINUTES, 0 off. The server answers 60 when the user never set it. An all-day event rings at
+   * 9:00 on its day (1440: 9:00 the day before).
+   */
+  eventReminderMinutes: z.number().int().min(0).max(1440).optional(),
 });
 
 /** `PATCH /api/auth/preferences`: any subset; the server checks and normalizes each key. */

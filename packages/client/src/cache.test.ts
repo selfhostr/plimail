@@ -1,7 +1,7 @@
 import { WsServerEvent, type WsServerEventType } from '@plimail/contract';
 import { QueryClient, QueryObserver } from '@tanstack/query-core';
 import { describe, expect, it, vi } from 'vitest';
-import { applyEvent, patchFlags } from './cache.ts';
+import { appendChatMessage, applyEvent, patchFlags } from './cache.ts';
 import { createWsManager, type WebSocketLike } from './ws.ts';
 
 const A = '11111111-1111-4111-8111-111111111111';
@@ -46,6 +46,8 @@ const keys = {
   devices: ['auth.listDevices'],
   me: ['auth.me'],
   calendars: ['calendar.listCalendars'],
+  chatMe: ['chat.me'],
+  chatConversations: ['chat.conversations'],
 } as const;
 type Name = keyof typeof keys;
 
@@ -260,6 +262,16 @@ const table: Row[] = [
     name: 'qr_pairing completed',
     event: { type: 'qr_pairing', id: 'p1', status: 'completed' },
     invalidates: ['devices', 'qrPairing'],
+  },
+  {
+    name: 'chat read',
+    event: { type: 'chat', kind: 'read', conversationId: 'c1', seq: '7' },
+    invalidates: ['chatConversations'],
+  },
+  {
+    name: 'chat conversations',
+    event: { type: 'chat', kind: 'conversations' },
+    invalidates: ['chatConversations', 'chatMe'],
   },
 ];
 
@@ -555,5 +567,46 @@ describe('frames that are not events', () => {
     expect(invalidated()).toEqual([]);
     expect(qc.getQueryData(keys.accounts)).toEqual([account(A), account(B)]);
     manager.stop();
+  });
+});
+
+describe('chat message', () => {
+  const message = {
+    id: 'm9',
+    seq: '9',
+    conversationId: 'c1',
+    authorId: 'u2',
+    authorName: 'Théo',
+    webhookId: null,
+    webhook: false,
+    text: 'Salut',
+    card: null,
+    mentions: [],
+    createdAt: '2026-12-17T10:00:00.000Z',
+  };
+
+  it('goes at the end of the newest page of the open history, once, and the counters are read again', async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(['chat.conversations'], { conversations: [] });
+    qc.setQueryData(['chat.messages', { id: 'c1' }], {
+      pages: [
+        { messages: [{ id: 'm8' }], hasMore: true },
+        { messages: [{ id: 'm1' }], hasMore: false },
+      ],
+      pageParams: ['', '8'],
+    });
+    const event = WsServerEvent.parse({ type: 'chat', kind: 'message', conversationId: 'c1', message });
+    await applyEvent(qc, event);
+    await applyEvent(qc, event);
+    const data = qc.getQueryData<{ pages: { messages: { id: string }[] }[] }>([
+      'chat.messages',
+      { id: 'c1' },
+    ]);
+    expect(data?.pages.map((p) => p.messages.map((m) => m.id))).toEqual([['m8', 'm9'], ['m1']]);
+    expect(qc.getQueryState(['chat.conversations'])?.isInvalidated).toBe(true);
+  });
+
+  it('leaves a history that is not cached alone', () => {
+    expect(appendChatMessage(undefined, message)).toBeUndefined();
   });
 });

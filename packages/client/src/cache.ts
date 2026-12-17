@@ -163,6 +163,23 @@ const effects: { [T in WsServerEventType]: (event: Event<T>, own: boolean) => Ef
   rules_run_complete: (e) => (e.ok ? { invalidate: mailOf(null) } : {}),
   secure_message_reply: () => ({ invalidate: [{ queryKey: ['secureMessages.list'] }] }),
   notification: () => ({ invalidate: [{ queryKey: ['notifications.list'] }] }),
+  // The team chat (specs/api/chat.md#websocket). A message is added to the open history in place (no refetch of
+  // its pages) and the counters are read again; a read mark moved on another tab, the counters only; anything
+  // else about the user's conversations or organisation, every chat query.
+  chat: (e) => {
+    if (e.kind === 'message' && e.conversationId && e.message) {
+      const message = e.message;
+      return {
+        invalidate: [{ queryKey: ['chat.conversations'] }],
+        write: (cache) =>
+          cache.setQueryData(['chat.messages', { id: e.conversationId }], (old: unknown) =>
+            appendChatMessage(old, message),
+          ),
+      };
+    }
+    if (e.kind === 'read') return { invalidate: [{ queryKey: ['chat.conversations'] }] };
+    return { invalidate: [{ predicate: (q) => String(q.queryKey[0]).startsWith('chat.') }] };
+  },
   // A QR pairing changed: its status, and the device list once a phone is connected.
   qr_pairing: (e) => ({
     invalidate: [
@@ -261,4 +278,19 @@ export async function applyEvent(cache: CacheClient, event: WsServerEvent, optio
   }
   const opts: InvalidateOptions = { cancelRefetch: effect.cancelRefetch ?? true };
   await Promise.all((effect.invalidate ?? []).map((f) => cache.invalidateQueries(f, opts)));
+}
+
+/**
+ * The cached history of a conversation (infinite pages, newest page first) with `message` at the end of its
+ * newest page, unless it is there already (the sender's own tab adds it from the answer too). Nothing cached
+ * yet: left alone, the history is read when it opens.
+ */
+export function appendChatMessage(data: unknown, message: { id: string }): unknown {
+  if (data === null || typeof data !== 'object') return data;
+  const d = data as { pages?: unknown };
+  if (!Array.isArray(d.pages) || d.pages.length === 0) return data;
+  const pages = d.pages as { messages?: { id: string }[] }[];
+  if (pages.some((p) => p.messages?.some((m) => m.id === message.id))) return data;
+  const [first, ...rest] = pages;
+  return { ...d, pages: [{ ...first, messages: [...(first?.messages ?? []), message] }, ...rest] };
 }

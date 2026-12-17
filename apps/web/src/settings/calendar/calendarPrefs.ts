@@ -1,5 +1,6 @@
 // The time zone and the first day of the week of the calendar: the `calendarTimezone` and `weekStart` keys of
 // the user's preferences (contract `Preferences`). Absent keys read as the browser's zone and Monday.
+import { DEFAULT_EVENT_REMINDER_MINUTES, EVENT_REMINDER_MINUTES } from '@plimail/contract';
 import { usePatchPreferences, usePreferencesQuery } from '../prefs.ts';
 
 export type WeekStart = 'monday' | 'sunday' | 'saturday';
@@ -23,6 +24,8 @@ export type CalendarPrefs = {
   tasksEnabled: boolean;
   upcomingEnabled: boolean;
   upcomingCalendarId: string;
+  /** Minutes before every event (`eventReminderMinutes`), 0 off; the server answers 60 when never set. */
+  eventReminderMinutes: number;
 };
 
 export function browserTimezone(): string {
@@ -44,6 +47,11 @@ export function useCalendarPrefs(): CalendarPrefs {
     tasksEnabled: p?.tasksEnabled === true,
     upcomingEnabled: p?.upcomingEnabled !== false,
     upcomingCalendarId: p?.upcomingCalendarId ?? '',
+    eventReminderMinutes: (EVENT_REMINDER_MINUTES as readonly number[]).includes(
+      p?.eventReminderMinutes ?? -1,
+    )
+      ? (p?.eventReminderMinutes as number)
+      : DEFAULT_EVENT_REMINDER_MINUTES,
   };
 }
 
@@ -58,6 +66,7 @@ export function useSetCalendarPref() {
     setTasks: (tasksEnabled: boolean) => patch.mutate({ tasksEnabled }),
     setWeekStart: (weekStart: WeekStart) => patch.mutate({ weekStart }),
     setWorkingHours: (workingHours: WorkingHours) => patch.mutate({ workingHours }),
+    setEventReminder: (eventReminderMinutes: number) => patch.mutate({ eventReminderMinutes }),
     /** An empty id goes back to « the last calendar used ». */
     setDefaultCalendar: (defaultCalendarId: string) => patch.mutate({ defaultCalendarId }),
   };

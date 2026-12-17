@@ -31,4 +31,29 @@ export const c = defineStrings('settings.calendar.strings.c', {
   upcomingSource: 'Agenda de « À venir »',
   allCalendars: 'Tous les agendas',
   lastUsed: 'Le dernier utilisé',
+  remindersTitle: 'Rappels',
+  defaultReminder: 'Rappel par défaut',
+  defaultReminderHint:
+    "Pour chaque événement, en plus de ses propres rappels, sur le téléphone et l'ordinateur. Un événement d'une journée entière : à 9 h le jour même, ou la veille pour « 1 jour ».",
+  reminderChoices: {
+    0: 'Aucun',
+    5: '5 minutes avant',
+    10: '10 minutes avant',
+    15: '15 minutes avant',
+    30: '30 minutes avant',
+    60: '1 heure avant',
+    120: '2 heures avant',
+    1440: '1 jour avant',
+  } as Record<number, string>,
+  desktop: 'Notifications sur cet ordinateur',
+  desktopHint: 'Quand Plimail est ouvert dans un onglet, même en arrière-plan.',
+  desktopStates: {
+    granted: 'Autorisées',
+    denied: 'Bloquées par le navigateur',
+    default: 'Pas encore autorisées',
+    unsupported: 'Non disponibles dans ce navigateur',
+  },
+  desktopAllow: 'Autoriser',
+  desktopDeniedHelp:
+    'Le navigateur les bloque pour ce site : autorisez-les dans les réglages du site (icône à gauche de l’adresse). Les rappels restent affichés dans Plimail.',
 });

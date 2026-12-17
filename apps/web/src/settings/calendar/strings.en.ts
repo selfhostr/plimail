@@ -31,4 +31,29 @@ export const c: Shape<typeof fr> = {
   upcomingSource: 'Calendar for “Upcoming”',
   allCalendars: 'All calendars',
   lastUsed: 'The last used',
+  remindersTitle: 'Reminders',
+  defaultReminder: 'Default reminder',
+  defaultReminderHint:
+    'For every event, on top of its own reminders, on the phone and the computer. An all-day event: at 9:00 on the day, or the day before for “1 day”.',
+  reminderChoices: {
+    0: 'None',
+    5: '5 minutes before',
+    10: '10 minutes before',
+    15: '15 minutes before',
+    30: '30 minutes before',
+    60: '1 hour before',
+    120: '2 hours before',
+    1440: '1 day before',
+  },
+  desktop: 'Notifications on this computer',
+  desktopHint: 'While Plimail is open in a tab, even in the background.',
+  desktopStates: {
+    granted: 'Allowed',
+    denied: 'Blocked by the browser',
+    default: 'Not allowed yet',
+    unsupported: 'Not available in this browser',
+  },
+  desktopAllow: 'Allow',
+  desktopDeniedHelp:
+    'The browser blocks them for this site: allow them in the site settings (the icon left of the address). Reminders still show in Plimail.',
 };

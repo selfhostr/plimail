@@ -143,6 +143,9 @@ export const tr = defineStrings('screens.calendar.moreStrings.tr', {
     snoozeFor: { 5: '5 minutes', 15: '15 minutes', 60: '1 heure' } as Record<number, string>,
     dismiss: 'Fermer',
     dismissOf: (title: string) => `Fermer le rappel de ${title}`,
+    untitled: 'Sans titre',
+    offerDesktop: 'Recevoir aussi les rappels en notification sur cet ordinateur',
+    offerDesktopButton: 'Activer',
   },
 });
 

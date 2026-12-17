@@ -32,4 +32,29 @@ export const c: Shape<typeof fr> = {
   upcomingSource: 'Kalender für „Demnächst“',
   allCalendars: 'Alle Kalender',
   lastUsed: 'Der zuletzt verwendete',
+  remindersTitle: 'Erinnerungen',
+  defaultReminder: 'Standard-Erinnerung',
+  defaultReminderHint:
+    'Für jeden Termin, zusätzlich zu seinen eigenen Erinnerungen, auf dem Telefon und dem Computer. Ganztägige Termine: um 9 Uhr am Tag selbst, oder am Vortag bei „1 Tag“.',
+  reminderChoices: {
+    0: 'Keine',
+    5: '5 Minuten vorher',
+    10: '10 Minuten vorher',
+    15: '15 Minuten vorher',
+    30: '30 Minuten vorher',
+    60: '1 Stunde vorher',
+    120: '2 Stunden vorher',
+    1440: '1 Tag vorher',
+  },
+  desktop: 'Mitteilungen auf diesem Computer',
+  desktopHint: 'Solange Plimail in einem Tab offen ist, auch im Hintergrund.',
+  desktopStates: {
+    granted: 'Erlaubt',
+    denied: 'Vom Browser blockiert',
+    default: 'Noch nicht erlaubt',
+    unsupported: 'In diesem Browser nicht verfügbar',
+  },
+  desktopAllow: 'Erlauben',
+  desktopDeniedHelp:
+    'Der Browser blockiert sie für diese Seite: Erlauben Sie sie in den Website-Einstellungen (Symbol links der Adresse). Erinnerungen erscheinen weiterhin in Plimail.',
 };

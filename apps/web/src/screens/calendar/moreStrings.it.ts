@@ -145,6 +145,9 @@ export const tr: Shape<typeof fr> = {
     snoozeFor: { 5: '5 minuti', 15: '15 minuti', 60: '1 ora' },
     dismiss: 'Ignora',
     dismissOf: (title: string) => `Ignora il promemoria per ${title}`,
+    untitled: 'Senza titolo',
+    offerDesktop: 'Ricevi i promemoria anche come notifica su questo computer',
+    offerDesktopButton: 'Attiva',
   },
 };
 

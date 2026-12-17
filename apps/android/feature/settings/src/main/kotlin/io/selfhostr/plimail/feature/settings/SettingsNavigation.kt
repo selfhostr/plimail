@@ -47,6 +47,9 @@ data object NotificationsDestination
 data object AppearanceDestination
 
 @Serializable
+data object AgendaSettingsDestination
+
+@Serializable
 data object LockSettingsDestination
 
 /**
@@ -80,6 +83,7 @@ fun NavGraphBuilder.settingsGraph(
                         SettingsEntry.AutoReply -> AutoReplyDestination
                         SettingsEntry.Notifications -> NotificationsDestination
                         SettingsEntry.Appearance -> AppearanceDestination
+                        SettingsEntry.Agenda -> AgendaSettingsDestination
                         SettingsEntry.Lock -> LockSettingsDestination
                         SettingsEntry.Devices -> DevicesDestination()
                         SettingsEntry.Pgp -> PgpDestination
@@ -102,6 +106,7 @@ fun NavGraphBuilder.settingsGraph(
         composable<SignatureEditDestination> { SignatureEditRoute(onDone = back) }
         composable<NotificationsDestination> { NotificationsRoute(onBack = back) }
         composable<AppearanceDestination> { AppearanceRoute(onBack = back) }
+        composable<AgendaSettingsDestination> { AgendaSettingsRoute(onBack = back) }
         composable<LockSettingsDestination> { LockSettingsRoute(onBack = back) }
         composable<DevicesDestination> { DevicesRoute(onBack = back) }
         composable<PgpDestination> { PgpRoute(onBack = back) }

@@ -289,4 +289,16 @@
     <string name="settings_push_error_play_services">Les services Google Play ne répondent pas sur ce téléphone. Réessayez plus tard.</string>
     <string name="settings_push_error_permission">Sans l’autorisation d’Android, Plimail ne peut pas vous notifier.</string>
     <string name="settings_push_error_failed">Les notifications n’ont pas pu être modifiées. Réessayez.</string>
+    <string name="settings_group_agenda">Agenda</string>
+    <string name="settings_agenda">Agenda</string>
+    <string name="settings_default_reminder">Rappel par défaut</string>
+    <string name="settings_default_reminder_footer">Pour chaque événement, en plus de ses propres rappels, sur le téléphone et l\'ordinateur. Un événement d\'une journée entière : à 9 h le jour même, ou la veille pour « 1 jour ».</string>
+    <string name="settings_reminder_none">Aucun</string>
+    <string name="settings_reminder_5">5 min</string>
+    <string name="settings_reminder_10">10 min</string>
+    <string name="settings_reminder_15">15 min</string>
+    <string name="settings_reminder_30">30 min</string>
+    <string name="settings_reminder_60">1 h</string>
+    <string name="settings_reminder_120">2 h</string>
+    <string name="settings_reminder_1440">1 jour</string>
 </resources>

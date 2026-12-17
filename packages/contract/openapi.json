@@ -42007,6 +42007,11 @@
           },
           "showSenderAddress": {
             "type": "boolean"
+          },
+          "eventReminderMinutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1440
           }
         }
       },
@@ -42998,6 +43003,14 @@
           },
           "previews": {
             "type": "boolean"
+          },
+          "features": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,39}$"
+            }
           }
         },
         "required": [

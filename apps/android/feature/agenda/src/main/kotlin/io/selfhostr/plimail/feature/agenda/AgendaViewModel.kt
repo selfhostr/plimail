@@ -31,6 +31,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -40,6 +43,9 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 import javax.inject.Inject
+
+private fun Occurrence.matches(request: EventToOpen): Boolean =
+    eventId == request.eventId && (request.recurrenceId == null || recurrenceId == request.recurrenceId)
 
 /** How long the "Annuler" snackbar stays. */
 private const val DefaultUndoWindowMs = 5_000L
@@ -53,6 +59,7 @@ class AgendaViewModel @Inject constructor(
     private val viewStore: AgendaViewStore,
     private val reminders: ReminderScheduler,
     private val workingHours: WorkingHoursRepository,
+    private val openRequests: AgendaOpenRequests = AgendaOpenRequests(),
 ) : ViewModel() {
     private val _state = MutableStateFlow(
         clock.now().let {
@@ -81,6 +88,7 @@ class AgendaViewModel @Inject constructor(
                 // The default (8 to 18) stays: only the tint of the grid differs.
             }
         }
+        viewModelScope.launch { openRequests.pending.filterNotNull().collect { openRequested(it) } }
     }
 
     /**
@@ -105,6 +113,32 @@ class AgendaViewModel @Inject constructor(
                 _state.update { it.copy(workingHours = before, error = error) }
             }
         }
+    }
+
+    /**
+     * A tapped reminder: its day, then the event over it once loaded. After the first load only, so the reload of
+     * another range does not cancel the calendars' one. Not in the events of its day once loaded (deleted since,
+     * say), or the load failed: the day stays.
+     */
+    private suspend fun openRequested(request: EventToOpen) {
+        _state.first { it.loaded != null || it.error != null }
+        val day = request.day(_state.value.zone)
+        if (day != null) {
+            _state.update {
+                it.copy(selected = day, visibleMonth = day.withDayOfMonth(1), visibleYear = day.year, scrollRequest = it.scrollRequest + 1)
+            }
+            ensureLoaded()
+        }
+        val found = _state.mapNotNull { s ->
+            val event = s.events.firstOrNull { it.matches(request) }
+            when {
+                event != null -> listOf(event)
+                !s.loading && (s.error != null || day == null || s.loaded?.let { DayRange(day, day) in it } == true) -> emptyList()
+                else -> null
+            }
+        }.first()
+        found.firstOrNull()?.let(::open)
+        openRequests.consume(request)
     }
 
     // ---- Days and views -------------------------------------------------------------------------------

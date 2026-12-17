@@ -98,7 +98,7 @@ fun AppearanceScreen(
 
 /** A choice of Apparence: title, its example in ink3, the check in `info`; 48 high, a line under it. */
 @Composable
-private fun ChoiceRow(title: String, detail: String?, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun ChoiceRow(title: String, detail: String?, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     val colors = PlimailTheme.colors
     Column(Modifier.fillMaxWidth().selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)) {
         Row(

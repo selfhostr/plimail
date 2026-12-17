@@ -13,6 +13,8 @@ import io.selfhostr.plimail.core.network.bodyOrThrow
 import io.selfhostr.plimail.core.ui.TimeFormat
 import io.selfhostr.plimail.core.ui.TimeFormatStore
 import io.selfhostr.plimail.core.push.PushRegistrar
+import io.selfhostr.plimail.feature.agenda.AgendaOpenRequests
+import io.selfhostr.plimail.feature.agenda.EventToOpen
 import io.selfhostr.plimail.feature.compose.RecipientCache
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import kotlinx.coroutines.CancellationException
@@ -36,6 +38,7 @@ class AppViewModel @Inject constructor(
     private val recipients: RecipientCache,
     network: NetworkMonitor,
     private val clock: TimeFormatStore,
+    private val agendaRequests: AgendaOpenRequests,
 ) : ViewModel() {
     val auth: StateFlow<AuthState> = sessions.state
 
@@ -138,6 +141,12 @@ class AppViewModel @Inject constructor(
     val openAgenda: StateFlow<Boolean> = _openAgenda.asStateFlow()
 
     fun openAgenda() {
+        _openAgenda.value = true
+    }
+
+    /** A tapped reminder: the Agenda tab, which then shows the event. */
+    fun openEvent(event: EventToOpen) {
+        agendaRequests.open(event)
         _openAgenda.value = true
     }
 

@@ -224,6 +224,8 @@ internal class ReminderNotifier(private val context: Context) {
                     .setContentTitle(res.getString(R.string.reminder_notification_public))
                     .build(),
             )
+            // The same reminder pushed by the instance (core:push) has this tag too: replaced without a second sound.
+            .setOnlyAlertOnce(true)
             .setAutoCancel(true)
             .setContentIntent(open)
             .build()

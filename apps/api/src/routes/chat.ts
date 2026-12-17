@@ -6,9 +6,9 @@ import { type ChatCard, type ChatMessage, chatRoutes, type WsServerEvent } from 
 import type { Context } from 'hono';
 import { clientIp, tooMany } from '../auth/http.ts';
 import { rateLimitAddress } from '../auth/limits.ts';
-import { presenceTracker } from '../chat/presence.ts';
 import { UnknownAttachmentError } from '../chat/files.ts';
 import { effectiveGiphyKey } from '../chat/gifKey.ts';
+import { presenceTracker } from '../chat/presence.ts';
 import {
   conversationKindOf,
   conversationMemberIds,

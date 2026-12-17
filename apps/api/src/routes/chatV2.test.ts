@@ -352,7 +352,12 @@ describe('chat v2: search', () => {
 describe('chat v2: the Giphy key set by an admin', () => {
   const search = (key: string) =>
     `https://api.giphy.com/v1/gifs/trending?${new URLSearchParams({ api_key: key, limit: '24', offset: '0', rating: 'g' })}`;
-  const empty = { status: 200, body: JSON.stringify({ data: [], pagination: { total_count: 0, count: 0, offset: 0 } }) };
+  const empty = {
+    status: 200,
+    body: new TextEncoder().encode(
+      JSON.stringify({ data: [], pagination: { total_count: 0, count: 0, offset: 0 } }),
+    ),
+  };
 
   it('a saved key turns the search on without a restart, is never sent back, and deleting turns it off', async () => {
     const w = await world();
@@ -374,13 +379,9 @@ describe('chat v2: the Giphy key set by an admin', () => {
     expect(await found.text()).not.toContain('s3cret');
     expect(w.net.requests.some((r) => r.url.href === search('s3cret-key'))).toBe(true);
     // Encrypted at rest.
-    const row = await t.db
-      .selectFrom('instance_keys' as never)
-      .selectAll()
-      .where('name' as never, '=', 'chat_giphy_key' as never)
-      .executeTakeFirst();
-    expect(JSON.stringify(row)).not.toContain('s3cret');
-    expect(JSON.stringify(row)).toContain('enc:v1:');
+    const { rows } = await t.pool.query("SELECT value FROM instance_keys WHERE name = 'chat_giphy_key'");
+    expect(rows[0].value).not.toContain('s3cret');
+    expect(rows[0].value).toContain('enc:v1:');
     const gone = await w.call(w.root, 'DELETE', '/api/admin/chat/gifs/key');
     expect(await jsonOf(gone)).toEqual({ configured: false, source: null });
     expect((await w.ok(a.m1, 'GET', '/api/chat/me')).features.gifs).toBe(false);
@@ -393,7 +394,10 @@ describe('chat v2: the Giphy key set by an admin', () => {
     w.net.dns.set('api.giphy.com', ['151.101.1.1']);
     w.net.replies.set(search('env-key'), empty);
     w.net.replies.set(search('db-key-1'), empty);
-    expect(await w.ok(w.root, 'GET', '/api/admin/chat/gifs')).toEqual({ configured: true, source: 'environment' });
+    expect(await w.ok(w.root, 'GET', '/api/admin/chat/gifs')).toEqual({
+      configured: true,
+      source: 'environment',
+    });
     expect((await w.call(a.m1, 'GET', '/api/chat/gifs')).status).toBe(200);
     expect(w.net.requests.map((r) => r.url.href)).toEqual([search('env-key')]);
     await w.ok(w.root, 'PUT', '/api/admin/chat/gifs/key', { apiKey: 'db-key-1' });

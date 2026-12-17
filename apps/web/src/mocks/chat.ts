@@ -9,11 +9,11 @@ import { route } from '@plimail/client';
 import type {
   ChatAdminMember,
   ChatAdminOrg,
-  ChatGifSettings,
   ChatAttachment,
   ChatCard,
   ChatConversation,
   ChatGif,
+  ChatGifSettings,
   ChatMember,
   ChatMessage,
   ChatPresence,

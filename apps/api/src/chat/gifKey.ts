@@ -33,7 +33,8 @@ export async function storedGiphyKey(
   }
   const clear = decrypt(row.value, encryptionKey, log);
   if (typeof clear !== 'string' || !clear.startsWith(BINDING)) {
-    if (typeof clear === 'string') log.error({ name: GIPHY_KEY_NAME }, 'Giphy key is not bound to Giphy; ignored');
+    if (typeof clear === 'string')
+      log.error({ name: GIPHY_KEY_NAME }, 'Giphy key is not bound to Giphy; ignored');
     return null;
   }
   return clear.slice(BINDING.length) || null;

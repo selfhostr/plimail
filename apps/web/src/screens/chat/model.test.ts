@@ -48,6 +48,14 @@ describe('splitMentions', () => {
   it('leaves a longer word alone', () => {
     expect(splitMentions('@anna @ann_x', ['ann'])).toEqual([{ text: '@anna @ann_x' }]);
   });
+  it('takes a sentence-ending dot as the end of the name, as the server does', () => {
+    expect(splitMentions('merci @ann.', ['ann'])).toEqual([
+      { text: 'merci ' },
+      { text: '@ann', mention: { username: 'ann', self: false } },
+      { text: '.' },
+    ]);
+    expect(splitMentions('@ann.b', ['ann'])).toEqual([{ text: '@ann.b' }]);
+  });
 });
 
 describe('mention typing', () => {

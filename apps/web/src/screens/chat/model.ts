@@ -56,7 +56,8 @@ export type TextPart = { text: string; mention?: { username: string; self: boole
 
 /**
  * Characters that continue a username: an `@ann` followed by one of them is not a mention of `ann`
- * (specs/api/chat.md#model: a letter, a digit, `.`, `@`, `-`, `_` or `+`).
+ * (specs/api/chat.md#model: a letter, a digit, `.`, `@`, `-`, `_` or `+`), except a `.` that ends a sentence
+ * (followed by a space or the end of the text).
  */
 const NAME_CHAR = /[\p{L}\p{N}._@+-]/u;
 
@@ -76,7 +77,12 @@ export function splitMentions(text: string, usernames: readonly string[], self?:
     const name = names.find((n) => {
       if (!lower.startsWith(n.toLowerCase(), i + 1)) return false;
       const next = text[i + 1 + n.length];
-      return next === undefined || !NAME_CHAR.test(next);
+      const after = text[i + 2 + n.length];
+      return (
+        next === undefined ||
+        !NAME_CHAR.test(next) ||
+        (next === '.' && (after === undefined || /\s/.test(after)))
+      );
     });
     if (!name) continue;
     if (i > from) parts.push({ text: text.slice(from, i) });

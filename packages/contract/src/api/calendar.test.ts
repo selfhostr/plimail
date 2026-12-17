@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  CALENDAR_COLORS,
   Calendar,
   CalendarAccount,
   CreateEventBody,
@@ -37,6 +38,7 @@ const occurrence = {
   organizer: { name: 'Ann', email: 'ann@example.org' },
   attendees: [{ name: 'Bob', email: 'bob@example.org', status: 'NEEDS-ACTION' }],
   reminderMinutes: 10,
+  color: null,
   recurrenceId: '2026-03-04T09:00:00',
   isRecurring: true,
   recurrence: { freq: 'DAILY', interval: 1, until: null, count: null },
@@ -180,6 +182,7 @@ describe('calendar contract', () => {
       eventId: null,
       calendarId: null,
       readOnly: false,
+      verified: true,
       conflicts: [{ summary: 'Lunch', start: '2026-03-04T08:30:00.000Z', end: '2026-03-04T09:30:00.000Z' }],
     };
     expect(PendingInvitation.safeParse(inv).success).toBe(true);
@@ -203,6 +206,10 @@ describe('calendar contract', () => {
     expect(
       UpdateEventBody.safeParse({ scope: 'this', recurrenceId: '2026-03-04', start: 'x', end: 'y' }).success,
     ).toBe(true);
+    // An event's own colour: a string (checked against the palette by the route), or null for the calendar's.
+    expect(UpdateEventBody.safeParse({ color: '#4b6bff' }).success).toBe(true);
+    expect(UpdateEventBody.safeParse({ color: null }).success).toBe(true);
+    expect(CreateEventBody.safeParse({ calendarId: 'c', color: 3 }).success).toBe(false);
     // Any scope but `this` means the whole series (old calendar.js 655): not refused.
     expect(UpdateEventBody.safeParse({ scope: 'some' }).success).toBe(true);
     expect(CreateEventBody.safeParse({ calendarId: 'c', recurrence: { freq: 'HOURLY' } }).success).toBe(
@@ -248,5 +255,21 @@ describe('calendar contract', () => {
     expect(imp?.responses[503]?.safeParse({ error: 'off', code: 'caldav_read_only' }).success).toBe(true);
     const exp = calendarRoutes.find((r) => r.id === 'calendar.exportIcs');
     expect(exp?.responses[200]?.safeParse('BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n').success).toBe(true);
+  });
+});
+
+describe('event colours', () => {
+  it('has a fixed palette of distinct lowercase #rrggbb colours', () => {
+    expect(CALENDAR_COLORS.length).toBeGreaterThanOrEqual(8);
+    expect(new Set(CALENDAR_COLORS).size).toBe(CALENDAR_COLORS.length);
+    for (const c of CALENDAR_COLORS) expect(c).toMatch(/^#[0-9a-f]{6}$/);
+  });
+
+  it('lists the colours an event of a calendar may wear, and an occurrence its own', () => {
+    expect(Occurrence.safeParse({ ...occurrence, color: '#4b6bff' }).success).toBe(true);
+    const { color: _, ...noColor } = occurrence;
+    expect(Occurrence.safeParse(noColor).success).toBe(false);
+    expect(Calendar.shape.eventColors.safeParse(['#4b6bff']).success).toBe(true);
+    expect(Calendar.shape.eventColors.safeParse(undefined).success).toBe(true);
   });
 });

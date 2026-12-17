@@ -53,8 +53,14 @@ export const DavDepth = z.enum(['0', '1', 'infinity']);
 
 export const DavDepthHeaders = z.object({ depth: DavDepth.optional() });
 
-/** `If-Match` on PUT: `*` or the stored (quoted) etag. */
-export const DavIfMatchHeaders = z.object({ 'if-match': z.string().optional() });
+/**
+ * Conditional headers on PUT and DELETE (RFC 9110 section 13): `If-Match` is `*` or quoted etags and fails
+ * (412) on a missing card; `If-None-Match: *` on PUT only creates.
+ */
+export const DavIfMatchHeaders = z.object({
+  'if-match': z.string().optional(),
+  'if-none-match': z.string().optional(),
+});
 
 /** A quoted entity tag as the server sends it (`"<md5>"`). */
 export const DavEtag = z.string().regex(/^"[^"]+"$/);
@@ -190,7 +196,8 @@ export const davRoutes = defineDavRoutes([
     method: 'DELETE',
     path: '/carddav/:userId/:bookId/:uid.vcf',
     auth: 'basic',
-    responses: { 204: DavText, 404: DavText, ...authFailures },
+    headers: DavIfMatchHeaders,
+    responses: { 204: DavText, 404: DavText, 412: DavText, 500: DavText, ...authFailures },
     responseHeaders: authFailureHeaders,
     spec: `${SPEC}#carddavdeletecard`,
   },

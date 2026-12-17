@@ -54,6 +54,21 @@ export const CalendarSubscription = z.object({
   nextRefreshAt: IsoInstant.nullable(),
 });
 
+/**
+ * The fixed palette of the apps, `#rrggbb`: the presets a calendar is coloured with, and the only colours an
+ * event may wear of its own (minus those of the user's other calendars, see `Calendar.eventColors`).
+ */
+export const CALENDAR_COLORS = [
+  '#4b6bff',
+  '#2fd17c',
+  '#f2b033',
+  '#ef5b5b',
+  '#a36bff',
+  '#2cc4d6',
+  '#ff7ab8',
+  '#c9cdd3',
+] as const;
+
 export const Calendar = z.object({
   id: Uuid,
   accountId: Uuid,
@@ -67,6 +82,11 @@ export const Calendar = z.object({
   readOnly: z.boolean(),
   /** Only on a calendar subscribed to by URL: always `readOnly`, its own account (`accountId` is its id). */
   subscription: CalendarSubscription.optional(),
+  /**
+   * On `calendar.listCalendars`: the colours an event of this calendar may be given, in palette order
+   * (`CALENDAR_COLORS` minus the colours of the user's other calendars). Any other is refused with 400.
+   */
+  eventColors: z.array(z.string()).optional(),
 });
 
 export const Person = z.object({
@@ -101,6 +121,8 @@ export const Occurrence = z.object({
   organizer: Person.nullable(),
   attendees: z.array(Attendee),
   reminderMinutes: z.number().int().nullable(),
+  /** The event's own colour (iCalendar COLOR, RFC 7986) as `#rrggbb`; null: it wears its calendar's. */
+  color: z.string().nullable(),
   recurrenceId: z.string().nullable(),
   isRecurring: z.boolean(),
   recurrence: Recurrence.nullable(),
@@ -170,6 +192,11 @@ export const Invitation = z.object({
   eventId: Uuid.nullable(),
   calendarId: Uuid.nullable(),
   readOnly: z.boolean(),
+  /**
+   * False when the mail did not come from the ORGANIZER (for a REPLY: from the attendee it answers for).
+   * Such an invitation is shown flagged and never revises, cancels or takes over a known meeting.
+   */
+  verified: z.boolean(),
 });
 
 export const PendingInvitation = Invitation.extend({ conflicts: z.array(InvitationConflict) });
@@ -223,12 +250,17 @@ const EventFields = {
     .max(200)
     .optional(),
   reminderMinutes: z.number().int().min(0).max(100000).nullable().optional(),
+  /**
+   * `#rrggbb` of `Calendar.eventColors` of the event's calendar (after a move, the new one); null: the calendar's
+   * colour again; absent: unchanged. Another colour is refused with 400 `color_unavailable`.
+   */
+  color: z.string().nullable().optional(),
 };
 
 export const CreateEventBody = z.object({ calendarId: Uuid, ...EventFields });
 export const UpdateEventBody = z.object({
   ...EventFields,
-  /** `this`, anything else means the whole series. */
+  /** `this`, `following` or `all` (absent); anything else is refused with 400 `scope_unsupported`. */
   scope: z.string().optional(),
   recurrenceId: z.string().nullish(),
   calendarId: Uuid.optional(),
@@ -533,7 +565,7 @@ export const calendarRoutes = defineRoutes([
     params: EventParams,
     body: z.object({
       reminders: z.array(Reminder).max(5),
-      /** `this`, anything else means the whole series. */
+      /** `this` or `all` (absent); anything else is refused with 400 `scope_unsupported`. */
       scope: z.string().optional(),
       recurrenceId: z.string().nullish(),
     }),
@@ -575,7 +607,8 @@ export const calendarRoutes = defineRoutes([
     params: EventParams,
     body: UpdateEventBody,
     responses: {
-      200: z.object({ ok: z.literal(true), ...MailResult }),
+      /** `eventId`: the new series a `following` edit split off, where the edited occurrences now are. */
+      200: z.object({ ok: z.literal(true), eventId: Uuid.optional(), ...MailResult }),
       400: CodedError,
       401: ErrorBody,
       403: CodedError,

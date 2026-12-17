@@ -1,5 +1,6 @@
 // Messages on the `/ws` WebSocket, as the existing frontend reads them. Behaviour: specs/ws.md.
 import { z } from 'zod';
+import { ChatMessage } from './api/chat.ts';
 
 /** Largest client frame the server accepts; a larger one, or a fragmented one, closes the socket. */
 export const WS_MAX_CLIENT_FRAME_BYTES = 16 * 1024;
@@ -77,6 +78,13 @@ export const WsFlagChange = z.object({
   is_starred: z.boolean().optional(),
   /** The message's label ids after a labelling (`labels.apply`), the whole list. */
   labels: z.array(z.string()).optional(),
+  /**
+   * Set (true) once a reply, a reply to all or a forward of the message left and the mail server kept
+   * `\Answered`, `$ReplyAll` or `$Forwarded`, as `is_answered`, `is_replied_all` and `is_forwarded` of the rows.
+   */
+  is_answered: z.boolean().optional(),
+  is_replied_all: z.boolean().optional(),
+  is_forwarded: z.boolean().optional(),
 });
 
 const event = <T extends string, S extends z.ZodRawShape>(type: T, shape: S) =>
@@ -148,6 +156,39 @@ export const WsQrPairing = event('qr_pairing', {
   status: z.enum(['waiting', 'claimed', 'approved', 'completed', 'denied', 'expired']),
 });
 
+/**
+ * The team chat (specs/api/chat.md#websocket): a new message of a conversation of the user, the user's read mark
+ * moved on another tab, or the user's conversations or organisation changed (read them again).
+ */
+export const WsChat = event('chat', {
+  kind: z.enum(['message', 'read', 'conversations']),
+  conversationId: z.string().optional(),
+  message: ChatMessage.optional(),
+  seq: z.string().optional(),
+});
+
+/**
+ * A reminder of an event came due (specs/api/calendar.md#reminder-push): a VALARM of the event or the user's default
+ * (`eventReminderMinutes`). Sent once per reminder, to the sockets open at that moment; the web shows it as a desktop
+ * notification and reads `calendar.dueReminders` again for its toasts. Same fields as a `calendar.dueReminders` entry.
+ */
+export const WsCalendarReminder = event('calendar_reminder', {
+  /** `<eventId>|<recurrenceId or empty>|<minute>`: the key the web closes and snoozes a reminder on. */
+  key: z.string(),
+  eventId: z.string(),
+  recurrenceId: z.string().nullable(),
+  summary: z.string(),
+  location: z.string().nullable(),
+  allDay: z.boolean(),
+  /** UTC ISO, or a plain date (`2026-12-24`) for an all-day event; `end` is exclusive. */
+  start: z.string(),
+  end: z.string(),
+  /** UTC ISO instant the reminder was due. */
+  at: z.string(),
+  /** The agenda on the day of the event, its details open. */
+  url: z.string(),
+});
+
 /** Every event the server pushes, discriminated on `type`. */
 export const WsServerEvent = z.discriminatedUnion('type', [
   WsConnected,
@@ -175,6 +216,8 @@ export const WsServerEvent = z.discriminatedUnion('type', [
   WsSecureMessageReply,
   WsNotification,
   WsQrPairing,
+  WsChat,
+  WsCalendarReminder,
 ]);
 export type WsServerEvent = z.infer<typeof WsServerEvent>;
 export type WsServerEventType = WsServerEvent['type'];

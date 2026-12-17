@@ -152,7 +152,7 @@ struct PresenceDot: View {
 
     static func color(_ status: ChatPresenceStatus) -> Color? {
         switch status {
-        case .online: Color.connector
+        case .online: Color(red: 0.29, green: 0.78, blue: 0.45)
         case .away: Color.warning
         case .dnd: Color.red
         case .offline: nil

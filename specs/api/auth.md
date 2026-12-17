@@ -34,8 +34,8 @@ Every `/api` request goes through these steps, in this order
    New: a request authenticated by a device token or an API token, `POST /api/auth/device-login` and its two enrollment
    steps (`/api/auth/device-login/enrollment/setup` and `/enable`) pass without it (no cookie is involved,
    see [Device tokens](#device-tokens)).
-   New: each refusal is logged at `warn` (`csrf header missing`) with method, path (no query string),
-   status and user agent.
+   New: each refusal is logged at `warn` (`csrf header missing`) with method, path, status and user agent
+   (see the refusal logs below).
 6. Screen lock gate: a session with `locked = true` gets
    `423 { "error": "Locked", "locked": true }` on every `/api` path except `/api/auth/unlock`,
    `/api/auth/logout`, `/api/auth/me`, `/api/health` and `/api/version` (path compared without the
@@ -43,10 +43,15 @@ Every `/api` request goes through these steps, in this order
    (`/api/s/:token/meta`, `/open`, `/reply`, V1.1-empty). (Source: `backend/src/middleware/screenLock.js:8-20`)
 
 New: every 4xx and 5xx answer of `/api/auth/qr/*` and of `/api/auth/device-login` (and its enrollment
-steps) is logged at `warn` (`auth route refused`), wherever in the chain it was decided: method, path (no
-query string; the id of a QR pairing or sign-in request shown as `:id`), status, the `code` of the JSON
-answer when it has one, and the user agent (cut at 256 characters). Never a token, cookie, `Authorization`
-header, body or query value. A CSRF refusal on these routes is logged there once. Successes are not logged.
+steps) is logged at `warn` (`auth route refused`), wherever in the chain it was decided: method, path, status, the
+`code` of the JSON answer when it has one, and the user agent (cut at 256 characters). A CSRF refusal on these
+routes is logged there once. Successes are not logged.
+
+These refusal logs never carry a token, cookie, `Authorization` header, body or query value. The path is the
+route template (`/api/s/:token/reply`, `/api/auth/qr/logins/:id/poll`); a request that matched no route logs its
+path with every segment that may be a secret (12 characters or more, or 8 or more with a digit) shown as
+`:redacted`. At most 20 lines per client address and minute; past that, the minute ends with one
+`refusal logs dropped` line giving the address and the count.
 
 The personal API tokens (`api_tokens`, `/api/api-tokens`, `Bearer plm_...`) have their own spec,
 [api-tokens.md](api-tokens.md): they reach only the routes of an allowlist. The other bearer credential is the

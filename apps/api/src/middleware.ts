@@ -8,6 +8,7 @@ import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 import { BcryptBusyError } from './auth/bcryptPool.ts';
 import type { AppEnv } from './env.ts';
+import { AUTH_REFUSALS_LOGGED, type RefusalLog } from './refusalLog.ts';
 
 export const MB = 1024 * 1024;
 
@@ -183,62 +184,14 @@ const DEVICE_LOGIN = /^\/api\/auth\/device-login(?:\/enrollment\/(?:setup|enable
  * needed with a device or API token: a browser never attaches `Authorization: Bearer` on its own (a cross-site
  * page would need a CORS preflight the server refuses), so the header proves the caller holds the token.
  */
-export const csrfGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (CSRF_SAFE.has(c.req.method) || c.req.header('x-requested-with')) return next();
-  const session = c.get('session');
-  if (session.deviceId || session.apiToken || DEVICE_LOGIN.test(c.req.path)) return next();
-  // A refusal otherwise leaves no trace. The auth routes of `logAuthRefusals` log their own (once).
-  if (!AUTH_REFUSALS_LOGGED.test(c.req.path)) {
-    c.get('deps')?.log.warn(refusalFields(c, 403), 'csrf header missing');
-  }
-  return c.json({ error: 'Missing required X-Requested-With header' }, 403);
-};
-
-/** QR sign-in, device login and its enrollment steps: every 4xx and 5xx answer is logged. */
-export const AUTH_REFUSALS_LOGGED = /^\/api\/auth\/(?:qr\/|device-login(?:\/|$))/;
-
-/** The ids of QR pairings and sign-in requests are 32 random bytes that act as capabilities: masked. */
-const QR_ID = /^(\/api\/auth\/qr\/(?:pairings|logins)\/)(?!(?:claim|exchange)\/?$)[^/]+/;
-const UA_MAX = 256;
-const CODE_MAX = 64;
-
-/**
- * What a refused request logs: method, path (never the query, QR ids masked), status, error code, user agent.
- * Never a header value other than the user agent, a cookie, a token or a body.
- */
-function refusalFields(c: Context, status: number, code?: string): Record<string, unknown> {
-  const fields: Record<string, unknown> = {
-    method: c.req.method,
-    path: c.req.path.replace(QR_ID, '$1:id'),
-    status,
-  };
-  if (code) fields.code = code;
-  fields.userAgent = c.req.header('user-agent')?.slice(0, UA_MAX) ?? null;
-  return fields;
-}
-
-/** The `code` of a JSON error answer, read from a copy (the answer itself is untouched). */
-async function errorCode(res: Response): Promise<string | undefined> {
-  if (!res.headers.get('content-type')?.includes('application/json')) return undefined;
-  try {
-    const body: unknown = await res.clone().json();
-    const code = body && typeof body === 'object' ? (body as { code?: unknown }).code : undefined;
-    return typeof code === 'string' && /^[a-z0-9_]+$/i.test(code) ? code.slice(0, CODE_MAX) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Logs at warn every 4xx and 5xx answer of the QR sign-in and device login routes, wherever in the chain it
- * was decided (session, body limit, CSRF, the route). A phone or a browser that is refused there otherwise
- * shows a bare error and the server keeps nothing.
- */
-export function logAuthRefusals(log: Logger): MiddlewareHandler<AppEnv> {
+export function csrfGuard(refusals: RefusalLog): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
-    await next();
-    if (c.res.status < 400 || !AUTH_REFUSALS_LOGGED.test(c.req.path)) return;
-    log.warn(refusalFields(c, c.res.status, await errorCode(c.res)), 'auth route refused');
+    if (CSRF_SAFE.has(c.req.method) || c.req.header('x-requested-with')) return next();
+    const session = c.get('session');
+    if (session.deviceId || session.apiToken || DEVICE_LOGIN.test(c.req.path)) return next();
+    // A refusal otherwise leaves no trace. The auth routes of `logAuthRefusals` log their own (once).
+    if (!AUTH_REFUSALS_LOGGED.test(c.req.path)) refusals.warn(c, 403, undefined, 'csrf header missing');
+    return c.json({ error: 'Missing required X-Requested-With header' }, 403);
   };
 }
 

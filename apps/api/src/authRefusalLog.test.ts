@@ -1,7 +1,8 @@
 // The refusals of the CSRF guard and of the QR sign-in and device login routes leave a warn line in the log:
 // method, path (no query, QR ids masked), status, error code, user agent. Never a token, cookie or body.
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApiLogger } from './logging.ts';
+import { REFUSALS_PER_MINUTE } from './refusalLog.ts';
 import { registerSystemRoutes } from './routes/system.ts';
 import { createTestApp, createTestDeps } from './testing.ts';
 
@@ -40,6 +41,10 @@ const secretHeaders = {
   Cookie: `plimail.sid=${SECRET}`,
   Authorization: `Bearer ${SECRET}`,
 };
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('refusal logs', () => {
   it('logs a CSRF 403 with the user agent, without query, cookie, token or body', async () => {
@@ -143,5 +148,41 @@ describe('refusal logs', () => {
       (await app.request('/api/auth/qr/pairings/exchange', { method: 'POST', headers: xrw })).status,
     ).toBe(200);
     expect(warns()).toEqual([]);
+  });
+
+  it('logs the route template, never the token of /api/s/:token/reply or /api/auth/invite/:token', async () => {
+    const { app, warns, raw } = build(true);
+    for (const path of [
+      `/api/s/${SECRET}/reply`,
+      `/api/auth/invite/${SECRET}`,
+      '/api/auth/invite/abc123def',
+    ]) {
+      const res = await app.request(`${path}?k=${SECRET}`, { method: 'POST', headers: { 'User-Agent': UA } });
+      expect(res.status).toBe(403);
+    }
+    expect(warns().map((l) => l.path)).toEqual([
+      '/api/s/:token/reply',
+      '/api/auth/invite/:redacted',
+      '/api/auth/invite/:redacted',
+    ]);
+    expect(raw.join('')).not.toContain(SECRET);
+    expect(raw.join('')).not.toContain('abc123def');
+  });
+
+  it('keeps at most a few lines per address and minute, then one line with the dropped count', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-17T10:00:00Z'));
+    const { app, warns } = build();
+    const hit = (ip: string) =>
+      app.request('/api/echo', { method: 'POST', headers: { 'User-Agent': UA, 'X-Forwarded-For': ip } });
+    for (let i = 0; i < REFUSALS_PER_MINUTE + 5; i++) await hit('203.0.113.7');
+    await hit('203.0.113.8');
+    expect(warns().filter((l) => l.msg === 'csrf header missing')).toHaveLength(REFUSALS_PER_MINUTE + 1);
+    expect(warns().some((l) => l.msg === 'refusal logs dropped')).toBe(false);
+    vi.setSystemTime(new Date('2026-12-17T10:01:01Z'));
+    await hit('203.0.113.7');
+    const dropped = warns().filter((l) => l.msg === 'refusal logs dropped');
+    expect(dropped).toEqual([expect.objectContaining({ ip: '203.0.113.7', dropped: 5 })]);
+    expect(warns().filter((l) => l.msg === 'csrf header missing')).toHaveLength(REFUSALS_PER_MINUTE + 2);
   });
 });

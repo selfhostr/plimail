@@ -8,12 +8,12 @@ import {
   corsMiddleware,
   csrfGuard,
   errorHandler,
-  logAuthRefusals,
   notFound,
   requestIsSecure,
   screenLockGate,
   securityHeaders,
 } from './middleware.ts';
+import { logAuthRefusals, refusalLog } from './refusalLog.ts';
 import { type CreateApiOptions, createApi, type RouteModule } from './route.ts';
 import { routeModules } from './routes/index.ts';
 import { sessionMiddleware } from './session.ts';
@@ -62,14 +62,15 @@ export function createApp(deps: AppDeps, opts: CreateAppOptions = {}): Hono<AppE
     );
   });
   // QR sign-in and device login: every refusal is logged, wherever in the chain it is decided.
-  app.use('/api/auth/*', logAuthRefusals(deps.log));
+  const refusals = refusalLog(deps.log);
+  app.use('/api/auth/*', logAuthRefusals(refusals));
   // `/api` also takes a device token (`Authorization: Bearer`, the native apps) in place of the cookie.
   app.use('/api/*', sessionOrBearer(sessionMw));
   app.use('/oauth/*', sessionMw);
   app.use('/api/*', bodyLimits());
   // CSRF and the screen lock hold `/api` only, as in the old chain: `/oauth/*` (V1.1-empty today) is reached
   // by browser navigations and by the front's raw fetch of the device flow, which sends no X-Requested-With.
-  app.use('/api/*', csrfGuard);
+  app.use('/api/*', csrfGuard(refusals));
   app.use('/api/*', screenLockGate);
 
   const api = createApi(app, deps, opts);

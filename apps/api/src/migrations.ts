@@ -986,6 +986,45 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    // specs/api/chat.md (v2): files and reactions of the team chat. New tables only; nothing of 0074 changes and
+    // the old backend ignores them. Both carry the org and conversation of their message, held there by the
+    // composite foreign key to chat_conversations (the routes also check the message belongs to that
+    // conversation). A file is uploaded first (`message_id` NULL, only its uploader sees it) and joins a message
+    // when it is sent; one never attached goes after 24 hours. Files stay with their message when the uploader
+    // leaves or is deleted (uploaded_by SET NULL); reactions go with their user.
+    name: '0077_chat_v2',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS chat_attachments (
+        id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        org_id           UUID NOT NULL,
+        conversation_id  UUID NOT NULL,
+        message_id       UUID REFERENCES chat_messages(id) ON DELETE CASCADE,
+        uploaded_by      UUID REFERENCES users(id) ON DELETE SET NULL,
+        filename         TEXT NOT NULL CHECK (length(filename) BETWEEN 1 AND 200),
+        content_type     TEXT NOT NULL,
+        size             BIGINT NOT NULL CHECK (size >= 0),
+        width            INTEGER,
+        height           INTEGER,
+        data             BYTEA NOT NULL,
+        created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        FOREIGN KEY (conversation_id, org_id) REFERENCES chat_conversations(id, org_id) ON DELETE CASCADE
+      )`,
+      'CREATE INDEX IF NOT EXISTS chat_attachments_message_idx ON chat_attachments (message_id)',
+      `CREATE INDEX IF NOT EXISTS chat_attachments_pending_idx ON chat_attachments (uploaded_by, created_at)
+        WHERE message_id IS NULL`,
+      `CREATE TABLE IF NOT EXISTS chat_reactions (
+        org_id           UUID NOT NULL,
+        conversation_id  UUID NOT NULL,
+        message_id       UUID NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+        user_id          UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        emoji            TEXT NOT NULL CHECK (length(emoji) BETWEEN 1 AND 32),
+        created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (message_id, user_id, emoji),
+        FOREIGN KEY (conversation_id, org_id) REFERENCES chat_conversations(id, org_id) ON DELETE CASCADE
+      )`,
+    ],
+  },
 ];
 
 /**

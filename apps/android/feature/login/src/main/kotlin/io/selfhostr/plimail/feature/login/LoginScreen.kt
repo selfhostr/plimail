@@ -89,8 +89,8 @@ interface LoginActions {
     fun onUsername(value: String) {}
     fun onPassword(value: String) {}
     fun onCode(value: String) {}
-    fun continueWithPassword() {}
-    fun changeServer() {}
+    fun useCredentials() {}
+    fun backToWelcome() {}
     fun submitCredentials() {}
     fun submitCode() {}
     fun resend() {}
@@ -110,8 +110,8 @@ fun LoginRoute(onScanQr: () -> Unit, viewModel: LoginViewModel = hiltViewModel()
         override fun onUsername(value: String) = viewModel.onUsername(value)
         override fun onPassword(value: String) = viewModel.onPassword(value)
         override fun onCode(value: String) = viewModel.onCode(value)
-        override fun continueWithPassword() = viewModel.continueWithPassword()
-        override fun changeServer() = viewModel.changeServer()
+        override fun useCredentials() = viewModel.useCredentials()
+        override fun backToWelcome() = viewModel.backToWelcome()
         override fun submitCredentials() = viewModel.submitCredentials()
         override fun submitCode() = viewModel.submitCode()
         override fun resend() = viewModel.resend()
@@ -125,12 +125,12 @@ fun LoginRoute(onScanQr: () -> Unit, viewModel: LoginViewModel = hiltViewModel()
     LoginScreen(state, actions)
 }
 
-/** The sign-in of the mobile mockup Main, then the password and second factor steps in its style. */
+/** The welcome (QR code or credentials), then the server and password, then the second factor, in the mockups' style. */
 @Composable
 fun LoginScreen(state: LoginUiState, actions: LoginActions) {
     AuthFrame {
         when (val step = state.step) {
-            LoginStep.Server -> ServerStep(state, actions)
+            LoginStep.Welcome -> Welcome(actions)
             LoginStep.Credentials, LoginStep.Done -> Credentials(state, actions)
             is LoginStep.Totp -> SecondFactor(state, actions, step.recovery, email = null)
             is LoginStep.EmailCode -> SecondFactor(state, actions, recovery = false, email = step)
@@ -175,36 +175,34 @@ private fun Brand(subtitle: String) {
     }
 }
 
+/** The first screen: no server field, the QR code carries the address. */
 @Composable
-private fun ColumnScope.ServerStep(state: LoginUiState, actions: LoginActions) {
-    Column {
-        Brand(stringResource(R.string.login_tagline))
-        Spacer(Modifier.height(48.dp))
-        PlimailTextField(
-            value = state.server,
-            onValueChange = actions::onServer,
-            label = stringResource(R.string.login_server),
-            placeholder = stringResource(R.string.login_server_placeholder),
-            error = state.serverError?.let { stringResource(it.message()) },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false),
-            keyboardActions = KeyboardActions(onNext = { actions.continueWithPassword() }),
-        )
-    }
+private fun ColumnScope.Welcome(actions: LoginActions) {
+    Brand(stringResource(R.string.login_tagline))
     Spacer(Modifier.height(40.dp))
     Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
         PrimaryButton(stringResource(R.string.login_scan_qr), onClick = actions::scanQr, icon = PlimailIcons.ScanQr)
-        SecondaryButton(stringResource(R.string.login_with_password), onClick = actions::continueWithPassword)
+        SecondaryButton(stringResource(R.string.login_with_password), onClick = actions::useCredentials)
         FootNote(stringResource(R.string.login_qr_where), modifier = Modifier.fillMaxWidth().padding(top = Space.s4), center = true)
     }
 }
 
+/** Server, username, password. The server is contacted on "Se connecter" only. */
 @Composable
 private fun ColumnScope.Credentials(state: LoginUiState, actions: LoginActions) {
     Column {
         var showPassword by rememberSaveable { mutableStateOf(false) }
-        Brand(stringResource(R.string.login_on_server, state.server.trim()))
+        Brand(stringResource(R.string.login_credentials_hint))
         Spacer(Modifier.height(40.dp))
         Column(verticalArrangement = Arrangement.spacedBy(Space.s8)) {
+            PlimailTextField(
+                value = state.server,
+                onValueChange = actions::onServer,
+                label = stringResource(R.string.login_server),
+                placeholder = stringResource(R.string.login_server_placeholder),
+                error = state.serverError?.let { stringResource(it.message()) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false),
+            )
             PlimailTextField(
                 value = state.username,
                 onValueChange = actions::onUsername,
@@ -236,7 +234,7 @@ private fun ColumnScope.Credentials(state: LoginUiState, actions: LoginActions) 
     Spacer(Modifier.height(40.dp))
     Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
         PrimaryButton(stringResource(R.string.login_submit), onClick = actions::submitCredentials, loading = state.loading)
-        SecondaryButton(stringResource(R.string.login_change_server), onClick = actions::changeServer, enabled = !state.loading)
+        SecondaryButton(stringResource(R.string.login_back), onClick = actions::backToWelcome, enabled = !state.loading)
     }
 }
 

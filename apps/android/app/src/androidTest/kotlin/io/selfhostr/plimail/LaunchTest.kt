@@ -28,8 +28,8 @@ class LaunchTest {
     @Test
     fun opensOnSignIn() {
         compose.onNodeWithText("Connectez-vous à votre serveur Plimail.").assertIsDisplayed()
-        compose.onNodeWithText("Scanner un QR code").performClick()
+        compose.onNodeWithText("Scanner le QR code").performClick()
         compose.onNodeWithContentDescription("Fermer").performClick()
-        compose.onNodeWithText("Identifiant et mot de passe").assertIsDisplayed()
+        compose.onNodeWithText("Se connecter avec mes identifiants").assertIsDisplayed()
     }
 }

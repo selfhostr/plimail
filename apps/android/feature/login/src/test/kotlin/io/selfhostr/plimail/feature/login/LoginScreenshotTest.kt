@@ -39,13 +39,25 @@ class LoginScreenshotTest {
     }
 
     @Test
-    fun server() = shot("server", LoginUiState(server = "mail.exemple.ch"))
+    fun welcome() = shot("welcome", LoginUiState())
 
     @Test
-    fun serverError() = shot("server_error", LoginUiState(server = "http://exemple.ch", serverError = FieldError.ServerUrl))
+    fun credentialsEmpty() = shot("credentials_empty", LoginUiState(step = LoginStep.Credentials))
 
     @Test
     fun credentials() = shot("credentials", filled.copy(step = LoginStep.Credentials, password = ""))
+
+    @Test
+    fun credentialsFieldErrors() = shot(
+        "credentials_field_errors",
+        LoginUiState(
+            step = LoginStep.Credentials,
+            server = "http://exemple.ch",
+            serverError = FieldError.ServerUrl,
+            usernameError = FieldError.Required,
+            passwordError = FieldError.Required,
+        ),
+    )
 
     @Test
     fun credentialsError() = shot(

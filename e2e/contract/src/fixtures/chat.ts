@@ -112,6 +112,17 @@ export default defineFixtures({
     unknown({ name: 'x' }),
     notAdmin((ctx) => ({ id: orgId(ctx) }), { name: 'x' }),
   ],
+  // The Giphy key: set, then deleted at once, so that chat.gifSearch below still finds none.
+  'chatAdmin.getGifs': [
+    { name: 'ok', legacySkip: NEW },
+    { name: 'not an instance admin', client: asOutsider, expectStatus: 403, legacySkip: NEW },
+  ],
+  'chatAdmin.setGifKey': [
+    w({ name: 'ok', body: { apiKey: 'contract-run-key-0000' } }),
+    w({ name: 'too short', body: { apiKey: 'x' }, invalidInput: true, expectStatus: 400 }),
+    notAdmin(undefined, { apiKey: 'contract-run-key-0000' }),
+  ],
+  'chatAdmin.deleteGifKey': [w({ name: 'ok' }), notAdmin()],
   'chatAdmin.setMember': [
     w({
       name: 'the admin as org admin',

@@ -76,20 +76,6 @@ export function createChatPusher(deps: ChatPushDeps): ChatPusher {
   const now = deps.now ?? Date.now;
   /** `<userId>|<conversationId>` -> when the last push went. */
   const last = new Map<string, number>();
-  // Only the installs that declared `chat`: an install without the feature never gets a chat push.
-  const fanout: MobileFanoutDeps = {
-    ...deps.fanout,
-    devices: {
-      any: deps.fanout.devices.any.bind(deps.fanout.devices),
-      removeIds: deps.fanout.devices.removeIds.bind(deps.fanout.devices),
-      touch: deps.fanout.devices.touch.bind(deps.fanout.devices),
-      targets: async (userId: string) =>
-        (await deps.fanout.devices.targets(userId)).filter((d) =>
-          ((d as { features?: string[] }).features ?? []).includes(CHAT_PUSH_FEATURE),
-        ),
-    },
-  };
-
   async function decide(message: ChatPushMessage, userId: string): Promise<ChatPushOutcome> {
     if (message.authorId && userId.toLowerCase() === message.authorId.toLowerCase()) return 'author';
     if (deps.online(userId)) return 'online';
@@ -107,7 +93,9 @@ export function createChatPusher(deps: ChatPushDeps): ChatPusher {
     if (last.size > COALESCE_CAP) {
       for (const [k, t] of last) if (at - t >= CHAT_PUSH_COALESCE_MS) last.delete(k);
     }
-    const reached = await fanOutToDevices(fanout, userId, (d) => chatPushBody(message, userId, d), {
+    // Only the installs that declared `chat`: an install without the feature never gets a chat push.
+    const reached = await fanOutToDevices(deps.fanout, userId, (d) => chatPushBody(message, userId, d), {
+      feature: CHAT_PUSH_FEATURE,
       send: { ttl: CHAT_PUSH_TTL_SECONDS, urgency: 'high' },
     });
     return reached > 0 ? 'sent' : 'none';

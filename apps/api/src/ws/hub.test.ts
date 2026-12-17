@@ -207,6 +207,36 @@ describe('WsHub delivery', () => {
   });
 });
 
+describe('WsHub presence (team chat)', () => {
+  it('tells the first socket of a user and the close of their last one, nothing in between', async () => {
+    const { url, deps } = await start();
+    const seen: Array<[string, boolean]> = [];
+    const off = deps.hub.onPresence((userId, online) => seen.push([userId, online]));
+    deps.hub.onPresence(() => {
+      throw new Error('a broken listener');
+    });
+    const one = await connected(url, await loginCookie(deps, { userId: 'a' }, 's1'));
+    const two = await connected(url, await loginCookie(deps, { userId: 'a' }, 's2'));
+    expect(seen).toEqual([['a', true]]);
+    expect(deps.hub.onlineUsers()).toEqual(['a']);
+    one.ws.close();
+    await one.closed;
+    await until(() => deps.hub.count('a') === 1);
+    expect(seen).toEqual([['a', true]]);
+    two.ws.close();
+    await until(() => seen.length === 2);
+    expect(seen).toEqual([
+      ['a', true],
+      ['a', false],
+    ]);
+    expect(deps.hub.onlineUsers()).toEqual([]);
+    off();
+    const three = await connected(url, await loginCookie(deps, { userId: 'a' }, 's3'));
+    expect(seen).toHaveLength(2);
+    three.ws.close();
+  });
+});
+
 describe('WsHub server-initiated close', () => {
   it('closes the sockets of one session on logout or lock', async () => {
     const { url, deps } = await start();

@@ -6,6 +6,7 @@ import { type ChatCard, chatRoutes, type WsServerEvent } from '@plimail/contract
 import type { Context } from 'hono';
 import { clientIp, tooMany } from '../auth/http.ts';
 import { rateLimitAddress } from '../auth/limits.ts';
+import { presenceTracker } from '../chat/presence.ts';
 import {
   conversationMemberIds,
   conversationOf,
@@ -71,7 +72,9 @@ export function tellConversations(deps: AppDeps, userIds: Iterable<string>): voi
 export function registerChatRoutes(api: Api): void {
   const { deps } = api;
   const { db } = deps;
-  const online = (userId: string) => deps.hub.isOnline(userId);
+  // `ChatMember.online`: connected and not appearing offline (specs/api/chat-presence.md).
+  const presence = presenceTracker({ db: () => deps.db, hub: deps.hub, log: deps.log });
+  const online = (userId: string) => presence.visible(userId);
   const [
     me,
     members,

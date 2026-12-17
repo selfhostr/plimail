@@ -1,19 +1,26 @@
 // senderFavicons.get against a fake network (mail/fakeOutbound.ts): nothing here opens a socket.
 import pngjs from 'pngjs';
 import { describe, expect, it } from 'vitest';
-import { fakeOutbound, PNG } from '../mail/fakeOutbound.ts';
+import { fakeOutbound, ICON_PNG as PNG, pngOfSide } from '../mail/fakeOutbound.ts';
 import { FaviconCache } from '../mail/senderFavicon.ts';
 import { createTestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, loginCookie } from '../testing.ts';
 import { senderFaviconRoutes } from './senderFavicons.ts';
 
-const ICO = new Uint8Array([0, 0, 1, 0, 1, 0, 16, 16, 0, 0, 1, 0, 32, 0]);
+// One 64 px entry this does not read (size 0): the ICO is served as fetched.
+const ICO = new Uint8Array([0, 0, 1, 0, 1, 0, 64, 64, 0, 0, 1, 0, 32, 0, 0, 0, 0, 0, 22, 0, 0, 0]);
 const SVG = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>x</script></svg>');
 const html = (s: string) => ({
   status: 200,
   headers: { 'content-type': 'text/html; charset=utf-8' },
   body: new TextEncoder().encode(s),
 });
+
+/** A host with no home page and no root touch icon: only its favicon.ico can answer. */
+const noPage = (net: ReturnType<typeof fakeOutbound>, host: string) => {
+  net.replies.set(`https://${host}/`, { status: 404 });
+  net.replies.set(`https://${host}/apple-touch-icon.png`, { status: 404 });
+};
 
 async function build(deps = createTestDeps(), now?: () => number) {
   const net = fakeOutbound();
@@ -34,9 +41,11 @@ describe('senderFavicons.get', () => {
     expect(res.status).toBe(401);
   });
 
-  it('serves /favicon.ico under its sniffed type with the hardening and long cache headers', async () => {
+  it('serves /favicon.ico, last resort, under its sniffed type with the hardening and long cache headers', async () => {
     const { net, get } = await build();
     net.dns.set('shop.ch', ['93.184.216.34']);
+    net.replies.set('https://shop.ch/', html('<p>no icon links</p>'));
+    net.replies.set('https://shop.ch/apple-touch-icon.png', { status: 404 });
     net.replies.set('https://shop.ch/favicon.ico', {
       status: 200,
       headers: { 'content-type': 'application/octet-stream' },
@@ -51,7 +60,7 @@ describe('senderFavicons.get', () => {
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(ICO);
     // Cached: a second request does not touch the network.
     expect((await get('shop.ch')).status).toBe(200);
-    expect(net.requests).toHaveLength(1);
+    expect(net.requests.map((r) => r.url.pathname)).toEqual(['/', '/apple-touch-icon.png', '/favicon.ico']);
     expect(net.requests[0]?.headers.Cookie).toBeUndefined();
   });
 
@@ -66,13 +75,14 @@ describe('senderFavicons.get', () => {
           '<link rel="shortcut icon" href="/static/fav.png?v=2&amp;x=1"></head>',
       ),
     );
+    net.replies.set('https://bank.ch/apple-touch-icon.png', html('<html>not here</html>'));
     net.replies.set('https://bank.ch/static/fav.png?v=2&x=1', { status: 200, body: PNG });
     const res = await get('bank.ch');
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('image/png');
     expect(net.requests.map((r) => r.url.toString())).toEqual([
-      'https://bank.ch/favicon.ico',
       'https://bank.ch/',
+      'https://bank.ch/apple-touch-icon.png',
       'https://bank.ch/static/fav.png?v=2&x=1',
     ]);
   });
@@ -96,13 +106,32 @@ describe('senderFavicons.get', () => {
     expect(net.requests.length).toBe(seen);
   });
 
+  it('answers 404 when the only icon is smaller than 64 px, so the client shows the initial', async () => {
+    const { net, get } = await build();
+    net.dns.set('tiny.ch', ['93.184.216.34']);
+    net.replies.set('https://tiny.ch/', html('<link rel="icon" href="/fav-32.png">'));
+    net.replies.set('https://tiny.ch/fav-32.png', { status: 200, body: pngOfSide(32) });
+    net.replies.set('https://tiny.ch/favicon.ico', { status: 200, body: pngOfSide(16) });
+    for (const path of ['apple-touch-icon.png', ''].map((p) => `https://www.tiny.ch/${p}`))
+      net.replies.set(path, { status: 404 });
+    net.replies.set('https://tiny.ch/apple-touch-icon.png', { status: 404 });
+    net.replies.set('https://www.tiny.ch/favicon.ico', { status: 404 });
+    const res = await get('tiny.ch');
+    expect(res.status).toBe(404);
+    expect(res.headers.get('x-favicon-miss')).toBe('not-found');
+  });
+
   it('fetches only the registrable domain: two subdomains make one fetch, never to the subdomain', async () => {
     const { net, get } = await build();
     net.dns.set('acme.co.uk', ['93.184.216.34']);
-    net.replies.set('https://acme.co.uk/favicon.ico', { status: 200, body: PNG });
+    net.replies.set('https://acme.co.uk/', { status: 404 });
+    net.replies.set('https://acme.co.uk/apple-touch-icon.png', { status: 200, body: PNG });
     expect((await get('victim42.track.acme.co.uk')).status).toBe(200);
     expect((await get('news.acme.co.uk')).status).toBe(200);
-    expect(net.requests.map((r) => r.url.toString())).toEqual(['https://acme.co.uk/favicon.ico']);
+    expect(net.requests.map((r) => r.url.toString())).toEqual([
+      'https://acme.co.uk/',
+      'https://acme.co.uk/apple-touch-icon.png',
+    ]);
   });
 
   it('answers 404 without a fetch for a public suffix itself', async () => {
@@ -135,6 +164,8 @@ describe('senderFavicons.get', () => {
     expect((await get('slow.ch')).status).toBe(404);
     const seen = net.requests.length;
     net.replies.set('https://slow.ch/favicon.ico', { status: 200, body: PNG });
+    net.replies.set('https://slow.ch/', { status: 404 });
+    net.replies.set('https://slow.ch/apple-touch-icon.png', { status: 404 });
     expect((await get('slow.ch')).status).toBe(404);
     expect(net.requests.length).toBe(seen);
     now += 5 * 60_000 + 1;
@@ -154,17 +185,18 @@ describe('senderFavicons.get', () => {
 
   it('serves a multi-size favicon.ico as the PNG of its largest entry', async () => {
     const { net, get } = await build();
-    const inner = new Uint8Array(pngjs.PNG.sync.write(new pngjs.PNG({ width: 48, height: 48 })));
+    const inner = new Uint8Array(pngjs.PNG.sync.write(new pngjs.PNG({ width: 128, height: 128 })));
     const file = new Uint8Array(6 + 16 + inner.byteLength + 200 * 1024);
     const v = new DataView(file.buffer);
     v.setUint16(2, 1, true);
     v.setUint16(4, 1, true);
-    file[6] = 48;
-    file[7] = 48;
+    file[6] = 128;
+    file[7] = 128;
     v.setUint32(6 + 8, inner.byteLength, true);
     v.setUint32(6 + 12, 22, true);
     file.set(inner, 22);
     net.dns.set('multi.ch', ['93.184.216.34']);
+    noPage(net, 'multi.ch');
     // Past the 100 KiB served cap as a whole file (trailing padding), within it once reduced.
     net.replies.set('https://multi.ch/favicon.ico', { status: 200, body: file });
     const res = await get('multi.ch');
@@ -200,6 +232,7 @@ describe('senderFavicons.get', () => {
   it('fetches an IDN by its ASCII form', async () => {
     const { net, get } = await build();
     net.dns.set('xn--bcher-kva.de', ['93.184.216.34']);
+    noPage(net, 'xn--bcher-kva.de');
     net.replies.set('https://xn--bcher-kva.de/favicon.ico', { status: 200, body: PNG });
     expect((await get(encodeURIComponent('Bücher.de.'))).status).toBe(200);
   });
@@ -207,6 +240,7 @@ describe('senderFavicons.get', () => {
   it('limits a user to 300 requests a minute with Retry-After', async () => {
     const { net, get } = await build();
     net.dns.set('a.ch', ['93.184.216.34']);
+    noPage(net, 'a.ch');
     net.replies.set('https://a.ch/favicon.ico', { status: 200, body: PNG });
     for (let i = 0; i < 300; i++) expect((await get('a.ch')).status).toBe(200);
     const res = await get('a.ch');
@@ -256,6 +290,7 @@ describe('senderFavicons.get', () => {
     const c2 = await loginCookie(deps, { userId: 'u2' });
     const get = (cookie: string) => app.request('/api/sender-favicons/shop.ch', { headers: { cookie } });
     net.dns.set('shop.ch', ['93.184.216.34']);
+    noPage(net, 'shop.ch');
     net.replies.set('https://shop.ch/favicon.ico', { status: 200, body: PNG });
 
     expect((await get(c1)).status).toBe(200);
@@ -266,7 +301,7 @@ describe('senderFavicons.get', () => {
     expect(waits[0]).toBeGreaterThan(0);
     expect((await get(c2)).status).toBe(200);
     expect(waits).toHaveLength(1); // only the first read of each user
-    expect(net.requests).toHaveLength(1);
+    expect(net.requests).toHaveLength(3); // one resolution: page, touch icon, favicon.ico
   });
 
   it('caps the replayed fetch time at the fetch budget', () => {

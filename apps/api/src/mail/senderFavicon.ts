@@ -6,10 +6,11 @@
 // Only the domain's own server is asked by default; an icon service as last fallback
 // (PLIMAIL_FAVICON_PROVIDER) is opt-in, since it learns every correspondent's domain.
 //
-// For a domain, then for `www.<domain>` (https, then http when nothing answered on https):
-// `/favicon.ico`, the `<link rel="icon">` and Apple touch icons of its home page (first 512 KiB),
-// the icons of its web app manifest, `/apple-touch-icon.png`; last, when the operator set one, an icon
-// service (the old backend always asked twenty-icons.com). Redirects are followed to any public host, and
+// For a domain, then for `www.<domain>` (https, then http when nothing answered on https), sharpest
+// first: the Apple touch icons of its home page (first 512 KiB) and `/apple-touch-icon.png`, then its
+// `<link rel="icon">` and web app manifest icons by declared size, `/favicon.ico` last; last of all, when
+// the operator set one, an icon service (the old backend always asked twenty-icons.com). An icon smaller
+// than FAVICON_MIN_SIDE (64 px) is refused: the clients then show the sender's initial. Redirects are followed to any public host, and
 // a URL a redirect already reached is not asked twice. Only raster images recognized by their first bytes
 // are kept (PNG, ICO, JPEG, GIF, WebP; never SVG); an ICO is served as the PNG of its best entry when it
 // can be read (mail/faviconIco.ts: the iPhone app shows the first entry of an ICO, often 16 px), so a
@@ -28,6 +29,7 @@ import { domainToASCII } from 'node:url';
 import { netMeter } from '@plimail/core';
 import { icoAsPng } from './faviconIco.ts';
 import { sniffImageType } from './imageProxy.ts';
+import { imageSize } from './imageSize.ts';
 import { type GuardedResponse, guardedFetch, type Outbound, OutboundError } from './outbound.ts';
 import { ICANN_PUBLIC_SUFFIXES } from './publicSuffixList.ts';
 
@@ -49,10 +51,10 @@ export const FAVICON_TTL_MS = {
 } as const;
 /** Per user: 300 requests a minute (old backend). */
 export const FAVICON_RATE = { max: 300, windowMs: 60_000 } as const;
-/** Icon links of the home page tried, at most. */
-const MAX_LINK_ICONS = 3;
-/** Icons of the web app manifest tried, at most. */
-const MAX_MANIFEST_ICONS = 2;
+/** Apple touch icons declared by the home page tried, at most. */
+const MAX_TOUCH_ICONS = 2;
+/** Other icons (page links and web app manifest, merged by size) tried, at most. */
+const MAX_SIZED_ICONS = 3;
 const MAX_LABELS = 10;
 const CACHE_MAX_ENTRIES = 5000;
 const CACHE_MAX_BYTES = 16 * 1024 * 1024;
@@ -167,31 +169,59 @@ function attributes(tag: string): Map<string, string> {
   return out;
 }
 
-/** How close a `sizes` value is to the 32 px the list shows (lower is better; unknown in between). */
-function sizeScore(sizes: string | undefined): number {
-  if (!sizes) return 40;
-  if (sizes.toLowerCase().includes('any')) return 500;
-  const best = Math.min(
-    ...sizes
-      .split(/\s+/)
-      .map((s) => /^(\d+)x(\d+)$/i.exec(s))
-      .filter((m): m is RegExpExecArray => m !== null)
-      .map((m) => {
-        const n = Number(m[1]);
-        return n < 32 ? (32 - n) * 4 : n - 32;
-      }),
-  );
-  return Number.isFinite(best) ? best : 40;
+/** Smallest side, in px, of an icon kept: below it the icon looks blurry and clients show the initial. */
+export const FAVICON_MIN_SIDE = 64;
+/** Declared sizes up to this are preferred largest first; bigger ones come after, smallest first. */
+const PREFERRED_MAX_SIDE = 256;
+/** What an Apple touch icon with no `sizes` is taken to be (Apple's default size). */
+const TOUCH_DEFAULT_SIDE = 180;
+
+/** An icon a page or a manifest declares: `side` is its declared size (Infinity for `any`), if any. */
+export type IconCandidate = { url: string; side: number | undefined; touch: boolean };
+
+/**
+ * The size a `sizes` value declares: the largest of its `WxH` entries (by their smaller side), Infinity for
+ * `any`, undefined when it declares none.
+ */
+export function declaredSide(sizes: unknown): number | undefined {
+  if (typeof sizes !== 'string') return undefined;
+  let best: number | undefined;
+  for (const s of sizes.trim().toLowerCase().split(/\s+/)) {
+    if (s === 'any') return Number.POSITIVE_INFINITY;
+    const m = /^(\d{1,5})x(\d{1,5})$/.exec(s);
+    if (m) best = Math.max(best ?? 0, Math.min(Number(m[1]), Number(m[2])));
+  }
+  return best;
+}
+
+/** Lower is tried first: up to 256 px largest first, then `any`, then bigger ones, then an unknown size. */
+function rankOf(side: number | undefined): number {
+  if (side === undefined) return 1e9;
+  if (side <= PREFERRED_MAX_SIDE) return PREFERRED_MAX_SIDE - side;
+  if (side === Number.POSITIVE_INFINITY) return 1e6;
+  return 1e6 + side;
 }
 
 /**
- * The raster icon URLs a home page declares, best first: `rel` holding `icon` (`icon`, `shortcut icon`),
- * then the Apple touch icons; SVG (by `type` or extension), `data:` and `mask-icon` are left out.
+ * Candidates best first (stable: document order, page links before manifest icons, at equal rank), those
+ * declared smaller than FAVICON_MIN_SIDE left out, each URL once.
+ */
+export function orderIcons(list: IconCandidate[]): IconCandidate[] {
+  const kept = list
+    .map((c) => ({ ...c, side: c.side ?? (c.touch ? TOUCH_DEFAULT_SIDE : undefined) }))
+    .filter((c) => c.side === undefined || c.side >= FAVICON_MIN_SIDE);
+  kept.sort((a, b) => rankOf(a.side) - rankOf(b.side));
+  const seen = new Set<string>();
+  return kept.filter((c) => !seen.has(c.url) && seen.add(c.url));
+}
+
+/**
+ * The raster icons a home page declares, in document order: `rel` holding `icon` (`icon`, `shortcut icon`)
+ * or an Apple touch icon (`touch`); SVG (by `type` or extension), `data:` and `mask-icon` are left out.
  * https and http URLs are kept (a protocol-relative one resolves against the page).
  */
-export function iconLinks(html: string, pageUrl: string): string[] {
-  const found: { url: string; score: number; at: number }[] = [];
-  let at = 0;
+export function iconLinks(html: string, pageUrl: string): IconCandidate[] {
+  const found: IconCandidate[] = [];
   // `[^<>]`, not `[^>]`: a failed attempt stops at the next `<`, so a page of `<link` with no `>` is read in
   // linear time (with `[^>]*` each attempt ran to the end of the 128 KB: over a second of blocked event loop).
   for (const m of html.matchAll(/<link\b[^<>]*>/gi)) {
@@ -210,10 +240,9 @@ export function iconLinks(html: string, pageUrl: string): string[] {
     }
     if ((url.protocol !== 'https:' && url.protocol !== 'http:') || /\.svgz?$/i.test(url.pathname)) continue;
     url.hash = '';
-    found.push({ url: url.toString(), score: (touch ? 1000 : 0) + sizeScore(attrs.get('sizes')), at: at++ });
+    found.push({ url: url.toString(), side: declaredSide(attrs.get('sizes')), touch });
   }
-  found.sort((a, b) => a.score - b.score || a.at - b.at);
-  return [...new Set(found.map((f) => f.url))];
+  return found;
 }
 
 export type FaviconImage = { kind: 'image'; bytes: Uint8Array; type: string };
@@ -276,15 +305,27 @@ class Visit {
 
 const isFailure = (r: GuardedResponse | Failure): r is Failure => 'kind' in r;
 
-/** The bytes as served: an ICO becomes the PNG of its best entry when it can be read, else stays as is. */
+/** The smaller side of an icon as served, 0 when its header does not say. */
+export function faviconSide(icon: FaviconImage): number {
+  const size = imageSize(icon.bytes, icon.type);
+  return size ? Math.min(size.width, size.height) : 0;
+}
+
+/**
+ * The bytes as served: an ICO becomes the PNG of its best entry when it can be read, else stays as is.
+ * Null when not a raster image, too big, or smaller than FAVICON_MIN_SIDE (or of no readable size): a
+ * blurry 16 px icon is worse than the initial the clients show instead.
+ */
 function servedIcon(bytes: Uint8Array): FaviconImage | null {
   const type = sniffImageType(bytes);
   if (!type || !RASTER.has(type)) return null;
+  let icon: FaviconImage | null =
+    bytes.byteLength <= FAVICON_MAX_BYTES ? { kind: 'image', bytes, type } : null;
   if (type === 'image/x-icon') {
     const png = icoAsPng(bytes, FAVICON_MAX_BYTES);
-    if (png) return { kind: 'image', bytes: png, type: 'image/png' };
+    if (png) icon = { kind: 'image', bytes: png, type: 'image/png' };
   }
-  return bytes.byteLength <= FAVICON_MAX_BYTES ? { kind: 'image', bytes, type } : null;
+  return icon && faviconSide(icon) >= FAVICON_MIN_SIDE ? icon : null;
 }
 
 async function fetchIcon(visit: Visit, url: string): Promise<FaviconResult | Failure | null> {
@@ -350,10 +391,9 @@ export function manifestLink(html: string, pageUrl: string): string | null {
 }
 
 /**
- * The raster icons of a web app manifest, smallest that is still sharp (48 px or more) first; SVG, `data:`
- * and monochrome-only icons left out.
+ * The raster icons of a web app manifest, in its order; SVG, `data:` and monochrome-only icons left out.
  */
-export function manifestIcons(json: string, manifestUrl: string): string[] {
+export function manifestIcons(json: string, manifestUrl: string): IconCandidate[] {
   let icons: unknown;
   try {
     icons = (JSON.parse(json) as { icons?: unknown })?.icons;
@@ -361,7 +401,7 @@ export function manifestIcons(json: string, manifestUrl: string): string[] {
     return [];
   }
   if (!Array.isArray(icons)) return [];
-  const found: { url: string; score: number }[] = [];
+  const found: IconCandidate[] = [];
   for (const icon of icons.slice(0, 50) as Array<Record<string, unknown>>) {
     if (!icon || typeof icon.src !== 'string' || /^data:/i.test(icon.src)) continue;
     if (typeof icon.type === 'string' && icon.type.toLowerCase().includes('svg')) continue;
@@ -373,19 +413,12 @@ export function manifestIcons(json: string, manifestUrl: string): string[] {
       continue;
     }
     if ((url.protocol !== 'https:' && url.protocol !== 'http:') || /\.svgz?$/i.test(url.pathname)) continue;
-    const side = Math.max(
-      0,
-      ...String(icon.sizes ?? '')
-        .split(/\s+/)
-        .map((s) => Number(/^(\d+)x\d+$/i.exec(s)?.[1] ?? 0)),
-    );
-    found.push({ url: url.toString(), score: side >= 48 ? side : 10_000 - side });
+    found.push({ url: url.toString(), side: declaredSide(icon.sizes), touch: false });
   }
-  found.sort((a, b) => a.score - b.score);
-  return [...new Set(found.map((f) => f.url))];
+  return found;
 }
 
-async function fetchManifestIcons(visit: Visit, url: string): Promise<string[]> {
+async function fetchManifestIcons(visit: Visit, url: string): Promise<IconCandidate[]> {
   const res = await visit.fetch(url, 'application/manifest+json,application/json;q=0.9,*/*;q=0.1');
   if (!res || isFailure(res)) return [];
   if (res.status !== 200) {
@@ -406,8 +439,11 @@ const TOUCH_ICON_PATH = '/apple-touch-icon.png';
 type HostResult = FaviconResult & { answered: boolean };
 
 /**
- * One origin: favicon.ico, then the icons its home page links to, then those of its manifest, then the
- * root apple-touch-icon. `answered`: some request on it got an HTTP answer.
+ * One origin, sharpest first: the Apple touch icons its home page declares (largest first), the root
+ * apple-touch-icon, then its `<link rel="icon">` and web app manifest icons merged by declared size (largest
+ * first up to 256 px, unknown sizes last; the manifest is only read when needed), and `/favicon.ico` last.
+ * SVG is never fetched. Icons declared, or found, smaller than FAVICON_MIN_SIDE are skipped.
+ * `answered`: some request on it got an HTTP answer.
  */
 async function fetchHostFavicon(get: Fetcher, origin: string, seen: Set<string>): Promise<HostResult> {
   const visit = new Visit(get);
@@ -417,30 +453,42 @@ async function fetchHostFavicon(get: Fetcher, origin: string, seen: Set<string>)
     return { ...r, answered: visit.answered };
   };
   let transient = false;
-  const first = await fetchIcon(visit, `${origin}/favicon.ico`);
-  if (first?.kind === 'image') return done(first);
-  if (first && 'host' in first) return done(NOT_FOUND);
-  if (first?.reason === 'transient') transient = true;
+  const attempt = async (urls: string[]): Promise<FaviconImage | null> => {
+    for (const url of urls) {
+      const icon = await fetchIcon(visit, url);
+      if (icon?.kind === 'image') return icon;
+      if (icon?.reason === 'transient') transient = true;
+    }
+    return null;
+  };
   const page = await fetchHomepage(visit, origin);
-  const candidates: string[] = [];
+  let links: IconCandidate[] = [];
   if (page && 'kind' in page) {
+    // The name does not resolve: nothing else on this origin can work.
+    if ('host' in page) return done(NOT_FOUND);
     if (page.reason === 'transient') transient = true;
-  } else if (page) {
-    candidates.push(
-      ...iconLinks(page.html, page.url)
-        .filter((u) => !visit.seen.has(u))
-        .slice(0, MAX_LINK_ICONS),
-    );
+  } else if (page) links = iconLinks(page.html, page.url);
+
+  const touch = orderIcons(links.filter((c) => c.touch))
+    .slice(0, MAX_TOUCH_ICONS)
+    .map((c) => c.url);
+  const fromTouch = await attempt([...touch, `${origin}${TOUCH_ICON_PATH}`]);
+  if (fromTouch) return done(fromTouch);
+
+  if (page && !('kind' in page)) {
     const manifest = manifestLink(page.html, page.url);
-    if (manifest)
-      candidates.push(...(await fetchManifestIcons(visit, manifest)).slice(0, MAX_MANIFEST_ICONS));
+    const declared = links.filter((c) => !c.touch);
+    if (manifest) declared.push(...(await fetchManifestIcons(visit, manifest)));
+    const sized = orderIcons(declared)
+      .filter((c) => !visit.seen.has(c.url))
+      .slice(0, MAX_SIZED_ICONS)
+      .map((c) => c.url);
+    const fromLinks = await attempt(sized);
+    if (fromLinks) return done(fromLinks);
   }
-  candidates.push(`${origin}${TOUCH_ICON_PATH}`);
-  for (const url of candidates) {
-    const icon = await fetchIcon(visit, url);
-    if (icon?.kind === 'image') return done(icon);
-    if (icon?.reason === 'transient') transient = true;
-  }
+
+  const ico = await attempt([`${origin}/favicon.ico`]);
+  if (ico) return done(ico);
   return done(transient ? TRANSIENT : NOT_FOUND);
 }
 
@@ -500,7 +548,9 @@ export class FaviconCache {
   get(domain: string): FaviconResult | null {
     const e = this.entries.get(domain);
     if (!e) return null;
-    if (e.until > this.now()) return e.result;
+    // An image below the minimum side (cached before the minimum existed) is dropped and fetched again.
+    if (e.until > this.now() && (e.result.kind !== 'image' || faviconSide(e.result) >= FAVICON_MIN_SIDE))
+      return e.result;
     this.drop(domain, e);
     return null;
   }

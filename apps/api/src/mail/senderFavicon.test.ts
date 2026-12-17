@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { fakeOutbound, PNG } from './fakeOutbound.ts';
+import { fakeOutbound, ICON_PNG as PNG, pngOfSide, PNG as TINY_HEADER } from './fakeOutbound.ts';
 import { guardedFetch } from './outbound.ts';
 import {
+  declaredSide,
+  FaviconCache,
   faviconProviderFrom,
   fetchDomainFavicon,
   iconLinks,
   manifestIcons,
   normalizeSenderDomain,
+  orderIcons,
   registrableDomain,
 } from './senderFavicon.ts';
+
+const urls = (list: { url: string }[]) => list.map((c) => c.url);
 
 describe('sender favicon helpers', () => {
   it('normalizes a domain to lowercase ASCII and refuses anything else', () => {
@@ -45,17 +50,54 @@ describe('sender favicon helpers', () => {
     expect(registrableDomain('foo.kawasaki.jp')).toBeNull();
   });
 
-  it('lists raster https and http icon links, sized near 32 px first, touch icons last, SVG and data: out', () => {
+  it('lists raster https and http icon links with their declared size, SVG and data: out', () => {
     const page = `<link rel="apple-touch-icon" href="/touch.png">
       <LINK REL="icon" sizes="192x192" href="/big.png"><link rel=icon sizes=32x32 href='//cdn.example.com/32.png'>
       <link rel="icon" href="data:image/png;base64,AAAA"><link rel="icon" href="/v.svg">
       <link rel="icon" type="image/svg+xml" href="/v"><link rel="icon" href="http://plain.example.com/x.png">
       <link rel="stylesheet" href="/s.css">`;
     expect(iconLinks(page, 'https://www.example.com/home')).toEqual([
-      'https://cdn.example.com/32.png',
-      'http://plain.example.com/x.png',
-      'https://www.example.com/big.png',
-      'https://www.example.com/touch.png',
+      { url: 'https://www.example.com/touch.png', side: undefined, touch: true },
+      { url: 'https://www.example.com/big.png', side: 192, touch: false },
+      { url: 'https://cdn.example.com/32.png', side: 32, touch: false },
+      { url: 'http://plain.example.com/x.png', side: undefined, touch: false },
+    ]);
+  });
+
+  it('parses sizes: the largest entry, any, by the smaller side, junk ignored', () => {
+    expect(declaredSide('16x16 32x32 128x128')).toBe(128);
+    expect(declaredSide('48X48')).toBe(48);
+    expect(declaredSide('any')).toBe(Number.POSITIVE_INFINITY);
+    expect(declaredSide('16x16 ANY')).toBe(Number.POSITIVE_INFINITY);
+    expect(declaredSide('120x60')).toBe(60);
+    expect(declaredSide('big')).toBeUndefined();
+    expect(declaredSide('')).toBeUndefined();
+    expect(declaredSide(undefined)).toBeUndefined();
+    expect(declaredSide(192)).toBeUndefined();
+  });
+
+  it('orders icons largest first up to 256 px, then any, then bigger, then unknown; too small left out', () => {
+    const c = (url: string, side?: number, touch = false) => ({ url, side, touch });
+    expect(
+      urls(
+        orderIcons([
+          c('/unknown'),
+          c('/16', 16),
+          c('/32', 32),
+          c('/64', 64),
+          c('/512', 512),
+          c('/any', Number.POSITIVE_INFINITY),
+          c('/192', 192),
+          c('/1024', 1024),
+          c('/180', 180),
+          c('/192', 96),
+        ]),
+      ),
+    ).toEqual(['/192', '/180', '/64', '/any', '/512', '/1024', '/unknown']);
+    // A touch icon with no sizes is taken as Apple's 180 px, one declared at 57 px is left out.
+    expect(urls(orderIcons([c('/t57', 57, true), c('/t', undefined, true), c('/t152', 152, true)]))).toEqual([
+      '/t',
+      '/t152',
     ]);
   });
 
@@ -66,7 +108,9 @@ describe('sender favicon helpers', () => {
     // Quadratic, this took over a second; linear, a few milliseconds.
     expect(performance.now() - started).toBeLessThan(250);
     expect(
-      iconLinks('<link rel="icon" href="/a.png"<link rel="icon" href="/b.png">', 'https://example.com/'),
+      urls(
+        iconLinks('<link rel="icon" href="/a.png"<link rel="icon" href="/b.png">', 'https://example.com/'),
+      ),
     ).toEqual(['https://example.com/b.png']);
   });
 
@@ -84,7 +128,10 @@ describe('sender favicon helpers', () => {
 });
 
 describe('fetchDomainFavicon fallbacks', () => {
-  const ICO = new Uint8Array([0, 0, 1, 0, 1, 0, 16, 16, 0, 0, 1, 0, 32, 0, 0, 0, 0, 0, 22, 0, 0, 0]);
+  // An ICO directory with one entry of `side` px this does not read (size 0): served as fetched.
+  const icoOf = (side: number) =>
+    new Uint8Array([0, 0, 1, 0, 1, 0, side, side, 0, 0, 1, 0, 32, 0, 0, 0, 0, 0, 22, 0, 0, 0]);
+  const ICO = icoOf(64);
   const html = (body: string) => ({
     status: 200,
     headers: { 'content-type': 'text/html' },
@@ -208,7 +255,7 @@ describe('fetchDomainFavicon fallbacks', () => {
     expect(net.requests.map((q) => q.url.pathname)).not.toContain('/app/logo.svg');
   });
 
-  it('orders manifest icons smallest sharp first, leaving SVG, data: and monochrome out', () => {
+  it('lists manifest icons with their sizes, leaving SVG, data: and monochrome out', () => {
     const json = JSON.stringify({
       icons: [
         { src: '/16.png', sizes: '16x16' },
@@ -217,14 +264,92 @@ describe('fetchDomainFavicon fallbacks', () => {
         { src: '/m.png', sizes: '96x96', purpose: 'monochrome' },
         { src: 'data:image/png;base64,AA', sizes: '64x64' },
         { src: '/v.svg', sizes: 'any' },
+        { src: '/r.png', sizes: 'any' },
       ],
     });
-    expect(manifestIcons(json, 'https://a.example.com/m.json')).toEqual([
+    const icons = manifestIcons(json, 'https://a.example.com/m.json');
+    expect(icons.map((c) => [c.url, c.side])).toEqual([
+      ['https://a.example.com/16.png', 16],
+      ['https://a.example.com/512.png', 512],
+      ['https://a.example.com/96.png', 96],
+      ['https://a.example.com/r.png', Number.POSITIVE_INFINITY],
+    ]);
+    expect(urls(orderIcons(icons))).toEqual([
       'https://a.example.com/96.png',
+      'https://a.example.com/r.png',
       'https://a.example.com/512.png',
-      'https://a.example.com/16.png',
     ]);
     expect(manifestIcons('not json', 'https://a.example.com/')).toEqual([]);
+  });
+
+  it('prefers the declared touch icon, then the root one, then sized links and manifest, favicon.ico last', async () => {
+    const { net, get } = setup();
+    net.replies.set(
+      'https://a.example.com/',
+      html(
+        '<link rel="icon" sizes="16x16" href="/16.png"><link rel="icon" sizes="96x96" href="/96.png">' +
+          '<link rel="icon" href="/fav.svg"><link rel="apple-touch-icon" sizes="152x152" href="/t152.png">' +
+          '<link rel="manifest" href="/m.json">',
+      ),
+    );
+    net.replies.set('https://a.example.com/m.json', {
+      status: 200,
+      body: new TextEncoder().encode(JSON.stringify({ icons: [{ src: '/192.png', sizes: '192x192' }] })),
+    });
+    for (const path of ['t152.png', 'apple-touch-icon.png', '192.png', '96.png', 'favicon.ico'])
+      net.replies.set(`https://a.example.com/${path}`, { status: 200, body: pngOfSide(128) });
+    const asked = () => net.requests.map((q) => q.url.pathname);
+
+    expect((await fetchDomainFavicon(get, 'a.example.com')).kind).toBe('image');
+    expect(asked()).toEqual(['/', '/t152.png']);
+
+    for (const path of ['t152.png', 'apple-touch-icon.png'])
+      net.replies.set(`https://a.example.com/${path}`, { status: 404 });
+    net.requests.length = 0;
+    expect((await fetchDomainFavicon(get, 'a.example.com')).kind).toBe('image');
+    // The manifest's 192 px beats the page's 96 px; 16 px and SVG are never asked.
+    expect(asked()).toEqual(['/', '/t152.png', '/apple-touch-icon.png', '/m.json', '/192.png']);
+
+    for (const path of ['192.png', '96.png'])
+      net.replies.set(`https://a.example.com/${path}`, { status: 404 });
+    net.requests.length = 0;
+    expect((await fetchDomainFavicon(get, 'a.example.com')).kind).toBe('image');
+    expect(asked()).toEqual([
+      '/',
+      '/t152.png',
+      '/apple-touch-icon.png',
+      '/m.json',
+      '/192.png',
+      '/96.png',
+      '/favicon.ico',
+    ]);
+  });
+
+  it('refuses an icon smaller than 64 px, or of no readable size, whatever its sizes say', async () => {
+    const { net, get } = setup();
+    net.replies.set('https://a.example.com/', html('<link rel="icon" sizes="128x128" href="/liar.png">'));
+    net.replies.set('https://a.example.com/liar.png', { status: 200, body: pngOfSide(32) });
+    net.replies.set('https://a.example.com/apple-touch-icon.png', { status: 200, body: TINY_HEADER });
+    net.replies.set('https://a.example.com/favicon.ico', { status: 200, body: icoOf(16) });
+    net.replies.set('https://www.a.example.com/', { status: 404 });
+    net.replies.set('https://www.a.example.com/apple-touch-icon.png', { status: 404 });
+    net.replies.set('https://www.a.example.com/favicon.ico', { status: 200, body: pngOfSide(63) });
+    expect(await fetchDomainFavicon(get, 'a.example.com')).toEqual({ kind: 'miss', reason: 'not-found' });
+    // 64 px is enough, and an ICO is read by its largest entry.
+    net.replies.set('https://a.example.com/favicon.ico', { status: 200, body: icoOf(64) });
+    expect(await fetchDomainFavicon(get, 'a.example.com')).toMatchObject({
+      kind: 'image',
+      type: 'image/x-icon',
+    });
+  });
+
+  it('drops a cached icon smaller than 64 px so it is fetched again', () => {
+    const cache = new FaviconCache(() => 0);
+    cache.set('old.ch', { kind: 'image', bytes: pngOfSide(16), type: 'image/png' });
+    cache.set('new.ch', { kind: 'image', bytes: pngOfSide(64), type: 'image/png' });
+    expect(cache.get('old.ch')).toBeNull();
+    expect(cache.read('old.ch', 'u1')).toBeNull();
+    expect(cache.get('new.ch')?.kind).toBe('image');
   });
 
   it('does not retry over http a host that answered on https, and still tries www', async () => {

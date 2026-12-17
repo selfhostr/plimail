@@ -9,6 +9,7 @@ export * from './api/autoreply.ts';
 export * from './api/calendar.ts';
 export * from './api/categories.ts';
 export * from './api/chat.ts';
+export * from './api/chat-profile.ts';
 export * from './api/contact-groups.ts';
 export * from './api/contacts.ts';
 export * from './api/dav-discovery.ts';

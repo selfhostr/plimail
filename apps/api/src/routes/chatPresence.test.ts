@@ -3,6 +3,7 @@
 import type { WsServerEvent } from '@plimail/contract';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { presenceTracker } from '../chat/presence.ts';
+import { createChatPusher } from '../chat/push.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
 
@@ -403,5 +404,58 @@ describe('chat presence: do-not-disturb of chat pushes', () => {
     await w.ok(me, 'PATCH', '/api/chat/presence/settings', { status: 'offline', calendarDnd: true });
     expect(await w.tracker.isDoNotDisturb(me)).toBe(false);
     expect(await w.tracker.isDoNotDisturb('00000000-0000-4000-8000-000000000000')).toBe(false);
+  });
+
+  it('keeps the chat pusher silent for a member in dnd, and sends once they are not', async () => {
+    const w = await world();
+    const [me] = (await w.org('PresH', 1)) as [string];
+    const sent: string[] = [];
+    const log = { warn: () => {}, error: () => {} };
+    // Wired like main.ts: the tracker answers the pusher's do-not-disturb question.
+    const pusher = createChatPusher({
+      fanout: {
+        devices: {
+          any: async () => true,
+          targets: async () => [
+            {
+              id: 'd1',
+              platform: 'android',
+              endpoint: 'https://relay.example/d1',
+              p256dh: 'k',
+              auth: 'a',
+              previews: false,
+              xwing: null,
+              features: ['chat'],
+            } as never,
+          ],
+          removeIds: async () => {},
+          touch: async () => {},
+        },
+        send: async (target) => {
+          sent.push((target as { id: string }).id);
+        },
+        log,
+      },
+      log,
+      online: () => false,
+      isDoNotDisturb: (userId) => w.tracker.isDoNotDisturb(userId),
+      rules: async () => ({ quietHours: null }),
+    });
+    const message = {
+      conversationId: 'd0000000-0000-4000-8000-000000000004',
+      kind: 'team' as const,
+      teamName: 'support',
+      messageId: 'e0000000-0000-4000-8000-000000000005',
+      authorId: null,
+      authorName: 'Ann',
+      excerpt: 'hello',
+      mentions: [],
+    };
+    await w.ok(me, 'PATCH', '/api/chat/presence/settings', { status: 'dnd' });
+    expect((await pusher.notify(message, [me])).get(me)).toBe('dnd');
+    expect(sent).toEqual([]);
+    await w.ok(me, 'PATCH', '/api/chat/presence/settings', { status: 'away' });
+    expect((await pusher.notify(message, [me])).get(me)).toBe('sent');
+    expect(sent).toEqual(['d1']);
   });
 });

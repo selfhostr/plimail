@@ -361,13 +361,14 @@ send.scheduler = new ScheduledSender({
 });
 send.scheduler.start();
 // Chat pushes to the native apps (specs/api/chat.md#push-notifications): through the relay only, to installs that
-// declared `chat`. Do-not-disturb comes with chat presence; until then nobody is.
+// declared `chat`. A member in do-not-disturb (chosen status or a meeting in progress) gets none.
 const chatPush =
   vapid && relay
     ? createChatPusher({
         fanout: { devices: new PushDeviceStore(db), send: webPushSender(vapid, relay), log },
         log,
         online: (userId) => hub.isOnline(userId),
+        isDoNotDisturb: (userId) => chatPresence.isDoNotDisturb(userId),
         rules: (userId) => new PushStore(db).notifyRules(userId),
       })
     : undefined;

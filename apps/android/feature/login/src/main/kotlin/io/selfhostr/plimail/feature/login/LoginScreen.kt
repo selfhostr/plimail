@@ -16,12 +16,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -75,10 +69,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.core.auth.SignInError
+import io.selfhostr.plimail.core.designsystem.AppIcon
+import io.selfhostr.plimail.core.designsystem.AppIconSize
 import io.selfhostr.plimail.core.designsystem.FontSize
 import io.selfhostr.plimail.core.designsystem.PlimailIcons
 import io.selfhostr.plimail.core.designsystem.PlimailTextField
@@ -175,42 +173,30 @@ internal fun AuthFrame(onBack: (() -> Unit)? = null, content: @Composable Column
     }
 }
 
-/** The app icon, "Plimail" and the line under it if any, centred. */
+/** The app icon, "Plimail" and the welcome under it if any, centred. */
 @Composable
-private fun Brand(subtitle: String? = null) {
+private fun Brand(welcome: String? = null, iconSize: Dp = 72.dp) {
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s8)) {
-        Image(rememberVectorPainter(AppIcon), contentDescription = null, modifier = Modifier.size(72.dp))
+        AppIcon(size = iconSize)
         Text(
             "Plimail",
             modifier = Modifier.semantics { heading() },
             style = TextStyle(fontSize = FontSize.display, fontWeight = FontWeight.SemiBold),
             color = PlimailTheme.colors.ink,
         )
-        if (subtitle != null) {
-            Text(subtitle, style = TextStyle(fontSize = FontSize.lg, textAlign = TextAlign.Center), color = PlimailTheme.colors.ink2)
+        if (welcome != null) {
+            Text(welcome, style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center), color = PlimailTheme.colors.ink)
         }
     }
-}
-
-/**
- * The launcher icon (app/src/main/res/drawable/ic_launcher_foreground.xml, apps/web/pwa-public/favicon.svg): the
- * light tray on its dark rounded square, in its own colours in both themes.
- */
-private val AppIcon: ImageVector by lazy {
-    val light = SolidColor(Color(0xFFECEEF1))
-    ImageVector.Builder("PlimailAppIcon", 64.dp, 64.dp, 64f, 64f).apply {
-        addPath(PathParser().parsePathString("M15 0H49A15 15 0 0 1 64 15V49A15 15 0 0 1 49 64H15A15 15 0 0 1 0 49V15A15 15 0 0 1 15 0Z").toNodes(), fill = SolidColor(Color(0xFF111419)))
-        listOf("M11 35 19 17H45L53 35V47H11Z", "M11 35H23L27 41H37L41 35H53").forEach {
-            addPath(PathParser().parsePathString(it).toNodes(), stroke = light, strokeLineWidth = 4.5f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
-        }
-        addPath(PathParser().parsePathString("M25 26H39").toNodes(), stroke = SolidColor(Color(0xFFE5E5E5)), strokeLineWidth = 4f, strokeLineCap = StrokeCap.Round)
-    }.build()
 }
 
 /** The first screen: no server field, the QR code carries the address. */
 @Composable
 private fun ColumnScope.Welcome(actions: LoginActions) {
-    Brand(stringResource(R.string.login_welcome))
+    // The block in the middle of the free space above the buttons.
+    Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Center) {
+        Brand(stringResource(R.string.login_welcome), iconSize = AppIconSize)
+    }
     Spacer(Modifier.height(40.dp))
     Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
         PrimaryButton(stringResource(R.string.login_scan_qr), onClick = actions::scanQr, icon = PlimailIcons.ScanQr)

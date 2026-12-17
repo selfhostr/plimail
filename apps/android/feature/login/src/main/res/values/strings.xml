@@ -116,6 +116,7 @@
     <string name="qr_error_too_many">Trop d\'essais. La demande est annulée : réessayez dans quelques minutes.</string>
     <string name="qr_error_reauth">Cette action demande votre mot de passe. Reconnectez ce téléphone avec votre identifiant et votre mot de passe, puis réessayez.</string>
     <string name="qr_error_locked">La session est verrouillée. Déverrouillez Plimail, puis réessayez.</string>
+    <string name="qr_error_refused">L\'app n\'est pas autorisée par ce serveur. Mettez-la à jour.</string>
     <string name="qr_error_signed_out">Ce téléphone n\'est plus connecté. Reconnectez-le, puis réessayez.</string>
 
     <string name="error_required">Remplissez ce champ.</string>

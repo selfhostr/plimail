@@ -31,7 +31,8 @@
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#c9cdd3" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{r.icon}}"></path></svg>
             <span style="flex: 1; font-size: 16px">{{r.label}}</span>
             <span style="font-size: 14px; color: #8a919c">{{r.value}}</span>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#7a818c" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#7a818c" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display: {{r.chevron}}"><path d="m9 6 6 6-6 6"></path></svg>
+            <span style="display: {{r.toggle}}; width: 46px; height: 28px; border-radius: 14px; background: #23272e; position: relative" aria-label="Désactivé"><span style="position: absolute; top: 2px; left: 2px; width: 24px; height: 24px; border-radius: 12px; background: #8a919c"></span></span>
           </div>
         </sc-for>
       </div>
@@ -58,15 +59,19 @@ renderVals() {
   return {
     sections: [
       { rows: [
-        { label: 'Comptes mail', value: '4', icon: 'M3 5h18v14H3zM3 7l9 6 9-6' },
-        { label: 'Signatures', value: '', icon: 'M4 20c4-1 6-9 9-9 2 0 1 4 3 4s3-2 4-3M4 20h16' },
-        { label: 'Notifications', value: 'Activées', icon: 'M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0' },
-        { label: 'Apparence', value: 'Sombre', icon: 'M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z' }
+        { label: 'Comptes mail', value: '4', icon: 'M3 5h18v14H3zM3 7l9 6 9-6', chevron: 'block', toggle: 'none' },
+        { label: 'Signatures', value: '', icon: 'M4 20c4-1 6-9 9-9 2 0 1 4 3 4s3-2 4-3M4 20h16', chevron: 'block', toggle: 'none' },
+        { label: 'Notifications', value: 'Activées', icon: 'M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0', chevron: 'block', toggle: 'none' },
+        { label: 'Apparence', value: 'Sombre', icon: 'M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z', chevron: 'block', toggle: 'none' }
       ] },
       { rows: [
-        { label: 'Verrouillage', value: '30 min', icon: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4' },
-        { label: 'Appareils connectés', value: '3', icon: 'M7 3h10v18H7zM11 18h2' },
-        { label: 'Clés PGP', value: '', icon: 'M15 7a4 4 0 1 1-3.5 6L5 19v-3h3v-3h3l1.5-1.5A4 4 0 0 1 15 7z' }
+        { label: 'Regrouper les mails par conversation', value: '', icon: 'M5 8h14M7 4h10M4 12h16v8H4z', chevron: 'none', toggle: 'block' },
+        { label: 'Heures de travail (agenda)', value: '08:00 – 18:00', icon: 'M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', chevron: 'block', toggle: 'none' }
+      ] },
+      { rows: [
+        { label: 'Verrouillage', value: '30 min', icon: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4', chevron: 'block', toggle: 'none' },
+        { label: 'Appareils connectés', value: '3', icon: 'M7 3h10v18H7zM11 18h2', chevron: 'block', toggle: 'none' },
+        { label: 'Clés PGP', value: '', icon: 'M15 7a4 4 0 1 1-3.5 6L5 19v-3h3v-3h3l1.5-1.5A4 4 0 0 1 15 7z', chevron: 'block', toggle: 'none' }
       ] }
     ]
   };

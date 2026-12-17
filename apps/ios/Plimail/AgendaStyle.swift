@@ -41,6 +41,57 @@ extension Color {
     static let agendaToday = Color.ink
 }
 
+/// One day's column of an hour grid, tinted outside the working hours: the ink of the theme at 5 % before the start
+/// and after the end of a weekday, at 12 % all day on Saturday and Sunday, with a thin line at the two limits of
+/// the work. Under the events and the lines of the hours, and it takes no tap.
+struct WorkingHoursShade: View {
+    let day: Date
+    let hours: WorkingHours
+    let hourHeight: CGFloat
+
+    static let weekdayOpacity = 0.05
+    static let weekendOpacity = 0.12
+
+    var body: some View {
+        let weekday = Calendar.current.component(.weekday, from: day)
+        let weekend = WorkingHours.isWeekend(weekday: weekday)
+        ZStack(alignment: .topLeading) {
+            ForEach(hours.offHours(weekday: weekday), id: \.lowerBound) { range in
+                Color.ink.opacity(weekend ? Self.weekendOpacity : Self.weekdayOpacity)
+                    .frame(height: CGFloat(range.count) * hourHeight)
+                    .offset(y: CGFloat(range.lowerBound) * hourHeight)
+            }
+            ForEach(hours.limits(weekday: weekday), id: \.self) { hour in
+                Rectangle().fill(Color.ink.opacity(0.3)).frame(height: 1)
+                    .offset(y: CGFloat(hour) * hourHeight - 0.5)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .allowsHitTesting(false)
+        .modifier(ShadeProbe(kind: weekend ? "weekend" : "weekday", value: weekend ? "weekend" : "\(hours.start)-\(hours.end)"))
+    }
+}
+
+/// What the UI tests read of a tint: an element with the kind of day and the hours. Only when the app is launched
+/// with `-exposeWorkingHours`; for VoiceOver the tint is nothing to read.
+private struct ShadeProbe: ViewModifier {
+    let kind: String
+    let value: String
+    private static let exposed = ProcessInfo.processInfo.arguments.contains("-exposeWorkingHours")
+
+    func body(content: Content) -> some View {
+        if Self.exposed {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Heures de travail")
+                .accessibilityIdentifier("workingHoursShade-\(kind)")
+                .accessibilityValue(value)
+        } else {
+            content.accessibilityHidden(true)
+        }
+    }
+}
+
 /// A day's number, on the today disc when `filled`. The disc has a fixed size and the number sits in its centre: a
 /// frame that grew with the text, or padding around it, pulled two-digit numbers to one side.
 struct AgendaDayNumber: View {

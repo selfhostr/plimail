@@ -22,6 +22,9 @@ struct ReadView: View {
     @State private var row: MessageSummary
     /// The mails of the conversation, newest first; empty for a single mail.
     @State private var thread: [MessageSummary] = []
+    /// One mail per row: the other mails of the open mail's conversation, folded under it. They are only shown;
+    /// no action reaches them.
+    @State private var siblings: [MessageSummary] = []
     @State private var detail: MessageDetail?
     @State private var content: MessageBody?
     @State private var bodyHeight: CGFloat = 1
@@ -71,7 +74,7 @@ struct ReadView: View {
                         .textSelection(.enabled)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("readSubject")
-                    if thread.count > 1 {
+                    if grouped, thread.count > 1 {
                         ThreadStrip(messages: thread, selected: current.id, ownAddresses: store.ownAddresses) { current = $0 }
                     }
                     LabelChips(labels: store.labels(of: detail?.labels ?? current.labels))
@@ -95,6 +98,9 @@ struct ReadView: View {
                     }
                     if content?.remoteImagesBlocked == true { imagesBanner }
                     bodyArea
+                    if !grouped, !siblings.isEmpty {
+                        FoldedThread(messages: siblings, ownAddresses: store.ownAddresses)
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
@@ -110,7 +116,7 @@ struct ReadView: View {
         .background(PopGestureEnabler())
         .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
         .task(id: current.id) { await load() }
-        .task(id: current.threadId) { await loadThread() }
+        .task(id: ThreadKey(row: current.threadId, detail: detail?.threadId, grouped: grouped)) { await loadThread() }
         .onDisappear { pgpTask?.cancel() }
         // A reply or a forward that left (here or on another device), a read or a star: the headers follow.
         .onChange(of: store.flagsRevision) {
@@ -475,13 +481,33 @@ struct ReadView: View {
 
     // MARK: Actions
 
-    /// The conversation's mails, for a row that holds several; a failure leaves the single mail.
+    /// What the conversation view follows: a row's own thread (grouped), or the one the open mail names.
+    private struct ThreadKey: Equatable {
+        let row: String?
+        let detail: String?
+        let grouped: Bool
+    }
+
+    private var grouped: Bool { store.preferences.groupByConversation }
+
+    /// The conversation's mails, for a row that holds several; a failure leaves the single mail. One mail per row:
+    /// the other mails of the conversation, which the open mail names once it is read.
     private func loadThread() async {
         thread = []
-        guard let id = current.threadId, (row.messageCount ?? 0) > 1, store.sample == nil else { return }
-        let found = try? await store.client.thread(id: id, unified: scope == .all)
-        guard !Task.isCancelled, current.threadId == id, let found else { return }
-        thread = found
+        siblings = []
+        guard store.sample == nil else { return }
+        if grouped {
+            guard let id = current.threadId, (row.messageCount ?? 0) > 1 else { return }
+            let found = try? await store.client.thread(id: id, unified: scope == .all)
+            guard !Task.isCancelled, current.threadId == id, let found else { return }
+            thread = found
+        } else {
+            guard let id = detail?.threadId else { return }
+            let opened = current.id
+            let found = try? await store.client.thread(id: id, unified: scope == .all)
+            guard !Task.isCancelled, current.id == opened, detail?.threadId == id, let found else { return }
+            siblings = found.filter { $0.id != opened }
+        }
     }
 
     private func load() async {
@@ -686,8 +712,9 @@ struct ReadView: View {
 
     private func remove(_ removal: Removal) {
         guard store.requireOnline() else { return }
-        // Archiving or deleting acts on the whole conversation: through its row, not the mail shown.
-        onRemove(removal == .archive || removal == .trash ? row : current, removal)
+        // Grouped, archiving or deleting acts on the whole conversation: through its row, not the mail shown.
+        // One mail per row, it acts on the open mail alone, by its id.
+        onRemove(grouped && (removal == .archive || removal == .trash) ? row : current.flattened, removal)
         dismiss()
     }
 

@@ -23,7 +23,7 @@ private struct SettingsPage<Content: View>: View {
     }
 }
 
-private struct Footnote: View {
+struct Footnote: View {
     let text: String
 
     var body: some View {

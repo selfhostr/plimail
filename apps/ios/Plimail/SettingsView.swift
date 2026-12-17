@@ -15,6 +15,7 @@ struct SettingsView: View {
     @State private var details: [AccountDetails] = []
     @State private var confirmingSignOut = false
     @State private var connectingComputer = false
+    @State private var groupingFailure: String?
 
     var body: some View {
         ScrollView {
@@ -50,12 +51,21 @@ struct SettingsView: View {
                         SettingsRow(symbol: "moon.zzz", title: String(localized: "Répondeur d'absence"), value: nil)
                     }
                     .accessibilityIdentifier("autoReplyRow")
+                    groupingRow
                     if tasksOn {
                         NavigationLink { TasksView(store: store) } label: {
                             SettingsRow(symbol: "checklist", title: String(localized: "Tâches"), value: nil)
                         }
                         .accessibilityIdentifier("tasksRow")
                     }
+                }
+                group(String(localized: "Agenda")) {
+                    NavigationLink { WorkingHoursView() } label: {
+                        SettingsRow(
+                            symbol: "clock", title: String(localized: "Heures de travail"),
+                            value: Self.hours(store.preferences.workingHours))
+                    }
+                    .accessibilityIdentifier("workingHoursRow")
                 }
                 group(String(localized: "Appareil")) {
                     NavigationLink { NotificationsView() } label: {
@@ -154,6 +164,52 @@ struct SettingsView: View {
         }
         .padding(.bottom, 24)
     }
+
+    /// « Regrouper les mails par conversation »: off by default (one mail per row), kept in the account.
+    private var groupingRow: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                Image(systemName: "rectangle.stack")
+                    .plimailFont(17)
+                    .symbolRenderingMode(.monochrome)
+                    .foregroundStyle(Color.ink2)
+                    .frame(width: 20)
+                    .accessibilityHidden(true)
+                Text("Regrouper les mails par conversation").plimailFont(15).foregroundStyle(Color.ink)
+                Spacer(minLength: 8)
+                Toggle("Regrouper les mails par conversation", isOn: groupBinding)
+                    .labelsHidden()
+                    .tint(Color.info)
+                    .accessibilityIdentifier("groupByConversationToggle")
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 48)
+            .overlay(alignment: .bottom) { RowDivider() }
+            if let groupingFailure { ErrorText(message: groupingFailure).padding(.horizontal, 14).padding(.vertical, 6) }
+        }
+    }
+
+    private var groupBinding: Binding<Bool> {
+        Binding(
+            get: { store.preferences.groupByConversation },
+            set: { grouped in
+                Task {
+                    do {
+                        try await store.setGroupByConversation(grouped)
+                        groupingFailure = nil
+                    } catch {
+                        groupingFailure = model.failure(error)
+                    }
+                }
+            })
+    }
+
+    /// "8:00 – 18:00".
+    static func hours(_ hours: WorkingHours) -> String {
+        "\(hour(hours.start)) – \(hour(hours.end))"
+    }
+
+    static func hour(_ value: Int) -> String { String(format: "%02d:00", value) }
 
     /// "mail.example.org · 4 comptes".
     private var serverLine: String {
@@ -323,6 +379,71 @@ private struct AppearanceView: View {
         } catch {
             failure = model.failure(error)
         }
+    }
+}
+
+/// Réglages › Agenda › Heures de travail: the hours the day and week grids leave untinted. Début and Fin hold each
+/// other in: the start is at least one hour before the end. Saturday and Sunday are never worked.
+private struct WorkingHoursView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MailStore.self) private var store
+    @State private var failure: String?
+
+    private var hours: WorkingHours { store.preferences.workingHours }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Card {
+                    pickerRow(
+                        String(localized: "Début"), selected: hours.start, choices: hours.startChoices,
+                        identifier: "workingHoursStart"
+                    ) { try await store.setWorkingHours(WorkingHours(start: $0, end: hours.end)) }
+                    pickerRow(
+                        String(localized: "Fin"), selected: hours.end, choices: hours.endChoices,
+                        identifier: "workingHoursEnd"
+                    ) { try await store.setWorkingHours(WorkingHours(start: hours.start, end: $0)) }
+                }
+                Footnote(
+                    text: String(
+                        localized: "L'agenda teinte les heures hors travail. Le samedi et le dimanche restent teintés toute la journée."))
+                if let failure { ErrorText(message: failure) }
+            }
+            .padding(16)
+        }
+        .background(Color.canvas.ignoresSafeArea())
+        .navigationTitle("Heures de travail")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.canvas, for: .navigationBar)
+    }
+
+    private func pickerRow(
+        _ title: String, selected: Int, choices: ClosedRange<Int>, identifier: String,
+        save: @escaping (Int) async throws -> Void
+    ) -> some View {
+        HStack {
+            Text(title).plimailFont(16).foregroundStyle(Color.ink)
+            Spacer()
+            Picker(title, selection: Binding(get: { selected }, set: { value in
+                Task {
+                    do {
+                        try await save(value)
+                        failure = nil
+                    } catch {
+                        failure = model.failure(error)
+                    }
+                }
+            })) {
+                ForEach(Array(choices), id: \.self) { Text(SettingsView.hour($0)).tag($0) }
+            }
+            .pickerStyle(.menu)
+            .tint(Color.info)
+            .accessibilityIdentifier(identifier)
+            .accessibilityValue(SettingsView.hour(selected))
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 50)
+        .overlay(alignment: .bottom) { RowDivider() }
     }
 }
 

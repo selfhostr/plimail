@@ -9,7 +9,7 @@ const fixture = (name) => JSON.parse(readFileSync(new URL(`fixtures/${name}.json
 // The state the UI tests change (accounts muted, invitations answered, keys imported, reminders set, device
 // tokens...) is built here, and built again by `GET /__mock/reset`: each UI test starts from the fixtures, with
 // dates moved to the day of the reset.
-let user, accounts, folders, messages, bodies, pgp, ownKeys, keyring, contacts, sessions, calendar, tasks, draftUid;
+let user, accounts, folders, messages, bodies, pgp, ownKeys, keyring, contacts, sessions, calendar, tasks, draftUid, prefs;
 const day = 24 * 3600 * 1000;
 // OpenPGP: the user's key (Bob's test key, passphrase "bob passphrase"), the keyring (Alice, verified) and the raw
 // source of the two OpenPGP messages, all from PGPCore/testdata (made by OpenPGP.js, as the web app writes them).
@@ -27,7 +27,34 @@ function load() {
   for (const list of Object.values(messages)) {
     for (const m of list.messages) m.date = new Date(Date.parse(m.date) + shift).toISOString();
   }
+  // A conversation of three mails in the first account's inbox (`_thread` is the mock's own mark, never sent): the
+  // threaded list shows one row for it, the flat list three. Not in the Swift fixtures: their counts stay.
+  const inbox = messages['3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11/INBOX'];
+  const conversation = [
+    ['c1a20011-3b4c-4d5e-9f6a-7b8c9d0e1f2a', 'Budget du projet Lac', 'Élise Rey', 'elise@example.net', '2026-12-01T16:00:00.000Z'],
+    ['c1a20012-3b4c-4d5e-9f6a-7b8c9d0e1f2a', 'Re: Budget du projet Lac', 'Marc Aubert', 'marc@example.net', '2026-12-01T17:00:00.000Z'],
+    ['c1a20013-3b4c-4d5e-9f6a-7b8c9d0e1f2a', 'Re: Budget du projet Lac', 'Élise Rey', 'elise@example.net', '2026-12-01T18:00:00.000Z'],
+  ];
+  conversation.forEach(([id, subject, name, email, date], n) => {
+    inbox.messages.push({
+      ...inbox.messages[0],
+      id,
+      uid: String(1300 + n),
+      message_id: `<lac${n}@example.net>`,
+      subject,
+      from_name: name,
+      from_email: email,
+      date: new Date(Date.parse(date) + shift).toISOString(),
+      snippet: ['Voici le budget, dites-moi ce que vous en pensez.', 'Il manque la ligne des déplacements.', 'Ajoutée, merci.'][n],
+      is_read: true,
+      is_answered: false,
+      is_replied_all: false,
+      _thread: 'lac-thread',
+    });
+  });
+  inbox.total += conversation.length;
   bodies = fixture('bodies');
+  prefs = { autoLockMinutes: '1', theme: 'dark', groupByConversation: false, workingHours: { start: 8, end: 18 } };
   pgp = fixture('pgp');
   ownKeys = pgp.ownKeys.map(({ publicFile, privateFile, ...key }) => ({
     ...key,
@@ -89,6 +116,46 @@ function page(list, params) {
     total: all.length,
     nextCursor: end < all.length ? String(end) : null,
   };
+}
+// The mock's own mark never leaves it.
+const wire = ({ _thread, ...m }) => m;
+const threadKey = (m) => m._thread ?? m.id;
+// The same list read as `threaded=true`: one row per conversation, its newest mail, as the server groups.
+function threaded(list, params) {
+  const rows = [];
+  for (const m of list?.messages ?? []) {
+    const same = (list.messages ?? []).filter((o) => threadKey(o) === threadKey(m));
+    const newest = same.reduce((a, b) => (Date.parse(b.date) > Date.parse(a.date) ? b : a));
+    if (newest !== m) continue;
+    // The newest mail stands for the row; the subject and the sender are the thread's oldest, as the server says.
+    const oldest = same.reduce((a, b) => (Date.parse(b.date) < Date.parse(a.date) ? b : a));
+    rows.push({
+      ...wire(m),
+      subject: oldest.subject,
+      from_name: oldest.from_name,
+      from_email: oldest.from_email,
+      thread_id: threadKey(m),
+      reply_from_name: null,
+      reply_from_email: null,
+      reply_subject: null,
+      has_contact_photo: false,
+      message_count: same.length,
+      unread_count: same.filter((o) => !o.is_read).length,
+      others_starred: same.some((o) => o !== m && o.is_starred),
+    });
+  }
+  const { messages: shown, nextCursor } = page({ messages: rows }, params);
+  return { messages: shown, total: rows.length, nextCursor, threaded: true };
+}
+// What the actions take out of the lists (archive, move, delete): only the ids they name, so that a test sees
+// whether the app touched one mail or the whole conversation.
+function takeOut(ids) {
+  const gone = new Set(ids);
+  for (const list of Object.values(messages)) {
+    const kept = list.messages.filter((m) => !gone.has(m.id));
+    list.total -= list.messages.length - kept.length;
+    list.messages = kept;
+  }
 }
 const findMessage = (id) =>
   Object.values(messages)
@@ -216,6 +283,12 @@ createServer(async (req, res) => {
     }
     return send(res, 200, { invitations: calendar.invitations.length, reminders: calendar.due.length });
   }
+  // What the server holds now, for a test to compare with what the app did: the ids left in the first account's
+  // inbox and the preferences.
+  if (route === 'GET /__mock/state') {
+    const inbox = messages['3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11/INBOX'].messages.map((m) => m.id);
+    return send(res, 200, { inbox, prefs });
+  }
   if (offline) return req.socket.destroy();
   if (req.method !== 'GET' && !req.headers['x-requested-with']) {
     return send(res, 403, { error: 'Missing required X-Requested-With header' });
@@ -287,7 +360,22 @@ createServer(async (req, res) => {
   }
   // No relay on the mock, as on an instance without one: the app registers nothing.
   if (route === 'GET /api/push/config') return send(res, 200, { vapidPublicKey: null, relayUrl: null });
-  if (route === 'GET /api/auth/preferences') return send(res, 200, { autoLockMinutes: '1', theme: 'dark' });
+  if (route === 'GET /api/auth/preferences') return send(res, 200, prefs);
+  if (route === 'PATCH /api/auth/preferences') {
+    const patch = await readJson(req);
+    const hours = patch.workingHours;
+    if (
+      hours !== undefined &&
+      !(Number.isInteger(hours?.start) && Number.isInteger(hours?.end) && hours.start >= 0 && hours.start < hours.end && hours.end <= 24)
+    ) {
+      return send(res, 400, { error: 'workingHours: whole hours, 0 <= start < end <= 24' });
+    }
+    if (patch.groupByConversation !== undefined && typeof patch.groupByConversation !== 'boolean') {
+      return send(res, 400, { error: 'groupByConversation must be a boolean' });
+    }
+    Object.assign(prefs, patch);
+    return send(res, 200, { ok: true });
+  }
   if (route === 'POST /api/auth/unlock') {
     const { pin } = await readJson(req);
     if (pin === LOCK_PIN) {
@@ -345,7 +433,33 @@ createServer(async (req, res) => {
   if (folderList) return send(res, 200, folders[folderList[1]] ?? []);
   if (route === 'GET /api/mail/messages') {
     const key = `${url.searchParams.get('accountId')}/${url.searchParams.get('folder')}`;
-    return send(res, 200, page(messages[key], url.searchParams));
+    if (url.searchParams.get('threaded') === 'true') return send(res, 200, threaded(messages[key], url.searchParams));
+    const flat = page(messages[key], url.searchParams);
+    return send(res, 200, { ...flat, messages: flat.messages.map(wire) });
+  }
+  if (route === 'GET /api/mail/thread') {
+    const id = url.searchParams.get('id');
+    const found = Object.values(messages)
+      .flatMap((list) => list.messages)
+      .filter((m) => threadKey(m) === id)
+      .sort((a, b) => Date.parse(a.date) - Date.parse(b.date))
+      .map((m) => ({ ...wire(m), thread_id: m._thread ?? null, unsubscribed_at: null, is_draft: false, in_trash: false }));
+    return send(res, 200, { messages: found });
+  }
+  if (route === 'POST /api/mail/threads/archive' || route === 'POST /api/mail/threads/trash') {
+    // Every mail of the conversation in that folder goes, as the server does.
+    const { threads = [] } = await readJson(req);
+    const answers = threads.map(({ threadId, folder, accountId }) => {
+      const ids = Object.values(messages)
+        .flatMap((list) => list.messages)
+        .filter((m) => threadKey(m) === threadId && m.folder === folder && (!accountId || m.account_id === accountId))
+        .map((m) => m.id);
+      takeOut(ids);
+      return { threadId, folder, accountId: accountId ?? null, ids, moved: ids };
+    });
+    return send(res, 200, route.endsWith('archive')
+      ? { ok: true, threads: answers, noArchiveFolder: [] }
+      : { ok: true, threads: answers });
   }
   if (route === 'GET /api/search') {
     const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();
@@ -354,7 +468,7 @@ createServer(async (req, res) => {
       .flatMap((list) => list.messages)
       .filter((m) => q && (!account || m.account_id === account) && m.folder !== 'Trash')
       .filter((m) => `${m.subject} ${m.from_name} ${m.from_email} ${m.snippet}`.toLowerCase().includes(q))
-      .map((m) => ({ ...m, thread_id: null }));
+      .map((m) => ({ ...wire(m), thread_id: null }));
     return send(res, 200, { messages: found, query: url.searchParams.get('q') ?? '' });
   }
   if (route === 'POST /api/mail/draft') {
@@ -368,7 +482,8 @@ createServer(async (req, res) => {
   if (one) {
     const m = findMessage(one[2]);
     if (!m) return send(res, 404, { error: 'Message not found' });
-    return send(res, 200, one[1] === 'GET' ? { ...m, unsubscribed_at: null } : { ok: true });
+    if (one[1] === 'DELETE') takeOut([m.id]);
+    return send(res, 200, one[1] === 'GET' ? { ...wire(m), thread_id: m._thread ?? null, unsubscribed_at: null } : { ok: true });
   }
   const sub =
     /^(GET|PATCH|POST) \/api\/mail\/messages\/([0-9a-f-]{36})\/(body|read|star|image|attachments\/\d+)$/.exec(
@@ -385,10 +500,14 @@ createServer(async (req, res) => {
     return res.end(sub[3] === 'image' ? PIXEL : Buffer.from('%PDF-1.4\n%mock\n'));
   }
   if (route === 'POST /api/mail/messages/bulk-archive') {
-    return send(res, 200, { ok: true, archived: (await readJson(req)).ids ?? [], noArchiveFolder: [] });
+    const ids = (await readJson(req)).ids ?? [];
+    takeOut(ids);
+    return send(res, 200, { ok: true, archived: ids, noArchiveFolder: [] });
   }
   if (route === 'POST /api/mail/messages/bulk-move') {
-    return send(res, 200, { ok: true, moved: (await readJson(req)).ids ?? [] });
+    const ids = (await readJson(req)).ids ?? [];
+    takeOut(ids);
+    return send(res, 200, { ok: true, moved: ids });
   }
   if (route === 'POST /api/mail/sync') return send(res, 200, { ok: true });
   if (route === 'POST /api/mail/send') {

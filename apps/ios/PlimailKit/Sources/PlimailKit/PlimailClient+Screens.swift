@@ -762,6 +762,7 @@ extension MessageDetail {
             to: addresses(row.toAddresses), cc: addresses(row.ccAddresses), replyTo: addresses(row.replyTo),
             date: row.date, isRead: row.isRead, isStarred: row.isStarred, labels: row.labels,
             listUnsubscribe: row.listUnsubscribe, unsubscribed: row.unsubscribedAt != nil)
+        threadId = row.threadId?.nilIfEmpty
     }
 }
 

@@ -262,6 +262,50 @@ private func signedInWithToken() async throws -> (PlimailClient, FixtureTranspor
         #expect(transport.lastBody?["timeFormat"] as? String == "24")
     }
 
+    @Test func theListGroupingAndTheWorkingHoursComeFromThePreferencesAndAreWrittenBack() async throws {
+        let (client, transport, _) = try await signedInWithToken()
+        let read = try await client.mailPreferences()
+        #expect(read.groupByConversation)
+        #expect(read.workingHours == WorkingHours(start: 9, end: 17))
+        try await client.setGroupByConversation(false)
+        #expect(transport.requests.last?.method == .patch)
+        #expect(transport.lastBody?["groupByConversation"] as? Bool == false)
+        try await client.setWorkingHours(WorkingHours(start: 7, end: 19))
+        let hours = transport.lastBody?["workingHours"] as? [String: Int]
+        #expect(hours == ["start": 7, "end": 19])
+    }
+
+    @Test func aServerThatDoesNotSayKeepsOneMailPerRowAndEightToSix() {
+        let none = MailPreferences()
+        #expect(!none.groupByConversation)
+        #expect(none.workingHours == WorkingHours(start: 8, end: 18))
+    }
+
+    /// `Calendar.component(.weekday)`: 1 is Sunday, 2 Monday, 7 Saturday.
+    @Test func theGridTintsOutsideTheHoursAndAllDayAtTheWeekend() {
+        let hours = WorkingHours(start: 9, end: 17)
+        #expect(hours.offHours(weekday: 2) == [0..<9, 17..<24])
+        #expect(hours.limits(weekday: 2) == [9, 17])
+        for weekend in [1, 7] {
+            #expect(hours.offHours(weekday: weekend) == [0..<24], "Saturday and Sunday, all day")
+            #expect(hours.limits(weekday: weekend).isEmpty)
+        }
+        let wide = WorkingHours(start: 0, end: 24)
+        #expect(wide.offHours(weekday: 3).isEmpty)
+        #expect(wide.limits(weekday: 3).isEmpty, "no line at the top or the bottom of the day")
+        #expect(WorkingHours(start: 6, end: 24).offHours(weekday: 4) == [0..<6])
+        #expect(WorkingHours(start: 6, end: 24).limits(weekday: 4) == [6])
+    }
+
+    @Test func workingHoursStayInsideEachOther() {
+        #expect(WorkingHours(start: 9, end: 17).startChoices == 0...16)
+        #expect(WorkingHours(start: 9, end: 17).endChoices == 10...24)
+        #expect(WorkingHours(start: 0, end: 24).startChoices == 0...23)
+        for (start, end) in [(18, 8), (8, 8), (-1, 5), (3, 25), (24, 24)] {
+            #expect(WorkingHours(start: start, end: end) == .standard, "\(start)-\(end) is refused")
+        }
+    }
+
     @Test func theDelayIsTheAccountsChoiceElseTwentyMinutes() {
         #expect(LockSettings.minutes(preference: nil) == 20)
         #expect(LockSettings.minutes(preference: "") == 20)

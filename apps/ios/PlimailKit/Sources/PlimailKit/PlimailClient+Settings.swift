@@ -117,13 +117,60 @@ public struct UserSettings: Sendable, Hashable {
     }
 }
 
+/// The hours the agenda counts as work (`workingHours`): whole hours, `0 <= start < end <= 24`, in the calendar's
+/// time zone. Saturday and Sunday are never worked.
+public struct WorkingHours: Sendable, Hashable {
+    public var start: Int
+    public var end: Int
+
+    public static let standard = WorkingHours(start: 8, end: 18)
+
+    /// Out of range or `start >= end`: the standard hours (the server refuses such a value too).
+    public init(start: Int, end: Int) {
+        if (0..<24).contains(start), (1...24).contains(end), start < end {
+            self.start = start
+            self.end = end
+        } else {
+            self.start = 8
+            self.end = 18
+        }
+    }
+
+    /// Saturday and Sunday (`Calendar.component(.weekday)`: 1 is Sunday, 7 Saturday): never worked.
+    public static func isWeekend(weekday: Int) -> Bool { weekday == 1 || weekday == 7 }
+
+    /// The hours of a day the grid tints: the whole day at the weekend, else before the start and from the end.
+    public func offHours(weekday: Int) -> [Range<Int>] {
+        if Self.isWeekend(weekday: weekday) { return [0..<24] }
+        return [0..<start, end..<24].filter { !$0.isEmpty }
+    }
+
+    /// The hours of a day where the grid draws a thin line, the limits of the work: none at the weekend, nor at
+    /// the top or bottom of the day.
+    public func limits(weekday: Int) -> [Int] {
+        if Self.isWeekend(weekday: weekday) { return [] }
+        return [start, end].filter { $0 > 0 && $0 < 24 }
+    }
+
+    /// The start can go up to one hour before the end, the end down to one hour after the start.
+    public var startChoices: ClosedRange<Int> { 0...(end - 1) }
+    public var endChoices: ClosedRange<Int> { (start + 1)...24 }
+}
+
 /// What the mail screens follow of the user's preferences, as the web does.
 public struct MailPreferences: Sendable, Hashable {
     /// The clock of every time shown (`timeFormat`): the phone's, 24 or 12 hours.
     public var timeFormat: TimeFormat
+    /// One row per conversation (`groupByConversation`); off, and absent from an old server: one row per mail.
+    public var groupByConversation: Bool
+    public var workingHours: WorkingHours
 
-    public init(timeFormat: TimeFormat = .auto) {
+    public init(
+        timeFormat: TimeFormat = .auto, groupByConversation: Bool = false, workingHours: WorkingHours = .standard
+    ) {
         self.timeFormat = timeFormat
+        self.groupByConversation = groupByConversation
+        self.workingHours = workingHours
     }
 }
 
@@ -214,7 +261,11 @@ extension PlimailClient {
             case .ok(let ok):
                 let preferences = try ok.body.json
                 return MailPreferences(
-                    timeFormat: TimeFormat(preference: preferences.timeFormat?.rawValue))
+                    timeFormat: TimeFormat(preference: preferences.timeFormat?.rawValue),
+                    groupByConversation: preferences.groupByConversation ?? false,
+                    workingHours: preferences.workingHours.map {
+                        WorkingHours(start: Int($0.start), end: Int($0.end))
+                    } ?? .standard)
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case let other: throw Self.rejection(other)
             }
@@ -227,6 +278,16 @@ extension PlimailClient {
 
     public func setTimeFormat(_ format: TimeFormat) async throws {
         try await patchPreferences(["timeFormat": format.rawValue])
+    }
+
+    public func setGroupByConversation(_ grouped: Bool) async throws {
+        try await patchPreferences(["groupByConversation": grouped])
+    }
+
+    /// Written as one block, as the server takes it.
+    public func setWorkingHours(_ hours: WorkingHours) async throws {
+        let value: [String: any Sendable] = ["start": hours.start, "end": hours.end]
+        try await patchPreferences(["workingHours": value])
     }
 
     public func setQuietHours(_ hours: QuietHours) async throws {

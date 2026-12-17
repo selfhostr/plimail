@@ -95,6 +95,35 @@ final class MailStore {
         }
     }
 
+    /// Réglages › Courrier › Regrouper les mails par conversation: shown at once (the list reads it again), written
+    /// to the server, back as it was if that fails.
+    func setGroupByConversation(_ grouped: Bool) async throws {
+        let previous = preferences.groupByConversation
+        guard grouped != previous else { return }
+        preferences.groupByConversation = grouped
+        guard sample == nil else { return }
+        do {
+            try await client.setGroupByConversation(grouped)
+        } catch {
+            preferences.groupByConversation = previous
+            throw error
+        }
+    }
+
+    /// Réglages › Agenda › Heures de travail: the grids follow at once; back as they were if the server refuses.
+    func setWorkingHours(_ hours: WorkingHours) async throws {
+        let previous = preferences.workingHours
+        guard hours != previous else { return }
+        preferences.workingHours = hours
+        guard sample == nil else { return }
+        do {
+            try await client.setWorkingHours(hours)
+        } catch {
+            preferences.workingHours = previous
+            throw error
+        }
+    }
+
     /// The widgets read the clock from the App Group: they are drawn again when it changes.
     private func keepForWidgets(_ format: TimeFormat) {
         if format.store() { WidgetCenter.shared.reloadAllTimelines() }

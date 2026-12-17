@@ -446,7 +446,7 @@ struct AgendaView: View {
         case .threeDays:
             AgendaDayGrid(
                 events: events, firstDay: $selected, scrollRequest: scrollRequest, canCreate: canCreate,
-                tint: tint(of:), open: { if !pinching { detail = $0 } },
+                workingHours: store.preferences.workingHours, tint: tint(of:), open: { if !pinching { detail = $0 } },
                 create: { start in
                     guard !pinching else { return }
                     creatingAt = start
@@ -457,7 +457,7 @@ struct AgendaView: View {
         case .day:
             AgendaDayView(
                 events: events, day: $selected, scrollRequest: scrollRequest, canCreate: canCreate,
-                tint: tint(of:), open: { if !pinching { detail = $0 } },
+                workingHours: store.preferences.workingHours, tint: tint(of:), open: { if !pinching { detail = $0 } },
                 create: { start in
                     guard !pinching else { return }
                     creatingAt = start

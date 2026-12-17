@@ -121,6 +121,8 @@ struct InboxView: View {
     private struct LoadKey: Equatable {
         let scope: MailScope
         let revision: Int
+        /// Réglages › Regrouper par conversation: the list is read again, as the other shape.
+        let grouped: Bool
     }
 
     private struct SearchKey: Equatable {
@@ -189,7 +191,7 @@ struct InboxView: View {
             }
         }
         .tint(Color.ink)
-        .task(id: LoadKey(scope: scope, revision: store.revision)) { await load() }
+        .task(id: LoadKey(scope: scope, revision: store.revision, grouped: grouped)) { await load() }
         .task(id: SearchKey(query: query, place: effectivePlace)) { await search() }
         .task(id: store.revision) { await store.loadLabels() }
         .sheet(isPresented: $labellingSelection) {
@@ -750,7 +752,7 @@ struct InboxView: View {
     /// server did not take.
     private func removeSelection(_ removal: Removal) {
         guard store.requireOnline() else { return }
-        let chosen = selectedMessages
+        let chosen = selectedMessages.map(acting)
         selection = nil
         guard !chosen.isEmpty else { return }
         let ids = Set(chosen.map(\.id))
@@ -949,7 +951,9 @@ struct InboxView: View {
         if await applyStartScope() { return }
         let kept = sources
         if feed.sources != kept, let cached = await store.keptFeed(kept), !Task.isCancelled {
-            feed = cached
+            var shown = cached
+            if !threaded { shown.messages = shown.messages.map(\.flattened) }
+            feed = shown
             loaded = true
         }
         do {
@@ -995,9 +999,16 @@ struct InboxView: View {
         return true
     }
 
-    /// One row per conversation, as on the web; not in the Trash and Drafts, where a delete is permanent and
-    /// acts on one message at a time.
-    private var threaded: Bool { !scope.deletesPermanently }
+    /// Réglages › « Regrouper les mails par conversation »: off by default, one mail per row.
+    private var grouped: Bool { store.preferences.groupByConversation }
+
+    /// One row per conversation only when the user asked for it; never in the Trash and Drafts, where a delete is
+    /// permanent and acts on one message at a time.
+    private var threaded: Bool { grouped && !scope.deletesPermanently }
+
+    /// A row as the list shows it now: one mail per row, it is that mail and nothing else (an archive, a delete or
+    /// a move goes by its id), even if the row was kept or read while the user grouped by conversation.
+    private func acting(_ row: MessageSummary) -> MessageSummary { threaded ? row : row.flattened }
 
     /// The mailboxes the list reads.
     private var sources: [MessageFeed.Source] {
@@ -1186,8 +1197,9 @@ struct InboxView: View {
     }
 
     /// Takes the message out of the list at once; the server gets the archive or delete when the toast goes.
-    private func remove(_ message: MessageSummary, _ removal: Removal) {
+    private func remove(_ original: MessageSummary, _ removal: Removal) {
         guard store.requireOnline() else { return }
+        let message = acting(original)
         let index = messages.firstIndex { $0.id == message.id }
         let resultIndex = results?.firstIndex { $0.id == message.id }
         // Not in the list (opened from a notification, or a mail of the conversation): the action still goes out.

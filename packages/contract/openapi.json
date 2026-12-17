@@ -40340,6 +40340,12 @@
               "type": "string"
             }
           },
+          "thread_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "category": {
             "$ref": "#/components/schemas/StoredCategory"
           },
@@ -41933,6 +41939,9 @@
           "threadedView": {
             "type": "boolean"
           },
+          "groupByConversation": {
+            "type": "boolean"
+          },
           "blockRemoteImages": {
             "type": "boolean"
           },
@@ -42108,6 +42117,25 @@
               "monday",
               "sunday",
               "saturday"
+            ]
+          },
+          "workingHours": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 23
+              },
+              "end": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 24
+              }
+            },
+            "required": [
+              "start",
+              "end"
             ]
           },
           "defaultCalendarId": {

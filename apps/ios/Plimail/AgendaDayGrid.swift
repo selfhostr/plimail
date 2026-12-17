@@ -14,6 +14,8 @@ struct AgendaDayGrid: View {
     /// Bumped by "Aujourd'hui": brings the current hour back into view.
     let scrollRequest: Int
     let canCreate: Bool
+    /// Réglages › Agenda: the hours outside them are tinted.
+    let workingHours: WorkingHours
     let tint: (CalendarEvent) -> EventTint
     let open: (CalendarEvent) -> Void
     let create: (Date) -> Void
@@ -222,10 +224,10 @@ struct AgendaDayGrid: View {
         let today = calendar.isDateInToday(day)
         return ZStack(alignment: .topLeading) {
             (today ? Color.ink.opacity(0.03) : Color.clear)
-                .background(calendar.isDateInWeekend(day) ? Color.agendaWeekend : Color.clear)
                 .contentShape(Rectangle())
                 .onHold { location in tapped(day, at: location.y) }
                 .accessibilityHidden(true)
+            WorkingHoursShade(day: day, hours: workingHours, hourHeight: Self.hourHeight)
             ForEach(blocks) { block in card(block, width: width) }
             if today {
                 TimelineView(.everyMinute) { context in

@@ -136,8 +136,10 @@ export const ThreadMessage = MessageRowBase.extend({
   in_trash: z.boolean(),
 });
 
-/** `GET /api/mail/messages/:id`. No `thread_id`. */
+/** `GET /api/mail/messages/:id`. */
 export const MessageDetail = MessageRowBase.extend({
+  /** The key `GET /api/mail/thread` takes: how the pane finds the other mails of a flat list's row. */
+  thread_id: z.string().nullable().optional(),
   category: StoredCategory,
   ...Unsubscribe,
   ...Flags,

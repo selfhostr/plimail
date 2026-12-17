@@ -173,7 +173,10 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
             return try reply(200, ["ok": true])
         case "GET /api/auth/preferences":
             return try reply(
-                200, ["autoLockMinutes": "1", "theme": "dark", "timeFormat": "12"])
+                200, [
+                    "autoLockMinutes": "1", "theme": "dark", "timeFormat": "12", "groupByConversation": true,
+                    "workingHours": ["start": 9, "end": 17],
+                ])
         case "PATCH /api/auth/preferences":
             return try reply(200, ["ok": true])
         case "POST /api/auth/unlock":
@@ -236,6 +239,25 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
             let all = lists[key]?["messages"] as? [Any] ?? []
             let start = min(all.count, Int(query["cursor"] ?? "") ?? 0)
             let end = min(all.count, start + (Int(query["limit"] ?? "") ?? 50))
+            if query["threaded"] == "true" {
+                // One row per mail, each its own thread, the first one standing for a conversation of three.
+                let rows = all[start..<end].enumerated().map { n, row -> [String: Any] in
+                    var row = row as? [String: Any] ?? [:]
+                    row["thread_id"] = "thread-\(row["id"] as? String ?? "")"
+                    row["reply_from_name"] = NSNull()
+                    row["reply_from_email"] = NSNull()
+                    row["reply_subject"] = NSNull()
+                    row["has_contact_photo"] = false
+                    row["message_count"] = start + n == 0 ? 3 : 1
+                    row["unread_count"] = 0
+                    row["others_starred"] = false
+                    return row
+                }
+                return try reply(200, [
+                    "messages": rows, "total": all.count, "threaded": true,
+                    "nextCursor": end < all.count ? String(end) as Any : NSNull(),
+                ])
+            }
             return try reply(200, [
                 "messages": Array(all[start..<end]), "total": all.count,
                 "nextCursor": end < all.count ? String(end) as Any : NSNull(),

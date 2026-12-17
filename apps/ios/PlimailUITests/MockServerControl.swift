@@ -23,6 +23,23 @@ enum MockServerControl {
         return call("agenda?" + query.joined(separator: "&"))
     }
 
+    /// What the mock holds now: the ids left in the first account's inbox, and the user's preferences.
+    static func state() -> (inbox: [String], prefs: [String: Any])? {
+        guard let url = URL(string: "\(url)/__mock/state") else { return nil }
+        let done = DispatchSemaphore(value: 0)
+        let box = Box()
+        URLSession.shared.dataTask(with: url) { data, _, _ in
+            box.json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            done.signal()
+        }.resume()
+        guard done.wait(timeout: .now() + 10) == .success, let json = box.json else { return nil }
+        return (json["inbox"] as? [String] ?? [], json["prefs"] as? [String: Any] ?? [:])
+    }
+
+    private final class Box: @unchecked Sendable {
+        var json: [String: Any]?
+    }
+
     private static func call(_ path: String) -> Bool {
         guard let url = URL(string: "\(url)/__mock/\(path)") else { return false }
         let done = DispatchSemaphore(value: 0)

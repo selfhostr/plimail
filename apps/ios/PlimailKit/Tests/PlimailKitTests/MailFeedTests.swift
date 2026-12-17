@@ -39,6 +39,20 @@ private func query(_ transport: FixtureTransport) -> [URLQueryItem] {
         #expect(second.nextCursor == nil)
     }
 
+    /// The list is flat unless the user groups by conversation: a flat page has no conversation row, a threaded one
+    /// keeps its thread and its count (and so archives as a conversation).
+    @Test func aFlatPageHasNoConversationAndAThreadedOneKeepsIt() async throws {
+        let (client, transport) = try await signedIn()
+        let flat = try await client.messagePage(accountId: personnel, mailboxPath: "INBOX", limit: 4)
+        #expect(!(query(transport).contains { $0.name == "threaded" }))
+        #expect(flat.messages.allSatisfy { !$0.isConversation && $0.threadId == nil && $0.messageCount == nil })
+        let grouped = try await client.messagePage(accountId: personnel, mailboxPath: "INBOX", limit: 4, threaded: true)
+        #expect(query(transport).contains(URLQueryItem(name: "threaded", value: "true")))
+        #expect(grouped.messages.first?.messageCount == 3)
+        #expect(grouped.messages.first?.isConversation == true)
+        #expect(grouped.messages.first?.flattened.isConversation == false)
+    }
+
     @Test func oneSourceShowsWhatItLoaded() {
         let source = MessageFeed.Source(accountId: "a", path: "INBOX")
         var feed = MessageFeed(sources: [source])

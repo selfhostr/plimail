@@ -100,7 +100,13 @@ export const Preferences = z.object({
   markReadDelay: z.union([z.string(), z.number()]).optional(),
   autoLockMinutes: z.union([z.string(), z.number()]).optional(),
   folderSyncInterval: z.union([z.string(), z.number()]).optional(),
+  /** Superseded by `groupByConversation`; still stored, no longer read. */
   threadedView: z.boolean().optional(),
+  /**
+   * « Regrouper les mails par conversation »: the list has one row per conversation when `true`, one row per
+   * mail otherwise. The API always returns it, `false` when never set. Web, iOS and Android read this key.
+   */
+  groupByConversation: z.boolean().optional(),
   /**
    * Kept in step with `remoteImages`: `false` exactly when it is `always`. The new backend always
    * returns both (default `true` / `ask`); the old one returns what is stored.
@@ -159,6 +165,13 @@ export const Preferences = z.object({
   calendarTimezone: z.string().optional(),
   /** New key: the first day of the calendar week. Absent: `monday`. */
   weekStart: z.enum(['monday', 'sunday', 'saturday']).optional(),
+  /**
+   * New key: the working hours, whole hours in `calendarTimezone` (`start` 0 to 23, `end` 1 to 24, `start` < `end`).
+   * Saturday and Sunday are never worked. The server answers `{ start: 8, end: 18 }` when never set.
+   */
+  workingHours: z
+    .object({ start: z.number().int().min(0).max(23), end: z.number().int().min(1).max(24) })
+    .optional(),
   /** New key: the calendar a new event goes to (an id from `calendar.listCalendars`). Absent or empty: the last one used. */
   defaultCalendarId: z.string().optional(),
   /** New key: the one calendar the « À venir » tile of the mail screen lists. Absent or empty: all the visible calendars. */

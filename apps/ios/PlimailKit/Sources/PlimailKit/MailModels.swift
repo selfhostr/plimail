@@ -114,6 +114,8 @@ public struct MessageDetail: Sendable, Hashable, Codable, Identifiable {
     public var unsubscribed: Bool?
     /// Replied, replied to all, forwarded; nil from a server that does not say.
     public var replyMarks: ReplyMarks?
+    /// The key of its conversation (`mail.getThread`); nil from a server that does not say, or for a lone mail.
+    public var threadId: String?
 
     public init(
         id: String, accountId: String, accountEmail: String, folder: String, uid: String = "", messageId: String? = nil,

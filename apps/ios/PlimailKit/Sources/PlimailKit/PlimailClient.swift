@@ -161,13 +161,14 @@ public final class PlimailClient: Sendable {
             switch output {
             case .ok(let ok):
                 let list = try ok.body.json
-                // Without `threaded` the server answers the flat list; a threaded one is read the same way.
-                if let flat = list.value2 {
-                    return MessagePage(messages: signals.marked(flat.messages.map(MessageSummary.init)), nextCursor: flat.nextCursor)
-                }
+                // The threaded answer first: its rows would also read as flat ones, and lose their conversation.
+                // Without `threaded` the server answers the flat list.
                 if let threaded = list.value1 {
                     return MessagePage(
                         messages: signals.marked(threaded.messages.map(MessageSummary.init)), nextCursor: threaded.nextCursor)
+                }
+                if let flat = list.value2 {
+                    return MessagePage(messages: signals.marked(flat.messages.map(MessageSummary.init)), nextCursor: flat.nextCursor)
                 }
                 return MessagePage(messages: [], nextCursor: nil)
             case .unauthorized: throw PlimailError.unauthorized(nil)

@@ -15,7 +15,7 @@ Ces 12 écrans font foi pour les deux applications natives. iOS (SwiftUI) et And
 | Compose.dc.html | Écrire : De, À, Objet, barre d'outils en bas (joindre, photo, mise en forme, emoji, IA, PGP, options) |
 | Agenda.dc.html | Agenda : semaine en haut, événements du jour, réponse aux invitations |
 | Contacts.dc.html | Contacts : recherche, filtres « Contacts » et « Collectés », liste alphabétique |
-| Settings.dc.html | Réglages : utilisateur (bascule), comptes, signatures, notifications, apparence, verrouillage, appareils, PGP |
+| Settings.dc.html | Réglages : utilisateur (bascule), comptes, signatures, notifications, apparence, regroupement des mails par conversation (désactivé par défaut), heures de travail de l'agenda, verrouillage, appareils, PGP |
 
 **Gestes communs :**
 - balayer un mail vers la droite : lu ou non lu ;

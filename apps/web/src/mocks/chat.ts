@@ -635,8 +635,14 @@ export const chatHandlers = [
     if (!c) return notFound();
     const filename = decodeURIComponent(request.headers.get('x-filename') ?? '');
     if (!filename) return fail(400, 'Missing X-Filename');
-    const bytes = new Uint8Array(await request.arrayBuffer());
-    if (bytes.length > MAX_BYTES)
+    const sent = new Uint8Array(await request.arrayBuffer());
+    const bytes =
+      sent.length > MAX_BYTES
+        ? sent
+        : /^image\//.test(request.headers.get('content-type') ?? '')
+          ? picture(filename, sent.length * 37)
+          : sent;
+    if (sent.length > MAX_BYTES)
       return fail(413, 'File too large', { code: 'chat_attachment_too_large', maxBytes: MAX_BYTES });
     const type = request.headers.get('content-type') ?? 'application/octet-stream';
     const inline = /^image\/(png|jpeg|gif|webp)$/.test(type);
@@ -646,7 +652,7 @@ export const chatHandlers = [
       id,
       filename,
       contentType: type,
-      size: bytes.length,
+      size: sent.length,
       width: inline ? 640 : null,
       height: inline ? 400 : null,
       inline,
@@ -733,7 +739,7 @@ export const chatHandlers = [
   }),
   mockRoute(route('chat.gifMedia'), ({ request }) => {
     const u = new URL(request.url).searchParams.get('u') ?? '';
-    const hue = [...u].reduce((n, ch) => n + ch.charCodeAt(0), 0) % 360;
+    const hue = ([...u].reduce((n, ch) => n + ch.charCodeAt(0), 0) * 47) % 360;
     return new HttpResponse(animated(hue) as BodyInit, { headers: { 'Content-Type': 'image/svg+xml' } });
   }),
   mockRoute(route('chat.presence'), () => (chatOff() ? notFound() : { presence: db().people.map(shown) })),

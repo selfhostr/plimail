@@ -17,6 +17,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { api } from '../../app/api.ts';
+import { meKey, useChatMe } from './me.ts';
 
 export type {
   ChatAttachment,
@@ -29,13 +30,13 @@ export type {
   ChatPresenceStatus,
   ChatReaction,
 } from '@plimail/contract';
+export { meKey, useChatEnabled, useChatMe, useChatUnread } from './me.ts';
 
 export type ChatMe = CallResult<RouteById<'chat.me'>>;
 export type MessagesPage = CallResult<RouteById<'chat.messages'>>;
 
 export const PAGE_SIZE = 50;
 
-export const meKey = ['chat.me'] as const;
 export const conversationsKey = ['chat.conversations'] as const;
 export const membersKey = ['chat.members'] as const;
 export const teamsKey = ['chat.teams'] as const;
@@ -45,27 +46,6 @@ export const presenceKey = ['chat.presence'] as const;
 export const presenceSettingsKey = ['chat.presenceSettings'] as const;
 export const profilesKey = ['chat.profiles'] as const;
 export const webhooksKey = (id: string) => ['chat.webhooks', { id }] as const;
-
-/** Whether the user is in an organisation: the chat exists for them only then. */
-export function useChatMe() {
-  return useQuery({
-    queryKey: meKey,
-    queryFn: ({ signal }) => api.call(route('chat.me'), {}, { signal }),
-    staleTime: 5 * 60_000,
-    // A server without the chat (an older version) answers 404: no chat, and no retry.
-    retry: false,
-  });
-}
-
-/** Unread messages over every conversation of the user (`unreadTotal` of chat.me): the badge of the app switcher. */
-export function useChatUnread(): number {
-  return useChatMe().data?.unreadTotal ?? 0;
-}
-
-/** True once `chat.me` says the user is in an organisation. */
-export function useChatEnabled(): boolean {
-  return !!useChatMe().data?.org;
-}
 
 export function useConversations(enabled = true) {
   return useQuery({

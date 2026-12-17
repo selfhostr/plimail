@@ -229,6 +229,8 @@ private fun ReadNotice.text() = when (this) {
     ReadNotice.UnsubscribeMail -> R.string.read_notice_unsubscribe_mail
     ReadNotice.UnsubscribeNone -> R.string.read_notice_unsubscribe_none
     ReadNotice.LabelsFailed -> R.string.read_notice_labels_failed
+    ReadNotice.Saved -> R.string.read_notice_saved
+    ReadNotice.SaveFailed -> R.string.read_notice_save_failed
 }
 
 private fun ReadError.text() = when (this) {

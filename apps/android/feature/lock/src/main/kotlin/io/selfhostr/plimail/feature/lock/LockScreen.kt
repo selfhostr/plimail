@@ -2,7 +2,6 @@ package io.selfhostr.plimail.feature.lock
 
 import android.content.Context
 import android.content.ContextWrapper
-import androidx.activity.compose.BackHandler
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
@@ -77,7 +76,7 @@ interface LockActions {
 }
 
 /**
- * Covers the whole app while it is locked; Retour sends the app to the background, never past the lock.
+ * The lock screen, shown by [LockGate] instead of the app; Retour is the gate's (the app to the background).
  *
  * With the fingerprint or face turned on (Réglages > Verrouillage), the system prompt opens by itself once the
  * screen is resumed, at a launch as on a return, once per stay in the foreground (as iOS): cancelled, it leaves
@@ -111,7 +110,6 @@ fun LockRoute(viewModel: LockViewModel = hiltViewModel()) {
             )
         }
     }
-    BackHandler { activity?.moveTaskToBack(true) }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         if (activity?.isChangingConfigurations != true && !authenticating) prompted = false
     }

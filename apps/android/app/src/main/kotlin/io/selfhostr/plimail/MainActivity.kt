@@ -3,10 +3,10 @@ package io.selfhostr.plimail
 import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,10 +21,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -38,6 +36,7 @@ import io.selfhostr.plimail.core.push.EXTRA_OPEN_MESSAGE_ID
 import io.selfhostr.plimail.core.ui.ActionToastHost
 import io.selfhostr.plimail.core.ui.OfflineBanner
 import io.selfhostr.plimail.core.ui.UndoCenter
+import io.selfhostr.plimail.feature.lock.LockGate
 import io.selfhostr.plimail.feature.lock.LockRoute
 import io.selfhostr.plimail.feature.settings.AppearanceStore
 import io.selfhostr.plimail.feature.widgets.EXTRA_OPEN_AGENDA
@@ -92,9 +91,9 @@ class MainActivity : FragmentActivity() {
 }
 
 /**
- * The app under its lock: the lock screen covers the NavHost, which stays composed (its back stack is kept)
- * but hidden from accessibility services and out of reach of the focus (a hardware keyboard, the IME of a
- * field focused before the lock) while locked. The lock screen's Surface takes every touch.
+ * The app under its lock: while locked, [LockGate] shows the lock screen instead of the app, whose dialogs,
+ * sheets and menus (windows of their own) would otherwise stay above the lock. The app's saved state (the back
+ * stack, each screen's) comes back at the unlock.
  */
 @Composable
 private fun PlimailApp(undo: UndoCenter, app: AppViewModel = hiltViewModel()) {
@@ -114,15 +113,11 @@ private fun PlimailApp(undo: UndoCenter, app: AppViewModel = hiltViewModel()) {
             keyboard?.hide()
         }
     }
-    val hidden = if (showLock) {
-        Modifier.clearAndSetSemantics {}.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()
-    } else {
-        Modifier
-    }
+    val activity = LocalActivity.current
     // Signed in only: the sign-in says on its own that the server cannot be reached.
     val offline = !online && auth is AuthState.SignedIn
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().then(hidden)) {
+    LockGate(showLock, onLockedBack = { activity?.moveTaskToBack(true) }, lock = { LockRoute() }) {
+        Column(Modifier.fillMaxSize()) {
             if (offline) OfflineBanner()
             // Under the banner, the screens start below it: it took the status bar.
             Box(Modifier.weight(1f).then(if (offline) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) {
@@ -131,6 +126,5 @@ private fun PlimailApp(undo: UndoCenter, app: AppViewModel = hiltViewModel()) {
                 ActionToastHost(undo, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 136.dp))
             }
         }
-        if (showLock) LockRoute()
     }
 }

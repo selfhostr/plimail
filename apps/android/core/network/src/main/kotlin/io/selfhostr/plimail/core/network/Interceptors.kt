@@ -28,6 +28,19 @@ class ServerUrlInterceptor(private val current: CurrentServer) : Interceptor {
 /** No server chosen yet: a call was made before sign-in. */
 class NoServerException : java.io.IOException("No Plimail server is set")
 
+/**
+ * Every write carries `X-Requested-With` (specs/api.md#csrf): the server refuses a mutating request without it
+ * unless a device token is attached. The QR pairing calls (`auth.qrPairClaim`, `auth.qrPairExchange`) are sent
+ * before any token exists, so without it they get `403` and the screen says the server failed.
+ */
+class RequestedWithInterceptor : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        if (request.header("X-Requested-With") != null) return chain.proceed(request)
+        return chain.proceed(request.newBuilder().header("X-Requested-With", "Plimail").build())
+    }
+}
+
 /** `Authorization: Bearer <device token>` once the device is signed in. Never a cookie (spec: Device tokens). */
 class BearerInterceptor(private val current: CurrentServer) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {

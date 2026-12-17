@@ -23,6 +23,7 @@ struct ChatSettingsView: View {
     ]
 
     var body: some View {
+        let hasPhoto = chat.photoPath(of: userId) != nil
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Card {
@@ -30,13 +31,13 @@ struct ChatSettingsView: View {
                         ChatPerson(initial: myInitial, userId: userId, size: 64, showsStatus: false)
                         VStack(alignment: .leading, spacing: 8) {
                             PhotosPicker(selection: $item, matching: .images) {
-                                Text(chat.photoPath(of: userId) == nil ? "Choisir une photo" : "Changer la photo")
+                                Text(hasPhoto ? "Changer la photo" : "Choisir une photo")
                                     .plimailFont(15, weight: .medium)
                                     .foregroundStyle(Color.info)
                                     .frame(minHeight: 36, alignment: .leading)
                             }
                             .accessibilityIdentifier("chatPhotoPicker")
-                            if chat.photoPath(of: userId) != nil {
+                            if hasPhoto {
                                 Button("Retirer la photo") { Task { await removePhoto() } }
                                     .plimailFont(15)
                                     .foregroundStyle(Color.warningInk)

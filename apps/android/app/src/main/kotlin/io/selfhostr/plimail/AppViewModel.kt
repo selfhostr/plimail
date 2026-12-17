@@ -19,6 +19,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
@@ -45,6 +47,23 @@ class AppViewModel @Inject constructor(
 
     /** Réglages > Apparence > Format de l'heure: the clock of every time in Mail and Agenda. */
     val timeFormat: StateFlow<TimeFormat> = clock.format
+
+    private val _starting = MutableStateFlow(sessions.state.value is AuthState.SignedIn)
+
+    /**
+     * Signed in at launch: the start-up screen (the splash's icon and a spinner) until the accounts are known,
+     * from the phone's copy or the server, or [STARTUP_MAX_MS] at most (offline with nothing kept: the inbox says so).
+     */
+    val starting: StateFlow<Boolean> = _starting.asStateFlow()
+
+    init {
+        if (_starting.value) {
+            viewModelScope.launch {
+                withTimeoutOrNull(STARTUP_MAX_MS) { combine(auth, mail.accounts) { a, accounts -> a !is AuthState.SignedIn || accounts != null }.first { it } }
+                _starting.value = false
+            }
+        }
+    }
 
     init {
         // The session was read in PlimailApplication.onCreate, before the first frame.
@@ -128,5 +147,6 @@ class AppViewModel @Inject constructor(
 
     private companion object {
         const val PUSH_SIGN_OUT_MS = 5_000L
+        const val STARTUP_MAX_MS = 4_000L
     }
 }

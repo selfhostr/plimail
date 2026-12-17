@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The system splash icon (Android 12+, no icon background): a 288 dp square whose centre circle of 192 dp shows.
+     The app icon of the sign-in and start-up screens (core/designsystem AppIcon.kt) at the same 104 dp, corners
+     of 26 dp, centred, so the Compose start-up screen takes over without a jump. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+    <group android:translateX="92" android:translateY="92" android:scaleX="1.625" android:scaleY="1.625">
+        <path
+            android:fillColor="#FF111419"
+            android:pathData="M16,0H48A16,16 0,0 1,64 16V48A16,16 0,0 1,48 64H16A16,16 0,0 1,0 48V16A16,16 0,0 1,16 0Z" />
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFECEEF1"
+            android:strokeWidth="4.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M11,35 L19,17 H45 L53,35 V47 H11 Z" />
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFECEEF1"
+            android:strokeWidth="4.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M11,35 H23 L27,41 H37 L41,35 H53" />
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFE5E5E5"
+            android:strokeWidth="4"
+            android:strokeLineCap="round"
+            android:pathData="M25,26 H39" />
+    </group>
+</vector>

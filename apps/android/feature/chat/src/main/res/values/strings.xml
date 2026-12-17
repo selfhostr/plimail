@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- French copy of Messagerie, the chat of an organisation (vouvoiement). -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
+    <string name="chat_title">Messagerie</string>
+    <string name="chat_new">Nouveau message</string>
+    <string name="chat_compose">Écrire</string>
+    <string name="chat_new_group">Nouveau groupe</string>
+    <string name="chat_profile_button">Mon profil de messagerie</string>
+    <string name="chat_refresh">Actualiser</string>
+    <string name="chat_retry">Réessayer</string>
+    <string name="chat_teams">Équipes</string>
+    <string name="chat_directs">Messages directs</string>
+    <string name="chat_you">Vous</string>
+    <string name="chat_no_message">Aucun message pour l’instant.</string>
+    <string name="chat_empty">Aucune discussion pour l’instant. Écrivez à quelqu’un avec le bouton en haut à droite.</string>
+    <string name="chat_no_org_title">Pas encore d’organisation</string>
+    <string name="chat_no_org_body">La messagerie réunit les personnes d’une même organisation. Vous n’en faites partie d’aucune : demandez à l’administrateur de votre instance de vous y ajouter.</string>
+    <plurals name="chat_unread_description">
+        <item quantity="one">%d message non lu</item>
+        <item quantity="many">%d messages non lus</item>
+        <item quantity="other">%d messages non lus</item>
+    </plurals>
+    <string name="chat_mentioned">Vous êtes mentionné</string>
+    <string name="chat_back">Retour</string>
+    <string name="chat_today">Aujourd’hui</string>
+    <string name="chat_yesterday">Hier</string>
+    <string name="chat_compose_hint">Écrire un message</string>
+    <string name="chat_send">Envoyer</string>
+    <string name="chat_too_long">Message trop long (4000 caractères au plus).</string>
+    <string name="chat_loading_older">Chargement des messages précédents</string>
+    <string name="chat_new_title">Nouveau message</string>
+    <string name="chat_new_search">Rechercher une personne</string>
+    <string name="chat_new_none">Personne d’autre dans votre organisation.</string>
+    <string name="chat_new_no_match">Aucun résultat.</string>
+    <string name="chat_close">Fermer</string>
+    <string name="chat_online">En ligne</string>
+    <string name="chat_error_team_exists">Un groupe porte déjà ce nom.</string>
+    <string name="chat_error_admin">Seul un administrateur de l’organisation peut créer un groupe.</string>
+    <string name="chat_error_create">Le groupe n’a pas pu être créé.</string>
+    <string name="chat_error_react">La réaction n’a pas été enregistrée.</string>
+    <string name="chat_error_attach">Le fichier n’a pas pu être envoyé.</string>
+    <string name="chat_error_too_large">Ce fichier dépasse la taille maximale.</string>
+    <string name="chat_error_too_many">10 fichiers au plus par message.</string>
+    <string name="chat_error_open">Impossible d’ouvrir ce fichier.</string>
+    <string name="chat_error_gifs">Impossible de charger les GIF.</string>
+    <string name="chat_error_profile">La modification n’a pas été enregistrée.</string>
+    <string name="chat_error_photo">Cette photo n’a pas pu être envoyée.</string>
+
+    <string name="chat_group_title">Nouveau groupe</string>
+    <string name="chat_group_name">Nom du groupe</string>
+    <string name="chat_group_members">Personnes</string>
+    <string name="chat_group_create">Créer</string>
+    <string name="chat_group_remove">Retirer %1$s</string>
+    <string name="chat_group_pick">Ajouter %1$s</string>
+    <string name="chat_group_picked">Ajouté</string>
+
+    <string name="chat_attach">Joindre</string>
+    <string name="chat_attach_photo">Photo</string>
+    <string name="chat_attach_file">Fichier</string>
+    <string name="chat_attach_remove">Retirer la pièce jointe</string>
+    <string name="chat_attach_uploading">Envoi en cours</string>
+    <string name="chat_attach_failed">Échec de l’envoi</string>
+    <string name="chat_image">Image %1$s</string>
+    <string name="chat_gif">GIF</string>
+    <string name="chat_gif_search">Rechercher un GIF</string>
+    <string name="chat_gif_none">Aucun GIF trouvé.</string>
+    <string name="chat_gif_powered">Via le serveur, sans que le site des GIF ne vous voie.</string>
+
+    <string name="chat_react">Réagir</string>
+    <string name="chat_react_more">Plus d’emoji</string>
+    <string name="chat_reaction_description">%1$s, %2$d</string>
+    <string name="chat_emoji_title">Choisir un emoji</string>
+    <string name="chat_copy">Copier le texte</string>
+
+    <string name="chat_status_online">En ligne</string>
+    <string name="chat_status_away">Absent</string>
+    <string name="chat_status_dnd">Ne pas déranger</string>
+    <string name="chat_status_offline">Hors ligne</string>
+    <string name="chat_status_auto">Automatique</string>
+    <string name="chat_status_auto_hint">Selon que vous utilisez l’application</string>
+    <string name="chat_status_title">Mon statut</string>
+    <string name="chat_calendar_dnd">Ne pas déranger pendant mes événements</string>
+    <string name="chat_calendar_dnd_hint">Les autres voient seulement « Ne pas déranger », jamais l’événement.</string>
+    <string name="chat_photo_title">Photo de profil</string>
+    <string name="chat_photo_hint">Visible dans la messagerie seulement, jamais dans le courrier ni les contacts.</string>
+    <string name="chat_photo_change">Choisir une photo</string>
+    <string name="chat_photo_replace">Changer la photo</string>
+    <string name="chat_photo_remove">Retirer la photo</string>
+    <string name="chat_channel">Messagerie</string>
+
+    <string name="chat_error_network">Pas de connexion au serveur.</string>
+    <string name="chat_error_load">Impossible de charger la messagerie.</string>
+    <string name="chat_error_gone">Cette discussion n’est plus disponible.</string>
+    <string name="chat_error_direct_closed">Cette personne a quitté l’organisation : vous ne pouvez plus lui écrire.</string>
+    <string name="chat_error_send">Le message n’a pas pu être envoyé.</string>
+</resources>

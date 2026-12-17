@@ -6,6 +6,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.api.endpoints.CalendarApi
 import io.selfhostr.plimail.api.models.PendingInvitation
 import io.selfhostr.plimail.core.network.bodyOrThrow
+import io.selfhostr.plimail.feature.chat.ChatBadge
 import io.selfhostr.plimail.feature.maillist.data.MailRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +23,7 @@ import javax.inject.Inject
 class ShellBadgesViewModel @Inject constructor(
     private val mail: MailRepository,
     private val calendar: CalendarApi,
+    private val chat: ChatBadge,
 ) : ViewModel() {
     val unread: StateFlow<Int?> = mail.unreadTotal
 
@@ -29,9 +31,14 @@ class ShellBadgesViewModel @Inject constructor(
     private val _todayEvents = MutableStateFlow(0)
     val todayEvents: StateFlow<Int> = _todayEvents.asStateFlow()
 
+    /** Messagerie's badge: the unread messages of every conversation, as the server counts them. */
+    private val _chat = MutableStateFlow(0)
+    val chatUnread: StateFlow<Int> = _chat.asStateFlow()
+
     fun refresh() {
         viewModelScope.launch {
             quietly { mail.refreshUnread() }
+            quietly { _chat.value = chat.unreadTotal() }
             // As iOS 0.1.17: the invitations waiting for an answer, the number on the agenda's bell too.
             quietly {
                 val invitations = calendar.calendarListInvitations().bodyOrThrow().invitations

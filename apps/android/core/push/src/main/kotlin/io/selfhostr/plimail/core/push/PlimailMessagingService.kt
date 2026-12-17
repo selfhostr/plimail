@@ -24,6 +24,9 @@ class PlimailMessagingService : FirebaseMessagingService() {
     @Inject
     lateinit var reminders: ReminderPushNotifier
 
+    @Inject
+    lateinit var chatNotifier: ChatNotifier
+
     override fun onNewToken(token: String) {
         runBlocking {
             withTimeoutOrNull(TOKEN_TIMEOUT_MS) {
@@ -46,11 +49,12 @@ class PlimailMessagingService : FirebaseMessagingService() {
             Log.w(TAG, "push: message not base64url")
             null
         } ?: return
+        // A team chat message; any type this app does not know is dropped (the instance only sends those in `features`).
+        ChatMessagePayload.parse(plain)?.let { return chatNotifier.show(it, registrar.preview()) }
         NewMailPayload.parse(plain)?.let {
             notifier.show(it, registrar.preview())
             return
         }
-        // A type this app does not know is dropped (the instance only sends those in `features`).
         CalendarReminderPayload.parse(plain)?.let(reminders::show)
     }
 

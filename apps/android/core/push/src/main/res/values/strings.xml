@@ -3,6 +3,8 @@
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
     <string name="push_channel_new_mail">Nouveaux messages</string>
     <string name="push_channel_new_mail_description">Un nouveau message arrive dans un compte qui vous notifie.</string>
+    <string name="push_channel_chat">Messagerie</string>
+    <string name="push_channel_chat_description">Un message de la messagerie de votre organisation.</string>
     <string name="push_mark_read">Marquer comme lu</string>
     <string name="push_archive">Archiver</string>
     <string name="push_new_message">Nouveau message</string>

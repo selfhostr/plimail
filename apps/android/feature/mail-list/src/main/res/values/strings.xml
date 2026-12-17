@@ -4,6 +4,7 @@
     <string name="mail_unified">Toutes les boîtes</string>
     <string name="mail_all">Toutes</string>
     <string name="mail_mailboxes">Boîtes et dossiers</string>
+    <string name="mail_contacts">Contacts</string>
     <string name="mail_sync">Synchroniser</string>
     <string name="mail_search_prompt">Rechercher dans les mails</string>
     <string name="mail_yesterday">Hier</string>

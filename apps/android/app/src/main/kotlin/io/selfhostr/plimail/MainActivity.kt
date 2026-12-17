@@ -41,6 +41,8 @@ import io.selfhostr.plimail.core.designsystem.ToastSpace
 import io.selfhostr.plimail.core.push.EXTRA_OPEN_EVENT_ID
 import io.selfhostr.plimail.core.push.EXTRA_OPEN_EVENT_RECURRENCE_ID
 import io.selfhostr.plimail.core.push.EXTRA_OPEN_EVENT_START
+import io.selfhostr.plimail.core.push.EXTRA_OPEN_CHAT_ID
+import io.selfhostr.plimail.core.push.EXTRA_OPEN_CHAT_NAME
 import io.selfhostr.plimail.core.push.EXTRA_OPEN_MESSAGE_ID
 import io.selfhostr.plimail.core.ui.ActionToastHost
 import io.selfhostr.plimail.core.ui.OfflineBanner
@@ -99,6 +101,8 @@ class MainActivity : FragmentActivity() {
 
     private fun openFromNotification(intent: Intent?) {
         intent?.getStringExtra(EXTRA_OPEN_MESSAGE_ID)?.takeIf { it.isNotBlank() }?.let(app::openMessage)
+        intent?.getStringExtra(EXTRA_OPEN_CHAT_ID)?.takeIf { it.isNotBlank() }
+            ?.let { app.openChat(it, intent?.getStringExtra(EXTRA_OPEN_CHAT_NAME).orEmpty()) }
         // A tapped agenda widget.
         if (intent?.getBooleanExtra(EXTRA_OPEN_AGENDA, false) == true) app.openAgenda()
         // A tapped reminder: the Agenda on its event.

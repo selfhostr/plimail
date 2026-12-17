@@ -685,6 +685,8 @@ describe('applying to a database in each state', () => {
       'chat_messages',
       'chat_org_members',
       'chat_orgs',
+      'chat_presence_settings',
+      'chat_profile_photos',
       'chat_webhooks',
       'device_token_history',
       'device_tokens',
@@ -1115,5 +1117,47 @@ describe('0074_chat', () => {
     );
     await q('DELETE FROM users WHERE id = $1', [bob]);
     expect((await q('SELECT count(*)::int AS n FROM chat_webhooks')).rows[0]?.n).toBe(0);
+  });
+});
+
+describe('0076_chat_profile', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('keeps a photo for an organisation member only, and drops it when they leave', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const ann = (await q("INSERT INTO users (username) VALUES ('ann') RETURNING id")).rows[0]?.id;
+    const bob = (await q("INSERT INTO users (username) VALUES ('bob') RETURNING id")).rows[0]?.id;
+    const org = (await q("INSERT INTO chat_orgs (name) VALUES ('A') RETURNING id")).rows[0]?.id;
+    await q('INSERT INTO chat_org_members (org_id, user_id) VALUES ($1, $2)', [org, ann]);
+    const photo = (user: unknown, bytes = 10) =>
+      q("INSERT INTO chat_profile_photos (user_id, image, etag) VALUES ($1, $2, 'e1')", [
+        user,
+        Buffer.alloc(bytes, 1),
+      ]);
+    // Bob is in no organisation: no photo.
+    await expect(photo(bob)).rejects.toThrow();
+    await expect(photo(ann, 0)).rejects.toThrow();
+    await expect(photo(ann, 262145)).rejects.toThrow();
+    await photo(ann);
+    await applyMigrations(t.db);
+    expect((await q('SELECT count(*)::int AS n FROM chat_profile_photos')).rows[0]?.n).toBe(1);
+    await q('DELETE FROM chat_org_members WHERE user_id = $1', [ann]);
+    expect((await q('SELECT count(*)::int AS n FROM chat_profile_photos')).rows[0]?.n).toBe(0);
+  });
+
+  it('keeps one presence setting per user, of a known status, and goes with the user', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const ann = (await q("INSERT INTO users (username) VALUES ('ann') RETURNING id")).rows[0]?.id;
+    await q('INSERT INTO chat_presence_settings (user_id) VALUES ($1)', [ann]);
+    const row = (await q('SELECT status, calendar_dnd FROM chat_presence_settings')).rows[0];
+    expect(row).toEqual({ status: null, calendar_dnd: true });
+    await expect(q("UPDATE chat_presence_settings SET status = 'busy'")).rejects.toThrow();
+    await q("UPDATE chat_presence_settings SET status = 'dnd'");
+    await expect(q('INSERT INTO chat_presence_settings (user_id) VALUES ($1)', [ann])).rejects.toThrow();
+    await q('DELETE FROM users WHERE id = $1', [ann]);
+    expect((await q('SELECT count(*)::int AS n FROM chat_presence_settings')).rows[0]?.n).toBe(0);
   });
 });

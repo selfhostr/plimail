@@ -986,6 +986,27 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    // Team chat presence and profile photo (specs/api/chat-presence.md, chat-profile.md). New tables only:
+    // the presence a user chose (null: automatic) and whether a calendar event in progress shows them as
+    // do-not-disturb; and the chat photo of an organisation member, already resized to a small JPEG. The
+    // photo belongs to the membership: leaving the organisation deletes it.
+    name: '0076_chat_profile',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS chat_presence_settings (
+        user_id       UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        status        TEXT CHECK (status IN ('online', 'away', 'dnd', 'offline')),
+        calendar_dnd  BOOLEAN NOT NULL DEFAULT TRUE,
+        updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      `CREATE TABLE IF NOT EXISTS chat_profile_photos (
+        user_id     UUID PRIMARY KEY REFERENCES chat_org_members(user_id) ON DELETE CASCADE,
+        image       BYTEA NOT NULL CHECK (octet_length(image) BETWEEN 1 AND 262144),
+        etag        TEXT NOT NULL CHECK (length(etag) BETWEEN 1 AND 64),
+        updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+    ],
+  },
 ];
 
 /**

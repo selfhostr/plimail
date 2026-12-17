@@ -1826,6 +1826,32 @@ describe.skipIf(!url)('mail routes (postgres)', () => {
         expect((await get(`/api/mail/thread?id=${encodeURIComponent(t)}`)).data.messages).toHaveLength(2);
       });
 
+      it('archiving one mail of a 3-mail conversation leaves the other two where they are', async () => {
+        const t = 'three-mails';
+        const first = await msg('INBOX', { thread_id: t, message_id: 'm1@x', date: new Date('2026-04-01T08:00:00Z') });
+        const second = await msg('INBOX', { thread_id: t, message_id: 'm2@x', date: new Date('2026-04-02T08:00:00Z') });
+        const third = await msg('INBOX', { thread_id: t, message_id: 'm3@x', date: new Date('2026-04-03T08:00:00Z') });
+        const { data } = await call('POST', '/api/mail/messages/bulk-archive', { ids: [second.id] });
+        expect(data).toMatchObject({ archived: [second.id] });
+        const rows = await q(
+          'SELECT id, folder FROM messages WHERE account_id = $1 AND message_id = ANY($2) AND is_deleted = false ORDER BY message_id',
+          [acc, ['m1@x', 'm2@x', 'm3@x']],
+        );
+        expect(rows.filter((r) => r.folder === 'INBOX').map((r) => r.id).sort()).toEqual(
+          [first.id, third.id].sort(),
+        );
+        expect(rows.filter((r) => r.id === second.id).every((r) => r.folder !== 'INBOX')).toBe(true);
+      });
+
+      it('GET /messages/:id names its thread, the key GET /thread takes', async () => {
+        const t = 'named-thread';
+        const a = await msg('INBOX', { thread_id: t, message_id: 'n1@x', date: old });
+        await msg('INBOX', { thread_id: t, message_id: 'n2@x', date: new Date('2026-05-02T08:00:00Z') });
+        const one = (await get(`/api/mail/messages/${a.id}`)).data;
+        expect(one.thread_id).toBe(t);
+        expect((await get(`/api/mail/thread?id=${encodeURIComponent(one.thread_id)}`)).data.messages).toHaveLength(2);
+      });
+
       it('leaves the sync its thread when the old one has no other message, or the copy is another message', async () => {
         const alone = await msg('INBOX', { thread_id: 'gone-thread', message_id: 'alone@x', date: old });
         const t = 'kept-thread';

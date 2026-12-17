@@ -66,9 +66,11 @@ abstract class AgendaWidget(private val face: AgendaFace) : GlanceAppWidget() {
         val store = AgendaWidgetStore(context)
         val privacy = EntryPointAccessors.fromApplication(context, AgendaWidgetEntryPoint::class.java).widgetPrivacy()
         val open = openAgenda(context)
+        // Read here, not in the composition: the first frame before the flows have emitted.
+        val first = store.state(appWidgetId) to privacy.hidesContent.value
         provideContent {
             val states = remember { store.states(appWidgetId).combine(privacy.hidesContent) { s, h -> s to h } }
-            val drawn by states.collectAsState(store.state(appWidgetId) to privacy.hidesContent.value)
+            val drawn by states.collectAsState(first)
             val (state, hidden) = drawn
             // Drawn again at each change of the store, the worker's runs included: the time moves on.
             val now = remember(drawn) { System.currentTimeMillis() }

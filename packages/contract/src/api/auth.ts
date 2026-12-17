@@ -159,6 +159,14 @@ export const Preferences = z.object({
   calendarTimezone: z.string().optional(),
   /** New key: the first day of the calendar week. Absent: `monday`. */
   weekStart: z.enum(['monday', 'sunday', 'saturday']).optional(),
+  /**
+   * New key: the working hours of the calendar, whole hours of the day in the calendar's time zone
+   * (`start` 0 to 23, `end` 1 to 24, `start` < `end`). Weekend days (Saturday, Sunday) are never worked. The
+   * server answers `{ start: 8, end: 18 }` when the user never set it.
+   */
+  workingHours: z
+    .object({ start: z.number().int().min(0).max(23), end: z.number().int().min(1).max(24) })
+    .optional(),
   /** New key: the calendar a new event goes to (an id from `calendar.listCalendars`). Absent or empty: the last one used. */
   defaultCalendarId: z.string().optional(),
   /** New key: the one calendar the « À venir » tile of the mail screen lists. Absent or empty: all the visible calendars. */

@@ -3,7 +3,20 @@
 import { usePatchPreferences, usePreferencesQuery } from '../prefs.ts';
 
 export type WeekStart = 'monday' | 'sunday' | 'saturday';
+/** Whole hours of the day in the calendar's zone; Saturday and Sunday are never worked. */
+export type WorkingHours = { start: number; end: number };
+export const DEFAULT_WORKING_HOURS: WorkingHours = { start: 8, end: 18 };
+
+/** The preference as stored, or the default when it is absent or out of range (the server checks it too). */
+export function workingHoursOf(value: { start?: unknown; end?: unknown } | undefined): WorkingHours {
+  const { start, end } = value ?? {};
+  if (!Number.isInteger(start) || !Number.isInteger(end)) return DEFAULT_WORKING_HOURS;
+  const [s, e] = [start as number, end as number];
+  return s >= 0 && e <= 24 && s < e ? { start: s, end: e } : DEFAULT_WORKING_HOURS;
+}
+
 export type CalendarPrefs = {
+  workingHours: WorkingHours;
   timezone: string;
   weekStart: WeekStart;
   defaultCalendarId: string;
@@ -26,6 +39,7 @@ export function useCalendarPrefs(): CalendarPrefs {
   return {
     timezone: p?.calendarTimezone || browserTimezone(),
     weekStart: p?.weekStart ?? 'monday',
+    workingHours: workingHoursOf(p?.workingHours),
     defaultCalendarId: p?.defaultCalendarId ?? '',
     tasksEnabled: p?.tasksEnabled === true,
     upcomingEnabled: p?.upcomingEnabled !== false,
@@ -43,6 +57,7 @@ export function useSetCalendarPref() {
     setUpcomingCalendar: (upcomingCalendarId: string) => patch.mutate({ upcomingCalendarId }),
     setTasks: (tasksEnabled: boolean) => patch.mutate({ tasksEnabled }),
     setWeekStart: (weekStart: WeekStart) => patch.mutate({ weekStart }),
+    setWorkingHours: (workingHours: WorkingHours) => patch.mutate({ workingHours }),
     /** An empty id goes back to « the last calendar used ». */
     setDefaultCalendar: (defaultCalendarId: string) => patch.mutate({ defaultCalendarId }),
   };

@@ -75,6 +75,17 @@ export const HOVER_ACTIONS = ['markRead', 'star', 'archive', 'snooze', 'delete',
 const RECEIPT_REPLY_MODES = ['ask', 'always', 'never'];
 export const WEEK_STARTS = ['monday', 'sunday', 'saturday'] as const;
 
+export const DEFAULT_WORKING_HOURS = { start: 8, end: 18 } as const;
+
+/** `{ start, end }` in whole hours, 0 <= start < end <= 24; undefined when it is anything else. */
+export function sanitizeWorkingHours(value: unknown): Json | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const { start, end } = value as Record<string, unknown>;
+  if (!Number.isInteger(start) || !Number.isInteger(end)) return undefined;
+  const [s, e] = [start as number, end as number];
+  return s >= 0 && e <= 24 && s < e ? { start: s, end: e } : undefined;
+}
+
 /** An IANA time zone name the runtime knows (`Europe/Zurich`, `UTC`); false for offsets and junk. */
 export function isTimeZoneName(value: unknown): value is string {
   if (typeof value !== 'string' || !/^[A-Za-z][A-Za-z0-9_+\-/]{0,63}$/.test(value)) return false;
@@ -335,6 +346,14 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
   if (body.weekStart != null && !oneOf(body.weekStart, WEEK_STARTS)) {
     return { error: 'weekStart must be monday, sunday or saturday' };
   }
+  let workingHours: Json | null = null;
+  if (body.workingHours != null) {
+    const clean = sanitizeWorkingHours(body.workingHours);
+    if (clean === undefined) {
+      return { error: 'workingHours must be { start, end } in whole hours, 0 <= start < end <= 24' };
+    }
+    workingHours = clean;
+  }
   let savedSearches: Json[] | null = null;
   if (body.savedSearches != null) {
     const clean = sanitizeSavedSearches(body.savedSearches);
@@ -377,6 +396,7 @@ export function normalizePreferencesPatch(body: Record<string, unknown>): Prefer
 
   if (body.calendarTimezone != null) put('calendarTimezone', body.calendarTimezone as string);
   if (body.weekStart != null) put('weekStart', body.weekStart as string);
+  put('workingHours', workingHours);
   put('savedSearches', savedSearches);
   put('replyTemplates', replyTemplates);
   put('notifyVips', notifyVips);
@@ -468,6 +488,7 @@ export function effectivePreferences(stored: Record<string, unknown>): Record<st
   out.undoNotices = stored.undoNotices !== false;
   const readingTheme = oneOf(stored.readingTheme, ['light', 'dark']);
   if (readingTheme) out.readingTheme = readingTheme;
+  out.workingHours = sanitizeWorkingHours(stored.workingHours) ?? { ...DEFAULT_WORKING_HOURS };
   out.replyDefault = oneOf(stored.replyDefault, ['reply', 'replyAll']) ?? 'reply';
   out.markReadBehavior = oneOf(stored.markReadBehavior, ['immediate', 'delay', 'manual']) ?? 'immediate';
   out.markReadDelay = intIn(stored.markReadDelay, 1, 10) ?? '1';

@@ -28,11 +28,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /**
- * The sections the app switches between (iOS `MainView`): Courrier, Agenda, Contacts in the bar, and Tâches (only
- * when the user turned tasks on). Réglages is pushed from the Boîtes page and the assistant opens over a mail:
+ * The sections the app switches between (iOS `MainView`): Courrier, Agenda, Messagerie in the bar, and Tâches (only
+ * when the user turned tasks on). Contacts is opened from the icon at the top of Courrier and has no place in the
+ * bar. Réglages is pushed from the Boîtes page and the assistant opens over a mail:
  * neither is a tab.
  */
-enum class MainTab { Mail, Agenda, Tasks, Contacts }
+enum class MainTab { Mail, Agenda, Tasks, Contacts, Chat }
 
 /**
  * Whether the assistant is turned on and configured for this user (`ai.getSettings`): the app provides it above

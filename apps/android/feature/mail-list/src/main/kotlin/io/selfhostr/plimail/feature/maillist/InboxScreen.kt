@@ -69,6 +69,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -193,7 +194,7 @@ fun InboxScreen(
                     enter = expandVertically(tween(220)) + fadeIn(tween(220)),
                     exit = shrinkVertically(tween(220)) + fadeOut(tween(220)),
                 ) {
-                    Header(state, actions)
+                    Header(state, actions, onContacts = { onTab(MainTab.Contacts) })
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     // No sync button: a pull syncs, and screen readers get it as an action of the list.
@@ -215,7 +216,7 @@ fun InboxScreen(
 }
 
 @Composable
-private fun Header(state: InboxUiState, actions: InboxActions) {
+private fun Header(state: InboxUiState, actions: InboxActions, onContacts: () -> Unit) {
     val colors = PlimailTheme.colors
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (state.selecting) {
@@ -231,6 +232,15 @@ private fun Header(state: InboxUiState, actions: InboxActions) {
                 onOpen = actions::search,
                 onBack = {},
                 menuLabel = stringResource(R.string.mail_mailboxes),
+                // Contacts is not a tab: its icon sits at the end of the capsule.
+                trailing = {
+                    val contacts = stringResource(R.string.mail_contacts)
+                    Box(
+                        Modifier.size(48.dp).clickable(role = Role.Button, onClick = onContacts)
+                            .semantics { contentDescription = contacts }.testTag("contactsButton"),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Symbols.Group, contentDescription = null, tint = colors.ink, modifier = Modifier.size(24.dp)) }
+                },
             )
             Text(
                 titleText(state.title),

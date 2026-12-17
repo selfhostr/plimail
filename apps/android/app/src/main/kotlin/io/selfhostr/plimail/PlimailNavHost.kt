@@ -29,6 +29,8 @@ import io.selfhostr.plimail.feature.assistant.AssistantGate
 import io.selfhostr.plimail.feature.assistant.assistantGraph
 import io.selfhostr.plimail.feature.agenda.AgendaDestination
 import io.selfhostr.plimail.feature.agenda.agendaGraph
+import io.selfhostr.plimail.feature.chat.ChatGraph
+import io.selfhostr.plimail.feature.chat.chatGraph
 import io.selfhostr.plimail.feature.contacts.ContactsGraph
 import io.selfhostr.plimail.feature.contacts.contactsGraph
 import io.selfhostr.plimail.feature.login.LoginGraph
@@ -104,6 +106,7 @@ fun PlimailNavHost(
             MainTab.Agenda -> AgendaDestination
             MainTab.Tasks -> TasksDestination
             MainTab.Contacts -> ContactsGraph
+            MainTab.Chat -> ChatGraph
         }
         if (target == null) {
             if (!navController.popBackStack<InboxDestination>(inclusive = false)) navController.navigate(MailGraph)
@@ -158,6 +161,7 @@ fun PlimailNavHost(
             agendaGraph(onTab = onTab)
             tasksGraph(onBack = { navController.popBackStack() })
             contactsGraph(navController, onTab = onTab)
+            chatGraph(navController, onTab = onTab)
             settingsGraph(
                 navController,
                 onScanQr = { navController.navigate(QrScanDestination) },

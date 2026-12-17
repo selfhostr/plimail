@@ -207,7 +207,7 @@ fun Modifier.reportsScroll(state: ScrollState): Modifier {
 private val DarkBarCapsule = Color(0xFF2A2E36)
 
 /**
- * The bottom bar of the signed-in app (iOS `ShellBar`): Courrier, Agenda, Contacts in three equal columns, icons
+ * The bottom bar of the signed-in app (iOS `ShellBar`): Courrier, Agenda, Messagerie in three equal columns, icons
  * only, the chosen one on a capsule, badges like Gmail's. It slides away while a list is read downward
  * ([ShellChrome.scrolledDown]) and comes back when it is scrolled up. Réglages is reached from the mailboxes,
  * Tâches from Réglages: they are not tabs any more.
@@ -218,7 +218,7 @@ fun MainTabBar(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
     val items = listOf(
         Triple(MainTab.Mail, Symbols.Mail to stringResource(R.string.tab_mail), chrome.unread),
         Triple(MainTab.Agenda, Symbols.CalendarToday to stringResource(R.string.tab_agenda), chrome.todayEvents),
-        Triple(MainTab.Contacts, Symbols.Group to stringResource(R.string.tab_contacts), 0),
+        Triple(MainTab.Chat, Symbols.Chat to stringResource(R.string.tab_chat), 0),
     )
     AnimatedVisibility(
         visible = !chrome.scrolledDown,

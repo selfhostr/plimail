@@ -72,7 +72,8 @@ struct ContactsView: View {
     /// The contact leaves the list now; the server hears of it once the toast has gone, so "Annuler" has nothing
     /// to put back on the server.
     private func remove(_ contact: Contact) {
-        opened = nil
+        // After the confirmation has closed: a pop in the same pass as its dismissal can be lost.
+        Task { @MainActor in opened = nil }
         let index = contacts.firstIndex(where: { $0.id == contact.id })
         if index != nil {
             contacts.removeAll { $0.id == contact.id }

@@ -40,6 +40,7 @@ object PlimailHttp {
     fun client(current: CurrentServer, builder: OkHttpClient.Builder = OkHttpClient.Builder()): OkHttpClient =
         builder
             .addInterceptor(ServerUrlInterceptor(current))
+            .addInterceptor(RequestedWithInterceptor())
             .addInterceptor(BearerInterceptor(current))
             .addInterceptor(InvalidTokenInterceptor(current))
             .connectTimeout(15, TimeUnit.SECONDS)

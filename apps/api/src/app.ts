@@ -67,7 +67,7 @@ export function createApp(deps: AppDeps, opts: CreateAppOptions = {}): Hono<AppE
   // `/api` also takes a device token (`Authorization: Bearer`, the native apps) in place of the cookie.
   app.use('/api/*', sessionOrBearer(sessionMw));
   app.use('/oauth/*', sessionMw);
-  app.use('/api/*', bodyLimits());
+  app.use('/api/*', bodyLimits(deps.config.chatAttachmentMaxBytes));
   // CSRF and the screen lock hold `/api` only, as in the old chain: `/oauth/*` (V1.1-empty today) is reached
   // by browser navigations and by the front's raw fetch of the device flow, which sends no X-Requested-With.
   app.use('/api/*', csrfGuard(refusals));

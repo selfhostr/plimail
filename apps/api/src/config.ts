@@ -139,6 +139,10 @@ export function apiConfigFromEnv(
   const trustProxyFrom = read(() => parseTrustProxyFrom(env.TRUST_PROXY_FROM), []);
   const deviceLifetimes = read(() => deviceLifetimesFromEnv(env), null);
   const backupMax = read(() => backupMaxBytes(env.BACKUP_MAX_BYTES), BACKUP_MAX_BYTES_DEFAULT);
+  const chatMax = read(
+    () => chatAttachmentMaxBytes(env.CHAT_ATTACHMENT_MAX_BYTES),
+    CHAT_ATTACHMENT_MAX_BYTES_DEFAULT,
+  );
   if (issues.length > 0 || !deviceLifetimes) throw new ApiConfigError(issues);
   // Trimmed like packages/push `loadVapid`, so a blank value does not count as a key.
   const vapidPublic = env.VAPID_PUBLIC_KEY?.trim();
@@ -157,6 +161,8 @@ export function apiConfigFromEnv(
     pushRelayOrigin: relayOrigin(env.PUSH_RELAY_URL),
     deviceLifetimes,
     backupMaxBytes: backupMax,
+    chatAttachmentMaxBytes: chatMax,
+    giphyApiKey: env.GIPHY_API_KEY?.trim() || null,
   };
 }
 
@@ -170,6 +176,21 @@ function relayOrigin(value: string | undefined): string | null {
   } catch {
     return null;
   }
+}
+
+/** `CHAT_ATTACHMENT_MAX_BYTES`: a whole number of bytes from 1024 to 100 MiB; unset or blank is 25 MB. */
+export const CHAT_ATTACHMENT_MAX_BYTES_DEFAULT = 26_214_400;
+export const CHAT_ATTACHMENT_MAX_BYTES_LIMIT = 104_857_600;
+export function chatAttachmentMaxBytes(raw: string | undefined): number {
+  const text = (raw ?? '').trim();
+  if (text === '') return CHAT_ATTACHMENT_MAX_BYTES_DEFAULT;
+  const n = /^\d+$/.test(text) ? Number(text) : Number.NaN;
+  if (!(n >= 1024 && n <= CHAT_ATTACHMENT_MAX_BYTES_LIMIT)) {
+    throw new Error(
+      'CHAT_ATTACHMENT_MAX_BYTES must be a whole number of bytes from 1024 to 104857600 (100 MiB)',
+    );
+  }
+  return n;
 }
 
 /**

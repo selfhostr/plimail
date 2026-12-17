@@ -13,6 +13,24 @@ import { baseline } from './coverage-baseline.ts';
  */
 const justified: readonly Exemption[] = [
   {
+    route: 'chat.uploadAttachment',
+    want: 409,
+    reason:
+      'a direct message whose other member left the org: the run removes members only after the chat routes (apps/api routes/chat.test.ts covers the same rule for chat.send)',
+  },
+  {
+    route: 'chat.gifSearch',
+    want: 'success',
+    reason:
+      'needs GIPHY_API_KEY and the Internet: apps/api routes/chatV2.test.ts covers it on a fake network',
+  },
+  {
+    route: 'chat.gifMedia',
+    want: 'success',
+    reason:
+      'fetches a GIF from Giphy or Tenor: the run has no Internet; apps/api routes/chatV2.test.ts covers it on a fake network',
+  },
+  {
     route: 'diagnostics.report',
     want: 429,
     reason:

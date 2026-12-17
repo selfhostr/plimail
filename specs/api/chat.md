@@ -89,10 +89,13 @@ Every route below needs a session (`401` otherwise) unless it says `auth: none`,
 
 ## chat.me
 
-`GET /api/chat/me`. 200 `{ "org": ChatOrg | null, "role": "admin" | "member" | null, "userId", "features": {
+`GET /api/chat/me`. 200 `{ "org": ChatOrg | null, "role": "admin" | "member" | null, "userId", "unreadTotal": number, "features": {
 "gifs": boolean, "maxAttachmentBytes": number } }`. Never a 404: this is how the web decides whether to show the
 chat. `features.gifs` is true when GIF search is set up on the server (`GIPHY_API_KEY`);
-`maxAttachmentBytes` is the largest file ([Files](#files)).
+`maxAttachmentBytes` is the largest file ([Files](#files)). `unreadTotal`: the sum of `unread` over the
+conversations [chat.conversations](#chatconversations) lists (a direct message whose other member left the
+organisation is not counted, as it is not listed), read in one query; 0 outside an organisation. It is not in any WebSocket event:
+on a `chat` event `message` or `read`, the apps read `chat.me` again (or add up the conversations they hold).
 
 ## chat.members
 

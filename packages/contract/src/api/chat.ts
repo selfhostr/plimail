@@ -278,6 +278,8 @@ export const chatRoutes = defineRoutes([
         role: ChatRole.nullable(),
         userId: z.string(),
         features: ChatFeatures,
+        /** Unread messages over all the caller's conversations (the tab badge); 0 outside an org. */
+        unreadTotal: z.number().int().nonnegative(),
       }),
       401: ErrorBody,
     },

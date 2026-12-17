@@ -17945,13 +17945,19 @@
                     },
                     "features": {
                       "$ref": "#/components/schemas/ChatFeatures"
+                    },
+                    "unreadTotal": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
                     "org",
                     "role",
                     "userId",
-                    "features"
+                    "features",
+                    "unreadTotal"
                   ]
                 }
               }

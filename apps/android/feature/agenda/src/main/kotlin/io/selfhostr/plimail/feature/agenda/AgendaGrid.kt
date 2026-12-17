@@ -208,7 +208,9 @@ private fun AllDayRow(state: AgendaUiState, actions: AgendaActions, days: List<L
         Row(Modifier.weight(1f).padding(end = if (metrics.days == 1) 16.dp else 0.dp)) {
             perDay.forEachIndexed { i, items ->
                 Column(
-                    Modifier.weight(1f).padding(horizontal = 1.dp).then(if (days[i].isWeekend) Modifier.background(weekendWash()) else Modifier),
+                    Modifier.weight(1f).padding(horizontal = 1.dp).then(
+                        if (!state.workingHours.works(days[i].dayOfWeek)) Modifier.background(offHoursShade()) else Modifier,
+                    ),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     items.take(metrics.allDayShown).forEach { AllDayPill(state, it, actions) }
@@ -286,26 +288,35 @@ private fun HourLabels(state: AgendaUiState, metrics: GridMetrics, todayShown: B
     }
 }
 
-/** One day: its hour lines (on a grey wash for a weekend), its cards, the line of the time now on today. */
+/**
+ * One day: the hours not worked shaded (the whole day when it is not worked) with a hair at the start and the end
+ * of the working hours, its hour lines, its cards, the line of the time now on today.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DayColumn(state: AgendaUiState, actions: AgendaActions, day: LocalDate, metrics: GridMetrics, hourPx: Float, modifier: Modifier) {
     val colors = PlimailTheme.colors
     val blocks = state.events.blocksOn(day, state.zone, metrics.minimumMinutes)
     val today = day == state.today
-    val wash = when {
-        day.isWeekend -> weekendWash()
-        today && metrics.days > 1 -> colors.ink.copy(alpha = 0.03f)
-        else -> Color.Transparent
-    }
+    val wash = if (today && metrics.days > 1) colors.ink.copy(alpha = 0.03f) else Color.Transparent
     val line = colors.line
+    val shade = offHoursShade()
+    val edge = colors.lineStrong
+    val off = state.workingHours.offMinutes(day.dayOfWeek)
+    val edges = state.workingHours.edgeMinutes(day.dayOfWeek)
     val canCreate = state.canCreate
     BoxWithConstraints(
         modifier
             .background(wash)
             .drawBehind {
                 val stroke = 0.5.dp.toPx().coerceAtLeast(1f)
+                val minutePx = hourPx / 60f
+                off.forEach { r ->
+                    drawRect(shade, topLeft = Offset(0f, r.first * minutePx), size = androidx.compose.ui.geometry.Size(size.width, (r.last + 1 - r.first) * minutePx))
+                }
                 for (h in 0 until 24) drawRect(line, topLeft = Offset(0f, h * hourPx), size = androidx.compose.ui.geometry.Size(size.width, stroke))
+                val hair = 1.dp.toPx()
+                edges.forEach { m -> drawRect(edge, topLeft = Offset(0f, m * minutePx - hair / 2), size = androidx.compose.ui.geometry.Size(size.width, hair)) }
                 if (metrics.days > 1) drawRect(line, topLeft = Offset.Zero, size = androidx.compose.ui.geometry.Size(1.dp.toPx(), size.height))
             }
             .pointerInput(day, canCreate) {

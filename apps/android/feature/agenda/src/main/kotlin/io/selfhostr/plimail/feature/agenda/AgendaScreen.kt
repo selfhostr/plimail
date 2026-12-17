@@ -126,6 +126,7 @@ interface AgendaActions {
     fun dismissError() {}
     fun showCalendars(show: Boolean) {}
     fun toggleCalendar(id: String) {}
+    fun setWorkingHours(hours: WorkingHours) {}
     fun subscribe(url: String) {}
     fun unsubscribe(id: String) {}
     fun answerShare(share: SharedWithMe, accept: Boolean) {}
@@ -179,6 +180,7 @@ fun AgendaRoute(onTab: (MainTab) -> Unit = {}, viewModel: AgendaViewModel = hilt
             override fun dismissError() = viewModel.dismissError()
             override fun showCalendars(show: Boolean) = viewModel.showCalendars(show)
             override fun toggleCalendar(id: String) = viewModel.toggleCalendar(id)
+            override fun setWorkingHours(hours: WorkingHours) = viewModel.setWorkingHours(hours)
             override fun subscribe(url: String) = viewModel.subscribe(url)
             override fun unsubscribe(id: String) = viewModel.unsubscribe(id)
             override fun answerShare(share: SharedWithMe, accept: Boolean) = viewModel.answerShare(share, accept)

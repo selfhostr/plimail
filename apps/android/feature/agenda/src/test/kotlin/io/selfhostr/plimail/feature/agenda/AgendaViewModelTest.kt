@@ -23,7 +23,9 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalTime
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -57,9 +59,10 @@ class AgendaViewModelTest {
     }
 
     private val store = InMemoryAgendaViewStore()
+    private val hours = InMemoryWorkingHoursRepository(WorkingHours(LocalTime.of(7, 30), LocalTime.of(16, 0), WorkingHours.Weekdays))
     private var rescheduled = 0
     private val scheduler = ReminderScheduler { rescheduled++ }
-    private val vm by lazy { AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store, scheduler).also { it.undoWindowMs = Long.MAX_VALUE } }
+    private val vm by lazy { AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store, scheduler, hours).also { it.undoWindowMs = Long.MAX_VALUE } }
 
     @AfterEach
     fun close() = mock.close()
@@ -351,8 +354,35 @@ class AgendaViewModelTest {
         loaded()
         vm.setView(AgendaView.List)
         assertEquals(AgendaView.List, store.view)
-        val again = AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store, scheduler)
+        val again = AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store, scheduler, hours)
         assertEquals(AgendaView.List, again.state.value.view)
+    }
+
+    @Test
+    fun `the working hours are read at start and kept when changed`() = runTest {
+        val s = until { it.workingHours.start == LocalTime.of(7, 30) }
+        assertEquals(LocalTime.of(16, 0), s.workingHours.end)
+        val next = s.workingHours.toggle(DayOfWeek.SATURDAY).withEnd(LocalTime.of(17, 0))
+        vm.setWorkingHours(next)
+        assertEquals(next, vm.state.value.workingHours)
+        assertEquals(next, hours.hours)
+    }
+
+    @Test
+    fun `working hours that cannot be kept go back to the previous ones`() = runTest {
+        val failing = object : WorkingHoursRepository {
+            override suspend fun load() = WorkingHours.Default
+            override suspend fun save(hours: WorkingHours) = throw java.io.IOException("disk")
+        }
+        val local = AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store, scheduler, failing)
+        local.setWorkingHours(WorkingHours.Default.withStart(LocalTime.of(9, 0)))
+        local.state.test {
+            var s = awaitItem()
+            while (s.error == null) s = awaitItem()
+            assertEquals(AgendaError.Save, s.error)
+            assertEquals(WorkingHours.Default, s.workingHours)
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 
     @Test

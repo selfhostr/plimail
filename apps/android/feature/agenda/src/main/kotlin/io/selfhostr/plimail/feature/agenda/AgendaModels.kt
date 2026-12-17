@@ -261,6 +261,8 @@ data class AgendaUiState(
     val prompt: Prompt? = null,
     val pending: PendingChange? = null,
     val busy: Boolean = false,
+    /** Outside them the hour grid is shaded; the default until the stored value is read. */
+    val workingHours: WorkingHours = WorkingHours.Default,
 ) {
     private val byId = calendars.associateBy { it.id }
 

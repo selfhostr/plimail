@@ -161,4 +161,8 @@
     <string name="reminder_notification_public">Rappel d\'agenda</string>
     <string name="reminder_notification_today">Aujourd\'hui</string>
     <string name="reminder_notification_tomorrow">Demain</string>
+    <string name="working_hours_title">Heures de travail</string>
+    <string name="working_hours_start">Début</string>
+    <string name="working_hours_end">Fin</string>
+    <string name="working_hours_hint">En dehors de ces heures, et les jours non cochés, la grille des vues Jour et 3 jours est grisée.</string>
 </resources>

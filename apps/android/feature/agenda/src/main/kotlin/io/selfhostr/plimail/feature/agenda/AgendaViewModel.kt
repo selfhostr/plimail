@@ -52,6 +52,7 @@ class AgendaViewModel @Inject constructor(
     private val clock: AgendaClock,
     private val viewStore: AgendaViewStore,
     private val reminders: ReminderScheduler,
+    private val workingHours: WorkingHoursRepository,
 ) : ViewModel() {
     private val _state = MutableStateFlow(
         clock.now().let {
@@ -70,6 +71,32 @@ class AgendaViewModel @Inject constructor(
 
     init {
         refresh()
+        viewModelScope.launch {
+            try {
+                val hours = workingHours.load()
+                _state.update { it.copy(workingHours = hours) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The default stays: the grid is only shaded differently.
+            }
+        }
+    }
+
+    /** "Heures de travail": moves at once, back to the previous value if it cannot be kept. */
+    fun setWorkingHours(hours: WorkingHours) {
+        val before = _state.value.workingHours
+        if (before == hours) return
+        _state.update { it.copy(workingHours = hours) }
+        viewModelScope.launch {
+            try {
+                workingHours.save(hours)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _state.update { it.copy(workingHours = before, error = AgendaError.Save) }
+            }
+        }
     }
 
     // ---- Days and views -------------------------------------------------------------------------------

@@ -59,7 +59,7 @@ class AgendaRouteTest {
                 return MockResponse().setHeader("Content-Type", "application/json").setBody(body)
             }
         }
-        val vm = AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, InMemoryAgendaViewStore(AgendaView.Month), ReminderScheduler {})
+        val vm = AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, InMemoryAgendaViewStore(AgendaView.Month), ReminderScheduler {}, InMemoryWorkingHoursRepository())
         compose.setContent {
             PlimailTheme {
                 val state by vm.state.collectAsState()

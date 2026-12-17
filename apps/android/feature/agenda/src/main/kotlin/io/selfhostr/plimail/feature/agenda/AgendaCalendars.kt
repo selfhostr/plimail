@@ -163,6 +163,7 @@ fun CalendarsPanel(state: AgendaUiState, actions: AgendaActions) {
                 }
             }
             Note(stringResource(R.string.calendars_subscribe_hint))
+            WorkingHoursSection(state.workingHours, actions::setWorkingHours)
             state.error?.let { Text(errorText(it), fontSize = 14.sp, color = colors.warningInk, modifier = Modifier.padding(16.dp)) }
         }
     }

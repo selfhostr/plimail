@@ -9,13 +9,61 @@ const fixture = (name) => JSON.parse(readFileSync(new URL(`fixtures/${name}.json
 // The state the UI tests change (accounts muted, invitations answered, keys imported, reminders set, device
 // tokens...) is built here, and built again by `GET /__mock/reset`: each UI test starts from the fixtures, with
 // dates moved to the day of the reset.
-let pushDevices, user, accounts, folders, messages, bodies, pgp, ownKeys, keyring, contacts, sessions, calendar, tasks, draftUid, prefs;
+let chat, pushDevices, user, accounts, folders, messages, bodies, pgp, ownKeys, keyring, contacts, sessions, calendar, tasks, draftUid, prefs;
 const day = 24 * 3600 * 1000;
 // OpenPGP: the user's key (Bob's test key, passphrase "bob passphrase"), the keyring (Alice, verified) and the raw
 // source of the two OpenPGP messages, all from PGPCore/testdata (made by OpenPGP.js, as the web app writes them).
 const testdata = (name) => readFileSync(new URL(`../PGPCore/testdata/${name}`, import.meta.url));
 
+// The team chat (specs/api/chat.md): the user `alex` is in the organisation "Lac" with Camille and Marc; `seq` counts
+// the messages of the whole mock. `GET /__mock/chat?org=none` takes the user out of the organisation.
+function loadChat() {
+  const at = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const people = [
+    { id: '0d4e6f8a-1b2c-4d3e-8f5a-6b7c8d9e0f12', username: 'alex', displayName: 'Alex Martin', role: 'member', online: true },
+    { id: 'a1000000-0000-4000-8000-000000000002', username: 'camille', displayName: 'Camille Roy', role: 'admin', online: true },
+    { id: 'a1000000-0000-4000-8000-000000000003', username: 'marc', displayName: null, role: 'member', online: false },
+  ];
+  const general = 'b1000000-0000-4000-8000-000000000001';
+  const direct = 'b1000000-0000-4000-8000-000000000002';
+  const msg = (seq, conversationId, who, text, minutes) => ({
+    id: `d1000000-0000-4000-8000-${String(seq).padStart(12, '0')}`,
+    seq: String(seq),
+    conversationId,
+    authorId: people[who].id,
+    authorName: people[who].displayName ?? people[who].username,
+    webhookId: null,
+    webhook: false,
+    text,
+    card: null,
+    mentions: [],
+    createdAt: at(minutes),
+  });
+  chat = {
+    org: { id: 'e1000000-0000-4000-8000-000000000001', name: 'Lac' },
+    people,
+    seq: 5,
+    conversations: [
+      { id: general, kind: 'team', name: 'general', peer: null, lastReadSeq: '1' },
+      { id: direct, kind: 'direct', name: 'Camille Roy', peer: people[1], lastReadSeq: '0' },
+    ],
+    messages: [
+      msg(1, general, 0, 'Bienvenue dans le salon.', 600),
+      msg(2, general, 1, 'La réunion est à 14 h.', 30),
+      msg(3, general, 1, 'Salle B, apportez le budget.', 29),
+      msg(4, general, 2, 'Bien reçu.', 12),
+      msg(5, direct, 1, 'Tu as vu le budget ?', 5),
+    ],
+  };
+}
+const chatConversation = (c) => {
+  const mine = chat.messages.filter((m) => m.conversationId === c.id);
+  const unread = mine.filter((m) => Number(m.seq) > Number(c.lastReadSeq) && m.authorId !== chat.people[0].id).length;
+  return { ...c, unread, mentioned: false, lastMessageAt: mine.at(-1)?.createdAt ?? null };
+};
+
 function load() {
+  loadChat();
   user = fixture('user');
   accounts = fixture('accounts');
   folders = fixture('folders');
@@ -252,6 +300,10 @@ createServer(async (req, res) => {
   const session = /(?:^|;\s*)connect\.sid=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
   const route = `${req.method} ${url.pathname}`;
   console.log(route, session ?? '-');
+  if (route === 'GET /__mock/chat') {
+    if (url.searchParams.get('org') === 'none') chat.org = null;
+    return send(res, 200, { org: chat.org });
+  }
   if (route === 'GET /__mock/offline' || route === 'GET /__mock/online') {
     offline = route.endsWith('offline');
     return send(res, 200, { offline });
@@ -661,6 +713,54 @@ createServer(async (req, res) => {
   }
   if (route === 'DELETE /api/contacts/c0000000-0000-4000-8000-000000000001')
     return send(res, 200, { ok: true });
+  if (url.pathname.startsWith('/api/chat/')) {
+    if (route === 'GET /api/chat/me')
+      return send(res, 200, { org: chat.org, role: chat.org ? 'member' : null, userId: chat.people[0].id });
+    const closed = () => send(res, 404, { error: 'Not found', code: 'chat_not_found' });
+    if (!chat.org) return closed();
+    if (route === 'GET /api/chat/members') return send(res, 200, { members: chat.people });
+    if (route === 'GET /api/chat/conversations')
+      return send(res, 200, { conversations: chat.conversations.map(chatConversation) });
+    if (route === 'POST /api/chat/directs') {
+      const { userId } = await readJson(req);
+      const person = chat.people.find((p) => p.id === userId);
+      if (!person || userId === chat.people[0].id) return send(res, 400, { error: 'Cannot open a conversation with yourself' });
+      let c = chat.conversations.find((x) => x.peer?.id === userId);
+      if (!c) {
+        c = { id: `b1000000-0000-4000-8000-${String(100 + chat.conversations.length).padStart(12, '0')}`, kind: 'direct', name: person.displayName ?? person.username, peer: person, lastReadSeq: '0' };
+        chat.conversations.push(c);
+      }
+      return send(res, 200, { conversation: chatConversation(c) });
+    }
+    const thread = /^(GET|POST) \/api\/chat\/conversations\/([^/]+)\/(messages|read)$/.exec(route);
+    if (thread) {
+      const c = chat.conversations.find((x) => x.id === thread[2]);
+      if (!c) return closed();
+      if (thread[3] === 'read') {
+        const { seq } = await readJson(req);
+        c.lastReadSeq = String(Math.max(Number(c.lastReadSeq), Number(seq)));
+        return send(res, 200, { ok: true });
+      }
+      if (thread[1] === 'POST') {
+        const { text } = await readJson(req);
+        if (typeof text !== 'string' || !text.trim()) return send(res, 400, { error: 'Invalid body: text: Message is empty' });
+        chat.seq += 1;
+        const message = {
+          id: `d1000000-0000-4000-8000-${String(chat.seq).padStart(12, '0')}`, seq: String(chat.seq), conversationId: c.id,
+          authorId: chat.people[0].id, authorName: 'Alex Martin', webhookId: null, webhook: false, text: text.trimEnd(), card: null,
+          mentions: [], createdAt: new Date().toISOString(),
+        };
+        chat.messages.push(message);
+        c.lastReadSeq = message.seq;
+        return send(res, 201, { message });
+      }
+      const before = url.searchParams.get('before');
+      const limit = Number(url.searchParams.get('limit') ?? 50);
+      const all = chat.messages.filter((m) => m.conversationId === c.id && (before === null || Number(m.seq) < Number(before)));
+      return send(res, 200, { messages: all.slice(-limit), hasMore: all.length > limit });
+    }
+    return send(res, 404, { error: 'Not found' });
+  }
   if (route === 'GET /api/auth/sessions') return send(res, 200, sessions);
   if (route === 'GET /api/pgp/kdf') return send(res, 200, { salt: pgp.salt });
   if (route === 'GET /api/pgp/keys') return send(res, 200, { keys: ownKeys });

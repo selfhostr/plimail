@@ -56,9 +56,13 @@ final class MailStore {
         self.client = client
         self.user = user
         self.sample = sample
+        chat = ChatStore(client: client, sample: sample != nil)
         cache = sample == nil ? MailCache(root: MailCache.root, serverURL: client.serverURL, userId: user.id) : nil
         if let sample { accounts = sample.accounts }
     }
+
+    /// The team chat of the user's organisation (the Messagerie tab).
+    let chat: ChatStore
 
     var identities: [SenderIdentity] { SenderIdentity.all(accounts) }
 
@@ -250,13 +254,18 @@ final class MailStore {
         for await event in client.liveEvents() {
             switch event {
             case .connected:
-                if opened { scheduleRead() }
+                if opened {
+                    scheduleRead()
+                    Task { await chat.refresh() }
+                }
                 opened = true
             case .flags(let changes):
                 liveFlags = changes
                 flagsRevision += 1
             case .newMessages, .mailboxChanged:
                 scheduleRead()
+            case .chat(let event):
+                chat.handle(event)
             }
         }
         readTask?.cancel()

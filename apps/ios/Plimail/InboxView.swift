@@ -90,6 +90,7 @@ struct InboxView: View {
     @State private var failed = false
     @State private var showingMailboxes = false
     @State private var showingAI = false
+    @State private var showingContacts = false
     @State private var searching = false
     @State private var searchFilter = SearchFilter.all
     /// Where the search looks; nil for the default of the list on screen (every folder of its account).
@@ -180,6 +181,7 @@ struct InboxView: View {
             }
             .coversShellBar("mail", !path.isEmpty || searching || selection != nil || showingAI)
             .navigationDestination(isPresented: $showingAI) { AIView() }
+            .navigationDestination(isPresented: $showingContacts) { ContactsView() }
             .navigationTitle("Courrier")
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: MessageSummary.self) { message in
@@ -301,7 +303,10 @@ struct InboxView: View {
                 SearchCapsule(
                     prompt: String(localized: "Rechercher dans les mails"), text: $query, active: false,
                     focus: $searchFocused, onMenu: { showingMailboxes = true }, onOpen: { searching = true },
-                    onBack: {})
+                    onBack: {},
+                    trailing: .init(
+                        symbol: "person.2", label: String(localized: "Contacts"), identifier: "contactsButton",
+                        action: { showingContacts = true }))
                 Text(title)
                     .plimailFont(13, weight: .medium)
                     .foregroundStyle(Color.ink2)

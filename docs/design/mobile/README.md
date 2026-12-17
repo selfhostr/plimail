@@ -1,6 +1,6 @@
 # Plimail mobile : maquettes de référence (iOS et Android)
 
-Ces 12 écrans font foi pour les deux applications natives. iOS (SwiftUI) et Android (Jetpack Compose) doivent avoir les mêmes écrans, les mêmes libellés et les mêmes couleurs, celles des tokens de `packages/tokens`. Seules les conventions natives changent : barre de navigation, geste retour, feuilles modales, sélecteurs de date.
+Ces 16 écrans font foi pour les deux applications natives. iOS (SwiftUI) et Android (Jetpack Compose) doivent avoir les mêmes écrans, les mêmes libellés et les mêmes couleurs, celles des tokens de `packages/tokens`. Seules les conventions natives changent : barre de navigation, geste retour, feuilles modales, sélecteurs de date.
 
 | Fichier | Écran |
 |---|---|
@@ -14,7 +14,11 @@ Ces 12 écrans font foi pour les deux applications natives. iOS (SwiftUI) et And
 | Read.dc.html | Lecture : expéditeur avec son adresse toujours visible, bandeau des images masquées, pièces jointes, barre d'actions |
 | Compose.dc.html | Écrire : De, À, Objet, barre d'outils en bas (joindre, photo, mise en forme, emoji, IA, PGP, options) |
 | Agenda.dc.html | Agenda : semaine en haut, événements du jour, réponse aux invitations |
-| Contacts.dc.html | Contacts : recherche, filtres « Contacts » et « Collectés », liste alphabétique |
+| Contacts.dc.html | Contacts : recherche, filtres « Contacts » et « Collectés », liste alphabétique. Plus un onglet : s'ouvre depuis l'icône à droite de la recherche de Courrier, avec une flèche retour et sans barre d'onglets |
+| Chat.dc.html | Messagerie (onglet) : salons puis messages directs de l'organisation, dernier message, heure, non-lus |
+| ChatFil.dc.html | Une discussion : bulles, messages consécutifs du même auteur groupés, heure discrète sous le dernier du groupe, saisie et envoi |
+| ChatNouveau.dc.html | Nouveau message direct : choisir une personne de l'organisation |
+| ChatSansOrganisation.dc.html | Messagerie d'un utilisateur qui n'est dans aucune organisation |
 | Settings.dc.html | Réglages : utilisateur (bascule), comptes, signatures, notifications, apparence, regroupement des mails par conversation (désactivé par défaut), heures de travail de l'agenda, verrouillage, appareils, PGP |
 
 **Gestes communs :**

@@ -11,6 +11,8 @@ public enum LiveEvent: Equatable, Sendable {
     case flags([FlagChange])
     /// Mail was moved, deleted, synced or read elsewhere: the lists read again.
     case mailboxChanged
+    /// The team chat: a message, a read mark moved elsewhere, or a change of the conversations.
+    case chat(ChatEvent)
 
     public struct FlagChange: Equatable, Sendable {
         public var id: String
@@ -54,6 +56,7 @@ public enum LiveEvent: Equatable, Sendable {
                     isRepliedAll: raw["is_replied_all"] as? Bool, isForwarded: raw["is_forwarded"] as? Bool)
             }
             return changes.isEmpty ? nil : .flags(changes)
+        case "chat": return ChatEvent.parse(object).map { .chat($0) }
         case "sync_complete", "flags_synced", "folders_synced", "folder_updated", "folder_emptied", "snooze_wakeup":
             return .mailboxChanged
         default: return nil

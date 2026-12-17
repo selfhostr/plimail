@@ -109,12 +109,12 @@ class InMemoryWorkingHoursRepository(var hours: WorkingHours = WorkingHours.Defa
 }
 
 /**
- * The two tints of the grid, the ink at a few percent so they stay neutral in both themes. Set them to the web's
- * values here, nowhere else: [OffHoursTint] for a weekday outside the working hours, [WeekendTint], clearly
- * stronger, for the whole of Saturday and Sunday.
+ * The two tints of the grid, as on the web (noe/calendar-working-hours): the theme ink (darker in light, lighter
+ * in dark) over a transparent column, so they stay neutral. Set them here, nowhere else: [OffHoursTint] for a
+ * weekday outside the working hours, [WeekendTint], clearly stronger, for the whole of Saturday and Sunday.
  */
 internal const val OffHoursTint = 0.05f
-internal const val WeekendTint = 0.10f
+internal const val WeekendTint = 0.12f
 
 /** The tint of a day's hours not worked: light on a weekday, stronger on the weekend. */
 @Composable

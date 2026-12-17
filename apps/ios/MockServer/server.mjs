@@ -6,70 +6,78 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`fixtures/${name}.json`, import.meta.url), 'utf8'));
-const user = fixture('user');
-const accounts = fixture('accounts');
-const folders = fixture('folders');
-// The fixtures are written as of 2026-12-03; the dates move with the clock so that the list always has an
-// "Aujourd'hui" and a "Plus anciens" part.
-const FIXTURE_DAY = Date.parse('2026-12-03T00:00:00Z');
-const shift = new Date().setUTCHours(0, 0, 0, 0) - FIXTURE_DAY;
-const messages = fixture('messages');
-for (const list of Object.values(messages)) {
-  for (const m of list.messages) m.date = new Date(Date.parse(m.date) + shift).toISOString();
-}
-const bodies = fixture('bodies');
+// The state the UI tests change (accounts muted, invitations answered, keys imported, reminders set, device
+// tokens...) is built here, and built again by `GET /__mock/reset`: each UI test starts from the fixtures, with
+// dates moved to the day of the reset.
+let user, accounts, folders, messages, bodies, pgp, ownKeys, keyring, contacts, sessions, calendar, tasks, draftUid;
+const day = 24 * 3600 * 1000;
 // OpenPGP: the user's key (Bob's test key, passphrase "bob passphrase"), the keyring (Alice, verified) and the raw
 // source of the two OpenPGP messages, all from PGPCore/testdata (made by OpenPGP.js, as the web app writes them).
-const pgp = fixture('pgp');
 const testdata = (name) => readFileSync(new URL(`../PGPCore/testdata/${name}`, import.meta.url));
-const ownKeys = pgp.ownKeys.map(({ publicFile, privateFile, ...key }) => ({
-  ...key,
-  armoredPublic: testdata(publicFile).toString('utf8'),
-  armoredPrivate: testdata(privateFile).toString('utf8'),
-}));
-let keyring = pgp.keyring.map(({ file, ...row }) => ({ ...row, armored: testdata(file).toString('utf8') }));
-const contacts = fixture('contacts');
-const sessions = fixture('sessions');
-const calendar = fixture('calendar');
-const day = 24 * 3600 * 1000;
-for (const e of calendar.events) {
-  // An all-day event's dates are days (YYYY-MM-DD): they move by whole days.
-  const move = (text) =>
-    e.allDay
+
+function load() {
+  user = fixture('user');
+  accounts = fixture('accounts');
+  folders = fixture('folders');
+  // The fixtures are written as of 2026-12-03; the dates move with the clock so that the list always has an
+  // "Aujourd'hui" and a "Plus anciens" part.
+  const FIXTURE_DAY = Date.parse('2026-12-03T00:00:00Z');
+  const shift = new Date().setUTCHours(0, 0, 0, 0) - FIXTURE_DAY;
+  messages = fixture('messages');
+  for (const list of Object.values(messages)) {
+    for (const m of list.messages) m.date = new Date(Date.parse(m.date) + shift).toISOString();
+  }
+  bodies = fixture('bodies');
+  pgp = fixture('pgp');
+  ownKeys = pgp.ownKeys.map(({ publicFile, privateFile, ...key }) => ({
+    ...key,
+    armoredPublic: testdata(publicFile).toString('utf8'),
+    armoredPrivate: testdata(privateFile).toString('utf8'),
+  }));
+  keyring = pgp.keyring.map(({ file, ...row }) => ({ ...row, armored: testdata(file).toString('utf8') }));
+  contacts = fixture('contacts');
+  sessions = fixture('sessions');
+  calendar = fixture('calendar');
+  for (const e of calendar.events) {
+    // An all-day event's dates are days (YYYY-MM-DD): they move by whole days.
+    const move = (text) =>
+      e.allDay
+        ? new Date(Date.parse(`${text}T00:00:00Z`) + Math.round(shift / day) * day).toISOString().slice(0, 10)
+        : new Date(Date.parse(text) + shift).toISOString();
+    e.start = move(e.start);
+    e.end = move(e.end);
+    e.id = `${e.eventId}:${e.start}`;
+  }
+  // The reminders due and the invitations move with the events; a reply takes an invitation off the list.
+  const moveDate = (text, allDay) =>
+    allDay
       ? new Date(Date.parse(`${text}T00:00:00Z`) + Math.round(shift / day) * day).toISOString().slice(0, 10)
       : new Date(Date.parse(text) + shift).toISOString();
-  e.start = move(e.start);
-  e.end = move(e.end);
-  e.id = `${e.eventId}:${e.start}`;
-}
-// The reminders due and the invitations move with the events; a reply takes an invitation off the list.
-const moveDate = (text, allDay) =>
-  allDay
-    ? new Date(Date.parse(`${text}T00:00:00Z`) + Math.round(shift / day) * day).toISOString().slice(0, 10)
-    : new Date(Date.parse(text) + shift).toISOString();
-for (const r of calendar.due) {
-  r.start = moveDate(r.start, r.allDay);
-  r.end = moveDate(r.end, r.allDay);
-  r.at = moveDate(r.at, false);
-  r.key = `${r.eventId}|${r.recurrenceId ?? ''}|${Math.floor(Date.parse(r.at) / 60000)}`;
-}
-for (const i of calendar.invitations) {
-  i.start = moveDate(i.start, i.allDay);
-  i.end = moveDate(i.end, i.allDay);
-}
-// The tasks' due dates move with the clock as the events do.
-const tasks = fixture('tasks');
-for (const list of Object.values(tasks.tasks)) {
-  for (const t of list) {
-    if (!t.due) continue;
-    const { value, dateOnly } = t.due;
-    t.due.value = dateOnly
-      ? new Date(Date.parse(`${value}T00:00:00Z`) + Math.round(shift / day) * day).toISOString().slice(0, 10)
-      : new Date(Date.parse(value.endsWith('Z') ? value : `${value}Z`) + shift).toISOString().slice(0, 19) +
-        (value.endsWith('Z') ? 'Z' : '');
+  for (const r of calendar.due) {
+    r.start = moveDate(r.start, r.allDay);
+    r.end = moveDate(r.end, r.allDay);
+    r.at = moveDate(r.at, false);
+    r.key = `${r.eventId}|${r.recurrenceId ?? ''}|${Math.floor(Date.parse(r.at) / 60000)}`;
   }
+  for (const i of calendar.invitations) {
+    i.start = moveDate(i.start, i.allDay);
+    i.end = moveDate(i.end, i.allDay);
+  }
+  // The tasks' due dates move with the clock as the events do.
+  tasks = fixture('tasks');
+  for (const list of Object.values(tasks.tasks)) {
+    for (const t of list) {
+      if (!t.due) continue;
+      const { value, dateOnly } = t.due;
+      t.due.value = dateOnly
+        ? new Date(Date.parse(`${value}T00:00:00Z`) + Math.round(shift / day) * day).toISOString().slice(0, 10)
+        : new Date(Date.parse(value.endsWith('Z') ? value : `${value}Z`) + shift).toISOString().slice(0, 19) +
+          (value.endsWith('Z') ? 'Z' : '');
+    }
+  }
+  draftUid = 100;
 }
-let draftUid = 100;
+load();
 // `limit` and `cursor` (the offset as text) over a fixture list, as the server pages.
 function page(list, params) {
   const all = list?.messages ?? [];
@@ -179,6 +187,15 @@ createServer(async (req, res) => {
   if (route === 'GET /__mock/offline' || route === 'GET /__mock/online') {
     offline = route.endsWith('offline');
     return send(res, 200, { offline });
+  }
+  // The UI tests' fresh start (`setUp`): the fixtures as at launch, no device token or pairing, the network on.
+  if (route === 'GET /__mock/reset') {
+    load();
+    tokens.clear();
+    pairings.clear();
+    unlockFailures = 0;
+    offline = false;
+    return send(res, 200, { reset: true });
   }
   if (offline) return req.socket.destroy();
   if (req.method !== 'GET' && !req.headers['x-requested-with']) {

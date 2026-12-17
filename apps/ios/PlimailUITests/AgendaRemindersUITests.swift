@@ -3,12 +3,12 @@ import XCTest
 /// The bell of the agenda ("À traiter": the invitations and the reminders of the next 24 hours) and the reminders of
 /// the event editor. Runs against `MockServer/server.mjs`, signed in by a pairing QR.
 final class AgendaRemindersUITests: XCTestCase {
-    private var mockURL: String {
-        ProcessInfo.processInfo.environment["PLIMAIL_MOCK_URL"] ?? "http://localhost:8787"
-    }
+    private var mockURL: String { MockServerControl.url }
 
     override func setUp() {
         continueAfterFailure = false
+        // The mock's state as at launch: what an earlier test answered or imported is not this one's.
+        XCTAssertTrue(MockServerControl.reset(), "the mock API answers \(MockServerControl.url)/__mock/reset")
     }
 
     @MainActor

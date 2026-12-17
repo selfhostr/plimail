@@ -3,12 +3,12 @@ import XCTest
 /// The menus and confirmations drawn in the app's theme: the search's "Dans", a folder's long press, the reader, the
 /// composer, a contact, and the agenda's "Aujourd'hui". Runs against `MockServer/server.mjs`, signed in by a pairing QR.
 final class ThemedMenusUITests: XCTestCase {
-    private var mockURL: String {
-        ProcessInfo.processInfo.environment["PLIMAIL_MOCK_URL"] ?? "http://localhost:8787"
-    }
+    private var mockURL: String { MockServerControl.url }
 
     override func setUp() {
         continueAfterFailure = false
+        // The mock's state as at launch: what an earlier test answered or imported is not this one's.
+        XCTAssertTrue(MockServerControl.reset(), "the mock API answers \(MockServerControl.url)/__mock/reset")
     }
 
     @MainActor
@@ -23,7 +23,7 @@ final class ThemedMenusUITests: XCTestCase {
         XCTAssertTrue(scan.waitForExistence(timeout: 15))
         scan.tap()
         XCTAssertTrue(app.buttons["tab-mail"].waitForExistence(timeout: 45), "signed in")
-        // The app opens on the tab and the list it was left on, kept across launches: the unified list, every time.
+        // `-reset` opens the mail on the first account's inbox: the unified list, every time.
         app.buttons["tab-mail"].tap()
         open(app, "allMailboxes")
         addUIInterruptionMonitor(withDescription: "system offers") { alert in

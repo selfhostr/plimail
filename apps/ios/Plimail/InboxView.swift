@@ -19,49 +19,35 @@ enum MailScope: Hashable {
     }
 }
 
-/// The view the user left, kept between launches without a setting.
+/// The view the user left, kept between launches without a setting (`SavedMailView`).
 enum StartScope {
-    private static let kindKey = "startScopeKind"
-    private static let accountKey = "startScopeAccount"
-    private static let pathKey = "startScopePath"
-
     static func save(_ scope: MailScope) {
-        let defaults = UserDefaults.standard
-        switch scope {
-        case .all:
-            defaults.set("all", forKey: kindKey)
-        case .account(let id):
-            defaults.set("account", forKey: kindKey)
-            defaults.set(id, forKey: accountKey)
-        case .label:
-            defaults.set("all", forKey: kindKey)
-        case .mailbox(let mailbox):
-            defaults.set("mailbox", forKey: kindKey)
-            defaults.set(mailbox.accountId, forKey: accountKey)
-            defaults.set(mailbox.path, forKey: pathKey)
-        }
+        let saved: SavedMailView =
+            switch scope {
+            case .all, .label: .all
+            case .account(let id): .account(id)
+            case .mailbox(let mailbox): .mailbox(accountId: mailbox.accountId, path: mailbox.path)
+            }
+        saved.save(to: .standard)
     }
 
     /// The saved view if its account still exists; else the first account's inbox.
     @MainActor static func restore(
         accounts: [MailAccount], mailboxes: (String) async -> [Mailbox]?
     ) async -> MailScope {
-        let defaults = UserDefaults.standard
         let fallback = MailScope.account(accounts[0].id)
-        guard let kind = defaults.string(forKey: kindKey) else { return fallback }
-        let accountId = defaults.string(forKey: accountKey) ?? ""
-        let known = accounts.contains { $0.id == accountId }
-        switch kind {
-        case "all":
+        let known = { (id: String) in accounts.contains { $0.id == id } }
+        switch SavedMailView.load(from: .standard) {
+        case .all?:
             return .all
-        case "account":
-            return known ? .account(accountId) : fallback
-        case "mailbox":
-            guard known, let path = defaults.string(forKey: pathKey) else { return fallback }
+        case .account(let accountId)?:
+            return known(accountId) ? .account(accountId) : fallback
+        case .mailbox(let accountId, let path)?:
+            guard known(accountId) else { return fallback }
             let boxes = await mailboxes(accountId) ?? []
             if let box = boxes.first(where: { $0.path == path }) { return .mailbox(box) }
             return .account(accountId)
-        default:
+        case nil:
             return fallback
         }
     }

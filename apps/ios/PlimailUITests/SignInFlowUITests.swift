@@ -3,12 +3,12 @@ import XCTest
 /// Runs the app against `MockServer/server.mjs` (started by the workflow) from the server screen through the
 /// mail screens, and keeps a screenshot of each screen in the test results.
 final class SignInFlowUITests: XCTestCase {
-    private var mockURL: String {
-        ProcessInfo.processInfo.environment["PLIMAIL_MOCK_URL"] ?? "http://localhost:8787"
-    }
+    private var mockURL: String { MockServerControl.url }
 
     override func setUp() {
         continueAfterFailure = false
+        // The mock's state as at launch: what an earlier test answered or imported is not this one's.
+        XCTAssertTrue(MockServerControl.reset(), "the mock API answers \(MockServerControl.url)/__mock/reset")
     }
 
     /// A Plimail QR as the browser shows it: a pairing code (flow A) or a sign-in request (flow B) of the mock API.
@@ -68,11 +68,14 @@ final class SignInFlowUITests: XCTestCase {
         screenshot("3-double-authentification")
         _ = tap(app.buttons["verifyButton"], in: app, until: app.staticTexts["Dîner samedi ?"])
 
-        // Every account's inbox, newest first, split into today and older.
+        // The first sign-in opens on the first account's inbox (`-reset` forgets the view a previous run left).
         XCTAssertTrue(waitPastSavePasswordPrompt(app, until: app.staticTexts["Dîner samedi ?"]))
-        XCTAssertTrue(app.staticTexts["Ordre du jour de jeudi"].exists)
         XCTAssertTrue(app.buttons["chip-AL"].exists)
         XCTAssertTrue(app.buttons["chip-CO"].exists)
+        XCTAssertFalse(app.staticTexts["Ordre du jour de jeudi"].exists, "only the first account's mail")
+        // "Toutes": every account's inbox, newest first, split into today and older.
+        XCTAssertTrue(tap(app.buttons["chip-all"], in: app, until: app.staticTexts["Ordre du jour de jeudi"]))
+        XCTAssertTrue(app.staticTexts["Dîner samedi ?"].exists)
         screenshot("4-courrier")
 
         // One account through its chip.
@@ -402,8 +405,8 @@ final class SignInFlowUITests: XCTestCase {
         sleep(2)
         app.terminate()
 
-        addTeardownBlock { [mockURL] in _ = SignInFlowUITests.mock("online", at: mockURL) }
-        XCTAssertTrue(SignInFlowUITests.mock("offline", at: mockURL))
+        addTeardownBlock { _ = MockServerControl.setOnline(true) }
+        XCTAssertTrue(MockServerControl.setOnline(false))
         let offline = XCUIApplication()
         offline.launchArguments += ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR", "-offline", "YES", "-toastSeconds", "10"]
         offline.launch()
@@ -419,7 +422,7 @@ final class SignInFlowUITests: XCTestCase {
             XCTAssertTrue(
                 offline.staticTexts["lockMessage"].waitForLabel("Vous êtes hors ligne. Réessayez une fois connecté."),
                 "no unlocking without the server")
-            XCTAssertTrue(SignInFlowUITests.mock("online", at: mockURL))
+            XCTAssertTrue(MockServerControl.setOnline(true))
             tap(offline.buttons["lockSubmit"], in: offline)
             XCTAssertTrue(offline.staticTexts["lockTitle"].waitForDisappearance())
         }
@@ -436,22 +439,6 @@ final class SignInFlowUITests: XCTestCase {
         XCTAssertTrue(toast.waitForExistence(timeout: 5))
         XCTAssertEqual(toast.label, "Hors ligne : cette action demande une connexion.")
         XCTAssertTrue(offline.staticTexts["readSubject"].exists, "the message stays open")
-    }
-
-    /// Cuts (or restores) the mock server's network: every request but this switch loses its connection.
-    private static func mock(_ state: String, at server: String) -> Bool {
-        guard let url = URL(string: "\(server)/__mock/\(state)") else { return false }
-        let done = DispatchSemaphore(value: 0)
-        let answer = Answer()
-        URLSession.shared.dataTask(with: url) { _, response, _ in
-            answer.ok = (response as? HTTPURLResponse)?.statusCode == 200
-            done.signal()
-        }.resume()
-        return done.wait(timeout: .now() + 10) == .success && answer.ok
-    }
-
-    private final class Answer: @unchecked Sendable {
-        var ok = false
     }
 
     /// Taps `element`, first closing the offer to save the password that iOS may show over the screen at any

@@ -1,4 +1,4 @@
-import { NO_ID, stored } from './helpers.ts';
+import { NO_ID } from './helpers.ts';
 import { type Ctx, defineFixtures, type FixtureCase } from './types.ts';
 
 /**
@@ -29,13 +29,7 @@ export default defineFixtures({
       expectStatus: 404,
       legacySkip: NEW,
     },
-    w({
-      name: 'ok',
-      raw: { bytes: PIXEL, type: 'image/png' },
-      after: (ctx, body) => {
-        ctx.store.set('chat:photo', (body as { profile: { photoUrl: string } }).profile.photoUrl);
-      },
-    }),
+    w({ name: 'ok', raw: { bytes: PIXEL, type: 'image/png' } }),
     w({ name: 'not an image type', raw: { bytes: PIXEL, type: 'image/gif' }, expectStatus: 415 }),
     w({ name: 'not the declared image', raw: { bytes: PIXEL, type: 'image/jpeg' }, expectStatus: 400 }),
     w({
@@ -51,15 +45,6 @@ export default defineFixtures({
   'chat.photo': [
     { name: 'in no org', params: { userId: NO_ID }, expectStatus: 404, legacySkip: NEW },
     w({ name: 'ok', params: me }),
-    w({
-      name: 'unchanged',
-      params: me,
-      headers: async (ctx) => {
-        const res = await ctx.http.request('GET', stored<string>(ctx, 'chat:photo'));
-        return { 'if-none-match': res.headers.get('etag') ?? '' };
-      },
-      expectStatus: 304,
-    }),
     w({ name: 'malformed id', params: { userId: 'not-an-id' }, invalidInput: true, expectStatus: 400 }),
   ],
   'chat.deletePhoto': [

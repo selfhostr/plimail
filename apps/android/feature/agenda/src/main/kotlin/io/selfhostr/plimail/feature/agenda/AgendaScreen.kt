@@ -214,7 +214,11 @@ fun AgendaRoute(onTab: (MainTab) -> Unit = {}, viewModel: AgendaViewModel = hilt
     }
     // Leaving the screen sends what the snackbar was still holding back.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.commitPending() }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.tick() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.tick()
+        // Invitations answered or received elsewhere show or hide the bell on the way back.
+        viewModel.reloadInvitations()
+    }
     // The line across today follows the clock.
     LaunchedEffect(viewModel) {
         while (true) {
@@ -413,7 +417,12 @@ private fun Header(state: AgendaUiState, actions: AgendaActions) {
                 exit = scaleOut(targetScale = 0.5f) + fadeOut(),
             ) { TodayButton(state.today) { actions.today() } }
             HeaderToggle(AgendaIcons.List, stringResource(R.string.agenda_list), state.view == AgendaView.List) { actions.toggleList() }
-            BellButton(state.bellCount) { actions.showInvitations(true) }
+            // Only while an invitation waits for an answer (the count of iOS's bell badge): nothing to open otherwise.
+            AnimatedVisibility(
+                visible = state.bellCount > 0,
+                enter = scaleIn(initialScale = 0.5f) + fadeIn(),
+                exit = scaleOut(targetScale = 0.5f) + fadeOut(),
+            ) { BellButton(state.bellCount) { actions.showInvitations(true) } }
             HeaderIcon(AgendaIcons.Calendars, stringResource(R.string.agenda_calendars)) { actions.showCalendars(true) }
         }
         when (state.view) {
@@ -465,7 +474,7 @@ private fun TodayButton(today: LocalDate, onClick: () -> Unit) {
     }
 }
 
-/** The bell of the invitations, with their number when some wait for an answer. */
+/** The bell of the invitations, with their number: shown only while some wait for an answer. */
 @Composable
 private fun BellButton(count: Int, onClick: () -> Unit) {
     val colors = PlimailTheme.colors

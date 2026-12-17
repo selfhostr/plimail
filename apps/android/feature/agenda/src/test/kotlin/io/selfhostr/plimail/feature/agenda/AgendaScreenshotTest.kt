@@ -251,6 +251,14 @@ class AgendaScreenshotTest {
     @Test
     fun dayAwayFromToday() = screen("day_away", withBell.copy(selected = LocalDate.of(2026, 12, 10)))
 
+    /** No invitation waiting: no bell in the top bar. */
+    @Test
+    fun invitationsNone() = screen("invitations_none", base.copy(invitations = emptyList()))
+
+    /** Two invitations waiting: the bell with its count. */
+    @Test
+    fun invitationsSome() = screen("invitations_some", withBell)
+
     /** The themed confirmation from the bottom, over the event's sheet (a window of its own: the whole screen). */
     @OptIn(com.github.takahirom.roborazzi.ExperimentalRoborazziApi::class)
     @Test

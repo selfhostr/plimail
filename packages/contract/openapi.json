@@ -17963,18 +17963,6 @@
             "bearer": []
           }
         ],
-        "parameters": [
-          {
-            "in": "header",
-            "name": "Content-Type",
-            "schema": {
-              "type": "string",
-              "description": "`image/jpeg` or `image/png`: 415 otherwise."
-            },
-            "required": true,
-            "description": "`image/jpeg` or `image/png`: 415 otherwise."
-          }
-        ],
         "requestBody": {
           "required": true,
           "content": {

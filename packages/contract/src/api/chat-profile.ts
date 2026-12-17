@@ -50,9 +50,7 @@ export const chatProfileRoutes = defineRoutes([
     method: 'PUT',
     path: '/api/chat/profile/photo',
     auth: 'session',
-    headers: z.object({
-      'Content-Type': z.string().meta({ description: '`image/jpeg` or `image/png`: 415 otherwise.' }),
-    }),
+    /** The raw image, sent with `Content-Type: image/jpeg` or `image/png` (415 otherwise). */
     body: BinaryBody,
     responses: {
       200: z.object({ profile: ChatProfile }),

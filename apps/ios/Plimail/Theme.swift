@@ -154,13 +154,16 @@ struct FieldBox<Field: View>: View {
 
 /// The Plimail mark: an envelope with its corner folded.
 struct PlimailMark: View {
+    var size: CGFloat = 64
+    var radius: CGFloat = 14
+
     var body: some View {
         // The app icon's own artwork (Logo.imageset is a copy of AppIcon).
         Image("Logo")
             .resizable()
             .interpolation(.high)
-            .frame(width: 64, height: 64)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             .accessibilityHidden(true)
     }
 }

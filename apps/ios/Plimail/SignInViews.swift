@@ -12,23 +12,24 @@ struct ServerView: View {
         GeometryReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
+                    // The brand block is centred in the room above the buttons, a little above the optical middle.
                     VStack(spacing: 16) {
-                        PlimailMark()
+                        PlimailMark(size: 104, radius: 26)
                         Text("Plimail")
                             .kerning(-0.28)
                             .plimailFont(28, weight: .semibold)
                         Text("Bienvenue")
-                            .plimailFont(15)
-                            .foregroundStyle(Color.ink2)
+                            .plimailFont(22, weight: .medium)
+                            .foregroundStyle(Color.ink)
                             .multilineTextAlignment(.center)
                     }
-                    .padding(.top, 72)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.top, 24)
+                    .padding(.bottom, 40)
 
                     ErrorText(message: model.errorMessage)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 24)
-
-                    Spacer(minLength: 24)
+                        .padding(.bottom, 16)
 
                     VStack(spacing: 12) {
                         // Pairing with a signed-in computer: the QR holds the server, no address to type.

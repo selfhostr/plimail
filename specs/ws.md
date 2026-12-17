@@ -617,6 +617,21 @@ sending goes through REST. New in the rewrite; the old frontend ignores it.
 
 Source: new (team chat v1, 2026-12-17).
 
+### calendar_reminder
+
+`{ "type": "calendar_reminder", "key", "eventId", "recurrenceId", "summary", "location", "allDay", "start", "end", "at", "url" }`
+
+Who: the reminder pusher of `apps/api` ([api/calendar.md](api/calendar.md#reminder-push)), to the sockets of the
+user open in this process when a reminder of one of their events comes due: a VALARM of the event or the user's
+default reminder (`eventReminderMinutes`). Sent once per reminder (the claim of `calendar_reminder_pushes`); a socket
+that opens later gets nothing, the toasts of the web read `calendar.dueReminders` anyway. The fields are those of a
+`calendar.dueReminders` entry (without `calendarId`) plus `url`, the agenda on the day of the event, its details
+open. The web shows a desktop notification (tag `reminder:<key>`, the one of the service worker's Web Push, so a
+browser with both shows one) when the page is hidden or not focused and the permission is granted, and reads
+`calendar.dueReminders` again. New in the rewrite; the old frontend ignores it.
+
+Source: new (event reminders, 2026-12-17).
+
 ## Scope in V1
 
 | Event                                                                                                                                                    | Emitted by the new backend               | Producer                            |
@@ -631,6 +646,7 @@ Source: new (team chat v1, 2026-12-17).
 | `notification`                                                                                                                                           | yes, when a notification is added        | `apps/api` notifications            |
 | `qr_pairing`                                                                                                                                             | yes, when a QR pairing changes           | `apps/api` QR sign-in routes        |
 | `chat`                                                                                                                                                   | yes, on a chat message, read or change   | `apps/api` chat routes              |
+| `calendar_reminder`                                                                                                                                      | yes, when a reminder comes due           | `apps/api` reminder pusher          |
 
 The contract keeps every event the frontend handles, so a schema exists even for events V1 never
 sends (`WsEventsNotSentInV1` in `ws.ts`).

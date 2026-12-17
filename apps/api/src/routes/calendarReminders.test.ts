@@ -147,6 +147,8 @@ describe('reminders of one event', () => {
     expect(
       (await json(await kit.call('GET', `${path}?recurrenceId=2099-03-02T09:00:00Z`))).reminders,
     ).toEqual([{ kind: 'relative', minutes: 60 }]);
+    // The VALARMs alone, without the default reminder.
+    await kit.call('PATCH', '/api/auth/preferences', { eventReminderMinutes: 0 });
     const due = await json(
       await kit.call('GET', '/api/calendar/reminders/due?from=2099-03-01T00:00:00Z&to=2099-03-04T00:00:00Z'),
     );
@@ -290,6 +292,7 @@ describe('due reminders and the preferred time zone', () => {
         .replace('DTSTART:20990301', 'DTSTART;VALUE=DATE:20990301')
         .replace('DTEND:20990302', 'DTEND;VALUE=DATE:20990302'),
     );
+    await kit.call('PATCH', '/api/auth/preferences', { eventReminderMinutes: 0 });
     const path = '/api/calendar/reminders/due?from=2099-02-28T00:00:00Z&to=2099-03-02T00:00:00Z';
     const at = async (p: string) =>
       (await json(await kit.call('GET', p))).reminders.map((r: { at: string }) => r.at);
@@ -297,5 +300,68 @@ describe('due reminders and the preferred time zone', () => {
     await kit.call('PATCH', '/api/auth/preferences', { calendarTimezone: 'Europe/Zurich' });
     expect(await at(path)).toEqual(['2099-02-28T22:00:00.000Z']);
     expect(await at(`${path}&tz=UTC`)).toEqual(['2099-02-28T23:00:00.000Z']);
+  });
+});
+
+describe('due reminders and the default reminder', () => {
+  const path = '/api/calendar/reminders/due?from=2099-03-01T00:00:00Z&to=2099-03-02T00:00:00Z&tz=UTC';
+  const due = async () =>
+    (await json(await kit.call('GET', path))).reminders.map((r: { summary: string; at: string }) => [
+      r.summary,
+      r.at,
+    ]);
+
+  it('lists every event an hour before by default, VALARM or not, and nothing more once it is off', async () => {
+    kit = await createKit();
+    const cal = await kit.seedCalendar();
+    await kit.seedEvent(cal, 'a.ics', ics({ uid: 'a', summary: 'Plain' }));
+    await kit.seedEvent(
+      cal,
+      'b.ics',
+      ics({
+        uid: 'b',
+        summary: 'Alarmed',
+        start: '20990301T120000Z',
+        end: '20990301T130000Z',
+        extra: alarm('ACTION:DISPLAY', 'TRIGGER:-PT15M'),
+      }),
+    );
+    expect(await due()).toEqual([
+      ['Plain', '2099-03-01T08:00:00.000Z'],
+      ['Alarmed', '2099-03-01T11:00:00.000Z'],
+      ['Alarmed', '2099-03-01T11:45:00.000Z'],
+    ]);
+    await kit.call('PATCH', '/api/auth/preferences', { eventReminderMinutes: 15 });
+    expect(await due()).toEqual([
+      ['Plain', '2099-03-01T08:45:00.000Z'],
+      ['Alarmed', '2099-03-01T11:45:00.000Z'],
+    ]);
+    await kit.call('PATCH', '/api/auth/preferences', { eventReminderMinutes: 0 });
+    expect(await due()).toEqual([['Alarmed', '2099-03-01T11:45:00.000Z']]);
+    expect((await json(await kit.call('GET', '/api/auth/preferences'))).eventReminderMinutes).toBe(0);
+  });
+
+  it('leaves out a cancelled event and one the user declined', async () => {
+    kit = await createKit();
+    const cal = await kit.seedCalendar();
+    await kit.pg.db
+      .insertInto('email_accounts')
+      .values({ user_id: kit.userId, name: 'Ann', email_address: 'ann@example.org', sender_name: 'Ann' })
+      .execute();
+    await kit.seedEvent(cal, 'a.ics', ics({ uid: 'a', summary: 'Cancelled', extra: ['STATUS:CANCELLED'] }));
+    const invite = (uid: string, summary: string, partstat: string) =>
+      ics({
+        uid,
+        summary,
+        organizer: 'boss@example.com',
+        attendees: [{ email: 'Ann@Example.org', partstat }],
+        extra: alarm('ACTION:DISPLAY', 'TRIGGER:-PT15M'),
+      });
+    await kit.seedEvent(cal, 'b.ics', invite('b', 'Declined', 'DECLINED'));
+    await kit.seedEvent(cal, 'c.ics', invite('c', 'Accepted', 'ACCEPTED'));
+    expect(await due()).toEqual([
+      ['Accepted', '2099-03-01T08:00:00.000Z'],
+      ['Accepted', '2099-03-01T08:45:00.000Z'],
+    ]);
   });
 });

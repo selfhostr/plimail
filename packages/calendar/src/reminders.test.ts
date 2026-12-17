@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { REMINDER_REACH_MS, remindersBetween } from './icalEvents.ts';
+import { defaultReminderMs, REMINDER_REACH_MS, remindersBetween } from './icalEvents.ts';
 
 const cal = (...events: string[][]) =>
   `${['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//test//EN', ...events.flat(), 'END:VCALENDAR'].join('\r\n')}\r\n`;
@@ -139,5 +139,107 @@ describe('remindersBetween', () => {
       ),
     ).toHaveLength(1);
     expect(await at(cal(vevent(ONE)), '2099-03-01T00:00:00Z', '2099-03-02T00:00:00Z')).toEqual([]);
+  });
+});
+
+describe('the default reminder', () => {
+  const dflt = async (ics: string, from: string, to: string, minutes: number | null, extra = {}) =>
+    (
+      await remindersBetween(ics, ms(from), ms(to), {
+        floatingTz: 'Europe/Zurich',
+        defaultMinutes: minutes,
+        ...extra,
+      })
+    ).map((r) => r.at);
+
+  it('rings every timed occurrence that many minutes before, without any VALARM', async () => {
+    expect(await dflt(cal(vevent(ONE)), '2099-03-01T00:00:00Z', '2099-03-02T00:00:00Z', 60)).toEqual([
+      '2099-03-01T08:00:00.000Z',
+    ]);
+  });
+
+  it('rings nothing when off (0 or null), as before', async () => {
+    for (const off of [0, null]) {
+      expect(await dflt(cal(vevent(ONE)), '2099-03-01T00:00:00Z', '2099-03-02T00:00:00Z', off)).toEqual([]);
+    }
+  });
+
+  it('adds to the VALARMs, and merges with one due in the same minute', async () => {
+    const ics = cal(vevent(ONE, [['TRIGGER:-PT15M']]));
+    expect(await dflt(ics, '2099-03-01T00:00:00Z', '2099-03-02T00:00:00Z', 60)).toEqual([
+      '2099-03-01T08:00:00.000Z',
+      '2099-03-01T08:45:00.000Z',
+    ]);
+    const same = cal(vevent(ONE, [['TRIGGER:-PT1H']]));
+    expect(await dflt(same, '2099-03-01T00:00:00Z', '2099-03-02T00:00:00Z', 60)).toEqual([
+      '2099-03-01T08:00:00.000Z',
+    ]);
+  });
+
+  it('rings each occurrence of a series, an override at its own time, not an excluded date', async () => {
+    const ics = cal(
+      vevent([
+        'DTSTART;TZID=Europe/Zurich:20990301T100000',
+        'DURATION:PT30M',
+        'RRULE:FREQ=DAILY;COUNT=4',
+        'EXDATE;TZID=Europe/Zurich:20990303T100000',
+      ]),
+      [
+        'BEGIN:VEVENT',
+        'UID:r1',
+        'DTSTAMP:20990101T000000Z',
+        'RECURRENCE-ID;TZID=Europe/Zurich:20990302T100000',
+        'DTSTART;TZID=Europe/Zurich:20990302T140000',
+        'DURATION:PT30M',
+        'SUMMARY:Moved',
+        'END:VEVENT',
+      ],
+    );
+    expect(await dflt(ics, '2099-03-01T00:00:00Z', '2099-03-05T00:00:00Z', 30)).toEqual([
+      '2099-03-01T08:30:00.000Z',
+      '2099-03-02T12:30:00.000Z',
+      '2099-03-04T08:30:00.000Z',
+    ]);
+  });
+
+  it('rings an all-day event at 9:00 in the zone on its day, or whole days before for a day or more', async () => {
+    const ics = cal(vevent(['DTSTART;VALUE=DATE:20990302', 'DTEND;VALUE=DATE:20990303']));
+    expect(await dflt(ics, '2099-02-28T00:00:00Z', '2099-03-03T00:00:00Z', 60)).toEqual([
+      '2099-03-02T08:00:00.000Z',
+    ]);
+    expect(await dflt(ics, '2099-02-28T00:00:00Z', '2099-03-03T00:00:00Z', 1440)).toEqual([
+      '2099-03-01T08:00:00.000Z',
+    ]);
+    // A summer date: 9:00 in Zurich is 7:00 UTC; with no zone, 9:00 UTC.
+    expect(defaultReminderMs({ allDay: true, start: '2099-07-01' }, 60, 'Europe/Zurich')).toBe(
+      ms('2099-07-01T07:00:00Z'),
+    );
+    expect(defaultReminderMs({ allDay: true, start: '2099-03-01' }, 2880, null)).toBe(
+      ms('2099-02-27T09:00:00Z'),
+    );
+  });
+
+  it('rings nothing, VALARM or default, for a cancelled event or one the user declined', async () => {
+    const cancelled = cal(vevent([...ONE, 'STATUS:CANCELLED'], [['TRIGGER:-PT15M']]));
+    expect(await dflt(cancelled, '2099-03-01T00:00:00Z', '2099-03-02T00:00:00Z', 60)).toEqual([]);
+    const declined = cal(
+      vevent(
+        [
+          ...ONE,
+          'ORGANIZER:mailto:boss@example.com',
+          'ATTENDEE;PARTSTAT=DECLINED:mailto:Me@Example.com',
+          'ATTENDEE;PARTSTAT=ACCEPTED:mailto:other@example.com',
+        ],
+        [['TRIGGER:-PT15M'], ['TRIGGER;VALUE=DATE-TIME:20990301T080500Z']],
+      ),
+    );
+    const mine = { myEmails: ['me@example.com'] };
+    expect(await dflt(declined, '2099-03-01T00:00:00Z', '2099-03-02T00:00:00Z', 60, mine)).toEqual([]);
+    // Declined by someone else: it still rings.
+    expect(
+      await dflt(declined, '2099-03-01T00:00:00Z', '2099-03-02T00:00:00Z', 60, {
+        myEmails: ['x@example.com'],
+      }),
+    ).toHaveLength(3);
   });
 });

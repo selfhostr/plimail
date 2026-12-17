@@ -1,7 +1,7 @@
 // push.* (specs/api/push.md): native app installs that get new-mail pushes through the push relay. Every
 // query is scoped by the session user (INV-24). The app's FCM or APNs token never reaches this instance:
 // the app registers with the relay itself and gives us the relay endpoint and its Web Push keys.
-import { pushRoutes } from '@plimail/contract';
+import { PUSH_DEVICE_FEATURES, pushRoutes } from '@plimail/contract';
 import { isXWingPublicKey, PushDeviceStore } from '@plimail/push';
 import type { Context } from 'hono';
 import type { AppDeps, AppEnv } from '../env.ts';
@@ -130,6 +130,10 @@ export function registerPushRoutes(api: Api): void {
         appVersion: body.appVersion,
         locale: body.locale,
         previews: body.previews ?? false,
+        // The ones this instance acts on; a newer app's other names are dropped.
+        features: (body.features ?? []).filter((f) =>
+          (PUSH_DEVICE_FEATURES as readonly string[]).includes(f),
+        ),
       });
       if (!device) {
         refused(c, 'too_many_devices');

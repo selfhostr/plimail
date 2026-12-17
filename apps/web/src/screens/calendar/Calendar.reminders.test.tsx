@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
+import { browserNotifyEnv, setNotifyEnv } from './reminderNotify.ts';
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -255,6 +256,35 @@ describe('reminders coming due', () => {
     expect(within(region).getByRole('heading', { name: 'Point express' })).toBeTruthy();
     expect(region.textContent).toContain('Visio');
     expect(region.textContent).toContain('Commence');
+  });
+
+  it('offers desktop notifications beside a reminder, and asks the browser only on that click', async () => {
+    due();
+    const asked: string[] = [];
+    let permission: NotificationPermission = 'default';
+    setNotifyEnv({
+      supported: () => true,
+      permission: () => permission,
+      requestPermission: async () => {
+        asked.push('ask');
+        permission = 'granted';
+        return permission;
+      },
+      watching: () => true,
+      hideContent: async () => false,
+      show: () => {},
+    });
+    try {
+      const u = user();
+      await renderApp('/mail');
+      const region = await screen.findByRole('region', { name: 'Rappels' });
+      expect(asked).toEqual([]);
+      await u.click(within(region).getByRole('button', { name: 'Activer' }));
+      expect(asked).toEqual(['ask']);
+      await waitFor(() => expect(within(region).queryByRole('button', { name: 'Activer' })).toBeNull());
+    } finally {
+      setNotifyEnv(browserNotifyEnv);
+    }
   });
 
   it('shows nothing before the reminder is due', async () => {

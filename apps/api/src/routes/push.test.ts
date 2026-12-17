@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   createNewMailNotifier,
+  fanOutToDevices,
   MAX_PUSH_DEVICES,
   openXWing,
   PushDeviceStore,
@@ -449,5 +450,51 @@ describe('the X-Wing key of an install (post-quantum layer)', () => {
       });
       expect(JSON.parse(String(relayed[endpoint(2)]))).toMatchObject({ messageId: 'msg-1' });
     });
+  });
+});
+
+describe('push.registerDevice features', () => {
+  it('keeps the known features an install declares, replaced by each registration', async () => {
+    const w = await world();
+    const store = new PushDeviceStore(t.db);
+    const features = async () => (await store.targets(w.ann)).map((d) => d.features);
+    const res = await w.call(
+      'POST',
+      '/api/push/devices',
+      reg({
+        endpoint: endpoint('f1'),
+        features: ['calendar_reminder', 'some_later_push', 'calendar_reminder'],
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await features()).toEqual([['calendar_reminder']]);
+    // An app version that no longer sends it stops getting reminders.
+    await w.call('POST', '/api/push/devices', reg({ endpoint: endpoint('f1') }));
+    expect(await features()).toEqual([[]]);
+    expect((await w.call('POST', '/api/push/devices', reg({ features: ['Bad name'] }))).status).toBe(400);
+  });
+
+  it('a push for a feature reaches only the installs that declared it', async () => {
+    const w = await world();
+    await w.call('POST', '/api/push/devices', reg({ platform: 'ios', endpoint: endpoint('f2') }));
+    await w.call(
+      'POST',
+      '/api/push/devices',
+      reg({ platform: 'ios', endpoint: endpoint('f3'), features: ['calendar_reminder'] }),
+    );
+    const sent: string[] = [];
+    const reached = await fanOutToDevices(
+      {
+        devices: new PushDeviceStore(t.db),
+        send: async (target) => void sent.push(target.endpoint),
+        log: { warn: () => {}, error: () => {} },
+        retry: { delays: [], sleep: async () => {} },
+      },
+      w.ann,
+      () => '{"v":1,"type":"calendar_reminder"}',
+      { feature: 'calendar_reminder' },
+    );
+    expect(reached).toBe(1);
+    expect(sent).toEqual([endpoint('f3')]);
   });
 });

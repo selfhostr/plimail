@@ -1,31 +1,41 @@
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { Button as AriaButton, Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
-import { locale } from '../../i18n/core.ts';
 import { collectDue, type Due, loadSeen, type Seen, saveSeen, visibleNow } from './dueReminders.ts';
 import { tr } from './moreStrings.ts';
 import s from './ReminderToasts.module.css';
+import { notifyEnv } from './reminderNotify.ts';
 import { useReminderSources } from './reminderQueries.ts';
+import { reminderWhen } from './reminderText.ts';
 import { searchFor } from './week.ts';
-import { browserZone, timeLabel, wall } from './zone.ts';
+import { browserZone, wall } from './zone.ts';
 
 const SHOWN = 3;
 const SNOOZES = [5, 15, 60] as const;
 
-function when(d: Due, now: Date): string {
-  const minutes = Math.round((d.start.getTime() - now.getTime()) / 60_000);
-  if (d.allDay)
-    return tr.notice.soon(
-      new Intl.DateTimeFormat(locale(), { weekday: 'long', day: 'numeric', month: 'long' }).format(d.start),
-    );
-  if (minutes > 0)
-    return tr.notice.soon(
-      new Intl.RelativeTimeFormat(locale(), { numeric: 'always' }).format(minutes, 'minute') +
-        ` (${timeLabel(d.start, browserZone())})`,
-    );
-  if (minutes === 0) return tr.notice.now;
-  return tr.notice.started(
-    new Intl.RelativeTimeFormat(locale(), { numeric: 'always' }).format(minutes, 'minute'),
+const when = (d: Due, now: Date) => reminderWhen(d.start, d.allDay, now);
+
+/**
+ * Offered beside a reminder while the browser has not been asked yet: desktop notifications ring for the next ones
+ * when the page is in the background. The browser asks only on this click (never on its own at load).
+ */
+function DesktopOffer() {
+  const env = notifyEnv();
+  const [asked, setAsked] = useState(false);
+  if (asked || !env.supported() || env.permission() !== 'default') return null;
+  return (
+    <div className={s.offer}>
+      <p className={s.where}>{tr.notice.offerDesktop}</p>
+      <AriaButton
+        className={s.button}
+        onPress={() => {
+          setAsked(true);
+          void env.requestPermission().catch(() => 'default');
+        }}
+      >
+        {tr.notice.offerDesktopButton}
+      </AriaButton>
+    </div>
   );
 }
 
@@ -110,6 +120,7 @@ export function ReminderToasts() {
         </article>
       ))}
       {list.length > SHOWN && <p className={s.more}>{`+ ${list.length - SHOWN}`}</p>}
+      <DesktopOffer />
     </section>
   );
 }

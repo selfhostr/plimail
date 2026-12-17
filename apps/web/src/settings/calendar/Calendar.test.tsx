@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { preferencePatches, resetPreferences } from '../../mocks/handlers.ts';
 import { server } from '../../mocks/server.ts';
 import { calendarHandlers, calendarMock, resetCalendarMocks } from '../../mocks/settings/calendar.ts';
+import { browserNotifyEnv, setNotifyEnv } from '../../screens/calendar/reminderNotify.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 // This section's mock server answers before the app-wide one (which other screens share).
@@ -129,5 +130,55 @@ describe('settings calendar', () => {
     await waitFor(() =>
       expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('29 nov. – 5 déc. 2026'),
     );
+  });
+
+  it('writes the default reminder of every event, an hour until chosen, « Aucun » turning it off', async () => {
+    const user = userEvent.setup();
+    await renderApp('/settings/calendar');
+    const select = await screen.findByRole('combobox', { name: 'Rappel par défaut' });
+    expect((select as HTMLSelectElement).value).toBe('60');
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual([
+      'Aucun',
+      '5 minutes avant',
+      '10 minutes avant',
+      '15 minutes avant',
+      '30 minutes avant',
+      '1 heure avant',
+      '2 heures avant',
+      '1 jour avant',
+    ]);
+    await user.selectOptions(select, '15');
+    await user.selectOptions(select, '0');
+    await waitFor(() =>
+      expect(preferencePatches).toEqual([{ eventReminderMinutes: 15 }, { eventReminderMinutes: 0 }]),
+    );
+  });
+
+  it('asks the browser for desktop notifications on a click, and says when it blocks them', async () => {
+    const user = userEvent.setup();
+    let permission: NotificationPermission = 'default';
+    setNotifyEnv({
+      ...browserNotifyEnv,
+      supported: () => true,
+      permission: () => permission,
+      requestPermission: async () => {
+        permission = 'denied';
+        return permission;
+      },
+    });
+    try {
+      await renderApp('/settings/calendar');
+      expect(await screen.findByText('Pas encore autorisées')).toBeTruthy();
+      await user.click(screen.getByRole('button', { name: 'Autoriser' }));
+      expect(await screen.findByText('Bloquées par le navigateur')).toBeTruthy();
+      expect(screen.getByText(/autorisez-les dans les réglages du site/)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Autoriser' })).toBeNull();
+    } finally {
+      setNotifyEnv(browserNotifyEnv);
+    }
   });
 });

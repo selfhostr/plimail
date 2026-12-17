@@ -1,8 +1,10 @@
 import { route } from '@plimail/client';
+import { EVENT_REMINDER_MINUTES } from '@plimail/contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { api } from '../../app/api.ts';
 import { ColorChoice } from '../../screens/calendar/ColorChoice.tsx';
+import { notifyEnv } from '../../screens/calendar/reminderNotify.ts';
 import { hourLabel } from '../../screens/calendar/zone.ts';
 import { Row as ControlRow, Select, Toggle } from '../Controls.tsx';
 import {
@@ -14,6 +16,8 @@ import {
   Group,
   List,
   Loading,
+  Note,
+  PrimaryButton,
   Row,
   RowMenu,
   Status,
@@ -273,11 +277,59 @@ function Display() {
   );
 }
 
+type Desktop = NotificationPermission | 'unsupported';
+
+const desktopState = (): Desktop => {
+  const env = notifyEnv();
+  return env.supported() ? env.permission() : 'unsupported';
+};
+
+/** The default reminder of every event, and whether this browser may show them as desktop notifications. */
+function Reminders() {
+  const prefs = useCalendarPrefs();
+  const save = useSetCalendarPref();
+  const [desktop, setDesktop] = useState<Desktop>(desktopState);
+  return (
+    <Group title={c.remindersTitle}>
+      <ControlRow label={c.defaultReminder} info={c.defaultReminderHint}>
+        {(aria) => (
+          <Select
+            {...aria}
+            value={prefs.eventReminderMinutes}
+            onChange={save.setEventReminder}
+            options={EVENT_REMINDER_MINUTES.map((m) => ({ value: m, label: c.reminderChoices[m] ?? `${m}` }))}
+          />
+        )}
+      </ControlRow>
+      <Row label={c.desktop} info={c.desktopHint}>
+        <Status tone={desktop === 'granted' ? 'ok' : desktop === 'denied' ? 'warn' : 'muted'}>
+          {c.desktopStates[desktop]}
+        </Status>
+        {desktop === 'default' && (
+          <PrimaryButton
+            onPress={() =>
+              void notifyEnv()
+                .requestPermission()
+                .catch(() => 'default' as const)
+                .then(() => setDesktop(desktopState()))
+            }
+          >
+            {c.desktopAllow}
+          </PrimaryButton>
+        )}
+      </Row>
+      {desktop === 'denied' && <Note>{c.desktopDeniedHelp}</Note>}
+      {save.error && <ErrorText>{k.saveError}</ErrorText>}
+    </Group>
+  );
+}
+
 /** Réglages > Agenda. */
 export function CalendarSection() {
   return (
     <Grid>
       <Display />
+      <Reminders />
       <Calendars />
     </Grid>
   );

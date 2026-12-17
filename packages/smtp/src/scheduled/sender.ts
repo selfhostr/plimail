@@ -76,7 +76,7 @@ export type SenderDeps = DeliverDeps & {
   mailer: ScheduledMailer;
   /** `scheduled_changed` to the user's tabs. */
   changed(userId: string, id: string, status: string): void;
-  push(userId: string, payload: PushPayload): Promise<void>;
+  push(userId: string, payload: PushPayload): Promise<unknown>;
   log?: Log;
   maxInFlight?: number;
   sentLookupDelaysMs?: number[];

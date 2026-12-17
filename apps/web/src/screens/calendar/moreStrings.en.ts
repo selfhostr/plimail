@@ -144,6 +144,9 @@ export const tr: Shape<typeof fr> = {
     snoozeFor: { 5: '5 minutes', 15: '15 minutes', 60: '1 hour' },
     dismiss: 'Dismiss',
     dismissOf: (title: string) => `Dismiss the reminder for ${title}`,
+    untitled: 'Untitled',
+    offerDesktop: 'Also get reminders as notifications on this computer',
+    offerDesktopButton: 'Turn on',
   },
 };
 

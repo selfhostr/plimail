@@ -167,6 +167,28 @@ export const WsChat = event('chat', {
   seq: z.string().optional(),
 });
 
+/**
+ * A reminder of an event came due (specs/api/calendar.md#reminder-push): a VALARM of the event or the user's default
+ * (`eventReminderMinutes`). Sent once per reminder, to the sockets open at that moment; the web shows it as a desktop
+ * notification and reads `calendar.dueReminders` again for its toasts. Same fields as a `calendar.dueReminders` entry.
+ */
+export const WsCalendarReminder = event('calendar_reminder', {
+  /** `<eventId>|<recurrenceId or empty>|<minute>`: the key the web closes and snoozes a reminder on. */
+  key: z.string(),
+  eventId: z.string(),
+  recurrenceId: z.string().nullable(),
+  summary: z.string(),
+  location: z.string().nullable(),
+  allDay: z.boolean(),
+  /** UTC ISO, or a plain date (`2026-12-24`) for an all-day event; `end` is exclusive. */
+  start: z.string(),
+  end: z.string(),
+  /** UTC ISO instant the reminder was due. */
+  at: z.string(),
+  /** The agenda on the day of the event, its details open. */
+  url: z.string(),
+});
+
 /** Every event the server pushes, discriminated on `type`. */
 export const WsServerEvent = z.discriminatedUnion('type', [
   WsConnected,
@@ -195,6 +217,7 @@ export const WsServerEvent = z.discriminatedUnion('type', [
   WsNotification,
   WsQrPairing,
   WsChat,
+  WsCalendarReminder,
 ]);
 export type WsServerEvent = z.infer<typeof WsServerEvent>;
 export type WsServerEventType = WsServerEvent['type'];

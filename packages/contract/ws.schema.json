@@ -128,6 +128,64 @@
         "total"
       ]
     },
+    "WsCalendarReminder": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "calendar_reminder"
+        },
+        "key": {
+          "type": "string"
+        },
+        "eventId": {
+          "type": "string"
+        },
+        "recurrenceId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "summary": {
+          "type": "string"
+        },
+        "location": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "allDay": {
+          "type": "boolean"
+        },
+        "start": {
+          "type": "string"
+        },
+        "end": {
+          "type": "string"
+        },
+        "at": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "key",
+        "eventId",
+        "recurrenceId",
+        "summary",
+        "location",
+        "allDay",
+        "start",
+        "end",
+        "at",
+        "url"
+      ]
+    },
     "WsChat": {
       "type": "object",
       "properties": {
@@ -848,6 +906,9 @@
         },
         {
           "$ref": "#/$defs/WsChat"
+        },
+        {
+          "$ref": "#/$defs/WsCalendarReminder"
         }
       ],
       "type": "object",
@@ -879,7 +940,8 @@
           "secure_message_reply": "#/$defs/WsSecureMessageReply",
           "notification": "#/$defs/WsNotification",
           "qr_pairing": "#/$defs/WsQrPairing",
-          "chat": "#/$defs/WsChat"
+          "chat": "#/$defs/WsChat",
+          "calendar_reminder": "#/$defs/WsCalendarReminder"
         }
       }
     },

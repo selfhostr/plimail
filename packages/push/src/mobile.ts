@@ -219,13 +219,18 @@ export async function fanOutToDevices(
   deps: MobileFanoutDeps,
   userId: string,
   bodyOf: (device: PushDeviceTarget) => string,
-  /** `platform`: only the installs of that app; `send`: TTL, urgency and topic of the push. */
-  options: { platform?: MobilePlatform; send?: PushSendOptions } = {},
+  /**
+   * `platform`: only the installs of that app; `feature`: only the installs that declared it (`features` of their
+   * registration); `send`: TTL, urgency and topic of the push.
+   */
+  options: { platform?: MobilePlatform; feature?: string; send?: PushSendOptions } = {},
 ): Promise<number> {
   const { devices, send, log } = deps;
   try {
     const targets = (await devices.targets(userId)).filter(
-      (d) => !options.platform || d.platform === options.platform,
+      (d) =>
+        (!options.platform || d.platform === options.platform) &&
+        (!options.feature || (d.features ?? []).includes(options.feature)),
     );
     if (targets.length === 0) return 0;
     const gone: string[] = [];

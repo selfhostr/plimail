@@ -190,6 +190,7 @@ describe('session routes', () => {
       markReadDelay: '1',
       groupByConversation: false,
       workingHours: { start: 8, end: 18 },
+      eventReminderMinutes: 60,
     });
     const patch = await app.request('/api/auth/preferences', {
       method: 'PATCH',

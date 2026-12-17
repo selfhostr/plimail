@@ -3,8 +3,10 @@
 // events are not replayed.
 import { createWsManager, type WsManager } from '@plimail/client';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useRouter } from '@tanstack/react-router';
+import { useEffect, useRef } from 'react';
 import { closeForEvent } from '../pwa/closeRead.ts';
+import { notifyReminder } from '../screens/calendar/reminderNotify.ts';
 import { isOwnFlagEcho } from '../screens/mail/ownFlags.ts';
 import { soundForEvent } from '../sounds/useSound.ts';
 import { createEventBatcher } from './eventBatch.ts';
@@ -20,6 +22,10 @@ export function wsUrl(location: Pick<Location, 'protocol' | 'host'>, uid?: strin
 /** One socket per signed-in user: a switch to another user closes it and opens the new user's. */
 export function useLiveUpdates(enabled: boolean, userId?: string) {
   const queryClient = useQueryClient();
+  const router = useRouter();
+  // A click on a reminder's notification opens the agenda on its event, through the router (no reload).
+  const open = useRef<(url: string) => void>(() => {});
+  open.current = (url) => void router.navigate({ href: url });
   useEffect(() => {
     if (!enabled) return;
     const sync = syncStoreFor(queryClient);
@@ -32,6 +38,7 @@ export function useLiveUpdates(enabled: boolean, userId?: string) {
     const manager: WsManager = createWsManager({
       url: wsUrl(window.location, userId),
       onEvent: (event) => {
+        if (event.type === 'calendar_reminder') void notifyReminder(event, (url) => open.current(url));
         closeForEvent(event);
         soundForEvent(queryClient, event);
         batcher.push(event);

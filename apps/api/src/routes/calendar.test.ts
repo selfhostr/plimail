@@ -1,5 +1,6 @@
 import { CALENDAR_COLORS } from '@plimail/contract';
 import { encrypt } from '@plimail/core';
+import { sql } from 'kysely';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DAV_PER_USER } from '../addressBooks/davSlots.ts';
 import { createCaldavDiscovery } from '../calendar/discovery.ts';
@@ -549,9 +550,12 @@ describe('due reminders', () => {
   const window = (from: string, to: string, tz?: string) =>
     `/api/calendar/reminders/due?from=${from}&to=${to}${tz ? `&tz=${tz}` : ''}`;
   const alarm = (trigger: string) => ['BEGIN:VALARM', 'ACTION:DISPLAY', trigger, 'END:VALARM'];
+  // The VALARMs alone: the default reminder (60 min unless set) is tested in calendarReminders.test.ts.
+  const alarmsOnly = () => kit.call('PATCH', '/api/auth/preferences', { eventReminderMinutes: 0 });
 
   it('lists the reminders due in the window, series expanded, sorted, with their keys', async () => {
     kit = await createKit();
+    await alarmsOnly();
     const cal = await kit.seedCalendar();
     const one = await kit.seedEvent(
       cal,
@@ -603,6 +607,7 @@ describe('due reminders', () => {
 
   it('finds a reminder days before its event, and starts an all-day event at midnight of tz', async () => {
     kit = await createKit();
+    await alarmsOnly();
     const cal = await kit.seedCalendar();
     await kit.seedEvent(cal, 'a.ics', ics({ uid: 'a', extra: alarm('TRIGGER:-P20D') }));
     await kit.seedEvent(
@@ -625,6 +630,7 @@ describe('due reminders', () => {
 
   it('reads only the user’s events in visible calendars, and skips what it cannot parse', async () => {
     kit = await createKit();
+    await alarmsOnly();
     const a = await kit.seedCalendar({ name: 'A' });
     const hidden = await kit.seedCalendar({ name: 'B', accountId: a.accountId });
     await kit.seedEvent(a, 'a.ics', ics({ uid: 'a', extra: alarm('TRIGGER:-PT15M') }));
@@ -644,7 +650,7 @@ describe('due reminders', () => {
     // Bob has the same event in his own calendar: Ann never sees it, and Bob sees only his.
     const bob = await kit.pg.db
       .insertInto('users')
-      .values({ username: 'bob' })
+      .values({ username: 'bob', preferences: sql`'{"eventReminderMinutes":0}'::jsonb` })
       .returning('id')
       .executeTakeFirstOrThrow();
     kit.deps.users.add(bob.id);

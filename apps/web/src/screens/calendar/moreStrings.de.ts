@@ -145,6 +145,9 @@ export const tr: Shape<typeof fr> = {
     snoozeFor: { 5: '5 Minuten', 15: '15 Minuten', 60: '1 Stunde' },
     dismiss: 'Verwerfen',
     dismissOf: (title: string) => `Erinnerung für ${title} verwerfen`,
+    untitled: 'Ohne Titel',
+    offerDesktop: 'Erinnerungen auch als Mitteilung auf diesem Computer erhalten',
+    offerDesktopButton: 'Einschalten',
   },
 };
 

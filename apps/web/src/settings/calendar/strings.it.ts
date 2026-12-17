@@ -32,4 +32,29 @@ export const c: Shape<typeof fr> = {
   upcomingSource: 'Calendario di «In arrivo»',
   allCalendars: 'Tutti i calendari',
   lastUsed: 'L’ultimo usato',
+  remindersTitle: 'Promemoria',
+  defaultReminder: 'Promemoria predefinito',
+  defaultReminderHint:
+    'Per ogni evento, oltre ai suoi promemoria, sul telefono e sul computer. Un evento di tutto il giorno: alle 9 del giorno stesso, o il giorno prima per «1 giorno».',
+  reminderChoices: {
+    0: 'Nessuno',
+    5: '5 minuti prima',
+    10: '10 minuti prima',
+    15: '15 minuti prima',
+    30: '30 minuti prima',
+    60: '1 ora prima',
+    120: '2 ore prima',
+    1440: '1 giorno prima',
+  },
+  desktop: 'Notifiche su questo computer',
+  desktopHint: 'Quando Plimail è aperto in una scheda, anche in secondo piano.',
+  desktopStates: {
+    granted: 'Consentite',
+    denied: 'Bloccate dal browser',
+    default: 'Non ancora consentite',
+    unsupported: 'Non disponibili in questo browser',
+  },
+  desktopAllow: 'Consenti',
+  desktopDeniedHelp:
+    'Il browser le blocca per questo sito: consentile nelle impostazioni del sito (icona a sinistra dell’indirizzo). I promemoria restano visibili in Plimail.',
 };

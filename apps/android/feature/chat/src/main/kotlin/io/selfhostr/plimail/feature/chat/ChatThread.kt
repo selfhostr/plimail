@@ -89,13 +89,40 @@ fun buildThread(messages: List<ChatMessage>, myId: String?, zone: ZoneId, showNa
 internal fun mergeMessages(current: List<ChatMessage>, incoming: List<ChatMessage>): List<ChatMessage> =
     (current.associateBy { it.id } + incoming.associateBy { it.id }).values.sortedBy { it.order }
 
-/** The conversation's last line, as the list shows it: « Léa : Salut », « Vous : Merci », the first line only. */
-internal fun previewOf(message: ChatMessage, myId: String?, withAuthor: Boolean, you: String): String {
-    val line = message.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
-        .ifEmpty { message.card?.title.orEmpty() }
-    if (!withAuthor) return if (myId != null && message.authorId == myId) "$you : $line" else line
-    val who = if (myId != null && message.authorId == myId) you else message.authorName
-    return "$who : $line"
+/**
+ * The conversation's last line, as the list shows it: « Léa : Salut », « Vous : Merci ». The server's excerpt is plain
+ * text already (`📎 plan.pdf`, `GIF`); a direct message names nobody but the user.
+ */
+internal fun previewOf(last: ChatLastMessage, myId: String?, withAuthor: Boolean, you: String): String {
+    val line = last.excerpt.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+    val mine = myId != null && last.authorId == myId
+    return when {
+        mine -> "$you : $line"
+        withAuthor -> "${last.authorName} : $line"
+        else -> line
+    }
+}
+
+/**
+ * The reactions of a message once the user's [emoji] is put on ([on]) or taken off: the same count the server will
+ * answer, shown at once. An emoji nobody has left disappears; a new one goes last.
+ */
+internal fun applyReaction(reactions: List<ChatReaction>, emoji: String, on: Boolean): List<ChatReaction> {
+    val current = reactions.firstOrNull { it.emoji == emoji }
+    return when {
+        on && current == null -> reactions + ChatReaction(emoji, 1, me = true)
+        on && !current!!.me -> reactions.map { if (it.emoji == emoji) it.copy(count = it.count + 1, me = true) else it }
+        !on && current != null && current.me ->
+            reactions.mapNotNull { if (it.emoji != emoji) it else if (it.count <= 1) null else it.copy(count = it.count - 1, me = false) }
+        else -> reactions
+    }
+}
+
+/** The text a bubble shows: nothing for a message that is only the link of a GIF shown under it. */
+internal fun ChatMessage.shownText(): String {
+    if (gifs.isEmpty()) return text
+    val rest = gifs.fold(text) { acc, g -> acc.replace(g.url, "") }
+    return if (rest.isBlank()) "" else text
 }
 
 /** When a conversation last spoke, as the list says it (the mail list's wording): the hour, « Hier », a weekday, a date. */

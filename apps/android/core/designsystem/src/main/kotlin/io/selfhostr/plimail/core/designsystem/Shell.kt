@@ -100,6 +100,9 @@ class ShellChrome {
 
     /** Agenda's badge: today's events. */
     var todayEvents by mutableIntStateOf(0)
+
+    /** Messagerie's badge: the unread messages of every conversation, as the server counts them. */
+    var chat by mutableIntStateOf(0)
 }
 
 /** The app provides one above the NavHost; previews and tests get a fresh one. */
@@ -218,7 +221,7 @@ fun MainTabBar(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
     val items = listOf(
         Triple(MainTab.Mail, Symbols.Mail to stringResource(R.string.tab_mail), chrome.unread),
         Triple(MainTab.Agenda, Symbols.CalendarToday to stringResource(R.string.tab_agenda), chrome.todayEvents),
-        Triple(MainTab.Chat, Symbols.Chat to stringResource(R.string.tab_chat), 0),
+        Triple(MainTab.Chat, Symbols.Chat to stringResource(R.string.tab_chat), chrome.chat),
     )
     AnimatedVisibility(
         visible = !chrome.scrolledDown,

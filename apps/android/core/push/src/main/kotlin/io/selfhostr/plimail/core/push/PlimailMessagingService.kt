@@ -21,6 +21,9 @@ class PlimailMessagingService : FirebaseMessagingService() {
     @Inject
     lateinit var notifier: NewMailNotifier
 
+    @Inject
+    lateinit var chatNotifier: ChatNotifier
+
     override fun onNewToken(token: String) {
         runBlocking {
             withTimeoutOrNull(TOKEN_TIMEOUT_MS) {
@@ -33,8 +36,8 @@ class PlimailMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         val ciphertext = message.data[CIPHERTEXT_KEY] ?: return
         val keys = registrar.decryptionKeys() ?: return
-        val payload = try {
-            NewMailPayload.parse(WebPush.decrypt(unb64url(ciphertext), keys))
+        val plain = try {
+            WebPush.decrypt(unb64url(ciphertext), keys)
         } catch (e: WebPushException) {
             // Never the payload in the log; keys replaced since the instance encrypted it, most likely.
             Log.w(TAG, "push: undecryptable message (${e.message})")
@@ -43,7 +46,10 @@ class PlimailMessagingService : FirebaseMessagingService() {
             Log.w(TAG, "push: message not base64url")
             null
         } ?: return
-        notifier.show(payload, registrar.preview())
+        // A team chat message, or (as before) new mail; any other type is a later payload this app does not know.
+        ChatMessagePayload.parse(plain)?.let { return chatNotifier.show(it, registrar.preview()) }
+        val mail = NewMailPayload.parse(plain) ?: return
+        notifier.show(mail, registrar.preview())
     }
 
     private companion object {

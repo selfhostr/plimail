@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -56,6 +59,42 @@ import io.selfhostr.plimail.core.designsystem.Space
 import io.selfhostr.plimail.core.designsystem.Symbols
 import io.selfhostr.plimail.core.ui.clockText
 import io.selfhostr.plimail.core.ui.uses24Hour
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.FileProvider
+import io.selfhostr.plimail.core.designsystem.MenuAction
+import io.selfhostr.plimail.core.designsystem.ThemedMenu
+import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -68,32 +107,79 @@ internal interface ChatThreadActions {
     fun send() {}
     fun loadOlder() {}
     fun retry() {}
+    fun dismissNotice() {}
+    fun addFiles(uris: List<String>) {}
+    fun removeAttachment(key: Long) {}
+    fun open(attachment: ChatAttachment) {}
+    fun toggleReaction(messageId: String, emoji: String) {}
+    fun openGifs() {}
+    fun closeGifs() {}
+    fun searchGifs(query: String) {}
+    fun moreGifs() {}
+    fun sendGif(gif: ChatGif) {}
 }
 
 @Composable
 internal fun ChatThreadRoute(onBack: () -> Unit, viewModel: ChatThreadViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     PollWhileStarted(ChatThreadViewModel.POLL_MS, viewModel::sync)
-    ChatThreadScreen(
-        state,
-        object : ChatThreadActions {
-            override fun back() = onBack()
-            override fun onDraft(value: String) = viewModel.onDraft(value)
-            override fun send() = viewModel.send()
-            override fun loadOlder() = viewModel.loadOlder()
-            override fun retry() = viewModel.retry()
-        },
-    )
+    val context = LocalContext.current
+    // A file downloaded for a tap: handed to the app the user picks.
+    LaunchedEffect(state.toOpen) {
+        val downloaded = state.toOpen ?: return@LaunchedEffect
+        viewModel.openHandled(failed = !context.openChatFile(downloaded))
+    }
+    CompositionLocalProvider(LocalChatMedia provides viewModel.media) {
+        ChatThreadScreen(
+            state,
+            object : ChatThreadActions {
+                override fun back() = onBack()
+                override fun onDraft(value: String) = viewModel.onDraft(value)
+                override fun send() = viewModel.send()
+                override fun loadOlder() = viewModel.loadOlder()
+                override fun retry() = viewModel.retry()
+                override fun dismissNotice() = viewModel.dismissNotice()
+                override fun addFiles(uris: List<String>) = viewModel.addFiles(uris)
+                override fun removeAttachment(key: Long) = viewModel.removeAttachment(key)
+                override fun open(attachment: ChatAttachment) = viewModel.open(attachment)
+                override fun toggleReaction(messageId: String, emoji: String) = viewModel.toggleReaction(messageId, emoji)
+                override fun openGifs() = viewModel.openGifs()
+                override fun closeGifs() = viewModel.closeGifs()
+                override fun searchGifs(query: String) = viewModel.searchGifs(query)
+                override fun moreGifs() = viewModel.moreGifs()
+                override fun sendGif(gif: ChatGif) = viewModel.sendGif(gif)
+            },
+        )
+    }
+}
+
+/** Hands the downloaded file to the app the user picks, read only, through the FileProvider of the mail reader (its `attachments/` cache). */
+private fun Context.openChatFile(downloaded: DownloadedFile): Boolean = try {
+    val uri = FileProvider.getUriForFile(this, "$packageName.attachments", downloaded.file)
+    val mime = downloaded.mime.substringBefore(';').trim().lowercase().ifEmpty { "application/octet-stream" }
+    val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    startActivity(Intent.createChooser(view, downloaded.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    true
+} catch (_: ActivityNotFoundException) {
+    false
+} catch (_: IllegalArgumentException) {
+    false
 }
 
 /**
  * A conversation (iOS `ChatThreadView`): the newest message at the bottom, one author's consecutive messages as a
- * run of touching bubbles with the name above the first and the time under the last, the composer under it. Reading
- * up to the top loads older messages.
+ * run of touching bubbles with the name above the first and the time under the last, the composer under it. Pictures
+ * and GIFs show in the bubble (a tap opens a picture full screen), other files are cards (a tap opens them), the
+ * reactions sit under the bubble (a tap adds or removes the user's own) and a long press offers the emoji. Reading up
+ * to the top loads older messages.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ChatThreadScreen(state: ChatThreadUiState, actions: ChatThreadActions) {
     val colors = PlimailTheme.colors
+    var reacting by remember { mutableStateOf<String?>(null) }
+    var picking by remember { mutableStateOf<String?>(null) }
+    var viewing by remember { mutableStateOf<String?>(null) }
     Surface(Modifier.fillMaxSize(), color = colors.canvas) {
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
             ThreadBar(state, actions)
@@ -105,7 +191,7 @@ internal fun ChatThreadScreen(state: ChatThreadUiState, actions: ChatThreadActio
                         CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp, color = colors.ink2)
                     }
                     state.empty -> ChatEmpty(stringResource(R.string.chat_no_message), null)
-                    else -> MessageList(state, actions)
+                    else -> MessageList(state, actions, onReact = { reacting = it }, onView = { viewing = it })
                 }
             }
             state.notice?.let { ChatNotice(stringResource(it.message)) }
@@ -113,6 +199,24 @@ internal fun ChatThreadScreen(state: ChatThreadUiState, actions: ChatThreadActio
             Composer(state, actions)
         }
     }
+    reacting?.let { id ->
+        val message = state.messages.firstOrNull { it.id == id }
+        if (message == null) {
+            reacting = null
+        } else {
+            ReactionSheet(
+                message = message,
+                onPick = { emoji -> reacting = null; actions.toggleReaction(id, emoji) },
+                onMore = { reacting = null; picking = id },
+                onDismiss = { reacting = null },
+            )
+        }
+    }
+    picking?.let { id ->
+        EmojiSheet(onPick = { emoji -> picking = null; actions.toggleReaction(id, emoji) }, onDismiss = { picking = null })
+    }
+    state.gif?.let { GifSheet(it, actions) }
+    viewing?.let { path -> FullImage(path) { viewing = null } }
 }
 
 @Composable
@@ -126,7 +230,13 @@ private fun ThreadBar(state: ChatThreadUiState, actions: ChatThreadActions) {
                     .testTag("chatBackButton"),
                 contentAlignment = Alignment.Center,
             ) { Icon(Symbols.ArrowBack, contentDescription = null, tint = colors.ink, modifier = Modifier.size(24.dp)) }
-            ChatAvatar(if (state.direct) initialOf(state.title) else "#", size = 36, background = if (state.direct) colors.selected else colors.lineStrong)
+            ChatAvatar(
+                if (state.direct) initialOf(state.title) else "#",
+                size = 36,
+                background = if (state.direct) colors.selected else colors.lineStrong,
+                photoPath = state.peerId?.let { state.photos[it] },
+                status = state.peerId?.let { state.presence[it] },
+            )
             Text(
                 state.title,
                 style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
@@ -141,7 +251,7 @@ private fun ThreadBar(state: ChatThreadUiState, actions: ChatThreadActions) {
 }
 
 @Composable
-private fun MessageList(state: ChatThreadUiState, actions: ChatThreadActions) {
+private fun MessageList(state: ChatThreadUiState, actions: ChatThreadActions, onReact: (String) -> Unit, onView: (String) -> Unit) {
     val zone = remember { ZoneId.systemDefault() }
     val items = remember(state.messages, state.myId, state.direct) { buildThread(state.messages, state.myId, zone, showNames = !state.direct) }
     // Newest first, drawn bottom-up: the newest message sits at the bottom edge, and a keyboard or a new message
@@ -169,7 +279,7 @@ private fun MessageList(state: ChatThreadUiState, actions: ChatThreadActions) {
         items(reversed, key = { it.key }) { item ->
             when (item) {
                 is ThreadItem.Day -> DayHeader(item.date, today)
-                is ThreadItem.Bubble -> BubbleRow(item)
+                is ThreadItem.Bubble -> BubbleRow(item, state, actions, onReact, onView)
             }
         }
         if (state.loadingMore) {
@@ -199,8 +309,12 @@ private fun DayHeader(date: LocalDate, today: LocalDate) {
     }
 }
 
+/** Width of a picture or a GIF in a bubble. */
+private val MEDIA_WIDTH = 240.dp
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BubbleRow(item: ThreadItem.Bubble) {
+private fun BubbleRow(item: ThreadItem.Bubble, state: ChatThreadUiState, actions: ChatThreadActions, onReact: (String) -> Unit, onView: (String) -> Unit) {
     val colors = PlimailTheme.colors
     val h24 = uses24Hour()
     val message = item.message
@@ -212,35 +326,312 @@ private fun BubbleRow(item: ThreadItem.Bubble) {
     } else {
         RoundedCornerShape(if (item.joinsPrevious) small else big, big, big, if (item.joinsNext) small else big)
     }
-    Column(
+    val text = message.shownText()
+    val react = stringResource(R.string.chat_react)
+    Row(
         Modifier.fillMaxWidth().padding(top = if (item.joinsPrevious) 2.dp else 10.dp),
-        horizontalAlignment = if (item.mine) Alignment.End else Alignment.Start,
+        horizontalArrangement = if (item.mine) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.Bottom,
     ) {
-        if (item.showAuthor) {
-            Text(
-                message.authorName,
-                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-                color = colors.ink2,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 12.dp, bottom = 3.dp),
-            )
+        if (!item.mine) {
+            // Others' messages: their photo (or initial) beside the last bubble of a run, the room kept on the others.
+            Box(Modifier.width(32.dp).padding(end = 6.dp)) {
+                if (item.showTime) {
+                    ChatAvatar(initialOf(message.authorName), size = 26, photoPath = message.authorId?.let { state.photos[it] })
+                }
+            }
         }
-        Column(
-            Modifier.widthIn(max = 300.dp).clip(shape).background(if (item.mine) colors.primary else colors.surface2)
-                .padding(horizontal = 14.dp, vertical = 9.dp),
+        Column(horizontalAlignment = if (item.mine) Alignment.End else Alignment.Start) {
+            if (item.showAuthor) {
+                Text(
+                    message.authorName,
+                    style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                    color = colors.ink2,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 12.dp, bottom = 3.dp),
+                )
+            }
+            Column(
+                Modifier.widthIn(max = 300.dp).clip(shape).background(if (item.mine) colors.primary else colors.surface2)
+                    .combinedClickable(onClick = {}, onLongClick = { onReact(message.id) })
+                    .semantics { customActions = listOf(CustomAccessibilityAction(react) { onReact(message.id); true }) },
+            ) {
+                val ink = if (item.mine) colors.onPrimary else colors.ink
+                message.attachments.forEach { attachment ->
+                    if (attachment.inline) {
+                        InlinePicture(attachment, onView)
+                    } else {
+                        FileCard(attachment, ink, opening = state.opening == attachment.id) { actions.open(attachment) }
+                    }
+                }
+                message.gifs.forEach { gif -> GifPicture(gif, onView) }
+                if (text.isNotEmpty() || message.card != null) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
+                        if (text.isNotEmpty()) Text(text, style = TextStyle(fontSize = 16.sp, lineHeight = 21.sp), color = ink)
+                        message.card?.let { CardBody(it, ink) }
+                    }
+                }
+            }
+            if (message.reactions.isNotEmpty()) {
+                ReactionChips(message, item.mine) { emoji -> actions.toggleReaction(message.id, emoji) }
+            }
+            if (item.showTime && item.time != null) {
+                Text(
+                    clockText(item.time, h24),
+                    style = TextStyle(fontSize = 11.sp),
+                    color = colors.ink3,
+                    modifier = Modifier.padding(top = 3.dp, start = 12.dp, end = 12.dp),
+                )
+            }
+        }
+    }
+}
+
+/** A PNG, JPEG, GIF or WebP of a message, at its own proportions; a tap opens it full screen. */
+@Composable
+private fun InlinePicture(attachment: ChatAttachment, onView: (String) -> Unit) {
+    val colors = PlimailTheme.colors
+    val ratio = if (attachment.width != null && attachment.height != null) attachment.width.toFloat() / attachment.height else 4f / 3f
+    val description = stringResource(R.string.chat_image, attachment.filename)
+    ChatImage(
+        attachment.url,
+        Modifier.width(MEDIA_WIDTH).aspectRatio(ratio.coerceIn(0.5f, 2.2f)).background(colors.surfaceRaised)
+            .clickable(role = Role.Image, onClickLabel = description) { onView(attachment.url) }.testTag("picture-${attachment.id}"),
+        animate = true,
+        contentDescription = description,
+    )
+}
+
+/** A GIF link of the text, shown from the server's proxy. */
+@Composable
+private fun GifPicture(gif: ChatGifLink, onView: (String) -> Unit) {
+    val colors = PlimailTheme.colors
+    val description = stringResource(R.string.chat_gif)
+    ChatImage(
+        gif.src,
+        Modifier.width(MEDIA_WIDTH).aspectRatio(4f / 3f).background(colors.surfaceRaised)
+            .clickable(role = Role.Image, onClickLabel = description) { onView(gif.src) }.testTag("gif"),
+        contentScale = ContentScale.Fit,
+        animate = true,
+        contentDescription = description,
+    )
+}
+
+/** Any other file: its name and size on a card; a tap downloads it and offers it to the apps that can open it. */
+@Composable
+private fun FileCard(attachment: ChatAttachment, ink: androidx.compose.ui.graphics.Color, opening: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.width(MEDIA_WIDTH).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp).testTag("file-${attachment.id}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.size(36.dp).clip(CircleShape).background(ink.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+            if (opening) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = ink)
+            } else {
+                Icon(Symbols.AttachFile, contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(attachment.filename, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium), color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(sizeText(attachment.size), style = TextStyle(fontSize = 12.sp), color = ink.copy(alpha = 0.7f))
+        }
+    }
+}
+
+/** 1,2 Mo, 340 Ko, 12 o: the size as the mail's attachments say it. */
+internal fun sizeText(bytes: Long): String = when {
+    bytes >= 1_000_000 -> String.format(Locale.FRENCH, "%.1f Mo", bytes / 1_000_000.0)
+    bytes >= 1_000 -> String.format(Locale.FRENCH, "%d Ko", (bytes / 1_000.0).toLong().coerceAtLeast(1))
+    else -> "$bytes o"
+}
+
+/** The emoji on a message, each with its count: a tap adds the user's own or takes it off. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReactionChips(message: ChatMessage, mine: Boolean, onToggle: (String) -> Unit) {
+    val colors = PlimailTheme.colors
+    FlowRow(
+        Modifier.widthIn(max = 300.dp).padding(top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp, if (mine) Alignment.End else Alignment.Start),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        message.reactions.forEach { r ->
+            val description = stringResource(R.string.chat_reaction_description, r.emoji, r.count)
+            Row(
+                Modifier.heightIn(min = 30.dp).clip(RoundedCornerShape(15.dp))
+                    .background(if (r.me) colors.selected else colors.surface2)
+                    .border(1.dp, if (r.me) colors.info else colors.line, RoundedCornerShape(15.dp))
+                    .selectable(selected = r.me, role = Role.Button) { onToggle(r.emoji) }
+                    .semantics { contentDescription = description }
+                    .padding(horizontal = 9.dp).testTag("reaction-${r.emoji}"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(r.emoji, style = TextStyle(fontSize = 14.sp))
+                Text(r.count.toString(), style = TextStyle(fontSize = 13.sp, fontWeight = if (r.me) FontWeight.SemiBold else FontWeight.Normal), color = if (r.me) colors.ink else colors.ink2)
+            }
+        }
+    }
+}
+
+/** The six emoji of a long press, then « + » for the rest; the ones the user put are marked. */
+internal val QUICK_EMOJI = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReactionSheet(message: ChatMessage, onPick: (String) -> Unit, onMore: () -> Unit, onDismiss: () -> Unit) {
+    val colors = PlimailTheme.colors
+    val clipboard = LocalClipboardManager.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.surfaceRaised,
+    ) {
+        Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp).testTag("reactionSheet")) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                QUICK_EMOJI.forEach { emoji ->
+                    val mine = message.reactions.any { it.emoji == emoji && it.me }
+                    Box(
+                        Modifier.size(Size.touch).clip(CircleShape).background(if (mine) colors.selected else androidx.compose.ui.graphics.Color.Transparent)
+                            .clickable(role = Role.Button) { onPick(emoji) }.semantics { contentDescription = emoji }.testTag("quick-$emoji"),
+                        contentAlignment = Alignment.Center,
+                    ) { Text(emoji, style = TextStyle(fontSize = 26.sp)) }
+                }
+                val more = stringResource(R.string.chat_react_more)
+                Box(
+                    Modifier.size(Size.touch).clip(CircleShape).background(colors.surface2).clickable(role = Role.Button, onClick = onMore)
+                        .semantics { contentDescription = more }.testTag("moreEmoji"),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Symbols.Add, contentDescription = null, tint = colors.ink, modifier = Modifier.size(22.dp)) }
+            }
+            if (message.text.isNotBlank()) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = Size.touch).clickable(role = Role.Button) { clipboard.setText(AnnotatedString(message.text)); onDismiss() }
+                        .padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(Symbols.ContentCopy, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(20.dp))
+                    Text(stringResource(R.string.chat_copy), style = TextStyle(fontSize = 15.sp), color = colors.ink)
+                }
+            }
+        }
+    }
+}
+
+/** The rest of the emoji: a grid of the common ones, enough to react without a picker library. */
+internal val MORE_EMOJI = (
+    "😀 😃 😄 😁 😆 😅 🤣 😂 🙂 😉 😊 😇 🥰 😍 🤩 😘 😋 😛 😜 🤪 🤗 🤔 🤨 😐 😑 😶 🙄 😏 😬 😌 😔 😴 🤒 🤕 🥳 😎 🤓 😕 😟 🙁 😮 😲 😳 🥺 😢 😭 😱 😖 😞 😤 😡 😠 🤯 " +
+        "👍 👎 👏 🙌 👐 🤝 🙏 💪 👌 ✌️ 🤞 🤟 🤘 👈 👉 👆 👇 ✋ 👋 " +
+        "❤️ 🧡 💛 💚 💙 💜 🖤 💔 💕 💯 ✨ 🔥 ⭐ 🎉 🎊 🎁 🏆 ✅ ❌ ⚠️ ❓ ❗ 👀 💡 📌 📎 ☕ 🍕 🍺 🚀"
+    ).split(' ')
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EmojiSheet(onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    val colors = PlimailTheme.colors
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.surfaceRaised,
+    ) {
+        Text(
+            stringResource(R.string.chat_emoji_title),
+            style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
+            color = colors.ink,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp).semantics { heading() },
+        )
+        LazyVerticalGrid(
+            GridCells.Adaptive(48.dp),
+            Modifier.fillMaxWidth().heightIn(max = 420.dp).navigationBarsPadding().testTag("emojiGrid"),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         ) {
-            val ink = if (item.mine) colors.onPrimary else colors.ink
-            if (message.text.isNotEmpty()) Text(message.text, style = TextStyle(fontSize = 16.sp, lineHeight = 21.sp), color = ink)
-            message.card?.let { CardBody(it, ink) }
+            gridItems(MORE_EMOJI) { emoji ->
+                Box(
+                    Modifier.size(Size.touch).clickable(role = Role.Button) { onPick(emoji) }.semantics { contentDescription = emoji },
+                    contentAlignment = Alignment.Center,
+                ) { Text(emoji, style = TextStyle(fontSize = 26.sp)) }
+            }
         }
-        if (item.showTime && item.time != null) {
+    }
+}
+
+/** « GIF »: a search field and a grid of results (the trending ones at first), a tap sends the GIF. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GifSheet(gif: GifUiState, actions: ChatThreadActions) {
+    val colors = PlimailTheme.colors
+    var query by remember { mutableStateOf(gif.query) }
+    // The search runs once the typing pauses; the first read (the trending GIFs) is the view model's own.
+    LaunchedEffect(query) {
+        if (query != gif.query) {
+            kotlinx.coroutines.delay(350)
+            actions.searchGifs(query)
+        }
+    }
+    ModalBottomSheet(
+        onDismissRequest = actions::closeGifs,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.surfaceRaised,
+    ) {
+        Column(Modifier.fillMaxWidth().heightIn(min = 320.dp, max = 560.dp).navigationBarsPadding().testTag("gifSheet")) {
+            SearchField(query, stringResource(R.string.chat_gif_search), "gifSearch") { query = it }
+            Box(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)) {
+                when {
+                    gif.error != null && gif.gifs.isEmpty() -> ChatEmpty(stringResource(gif.error.message), Symbols.Warning, retry = { actions.searchGifs(query) })
+                    gif.loading && gif.gifs.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp, color = colors.ink2)
+                    }
+                    gif.gifs.isEmpty() -> ChatEmpty(stringResource(R.string.chat_gif_none), Symbols.Search)
+                    else -> {
+                        val grid = rememberLazyGridState()
+                        LazyVerticalGrid(
+                            GridCells.Fixed(2),
+                            Modifier.fillMaxSize(),
+                            state = grid,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            gridItems(gif.gifs, key = { it.id }) { item ->
+                                val ratio = (item.width.toFloat() / item.height).coerceIn(0.7f, 2f)
+                                ChatImage(
+                                    item.previewSrc,
+                                    Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(10.dp)).background(colors.surface2)
+                                        .clickable(role = Role.Button, onClickLabel = item.title.ifBlank { null }) { actions.sendGif(item) },
+                                    maxPx = 320,
+                                    contentDescription = item.title.ifBlank { null },
+                                )
+                                if (item == gif.gifs.last()) LaunchedEffect(gif.gifs.size) { actions.moreGifs() }
+                            }
+                        }
+                    }
+                }
+            }
             Text(
-                clockText(item.time, h24),
-                style = TextStyle(fontSize = 11.sp),
+                stringResource(R.string.chat_gif_powered),
+                style = TextStyle(fontSize = 12.sp),
                 color = colors.ink3,
-                modifier = Modifier.padding(top = 3.dp, start = 12.dp, end = 12.dp),
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             )
+        }
+    }
+}
+
+/** A picture or GIF over the whole screen; a tap, or back, closes it. */
+@Composable
+private fun FullImage(path: String, onClose: () -> Unit) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).clickable(onClick = onClose).testTag("fullImage"), contentAlignment = Alignment.Center) {
+            ChatImage(path, Modifier.fillMaxSize(), contentScale = ContentScale.Fit, animate = true, maxPx = 2048)
+            val close = stringResource(R.string.chat_close)
+            Box(
+                Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp).size(Size.touch).clickable(role = Role.Button, onClick = onClose)
+                    .semantics { contentDescription = close },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Symbols.Close, contentDescription = null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(24.dp)) }
         }
     }
 }
@@ -274,16 +665,56 @@ private fun CardBody(card: ChatCard, ink: androidx.compose.ui.graphics.Color) {
 @Composable
 private fun Composer(state: ChatThreadUiState, actions: ChatThreadActions) {
     val colors = PlimailTheme.colors
+    var attach by remember { mutableStateOf(false) }
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(ChatThreadUiState.ATTACHMENTS_MAX)) { uris ->
+        if (uris.isNotEmpty()) actions.addFiles(uris.map { it.toString() })
+    }
+    val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) actions.addFiles(uris.map { it.toString() })
+    }
     Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
         RowDivider()
+        if (state.attachments.isNotEmpty()) PendingStrip(state.attachments, actions)
         Row(
-            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            val attachLabel = stringResource(R.string.chat_attach)
+            Box {
+                Box(
+                    Modifier.size(Size.touch).clip(CircleShape).clickable(role = Role.Button, onClickLabel = attachLabel) { attach = true }
+                        .semantics { contentDescription = attachLabel }.testTag("attachButton"),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Symbols.AttachFile, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(22.dp)) }
+                ThemedMenu(
+                    expanded = attach,
+                    onDismiss = { attach = false },
+                    sections = listOf(
+                        listOf(
+                            MenuAction(stringResource(R.string.chat_attach_photo), Symbols.Image) {
+                                photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                            MenuAction(stringResource(R.string.chat_attach_file), Symbols.Folder) { documents.launch(arrayOf("*/*")) },
+                        ),
+                    ),
+                )
+            }
+            if (state.features.gifs) {
+                val gifLabel = stringResource(R.string.chat_gif)
+                Box(
+                    Modifier.size(Size.touch).clip(CircleShape).clickable(role = Role.Button, onClick = actions::openGifs)
+                        .semantics { contentDescription = gifLabel }.testTag("gifButton"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.border(1.5.dp, colors.ink2, RoundedCornerShape(6.dp)).padding(horizontal = 5.dp, vertical = 2.dp)) {
+                        Text("GIF", style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold), color = colors.ink2)
+                    }
+                }
+            }
             val hint = stringResource(R.string.chat_compose_hint)
             Box(
-                Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp)).background(colors.surface2)
+                Modifier.weight(1f).padding(start = 4.dp, end = 4.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp)).background(colors.surface2)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
@@ -311,6 +742,57 @@ private fun Composer(state: ChatThreadUiState, actions: ChatThreadActions) {
                 } else {
                     Icon(Symbols.ArrowUpward, contentDescription = null, tint = if (enabled) colors.onPrimary else colors.ink3, modifier = Modifier.size(22.dp))
                 }
+            }
+        }
+    }
+}
+
+/** The files picked for the next message, each with its progress and a cross to take it off. */
+@Composable
+private fun PendingStrip(attachments: List<PendingAttachment>, actions: ChatThreadActions) {
+    val colors = PlimailTheme.colors
+    LazyRow(
+        Modifier.fillMaxWidth().padding(top = 8.dp).testTag("pending"),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(attachments, key = { it.key }) { a ->
+            val remove = stringResource(R.string.chat_attach_remove)
+            Box(Modifier.size(width = if (a.isImage) 76.dp else 150.dp, height = 76.dp).padding(top = 6.dp, end = 6.dp)) {
+                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(colors.surface2), contentAlignment = Alignment.Center) {
+                    if (a.isImage) {
+                        ChatImage(a.uri, Modifier.fillMaxSize(), local = true, maxPx = 256, contentDescription = a.name)
+                    } else {
+                        Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Symbols.AttachFile, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(20.dp))
+                            Column {
+                                Text(a.name, style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium), color = colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(sizeText(a.size), style = TextStyle(fontSize = 11.sp), color = colors.ink2)
+                            }
+                        }
+                    }
+                    if (a.uploading) {
+                        val label = stringResource(R.string.chat_attach_uploading)
+                        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.35f)).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+                            if (a.progress > 0f) {
+                                CircularProgressIndicator(progress = { a.progress }, modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp, color = androidx.compose.ui.graphics.Color.White)
+                            } else {
+                                CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.5.dp, color = androidx.compose.ui.graphics.Color.White)
+                            }
+                        }
+                    }
+                    if (a.failed) {
+                        val label = stringResource(R.string.chat_attach_failed)
+                        Box(Modifier.fillMaxSize().background(colors.surface2.copy(alpha = 0.8f)).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+                            Icon(Symbols.Warning, contentDescription = null, tint = colors.warningInk, modifier = Modifier.size(24.dp))
+                        }
+                    }
+                }
+                Box(
+                    Modifier.align(Alignment.TopEnd).size(22.dp).clip(CircleShape).background(colors.ink).clickable(role = Role.Button) { actions.removeAttachment(a.key) }
+                        .semantics { contentDescription = remove }.testTag("removeAttachment-${a.key}"),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Symbols.Close, contentDescription = null, tint = colors.canvas, modifier = Modifier.size(14.dp)) }
             }
         }
     }

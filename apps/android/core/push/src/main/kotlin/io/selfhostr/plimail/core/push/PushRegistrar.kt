@@ -1,9 +1,6 @@
 package io.selfhostr.plimail.core.push
 
 import io.selfhostr.plimail.api.endpoints.PushApi
-import io.selfhostr.plimail.api.models.MobilePlatform
-import io.selfhostr.plimail.api.models.RegisterPushDeviceBody
-import io.selfhostr.plimail.api.models.RegisterPushDeviceBodyKeys
 import io.selfhostr.plimail.core.network.ApiException
 import io.selfhostr.plimail.core.network.CurrentServer
 import io.selfhostr.plimail.core.network.bodyOrThrow
@@ -70,6 +67,7 @@ class PushNotConfiguredException : Exception("Native push is not configured on t
 @Singleton
 class PushRegistrar @Inject constructor(
     private val api: PushApi,
+    private val devices: PushDeviceApi,
     private val relay: PushRelayClient,
     private val store: PushStore,
     private val fcm: FcmTokens,
@@ -177,14 +175,15 @@ class PushRegistrar @Inject constructor(
         val keys = state.keys()
         val onRelay = relay.register(relayUrl, token, vapid)
         val device = try {
-            api.pushRegisterDevice(
-                RegisterPushDeviceBody(
-                    platform = MobilePlatform.ANDROID,
+            devices.register(
+                RegisterDeviceBody(
+                    platform = "android",
                     endpoint = onRelay.endpoint,
-                    propertyKeys = RegisterPushDeviceBodyKeys(p256dh = keys.p256dh, auth = keys.authSecret),
+                    keys = RegisterDeviceKeys(p256dh = keys.p256dh, auth = keys.authSecret),
                     appVersion = app.version,
                     locale = app.locale,
                     previews = state.previews,
+                    features = PUSH_FEATURES,
                 ),
             ).bodyOrThrow().device
         } catch (e: Exception) {

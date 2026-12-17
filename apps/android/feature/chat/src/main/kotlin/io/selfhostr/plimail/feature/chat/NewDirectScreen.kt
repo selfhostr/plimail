@@ -24,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -64,15 +65,17 @@ internal fun NewDirectRoute(onClose: () -> Unit, onOpened: (ChatConversation) ->
         viewModel.openedHandled()
         onOpened(conversation)
     }
-    NewDirectScreen(
-        state,
-        object : NewDirectActions {
-            override fun close() = onClose()
-            override fun onQuery(value: String) = viewModel.onQuery(value)
-            override fun open(member: ChatMember) = viewModel.open(member)
-            override fun retry() = viewModel.retry()
-        },
-    )
+    CompositionLocalProvider(LocalChatMedia provides viewModel.media) {
+        NewDirectScreen(
+            state,
+            object : NewDirectActions {
+                override fun close() = onClose()
+                override fun onQuery(value: String) = viewModel.onQuery(value)
+                override fun open(member: ChatMember) = viewModel.open(member)
+                override fun retry() = viewModel.retry()
+            },
+        )
+    }
 }
 
 /** « Nouveau message » (iOS `NewDirectView`): the people of the organisation, a field to narrow them, a tap opens the conversation. */
@@ -95,27 +98,7 @@ internal fun NewDirectScreen(state: NewDirectUiState, actions: NewDirectActions)
                     modifier = Modifier.padding(start = Space.s6).semantics { heading() },
                 )
             }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(48.dp).clip(RoundedCornerShape(24.dp)).background(colors.surface2),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                    Icon(Symbols.Search, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(22.dp))
-                }
-                val prompt = stringResource(R.string.chat_new_search)
-                Box(Modifier.weight(1f).padding(end = 16.dp), contentAlignment = Alignment.CenterStart) {
-                    if (state.query.isEmpty()) Text(prompt, style = TextStyle(fontSize = 16.sp), color = colors.ink2, maxLines = 1)
-                    BasicTextField(
-                        value = state.query,
-                        onValueChange = actions::onQuery,
-                        singleLine = true,
-                        textStyle = TextStyle(fontSize = 16.sp, color = colors.ink),
-                        cursorBrush = SolidColor(colors.ink),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
-                        modifier = Modifier.fillMaxWidth().testTag("newChatSearch").semantics { contentDescription = prompt },
-                    )
-                }
-            }
+            SearchField(state.query, stringResource(R.string.chat_new_search), "newChatSearch", actions::onQuery)
             Box(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)) {
                 when {
                     state.error != null && state.people.isEmpty() ->
@@ -127,7 +110,7 @@ internal fun NewDirectScreen(state: NewDirectUiState, actions: NewDirectActions)
                     state.shown.isEmpty() -> ChatEmpty(stringResource(R.string.chat_new_no_match), Symbols.Search)
                     else -> LazyColumn(Modifier.fillMaxSize()) {
                         val shown = state.shown
-                        items(shown, key = { it.id }) { member -> PersonRow(member, state.opening == member.id, last = member == shown.last()) { actions.open(member) } }
+                        items(shown, key = { it.id }) { member -> PersonRow(member, state.opening == member.id, last = member == shown.last(), state.photos[member.id], state.presence[member.id]) { actions.open(member) } }
                     }
                 }
                 state.error?.takeIf { state.people.isNotEmpty() }?.let { ChatNotice(stringResource(it.message), Modifier.align(Alignment.BottomCenter)) }
@@ -137,14 +120,14 @@ internal fun NewDirectScreen(state: NewDirectUiState, actions: NewDirectActions)
 }
 
 @Composable
-private fun PersonRow(member: ChatMember, opening: Boolean, last: Boolean, onClick: () -> Unit) {
+private fun PersonRow(member: ChatMember, opening: Boolean, last: Boolean, photo: String?, status: ChatStatus?, onClick: () -> Unit) {
     val colors = PlimailTheme.colors
     Row(
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(start = 16.dp, end = 20.dp).testTag("person-${member.id}"),
         horizontalArrangement = Arrangement.spacedBy(Space.s6),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ChatAvatar(initialOf(member.label), size = 40)
+        ChatAvatar(initialOf(member.label), size = 40, photoPath = photo, status = status)
         Box(Modifier.weight(1f).heightIn(min = 60.dp), contentAlignment = Alignment.CenterStart) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 Column(Modifier.weight(1f)) {

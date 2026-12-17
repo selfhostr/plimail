@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,7 +28,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -59,13 +65,56 @@ internal fun PollWhileStarted(intervalMs: Long, tick: () -> Unit) {
     }
 }
 
-/** The round initial of a person or a team (a `#` for a team), on the greys of the contacts list. */
+/**
+ * The round avatar of a person or a team (a `#` for a team): their chat photo when they have one, else the initial on
+ * the greys of the contacts list, and over its corner the dot of their [status] (none for a team).
+ */
 @Composable
-internal fun ChatAvatar(initial: String, size: Int, background: Color = PlimailTheme.colors.selected) {
-    Box(Modifier.size(size.dp).clip(CircleShape).background(background), contentAlignment = Alignment.Center) {
-        Text(initial, style = TextStyle(fontSize = (size * 0.38f).sp, fontWeight = FontWeight.SemiBold), color = PlimailTheme.colors.ink)
+internal fun ChatAvatar(
+    initial: String,
+    size: Int,
+    background: Color = PlimailTheme.colors.selected,
+    photoPath: String? = null,
+    status: ChatStatus? = null,
+    glyph: ImageVector? = null,
+) {
+    val colors = PlimailTheme.colors
+    val statusText = status?.let { stringResource(it.label) }
+    Box(Modifier.size(size.dp).semantics { if (statusText != null) stateDescription = statusText }) {
+        Box(Modifier.matchParentSize().clip(CircleShape).background(background), contentAlignment = Alignment.Center) {
+            if (glyph != null) {
+                Icon(glyph, contentDescription = null, tint = colors.ink2, modifier = Modifier.size((size * 0.58f).dp))
+            } else {
+                Text(initial, style = TextStyle(fontSize = (size * 0.38f).sp, fontWeight = FontWeight.SemiBold), color = colors.ink)
+            }
+            if (photoPath != null) ChatImage(photoPath, Modifier.matchParentSize(), maxPx = 256)
+        }
+        if (status != null) {
+            val dot = (size * 0.3f).coerceAtLeast(10f)
+            Box(
+                Modifier.align(Alignment.BottomEnd).size(dot.dp).border(2.dp, colors.canvas, CircleShape).padding(2.dp)
+                    .background(status.color(colors), CircleShape).testTag("status-${status.wire}"),
+            )
+        }
     }
 }
+
+/** The colour of a status dot: green online, amber away, red do-not-disturb, grey offline. */
+internal fun ChatStatus.color(colors: io.selfhostr.plimail.core.designsystem.PlimailColors): Color = when (this) {
+    ChatStatus.Online -> colors.signal
+    ChatStatus.Away -> colors.advisory
+    ChatStatus.Dnd -> colors.warning
+    ChatStatus.Offline -> colors.ink3
+}
+
+@get:androidx.annotation.StringRes
+internal val ChatStatus.label: Int
+    get() = when (this) {
+        ChatStatus.Online -> R.string.chat_status_online
+        ChatStatus.Away -> R.string.chat_status_away
+        ChatStatus.Dnd -> R.string.chat_status_dnd
+        ChatStatus.Offline -> R.string.chat_status_offline
+    }
 
 internal fun initialOf(name: String): String = name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
 
@@ -126,5 +175,34 @@ internal fun ChatNotice(text: String, modifier: Modifier = Modifier) {
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(text, style = TextStyle(fontSize = 14.sp), color = colors.warningInk)
+    }
+}
+
+/** The capsule of a search over a list of people (the mail's search capsule, without a menu). */
+@Composable
+internal fun SearchField(query: String, prompt: String, tag: String, onQuery: (String) -> Unit) {
+    val colors = PlimailTheme.colors
+    androidx.compose.foundation.layout.Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(48.dp).clip(RoundedCornerShape(24.dp)).background(colors.surface2),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            Icon(io.selfhostr.plimail.core.designsystem.Symbols.Search, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(22.dp))
+        }
+        Box(Modifier.weight(1f).padding(end = 16.dp), contentAlignment = Alignment.CenterStart) {
+            if (query.isEmpty()) Text(prompt, style = TextStyle(fontSize = 16.sp), color = colors.ink2, maxLines = 1)
+            androidx.compose.foundation.text.BasicTextField(
+                value = query,
+                onValueChange = onQuery,
+                singleLine = true,
+                textStyle = TextStyle(fontSize = 16.sp, color = colors.ink),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.ink),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+                    autoCorrectEnabled = false,
+                ),
+                modifier = Modifier.fillMaxWidth().testTag(tag).semantics { contentDescription = prompt },
+            )
+        }
     }
 }

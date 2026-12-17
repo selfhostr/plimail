@@ -30,6 +30,7 @@ import io.selfhostr.plimail.feature.assistant.assistantGraph
 import io.selfhostr.plimail.feature.agenda.AgendaDestination
 import io.selfhostr.plimail.feature.agenda.agendaGraph
 import io.selfhostr.plimail.feature.chat.ChatGraph
+import io.selfhostr.plimail.feature.chat.ChatThreadDestination
 import io.selfhostr.plimail.feature.chat.chatGraph
 import io.selfhostr.plimail.feature.contacts.ContactsGraph
 import io.selfhostr.plimail.feature.contacts.contactsGraph
@@ -91,9 +92,11 @@ fun PlimailNavHost(
     val chrome = remember { ShellChrome() }
     val unread by badges.unread.collectAsStateWithLifecycle()
     val todayEvents by badges.todayEvents.collectAsStateWithLifecycle()
-    LaunchedEffect(unread, todayEvents) {
+    val chatUnread by badges.chatUnread.collectAsStateWithLifecycle()
+    LaunchedEffect(unread, todayEvents, chatUnread) {
         chrome.unread = unread ?: 0
         chrome.todayEvents = todayEvents
+        chrome.chat = chatUnread
     }
     LifecycleResumeEffect(signedIn) {
         if (signedIn) badges.refresh()
@@ -117,6 +120,17 @@ fun PlimailNavHost(
                 restoreState = true
             }
         }
+    }
+
+    // A tapped chat notification: the Messagerie tab, then the conversation (back lands on the list).
+    val openingChat by app.openChat.collectAsStateWithLifecycle()
+    LaunchedEffect(openingChat, signedIn) {
+        val chat = openingChat ?: return@LaunchedEffect
+        if (signedIn) {
+            onTab(MainTab.Chat)
+            navController.navigate(ChatThreadDestination(chat.id, chat.name, "")) { launchSingleTop = true }
+        }
+        app.chatOpened()
     }
 
     // A tapped agenda widget: the Agenda tab.

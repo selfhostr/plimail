@@ -112,12 +112,43 @@ class ChatThreadTest {
     }
 
     @Test
-    fun `the preview is the first line, with the author in a team`() {
-        val m = msg("1", 1, LEA, "Léa", at(0), text = "\nSalut\nla suite")
-        assertEquals("Léa : Salut", previewOf(m, ME, withAuthor = true, you = "Vous"))
-        assertEquals("Salut", previewOf(m, ME, withAuthor = false, you = "Vous"))
-        assertEquals("Vous : Salut", previewOf(m.copy(authorId = ME), ME, withAuthor = false, you = "Vous"))
-        assertEquals("Vous : Salut", previewOf(m.copy(authorId = ME), ME, withAuthor = true, you = "Vous"))
+    fun `the preview is the server's excerpt, with the author in a team`() {
+        val last = ChatLastMessage("5", LEA, "Léa", "\nSalut\nla suite", "2026-12-17T09:30:00Z")
+        assertEquals("Léa : Salut", previewOf(last, ME, withAuthor = true, you = "Vous"))
+        assertEquals("Salut", previewOf(last, ME, withAuthor = false, you = "Vous"))
+        assertEquals("Vous : Salut", previewOf(last.copy(authorId = ME), ME, withAuthor = false, you = "Vous"))
+        assertEquals("Vous : Salut", previewOf(last.copy(authorId = ME), ME, withAuthor = true, you = "Vous"))
+        // A webhook has no author id: its name leads.
+        assertEquals("Alertes : 📎 log.txt", previewOf(last.copy(authorId = null, authorName = "Alertes", excerpt = "📎 log.txt"), ME, true, "Vous"))
+    }
+
+    @Test
+    fun `a reaction added or removed moves the count like the server does`() {
+        val none = emptyList<ChatReaction>()
+        val one = applyReaction(none, "👍", on = true)
+        assertEquals(listOf(ChatReaction("👍", 1, true)), one)
+        // Already there: nothing changes, twice in a row either way.
+        assertEquals(one, applyReaction(one, "👍", on = true))
+        assertEquals(none, applyReaction(one, "👍", on = false))
+        assertEquals(none, applyReaction(none, "👍", on = false))
+        val others = listOf(ChatReaction("👍", 2, false), ChatReaction("❤️", 1, true))
+        assertEquals(listOf(ChatReaction("👍", 3, true), ChatReaction("❤️", 1, true)), applyReaction(others, "👍", on = true))
+        assertEquals(listOf(ChatReaction("👍", 2, false)), applyReaction(others, "❤️", on = false))
+        // Someone else's emoji is not the user's to take off.
+        assertEquals(others, applyReaction(others, "👍", on = false))
+        assertEquals(others + ChatReaction("🎉", 1, true), applyReaction(others, "🎉", on = true))
+    }
+
+    @Test
+    fun `sizes read like the mail's attachments, the upload header is encoded and kept short`() {
+        assertEquals("12 o", sizeText(12))
+        assertEquals("340 Ko", sizeText(340_000))
+        assertEquals("1,2 Mo", sizeText(1_234_000))
+        assertEquals("a%20b%C3%A9.pdf", ChatRepository.headerName("a bé.pdf"))
+        assertEquals("fichier", ChatRepository.headerName("///"))
+        val long = ChatRepository.headerName("x".repeat(300) + ".pdf")
+        assertEquals(200, java.net.URLDecoder.decode(long, "UTF-8").length)
+        assertTrue(long.endsWith(".pdf"))
     }
 
     @Test

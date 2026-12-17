@@ -6,14 +6,26 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import retrofit2.Response
 import retrofit2.Retrofit
+import kotlinx.serialization.json.JsonObject
+import okhttp3.RequestBody
+import okhttp3.ResponseBody
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Header
+import retrofit2.http.PATCH
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.Streaming
+import retrofit2.http.Url
 import javax.inject.Singleton
 
-/** The v1 routes of the team chat the phone uses (specs/api/chat.md): no team management, no webhooks. */
+/**
+ * The routes of the team chat the phone uses (specs/api/chat.md, chat-presence.md, chat-profile.md): no webhooks, no
+ * team editing, and no search yet. Written by hand, the generated client not having them.
+ */
 internal interface ChatApi {
     @GET("api/chat/me")
     suspend fun me(): Response<ChatMe>
@@ -39,6 +51,68 @@ internal interface ChatApi {
 
     @POST("api/chat/conversations/{id}/read")
     suspend fun markRead(@Path("id") id: String, @Body body: ReadBody): Response<OkBody>
+
+    /** Organisation admin only: `403 chat_admin_required` for a member. */
+    @POST("api/chat/teams")
+    suspend fun createTeam(@Body body: CreateTeamBody): Response<TeamResponse>
+
+    /** The raw file, its type in `Content-Type`, its name in [filename] (`encodeURIComponent`). */
+    @POST("api/chat/conversations/{id}/attachments")
+    suspend fun uploadAttachment(
+        @Path("id") id: String,
+        @Header("X-Filename") filename: String,
+        @Body file: RequestBody,
+    ): Response<AttachmentResponse>
+
+    @DELETE("api/chat/conversations/{id}/attachments/{attachmentId}")
+    suspend fun deleteAttachment(@Path("id") id: String, @Path("attachmentId") attachmentId: String): Response<OkBody>
+
+    /** Bytes of a path the server gave (an attachment's `url`, a GIF's `src`, a photo's `photoUrl`). */
+    @Streaming
+    @GET
+    suspend fun download(@Url path: String): Response<ResponseBody>
+
+    @PUT("api/chat/conversations/{id}/messages/{messageId}/reactions/{emoji}")
+    suspend fun addReaction(
+        @Path("id") id: String,
+        @Path("messageId") messageId: String,
+        @Path("emoji") emoji: String,
+    ): Response<ReactionsResponse>
+
+    @DELETE("api/chat/conversations/{id}/messages/{messageId}/reactions/{emoji}")
+    suspend fun removeReaction(
+        @Path("id") id: String,
+        @Path("messageId") messageId: String,
+        @Path("emoji") emoji: String,
+    ): Response<ReactionsResponse>
+
+    /** Needs `features.gifs`: `404 chat_gifs_disabled` otherwise. An empty [q] is the trending GIFs. */
+    @GET("api/chat/gifs")
+    suspend fun gifs(
+        @Query("q") q: String? = null,
+        @Query("offset") offset: Int? = null,
+        @Query("limit") limit: Int? = null,
+    ): Response<GifsPage>
+
+    @GET("api/chat/presence")
+    suspend fun presence(): Response<PresenceResponse>
+
+    @GET("api/chat/presence/settings")
+    suspend fun presenceSettings(): Response<ChatPresenceSettings>
+
+    /** [body] holds `status` (a string, or null for automatic) and/or `calendarDnd`; a key left out is not changed. */
+    @PATCH("api/chat/presence/settings")
+    suspend fun updatePresenceSettings(@Body body: JsonObject): Response<ChatPresenceSettings>
+
+    @GET("api/chat/profiles")
+    suspend fun profiles(): Response<ProfilesResponse>
+
+    /** The photo itself, `Content-Type: image/jpeg` or `image/png`, at most 5 MB. */
+    @PUT("api/chat/profile/photo")
+    suspend fun uploadPhoto(@Body photo: RequestBody): Response<ProfileResponse>
+
+    @DELETE("api/chat/profile/photo")
+    suspend fun deletePhoto(): Response<OkBody>
 }
 
 @Module

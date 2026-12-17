@@ -113,6 +113,19 @@ class AppViewModel @Inject constructor(
         _openMessage.value = null
     }
 
+    private val _openChat = MutableStateFlow<ChatOpening?>(null)
+
+    /** A conversation to open, from a tapped chat notification; the NavHost opens it, then [chatOpened]. */
+    val openChat: StateFlow<ChatOpening?> = _openChat.asStateFlow()
+
+    fun openChat(id: String, name: String) {
+        _openChat.value = ChatOpening(id, name)
+    }
+
+    fun chatOpened() {
+        _openChat.value = null
+    }
+
     private val _openAgenda = MutableStateFlow(false)
 
     /** The Agenda to show, from a tapped widget; the NavHost opens the tab, then [agendaOpened]. */
@@ -130,3 +143,6 @@ class AppViewModel @Inject constructor(
         const val PUSH_SIGN_OUT_MS = 5_000L
     }
 }
+
+/** The conversation a chat notification names; its kind is read from the server when the thread opens. */
+data class ChatOpening(val id: String, val name: String)

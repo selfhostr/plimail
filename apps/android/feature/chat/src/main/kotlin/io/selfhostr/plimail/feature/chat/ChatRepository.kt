@@ -1,11 +1,27 @@
 package io.selfhostr.plimail.feature.chat
 
 import io.selfhostr.plimail.core.network.bodyOrThrow
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import okhttp3.RequestBody
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** The status and the photo path of each member that has one, by user id. */
+internal class ChatDirectory(val presence: Map<String, ChatStatus> = emptyMap(), val photos: Map<String, String> = emptyMap())
+
 /** What `chat.me` says: no [org] means the user is in none, and the chat has nothing to show. */
-internal class ChatSeat(val org: ChatOrg?, val userId: String)
+internal class ChatSeat(
+    val org: ChatOrg?,
+    val userId: String,
+    val role: String? = null,
+    val features: ChatFeatures = ChatFeatures(),
+    val unreadTotal: Int = 0,
+) {
+    /** Only an organisation admin may create a team (`chat.createTeam` answers 403 to a member). */
+    val isAdmin: Boolean get() = role == "admin"
+}
 
 /**
  * The chat routes behind plain calls. A failure is an `ApiException` (an answer) or an `IOException` (the
@@ -14,16 +30,18 @@ internal class ChatSeat(val org: ChatOrg?, val userId: String)
 @Singleton
 internal class ChatRepository @Inject constructor(private val api: ChatApi) {
     @Volatile
-    private var userId: String? = null
+    private var seat: ChatSeat? = null
 
     suspend fun me(): ChatSeat {
         val me = api.me().bodyOrThrow()
-        userId = me.userId
-        return ChatSeat(me.org, me.userId)
+        return ChatSeat(me.org, me.userId, me.role, me.features, me.unreadTotal).also { seat = it }
     }
 
     /** The caller's own id (to tell their messages), read once. */
-    suspend fun myId(): String = userId ?: me().userId
+    suspend fun myId(): String = (seat ?: me()).userId
+
+    /** What the server offers (GIFs, the largest file), read once. */
+    suspend fun features(): ChatFeatures = (seat ?: me()).features
 
     suspend fun conversations(): List<ChatConversation> = api.conversations().bodyOrThrow().conversations
 
@@ -35,8 +53,70 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi) {
     suspend fun messages(conversationId: String, before: String? = null, limit: Int = PAGE): MessagesPage =
         api.messages(conversationId, before, limit).bodyOrThrow()
 
-    suspend fun send(conversationId: String, text: String): ChatMessage =
-        api.send(conversationId, SendBody(text)).bodyOrThrow().message
+    suspend fun send(conversationId: String, text: String, attachmentIds: List<String> = emptyList()): ChatMessage =
+        api.send(conversationId, SendBody(text, attachmentIds.takeIf { it.isNotEmpty() })).bodyOrThrow().message
+
+    suspend fun createTeam(name: String, memberIds: List<String>): ChatTeam =
+        api.createTeam(CreateTeamBody(name, memberIds)).bodyOrThrow().team
+
+    /** Uploads [body] as one file of the conversation, not yet sent with a message. */
+    suspend fun upload(conversationId: String, filename: String, body: RequestBody): ChatAttachment =
+        api.uploadAttachment(conversationId, headerName(filename), body).bodyOrThrow().attachment
+
+    suspend fun deleteAttachment(conversationId: String, attachmentId: String) {
+        api.deleteAttachment(conversationId, attachmentId).bodyOrThrow()
+    }
+
+    /** The reactions of the message once the user's [emoji] is on ([on]) or off it. */
+    suspend fun react(conversationId: String, messageId: String, emoji: String, on: Boolean): List<ChatReaction> =
+        (if (on) api.addReaction(conversationId, messageId, emoji) else api.removeReaction(conversationId, messageId, emoji))
+            .bodyOrThrow().reactions
+
+    suspend fun gifs(query: String, offset: Int): GifsPage =
+        api.gifs(query.trim().ifEmpty { null }, offset.takeIf { it > 0 }, GIF_PAGE).bodyOrThrow()
+
+    /** Who is on and who has a photo; a server without presence or profiles (404) gives none, never an error. */
+    suspend fun directory(withPhotos: Boolean = true): ChatDirectory {
+        val presence = softly { presence() } ?: emptyMap()
+        val photos = if (withPhotos) softly { photos() } ?: emptyMap() else emptyMap()
+        return ChatDirectory(presence, photos)
+    }
+
+    /** [block]'s result, or null when it failed for a reason other than being cancelled. */
+    private suspend fun <T> softly(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    suspend fun presence(): Map<String, ChatStatus> =
+        api.presence().bodyOrThrow().presence.mapNotNull { p -> ChatStatus.of(p.status)?.let { p.userId to it } }.toMap()
+
+    suspend fun presenceSettings(): ChatPresenceSettings = api.presenceSettings().bodyOrThrow()
+
+    /** The same, or null from a server that has no presence. */
+    suspend fun presenceSettingsOrNull(): ChatPresenceSettings? = softly { presenceSettings() }
+
+    /** Sets the chosen [status] (null: automatic) and/or [calendarDnd]; what is not given stays. */
+    suspend fun updatePresence(status: ChatStatus?, setStatus: Boolean, calendarDnd: Boolean?): ChatPresenceSettings {
+        val body = buildJsonObject {
+            if (setStatus) put("status", status?.let { JsonPrimitive(it.wire) } ?: JsonNull)
+            if (calendarDnd != null) put("calendarDnd", JsonPrimitive(calendarDnd))
+        }
+        return api.updatePresenceSettings(body).bodyOrThrow()
+    }
+
+    /** The photo of each member that has one, by user id. */
+    suspend fun photos(): Map<String, String> =
+        api.profiles().bodyOrThrow().profiles.mapNotNull { p -> p.photoUrl?.let { p.userId to it } }.toMap()
+
+    suspend fun uploadPhoto(body: RequestBody): ChatProfile = api.uploadPhoto(body).bodyOrThrow().profile
+
+    suspend fun deletePhoto() {
+        api.deletePhoto().bodyOrThrow()
+    }
 
     suspend fun markRead(conversationId: String, seq: String) {
         api.markRead(conversationId, ReadBody(seq)).bodyOrThrow()
@@ -44,5 +124,16 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi) {
 
     companion object {
         const val PAGE = 50
+        const val GIF_PAGE = 24
+
+        /** `X-Filename`: `encodeURIComponent` of the name, at most 200 characters, the extension kept. */
+        fun headerName(filename: String): String {
+            val clean = filename.filterNot { it.isISOControl() || it == '/' || it == '\\' }.ifBlank { "fichier" }
+            val short = if (clean.length <= 200) clean else {
+                val ext = clean.substringAfterLast('.', "").takeIf { it.length in 1..12 }?.let { ".$it" }.orEmpty()
+                clean.take(200 - ext.length) + ext
+            }
+            return java.net.URLEncoder.encode(short, "UTF-8").replace("+", "%20")
+        }
     }
 }

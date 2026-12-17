@@ -2,6 +2,7 @@ package io.selfhostr.plimail.core.push
 
 import android.content.Context
 import android.content.pm.PackageManager
+import retrofit2.Retrofit
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -23,6 +24,12 @@ object PushModule {
     @Provides
     @Singleton
     fun relayClient(): PushRelayClient = PushRelayClient()
+
+    @Provides
+    fun pushDeviceApi(retrofit: Retrofit): PushDeviceApi = retrofit.create(PushDeviceApi::class.java)
+
+    @Provides
+    fun chatNotifier(@ApplicationContext context: Context): ChatNotifier = ChatNotifier(context)
 
     @Provides
     fun notifier(@ApplicationContext context: Context): NewMailNotifier = NewMailNotifier(context)

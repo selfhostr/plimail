@@ -7,6 +7,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.Dispatcher
@@ -71,7 +72,7 @@ class PushRegistrarTest {
     private val relayUrl = mock.server.url("/").toString().trimEnd('/')
     private val store = InMemoryPushStore()
     private val fcm = FakeFcm()
-    private val registrar = PushRegistrar(mock.api<PushApi>(), PushRelayClient(), store, fcm, mock.current, PushAppInfo("0.1.0", "fr-CH"))
+    private val registrar = PushRegistrar(mock.api<PushApi>(), mock.api<PushDeviceApi>(), PushRelayClient(), store, fcm, mock.current, PushAppInfo("0.1.0", "fr-CH"))
 
     @AfterEach
     fun close() = mock.close()
@@ -107,6 +108,8 @@ class PushRegistrarTest {
         assertEquals("0.1.0", body["appVersion"]!!.jsonPrimitive.content)
         assertEquals("fr-CH", body["locale"]!!.jsonPrimitive.content)
         assertTrue(body["previews"]!!.jsonPrimitive.boolean)
+        // The install says it can show a chat message, or the instance never pushes one to it.
+        assertEquals(listOf("chat"), body["features"]!!.jsonArray.map { it.jsonPrimitive.content })
 
         assertTrue(state.enabled)
         assertEquals(PushRegistration(mock.current.url.toString(), "fcm-1", relayUrl, "rt-1", "i-1", true), state.registration)

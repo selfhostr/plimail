@@ -10,7 +10,20 @@ data class ChatOrg(val id: String, val name: String)
 
 /** `chat.me`: [org] is null for a user who is in no organisation, which is how the chat knows to show nothing. */
 @Serializable
-data class ChatMe(val org: ChatOrg? = null, val role: String? = null, val userId: String)
+data class ChatMe(
+    val org: ChatOrg? = null,
+    val role: String? = null,
+    val userId: String,
+    val features: ChatFeatures = ChatFeatures(),
+    /** Unread messages over all the conversations: the badge of the Messagerie tab. */
+    val unreadTotal: Int = 0,
+)
+
+/** What the server offers the chat: GIF search (a provider key is set) and the largest file. */
+@Serializable
+data class ChatFeatures(val gifs: Boolean = false, val maxAttachmentBytes: Long = DEFAULT_MAX_ATTACHMENT)
+
+internal const val DEFAULT_MAX_ATTACHMENT = 26_214_400L
 
 @Serializable
 data class ChatMember(
@@ -35,9 +48,20 @@ data class ChatConversation(
     val mentioned: Boolean = false,
     val lastMessageAt: String? = null,
     val lastReadSeq: String = "0",
+    val lastMessage: ChatLastMessage? = null,
 ) {
     val isTeam: Boolean get() = kind == KIND_TEAM
 }
+
+/** The newest message of a conversation, for the list: its author, a short plain excerpt (`📎 name`, `GIF`) and its place. */
+@Serializable
+data class ChatLastMessage(
+    val seq: String,
+    val authorId: String? = null,
+    val authorName: String,
+    val excerpt: String,
+    val createdAt: String,
+)
 
 @Serializable
 data class ChatCardField(val label: String, val value: String)
@@ -60,10 +84,101 @@ data class ChatMessage(
     val card: ChatCard? = null,
     val mentions: List<String> = emptyList(),
     val createdAt: String,
+    val attachments: List<ChatAttachment> = emptyList(),
+    val reactions: List<ChatReaction> = emptyList(),
+    val gifs: List<ChatGifLink> = emptyList(),
 ) {
     /** [seq] as a number (at most 18 digits, so a Long), for ordering. */
     val order: Long get() = seq.toLongOrNull() ?: 0L
 }
+
+/**
+ * A file of a message. [url] is the authenticated download (a path of the server); [inline] is true for a PNG,
+ * JPEG, GIF or WebP, which the thread shows as a picture at [width] x [height], every other file being a card.
+ */
+@Serializable
+data class ChatAttachment(
+    val id: String,
+    val filename: String,
+    val contentType: String = "application/octet-stream",
+    val size: Long = 0,
+    val width: Int? = null,
+    val height: Int? = null,
+    val inline: Boolean = false,
+    val url: String,
+)
+
+/** One emoji on a message: how many members put it, and whether the user is one of them. */
+@Serializable
+data class ChatReaction(val emoji: String, val count: Int, val me: Boolean = false)
+
+/** A GIF link of a known host found in the text, to show animated from [src], the server's proxy. */
+@Serializable
+data class ChatGifLink(val url: String, val src: String)
+
+/** A result of the GIF search: [url] goes into a message's text, [src] and [previewSrc] load through the proxy. */
+@Serializable
+data class ChatGif(
+    val id: String,
+    val title: String = "",
+    val url: String,
+    val src: String,
+    val previewSrc: String,
+    val width: Int = 1,
+    val height: Int = 1,
+)
+
+@Serializable
+data class GifsPage(val gifs: List<ChatGif> = emptyList(), val nextOffset: Int? = null)
+
+@Serializable
+data class ChatTeam(val id: String, val name: String, val memberIds: List<String> = emptyList())
+
+/** The status a member shows: `online`, `away`, `dnd` or `offline`. */
+enum class ChatStatus(val wire: String) {
+    Online("online"),
+    Away("away"),
+    Dnd("dnd"),
+    Offline("offline"),
+    ;
+
+    companion object {
+        fun of(wire: String?): ChatStatus? = entries.firstOrNull { it.wire == wire }
+    }
+}
+
+/** What a member shows now; [source] is `manual`, `auto` or `calendar`. */
+@Serializable
+data class ChatPresence(val userId: String, val status: String, val source: String = "auto")
+
+/** The user's own choice ([status] null: automatic), whether an event of their calendar means do-not-disturb, and what shows. */
+@Serializable
+data class ChatPresenceSettings(val status: String? = null, val calendarDnd: Boolean = true, val effective: ChatPresence? = null)
+
+/** What the chat shows of a member besides the name: [photoUrl] is a path of the server, null for none. */
+@Serializable
+data class ChatProfile(val userId: String, val photoUrl: String? = null)
+
+@Serializable
+internal data class ReactionsResponse(val reactions: List<ChatReaction>)
+
+@Serializable
+internal data class AttachmentResponse(val attachment: ChatAttachment)
+
+@Serializable
+internal data class TeamResponse(val team: ChatTeam)
+
+@Serializable
+internal data class CreateTeamBody(val name: String, val memberIds: List<String>)
+
+@Serializable
+internal data class PresenceResponse(val presence: List<ChatPresence> = emptyList())
+
+@Serializable
+internal data class ProfilesResponse(val profiles: List<ChatProfile> = emptyList())
+
+@Serializable
+internal data class ProfileResponse(val profile: ChatProfile)
 
 @Serializable
 internal data class MembersResponse(val members: List<ChatMember>)
@@ -84,7 +199,7 @@ internal data class MessageResponse(val message: ChatMessage)
 internal data class OpenDirectBody(val userId: String)
 
 @Serializable
-internal data class SendBody(val text: String)
+internal data class SendBody(val text: String, val attachmentIds: List<String>? = null)
 
 @Serializable
 internal data class ReadBody(val seq: String)

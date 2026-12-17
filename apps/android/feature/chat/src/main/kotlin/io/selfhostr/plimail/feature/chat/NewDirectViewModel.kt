@@ -19,6 +19,8 @@ data class NewDirectUiState(
     val loading: Boolean = true,
     /** The person whose conversation is being opened. */
     val opening: String? = null,
+    val photos: Map<String, String> = emptyMap(),
+    val presence: Map<String, ChatStatus> = emptyMap(),
     val error: ChatError? = null,
     /** Set once the conversation exists: the screen opens it. */
     val opened: ChatConversation? = null,
@@ -30,12 +32,12 @@ data class NewDirectUiState(
         }
 }
 
-private fun String.fold(): String =
+internal fun String.fold(): String =
     Normalizer.normalize(lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
 
 /** « Nouveau message »: pick someone of the organisation; the server returns the pair's conversation, new or not. */
 @HiltViewModel
-internal class NewDirectViewModel @Inject constructor(private val repository: ChatRepository) : ViewModel() {
+internal class NewDirectViewModel @Inject constructor(private val repository: ChatRepository, val media: ChatMedia) : ViewModel() {
     private val _state = MutableStateFlow(NewDirectUiState())
     val state: StateFlow<NewDirectUiState> = _state.asStateFlow()
 
@@ -54,6 +56,8 @@ internal class NewDirectViewModel @Inject constructor(private val repository: Ch
                 val me = repository.myId()
                 val members = repository.members().filter { it.id != me }
                 _state.update { it.copy(people = members.sortedBy { m -> m.label.fold() }, loading = false, error = null) }
+                val directory = repository.directory()
+                _state.update { it.copy(photos = directory.photos, presence = directory.presence) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

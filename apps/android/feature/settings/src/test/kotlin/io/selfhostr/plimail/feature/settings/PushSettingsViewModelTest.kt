@@ -4,6 +4,7 @@ import io.selfhostr.plimail.api.endpoints.PushApi
 import io.selfhostr.plimail.core.push.FcmTokens
 import io.selfhostr.plimail.core.push.InMemoryPushStore
 import io.selfhostr.plimail.core.push.PushAppInfo
+import io.selfhostr.plimail.core.push.PushDeviceApi
 import io.selfhostr.plimail.core.push.PushRegistrar
 import io.selfhostr.plimail.core.push.PushRelayClient
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
@@ -38,7 +39,7 @@ class PushSettingsViewModelTest {
     fun close() = mock.close()
 
     private fun viewModel(fcm: Boolean = true) = PushSettingsViewModel(
-        PushRegistrar(mock.api<PushApi>(), PushRelayClient(), store, TestFcm(fcm), mock.current, PushAppInfo("0.1.0", "fr-CH")),
+        PushRegistrar(mock.api<PushApi>(), mock.api<PushDeviceApi>(), PushRelayClient(), store, TestFcm(fcm), mock.current, PushAppInfo("0.1.0", "fr-CH")),
     )
 
     private fun serverReady() {

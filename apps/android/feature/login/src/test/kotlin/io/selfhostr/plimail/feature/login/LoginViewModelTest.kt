@@ -35,30 +35,37 @@ class LoginViewModelTest {
     fun close() = mock.close()
 
     private fun fill() {
+        vm.useCredentials()
         vm.onServer(address)
-        vm.continueWithPassword()
         vm.onUsername(" alice ")
         vm.onPassword("secret")
     }
 
     @Test
-    fun `the server comes first, then empty fields are flagged without a call`() {
-        assertEquals(LoginStep.Server, vm.state.value.step)
-        vm.continueWithPassword()
-        assertEquals(FieldError.Required, vm.state.value.serverError)
-        vm.onServer("http://example.org")
-        vm.continueWithPassword()
-        assertEquals(FieldError.ServerUrl, vm.state.value.serverError)
-        assertEquals(LoginStep.Server, vm.state.value.step)
-
-        vm.onServer(address)
-        vm.continueWithPassword()
+    fun `the welcome has no server, the credentials form checks every field without a call`() {
+        assertEquals(LoginStep.Welcome, vm.state.value.step)
+        vm.useCredentials()
         assertEquals(LoginStep.Credentials, vm.state.value.step)
+
         vm.submitCredentials()
+        assertEquals(FieldError.Required, vm.state.value.serverError)
         assertEquals(FieldError.Required, vm.state.value.usernameError)
         assertEquals(FieldError.Required, vm.state.value.passwordError)
-        vm.changeServer()
-        assertEquals(LoginStep.Server, vm.state.value.step)
+
+        vm.onServer("http://example.org")
+        vm.onUsername("alice")
+        vm.onPassword("secret")
+        vm.submitCredentials()
+        assertEquals(FieldError.ServerUrl, vm.state.value.serverError)
+        assertEquals(null, vm.state.value.usernameError)
+        assertEquals(LoginStep.Credentials, vm.state.value.step)
+        assertEquals(false, vm.state.value.loading)
+
+        vm.backToWelcome()
+        assertEquals(LoginStep.Welcome, vm.state.value.step)
+        assertEquals(null, vm.state.value.serverError)
+        assertEquals("", vm.state.value.password)
+        assertEquals("alice", vm.state.value.username)
         assertEquals(0, mock.server.requestCount)
     }
 

@@ -19,8 +19,10 @@ import javax.inject.Inject
 
 /** The step the sign-in screen shows. */
 sealed interface LoginStep {
-    /** The server address, then QR code or password (the mobile mockup Main). */
-    data object Server : LoginStep
+    /** The first screen: scan the QR code (it carries the server) or sign in with credentials. No server field. */
+    data object Welcome : LoginStep
+
+    /** Server, username and password; the server is only contacted when this form is sent. */
     data object Credentials : LoginStep
     data class Totp(val challenge: String, val recovery: Boolean = false) : LoginStep
     data class EmailCode(val challenge: String, val emailHint: String, val resent: Boolean = false) : LoginStep
@@ -40,7 +42,7 @@ sealed interface LoginStep {
 enum class FieldError { Required, ServerUrl }
 
 data class LoginUiState(
-    val step: LoginStep = LoginStep.Server,
+    val step: LoginStep = LoginStep.Welcome,
     val server: String = "",
     val username: String = "",
     val password: String = "",
@@ -68,35 +70,27 @@ class LoginViewModel @Inject constructor(
     fun onPassword(value: String) = _state.update { it.copy(password = value, passwordError = null, error = null) }
     fun onCode(value: String) = _state.update { it.copy(code = value, codeError = null, error = null) }
 
-    /** "Identifiant et mot de passe": the address must be valid to go on. */
-    fun continueWithPassword() {
-        val s = _state.value
-        val error = serverError(s.server)
-        if (error != null) {
-            _state.update { it.copy(serverError = error) }
-            return
-        }
-        _state.update { it.copy(step = LoginStep.Credentials, error = null) }
+    /** "Se connecter avec mes identifiants": the form with the server, nothing is sent yet. */
+    fun useCredentials() = _state.update { it.copy(step = LoginStep.Credentials, error = null) }
+
+    /** Back to the welcome screen ("Retour"), keeping what was typed except the password. */
+    fun backToWelcome() = _state.update {
+        it.copy(
+            step = LoginStep.Welcome, password = "", code = "", error = null, loading = false,
+            serverError = null, usernameError = null, passwordError = null,
+        )
     }
 
-    /** Back to the server step ("Changer de serveur"). */
-    fun changeServer() = _state.update {
-        it.copy(step = LoginStep.Server, password = "", code = "", error = null, loading = false, usernameError = null, passwordError = null)
-    }
-
+    /** Every field is checked first (all errors shown at once); only then is the server contacted. */
     fun submitCredentials() {
         val s = _state.value
         if (s.loading) return
-        val url = ServerUrl.parse(s.server)
-        if (url == null) {
-            changeServer()
-            _state.update { it.copy(serverError = serverError(s.server)) }
-            return
-        }
+        val serverError = serverError(s.server)
         val usernameError = if (s.username.isBlank()) FieldError.Required else null
         val passwordError = if (s.password.isEmpty()) FieldError.Required else null
-        if (usernameError != null || passwordError != null) {
-            _state.update { it.copy(usernameError = usernameError, passwordError = passwordError) }
+        val url = ServerUrl.parse(s.server)
+        if (url == null || usernameError != null || passwordError != null) {
+            _state.update { it.copy(serverError = serverError, usernameError = usernameError, passwordError = passwordError) }
             return
         }
         run { signIn.start(url, s.username.trim(), s.password, deviceName.get()) }

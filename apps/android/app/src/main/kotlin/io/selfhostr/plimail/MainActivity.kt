@@ -39,6 +39,7 @@ import io.selfhostr.plimail.core.ui.ActionToastHost
 import io.selfhostr.plimail.core.ui.OfflineBanner
 import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.feature.lock.LockRoute
+import io.selfhostr.plimail.feature.login.StartupScreen
 import io.selfhostr.plimail.feature.settings.AppearanceStore
 import io.selfhostr.plimail.feature.widgets.EXTRA_OPEN_AGENDA
 import kotlinx.coroutines.launch
@@ -101,6 +102,7 @@ private fun PlimailApp(undo: UndoCenter, app: AppViewModel = hiltViewModel()) {
     val locked by app.locked.collectAsStateWithLifecycle()
     val auth by app.auth.collectAsStateWithLifecycle()
     val online by app.online.collectAsStateWithLifecycle()
+    val starting by app.starting.collectAsStateWithLifecycle()
     if (auth is AuthState.Unavailable) {
         SessionUnavailableScreen(onRetry = app::retrySession, onSignOut = app::signOut)
         return
@@ -114,7 +116,7 @@ private fun PlimailApp(undo: UndoCenter, app: AppViewModel = hiltViewModel()) {
             keyboard?.hide()
         }
     }
-    val hidden = if (showLock) {
+    val hidden = if (showLock || starting) {
         Modifier.clearAndSetSemantics {}.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()
     } else {
         Modifier
@@ -132,5 +134,7 @@ private fun PlimailApp(undo: UndoCenter, app: AppViewModel = hiltViewModel()) {
             }
         }
         if (showLock) LockRoute()
+        // Over the lock too: the splash's icon until the accounts are known, then the app as it is.
+        if (starting) StartupScreen()
     }
 }

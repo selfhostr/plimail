@@ -143,6 +143,7 @@ fun QrRoute(onClose: () -> Unit, onOpenSessions: () -> Unit = {}, viewModel: QrV
             scanError = state.scanError,
             torch = state.torch,
             actions = actions,
+            signedIn = state.signedIn,
             camera = {
                 QrCamera(
                     torch = state.torch,
@@ -178,6 +179,7 @@ fun QrScanScreen(
     scanError: ScanError?,
     torch: Boolean,
     actions: QrActions,
+    signedIn: Boolean = false,
     camera: @Composable () -> Unit = {},
 ) {
     val colors = PlimailTheme.colors
@@ -202,8 +204,19 @@ fun QrScanScreen(
                     Spacer(Modifier.size(44.dp))
                 }
             }
-            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(Space.s8, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Viewfinder(access, actions, camera)
+                // Where the code is shown, right under the frame: the devices page to pair this phone, the sign-in
+                // page of the computer to approve a browser.
+                FootNote(
+                    stringResource(if (signedIn) R.string.qr_where else R.string.login_qr_where),
+                    modifier = Modifier.padding(horizontal = Space.s8),
+                    center = true,
+                )
             }
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Space.s8),
@@ -226,7 +239,6 @@ fun QrScanScreen(
                     style = TextStyle(fontSize = FontSize.navTitle, fontWeight = FontWeight.SemiBold),
                     color = colors.ink,
                 )
-                FootNote(stringResource(R.string.qr_where), center = true)
             }
         }
     }

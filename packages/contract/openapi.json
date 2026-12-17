@@ -17888,6 +17888,200 @@
         }
       }
     },
+    "/api/chat/presence": {
+      "get": {
+        "operationId": "chat_presence",
+        "tags": [
+          "chat"
+        ],
+        "description": "specs/api/chat-presence.md#chatpresence",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "presence": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ChatPresence"
+                      }
+                    }
+                  },
+                  "required": [
+                    "presence"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/presence/settings": {
+      "get": {
+        "operationId": "chat_presenceSettings",
+        "tags": [
+          "chat"
+        ],
+        "description": "specs/api/chat-presence.md#chatpresencesettings",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatPresenceSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "chat_updatePresenceSettings",
+        "tags": [
+          "chat"
+        ],
+        "description": "specs/api/chat-presence.md#chatupdatepresencesettings",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "online",
+                      "away",
+                      "dnd",
+                      "offline",
+                      null
+                    ]
+                  },
+                  "calendarDnd": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatPresenceSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chat/me": {
       "get": {
         "operationId": "chat_me",
@@ -38431,6 +38625,71 @@
         "required": [
           "id",
           "name"
+        ]
+      },
+      "ChatPresence": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ChatPresenceStatus"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ChatPresenceSource"
+          }
+        },
+        "required": [
+          "userId",
+          "status",
+          "source"
+        ]
+      },
+      "ChatPresenceSettings": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "online",
+              "away",
+              "dnd",
+              "offline",
+              null
+            ]
+          },
+          "calendarDnd": {
+            "type": "boolean"
+          },
+          "effective": {
+            "$ref": "#/components/schemas/ChatPresence"
+          }
+        },
+        "required": [
+          "status",
+          "calendarDnd",
+          "effective"
+        ]
+      },
+      "ChatPresenceSource": {
+        "type": "string",
+        "enum": [
+          "manual",
+          "auto",
+          "calendar"
+        ]
+      },
+      "ChatPresenceStatus": {
+        "type": "string",
+        "enum": [
+          "online",
+          "away",
+          "dnd",
+          "offline"
         ]
       },
       "ChatRole": {

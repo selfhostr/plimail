@@ -124,6 +124,11 @@ const examples: Record<WsServerEventType, unknown[]> = {
     },
     { type: 'chat', kind: 'read', conversationId: '6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f', seq: '42' },
     { type: 'chat', kind: 'conversations' },
+    {
+      type: 'chat',
+      kind: 'presence',
+      presence: { userId: '6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f', status: 'dnd', source: 'calendar' },
+    },
   ],
   calendar_reminder: [
     {

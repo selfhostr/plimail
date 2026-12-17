@@ -607,12 +607,13 @@ Source: new (#49, 2026-12-03).
 
 ### chat
 
-`{ "type": "chat", "kind": "message" | "read" | "conversations", "conversationId"?, "message"?, "seq"? }`
+`{ "type": "chat", "kind": "message" | "read" | "conversations" | "presence", "conversationId"?, "message"?, "seq"?, "presence"? }`
 
 Who: `apps/api` chat routes ([api/chat.md](api/chat.md#websocket)), to the users concerned only: `message` to
 every member of the conversation (`message` is the `ChatMessage` as `chat.messages` returns it), `read` to the
 reader's own sockets (`seq` the new read mark), `conversations` to whoever's list of conversations or
-organisation changed (no payload: read `chat.me` and `chat.conversations` again). The socket stays push-only:
+organisation changed (no payload: read `chat.me` and `chat.conversations` again), `presence` to every member of
+the organisation when what a member shows changes ([api/chat-presence.md](api/chat-presence.md#websocket)). The socket stays push-only:
 sending goes through REST. New in the rewrite; the old frontend ignores it.
 
 Source: new (team chat v1, 2026-12-17).

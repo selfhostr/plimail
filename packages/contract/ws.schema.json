@@ -198,7 +198,8 @@
           "enum": [
             "message",
             "read",
-            "conversations"
+            "conversations",
+            "presence"
           ]
         },
         "conversationId": {
@@ -316,6 +317,36 @@
         },
         "seq": {
           "type": "string"
+        },
+        "presence": {
+          "type": "object",
+          "properties": {
+            "userId": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "online",
+                "away",
+                "dnd",
+                "offline"
+              ]
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "manual",
+                "auto",
+                "calendar"
+              ]
+            }
+          },
+          "required": [
+            "userId",
+            "status",
+            "source"
+          ]
         }
       },
       "required": [

@@ -164,6 +164,35 @@ export class ChatPresenceTracker {
     return effectivePresence(userId, this.deps.hub.isOnline(userId), this.held.get(userId) ?? null);
   }
 
+  /**
+   * Whether chat pushes should stay silent for `userId` (the `isDoNotDisturb` of chat/push.ts, specs/api/
+   * chat-presence.md#push-notifications): they chose `dnd`, or `calendarDnd` is on and an event of their
+   * calendar is in progress. Read from the database, not from the sockets: a push only goes to a member with no
+   * socket, whose effective status is `offline`. Never throws: a read that fails is not do-not-disturb.
+   */
+  async isDoNotDisturb(userId: string): Promise<boolean> {
+    try {
+      const { rows } = await sql<{
+        status: ChatPresenceStatus | null;
+        calendar_dnd: boolean | null;
+        tz: unknown;
+      }>`
+        SELECT s.status, s.calendar_dnd, u.preferences->'calendarTimezone' AS tz
+        FROM users u LEFT JOIN chat_presence_settings s ON s.user_id = u.id
+        WHERE u.id = ${userId}::uuid`.execute(this.db);
+      const r = rows[0];
+      if (!r) return false;
+      if (r.status === 'dnd') return true;
+      if (r.status === 'offline' || r.calendar_dnd === false) return false;
+      const tz = typeof r.tz === 'string' && r.tz.length < 100 ? r.tz : null;
+      const busy = await usersInEvent(this.db, [userId], this.now(), new Map([[userId, tz]]), this.deps.log);
+      return busy.has(userId);
+    } catch (err) {
+      this.deps.log.warn({ err }, 'chat presence: do-not-disturb not read');
+      return false;
+    }
+  }
+
   /** `ChatMember.online`: connected and not appearing offline. */
   visible(userId: string): boolean {
     return this.effective(userId).status !== 'offline';

@@ -328,6 +328,10 @@ const hub = createWsHub({
   mapEvent: muteAwareMapper(mailAccounts.store, new PushStore(db)),
 });
 hub.relay(bus);
+// Team chat presence: a look once a minute at the calendars of the connected chat members (do-not-disturb).
+// Created here, before anything that asks it (chat pushes: `chatPresence.isDoNotDisturb`).
+const chatPresence = presenceTracker({ db: () => db, hub, log });
+chatPresence.start();
 const sendStore = composeSendStore(accountsOf(mailAccounts.store), new PgSendStore(db));
 // One SMTP connector for every session opened with a user's account: sends and calendar invitations.
 const smtp = smtpConnector(sendStore, config.encryptionKey, process.env, log, { tokens });
@@ -453,9 +457,6 @@ const autoreply = startAutoreplyResponder({
   log,
   bus,
 });
-// Team chat presence: a look once a minute at the calendars of the connected chat members (do-not-disturb).
-const chatPresence = presenceTracker({ db: () => db, hub, log });
-chatPresence.start();
 const snoozeWaker = startSnoozeWaker({ db, engine, log, notify: (userId, event) => hub.send(userId, event) });
 // Calendar reminders (specs/api/calendar.md#reminder-push): a VALARM or the user's default reminder, as Web Push to
 // the browsers, through the relay to the native apps that declared `calendar_reminder` (unless

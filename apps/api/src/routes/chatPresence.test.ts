@@ -378,3 +378,30 @@ describe('chat presence: calendar do-not-disturb', () => {
     expect(w.tracker.effective(me)).toEqual({ userId: me, status: 'online', source: 'auto' });
   });
 });
+
+describe('chat presence: do-not-disturb of chat pushes', () => {
+  it('is on for a chosen dnd or a meeting in progress (calendarDnd on), even without a socket', async () => {
+    const w = await world();
+    const [me] = (await w.org('PresG', 1)) as [string];
+    // Nothing chosen, no meeting.
+    expect(await w.tracker.isDoNotDisturb(me)).toBe(false);
+    await w.ok(me, 'PATCH', '/api/chat/presence/settings', { status: 'dnd' });
+    expect(await w.tracker.isDoNotDisturb(me)).toBe(true);
+    await w.ok(me, 'PATCH', '/api/chat/presence/settings', { status: 'away' });
+    expect(await w.tracker.isDoNotDisturb(me)).toBe(false);
+    const add = await w.calendarOf(me);
+    const now = Date.now();
+    await add(
+      vevent(['UID:m', `DTSTART:${stamp(now - 60_000)}`, `DTEND:${stamp(now + HOUR)}`]),
+      now - 60_000,
+      now + HOUR,
+    );
+    expect(await w.tracker.isDoNotDisturb(me)).toBe(true);
+    await w.ok(me, 'PATCH', '/api/chat/presence/settings', { calendarDnd: false });
+    expect(await w.tracker.isDoNotDisturb(me)).toBe(false);
+    // Appearing offline is not do-not-disturb.
+    await w.ok(me, 'PATCH', '/api/chat/presence/settings', { status: 'offline', calendarDnd: true });
+    expect(await w.tracker.isDoNotDisturb(me)).toBe(false);
+    expect(await w.tracker.isDoNotDisturb('00000000-0000-4000-8000-000000000000')).toBe(false);
+  });
+});

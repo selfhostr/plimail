@@ -60,6 +60,14 @@ organisation, the caller included.
 goes back to automatic. 200 `ChatPresenceSettings`, as now stored. When the effective status changes, every member
 of the organisation gets a `presence` event.
 
+## Push notifications
+
+Chat pushes to the phones (when the team chat sends them) stay silent for a member in do-not-disturb, asked
+through `isDoNotDisturb(userId)` (`apps/api/src/chat/presence.ts`). It reads the stored settings, not the sockets
+(a push only goes to a member with no open socket, who shows `offline`): true when the member chose `dnd`, or
+when `calendarDnd` is on and an event of their calendar is in progress (same rules as above). A chosen `offline`
+is not do-not-disturb. A read that fails counts as not in do-not-disturb.
+
 ## WebSocket
 
 `{ "type": "chat", "kind": "presence", "presence": ChatPresence }` ([ws.md](../ws.md#chat)), to every member of

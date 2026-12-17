@@ -106,7 +106,10 @@ test('Discussions: teams, cards, sending, unread counters, live messages', async
   }, SUPPORT);
   await expect(nav.getByRole('link', { name: /support/ })).toContainText('1');
   await nav.getByRole('link', { name: /support/ }).click();
-  await expect(page.getByText('Le serveur est reparti.')).toBeVisible();
+  // Also the preview under « support » in the list: the thread is the region.
+  await expect(
+    page.getByRole('region', { name: '#support' }).getByText('Le serveur est reparti.'),
+  ).toBeVisible();
 });
 
 test('a new webhook shows its address once, then can be revoked', async ({ page }) => {
@@ -144,7 +147,9 @@ test('an organisation admin creates a team', async ({ page }) => {
 test('Discussions in the light theme', async ({ page }) => {
   await start(page, { light: true });
   await page.goto(`/chat?c=${SUPPORT}`);
-  await expect(page.getByText('Le service IMAP ne répond plus.')).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: '#support' }).getByText('Le service IMAP ne répond plus.'),
+  ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Atelier Martin' })).toBeVisible();
   await shot(page, 'chat-light');
 });

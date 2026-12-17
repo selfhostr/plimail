@@ -3,7 +3,7 @@ import { route } from '@plimail/client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api, useMe } from '../../app/api.ts';
-import { Field, Group, Note, PrimaryButton, Row } from '../kit/Kit.tsx';
+import { Group, kit, PrimaryButton, Row } from '../kit/Kit.tsx';
 import { a } from './strings.ts';
 
 export function ProfileGroup() {
@@ -28,25 +28,27 @@ export function ProfileGroup() {
   const unchanged = name.trim() === (me.displayName ?? '');
   return (
     <Group title={a.profile.title}>
-      <Row label={a.profile.label} hint={a.profile.hint} stacked>
-        <Field
-          label={a.profile.label}
+      <Row label={a.profile.label} hint={a.profile.hint}>
+        <input
+          type="text"
+          className={kit.input}
+          aria-label={a.profile.label}
           value={name}
           placeholder={a.profile.placeholder(me.username)}
           autoComplete="name"
-          onChange={(v) => {
-            setName(v);
+          onChange={(e) => {
+            setName(e.target.value);
             setSaved(false);
           }}
         />
         <PrimaryButton isDisabled={unchanged || save.isPending} onPress={() => save.mutate()}>
           {a.profile.save}
         </PrimaryButton>
+        <span role="status" className={kit.hint}>
+          {saved && a.profile.saved}
+          {save.isError && a.profile.failed}
+        </span>
       </Row>
-      <div role="status">
-        {saved && <Note>{a.profile.saved}</Note>}
-        {save.isError && <Note>{a.profile.failed}</Note>}
-      </div>
     </Group>
   );
 }

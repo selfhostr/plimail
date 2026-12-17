@@ -48,6 +48,7 @@ const keys = {
   calendars: ['calendar.listCalendars'],
   chatMe: ['chat.me'],
   chatConversations: ['chat.conversations'],
+  dueReminders: ['calendar.dueReminders', { from: 'a', to: 'b' }],
 } as const;
 type Name = keyof typeof keys;
 
@@ -272,6 +273,23 @@ const table: Row[] = [
     name: 'chat conversations',
     event: { type: 'chat', kind: 'conversations' },
     invalidates: ['chatConversations', 'chatMe'],
+  },
+  {
+    name: 'calendar_reminder',
+    event: {
+      type: 'calendar_reminder',
+      key: 'e||1',
+      eventId: 'e',
+      recurrenceId: null,
+      summary: 'Standup',
+      location: null,
+      allDay: false,
+      start: '2026-12-17T09:00:00.000Z',
+      end: '2026-12-17T09:30:00.000Z',
+      at: '2026-12-17T08:00:00.000Z',
+      url: '/calendar?view=day&week=2026-12-17&open=e',
+    },
+    invalidates: ['dueReminders'],
   },
 ];
 

@@ -125,6 +125,34 @@ const examples: Record<WsServerEventType, unknown[]> = {
     { type: 'chat', kind: 'read', conversationId: '6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f', seq: '42' },
     { type: 'chat', kind: 'conversations' },
   ],
+  calendar_reminder: [
+    {
+      type: 'calendar_reminder',
+      key: '7d1f3c2a-4b5e-4f60-8a9b-0c1d2e3f4a5b||29956380',
+      eventId: '7d1f3c2a-4b5e-4f60-8a9b-0c1d2e3f4a5b',
+      recurrenceId: null,
+      summary: 'Standup',
+      location: 'Room 4',
+      allDay: false,
+      start: '2026-12-17T09:00:00.000Z',
+      end: '2026-12-17T09:30:00.000Z',
+      at: '2026-12-17T08:00:00.000Z',
+      url: '/calendar?view=day&week=2026-12-17&open=7d1f3c2a-4b5e-4f60-8a9b-0c1d2e3f4a5b',
+    },
+    {
+      type: 'calendar_reminder',
+      key: 'e||1',
+      eventId: 'e',
+      recurrenceId: '20261224',
+      summary: '',
+      location: null,
+      allDay: true,
+      start: '2026-12-24',
+      end: '2026-12-25',
+      at: '2026-12-24T08:00:00.000Z',
+      url: '/calendar?view=day&week=2026-12-24&open=e',
+    },
+  ],
 };
 
 describe('WsServerEvent', () => {

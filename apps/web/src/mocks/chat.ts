@@ -2,15 +2,22 @@
 // webhook cards of each status), a direct message, unread counters. `localStorage['plimail.mock.chatOff']` = `1`
 // (or `__mockNoChat` in tests) signs in as a user in no organisation, who sees nothing of the chat.
 // `window.__mockChat.incoming(conversationId, text)` posts a message from someone else and sends the `chat` event,
-// as the server would.
+// as the server would. `localStorage['plimail.mock.gifsOff']` = `1` (or `__mockNoGifs` in tests) is a server with
+// no GIF provider key: `features.gifs` is false. Files, reactions, GIF search, search, presence and chat photos
+// are kept in memory too (pictures are small SVGs served in place of PNGs).
 import { route } from '@plimail/client';
 import type {
   ChatAdminMember,
   ChatAdminOrg,
+  ChatAttachment,
   ChatCard,
   ChatConversation,
+  ChatGif,
   ChatMember,
   ChatMessage,
+  ChatPresence,
+  ChatPresenceStatus,
+  ChatReaction,
   ChatRole,
   ChatWebhook,
 } from '@plimail/contract';
@@ -21,7 +28,22 @@ import { body, fail, mockRoute } from './settings/route.ts';
 const ORG = { id: fx.id(7000), name: 'Atelier Martin' };
 const uid = (n: number) => fx.id(900 + n);
 
-type Person = { id: string; username: string; displayName: string | null; online: boolean };
+type Person = {
+  id: string;
+  username: string;
+  displayName: string | null;
+  online: boolean;
+  /** What the member shows (the caller's own is computed from `mySettings`). */
+  show: ChatPresence;
+};
+type Stored = {
+  attachment: ChatAttachment;
+  conversationId: string;
+  messageId: string | null;
+  uploader: string;
+  bytes: Uint8Array;
+  type: string;
+};
 type Conv = {
   id: string;
   kind: 'team' | 'direct';
@@ -32,7 +54,13 @@ type Conv = {
 type Hook = ChatWebhook & { conversationId: string };
 
 let seq = 100n;
+const MAX_BYTES = 25 * 1024 * 1024;
+const GIF_URL = 'https://media.giphy.com/media/mock-cat/giphy.gif';
 let state: {
+  attachments: Map<string, Stored>;
+  reactions: Map<string, Map<string, Set<string>>>;
+  photos: Map<string, number>;
+  mySettings: { status: ChatPresenceStatus | null; calendarDnd: boolean };
   people: Person[];
   roles: Map<string, ChatRole>;
   convs: Conv[];
@@ -51,16 +79,74 @@ const chatOff = () => {
   }
 };
 
+const gifsOff = () => {
+  const g = globalThis as { __mockNoGifs?: boolean };
+  if (g.__mockNoGifs) return true;
+  try {
+    return globalThis.localStorage?.getItem('plimail.mock.gifsOff') === '1';
+  } catch {
+    return false;
+  }
+};
+
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+const present = (
+  id: string,
+  status: ChatPresenceStatus,
+  source: ChatPresence['source'] = 'auto',
+): ChatPresence => ({ userId: id, status, source });
+
+/** A small picture: a gradient and a shape, as an SVG (the mock serves it for a PNG). */
+function picture(label: string, hue: number): Uint8Array {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue} 55% 42%)"/><stop offset="1" stop-color="hsl(${(hue + 50) % 360} 60% 22%)"/></linearGradient></defs><rect width="640" height="400" fill="url(#g)"/><circle cx="470" cy="130" r="54" fill="hsl(${hue} 80% 85%)" opacity=".85"/><path d="M0 400V300l140-90 130 70 120-110 250 150v80z" fill="hsl(${hue} 40% 14%)" opacity=".7"/><text x="28" y="48" fill="#fff" font-family="sans-serif" font-size="26">${label}</text></svg>`;
+  return new TextEncoder().encode(svg);
+}
+
+/** An animated GIF stand-in: an SVG with a moving dot (SMIL), served for what the proxy would fetch. */
+function animated(hue: number): Uint8Array {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240"><rect width="320" height="240" fill="hsl(${hue} 50% 30%)"/><circle r="26" cy="120" fill="hsl(${hue} 90% 80%)"><animate attributeName="cx" values="50;270;50" dur="1.6s" repeatCount="indefinite"/></circle><text x="16" y="30" fill="#fff" font-family="sans-serif" font-size="18">GIF</text></svg>`;
+  return new TextEncoder().encode(svg);
+}
 
 function seed() {
   seq = 100n;
   const people: Person[] = [
-    { id: fx.me.id, username: fx.me.username, displayName: fx.me.displayName, online: true },
-    { id: uid(1), username: 'theo', displayName: 'Théo Rossier', online: true },
-    { id: uid(2), username: 'claire', displayName: 'Claire Dubois', online: false },
-    { id: uid(3), username: 'julien', displayName: 'Julien Favre', online: true },
-    { id: uid(5), username: 'lea', displayName: 'Léa Monnet', online: false },
+    {
+      id: fx.me.id,
+      username: fx.me.username,
+      displayName: fx.me.displayName,
+      online: true,
+      show: present(fx.me.id, 'online'),
+    },
+    {
+      id: uid(1),
+      username: 'theo',
+      displayName: 'Théo Rossier',
+      online: true,
+      show: present(uid(1), 'online'),
+    },
+    {
+      id: uid(2),
+      username: 'claire',
+      displayName: 'Claire Dubois',
+      online: true,
+      show: present(uid(2), 'away', 'manual'),
+    },
+    {
+      id: uid(3),
+      username: 'julien',
+      displayName: 'Julien Favre',
+      online: true,
+      show: present(uid(3), 'dnd', 'calendar'),
+    },
+    {
+      id: uid(5),
+      username: 'lea',
+      displayName: 'Léa Monnet',
+      online: false,
+      show: present(uid(5), 'offline'),
+    },
   ];
   const support: Conv = {
     id: fx.id(7101),
@@ -99,7 +185,7 @@ function seed() {
     minutes: number,
     who: Person | 'hook',
     text: string,
-    extra: { card?: ChatCard; mentions?: string[] } = {},
+    extra: { card?: ChatCard; mentions?: string[]; gifs?: ChatMessage['gifs'] } = {},
   ) => {
     seq += 1n;
     const hook = who === 'hook' ? hooks[0] : null;
@@ -115,7 +201,45 @@ function seed() {
       card: extra.card ?? null,
       mentions: extra.mentions ?? [],
       createdAt: ago(minutes),
+      attachments: [],
+      reactions: [],
+      gifs: extra.gifs ?? [],
     });
+    return messages[messages.length - 1] as ChatMessage;
+  };
+  const stored = new Map<string, Stored>();
+  const file = (
+    c: Conv,
+    message: ChatMessage,
+    who: Person,
+    filename: string,
+    type: string,
+    size: number,
+    inline: boolean,
+    bytes: Uint8Array,
+    dims?: [number, number],
+  ): ChatAttachment => {
+    seq += 1n;
+    const attachmentId = fx.id(7800 + Number(seq));
+    const attachment: ChatAttachment = {
+      id: attachmentId,
+      filename,
+      contentType: type,
+      size,
+      width: dims?.[0] ?? null,
+      height: dims?.[1] ?? null,
+      inline,
+      url: `/api/chat/conversations/${c.id}/attachments/${attachmentId}`,
+    };
+    stored.set(attachmentId, {
+      attachment,
+      conversationId: c.id,
+      messageId: message.id,
+      uploader: who.id,
+      bytes,
+      type: inline ? 'image/svg+xml' : type,
+    });
+    return attachment;
   };
   const [me, theo, claire, julien] = people as [Person, Person, Person, Person];
   add(support, 60 * 26, theo, 'Bonjour à tous, le nouveau serveur de mail est en place.');
@@ -149,6 +273,42 @@ function seed() {
   });
   add(general, 60 * 3, theo, 'Pause café à 15 h ?');
   add(general, 50, julien, '@noe tu peux valider le planning de la semaine ?', { mentions: [me.id] });
+  const photoMsg = add(general, 45, theo, 'Voici les photos du nouvel atelier.');
+  photoMsg.attachments = [
+    file(
+      general,
+      photoMsg,
+      theo,
+      'atelier.png',
+      'image/png',
+      184_320,
+      true,
+      picture('Atelier', 205),
+      [640, 400],
+    ),
+    file(
+      general,
+      photoMsg,
+      theo,
+      'plan-atelier.pdf',
+      'application/pdf',
+      1_433_600,
+      false,
+      new Uint8Array([37, 80]),
+    ),
+  ];
+  const gifMsg = add(general, 40, julien, `Super nouvelle ! ${GIF_URL}`, {
+    gifs: [{ url: GIF_URL, src: `/api/chat/gifs/media?u=${encodeURIComponent(GIF_URL)}` }],
+  });
+  const rx = new Map<string, Map<string, Set<string>>>();
+  rx.set(
+    photoMsg.id,
+    new Map([
+      ['👍', new Set([julien.id, claire.id])],
+      ['🎉', new Set([me.id])],
+    ]),
+  );
+  rx.set(gifMsg.id, new Map([['😂', new Set([theo.id, claire.id, me.id])]]));
   add(dm, 20, claire, 'Tu as un moment pour regarder le devis Favre ?');
   state = {
     people,
@@ -157,6 +317,10 @@ function seed() {
     messages,
     hooks,
     orgs: [{ id: ORG.id, name: ORG.name, createdAt: ago(60 * 24 * 30) }],
+    attachments: stored,
+    reactions: rx,
+    photos: new Map([[uid(1), 1]]),
+    mySettings: { status: null, calendarDnd: true },
   };
 }
 
@@ -175,18 +339,53 @@ export function setChatBroadcaster(fn: (message: string) => void) {
   broadcast = fn;
 }
 
+/** What a member shows: the caller's own settings, the others' as seeded. */
+function shown(p: Person): ChatPresence {
+  if (p.id !== fx.me.id) return p.show;
+  const { status } = db().mySettings;
+  return status === 'offline'
+    ? present(p.id, 'offline', 'manual')
+    : status
+      ? present(p.id, status, 'manual')
+      : present(p.id, 'online');
+}
+
 const member = (p: Person): ChatMember => ({
   id: p.id,
   username: p.username,
   displayName: p.displayName,
   role: db().roles.get(p.id) ?? 'member',
-  online: p.online,
+  online: shown(p).status !== 'offline',
 });
+
+const settingsOf = () => ({
+  status: db().mySettings.status,
+  calendarDnd: db().mySettings.calendarDnd,
+  effective: shown(db().people.find((p) => p.id === fx.me.id) as Person),
+});
+
+/** A message as the caller sees it: its reactions counted, with whether they are one of them. */
+function render(m: ChatMessage): ChatMessage {
+  const byEmoji = db().reactions.get(m.id);
+  const reactions: ChatReaction[] = byEmoji
+    ? [...byEmoji.entries()]
+        .filter(([, users]) => users.size > 0)
+        .map(([emoji, users]) => ({ emoji, count: users.size, me: users.has(fx.me.id) }))
+    : [];
+  return { ...m, reactions };
+}
+
+const excerptOf = (m: ChatMessage) => {
+  if (m.attachments.length > 0 && m.text.trim() === '') return `📎 ${m.attachments[0]?.filename}`;
+  // A GIF link is said as `GIF` (specs/api/chat.md).
+  return m.gifs.reduce((text, g) => text.replace(g.url, 'GIF'), m.text);
+};
 
 function summary(c: Conv): ChatConversation {
   const s = db();
   const last = s.messages.filter((m) => m.conversationId === c.id);
   const read = c.read.get(fx.me.id) ?? 0n;
+  const newest = last.at(-1);
   const unread = last.filter((m) => BigInt(m.seq) > read && m.authorId !== fx.me.id);
   const peer =
     c.kind === 'direct' ? s.people.find((p) => p.id !== fx.me.id && c.members.has(p.id)) : undefined;
@@ -199,6 +398,15 @@ function summary(c: Conv): ChatConversation {
     mentioned: unread.some((m) => m.mentions.includes(fx.me.id)),
     lastMessageAt: last.at(-1)?.createdAt ?? null,
     lastReadSeq: String(read),
+    lastMessage: newest
+      ? {
+          seq: newest.seq,
+          authorId: newest.authorId,
+          authorName: newest.authorName,
+          excerpt: excerptOf(newest).slice(0, 140),
+          createdAt: newest.createdAt,
+        }
+      : null,
   };
 }
 
@@ -206,7 +414,7 @@ const notFound = () => fail(404, 'Not found', { code: 'chat_not_found' });
 const mine = (id: string | readonly string[] | undefined) =>
   db().convs.find((c) => c.id === id && c.members.has(fx.me.id));
 
-function post(c: Conv, author: Person | null, text: string): ChatMessage {
+function post(c: Conv, author: Person | null, text: string, attachmentIds: string[] = []): ChatMessage {
   const s = db();
   seq += 1n;
   const mentions = s.people
@@ -227,7 +435,19 @@ function post(c: Conv, author: Person | null, text: string): ChatMessage {
     card: null,
     mentions,
     createdAt: new Date().toISOString(),
+    attachments: [],
+    reactions: [],
+    gifs: [...text.matchAll(/https?:\/\/\S+\.gif\b/g)].map((m) => ({
+      url: m[0],
+      src: `/api/chat/gifs/media?u=${encodeURIComponent(m[0])}`,
+    })),
   };
+  for (const id of attachmentIds) {
+    const f = s.attachments.get(id);
+    if (!f || f.messageId || f.conversationId !== c.id) continue;
+    f.messageId = message.id;
+    message.attachments.push(f.attachment);
+  }
   s.messages.push(message);
   return message;
 }
@@ -239,7 +459,45 @@ if (typeof window !== 'undefined') {
       const author = db().people.find((p) => p.username === username) ?? null;
       if (!c) return;
       const message = post(c, author, text);
-      broadcast?.(JSON.stringify({ type: 'chat', kind: 'message', conversationId, message }));
+      broadcast?.(
+        JSON.stringify({ type: 'chat', kind: 'message', conversationId, message: render(message) }),
+      );
+    },
+    /** Someone else changed what they show: the `presence` event. */
+    presence(username: string, status: ChatPresenceStatus, source: ChatPresence['source'] = 'manual') {
+      const p = db().people.find((x) => x.username === username);
+      if (!p) return;
+      p.show = present(p.id, status, source);
+      p.online = status !== 'offline';
+      broadcast?.(JSON.stringify({ type: 'chat', kind: 'presence', presence: p.show }));
+    },
+    /** Someone else put (or took off) a reaction: the `reaction` event. */
+    react(messageId: string, emoji: string, username = 'theo', add = true) {
+      const m = db().messages.find((x) => x.id === messageId);
+      const p = db().people.find((x) => x.username === username);
+      if (!m || !p) return;
+      const byEmoji = db().reactions.get(m.id) ?? new Map<string, Set<string>>();
+      db().reactions.set(m.id, byEmoji);
+      const users = byEmoji.get(emoji) ?? new Set<string>();
+      byEmoji.set(emoji, users);
+      if (add) users.add(p.id);
+      else users.delete(p.id);
+      broadcast?.(
+        JSON.stringify({
+          type: 'chat',
+          kind: 'reaction',
+          conversationId: m.conversationId,
+          messageId,
+          reactions: render(m).reactions,
+        }),
+      );
+    },
+    /** Someone else set or changed their photo: the `profile` event. */
+    photo(username: string) {
+      const p = db().people.find((x) => x.username === username);
+      if (!p) return;
+      db().photos.set(p.id, (db().photos.get(p.id) ?? 0) + 1);
+      broadcast?.(JSON.stringify({ type: 'chat', kind: 'profile', userId: p.id }));
     },
   };
 }
@@ -249,8 +507,22 @@ const teamOf = (c: Conv) => ({ id: c.id, name: c.name ?? '', memberIds: [...c.me
 export const chatHandlers = [
   mockRoute(route('chat.me'), () =>
     chatOff()
-      ? { org: null, role: null, userId: fx.me.id }
-      : { org: ORG, role: db().roles.get(fx.me.id) ?? 'member', userId: fx.me.id },
+      ? {
+          org: null,
+          role: null,
+          userId: fx.me.id,
+          features: { gifs: false, maxAttachmentBytes: MAX_BYTES },
+          unreadTotal: 0,
+        }
+      : {
+          org: ORG,
+          role: db().roles.get(fx.me.id) ?? 'member',
+          userId: fx.me.id,
+          features: { gifs: !gifsOff(), maxAttachmentBytes: MAX_BYTES },
+          unreadTotal: db()
+            .convs.filter((c) => c.members.has(fx.me.id))
+            .reduce((n, c) => n + summary(c).unread, 0),
+        },
   ),
   mockRoute(route('chat.members'), () => (chatOff() ? notFound() : { members: db().people.map(member) })),
   mockRoute(route('chat.conversations'), () => {
@@ -333,25 +605,174 @@ export const chatHandlers = [
     const all = db().messages.filter(
       (m) => m.conversationId === c.id && (!before || BigInt(m.seq) < BigInt(before)),
     );
-    return { messages: all.slice(-limit), hasMore: all.length > limit };
+    return { messages: all.slice(-limit).map(render), hasMore: all.length > limit };
   }),
   mockRoute(route('chat.send'), async ({ request, params }) => {
     const c = mine(params.id);
     if (!c) return notFound();
-    const { text } = await body<{ text: string }>(request);
+    const { text = '', attachmentIds = [] } = await body<{ text?: string; attachmentIds?: string[] }>(
+      request,
+    );
+    if (text.trim() === '' && attachmentIds.length === 0) return fail(400, 'Message is empty');
     const message = post(
       c,
       db().people.find((p) => p.id === fx.me.id) ?? null,
       text.replace(/^\s*\n/, '').trimEnd(),
+      attachmentIds,
     );
     c.read.set(fx.me.id, BigInt(message.seq));
-    return HttpResponse.json({ message }, { status: 201 });
+    return HttpResponse.json({ message: render(message) }, { status: 201 });
   }),
   mockRoute(route('chat.markRead'), async ({ request, params }) => {
     const c = mine(params.id);
     if (!c) return notFound();
     const { seq: at } = await body<{ seq: string }>(request);
     if (BigInt(at) > (c.read.get(fx.me.id) ?? 0n)) c.read.set(fx.me.id, BigInt(at));
+    return { ok: true };
+  }),
+  mockRoute(route('chat.uploadAttachment'), async ({ request, params }) => {
+    const c = mine(params.id);
+    if (!c) return notFound();
+    const filename = decodeURIComponent(request.headers.get('x-filename') ?? '');
+    if (!filename) return fail(400, 'Missing X-Filename');
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    if (bytes.length > MAX_BYTES)
+      return fail(413, 'File too large', { code: 'chat_attachment_too_large', maxBytes: MAX_BYTES });
+    const type = request.headers.get('content-type') ?? 'application/octet-stream';
+    const inline = /^image\/(png|jpeg|gif|webp)$/.test(type);
+    seq += 1n;
+    const id = fx.id(7900 + Number(seq));
+    const attachment: ChatAttachment = {
+      id,
+      filename,
+      contentType: type,
+      size: bytes.length,
+      width: inline ? 640 : null,
+      height: inline ? 400 : null,
+      inline,
+      url: `/api/chat/conversations/${c.id}/attachments/${id}`,
+    };
+    db().attachments.set(id, {
+      attachment,
+      conversationId: c.id,
+      messageId: null,
+      uploader: fx.me.id,
+      bytes,
+      type,
+    });
+    return HttpResponse.json({ attachment }, { status: 201 });
+  }),
+  mockRoute(route('chat.deleteAttachment'), ({ params }) => {
+    const f = db().attachments.get(String(params.attachmentId));
+    if (!f || f.messageId || f.uploader !== fx.me.id) return notFound();
+    db().attachments.delete(String(params.attachmentId));
+    return { ok: true };
+  }),
+  mockRoute(route('chat.getAttachment'), ({ params }) => {
+    const f = db().attachments.get(String(params.attachmentId));
+    if (!f || f.conversationId !== params.id || !mine(params.id)) return notFound();
+    return new HttpResponse(f.bytes as BodyInit, { headers: { 'Content-Type': f.type } });
+  }),
+  mockRoute(route('chat.addReaction'), ({ params }) => {
+    const c = mine(params.id);
+    const m = db().messages.find((x) => x.id === params.messageId && x.conversationId === c?.id);
+    if (!c || !m) return notFound();
+    const emoji = decodeURIComponent(String(params.emoji));
+    const byEmoji = db().reactions.get(m.id) ?? new Map<string, Set<string>>();
+    db().reactions.set(m.id, byEmoji);
+    byEmoji.set(emoji, (byEmoji.get(emoji) ?? new Set()).add(fx.me.id));
+    return { reactions: render(m).reactions };
+  }),
+  mockRoute(route('chat.removeReaction'), ({ params }) => {
+    const c = mine(params.id);
+    const m = db().messages.find((x) => x.id === params.messageId && x.conversationId === c?.id);
+    if (!c || !m) return notFound();
+    db()
+      .reactions.get(m.id)
+      ?.get(decodeURIComponent(String(params.emoji)))
+      ?.delete(fx.me.id);
+    return { reactions: render(m).reactions };
+  }),
+  mockRoute(route('chat.search'), ({ request }) => {
+    if (chatOff()) return notFound();
+    const q = new URL(request.url).searchParams;
+    const needle = (q.get('q') ?? '').trim().toLowerCase();
+    const mineIds = new Set(
+      db()
+        .convs.filter((c) => c.members.has(fx.me.id))
+        .map((c) => c.id),
+    );
+    const found = db()
+      .messages.filter(
+        (m) =>
+          mineIds.has(m.conversationId) &&
+          (m.text.toLowerCase().includes(needle) ||
+            m.attachments.some((a) => a.filename.toLowerCase().includes(needle))),
+      )
+      .reverse();
+    return {
+      messages: found.slice(0, Number(q.get('limit') ?? 20)).map(render),
+      hasMore: found.length > Number(q.get('limit') ?? 20),
+    };
+  }),
+  mockRoute(route('chat.gifSearch'), ({ request }) => {
+    if (chatOff() || gifsOff()) return notFound();
+    const q = (new URL(request.url).searchParams.get('q') ?? '').toLowerCase();
+    const all = ['chat', 'fête', 'merci', 'bravo', 'bureau', 'café'].map(
+      (title, i): ChatGif => ({
+        id: `gif-${i}`,
+        title,
+        url: `https://media.giphy.com/media/${i}/giphy.gif`,
+        src: `/api/chat/gifs/media?u=mock-${i}`,
+        previewSrc: `/api/chat/gifs/media?u=mock-${i}`,
+        width: 320,
+        height: 240,
+      }),
+    );
+    return { gifs: all.filter((g) => !q || g.title.includes(q)), nextOffset: null };
+  }),
+  mockRoute(route('chat.gifMedia'), ({ request }) => {
+    const u = new URL(request.url).searchParams.get('u') ?? '';
+    const hue = [...u].reduce((n, ch) => n + ch.charCodeAt(0), 0) % 360;
+    return new HttpResponse(animated(hue) as BodyInit, { headers: { 'Content-Type': 'image/svg+xml' } });
+  }),
+  mockRoute(route('chat.presence'), () => (chatOff() ? notFound() : { presence: db().people.map(shown) })),
+  mockRoute(route('chat.presenceSettings'), () => (chatOff() ? notFound() : settingsOf())),
+  mockRoute(route('chat.updatePresenceSettings'), async ({ request }) => {
+    const b = await body<{ status?: ChatPresenceStatus | null; calendarDnd?: boolean }>(request);
+    if (b.status !== undefined) db().mySettings.status = b.status;
+    if (b.calendarDnd !== undefined) db().mySettings.calendarDnd = b.calendarDnd;
+    return settingsOf();
+  }),
+  mockRoute(route('chat.profiles'), () =>
+    chatOff()
+      ? notFound()
+      : {
+          profiles: db().people.map((p) => ({
+            userId: p.id,
+            photoUrl: db().photos.has(p.id) ? `/api/chat/photos/${p.id}?v=${db().photos.get(p.id)}` : null,
+          })),
+        },
+  ),
+  mockRoute(route('chat.uploadPhoto'), async ({ request }) => {
+    const type = request.headers.get('content-type') ?? '';
+    if (!/^image\/(jpeg|png)$/.test(type)) return fail(415, 'Unsupported image type');
+    const bytes = await request.arrayBuffer();
+    if (bytes.byteLength > 5 * 1024 * 1024) return fail(413, 'The photo may be at most 5 MB');
+    db().photos.set(fx.me.id, (db().photos.get(fx.me.id) ?? 0) + 1);
+    return {
+      profile: { userId: fx.me.id, photoUrl: `/api/chat/photos/${fx.me.id}?v=${db().photos.get(fx.me.id)}` },
+    };
+  }),
+  mockRoute(route('chat.photo'), ({ params }) => {
+    const userId = String(params.userId);
+    if (!db().photos.has(userId)) return notFound();
+    const hue = [...userId].reduce((n, ch) => n + ch.charCodeAt(0), 0) % 360;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="hsl(${hue} 45% 38%)"/><circle cx="128" cy="100" r="46" fill="hsl(${hue} 70% 82%)"/><path d="M40 256c8-60 48-84 88-84s80 24 88 84z" fill="hsl(${hue} 70% 82%)"/></svg>`;
+    return new HttpResponse(svg, { headers: { 'Content-Type': 'image/svg+xml' } });
+  }),
+  mockRoute(route('chat.deletePhoto'), () => {
+    db().photos.delete(fx.me.id);
     return { ok: true };
   }),
   mockRoute(route('chat.webhooks'), ({ params }) => {
@@ -441,7 +862,13 @@ export const chatHandlers = [
     if (params.id === ORG.id) {
       s.roles.set(userId, role);
       if (!s.people.some((p) => p.id === userId))
-        s.people.push({ id: userId, username: `user-${userId.slice(-3)}`, displayName: null, online: false });
+        s.people.push({
+          id: userId,
+          username: `user-${userId.slice(-3)}`,
+          displayName: null,
+          online: false,
+          show: present(userId, 'offline'),
+        });
     }
     return { ok: true };
   }),

@@ -24,6 +24,13 @@ function initial(): SessionState {
   return 'signedIn';
 }
 
+/** The name set from Réglages > Comptes (`auth.updateProfile`); `undefined`: the fixture's. */
+let displayName: string | null | undefined;
+/** Tests: the name goes back to the fixture's. */
+export function resetProfileName() {
+  displayName = undefined;
+}
+
 let state: SessionState = initial();
 let wrongPins = 0;
 let pin = '1234';
@@ -94,6 +101,7 @@ export function authHandlers() {
       return json({
         user: {
           ...fx.me,
+          ...(displayName === undefined ? {} : { displayName }),
           isAdmin,
           totpEnabled,
           hasLockPin: true,
@@ -101,6 +109,12 @@ export function authHandlers() {
           locked: state === 'locked',
         },
       });
+    }),
+    on('auth.updateProfile', async (request) => {
+      const b = await body(request);
+      displayName =
+        typeof b.displayName === 'string' && b.displayName.trim() !== '' ? b.displayName.trim() : null;
+      return json({ ok: true, displayName });
     }),
     on('auth.registrationStatus', () => json({ open: true, internalAuthDisabled: false })),
     on('passkeys.status', () => json({ available: true, rpId: 'localhost' })),

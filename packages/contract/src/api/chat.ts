@@ -49,6 +49,22 @@ export const ChatMember = z.object({
 });
 export type ChatMember = z.infer<typeof ChatMember>;
 
+/**
+ * The newest message of a conversation, for the list: who wrote it (a webhook's name for a webhook), a short
+ * plain-text excerpt (files said as `📎 <name>`, a GIF as `GIF`) and its place.
+ */
+export const ChatLastMessage = z.object({
+  seq: z.string(),
+  authorId: z.string().nullable(),
+  authorName: z.string(),
+  excerpt: z.string(),
+  createdAt: IsoInstant,
+});
+export type ChatLastMessage = z.infer<typeof ChatLastMessage>;
+
+/** Longest `excerpt` of a last message or a chat push, in characters (graphemes are not cut). */
+export const CHAT_EXCERPT_MAX = 140;
+
 export const ChatConversation = z.object({
   id: z.string(),
   kind: z.enum(['team', 'direct']),
@@ -58,6 +74,7 @@ export const ChatConversation = z.object({
   mentioned: z.boolean(),
   lastMessageAt: IsoInstant.nullable(),
   lastReadSeq: z.string(),
+  lastMessage: ChatLastMessage.nullable(),
 });
 export type ChatConversation = z.infer<typeof ChatConversation>;
 

@@ -3,7 +3,7 @@
 A simple team chat for the people of one organisation (v1 and v2, server and web; the mobile apps come later).
 New in the rewrite, no old route. Contract: `packages/contract/src/api/chat.ts`. Server:
 `apps/api/src/routes/chat.ts`, `apps/api/src/routes/chatAdmin.ts` and `apps/api/src/chat/`. Storage:
-migrations `0074_chat` and `0075_chat_v2` (new tables only).
+migrations `0074_chat` and `0077_chat_v2` (new tables only).
 
 ## Model
 
@@ -58,8 +58,14 @@ migrations `0074_chat` and `0075_chat_v2` (new tables only).
 - `ChatMember`: `{ id, username, displayName: string | null, role: "admin" | "member", online: boolean }`.
   `online`: the user holds an open `/ws` socket on this process.
 - `ChatConversation`: `{ id, kind: "team" | "direct", name, peer: ChatMember | null, unread, mentioned,
-  lastMessageAt: ISO | null, lastReadSeq }`. `name` is the team's name, or for a direct message the other
-  member's display name (else username); `peer` is that member (null for a team).
+  lastMessageAt: ISO | null, lastReadSeq, lastMessage: ChatLastMessage | null }`. `name` is the team's name, or
+  for a direct message the other member's display name (else username); `peer` is that member (null for a team).
+  `lastMessage` is null while the conversation has no message.
+- `ChatLastMessage`: `{ seq, authorId: uuid | null, authorName, excerpt, createdAt }`. `authorName` is the
+  author's name as stored on the message (a webhook's name for a webhook). `excerpt`: the text on one line
+  (white space runs become one space), cut to 140 characters on a grapheme boundary with `…`; a message with no
+  text says its first file, `📎 <filename>` (an image GIF file or a message that is only a GIF link: `GIF`), with
+  ` (+N)` when more files follow. Read in the same query as the list (no query per conversation).
 - `ChatMessage`: `{ id, seq, conversationId, authorId: uuid | null, authorName, webhookId: uuid | null,
   webhook: boolean, text, card: ChatCard | null, mentions: uuid[], createdAt, attachments: ChatAttachment[],
   reactions: ChatReaction[], gifs: ChatGifLink[] }`.
@@ -269,6 +275,26 @@ or WebP recognized by its first bytes (`415`), upstream errors `502 { "code": "c
 missing one `404`. 120 fetches per user per minute (`429 rate_limited`), 6 at once. Served with
 `Cache-Control: private, max-age=86400`, `nosniff`, `Content-Security-Policy: sandbox; default-src 'none'`,
 `Referrer-Policy: no-referrer`.
+
+## Push notifications
+
+A chat message is pushed to the user's native app installs through the push relay, like new mail
+([push.md#chat-message](push.md#chat-message): same encryption, RFC 8291 and the post-quantum layer, same
+device table), only to the installs that declared the feature `chat` at registration. For each member of the
+conversation, in this order:
+
+1. Never to the author of the message (a webhook message has no author: every member is a candidate).
+2. Not while the member holds an open `/ws` socket (on this process): the web shows it.
+3. Not while the member is in do-not-disturb (chat presence, `specs/api/chat-presence.md`; without it,
+   nobody is).
+4. During the member's quiet hours (`quietHours` of the preferences, as for mail), only a message that mentions
+   them.
+5. At most one push per conversation and member every 10 seconds; a message in that window is not pushed
+   (the newest one shows when the app opens the conversation). The push's `key` is the conversation id, so the
+   phone replaces the previous notification of that conversation.
+
+A push never delays or fails the send: it runs after the answer, and an error is logged with the conversation
+and user ids only. `PUSH_DISABLED` stops it like every push.
 
 ## Incoming webhooks
 

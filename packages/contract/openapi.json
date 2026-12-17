@@ -39254,6 +39254,39 @@
           },
           "lastReadSeq": {
             "type": "string"
+          },
+          "lastMessage": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "seq": {
+                "type": "string"
+              },
+              "authorId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "authorName": {
+                "type": "string"
+              },
+              "excerpt": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "seq",
+              "authorId",
+              "authorName",
+              "excerpt",
+              "createdAt"
+            ]
           }
         },
         "required": [
@@ -39264,7 +39297,8 @@
           "unread",
           "mentioned",
           "lastMessageAt",
-          "lastReadSeq"
+          "lastReadSeq",
+          "lastMessage"
         ]
       },
       "ChatEmoji": {

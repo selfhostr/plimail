@@ -170,6 +170,11 @@ class HttpAssistantStream @Inject constructor(client: OkHttpClient) : AssistantS
                     }
                 }
             }
+        } catch (e: IOException) {
+            // Stopped: the read the cancel woke fails, and that is the stop, not a failure. Rethrown as is, the
+            // IOException would win over the cancellation whenever this ends before the collector resumes.
+            ensureActive()
+            throw e
         } finally {
             watcher.cancel()
             call.cancel()

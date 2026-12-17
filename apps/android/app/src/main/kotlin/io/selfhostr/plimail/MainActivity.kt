@@ -14,19 +14,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.lifecycleScope
@@ -34,7 +32,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.AndroidEntryPoint
 import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
+import io.selfhostr.plimail.core.designsystem.LocalToastSpace
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
+import io.selfhostr.plimail.core.designsystem.ToastSpace
 import io.selfhostr.plimail.core.push.EXTRA_OPEN_MESSAGE_ID
 import io.selfhostr.plimail.core.ui.ActionToastHost
 import io.selfhostr.plimail.core.ui.OfflineBanner
@@ -135,9 +135,12 @@ private fun PlimailApp(undo: UndoCenter, app: AppViewModel = hiltViewModel()) {
                     if (offline) OfflineBanner()
                     // Under the banner, the screens start below it: it took the status bar.
                     Box(Modifier.weight(1f).then(if (offline) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) {
-                        PlimailNavHost(app)
-                        // Over every screen, above the bottom bar and the Écrire button of the lists.
-                        ActionToastHost(undo, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 136.dp))
+                        // Over every screen: the bars at the bottom tell the toast where to sit, the floating button steps aside.
+                        val toastSpace = remember { ToastSpace() }
+                        CompositionLocalProvider(LocalToastSpace provides toastSpace) {
+                            PlimailNavHost(app)
+                            ActionToastHost(undo)
+                        }
                     }
                 }
             }

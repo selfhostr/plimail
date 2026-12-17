@@ -76,6 +76,8 @@ import io.selfhostr.plimail.core.designsystem.PlimailIcons
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.PrimaryButton
 import io.selfhostr.plimail.core.designsystem.Space
+import io.selfhostr.plimail.core.designsystem.holdsToastAbove
+import io.selfhostr.plimail.core.ui.ToastCard
 import io.selfhostr.plimail.feature.assistant.MailAssistantSheet
 import io.selfhostr.plimail.feature.maillist.LocalFavicons
 import io.selfhostr.plimail.feature.maillist.SenderAvatar
@@ -152,7 +154,10 @@ fun ReadScreen(state: ReadUiState, actions: ReadActions, renderBody: BodyRendere
     val assistant = LocalAssistantAvailable.current
     Scaffold(
         containerColor = colors.canvas,
-        snackbarHost = { SnackbarHost(snackbar) },
+        // The reader's notices take the app's toast look, and a swipe down sends them away too.
+        snackbarHost = {
+            SnackbarHost(snackbar) { data -> ToastCard(data.visuals.message, onDismiss = data::dismiss, Modifier.padding(bottom = 16.dp)) }
+        },
         topBar = {
             CompositionLocalProvider(LocalFavicons provides favicons) {
                 Header(shown, actions, onAssistant = if (assistant && shown != null) ({ assistantOpen = true }) else null)
@@ -160,7 +165,10 @@ fun ReadScreen(state: ReadUiState, actions: ReadActions, renderBody: BodyRendere
         },
         bottomBar = {
             if (message != null) {
-                ActionBar(message, enabled = !state.busy, assistant = assistant, actions, onAssistant = { assistantOpen = true })
+                // The app's toast (« Annuler » after a flag) shows above the bar.
+                Box(Modifier.holdsToastAbove()) {
+                    ActionBar(message, enabled = !state.busy, assistant = assistant, actions, onAssistant = { assistantOpen = true })
+                }
             }
         },
     ) { padding ->

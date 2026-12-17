@@ -367,6 +367,7 @@
       "eventId": "ce000002-0000-4000-8000-000000000002",
       "calendarId": "cc000002-0000-4000-8000-000000000002",
       "readOnly": false,
+      "verified": true,
       "conflicts": []
     },
     {
@@ -398,6 +399,7 @@
       "eventId": null,
       "calendarId": null,
       "readOnly": false,
+      "verified": true,
       "conflicts": []
     }
   ]

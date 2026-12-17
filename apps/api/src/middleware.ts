@@ -8,6 +8,7 @@ import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 import { BcryptBusyError } from './auth/bcryptPool.ts';
 import type { AppEnv } from './env.ts';
+import { AUTH_REFUSALS_LOGGED, type RefusalLog } from './refusalLog.ts';
 
 export const MB = 1024 * 1024;
 
@@ -183,12 +184,16 @@ const DEVICE_LOGIN = /^\/api\/auth\/device-login(?:\/enrollment\/(?:setup|enable
  * needed with a device or API token: a browser never attaches `Authorization: Bearer` on its own (a cross-site
  * page would need a CORS preflight the server refuses), so the header proves the caller holds the token.
  */
-export const csrfGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (CSRF_SAFE.has(c.req.method) || c.req.header('x-requested-with')) return next();
-  const session = c.get('session');
-  if (session.deviceId || session.apiToken || DEVICE_LOGIN.test(c.req.path)) return next();
-  return c.json({ error: 'Missing required X-Requested-With header' }, 403);
-};
+export function csrfGuard(refusals: RefusalLog): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    if (CSRF_SAFE.has(c.req.method) || c.req.header('x-requested-with')) return next();
+    const session = c.get('session');
+    if (session.deviceId || session.apiToken || DEVICE_LOGIN.test(c.req.path)) return next();
+    // A refusal otherwise leaves no trace. The auth routes of `logAuthRefusals` log their own (once).
+    if (!AUTH_REFUSALS_LOGGED.test(c.req.path)) refusals.warn(c, 403, undefined, 'csrf header missing');
+    return c.json({ error: 'Missing required X-Requested-With header' }, 403);
+  };
+}
 
 /** What a locked session may still reach: the lock screen, unlock, sign out. Compared without the query. */
 export const LOCK_ALLOWED = new Set([

@@ -48,6 +48,7 @@ export type RecordSpec = {
 };
 
 const AI_REMOVED = 'AI is removed (the V1 plan)';
+const CHAT_V1 = 'team chat v1: not part of a backup yet (a restore starts with an empty chat)';
 const SCHEDULED_ACTIVE = `status IN ('scheduled', 'paused', 'editing')`;
 
 /** In insert order: a row only references rows of earlier kinds. */
@@ -824,6 +825,12 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   secure_message_replies: 'removed feature',
   ai_conversations: 'chat history of the assistant: private to each user, not part of a backup',
   ai_conversation_messages: 'chat history of the assistant: private to each user, not part of a backup',
+  chat_orgs: CHAT_V1,
+  chat_org_members: CHAT_V1,
+  chat_conversations: CHAT_V1,
+  chat_conversation_members: CHAT_V1,
+  chat_messages: CHAT_V1,
+  chat_webhooks: CHAT_V1,
   ai_codex_credentials: AI_REMOVED,
   ai_codex_device_flows: AI_REMOVED,
   user_ai_settings: AI_REMOVED,

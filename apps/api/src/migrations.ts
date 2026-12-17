@@ -893,6 +893,85 @@ const APP_MIGRATIONS: Migration[] = [
       'CREATE INDEX IF NOT EXISTS calendar_reminder_pushes_due_at_idx ON calendar_reminder_pushes (due_at)',
     ],
   },
+  {
+    // specs/api/chat.md: the team chat. New tables only; the old backend ignores them. Every row carries the
+    // org it belongs to, and the composite foreign keys hold it there: a conversation member, a message or a
+    // webhook can only point at a conversation of the same org, and a conversation member must be a member of
+    // that org (removing someone from the org removes them from its conversations). One org per user in v1
+    // (UNIQUE user_id). `seq` orders the messages and counts the unread ones (`last_read_seq`).
+    // A webhook goes with the user who made it (created_by ON DELETE CASCADE): its URL stops posting.
+    name: '0074_chat',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS chat_orgs (
+        id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        name        TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 100),
+        created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      `CREATE TABLE IF NOT EXISTS chat_org_members (
+        org_id      UUID NOT NULL REFERENCES chat_orgs(id) ON DELETE CASCADE,
+        user_id     UUID NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+        role        TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('admin', 'member')),
+        created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (org_id, user_id)
+      )`,
+      `CREATE TABLE IF NOT EXISTS chat_conversations (
+        id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        org_id           UUID NOT NULL REFERENCES chat_orgs(id) ON DELETE CASCADE,
+        kind             TEXT NOT NULL CHECK (kind IN ('team', 'direct')),
+        name             TEXT CHECK (length(name) BETWEEN 1 AND 80),
+        direct_key       TEXT,
+        created_by       UUID REFERENCES users(id) ON DELETE SET NULL,
+        created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_message_at  TIMESTAMPTZ,
+        UNIQUE (id, org_id),
+        CHECK ((kind = 'team' AND name IS NOT NULL AND direct_key IS NULL)
+            OR (kind = 'direct' AND name IS NULL AND direct_key IS NOT NULL))
+      )`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS chat_conversations_team_name_key
+        ON chat_conversations (org_id, lower(name)) WHERE kind = 'team'`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS chat_conversations_direct_key
+        ON chat_conversations (org_id, direct_key) WHERE kind = 'direct'`,
+      `CREATE TABLE IF NOT EXISTS chat_conversation_members (
+        org_id           UUID NOT NULL,
+        conversation_id  UUID NOT NULL,
+        user_id          UUID NOT NULL,
+        last_read_seq    BIGINT NOT NULL DEFAULT 0,
+        joined_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (conversation_id, user_id),
+        FOREIGN KEY (conversation_id, org_id) REFERENCES chat_conversations(id, org_id) ON DELETE CASCADE,
+        FOREIGN KEY (org_id, user_id) REFERENCES chat_org_members(org_id, user_id) ON DELETE CASCADE
+      )`,
+      'CREATE INDEX IF NOT EXISTS chat_conversation_members_user_idx ON chat_conversation_members (user_id)',
+      `CREATE TABLE IF NOT EXISTS chat_webhooks (
+        id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        org_id           UUID NOT NULL,
+        conversation_id  UUID NOT NULL,
+        name             TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
+        token_hash       TEXT NOT NULL UNIQUE,
+        created_by       UUID REFERENCES users(id) ON DELETE CASCADE,
+        created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_used_at     TIMESTAMPTZ,
+        FOREIGN KEY (conversation_id, org_id) REFERENCES chat_conversations(id, org_id) ON DELETE CASCADE
+      )`,
+      'CREATE INDEX IF NOT EXISTS chat_webhooks_conversation_idx ON chat_webhooks (conversation_id)',
+      `CREATE TABLE IF NOT EXISTS chat_messages (
+        id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        seq              BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE,
+        org_id           UUID NOT NULL,
+        conversation_id  UUID NOT NULL,
+        author_id        UUID REFERENCES users(id) ON DELETE SET NULL,
+        webhook_id       UUID REFERENCES chat_webhooks(id) ON DELETE SET NULL,
+        source           TEXT NOT NULL DEFAULT 'user' CHECK (source IN ('user', 'webhook')),
+        author_name      TEXT NOT NULL,
+        body             TEXT NOT NULL,
+        card             JSONB,
+        mentions         UUID[] NOT NULL DEFAULT '{}',
+        created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        FOREIGN KEY (conversation_id, org_id) REFERENCES chat_conversations(id, org_id) ON DELETE CASCADE
+      )`,
+      'CREATE INDEX IF NOT EXISTS chat_messages_conversation_idx ON chat_messages (conversation_id, seq DESC)',
+    ],
+  },
 ];
 
 /**

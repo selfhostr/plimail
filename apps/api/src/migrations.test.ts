@@ -680,6 +680,7 @@ describe('applying to a database in each state', () => {
       'carddav_accounts',
       'carddav_books',
       'carddav_cards',
+      'chat_attachments',
       'chat_conversation_members',
       'chat_conversations',
       'chat_messages',
@@ -687,6 +688,7 @@ describe('applying to a database in each state', () => {
       'chat_orgs',
       'chat_presence_settings',
       'chat_profile_photos',
+      'chat_reactions',
       'chat_webhooks',
       'device_token_history',
       'device_tokens',
@@ -1159,5 +1161,56 @@ describe('0076_chat_profile', () => {
     await expect(q('INSERT INTO chat_presence_settings (user_id) VALUES ($1)', [ann])).rejects.toThrow();
     await q('DELETE FROM users WHERE id = $1', [ann]);
     expect((await q('SELECT count(*)::int AS n FROM chat_presence_settings')).rows[0]?.n).toBe(0);
+  });
+});
+
+describe('0077_chat_v2', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('keeps files and reactions in the org of their conversation and lets them go with it', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const ann = (await q("INSERT INTO users (username) VALUES ('ann') RETURNING id")).rows[0]?.id;
+    const [a, b] = [
+      (await q("INSERT INTO chat_orgs (name) VALUES ('A') RETURNING id")).rows[0]?.id,
+      (await q("INSERT INTO chat_orgs (name) VALUES ('B') RETURNING id")).rows[0]?.id,
+    ];
+    const team = (
+      await q("INSERT INTO chat_conversations (org_id, kind, name) VALUES ($1, 'team', 't') RETURNING id", [
+        a,
+      ])
+    ).rows[0]?.id;
+    const msg = (
+      await q(
+        "INSERT INTO chat_messages (org_id, conversation_id, author_id, author_name, body) VALUES ($1, $2, $3, 'ann', '') RETURNING id",
+        [a, team, ann],
+      )
+    ).rows[0]?.id;
+    const file = (org: unknown, message: unknown) =>
+      q(
+        `INSERT INTO chat_attachments (org_id, conversation_id, message_id, uploaded_by, filename, content_type, size, data)
+         VALUES ($1, $2, $3, $4, 'a.txt', 'text/plain', 1, '\\x41')`,
+        [org, team, message, ann],
+      );
+    const react = (org: unknown) =>
+      q(
+        "INSERT INTO chat_reactions (org_id, conversation_id, message_id, user_id, emoji) VALUES ($1, $2, $3, $4, '👍')",
+        [org, team, msg, ann],
+      );
+    await expect(file(b, msg)).rejects.toThrow();
+    await expect(react(b)).rejects.toThrow();
+    await file(a, msg);
+    await file(a, null);
+    await react(a);
+    await expect(react(a)).rejects.toThrow();
+    await applyMigrations(t.db);
+    await q('DELETE FROM users WHERE id = $1', [ann]);
+    expect((await q('SELECT count(*)::int AS n FROM chat_reactions')).rows[0]?.n).toBe(0);
+    expect((await q('SELECT count(*)::int AS n FROM chat_attachments')).rows[0]?.n).toBe(2);
+    await q('DELETE FROM chat_messages WHERE id = $1', [msg]);
+    expect((await q('SELECT count(*)::int AS n FROM chat_attachments')).rows[0]?.n).toBe(1);
+    await q('DELETE FROM chat_orgs WHERE id = $1', [a]);
+    expect((await q('SELECT count(*)::int AS n FROM chat_attachments')).rows[0]?.n).toBe(0);
   });
 });

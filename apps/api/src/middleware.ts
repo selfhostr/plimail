@@ -120,7 +120,10 @@ export const MAIL_IMPORT_BYTES = LARGE_BODY_BYTES;
  * 1 MB everywhere, 35 MB on send, draft, scheduled and an mbox import batch, 6 MB on a .vcf import, 12 MB on a .ics import. Those answer 401 to a signed-out
  * request before reading its body, so nobody can make the server buffer 35 MB without signing in.
  */
-export function bodyLimits(): MiddlewareHandler<AppEnv> {
+/** A chat file upload (`chat.uploadAttachment`): a raw file of at most CHAT_ATTACHMENT_MAX_BYTES. */
+const CHAT_UPLOAD = /^\/api\/chat\/conversations\/[^/]+\/attachments\/?$/;
+
+export function bodyLimits(chatAttachmentBytes = 26_214_400): MiddlewareHandler<AppEnv> {
   const onError = (c: Context) => c.json({ error: TOO_LARGE }, 413);
   const small = bodyLimit({ maxSize: DEFAULT_BODY_BYTES, onError });
   const large = bodyLimit({ maxSize: LARGE_BODY_BYTES, onError });
@@ -148,6 +151,14 @@ export function bodyLimits(): MiddlewareHandler<AppEnv> {
     maxSize: CHAT_PHOTO_BYTES,
     onError: (c) => c.json({ error: 'The photo may be at most 5 MB', maxBytes: CHAT_PHOTO_BYTES }, 413),
   });
+  const chatUpload = bodyLimit({
+    maxSize: chatAttachmentBytes,
+    onError: (c) =>
+      c.json(
+        { error: 'File too large', code: 'chat_attachment_too_large', maxBytes: chatAttachmentBytes },
+        413,
+      ),
+  });
   const icsImport = bodyLimit({
     maxSize: ICS_IMPORT_BYTES,
     onError: (c) => c.json({ error: 'The file may be at most 5 MB' }, 413),
@@ -169,6 +180,10 @@ export function bodyLimits(): MiddlewareHandler<AppEnv> {
     if (LARGE_BODY.test(c.req.path)) {
       if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);
       return large(c, next);
+    }
+    if (CHAT_UPLOAD.test(c.req.path) && c.req.method === 'POST') {
+      if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);
+      return chatUpload(c, next);
     }
     if (ATTACHMENT_UPLOAD.test(c.req.path) && c.req.method === 'POST') {
       if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);

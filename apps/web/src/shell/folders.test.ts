@@ -107,11 +107,19 @@ describe('folderTree', () => {
   it('works with a dot delimiter and hides the children of a collapsed folder', () => {
     const list = [g('Projets', '.'), g('Projets.Copro', '.'), g('Projets.Copro.2026', '.')];
     expect(shape(folderTree(list, new Set(['Projets'])))).toEqual(['0+Projets']);
-    expect(shape(folderTree(list, new Set(['Projets']), new Set(['Projets'])))).toEqual([
+    expect(shape(folderTree(list, new Set(), new Set(['Projets'])))).toEqual([
       '0+Projets',
       '1+Projets.Copro',
       '2 Projets.Copro.2026',
     ]);
+  });
+
+  it('folds an ancestor of the folder being read down to that branch, at every level', () => {
+    const list = [g('A', '/'), g('A/b', '/'), g('A/b/c', '/'), g('A/b/d', '/'), g('A/e', '/')];
+    const keep = new Set(['A', 'A/b', 'A/b/c']);
+    expect(shape(folderTree(list, new Set(['A']), keep))).toEqual(['0+A', '1+A/b', '2 A/b/c', '2 A/b/d']);
+    expect(shape(folderTree(list, new Set(['A', 'A/b']), keep))).toEqual(['0+A', '1+A/b', '2 A/b/c']);
+    expect(shape(folderTree(list, new Set(['A/b']), keep))).toEqual(['0+A', '1+A/b', '2 A/b/c', '1 A/e']);
   });
 
   it('keeps an unselectable parent as a row only when something selectable is under it', () => {

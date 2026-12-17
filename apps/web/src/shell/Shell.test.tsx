@@ -123,6 +123,21 @@ describe('mail sidebar', () => {
     localStorage.clear();
   });
 
+  it('folds and unfolds the parent of the folder being read', async () => {
+    const user = userEvent.setup();
+    localStorage.clear();
+    await renderApp(`/mail/${asso}/${encodeURIComponent('Projets/Rénovation')}`);
+    const fold = await within(nav()).findByRole('button', { name: 'Replier Projets' });
+    expect((fold as HTMLButtonElement).disabled).toBe(false);
+    await user.click(fold);
+    // The folder being read stays, its sibling goes.
+    expect(within(nav()).getByRole('link', { name: 'Rénovation' })).toBeTruthy();
+    expect(within(nav()).queryByRole('link', { name: /^Copropriété/ })).toBeNull();
+    await user.click(within(nav()).getByRole('button', { name: 'Déplier Projets' }));
+    expect(within(nav()).getByRole('link', { name: /^Copropriété/ })).toBeTruthy();
+    localStorage.clear();
+  });
+
   it('navigates to a folder and marks it current', async () => {
     const user = userEvent.setup();
     const { router } = await renderApp('/mail');

@@ -892,7 +892,8 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
       'CREATE INDEX IF NOT EXISTS calendar_reminder_pushes_due_at_idx ON calendar_reminder_pushes (due_at)',
     ],
-  },];
+  },
+];
 
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

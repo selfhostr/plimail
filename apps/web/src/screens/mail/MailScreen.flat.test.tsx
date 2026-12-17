@@ -67,7 +67,6 @@ function rowOf(el: HTMLElement): HTMLElement {
   return row;
 }
 
-
 const opener = id(7003);
 const sent = id(7002);
 const newest = id(7001);

@@ -138,7 +138,9 @@ describe('message list', () => {
       if (url.pathname === '/api/mail/messages') asked.push(url.searchParams);
     });
     server.use(
-      http.get('*/api/auth/preferences', () => HttpResponse.json({ ...preferences, groupByConversation: false })),
+      http.get('*/api/auth/preferences', () =>
+        HttpResponse.json({ ...preferences, groupByConversation: false }),
+      ),
     );
     await renderApp('/mail');
     const newest = await link(/^Mathieu, Re: shadow run G3, 09:52/);

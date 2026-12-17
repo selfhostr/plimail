@@ -211,6 +211,13 @@ class MailRepository @Inject constructor(
         }
     }
 
+    /**
+     * The rows that stand for a whole conversation: only while the list is grouped. One mail per row (the
+     * default), an action takes that mail alone, by its id, even on a row kept from a grouped list.
+     */
+    private fun conversationRows(ids: List<String>, rows: Map<String, MailRow>): List<String> =
+        if (!grouping.grouped.value) emptyList() else ids.filter { rows[it]?.isConversation == true }
+
     /** The grouping as the server has it, once it is a server preference (see [ConversationGrouping]). */
     suspend fun refreshGrouping() = grouping.refresh()
 
@@ -339,7 +346,7 @@ class MailRepository @Inject constructor(
         _hidden.update { it + ids }
         try {
             val rows = snapshot(ids)
-            val conversations = ids.filter { rows[it]?.isConversation == true }
+            val conversations = conversationRows(ids, rows)
             val plain = ids - conversations.toSet()
             val done = HashSet<String>()
             var noFolder = false
@@ -382,7 +389,7 @@ class MailRepository @Inject constructor(
         _hidden.update { it + ids }
         try {
             val rows = snapshot(ids)
-            val conversations = ids.filter { rows[it]?.isConversation == true }
+            val conversations = conversationRows(ids, rows)
             val plain = ids - conversations.toSet()
             val done = HashSet<String>()
             var reason: FailReason? = null

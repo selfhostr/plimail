@@ -242,7 +242,7 @@ class InboxViewModel @Inject constructor(
         val own = ownAddresses(accounts)
         val sentBox = sentBox(mailbox, folders)
         val rows = page?.rows.orEmpty().filter { it.id !in hidden }
-            .map { it.toItem(clock.now(), mailbox !is Mailbox.Folder, byId, own, sentBox) }
+            .map { it.toItem(clock.now(), mailbox !is Mailbox.Folder, byId, own, sentBox, grouped = repo.grouped.value) }
         val ids = rows.mapTo(HashSet()) { it.id }
         val selection = l.selection?.filterTo(HashSet()) { it in ids }
         InboxUiState(
@@ -664,12 +664,17 @@ internal fun MailRow.toItem(
     labelsById: Map<String, LabelOption> = emptyMap(),
     own: Set<String> = emptySet(),
     sentBox: Boolean = false,
+    /**
+     * The list groups by conversation. Off, a row is one mail: no thread, so the reader and its actions take
+     * that mail alone, even for a row kept from a grouped list.
+     */
+    grouped: Boolean = true,
 ): MessageItem {
     val date = parseDate(date, now.zone)
     val recipients = listRecipients(own, sentBox)
     return MessageItem(
         id = id,
-        threadId = threadId,
+        threadId = threadId.takeIf { grouped },
         sender = fromName?.takeIf { it.isNotBlank() } ?: fromEmail.orEmpty(),
         subject = subject?.takeIf { it.isNotBlank() },
         preview = snippet?.takeIf { it.isNotBlank() }?.trim(),
@@ -678,7 +683,7 @@ internal fun MailRow.toItem(
         unread = unread,
         starred = starred,
         attachments = hasAttachments,
-        count = count,
+        count = if (grouped) count else 1,
         accountColor = if (unified) parseColor(accountColor) else null,
         labelIds = labels,
         labels = labels.mapNotNull { labelsById[it] },

@@ -55,6 +55,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { appearance.mode.collect { m -> _state.update { it.copy(theme = m) } } }
         viewModelScope.launch { appLock.settings.collect { l -> _state.update { it.copy(lock = l) } } }
         viewModelScope.launch { grouping.grouped.collect { g -> _state.update { it.copy(groupConversations = g) } } }
+        viewModelScope.launch { grouping.refresh() }
     }
 
     /** The switch changes at once; the mail list is read again in the new kind of rows. */

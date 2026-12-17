@@ -8,17 +8,21 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import io.selfhostr.plimail.api.endpoints.AuthApi
-import io.selfhostr.plimail.api.models.Preferences
 import io.selfhostr.plimail.core.network.bodyOrThrow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import retrofit2.Retrofit
+import retrofit2.http.GET
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Where [ConversationGrouping] keeps its choice on this phone (and the last server answer, once it has one). */
+/** Where [ConversationGrouping] keeps the last value it knows, so the list does not change kind at start. */
 interface ConversationGroupingPrefs {
     var grouped: Boolean
 }
@@ -38,55 +42,52 @@ class SharedPreferencesConversationGroupingPrefs(context: Context) : Conversatio
 }
 
 /**
- * The user preference that holds the choice on the server (`auth.getPreferences` / `auth.patchPreferences`):
- * its [key] in the PATCH body and how to [read] it from the answer.
+ * `auth.getPreferences` as plain JSON: the generated `Preferences` model only knows the keys of the contract it
+ * was made from, and drops the newer ones.
  */
-class ConversationGroupingServerPref(val key: String, val read: (Preferences) -> Boolean?)
+interface PreferencesJsonApi {
+    @GET("api/auth/preferences")
+    suspend fun get(): JsonObject
+}
 
 /**
- * Réglages > « Regrouper les mails par conversation ». Off by default on mobile, like the web: the list then
- * shows one mail per row, and a conversation row only when the user turns it on.
+ * Réglages > « Regrouper les mails par conversation », the user preference [KEY] shared with the web. Off by
+ * default: the list shows one mail per row, and one row per conversation only when it is on. A server that
+ * does not have the key yet means off. The old `threadedView` is not read.
  *
- * The web keeps the choice in the server user preferences. Until that preference is in the contract, [server]
- * is null and the choice stays on this phone. To share it with the web, set [SERVER_PREF] (one line), for
- * example `ConversationGroupingServerPref("<name>") { it.<name> }`: the choice is then read at [refresh] and
- * written at [setGrouped], the phone keeping the last value so the list does not change at start.
+ * The phone keeps the last value ([prefs]) so the list starts in the right kind; [refresh] reads the server's,
+ * [setGrouped] changes it at once and writes it with `auth.patchPreferences`.
  */
 @Singleton
-class ConversationGrouping(
+class ConversationGrouping @Inject constructor(
     private val prefs: ConversationGroupingPrefs,
     private val api: AuthApi,
-    private val server: ConversationGroupingServerPref?,
+    private val json: PreferencesJsonApi,
 ) {
-    @Inject
-    constructor(prefs: ConversationGroupingPrefs, api: AuthApi) : this(prefs, api, SERVER_PREF)
-
     private val _grouped = MutableStateFlow(prefs.grouped)
 
     /** True: a row per conversation (`threaded=true`). False (the default): a row per mail. */
     val grouped: StateFlow<Boolean> = _grouped.asStateFlow()
 
-    /** Reads the server preference, when there is one; the phone's value stays when it does not answer. */
+    /** Reads the server's value; a missing key is off. The phone's value stays when the server does not answer. */
     suspend fun refresh() {
-        val pref = server ?: return
         val value = try {
-            pref.read(api.authGetPreferences().bodyOrThrow())
+            json.get()[KEY]?.let { runCatching { it.jsonPrimitive.booleanOrNull }.getOrNull() } ?: false
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            null
-        } ?: return
+            return
+        }
         keep(value)
     }
 
-    /** Changes the choice at once; with a server preference, puts it back and throws if the server refused it. */
+    /** Changes the choice at once; puts it back and throws when the server refuses it. */
     suspend fun setGrouped(value: Boolean) {
         val before = _grouped.value
         if (value == before) return
         keep(value)
-        val pref = server ?: return
         try {
-            api.authPatchPreferences(mapOf(pref.key to JsonPrimitive(value))).bodyOrThrow()
+            api.authPatchPreferences(mapOf(KEY to JsonPrimitive(value))).bodyOrThrow()
         } catch (e: Exception) {
             keep(before)
             throw e
@@ -99,8 +100,8 @@ class ConversationGrouping(
     }
 
     companion object {
-        /** Null: kept on this phone only. The web's preference name goes here once it is in the contract. */
-        val SERVER_PREF: ConversationGroupingServerPref? = null
+        /** The user preference (boolean), as the web names it. */
+        const val KEY = "groupByConversation"
     }
 }
 
@@ -111,4 +112,8 @@ object ConversationGroupingModule {
     @Singleton
     fun conversationGroupingPrefs(@ApplicationContext context: Context): ConversationGroupingPrefs =
         SharedPreferencesConversationGroupingPrefs(context)
+
+    @Provides
+    @Singleton
+    fun preferencesJsonApi(retrofit: Retrofit): PreferencesJsonApi = retrofit.create(PreferencesJsonApi::class.java)
 }

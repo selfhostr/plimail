@@ -111,4 +111,4 @@ fun labels() = """{"labels":[
  * « Regrouper les mails par conversation », kept on the phone. On unless a test says otherwise: most tests read
  * conversation rows; the default of the app (off) has its own tests.
  */
-fun MockServer.grouping(on: Boolean = true) = ConversationGrouping(InMemoryConversationGroupingPrefs(on), api(), null)
+fun MockServer.grouping(on: Boolean = true) = ConversationGrouping(InMemoryConversationGroupingPrefs(on), api(), api())

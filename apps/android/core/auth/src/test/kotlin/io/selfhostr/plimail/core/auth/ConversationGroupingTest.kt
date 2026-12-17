@@ -6,40 +6,38 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 
-/** « Regrouper les mails par conversation »: off by default, kept on the phone, on the server once it is named. */
+/** « Regrouper les mails par conversation »: the `groupByConversation` preference, off by default. */
 class ConversationGroupingTest {
     private val mock = MockServer(token = "plmd_t")
     private val prefs = InMemoryConversationGroupingPrefs()
+
+    private fun grouping() = ConversationGrouping(prefs, mock.api<AuthApi>(), mock.api<PreferencesJsonApi>())
 
     @AfterEach
     fun close() = mock.close()
 
     @Test
-    fun `off by default, kept on the phone without a server preference`() = runTest {
-        val grouping = ConversationGrouping(prefs, mock.api<AuthApi>())
-        assertNull(ConversationGrouping.SERVER_PREF)
+    fun `off by default and when the server has no such key, threadedView is not read`() = runTest {
+        val grouping = grouping()
         assertFalse(grouping.grouped.value)
-
-        grouping.setGrouped(true)
-        assertTrue(grouping.grouped.value)
-        assertTrue(prefs.grouped)
-        grouping.refresh()
-        assertTrue(ConversationGrouping(prefs, mock.api<AuthApi>()).grouped.value)
-        assertEquals(0, mock.server.requestCount)
+        prefs.grouped = true
+        val kept = grouping()
+        assertTrue(kept.grouped.value)
+        mock.enqueueJson(200, """{"threadedView":true,"tasksEnabled":true}""")
+        kept.refresh()
+        assertFalse(kept.grouped.value)
+        assertFalse(prefs.grouped)
+        assertEquals("/api/auth/preferences", mock.server.takeRequest().path)
     }
 
     @Test
-    fun `with a server preference, reads it and writes it`() = runTest {
-        // Any boolean of the preferences stands in for the web's future one.
-        val pref = ConversationGroupingServerPref("tasksEnabled") { it.tasksEnabled }
-        val grouping = ConversationGrouping(prefs, mock.api<AuthApi>(), pref)
-
-        mock.enqueueJson(200, """{"tasksEnabled":true}""")
+    fun `reads groupByConversation, and writes it with a PATCH`() = runTest {
+        val grouping = grouping()
+        mock.enqueueJson(200, """{"groupByConversation":true}""")
         grouping.refresh()
         assertTrue(grouping.grouped.value)
         assertTrue(prefs.grouped)
@@ -50,12 +48,22 @@ class ConversationGroupingTest {
         mock.server.takeRequest()
         val patch = mock.server.takeRequest()
         assertEquals("PATCH", patch.method)
-        assertEquals("""{"tasksEnabled":false}""", patch.body.readUtf8())
+        assertEquals("/api/auth/preferences", patch.path)
+        assertEquals("""{"groupByConversation":false}""", patch.body.readUtf8())
+    }
+
+    @Test
+    fun `an unreachable server keeps the phone's value`() = runTest {
+        prefs.grouped = true
+        val grouping = grouping()
+        mock.enqueueJson(500, """{"error":"internal"}""")
+        grouping.refresh()
+        assertTrue(grouping.grouped.value)
     }
 
     @Test
     fun `a refused write puts the choice back`() = runTest {
-        val grouping = ConversationGrouping(prefs, mock.api<AuthApi>(), ConversationGroupingServerPref("tasksEnabled") { it.tasksEnabled })
+        val grouping = grouping()
         mock.enqueueJson(500, """{"error":"internal"}""")
         assertThrows<Exception> { grouping.setGrouped(true) }
         assertFalse(grouping.grouped.value)

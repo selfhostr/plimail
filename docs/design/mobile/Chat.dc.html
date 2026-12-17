@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Messagerie</title>
+<!-- Statuts : vert en ligne, orange absent, rouge ne pas déranger, rien hors ligne. Photo de profil : seulement dans la messagerie, l'initiale en repli. Aperçu : lastMessage du serveur (📎 nom, GIF). -->
 <script src="./support.js"></script>
 </head>
 <body>
@@ -12,21 +13,21 @@
 <style>body{margin:0}</style>
 </helmet>
 <div style="width: 390px; height: 844px; box-sizing: border-box; background: #07080a; color: #eceef1; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; position: relative; overflow: hidden">
-  <div style="padding: 56px 20px 8px 20px; display: flex; align-items: center; justify-content: space-between">
-    <div style="display: flex; flex-direction: column">
-      <h1 style="margin: 0; font-size: 30px; font-weight: 600; letter-spacing: -0.01em">Messagerie</h1>
-      <span style="font-size: 13px; color: #8a919c">Lac</span>
-    </div>
-    <a href="ChatNouveau.dc.html" aria-label="Nouveau message direct" style="width: 44px; height: 44px; margin-right: -10px; color: #eceef1; display: flex; align-items: center; justify-content: center">
+  <!-- The same row as the Agenda's: 22 pt title, a 44 pt round button on the title's line, no organisation name. -->
+  <div style="padding: 60px 16px 8px 16px; display: flex; flex-direction: column">
+    <div style="height: 44px; display: flex; align-items: center; gap: 4px">
+      <h1 style="margin: 0; flex: 1; min-width: 0; font-size: 22px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Messagerie</h1>
+      <a href="ChatNouveau.dc.html" aria-label="Nouvelle discussion" style="width: 44px; height: 44px; margin-right: -12px; color: #eceef1; display: flex; align-items: center; justify-content: center">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"></path></svg>
       </a>
+    </div>
   </div>
   <div style="flex: 1; overflow: hidden; display: flex; flex-direction: column">
     <div style="padding: 4px 16px; font-size: 13px; font-weight: 500; color: #8a919c">Salons</div>
     <sc-for list="{{teams}}" as="c" hint-placeholder-count="2">
         <a href="ChatFil.dc.html" style="display: flex; align-items: center; gap: 12px; padding: 10px 16px; color: inherit; text-decoration: none">
-          <div style="position: relative; flex-shrink: 0; width: 44px; height: 44px; border-radius: 22px; background: #1d2128; display: flex; align-items: center; justify-content: center; font-weight: 600" aria-hidden="true">{{c.mark}}
-            <sc-if value="{{c.online}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; right: -1px; bottom: -1px; width: 12px; height: 12px; border-radius: 6px; background: #4ade80; border: 2px solid #07080a"></span></sc-if>
+          <div style="position: relative; flex-shrink: 0; width: 44px; height: 44px; border-radius: 22px; background: {{c.bg}}; background-size: cover; display: flex; align-items: center; justify-content: center; font-weight: 600" aria-hidden="true">{{c.mark}}
+            <sc-if value="{{c.status}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; right: -1px; bottom: -1px; width: 12px; height: 12px; border-radius: 6px; background: {{c.status}}; border: 2px solid #07080a"></span></sc-if>
           </div>
           <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; border-bottom: 1px solid #16191e; padding-bottom: 10px">
             <div style="display: flex; align-items: baseline; gap: 8px">
@@ -43,8 +44,8 @@
     <div style="padding: 14px 16px 4px; font-size: 13px; font-weight: 500; color: #8a919c">Messages directs</div>
     <sc-for list="{{directs}}" as="c" hint-placeholder-count="3">
         <a href="ChatFil.dc.html" style="display: flex; align-items: center; gap: 12px; padding: 10px 16px; color: inherit; text-decoration: none">
-          <div style="position: relative; flex-shrink: 0; width: 44px; height: 44px; border-radius: 22px; background: #1d2128; display: flex; align-items: center; justify-content: center; font-weight: 600" aria-hidden="true">{{c.mark}}
-            <sc-if value="{{c.online}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; right: -1px; bottom: -1px; width: 12px; height: 12px; border-radius: 6px; background: #4ade80; border: 2px solid #07080a"></span></sc-if>
+          <div style="position: relative; flex-shrink: 0; width: 44px; height: 44px; border-radius: 22px; background: {{c.bg}}; background-size: cover; display: flex; align-items: center; justify-content: center; font-weight: 600" aria-hidden="true">{{c.mark}}
+            <sc-if value="{{c.status}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; right: -1px; bottom: -1px; width: 12px; height: 12px; border-radius: 6px; background: {{c.status}}; border: 2px solid #07080a"></span></sc-if>
           </div>
           <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; border-bottom: 1px solid #16191e; padding-bottom: 10px">
             <div style="display: flex; align-items: baseline; gap: 8px">
@@ -77,12 +78,13 @@ class Component extends DCLogic {
 renderVals() {
   return {
     teams: [
-      { mark: '#', name: 'general', time: '10:42', preview: 'Camille : Salle B, apportez le budget.', w: 600, unread: 2, online: false },
-      { mark: '#', name: 'support', time: 'Hier', preview: 'Vous : Je regarde ça demain.', w: 400, unread: 0, online: false }
+      { mark: '#', name: 'general', time: '10:42', preview: 'Marc : GIF', w: 600, unread: 2, bg: '#1d2128', status: '' },
+      { mark: '#', name: 'support', time: 'Hier', preview: 'Vous : 📎 devis.pdf', w: 400, unread: 0, bg: '#1d2128', status: '' }
     ],
     directs: [
-      { mark: 'C', name: 'Camille Roy', time: '9:15', preview: 'Tu as vu le budget ?', w: 400, unread: 0, online: true },
-      { mark: 'M', name: 'Marc', time: 'Lun.', preview: 'Merci !', w: 400, unread: 0, online: false }
+      { mark: '', name: 'Camille Roy', time: '9:15', preview: 'Tu as vu le budget ?', w: 400, unread: 0, bg: 'linear-gradient(180deg,#c85a3c,#a8472d)', status: '#4ade80' },
+      { mark: 'M', name: 'Marc', time: 'Lun.', preview: 'Merci !', w: 400, unread: 0, bg: '#1d2128', status: '#f5a524' },
+      { mark: 'S', name: 'Sophie Blanc', time: '12 déc.', preview: '📎 plan-salle-b.png', w: 400, unread: 0, bg: '#1d2128', status: '#ef4444' }
     ]
   };
 }

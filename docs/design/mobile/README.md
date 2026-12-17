@@ -15,9 +15,12 @@ Ces 16 écrans font foi pour les deux applications natives. iOS (SwiftUI) et And
 | Compose.dc.html | Écrire : De, À, Objet, barre d'outils en bas (joindre, photo, mise en forme, emoji, IA, PGP, options) |
 | Agenda.dc.html | Agenda : semaine en haut, événements du jour, réponse aux invitations |
 | Contacts.dc.html | Contacts : recherche, filtres « Contacts » et « Collectés », liste alphabétique. Plus un onglet : s'ouvre depuis l'icône à droite de la recherche de Courrier, avec une flèche retour et sans barre d'onglets |
-| Chat.dc.html | Messagerie (onglet) : salons puis messages directs de l'organisation, dernier message, heure, non-lus |
-| ChatFil.dc.html | Une discussion : bulles, messages consécutifs du même auteur groupés, heure discrète sous le dernier du groupe, saisie et envoi |
-| ChatNouveau.dc.html | Nouveau message direct : choisir une personne de l'organisation |
+| Chat.dc.html | Messagerie (onglet) : en-tête de l'Agenda (titre 22 pt, sans nom d'organisation), salons puis messages directs, dernier message du serveur (📎, GIF), statuts et photos, non-lus |
+| ChatFil.dc.html | Une discussion : bulles groupées, images, GIF animés, fichiers, réactions, saisie avec trombone et GIF |
+| ChatNouveau.dc.html | Nouveau message direct : choisir une personne (menu composer pour un administrateur) |
+| ChatGroupe.dc.html | Nouveau groupe (administrateur de l'organisation) : nom, puces, recherche |
+| ChatReactions.dc.html | Appui long sur un message : six emoji et « + », copier |
+| ChatReglages.dc.html | Réglages › Messagerie : photo de profil (messagerie seulement), statut, ne pas déranger pendant les événements |
 | ChatSansOrganisation.dc.html | Messagerie d'un utilisateur qui n'est dans aucune organisation |
 | Settings.dc.html | Réglages : utilisateur (bascule), comptes, signatures, notifications, apparence, regroupement des mails par conversation (désactivé par défaut), heures de travail de l'agenda, verrouillage, appareils, PGP |
 

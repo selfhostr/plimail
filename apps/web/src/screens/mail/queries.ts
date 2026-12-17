@@ -57,7 +57,7 @@ export type Scope = {
 /** The folder name the server gives the Snoozed view. */
 export const SNOOZED = 'Snoozed';
 
-/** The list's query: one row per thread when `threaded` (« Regrouper en fils de discussion »), else per message. */
+/** The list's query: one row per thread when `threaded` (« Regrouper les mails par conversation »), else per message. */
 export function listQuery(scope: Scope, threaded = false, order: ListOrder = defaultOrder) {
   if (scope.snoozed) return { folder: SNOOZED };
   if (scope.label)

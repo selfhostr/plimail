@@ -100,6 +100,7 @@ export const Preferences = z.object({
   markReadDelay: z.union([z.string(), z.number()]).optional(),
   autoLockMinutes: z.union([z.string(), z.number()]).optional(),
   folderSyncInterval: z.union([z.string(), z.number()]).optional(),
+  /** « Regrouper les mails par conversation »: one row per conversation when true. Off (absent reads false) by default. */
   threadedView: z.boolean().optional(),
   /**
    * Kept in step with `remoteImages`: `false` exactly when it is `always`. The new backend always

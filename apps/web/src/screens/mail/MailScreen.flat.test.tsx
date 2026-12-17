@@ -128,7 +128,7 @@ describe('one row per mail', () => {
     const { router } = await renderApp(`/mail?m=${newest}`);
     await within(reading()).findByText('Autres mails de cette conversation');
     const line = (await within(reading()).findAllByRole('button')).find((b) =>
-      /shadow run G3/.test(b.textContent ?? '') && /Voici la PR/.test(b.textContent ?? ''),
+      /Voici la PR du shadow run/.test(b.textContent ?? ''),
     );
     expect(line).toBeTruthy();
     await userEvent.click(line as HTMLElement);

@@ -892,6 +892,15 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
       'CREATE INDEX IF NOT EXISTS calendar_reminder_pushes_due_at_idx ON calendar_reminder_pushes (due_at)',
     ],
+  },  {
+    // « Regrouper les mails par conversation » (`threadedView`) is off for everyone: a list shows one row per mail.
+    // The key used to read as on when absent, so a stored `true` may be a default nobody chose; it is reset once
+    // here, and a user who turns grouping on afterwards keeps it (a migration runs once).
+    name: '0074_threaded_view_off',
+    statements: [
+      `UPDATE users SET preferences = preferences || '{"threadedView": false}'::jsonb
+        WHERE preferences->'threadedView' IS DISTINCT FROM 'false'::jsonb`,
+    ],
   },
 ];
 

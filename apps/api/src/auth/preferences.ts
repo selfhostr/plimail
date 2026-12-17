@@ -464,6 +464,8 @@ export function effectivePreferences(stored: Record<string, unknown>): Record<st
   out.undoSend = undo;
   out.undoSendDelay = delay !== undefined && delay > 0 === undo ? delay : undo ? LEGACY_UNDO_SECONDS : 0;
 
+  // Grouping by conversation is opt-in: absent reads as off, on the web and on the mobile apps alike.
+  out.threadedView = stored.threadedView === true;
   out.shortcutsEnabled = stored.shortcutsEnabled !== false;
   out.undoNotices = stored.undoNotices !== false;
   const readingTheme = oneOf(stored.readingTheme, ['light', 'dark']);

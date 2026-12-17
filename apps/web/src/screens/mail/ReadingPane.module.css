@@ -42,9 +42,10 @@
   gap: var(--space-4) var(--space-6);
 }
 
-.forwardThread {
+.subjectRow .forwardThread {
   flex-shrink: 0;
   gap: var(--space-3);
+  padding: 0 var(--space-6);
 }
 
 .subject {

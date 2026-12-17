@@ -34,7 +34,7 @@ enum MockServerControl {
 
     /// The status the user chose, nil for automatic.
     static func chatPresenceStatus() -> String? {
-        guard let url = URL(string: "\(url)/api/chat/presence/settings") else { return nil }
+        guard let url = URL(string: "\(url)/__mock/chat") else { return nil }
         let done = DispatchSemaphore(value: 0)
         let box = Box()
         URLSession.shared.dataTask(with: url) { data, _, _ in
@@ -42,7 +42,7 @@ enum MockServerControl {
             done.signal()
         }.resume()
         done.wait()
-        return box.json?["status"] as? String
+        return box.json?["presenceStatus"] as? String
     }
 
     /// What the mock holds now: the ids left in the first account's inbox, and the user's preferences.

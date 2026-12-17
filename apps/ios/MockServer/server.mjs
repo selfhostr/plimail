@@ -450,7 +450,7 @@ createServer(async (req, res) => {
     if (url.searchParams.get('org') === 'none') chat.org = null;
     if (url.searchParams.get('role')) chat.role = url.searchParams.get('role');
     if (url.searchParams.get('gifs')) chat.gifSearch = url.searchParams.get('gifs') === 'on';
-    return send(res, 200, { org: chat.org });
+    return send(res, 200, { org: chat.org, presenceStatus: chat.presenceSettings.status });
   }
   if (route === 'GET /__mock/offline' || route === 'GET /__mock/online') {
     offline = route.endsWith('offline');

@@ -15,6 +15,9 @@ const GLYPHS: Record<string, string[]> = {
   'screens/contacts/Detail.module.css': ['24px'],
   'screens/mail/ReadingPane.module.css': ['16px'],
   'reactions/Reactions.module.css': ['22px'],
+  // The unread count in a badge and the GIF label drawn in a button: sized to their box, not read as text.
+  'shell/BottomBar.module.css': ['10px'],
+  'screens/chat/Chat.module.css': ['10px'],
   'screens/compose/Compose.module.css': ['9px'],
   // Collapsed sidebar: the label of a button is hidden by a zero size.
   'shell/Shell.module.css': ['0'],

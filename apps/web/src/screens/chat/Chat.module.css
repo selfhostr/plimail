@@ -1186,7 +1186,7 @@
 }
 
 .menuPlain {
-  padding-left: calc(var(--space-4) + 14px + var(--space-4));
+  padding-left: calc(var(--space-4) * 4);
 }
 
 .menuDot {
@@ -1955,7 +1955,7 @@
   justify-content: center;
   box-sizing: border-box;
   height: 18px;
-  padding: 0 3px;
+  padding: 0 var(--space-1);
   border: 1.5px solid currentColor;
   border-radius: 5px;
   font: var(--fw-bold) 10px / 1 var(--font-ui);

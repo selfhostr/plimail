@@ -432,7 +432,7 @@ describe('chat presence: do-not-disturb of chat pushes', () => {
           touch: async () => {},
         },
         send: async (target) => {
-          sent.push((target as { id: string }).id);
+          sent.push((target as unknown as { id: string }).id);
         },
         log,
       },

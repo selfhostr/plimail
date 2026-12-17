@@ -9,8 +9,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.Dispatcher
@@ -88,6 +90,13 @@ class AgendaViewModelTest {
         requests.last { it.first.method == method && it.first.requestUrl!!.encodedPath == path }
 
     private fun json(body: String): JsonObject = Json.parseToJsonElement(body).jsonObject
+
+    /** [Fixtures.INVITATIONS] with only the invitations of these uids. */
+    private fun invitationsOnly(vararg uids: String): String {
+        val all = json(Fixtures.INVITATIONS)
+        val kept = all["invitations"]!!.jsonArray.filter { it.jsonObject["uid"]!!.jsonPrimitive.content in uids }
+        return JsonObject(all + ("invitations" to JsonArray(kept))).toString()
+    }
 
     @Test
     fun `loads the calendars and the month around today, in the device zone`() = runTest {
@@ -467,6 +476,26 @@ class AgendaViewModelTest {
         assertEquals("uid-2", body["uid"]!!.jsonPrimitive.content)
         assertEquals("ACCEPTED", body["status"]!!.jsonPrimitive.content)
         assertEquals("c-work", body["calendarId"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `the bell follows the invitations waiting, answered here or elsewhere`() = runTest {
+        val s = until { it.invitations.size == 2 }
+        // Answered elsewhere: the reload on the way back empties the bell.
+        routes["GET /api/calendar/invitations"] = 200 to """{"invitations":[],"answered":[]}"""
+        vm.reloadInvitations()
+        assertEquals(0, until { it.invitations.isEmpty() }.bellCount)
+        // A new one arrives: it shows again.
+        routes["GET /api/calendar/invitations"] = 200 to Fixtures.INVITATIONS
+        vm.reloadInvitations()
+        assertEquals(2, until { it.invitations.size == 2 }.bellCount)
+        // Answering both here leaves nothing to count (the server forgets each one answered, as the reload sees).
+        routes["GET /api/calendar/invitations"] = 200 to invitationsOnly("uid-2")
+        vm.answerInvitation(s.invitations[0], Answer.Accepted)
+        until { it.invitations.size == 1 && it.answering == null }
+        routes["GET /api/calendar/invitations"] = 200 to """{"invitations":[],"answered":[]}"""
+        vm.answerInvitation(s.invitations[1], Answer.Declined)
+        assertEquals(0, until { it.invitations.isEmpty() && it.answering == null }.bellCount)
     }
 
     @Test

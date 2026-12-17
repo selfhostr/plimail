@@ -252,6 +252,17 @@ class AgendaViewModel @Inject constructor(
         }
     }
 
+    private var invitationsJob: Job? = null
+
+    /**
+     * The invitations again, without the events: on the way back to the agenda, so the bell shows as soon as one
+     * waits and leaves once none does. A reload still running is not doubled.
+     */
+    fun reloadInvitations() {
+        if (invitationsJob?.isActive == true) return
+        invitationsJob = viewModelScope.launch { loadInvitations() }
+    }
+
     fun showInvitations(show: Boolean) = _state.update { it.copy(showInvitations = show) }
 
     /** Accepter or Refuser from the bell: sent at once, then the invitation leaves the bell and the agenda reloads. */

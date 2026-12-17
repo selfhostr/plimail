@@ -1,5 +1,8 @@
 package io.selfhostr.plimail.feature.agenda
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -42,6 +45,21 @@ class AgendaA11yTest {
     fun `the bell says how many invitations wait`() {
         compose.setContent { PlimailTheme { AgendaScreen(base.copy(invitations = Fixtures.invitations), object : AgendaActions {}) } }
         compose.onNodeWithContentDescription("2 invitations en attente").assertExists()
+    }
+
+    @Test
+    fun `no bell without an invitation waiting, and it follows the count live`() {
+        var state by mutableStateOf(base.copy(invitations = emptyList()))
+        compose.setContent { PlimailTheme { AgendaScreen(state, object : AgendaActions {}) } }
+        compose.onNodeWithContentDescription("Invitations").assertDoesNotExist()
+        state = base.copy(invitations = Fixtures.invitations)
+        compose.onNodeWithContentDescription("2 invitations en attente").assertIsDisplayed()
+        state = base.copy(invitations = Fixtures.invitations.take(1))
+        compose.onNodeWithContentDescription("1 invitation en attente").assertIsDisplayed()
+        state = base.copy(invitations = emptyList())
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("invitation", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Invitations").assertDoesNotExist()
     }
 
     @Test

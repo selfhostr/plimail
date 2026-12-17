@@ -469,6 +469,29 @@ describe('chat v2: GIFs', () => {
   });
 });
 
+describe('chat v2: unreadTotal', () => {
+  it('sums the unread messages of the caller, not their own, nor of conversations they are not in', async () => {
+    const w = await world();
+    const a = await w.org('Badge');
+    const b = await w.org('BadgeOther');
+    const total = async (who: string) => (await w.ok(who, 'GET', '/api/chat/me')).unreadTotal;
+    expect(await total(a.m1)).toBe(0);
+    await w.ok(a.m2, 'POST', `/api/chat/conversations/${a.team}/messages`, { text: 'one' });
+    await w.ok(a.m2, 'POST', `/api/chat/conversations/${a.team}/messages`, { text: 'two' });
+    const { conversation } = await w.ok(a.admin, 'POST', '/api/chat/directs', { userId: a.m1 });
+    const { message } = await w.ok(a.admin, 'POST', `/api/chat/conversations/${conversation.id}/messages`, {
+      text: 'three',
+    });
+    await w.ok(b.m1, 'POST', `/api/chat/conversations/${b.team}/messages`, { text: 'elsewhere' });
+    expect(await total(a.m1)).toBe(3);
+    expect(await total(a.m2)).toBe(0);
+    // The org admin is not in the team: nothing of it counts for them.
+    expect(await total(a.admin)).toBe(0);
+    await w.ok(a.m1, 'POST', `/api/chat/conversations/${conversation.id}/read`, { seq: message.seq });
+    expect(await total(a.m1)).toBe(2);
+  });
+});
+
 describe('chat v2: lastMessage and push hook', () => {
   it('lastMessage is null when empty, then the newest message; a push is asked for each message', async () => {
     const w = await world();

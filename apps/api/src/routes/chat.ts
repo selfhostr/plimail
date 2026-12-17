@@ -34,6 +34,7 @@ import {
   TeamExistsError,
   teamOf,
   touchWebhook,
+  unreadTotal,
   updateTeam,
   WebhookLimitError,
   webhookByToken,
@@ -147,6 +148,7 @@ export function registerChatRoutes(api: Api): void {
         role: seat?.role ?? null,
         userId: c.get('userId'),
         features: { gifs: !!deps.config.giphyApiKey, maxAttachmentBytes: maxFileBytes(deps) },
+        unreadTotal: seat ? await unreadTotal(db, seat.orgId, c.get('userId')) : 0,
       },
       200,
     );

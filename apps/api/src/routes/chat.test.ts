@@ -93,6 +93,7 @@ describe('chat: visibility', () => {
       role: null,
       userId: lone,
       features: { gifs: false, maxAttachmentBytes: 26_214_400 },
+      unreadTotal: 0,
     });
     for (const path of ['/api/chat/members', '/api/chat/conversations', '/api/chat/teams']) {
       const res = await w.call(lone, 'GET', path);

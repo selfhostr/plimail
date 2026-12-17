@@ -503,6 +503,23 @@ export async function insertMessage(
   });
 }
 
+/**
+ * Unread messages over the conversations `listConversations` lists (a direct message whose other member left
+ * the org is not listed, so not counted), in one query.
+ */
+export async function unreadTotal(db: Database, orgId: string, userId: string): Promise<number> {
+  const { rows } = await sql<{ n: number }>`
+    SELECT count(*)::int AS n
+    FROM chat_conversation_members m
+    JOIN chat_conversations c ON c.id = m.conversation_id AND c.org_id = m.org_id
+    JOIN chat_messages x ON x.conversation_id = c.id AND x.org_id = c.org_id AND x.seq > m.last_read_seq
+      AND x.author_id IS DISTINCT FROM ${userId}::uuid
+    WHERE m.org_id = ${orgId}::uuid AND m.user_id = ${userId}::uuid
+      AND (c.kind = 'team' OR EXISTS (SELECT 1 FROM chat_conversation_members o
+        WHERE o.conversation_id = c.id AND o.user_id <> ${userId}::uuid))`.execute(db);
+  return rows[0]?.n ?? 0;
+}
+
 /** A conversation of the org by id (no membership check: for the webhook ingress, which has none). */
 export async function conversationKindOf(
   db: Database,

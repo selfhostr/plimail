@@ -859,12 +859,57 @@ export type DueAlarm = Pick<
 export type ReminderOptions = {
   /** IANA zone of the viewer: floating times are read in it and all-day events start at its midnight. */
   floatingTz?: string | null;
+  /**
+   * The user's default reminder (`eventReminderMinutes`), on top of the VALARMs: every occurrence also rings this
+   * many minutes before its start (an all-day one at ALL_DAY_REMINDER_HOUR, see defaultReminderMs). 0, null or
+   * absent: none.
+   */
+  defaultMinutes?: number | null;
+  /** The user's addresses: an occurrence where one of them is an attendee that declined rings for nothing. */
+  myEmails?: readonly string[];
 };
+
+/** The hour of the day, in the user's zone, the default reminder of an all-day event rings. */
+export const ALL_DAY_REMINDER_HOUR = 9;
+
+/**
+ * When the default reminder of an occurrence is due. A timed occurrence: `minutes` before its start. An all-day one
+ * has no hour to count back from, so it rings at ALL_DAY_REMINDER_HOUR (9:00 in `tz`, else UTC) on its first day, or,
+ * for a default of a day or more, that many whole days before (1440: 9:00 the day before).
+ */
+export function defaultReminderMs(
+  occ: Pick<Occurrence, 'allDay' | 'start'>,
+  minutes: number,
+  tz: string | null,
+): number {
+  if (!occ.allDay) return Date.parse(occ.start) - minutes * 60_000;
+  const [year = 0, month = 1, day = 1] = occ.start.split('-').map(Number);
+  const d = new Date(Date.UTC(year, month - 1, day - Math.floor(minutes / 1440)));
+  const wall = {
+    year: d.getUTCFullYear(),
+    month: d.getUTCMonth() + 1,
+    day: d.getUTCDate(),
+    hour: ALL_DAY_REMINDER_HOUR,
+    minute: 0,
+    second: 0,
+  };
+  return isIana(tz) ? wallToUtc(wall, tz) : d.getTime() + ALL_DAY_REMINDER_HOUR * 3_600_000;
+}
+
+/** A cancelled occurrence, or one the user declined, has nothing to remind of. */
+function silenced(occ: Pick<Occurrence, 'status' | 'attendees'>, mine: ReadonlySet<string>): boolean {
+  if ((occ.status ?? '').toUpperCase() === 'CANCELLED') return true;
+  return occ.attendees.some(
+    (a) => !!a.email && mine.has(a.email.toLowerCase()) && (a.status ?? '').toUpperCase() === 'DECLINED',
+  );
+}
 
 /**
  * The reminders of one resource due in [fromMs, toMs): relative VALARMs of every occurrence (series
- * expanded, overrides with their own alarms), and absolute ones on the occurrence they belong to.
- * Sorted by instant, one per occurrence and minute. Throws CostlyRecurrenceError past EXPANSION_STEPS.
+ * expanded, overrides with their own alarms), absolute ones on the occurrence they belong to, and the
+ * default reminder of every occurrence when `defaultMinutes` is set. A cancelled occurrence, or one the
+ * user declined (`myEmails`), gives none. Sorted by instant, one per occurrence and minute (a VALARM and
+ * the default due in the same minute give one). Throws CostlyRecurrenceError past EXPANSION_STEPS.
  */
 export async function remindersBetween(
   ics: string,
@@ -874,6 +919,11 @@ export async function remindersBetween(
   pause: () => Promise<void> = eventLoopYielder(),
 ): Promise<DueAlarm[]> {
   const tz = isIana(opts.floatingTz) ? opts.floatingTz : null;
+  const defaultMinutes =
+    typeof opts.defaultMinutes === 'number' && opts.defaultMinutes > 0 && opts.defaultMinutes <= 100_000
+      ? Math.floor(opts.defaultMinutes)
+      : 0;
+  const mine = new Set((opts.myEmails ?? []).map((e) => e.toLowerCase()));
   const left = { left: EXPANSION_STEPS };
   const run = async (from: number, to: number, seen: (vevent: Component, occ: Occurrence) => void) => {
     const steps = expansion(ics, from, to, { floatingTz: tz }, seen);
@@ -912,11 +962,19 @@ export async function remindersBetween(
     }
   }
 
+  // The default of an all-day occurrence rings up to a day earlier than `minutes` before its midnight.
+  if (defaultMinutes > 0) before = Math.max(before, defaultMinutes * 60_000 + DAY_MS);
+
   // Relative: every occurrence whose start (or end) is within reach of the window. A margin of 1 ms keeps
   // an occurrence that touches the edge.
-  if (plan.some((p) => p.alarms.some((a) => a.kind === 'relative'))) {
+  if (defaultMinutes > 0 || plan.some((p) => p.alarms.some((a) => a.kind === 'relative'))) {
     const cache = new Map<Component, Alarm[]>();
     await run(fromMs - after - 1, toMs + before + 1, (vevent, occ) => {
+      if (silenced(occ, mine)) return;
+      if (defaultMinutes > 0) {
+        const atMs = defaultReminderMs(occ, defaultMinutes, tz);
+        if (due(atMs, null)) add(occ, atMs);
+      }
       let alarms = cache.get(vevent);
       if (!alarms) {
         alarms = alarmsOf(vevent);
@@ -937,7 +995,7 @@ export async function remindersBetween(
     for (const a of alarms) {
       if (a.kind !== 'absolute' || !due(a.atMs, a.ackMs)) continue;
       await run(b.startMs, b.startMs + 1, (other, occ) => {
-        if (ridOf(other) !== rid) return;
+        if (ridOf(other) !== rid || silenced(occ, mine)) return;
         if (!rid && instantOf(occ.start, occ.allDay, null) !== b.startMs) return;
         add(occ, a.atMs);
       });

@@ -77,6 +77,7 @@ import {
   useTotpCode,
 } from '../auth/totp.ts';
 import { background } from '../background.ts';
+import { tellProfile } from '../chat/profile.ts';
 import { retimeScheduler, syncIntervalChanged } from '../mail/syncInterval.ts';
 import { requestIsSecure } from '../middleware.ts';
 import type { Api } from '../route.ts';
@@ -835,6 +836,8 @@ export function registerAuthRoutes(api: Api): void {
       .set({ display_name: name })
       .where('id', '=', c.get('userId'))
       .execute();
+    // The chat shows this name: the members of the user's organisation read it again.
+    await tellProfile(deps, c.get('userId'));
     return c.json({ ok: true as const, displayName: name });
   });
 

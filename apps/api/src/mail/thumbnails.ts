@@ -247,13 +247,28 @@ export class Thumbnails {
   }
 
   private async build(key: string, bytes: Uint8Array, kind: ThumbnailKind, size: ThumbnailSize) {
+    const out = await this.resize(bytes, kind, size);
+    await this.store(key, out);
+    return out;
+  }
+
+  /**
+   * Scales `bytes` down to fit `size` (JPEG out) with the same checks and worker as a thumbnail, without the
+   * cache. `square`: the centre square of the image only, `size` x `size` (the chat photo).
+   */
+  async resize(
+    bytes: Uint8Array,
+    kind: ThumbnailKind,
+    size: number,
+    opts: { square?: boolean } = {},
+  ): Promise<Uint8Array> {
     if (sniffKind(bytes) !== kind) throw new ThumbnailError('not_image', 'Not thumbnailable');
     const header = readImageHeader(bytes, kind);
     if (!header || header.width < 1 || header.height < 1)
       throw new ThumbnailError('not_image', 'Not thumbnailable');
     if (header.width * header.height > this.o.maxPixels)
       throw new ThumbnailError('too_large', 'Image too large for a thumbnail');
-    const out = await this.slot(() =>
+    return this.slot(() =>
       this.runWorker({
         bytes,
         kind,
@@ -261,10 +276,9 @@ export class Thumbnails {
         orientation: header.orientation,
         maxPixels: this.o.maxPixels,
         quality: THUMBNAIL_QUALITY,
+        ...(opts.square ? { square: true } : {}),
       }),
     );
-    await this.store(key, out);
-    return out;
   }
 
   private async slot<T>(fn: () => Promise<T>): Promise<T> {

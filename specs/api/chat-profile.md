@@ -28,7 +28,8 @@ only here; the web and the apps draw them. New in the rewrite, no old route. Con
 - A photo is served to the members of its owner's organisation only, the owner included. The photo of a user of
   another organisation, of a user in none, or of a member without a photo, is the same `404 chat_not_found`.
 - The photo is served with `Content-Type: image/jpeg`, `Cache-Control: private, max-age=86400` (a new photo has
-  a new URL), `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'`.
+  a new URL), `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox` and
+  `Cross-Origin-Resource-Policy: same-origin`.
 - Personal API tokens reach none of these routes (none is in the allowlist, [api-tokens.md](api-tokens.md)).
 
 ## Shapes
@@ -50,9 +51,11 @@ image/jpeg` or `image/png`. Sets or replaces the caller's photo.
 
 - Another declared type: `415 { "error": "The photo must be a JPEG or PNG image" }`. Bytes that are not the
   declared kind, or an image that cannot be read: `400 { "error": "The photo cannot be read" }`. An empty body:
-  `400`.
+  `400 { "error": "The photo is empty" }`.
 - More than 5 MB: `413 { "error": "The photo may be at most 5 MB", "maxBytes": 5242880 }`. More than
   24 000 000 pixels, or an image too costly to decode in time: `413 { "error": "The photo is too large" }`.
+- The checks run in this order: a body over 5 MB (413, refused as it comes in), organisation (404), rate
+  (429), declared type (415), image.
 - Ten uploads a minute per user; past that `429 { "error": "Too many requests", "code": "rate_limited" }` with
   `Retry-After`. The decoding threads all busy: `503` with `Retry-After: 5`.
 

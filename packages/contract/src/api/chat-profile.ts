@@ -70,14 +70,6 @@ export const chatProfileRoutes = defineRoutes([
     spec: `${SPEC}#chatuploadphoto`,
   },
   {
-    id: 'chat.deletePhoto',
-    method: 'DELETE',
-    path: '/api/chat/profile/photo',
-    auth: 'session',
-    responses: { 200: OkBody, 401: ErrorBody, 404: CodedErrorBody },
-    spec: `${SPEC}#chatdeletephoto`,
-  },
-  {
     id: 'chat.photo',
     method: 'GET',
     path: '/api/chat/photos/:userId',
@@ -95,5 +87,13 @@ export const chatProfileRoutes = defineRoutes([
     },
     responseHeaders: { 200: etagHeader, 304: etagHeader },
     spec: `${SPEC}#chatphoto`,
+  },
+  {
+    id: 'chat.deletePhoto',
+    method: 'DELETE',
+    path: '/api/chat/profile/photo',
+    auth: 'session',
+    responses: { 200: OkBody, 401: ErrorBody, 404: CodedErrorBody },
+    spec: `${SPEC}#chatdeletephoto`,
   },
 ]);

@@ -105,6 +105,44 @@ class AgendaViewModelTest {
     }
 
     @Test
+    fun `a tapped reminder shows its day, then the occurrence it was for`() = runTest {
+        val requests = AgendaOpenRequests()
+        val vm = AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store, scheduler, requests)
+        requests.open(EventToOpen("e-hebdo", "2026-12-10T09:00:00", "2026-12-10T08:00:00.000Z"))
+        val s = vm.state.let { flow ->
+            var found: AgendaUiState? = null
+            flow.test {
+                var st = awaitItem()
+                while (st.detail == null) st = awaitItem()
+                found = st
+                cancelAndIgnoreRemainingEvents()
+            }
+            found!!
+        }
+        assertEquals("e-hebdo:2026-12-10T09:00:00", s.detail!!.id)
+        assertEquals(LocalDate.of(2026, 12, 10), s.selected)
+        assertEquals(3, s.calendars.size)
+        assertNull(requests.pending.value)
+
+        // An all-day start, no occurrence: the event itself.
+        vm.closeDetail()
+        requests.open(EventToOpen("e-conge", null, "2026-12-07"))
+        vm.state.test {
+            var st = awaitItem()
+            while (st.detail?.id != "e-conge") st = awaitItem()
+            assertEquals(LocalDate.of(2026, 12, 7), st.selected)
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        // An event no longer there: its day, no detail, the request taken.
+        vm.closeDetail()
+        requests.open(EventToOpen("e-gone", null, "2026-12-08T10:00:00.000Z"))
+        assertNull(requests.pending.value)
+        assertNull(vm.state.value.detail)
+        assertEquals(LocalDate.of(2026, 12, 8), vm.state.value.selected)
+    }
+
+    @Test
     fun `moving inside the loaded range does not reload, leaving it does`() = runTest {
         loaded()
         val before = requests.count { it.first.requestUrl!!.encodedPath == "/api/calendar/events" }

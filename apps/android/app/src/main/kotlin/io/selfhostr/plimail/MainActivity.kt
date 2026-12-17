@@ -34,10 +34,14 @@ import dagger.hilt.android.AndroidEntryPoint
 import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
+import io.selfhostr.plimail.core.push.EXTRA_OPEN_EVENT_ID
+import io.selfhostr.plimail.core.push.EXTRA_OPEN_EVENT_RECURRENCE_ID
+import io.selfhostr.plimail.core.push.EXTRA_OPEN_EVENT_START
 import io.selfhostr.plimail.core.push.EXTRA_OPEN_MESSAGE_ID
 import io.selfhostr.plimail.core.ui.ActionToastHost
 import io.selfhostr.plimail.core.ui.OfflineBanner
 import io.selfhostr.plimail.core.ui.UndoCenter
+import io.selfhostr.plimail.feature.agenda.EventToOpen
 import io.selfhostr.plimail.feature.lock.LockRoute
 import io.selfhostr.plimail.feature.settings.AppearanceStore
 import io.selfhostr.plimail.feature.widgets.EXTRA_OPEN_AGENDA
@@ -84,6 +88,11 @@ class MainActivity : FragmentActivity() {
         intent?.getStringExtra(EXTRA_OPEN_MESSAGE_ID)?.takeIf { it.isNotBlank() }?.let(app::openMessage)
         // A tapped agenda widget.
         if (intent?.getBooleanExtra(EXTRA_OPEN_AGENDA, false) == true) app.openAgenda()
+        // A tapped reminder: the Agenda on its event.
+        intent?.getStringExtra(EXTRA_OPEN_EVENT_ID)?.takeIf { it.isNotBlank() }?.let { id ->
+            val start = intent.getStringExtra(EXTRA_OPEN_EVENT_START).orEmpty()
+            app.openEvent(EventToOpen(id, intent.getStringExtra(EXTRA_OPEN_EVENT_RECURRENCE_ID)?.takeIf { it.isNotEmpty() }, start))
+        }
     }
 
     private fun secureWindow(on: Boolean) {

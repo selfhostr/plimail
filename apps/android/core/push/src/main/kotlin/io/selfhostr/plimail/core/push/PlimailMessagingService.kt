@@ -21,6 +21,9 @@ class PlimailMessagingService : FirebaseMessagingService() {
     @Inject
     lateinit var notifier: NewMailNotifier
 
+    @Inject
+    lateinit var reminders: ReminderPushNotifier
+
     override fun onNewToken(token: String) {
         runBlocking {
             withTimeoutOrNull(TOKEN_TIMEOUT_MS) {
@@ -33,8 +36,8 @@ class PlimailMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         val ciphertext = message.data[CIPHERTEXT_KEY] ?: return
         val keys = registrar.decryptionKeys() ?: return
-        val payload = try {
-            NewMailPayload.parse(WebPush.decrypt(unb64url(ciphertext), keys))
+        val plain = try {
+            WebPush.decrypt(unb64url(ciphertext), keys)
         } catch (e: WebPushException) {
             // Never the payload in the log; keys replaced since the instance encrypted it, most likely.
             Log.w(TAG, "push: undecryptable message (${e.message})")
@@ -43,7 +46,12 @@ class PlimailMessagingService : FirebaseMessagingService() {
             Log.w(TAG, "push: message not base64url")
             null
         } ?: return
-        notifier.show(payload, registrar.preview())
+        NewMailPayload.parse(plain)?.let {
+            notifier.show(it, registrar.preview())
+            return
+        }
+        // A type this app does not know is dropped (the instance only sends those in `features`).
+        CalendarReminderPayload.parse(plain)?.let(reminders::show)
     }
 
     private companion object {

@@ -136,7 +136,7 @@ class PushRegistrar @Inject constructor(
 
     /**
      * At start and on each return to the app: registers again when the FCM token changed while the app was not
-     * told, or when an earlier registration did not finish. Nothing on the network otherwise.
+     * told, when an earlier registration did not finish, or when it was made without today's [PUSH_FEATURES]. Nothing on the network otherwise.
      */
     suspend fun refresh(): Unit = locked {
         if (!fcm.available || current.bearer == null) return@locked
@@ -144,7 +144,7 @@ class PushRegistrar @Inject constructor(
         if (!state.enabled) return@locked
         val token = fcm.token()
         val reg = state.registration
-        if (reg != null && reg.fcmToken == token && reg.server == current.url?.toString() && reg.previews == state.previews) return@locked
+        if (reg != null && reg.fcmToken == token && reg.server == current.url?.toString() && reg.previews == state.previews && reg.features == PUSH_FEATURES) return@locked
         register(state, token)
     }
 
@@ -185,6 +185,8 @@ class PushRegistrar @Inject constructor(
                     appVersion = app.version,
                     locale = app.locale,
                     previews = state.previews,
+                    // Every registration: one without `features` clears them, and no reminder is pushed.
+                    features = PUSH_FEATURES,
                 ),
             ).bodyOrThrow().device
         } catch (e: Exception) {
@@ -194,7 +196,7 @@ class PushRegistrar @Inject constructor(
             throw e
         }
         val old = state.registration
-        store.write(state.copy(registration = PushRegistration(server, token, relayUrl, onRelay.token, device.id, state.previews)))
+        store.write(state.copy(registration = PushRegistration(server, token, relayUrl, onRelay.token, device.id, state.previews, PUSH_FEATURES)))
         // The token rotated: the old endpoint is dead; drop its install and its relay entry rather than wait for a 410.
         if (old != null && old.relayToken != onRelay.token) {
             if (old.installId != device.id) bestEffort { api.pushUnregisterDevice(old.installId).bodyOrThrow() }

@@ -178,6 +178,9 @@ class SettingsScreenshotTest {
     @Test
     fun appearance() = shot("appearance") { AppearanceScreen(AppearanceUiState(ThemeMode.System, TimeFormat.Auto), onBack = {}, onSelect = {}) }
 
+    @Test
+    fun agenda() = shot("agenda") { AgendaSettingsScreen(AgendaSettingsUiState(DefaultReminder.Hour1), onBack = {}, onSelect = {}) }
+
     private val devicesState = DevicesUiState(
         devices = listOf(
             AuthDevice("d1", "Pixel 8", "android", "2026-12-01T10:00:00Z", lastUsedAt = null, lastIp = null, current = true),

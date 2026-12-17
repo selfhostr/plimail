@@ -28,6 +28,9 @@ object PushModule {
     fun notifier(@ApplicationContext context: Context): NewMailNotifier = NewMailNotifier(context)
 
     @Provides
+    fun reminderNotifier(@ApplicationContext context: Context): ReminderPushNotifier = ReminderPushNotifier(context)
+
+    @Provides
     fun appInfo(@ApplicationContext context: Context): PushAppInfo {
         val version = try {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName

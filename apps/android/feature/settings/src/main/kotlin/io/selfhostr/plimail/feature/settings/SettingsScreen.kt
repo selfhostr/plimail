@@ -58,7 +58,7 @@ import io.selfhostr.plimail.core.designsystem.Symbols
  * The rows of Réglages that open something. [ScanQr]: the QR scan of the sign-in module, to approve a browser
  * that shows a sign-in code (flow B). [Tasks]: the Tâches screen, a row only while tasks are on.
  */
-enum class SettingsEntry { Signatures, Rules, Labels, AutoReply, Tasks, Notifications, Appearance, Lock, ScanQr, Devices, Pgp }
+enum class SettingsEntry { Signatures, Rules, Labels, AutoReply, Tasks, Agenda, Notifications, Appearance, Lock, ScanQr, Devices, Pgp }
 
 interface SettingsActions {
     fun back() {}
@@ -131,6 +131,11 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, tasksOn: Bo
                         SettingsLinkRow(Symbols.Checklist, stringResource(R.string.settings_tasks), Modifier.testTag("tasksRow")) {
                             actions.open(SettingsEntry.Tasks)
                         }
+                    }
+                }
+                RowGroup(stringResource(R.string.settings_group_agenda)) {
+                    SettingsLinkRow(Symbols.CalendarMonth, stringResource(R.string.settings_default_reminder), Modifier.testTag("agendaRow")) {
+                        actions.open(SettingsEntry.Agenda)
                     }
                 }
                 RowGroup(stringResource(R.string.settings_group_device)) {

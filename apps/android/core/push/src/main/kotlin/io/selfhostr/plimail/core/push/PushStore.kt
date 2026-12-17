@@ -53,6 +53,8 @@ data class PushRegistration(
     val relayToken: String,
     val installId: String,
     val previews: Boolean,
+    /** The `features` sent with it; empty for a registration made before the app knew any. */
+    val features: List<String> = emptyList(),
 )
 
 interface PushStore {

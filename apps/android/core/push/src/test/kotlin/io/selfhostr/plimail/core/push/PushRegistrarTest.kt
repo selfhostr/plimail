@@ -7,6 +7,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.Dispatcher
@@ -107,9 +108,10 @@ class PushRegistrarTest {
         assertEquals("0.1.0", body["appVersion"]!!.jsonPrimitive.content)
         assertEquals("fr-CH", body["locale"]!!.jsonPrimitive.content)
         assertTrue(body["previews"]!!.jsonPrimitive.boolean)
+        assertEquals(listOf("calendar_reminder"), body["features"]!!.jsonArray.map { it.jsonPrimitive.content })
 
         assertTrue(state.enabled)
-        assertEquals(PushRegistration(mock.current.url.toString(), "fcm-1", relayUrl, "rt-1", "i-1", true), state.registration)
+        assertEquals(PushRegistration(mock.current.url.toString(), "fcm-1", relayUrl, "rt-1", "i-1", true, listOf("calendar_reminder")), state.registration)
         assertNotNull(registrar.decryptionKeys())
     }
 
@@ -163,6 +165,25 @@ class PushRegistrarTest {
         routes.on("POST /register", 201, """{"endpoint":"$relayUrl/push/rt-2","token":"rt-2"}""")
         registrar.refresh()
         assertEquals("fcm-2", store.state!!.registration!!.fcmToken)
+    }
+
+    @Test
+    fun `every registration sends the features, and one made without them is made again at start`() = runTest {
+        serverReady()
+        registrar.enable(previews = false)
+        // A registration of an earlier version of the app, without features: the instance would push no reminder.
+        store.state = store.state!!.copy(registration = store.state!!.registration!!.copy(features = emptyList()))
+        registrar.refresh()
+        assertEquals(2, routes.asked.count { it == "POST /api/push/devices" })
+        val body = routes.body("POST /api/push/devices")
+        assertEquals(listOf("calendar_reminder"), body["features"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(listOf("calendar_reminder"), store.state!!.registration!!.features)
+        // Then nothing more.
+        registrar.refresh()
+        assertEquals(2, routes.asked.count { it == "POST /api/push/devices" })
+
+        registrar.setPreview(NotificationPreview.Full)
+        assertEquals(listOf("calendar_reminder"), routes.body("POST /api/push/devices")["features"]!!.jsonArray.map { it.jsonPrimitive.content })
     }
 
     @Test

@@ -15,6 +15,14 @@ enum MockServerControl {
     /// Cuts (`false`) or restores the network: every request but these switches loses its connection.
     static func setOnline(_ online: Bool) -> Bool { call(online ? "online" : "offline") }
 
+    /// How many invitations wait and how many reminders fall in the next 24 hours, whatever the time of day.
+    static func setAgenda(invitations: Int? = nil, reminders: Int? = nil) -> Bool {
+        var query: [String] = []
+        if let invitations { query.append("invitations=\(invitations)") }
+        if let reminders { query.append("reminders=\(reminders)") }
+        return call("agenda?" + query.joined(separator: "&"))
+    }
+
     private static func call(_ path: String) -> Bool {
         guard let url = URL(string: "\(url)/__mock/\(path)") else { return false }
         let done = DispatchSemaphore(value: 0)

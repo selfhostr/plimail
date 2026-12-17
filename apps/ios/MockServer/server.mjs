@@ -197,6 +197,25 @@ createServer(async (req, res) => {
     offline = false;
     return send(res, 200, { reset: true });
   }
+  // What the agenda's bell has to show: `?invitations=N` keeps the first N, `?reminders=M` replaces the reminders due
+  // by M an hour from now (the fixtures' depend on the time of day, so a test never relies on them).
+  if (route === 'GET /__mock/agenda') {
+    const invitations = url.searchParams.get('invitations');
+    if (invitations !== null) calendar.invitations = calendar.invitations.slice(0, Number(invitations));
+    const reminders = url.searchParams.get('reminders');
+    if (reminders !== null) {
+      const template = calendar.due[0];
+      const at = Date.now() + 3600_000;
+      calendar.due = Array.from({ length: Number(reminders) }, (_, n) => ({
+        ...template,
+        at: new Date(at + n * 60_000).toISOString(),
+        start: new Date(at + 900_000).toISOString(),
+        end: new Date(at + 2_700_000).toISOString(),
+        key: `${template.eventId}||${n}`,
+      }));
+    }
+    return send(res, 200, { invitations: calendar.invitations.length, reminders: calendar.due.length });
+  }
   if (offline) return req.socket.destroy();
   if (req.method !== 'GET' && !req.headers['x-requested-with']) {
     return send(res, 403, { error: 'Missing required X-Requested-With header' });

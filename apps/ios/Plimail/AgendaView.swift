@@ -32,6 +32,8 @@ struct AgendaView: View {
     /// The list is scrolled to its top, where today is.
     @State private var listAtTop = true
     @State private var showingInbox = false
+    /// A reminder falls in the next 24 hours: "À traiter" has something to show even with no invitation.
+    @State private var hasReminders = false
     @Environment(\.timeFormat) private var timeFormat
     @AppStorage("agendaMode") private var mode = AgendaMode.day
     /// The year view, one pinch out of the month view; `mode` stays `.month` under it.
@@ -217,8 +219,8 @@ struct AgendaView: View {
                 todayButton.transition(.scale(scale: 0.5).combined(with: .opacity))
             }
             listButton
-            // Only while an invitation waits for an answer: with none, the bell has nothing to count.
-            if !invitations.isEmpty { bellButton }
+            // With no invitation and no reminder in the next 24 hours, "À traiter" has nothing to show.
+            if !invitations.isEmpty || hasReminders { bellButton }
             IconButton(symbol: "calendar", label: String(localized: "Agendas"), size: 20) {
                 managingCalendars = true
             }
@@ -652,6 +654,10 @@ struct AgendaView: View {
                 client: store.client, format: timeFormat, force: remindersChanged, mayAsk: tabActive)
             if let pending = try? await store.client.pendingInvitations() {
                 invitationsBinding.wrappedValue = pending
+            }
+            let now = Date.now
+            if let due = try? await store.client.dueReminders(from: now, to: now.addingTimeInterval(24 * 3600)) {
+                hasReminders = !due.isEmpty
             }
         } catch {
             guard model.failure(error) != nil else { return }

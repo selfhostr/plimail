@@ -700,6 +700,7 @@ describe('applying to a database in each state', () => {
       'message_pins',
       'oauth_account_identities',
       'pending_flag_pushes',
+      'push_device_features',
       'push_devices',
       'recovery_email_changes',
       'send_idempotency',
@@ -1011,11 +1012,15 @@ describe('0075_push_device_features', () => {
         [user],
       )
     ).rows[0]?.id;
-    await q("INSERT INTO push_device_features (device_id, feature) VALUES ($1, 'calendar_reminder')", [device]);
+    await q("INSERT INTO push_device_features (device_id, feature) VALUES ($1, 'calendar_reminder')", [
+      device,
+    ]);
     await expect(
       q("INSERT INTO push_device_features (device_id, feature) VALUES ($1, 'calendar_reminder')", [device]),
     ).rejects.toThrow();
-    await expect(q("INSERT INTO push_device_features (device_id, feature) VALUES ($1, '')", [device])).rejects.toThrow();
+    await expect(
+      q("INSERT INTO push_device_features (device_id, feature) VALUES ($1, '')", [device]),
+    ).rejects.toThrow();
     await applyMigrations(t.db);
     expect((await q('SELECT count(*)::int AS n FROM push_device_features')).rows[0]?.n).toBe(1);
     await q('DELETE FROM push_devices WHERE id = $1', [device]);

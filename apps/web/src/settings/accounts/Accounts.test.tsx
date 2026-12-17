@@ -759,3 +759,24 @@ describe('CardDAV address books', () => {
     expect(screen.getByRole('list', { name: 'Comptes mail' })).toBeTruthy();
   });
 });
+
+describe('Mon profil', () => {
+  it('sets the name the others see, and keeps the username as the empty value', async () => {
+    const { user } = await open();
+    const group = screen.getByRole('region', { name: 'Mon profil' });
+    const field = within(group).getByRole('textbox', { name: 'Nom affiché' });
+    expect((field as HTMLInputElement).value).toBe('Noé');
+    const save = within(group).getByRole('button', { name: 'Enregistrer' });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    await user.clear(field);
+    await user.type(field, 'Noé L.');
+    await user.click(save);
+    expect(await within(group).findByText('Nom enregistré.')).toBeTruthy();
+    // The new name is the one the app reads from now on (auth.me).
+    await waitFor(() => expect(screen.getAllByText('Noé L.').length).toBeGreaterThan(0));
+    await user.clear(field);
+    await user.click(within(group).getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect((field as HTMLInputElement).value).toBe(''));
+    expect((field as HTMLInputElement).placeholder).toBe('noe');
+  });
+});

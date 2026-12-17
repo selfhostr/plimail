@@ -2,6 +2,15 @@ import type { Shape } from '../../i18n/core.ts';
 import type { a as fr } from './strings.ts';
 
 export const a: Shape<typeof fr> = {
+  profile: {
+    title: 'Mein Profil',
+    label: 'Anzeigename',
+    hint: 'Der Name, den andere im Chat sehen. Leer: Ihr Benutzername.',
+    placeholder: (username: string) => username,
+    save: 'Speichern',
+    saved: 'Name gespeichert.',
+    failed: 'Der Name konnte nicht gespeichert werden.',
+  },
   oauth: {
     title: 'Beim Anbieter anmelden',
     hint: 'Kein Passwort: Sie bestätigen beim Anbieter, Plimail sieht Ihr Passwort nie.',

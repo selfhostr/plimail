@@ -1,4 +1,4 @@
-// The incoming webhooks of a team, in the right column: add one (its secret address is shown once, with a copy
+// The incoming webhooks of a team, folded in its settings dialog: add one (its secret address is shown once, with a copy
 // button), see when each was last used, revoke one after a confirmation.
 import { Button } from '@plimail/ui';
 import { type FormEvent, useState } from 'react';
@@ -13,7 +13,8 @@ const when = (iso: string) =>
   formatDate(iso, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 export function Webhooks({ conversationId }: { conversationId: string }) {
-  const hooks = useWebhooks(conversationId, true);
+  const [shown, setShown] = useState(false);
+  const hooks = useWebhooks(conversationId, shown);
   const create = useCreateWebhook(conversationId);
   const revoke = useRevokeWebhook(conversationId);
   const [adding, setAdding] = useState(false);
@@ -38,8 +39,8 @@ export function Webhooks({ conversationId }: { conversationId: string }) {
   }
 
   return (
-    <section className={s.hooks} aria-label={tc.webhooks}>
-      <h2 className={s.detailsTitle}>{tc.webhooks}</h2>
+    <details className={s.settingsSection} onToggle={(e) => setShown(e.currentTarget.open)}>
+      <summary className={s.foldSummary}>{tc.webhooks}</summary>
       <p className={s.hint}>{tc.webhooksHint}</p>
       {created && (
         <div className={s.created} role="status">
@@ -121,6 +122,6 @@ export function Webhooks({ conversationId }: { conversationId: string }) {
           onConfirm={() => revoke.mutateAsync(revoking.id)}
         />
       )}
-    </section>
+    </details>
   );
 }

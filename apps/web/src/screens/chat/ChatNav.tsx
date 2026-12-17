@@ -1,6 +1,6 @@
 // The top of the left column on the Discussions screen: the organisation's name, a search, its teams with their
 // unread counters, then the direct messages with a presence dot. An organisation admin creates teams from here.
-import { cx, IconButton, IconPlus, NavItem } from '@plimail/ui';
+import { Button, cx, IconButton, IconCompose, IconPlus, NavItem } from '@plimail/ui';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useState } from 'react';
 import { type ChatMember, useChatMe, useConversations, useMembers, useOpenDirect } from './api.ts';
@@ -63,6 +63,15 @@ export function ChatNav() {
 
   return (
     <>
+      <Button
+        variant="primary"
+        icon={<IconCompose />}
+        className={s.newMessage}
+        data-create
+        onPress={() => setNewDirect(true)}
+      >
+        {tc.newMessage}
+      </Button>
       <div className={s.navHead}>
         <h2 className={s.orgName}>{me.org.name}</h2>
         <input
@@ -102,12 +111,6 @@ export function ChatNav() {
         {teams.length === 0 && <p className={s.navEmpty}>{q ? tc.noMatch : tc.noTeams}</p>}
         <div className={s.sectionHead}>
           <h3 className={s.sectionTitle}>{tc.directs}</h3>
-          <IconButton
-            size="sm"
-            icon={<IconPlus size="sm" />}
-            aria-label={tc.newDirect}
-            onPress={() => setNewDirect(true)}
-          />
         </div>
         {directs.map((c) => (
           <NavItem
@@ -148,6 +151,7 @@ export function ChatNav() {
       {newDirect && (
         <DirectDialog
           members={members.filter((m) => m.id !== me.userId)}
+          selfId={me.userId}
           onClose={() => setNewDirect(false)}
           onPick={(id) => {
             setNewDirect(false);

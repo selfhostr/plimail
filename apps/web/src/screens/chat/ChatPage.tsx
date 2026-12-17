@@ -2,9 +2,10 @@
 // the way up, the composer at the bottom) and its members and webhooks on the right. The list of conversations
 // is in the left column (ChatNav.tsx). Only for a user in an organisation; anyone else goes to the mail.
 import type { ChatCard as Card, ChatConversation, ChatMessage } from '@plimail/contract';
-import { cx, EmptyState, IconButton, IconSettings } from '@plimail/ui';
+import { Button, cx, EmptyState, IconButton, IconSettings } from '@plimail/ui';
 import { Navigate, useNavigate, useSearch } from '@tanstack/react-router';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Heading } from 'react-aria-components';
 import { formatDate } from '../../i18n/core.ts';
 import { useLanguage } from '../../i18n/react.ts';
 import {
@@ -20,7 +21,7 @@ import {
 import s from './Chat.module.css';
 import { Avatar } from './ChatNav.tsx';
 import { Composer } from './Composer.tsx';
-import { TeamDialog } from './Dialogs.tsx';
+import { ChatModal, TeamDialog } from './Dialogs.tsx';
 import { IconHash, IconPeople } from './icons.tsx';
 import { dayOf, groupMessages, splitMentions } from './model.ts';
 import { tc } from './strings.ts';
@@ -51,7 +52,12 @@ export function ChatPage() {
       <div className={s.page}>
         <div className={s.blank}>
           {list && list.length === 0 && (
-            <EmptyState level={1} title={tc.emptyTitle} description={tc.pickConversation} />
+            <EmptyState
+              level={1}
+              icon={<IconHash />}
+              title={tc.emptyTitle}
+              description={tc.noConversationDescription}
+            />
           )}
         </div>
       </div>
@@ -92,6 +98,7 @@ function Conversation({
   const markRead = useMarkRead();
   const [details, setDetails] = useState(true);
   const [editing, setEditing] = useState(false);
+  const [settings, setSettings] = useState(false);
   const navigate = useNavigate();
   const messages = useMemo(() => flatten(history.data?.pages), [history.data]);
   const days = useMemo(() => groupMessages(messages), [messages]);
@@ -145,15 +152,20 @@ function Conversation({
               <Avatar name={conversation.name} online={conversation.peer?.online ?? false} small />
             )}
           </span>
-          <h1 className={s.headTitle}>
-            {conversation.kind === 'team' ? conversation.name : conversation.name}
-          </h1>
+          <h1 className={s.headTitle}>{conversation.name}</h1>
           {conversation.kind === 'team' && members.length > 0 && (
             <span className={s.headSub}>{tc.membersCount(members.length)}</span>
           )}
+          {conversation.kind === 'direct' && conversation.peer && (
+            <span className={s.headSub}>{conversation.peer.online ? tc.online : tc.offline}</span>
+          )}
           <span className={s.headTools}>
-            {team && (
-              <IconButton icon={<IconSettings />} aria-label={tc.editTeam} onPress={() => setEditing(true)} />
+            {conversation.kind === 'team' && (
+              <IconButton
+                icon={<IconSettings />}
+                aria-label={tc.teamSettings}
+                onPress={() => setSettings(true)}
+              />
             )}
             <IconButton
               icon={<IconPeople />}
@@ -191,7 +203,20 @@ function Conversation({
               {history.isFetchingNextPage ? tc.loading : tc.older}
             </button>
           ) : (
-            history.isSuccess && <p className={s.note}>{tc.start}</p>
+            history.isSuccess &&
+            (messages.length > 0 ? (
+              <p className={s.note}>{tc.start}</p>
+            ) : (
+              <div className={s.emptyConversation}>
+                <Avatar name={conversation.name} />
+                <h2 className={s.emptyTitle}>{tc.emptyConversationTitle}</h2>
+                <p className={s.emptyText}>
+                  {conversation.kind === 'team'
+                    ? tc.emptyTeam(conversation.name)
+                    : tc.emptyDirect(conversation.name)}
+                </p>
+              </div>
+            ))
           )}
           <ol className={s.days} aria-label={title}>
             {days.map((d) => (
@@ -214,8 +239,14 @@ function Conversation({
                           {timeOf(g.messages[0]?.createdAt ?? '')}
                         </time>
                       </div>
-                      {g.messages.map((m) => (
-                        <MessageView key={m.id} message={m} usernames={usernames} self={self} />
+                      {g.messages.map((m, i) => (
+                        <MessageView
+                          key={m.id}
+                          message={m}
+                          usernames={usernames}
+                          self={self}
+                          showTime={i > 0}
+                        />
                       ))}
                     </div>
                   </article>
@@ -250,8 +281,30 @@ function Conversation({
               </li>
             ))}
           </ul>
-          {conversation.kind === 'team' && <Webhooks conversationId={id} />}
         </aside>
+      )}
+      {settings && (
+        <ChatModal onClose={() => setSettings(false)} wide>
+          <Heading slot="title" className={s.dialogTitle}>
+            {tc.teamSettings} · #{conversation.name}
+          </Heading>
+          {team && (
+            <div>
+              <Button
+                onPress={() => {
+                  setSettings(false);
+                  setEditing(true);
+                }}
+              >
+                {tc.editTeam}
+              </Button>
+            </div>
+          )}
+          <Webhooks conversationId={id} />
+          <div className={s.actions}>
+            <Button onPress={() => setSettings(false)}>{tc.close}</Button>
+          </div>
+        </ChatModal>
       )}
       {editing && team && (
         <TeamDialog
@@ -270,10 +323,13 @@ function MessageView({
   message,
   usernames,
   self,
+  showTime,
 }: {
   message: ChatMessage;
   usernames: readonly string[];
   self: string | undefined;
+  /** The follow-up messages of a group carry their time in the gutter, visible on hover. */
+  showTime: boolean;
 }) {
   const parts = message.webhook ? [{ text: message.text }] : splitMentions(message.text, usernames, self);
   const text = (
@@ -291,9 +347,21 @@ function MessageView({
       )}
     </p>
   );
-  if (!message.card) return <div className={s.message}>{text}</div>;
+  const time = showTime && (
+    <time className={s.hoverTime} dateTime={message.createdAt}>
+      {timeOf(message.createdAt)}
+    </time>
+  );
+  if (!message.card)
+    return (
+      <div className={s.message}>
+        {time}
+        {text}
+      </div>
+    );
   return (
     <div className={s.message}>
+      {time}
       <WebhookCard card={message.card}>{text}</WebhookCard>
     </div>
   );

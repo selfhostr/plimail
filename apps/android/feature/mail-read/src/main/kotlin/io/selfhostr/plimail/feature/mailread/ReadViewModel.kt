@@ -478,6 +478,9 @@ class ReadViewModel @Inject constructor(
     /** No app on the phone opens this file or link. */
     fun noApp() = notice(ReadNotice.NoApp)
 
+    /** An attachment was copied (or not) into the document the user picked. */
+    fun saved(ok: Boolean) = notice(if (ok) ReadNotice.Saved else ReadNotice.SaveFailed)
+
     fun dismissNotice() = _state.update { it.copy(notice = null) }
 
     private fun notice(notice: ReadNotice) = _state.update { it.copy(notice = notice) }

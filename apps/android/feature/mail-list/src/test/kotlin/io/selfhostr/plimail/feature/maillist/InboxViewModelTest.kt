@@ -33,7 +33,7 @@ class InboxViewModelTest {
     private val routes = Routes(mock)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val network = TestNetwork()
-    private val repo = MailRepository(mock.api(), mock.api(), mock.api(), MemoryMailCache(), network)
+    private val repo = MailRepository(mock.api(), mock.api(), mock.api(), MemoryMailCache(), network, mock.grouping())
     private val undo = UndoCenter(scope, windowMs = 300)
 
     private val today = row("11111111-0000-4000-8000-000000000001", "2026-12-03T09:42:00.000Z", count = 3, unread = 2, attachments = true)
@@ -51,6 +51,21 @@ class InboxViewModelTest {
     fun close() {
         scope.cancel()
         mock.close()
+    }
+
+    @Test
+    fun `off by default the list reads one row per mail, turned on it reads conversations again`() = runBlocking<Unit> {
+        val grouping = mock.grouping(on = false)
+        val flat = MailRepository(mock.api(), mock.api(), mock.api(), MemoryMailCache(), network, grouping)
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        val vm = InboxViewModel(flat, { NOON }, undo)
+        assertNull(routes.take("GET /api/mail/messages").requestUrl!!.queryParameter("threaded"))
+        vm.state.await { it.rows.size == 2 }
+
+        routes.on("PATCH /api/auth/preferences", 200, """{"ok":true}""")
+        grouping.setGrouped(true)
+        assertEquals("true", routes.take("GET /api/mail/messages").requestUrl!!.queryParameter("threaded"))
     }
 
     @Test
@@ -279,6 +294,71 @@ class InboxViewModelTest {
 
     private fun List<String>.json() = joinToString(",", "[", "]") { "\"$it\"" }
 
+    /** One mail per row (the default): the list, with rows that still carry a thread (kept from a grouped list). */
+    private fun flatVm(): InboxViewModel {
+        val flat = MailRepository(mock.api(), mock.api(), mock.api(), MemoryMailCache(), network, mock.grouping(on = false))
+        return InboxViewModel(flat, { NOON }, undo)
+    }
+
+    @Test
+    fun `one mail per row, swipes act on that mail only, never on its conversation`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        routes.on("POST /api/mail/messages/bulk-archive", 200, """{"ok":true,"archived":["$todayId"],"noArchiveFolder":[]}""")
+        routes.on("POST /api/mail/messages/bulk-delete", 200, """{"ok":true,"deleted":["$yesterdayId"],"failed":[]}""")
+        val vm = flatVm()
+        val rows = vm.state.await { it.rows.size == 2 }.rows
+        // The reader opens the mail alone: no thread, no count.
+        assertNull(rows[0].threadId)
+        assertEquals(1, rows[0].count)
+
+        vm.archive(todayId)
+        assertEquals("""{"ids":["$todayId"]}""", routes.take("POST /api/mail/messages/bulk-archive").body.readUtf8())
+        vm.trash(yesterdayId)
+        assertEquals("""{"ids":["$yesterdayId"]}""", routes.take("POST /api/mail/messages/bulk-delete").body.readUtf8())
+        repo.hidden.await { it.isEmpty() }
+        undo.hidden.await { it.isEmpty() }
+        assertEquals(0, routes.count("POST /api/mail/threads/archive"))
+        assertEquals(0, routes.count("POST /api/mail/threads/trash"))
+    }
+
+    @Test
+    fun `one mail per row, the selection's archive, delete and move send message ids only`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        routes.on("POST /api/mail/messages/bulk-archive", 200, """{"ok":true,"archived":["$todayId","$yesterdayId"],"noArchiveFolder":[]}""")
+        val vm = flatVm()
+        vm.state.await { it.rows.size == 2 }
+        vm.select(todayId)
+        vm.select(yesterdayId)
+        vm.archiveSelection()
+        assertEquals("""{"ids":["$todayId","$yesterdayId"]}""", routes.take("POST /api/mail/messages/bulk-archive").body.readUtf8())
+        undo.hidden.await { it.isEmpty() }
+        assertEquals(0, routes.count("POST /api/mail/threads/archive"))
+    }
+
+    @Test
+    fun `one mail per row, the selection goes to the trash and moves by message id`() = runBlocking<Unit> {
+        routes.on("GET /api/mail/messages", 200, list(today, yesterday))
+        routes.on("POST /api/mail/messages/bulk-delete", 200, """{"ok":true,"deleted":["$todayId"],"failed":[]}""")
+        routes.on(
+            "GET /api/accounts/$ACCOUNT_A/folders", 200,
+            "[${folder(ACCOUNT_A, "INBOX", "INBOX")},${folder(ACCOUNT_A, "Archive", "Archive", "Archive")}]",
+        )
+        routes.on("POST /api/mail/messages/bulk-move", 200, """{"ok":true,"moved":["$yesterdayId"]}""")
+        val vm = flatVm()
+        vm.state.await { it.rows.size == 2 && it.accounts.isNotEmpty() }
+        vm.select(todayId)
+        vm.trashSelection()
+        assertEquals("""{"ids":["$todayId"]}""", routes.take("POST /api/mail/messages/bulk-delete").body.readUtf8())
+
+        vm.select(yesterdayId)
+        vm.moveSelection()
+        val picker = vm.state.await { it.movePicker?.sections?.isNotEmpty() == true }.movePicker!!
+        vm.moveTo(picker.sections.single().targets.single())
+        assertEquals("""{"ids":["$yesterdayId"],"folder":"Archive"}""", routes.take("POST /api/mail/messages/bulk-move").body.readUtf8())
+        undo.hidden.await { it.isEmpty() }
+        assertEquals(0, routes.count("POST /api/mail/threads/trash"))
+    }
+
     @Test
     fun `a conversation is archived whole through archiveThreads, not as one mail`() = runBlocking<Unit> {
         routes.on("GET /api/mail/messages", 200, list(today, yesterday))
@@ -405,10 +485,10 @@ class InboxViewModelTest {
         val cache = MemoryMailCache()
         routes.on("GET /api/mail/messages", 200, list(today, yesterday, next = "c1"))
         routes.on("GET /api/mail/messages", 503, """{"error":"down"}""")
-        MailRepository(mock.api(), mock.api(), mock.api(), cache, network).loadFirst(Mailbox.Unified)
+        MailRepository(mock.api(), mock.api(), mock.api(), cache, network, mock.grouping()).loadFirst(Mailbox.Unified)
 
         // The next start: a new repository (nothing in memory) on what the phone kept.
-        val restarted = MailRepository(mock.api(), mock.api(), mock.api(), cache, network)
+        val restarted = MailRepository(mock.api(), mock.api(), mock.api(), cache, network, mock.grouping())
         val vm = InboxViewModel(restarted, { NOON }, undo)
         val s = vm.state.await { it.rows.size == 2 && it.stale }
         assertEquals(listOf("11111111-0000-4000-8000-000000000001", "22222222-0000-4000-8000-000000000002"), s.rows.map { it.id })

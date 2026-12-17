@@ -22,6 +22,7 @@ import io.selfhostr.plimail.api.models.MailRenameFolderRequest
 import io.selfhostr.plimail.api.models.MailSyncFolderRequest
 import io.selfhostr.plimail.api.models.MailSyncNowRequest
 import io.selfhostr.plimail.api.models.MailThreadInFolder
+import io.selfhostr.plimail.core.auth.ConversationGrouping
 import io.selfhostr.plimail.core.database.MailCache
 import io.selfhostr.plimail.core.designsystem.withLabels
 import io.selfhostr.plimail.core.network.ApiException
@@ -73,9 +74,16 @@ class MailRepository @Inject constructor(
     private val labelsApi: LabelsApi,
     private val cache: MailCache,
     network: NetworkMonitor,
+    private val grouping: ConversationGrouping,
 ) {
     /** The phone has a network: without one, the screens refuse the actions rather than queue them. */
     val online: StateFlow<Boolean> = network.online
+
+    /**
+     * « Regrouper les mails par conversation » (Réglages): off by default, a row per mail as on the web; on, a
+     * row per conversation (`threaded=true`).
+     */
+    val grouped: StateFlow<Boolean> = grouping.grouped
 
     private val _current = MutableStateFlow<Mailbox>(Mailbox.Unified)
     val current: StateFlow<Mailbox> = _current.asStateFlow()
@@ -203,6 +211,22 @@ class MailRepository @Inject constructor(
         }
     }
 
+    /**
+     * The rows that stand for a whole conversation: only while the list is grouped. One mail per row (the
+     * default), an action takes that mail alone, by its id, even on a row kept from a grouped list.
+     */
+    private fun conversationRows(ids: List<String>, rows: Map<String, MailRow>): List<String> =
+        if (!grouping.grouped.value) emptyList() else ids.filter { rows[it]?.isConversation == true }
+
+    /** The grouping as the server has it, once it is a server preference (see [ConversationGrouping]). */
+    suspend fun refreshGrouping() = grouping.refresh()
+
+    /**
+     * The grouping changed: the lists read before have the other kind of rows. They are dropped from memory but
+     * [mailbox], which stays on screen until it is read again.
+     */
+    fun keepOnlyPage(mailbox: Mailbox) = _pages.update { pages -> pages.filterKeys { it == mailbox } }
+
     suspend fun refreshLabels() {
         _labels.value = labelsApi.labelsList().bodyOrThrow().labels
     }
@@ -269,7 +293,7 @@ class MailRepository @Inject constructor(
             folder = folder?.path,
             label = (mailbox as? Mailbox.Label)?.id,
             limit = PAGE_SIZE,
-            threaded = if (flat(folder)) null else "true",
+            threaded = if (grouping.grouped.value && !flat(folder)) "true" else null,
             cursor = cursor,
         ).bodyOrThrow()
         return MailPage(res.rows(), res.nextCursor, res.total)
@@ -322,7 +346,7 @@ class MailRepository @Inject constructor(
         _hidden.update { it + ids }
         try {
             val rows = snapshot(ids)
-            val conversations = ids.filter { rows[it]?.isConversation == true }
+            val conversations = conversationRows(ids, rows)
             val plain = ids - conversations.toSet()
             val done = HashSet<String>()
             var noFolder = false
@@ -365,7 +389,7 @@ class MailRepository @Inject constructor(
         _hidden.update { it + ids }
         try {
             val rows = snapshot(ids)
-            val conversations = ids.filter { rows[it]?.isConversation == true }
+            val conversations = conversationRows(ids, rows)
             val plain = ids - conversations.toSet()
             val done = HashSet<String>()
             var reason: FailReason? = null

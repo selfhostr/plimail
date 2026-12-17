@@ -1,9 +1,11 @@
 package io.selfhostr.plimail.feature.settings
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -35,6 +37,7 @@ class SettingsScreenTest {
         override fun back() { opened += "back" }
         override fun open(entry: SettingsEntry) { opened += entry }
         override fun openAccount(id: String) { opened += "account:$id" }
+        override fun groupConversations(on: Boolean) { opened += "group:$on" }
     }
 
     @Test
@@ -46,6 +49,14 @@ class SettingsScreenTest {
         assertEquals(listOf("account:b", "back"), actions.opened)
         assertEquals(0, compose.onAllNodesWithText("Ajouter un compte").fetchSemanticsNodes().size)
         compose.onNodeWithText("mail.exemple.ch · 2 comptes").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `the conversation switch is off by default and turns grouping on`() {
+        val actions = Recorder()
+        compose.setContent { PlimailTheme { SettingsScreen(state, actions, tasksOn = false) } }
+        compose.onNodeWithTag("groupConversationsRow").performScrollTo().assertIsOff().performClick()
+        assertEquals(listOf<Any>("group:true"), actions.opened)
     }
 
     @Test

@@ -15,6 +15,8 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,6 +40,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -243,9 +246,18 @@ private fun ShellBar(items: List<Triple<MainTab, Pair<ImageVector, String>, Int>
             items.forEach { (tab, look, badge) ->
                 val (icon, label) = look
                 val active = tab == selected
+                // The whole column is the touch target, but the press ripple is drawn in the icon's capsule only
+                // (the Material 3 navigation bar indicator), not over the column's square.
+                val interaction = remember { MutableInteractionSource() }
                 Box(
                     Modifier.weight(1f).heightIn(min = 56.dp)
-                        .selectable(selected = active, role = Role.Tab, onClick = { onSelect(tab) })
+                        .selectable(
+                            selected = active,
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.Tab,
+                            onClick = { onSelect(tab) },
+                        )
                         .semantics {
                             contentDescription = label
                             if (badge > 0) stateDescription = badge.toString()
@@ -255,7 +267,8 @@ private fun ShellBar(items: List<Triple<MainTab, Pair<ImageVector, String>, Int>
                 ) {
                     Box(
                         Modifier.size(width = 72.dp, height = 40.dp).clip(CircleShape)
-                            .background(if (active) capsule else Color.Transparent),
+                            .background(if (active) capsule else Color.Transparent)
+                            .indication(interaction, ripple()),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(icon, contentDescription = null, tint = if (active) colors.ink else colors.ink2, modifier = Modifier.size(26.dp))

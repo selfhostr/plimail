@@ -191,8 +191,9 @@ class AccountFormViewModel @Inject constructor(
 
     fun cancelDelete() = _state.update { it.copy(confirmDelete = false) }
 
+    /** Only once « Supprimer » was confirmed ([askDelete]): a call before that deletes nothing. */
     fun delete() {
-        if (_state.value.busy) return
+        if (_state.value.busy || !_state.value.confirmDelete) return
         _state.update { it.copy(confirmDelete = false, busy = true, error = null, detail = null) }
         viewModelScope.launch {
             attempt(SettingsError.Delete) { api.accountsDelete(id).bodyOrThrow() }

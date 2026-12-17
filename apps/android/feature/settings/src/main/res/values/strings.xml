@@ -121,6 +121,7 @@
     <string name="settings_label_delete">Supprimer l’étiquette</string>
 
     <string name="settings_autoreply">Répondeur d’absence</string>
+    <string name="settings_group_conversations">Regrouper les mails par conversation</string>
     <string name="settings_autoreply_account">Compte</string>
     <string name="settings_autoreply_enabled">Répondre automatiquement</string>
     <string name="settings_autoreply_dates">Entre deux dates</string>

@@ -12,7 +12,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import io.selfhostr.plimail.core.designsystem.LocalAssistantAvailable
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.feature.assistant.MailAction
@@ -82,6 +84,56 @@ class ReadScreenshotTest {
 
     @Test
     fun message() = shot("message", loaded)
+
+    /** Fake pages for the PDF preview: a white sheet with a title bar and grey lines, as a document looks. */
+    private val samplePages = object : PdfPages {
+        override val count = 2
+        override fun ratio(index: Int) = 210f / 297f
+        override suspend fun render(index: Int, widthPx: Int): ImageBitmap {
+            val h = (widthPx / ratio(index)).toInt()
+            return Bitmap.createBitmap(widthPx, h, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(0xFFFFFFFF.toInt())
+                val c = Canvas(this)
+                val ink = Paint().apply { color = 0xFF2B2F36.toInt() }
+                val grey = Paint().apply { color = 0xFFC9CDD3.toInt() }
+                val m = widthPx * 0.1f
+                c.drawRect(m, m, widthPx * 0.6f, m + widthPx * 0.05f, ink)
+                var y = m + widthPx * 0.12f
+                while (y < h - m) {
+                    c.drawRect(m, y, widthPx - m, y + widthPx * 0.02f, grey)
+                    y += widthPx * 0.05f
+                }
+            }.asImageBitmap()
+        }
+    }
+
+    /** A PDF no app of the phone reads: Plimail shows its pages, with « Enregistrer ». */
+    @Test
+    fun pdfPreview() = shot("pdf_preview") { PdfPreviewScreen("Plan-salle-2.pdf", PdfState.Ready(samplePages), {}, {}) }
+
+    /** A PDF the platform cannot draw (damaged or protected): why, and « Enregistrer » still. */
+    @Test
+    fun pdfPreviewFailed() = shot("pdf_preview_failed") { PdfPreviewScreen("Contrat-signé.pdf", PdfState.Failed, {}, {}) }
+
+    /** A file no app opens: the reader says so and offers to save it (the dialog is its own window). */
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test
+    fun noAppDialog() {
+        var dark by mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(LocalReadClock provides clock, LocalAssistantAvailable provides true) {
+                PlimailTheme(dark = dark) {
+                    ReadScreen(loaded, object : ReadActions {})
+                    NoAppDialog("Plan-salle-2.dwg", {}, {})
+                }
+            }
+        }
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/read_no_app_light.png")
+        dark = true
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/read_no_app_dark.png")
+    }
 
     /** The sender's domain has an icon: it fills the round avatar of the top line, as in the list. */
     @Test

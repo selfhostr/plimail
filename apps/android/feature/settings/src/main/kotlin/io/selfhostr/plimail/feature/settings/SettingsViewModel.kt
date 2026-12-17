@@ -8,6 +8,7 @@ import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.models.AuthLogoutRequest
 import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
+import io.selfhostr.plimail.core.auth.ConversationGrouping
 import io.selfhostr.plimail.core.auth.LockSettings
 import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.network.bodyOrThrow
@@ -30,6 +31,8 @@ data class SettingsUiState(
     val theme: ThemeMode = ThemeMode.System,
     val lock: LockSettings = LockSettings(),
     val signingOut: Boolean = false,
+    /** « Regrouper les mails par conversation »: off by default, as on the web. */
+    val groupConversations: Boolean = false,
 )
 
 /** Réglages (iOS SettingsView): the accounts, the values of the rows, and sign-out. */
@@ -40,6 +43,7 @@ class SettingsViewModel @Inject constructor(
     private val accountsApi: AccountsApi,
     private val appearance: AppearanceStore,
     private val appLock: AppLock,
+    private val grouping: ConversationGrouping,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SettingsUiState())
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
@@ -50,6 +54,13 @@ class SettingsViewModel @Inject constructor(
         }
         viewModelScope.launch { appearance.mode.collect { m -> _state.update { it.copy(theme = m) } } }
         viewModelScope.launch { appLock.settings.collect { l -> _state.update { it.copy(lock = l) } } }
+        viewModelScope.launch { grouping.grouped.collect { g -> _state.update { it.copy(groupConversations = g) } } }
+        viewModelScope.launch { grouping.refresh() }
+    }
+
+    /** The switch changes at once; the mail list is read again in the new kind of rows. */
+    fun setGroupConversations(on: Boolean) {
+        viewModelScope.launch { attempt(SettingsError.Save) { grouping.setGrouped(on) } }
     }
 
     /** Called each time the screen shows (first time, and back from a sub-screen that changed a count). */

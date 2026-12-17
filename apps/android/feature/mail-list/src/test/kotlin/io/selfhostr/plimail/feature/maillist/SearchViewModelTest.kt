@@ -26,7 +26,7 @@ class SearchViewModelTest {
     private val mock = MockServer(token = "plmd_test")
     private val routes = Routes(mock)
 
-    private val repo = MailRepository(mock.api(), mock.api(), mock.api(), MemoryMailCache(), TestNetwork())
+    private val repo = MailRepository(mock.api(), mock.api(), mock.api(), MemoryMailCache(), TestNetwork(), mock.grouping())
     private val kept = object : RecentSearches {
         var list = listOf("loyer")
         override fun load() = list

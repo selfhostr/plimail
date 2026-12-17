@@ -242,7 +242,7 @@ class InboxViewModel @Inject constructor(
         val own = ownAddresses(accounts)
         val sentBox = sentBox(mailbox, folders)
         val rows = page?.rows.orEmpty().filter { it.id !in hidden }
-            .map { it.toItem(clock.now(), mailbox !is Mailbox.Folder, byId, own, sentBox) }
+            .map { it.toItem(clock.now(), mailbox !is Mailbox.Folder, byId, own, sentBox, grouped = repo.grouped.value) }
         val ids = rows.mapTo(HashSet()) { it.id }
         val selection = l.selection?.filterTo(HashSet()) { it in ids }
         InboxUiState(
@@ -279,6 +279,16 @@ class InboxViewModel @Inject constructor(
         viewModelScope.launch { repo.failures.collect { show(Notice.Failed(it)) } }
         viewModelScope.launch { quietly { repo.refreshAccounts() } }
         viewModelScope.launch { quietly { repo.refreshLabels() } }
+        viewModelScope.launch { quietly { repo.refreshGrouping() } }
+        // « Regrouper les mails par conversation » changed in Réglages: the list is read again in the other kind.
+        viewModelScope.launch {
+            repo.grouped.drop(1).collect {
+                val mailbox = repo.current.value
+                repo.keepOnlyPage(mailbox)
+                local.update { it.copy(selection = null) }
+                load { repo.loadFirst(mailbox) }
+            }
+        }
         // The network is back: the list shown (maybe the one kept on the phone) is read again from the server.
         viewModelScope.launch {
             repo.online.drop(1).filter { it }.collect {
@@ -654,12 +664,17 @@ internal fun MailRow.toItem(
     labelsById: Map<String, LabelOption> = emptyMap(),
     own: Set<String> = emptySet(),
     sentBox: Boolean = false,
+    /**
+     * The list groups by conversation. Off, a row is one mail: no thread, so the reader and its actions take
+     * that mail alone, even for a row kept from a grouped list.
+     */
+    grouped: Boolean = true,
 ): MessageItem {
     val date = parseDate(date, now.zone)
     val recipients = listRecipients(own, sentBox)
     return MessageItem(
         id = id,
-        threadId = threadId,
+        threadId = threadId.takeIf { grouped },
         sender = fromName?.takeIf { it.isNotBlank() } ?: fromEmail.orEmpty(),
         subject = subject?.takeIf { it.isNotBlank() },
         preview = snippet?.takeIf { it.isNotBlank() }?.trim(),
@@ -668,7 +683,7 @@ internal fun MailRow.toItem(
         unread = unread,
         starred = starred,
         attachments = hasAttachments,
-        count = count,
+        count = if (grouped) count else 1,
         accountColor = if (unified) parseColor(accountColor) else null,
         labelIds = labels,
         labels = labels.mapNotNull { labelsById[it] },

@@ -202,6 +202,23 @@ class ReadViewModelTest {
         }
     }
 
+    /** Opened from a list of one mail per row (no thread): archive and delete take that mail alone. */
+    @Test
+    fun `a mail opened alone goes to the trash by its id, never with its conversation`() = runTest {
+        basics()
+        val vm = vm(threadId = null)
+        vm.ready()
+        vm.events.test {
+            routes["DELETE /api/mail/messages/$MESSAGE"] = json(200, """{"ok":true}""")
+            vm.delete()
+            assertEquals(ReadEvent.Close, awaitItem())
+            until { routes.calls("DELETE /api/mail/messages/$MESSAGE").isNotEmpty() }
+        }
+        assertTrue(routes.calls("POST /api/mail/threads/trash").isEmpty())
+        // The archive of a mail opened alone: `archive closes the reader at once...` checks it sends {"ids":[id]}.
+        assertTrue(routes.calls("POST /api/mail/threads/archive").isEmpty())
+    }
+
     @Test
     fun `no trash folder is a toast once the delete reaches the server`() = runTest {
         basics()

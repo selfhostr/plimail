@@ -11,6 +11,9 @@ import io.selfhostr.plimail.core.push.PushState
 import io.selfhostr.plimail.api.endpoints.SignaturesApi
 import io.selfhostr.plimail.core.auth.AppLock
 import io.selfhostr.plimail.core.auth.AuthState
+import io.selfhostr.plimail.core.auth.ConversationGrouping
+import io.selfhostr.plimail.core.auth.InMemoryConversationGroupingPrefs
+import io.selfhostr.plimail.core.auth.PreferencesJsonApi
 import io.selfhostr.plimail.core.auth.InMemoryLockPrefs
 import java.time.Clock
 import io.selfhostr.plimail.core.auth.InMemorySessionStore
@@ -56,7 +59,29 @@ class SettingsViewModelTest {
     @AfterEach
     fun close() = mock.close()
 
-    private fun settings() = SettingsViewModel(sessions, mock.api<AuthApi>(), mock.api<AccountsApi>(), InMemoryAppearanceStore(ThemeMode.Dark), AppLock(InMemoryLockPrefs(), sessions, mock.api<AuthApi>(), Clock.systemUTC()))
+    private val groupingPrefs = InMemoryConversationGroupingPrefs()
+    private val grouping = ConversationGrouping(groupingPrefs, mock.api<AuthApi>(), mock.api<PreferencesJsonApi>())
+
+    private fun settings() = SettingsViewModel(
+        sessions, mock.api<AuthApi>(), mock.api<AccountsApi>(), InMemoryAppearanceStore(ThemeMode.Dark),
+        AppLock(InMemoryLockPrefs(), sessions, mock.api<AuthApi>(), Clock.systemUTC()), grouping,
+    )
+
+    @Test
+    fun `grouping by conversation is off by default and the switch saves groupByConversation`() = runTest {
+        routes.on("PATCH /api/auth/preferences", 200, """{"ok":true}""")
+        val vm = settings()
+        assertFalse(vm.state.value.groupConversations)
+        vm.setGroupConversations(true)
+        assertTrue(vm.state.until { it.groupConversations }.groupConversations)
+        assertTrue(groupingPrefs.grouped)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            kotlinx.coroutines.withTimeout(5_000) { while (routes.calls("PATCH /api/auth/preferences").isEmpty()) kotlinx.coroutines.delay(10) }
+        }
+        val body = Json.parseToJsonElement(routes.calls("PATCH /api/auth/preferences").single().body.readUtf8()).jsonObject
+        assertEquals("true", body["groupByConversation"]!!.jsonPrimitive.content)
+        assertTrue(grouping.grouped.value)
+    }
 
     @Test
     fun `the accounts, the server and the device count come from the session and the server`() = runTest {

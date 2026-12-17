@@ -75,6 +75,14 @@
     <string name="read_attachment_unnamed">Pièce jointe</string>
     <string name="read_attachment_label">%1$s, %2$s</string>
     <string name="read_attachment_open_hint">Ouvre la pièce jointe</string>
+    <string name="read_attachment_save">Enregistrer</string>
+    <string name="read_no_app_title">Aucune application pour ce fichier</string>
+    <string name="read_no_app_text">Aucune application du téléphone ne sait ouvrir « %1$s ». Vous pouvez l\'enregistrer dans vos fichiers pour l\'ouvrir plus tard.</string>
+    <string name="read_pdf_close">Fermer l\'aperçu</string>
+    <string name="read_pdf_page">Page %1$d sur %2$d</string>
+    <string name="read_pdf_failed">Ce PDF ne peut pas être affiché : il est endommagé ou protégé par un mot de passe. Enregistrez-le pour l\'ouvrir avec une autre application.</string>
+    <string name="read_notice_saved">Fichier enregistré.</string>
+    <string name="read_notice_save_failed">Le fichier n\'a pas pu être enregistré.</string>
     <string name="read_thread_title">Conversation · %1$d mails</string>
     <string name="read_thread_show_all">Afficher les %1$d mails</string>
 </resources>

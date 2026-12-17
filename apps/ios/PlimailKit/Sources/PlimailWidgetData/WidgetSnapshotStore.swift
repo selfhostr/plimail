@@ -1,8 +1,8 @@
 public import Foundation
 
-/// The snapshot's file in the App Group's container, which the app, the Notification Service Extension and the
-/// widgets share. Without the App Group entitlement (a build signed without it) there is no container: nothing is
-/// written, and the widgets ask to open Plimail.
+/// The snapshot's file in the App Group's container, which the app writes and the widgets read. Without the App
+/// Group entitlement (a build signed without it) there is no container: nothing is written, and the widgets ask to
+/// open Plimail.
 public struct WidgetSnapshotStore: Sendable {
     public static let fileName = "widget-snapshot.json"
 

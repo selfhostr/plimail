@@ -1,6 +1,6 @@
 public import Foundation
 
-/// Whether the widgets show what the mail, the agenda and the tasks say (Réglages › Verrouillage › Masquer le
+/// Whether the widgets show what the agenda says (Réglages › Verrouillage › Masquer le
 /// contenu des widgets). Off by default, also with the app's PIN: iOS already hides the lock screen's widgets
 /// while the phone is locked when the user asks it to, and that choice is the user's.
 public enum WidgetPrivacy {

@@ -272,7 +272,7 @@ enum SampleSnapshot {
                 color: calendars.first { $0.id == calendarId }?.color, calendarId: calendarId)
         }
         return WidgetSnapshot(
-            updatedAt: now, accounts: [], messages: [],
+            updatedAt: now,
             events: [
                 event("e1", "Point hebdo", work, soon, 30),
                 // The same dinner in two calendars: one card, split in both colours.

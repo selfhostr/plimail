@@ -114,7 +114,7 @@ private func item(_ id: String, from: Date, to: Date, allDay: Bool = false) -> W
 
     @Test func theWidgetListsEachCardOnceByStart() {
         let shot = WidgetSnapshot(
-            updatedAt: at(0, 8), accounts: [], messages: [],
+            updatedAt: at(0, 8),
             events: [
                 event("a", "Point", calendar: office, from: at(0, 9), to: at(0, 10)),
                 event("b", "Point", calendar: colleague, from: at(0, 9), to: at(0, 10)),
@@ -131,7 +131,7 @@ private func item(_ id: String, from: Date, to: Date, allDay: Bool = false) -> W
 
 @Suite struct Configuration {
     private let shot = WidgetSnapshot(
-        updatedAt: at(0, 8), accounts: [], messages: [],
+        updatedAt: at(0, 8),
         events: [
             event("home", calendar: home, from: at(0, 9), to: at(0, 10)),
             event("family", calendar: family, from: at(0, 10), to: at(0, 11)),
@@ -170,7 +170,7 @@ private func item(_ id: String, from: Date, to: Date, allDay: Bool = false) -> W
 
     @Test func hiddenContentKeepsTheCalendarsOut() {
         let hidden = WidgetSnapshot(
-            updatedAt: at(0, 8), accounts: [], messages: [], events: [], calendars: calendars, hidesContent: true)
+            updatedAt: at(0, 8), events: [], calendars: calendars, hidesContent: true)
         #expect(hidden.calendars == nil)
         #expect(shot.withoutContent().calendars == nil)
     }

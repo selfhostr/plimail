@@ -535,7 +535,7 @@ struct LockSettingsView: View {
             }
             Footnote(
                 text: String(
-                    localized: "Les widgets n'affichent alors que le nombre de messages non lus, sans expéditeur, événement ni tâche. Pour que l'écran verrouillé n'affiche aucun widget tant que l'iPhone est verrouillé : Réglages de l'iPhone › Face ID et code › Widgets de l'écran verrouillé."))
+                    localized: "Les widgets d'agenda n'affichent alors aucun événement, seulement « Contenu masqué ». Pour que l'écran verrouillé n'affiche aucun widget tant que l'iPhone est verrouillé : Réglages de l'iPhone › Face ID et code › Widgets de l'écran verrouillé."))
         }
         .task { await load() }
     }

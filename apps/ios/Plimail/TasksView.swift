@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The Tâches tab, as the web's Tâches screen: the lists of the user's CalDAV accounts and their tasks, ticked,
 /// added, edited (title, due date, notes) and deleted. Tasks are read live from CalDAV, so what is shown is what
-/// this model last read or wrote; every write goes to the server and the widgets read the tasks again after it.
+/// this model last read or wrote; every write goes to the server.
 @MainActor @Observable
 final class TasksModel {
     let store: MailStore
@@ -74,8 +74,6 @@ final class TasksModel {
         tasks[index] = task
     }
 
-    private func changed() { WidgetFeed.shared.tasksChanged() }
-
     /// Ticks a task, or opens it again when it was done. The server decides what a repeating task becomes.
     func toggle(_ task: TaskEntry) async {
         guard store.requireOnline(), !busy.contains(task.id), !isReadOnly(task) else { return }
@@ -91,7 +89,6 @@ final class TasksModel {
                     String(localized: "Tâche terminée"),
                     undo: { [weak self] in Task { await self?.reopen(saved, before: task) } })
             }
-            changed()
         } catch {
             await fail(error)
         }
@@ -103,7 +100,6 @@ final class TasksModel {
         if saved.due != before.due, before.due != nil { patch.due = .some(before.due) }
         do {
             replace(try await store.client.updateTask(saved, patch))
-            changed()
         } catch {
             await fail(error)
         }
@@ -114,7 +110,6 @@ final class TasksModel {
         do {
             let saved = try await store.client.createTask(listId: listId, title: title, due: due, notes: notes)
             tasks.append(saved)
-            changed()
             return true
         } catch {
             await fail(error)
@@ -126,7 +121,6 @@ final class TasksModel {
         guard store.requireOnline() else { return false }
         do {
             replace(try await store.client.updateTask(task, patch))
-            changed()
             return true
         } catch {
             await fail(error)
@@ -157,7 +151,6 @@ final class TasksModel {
             }
             hidden.remove(task.id)
         }
-        changed()
         if let failure { await fail(failure) }
     }
 }

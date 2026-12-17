@@ -35,7 +35,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         if ReminderNotification.link(userInfo: notification.request.content.userInfo) != nil {
             return [.banner, .list, .sound]
         }
-        await WidgetFeed.shared.mailChanged()
         return [.banner, .list, .badge]
     }
 
@@ -206,7 +205,6 @@ final class PushCenter {
                     of: link.messageId,
                     in: delivered.map { ($0.request.identifier, $0.request.content.userInfo) }))
             MailReadEvent.post(messageId: link.messageId)
-            WidgetFeed.shared.mailChanged()
             await refreshBadge(client: client, markedRead: 1)
         default:
             break
@@ -244,7 +242,6 @@ final class PushCenter {
         let stale = StaleNotifications.identifiers(delivered: delivered, states: states)
         guard !stale.isEmpty else { return false }
         center.removeDeliveredNotifications(withIdentifiers: stale)
-        WidgetFeed.shared.mailChanged()
         await refreshBadge(client: client)
         return true
     }

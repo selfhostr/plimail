@@ -25,7 +25,7 @@
 	<!-- The Keychain access group shared with the Notification Service Extension (PushKeyStore). -->
 	<key>PlimailAppGroup</key>
 	<string>$(PLIMAIL_APP_GROUP)</string>
-	<!-- The links of the widgets (WidgetLink): a message, the inbox or the agenda. -->
+	<!-- The link of the agenda widgets (WidgetLink). -->
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

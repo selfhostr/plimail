@@ -51,8 +51,6 @@ targets:
     dependencies:
       - package: PlimailKit
         product: PlimailPush
-      - package: PlimailKit
-        product: PlimailWidgetData
     configFiles:
       Debug: NotificationService.xcconfig
       Release: NotificationService.xcconfig

@@ -192,7 +192,7 @@ data class EditorState(
 }
 
 /** What went wrong, shown in French by the screen. */
-enum class AgendaError { Load, Network, Save, ReadOnly, Conflict, WritesOff, Dates, ColorUnavailable }
+enum class AgendaError { Load, Network, Save, ReadOnly, Conflict, WritesOff, Dates, ColorUnavailable, WorkingHours }
 
 /** A question asked before an edit or a delete of a repeated event (which part of the series), or the confirmation of a delete. */
 sealed interface Prompt {

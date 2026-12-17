@@ -289,8 +289,8 @@ private fun HourLabels(state: AgendaUiState, metrics: GridMetrics, todayShown: B
 }
 
 /**
- * One day: the hours not worked shaded (the whole day when it is not worked) with a hair at the start and the end
- * of the working hours, its hour lines, its cards, the line of the time now on today.
+ * One day: the hours not worked tinted (all of Saturday and Sunday) with a thin line where the working hours begin
+ * and end, as on the web, its hour lines, then its cards above them, the line of the time now on today.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -301,7 +301,7 @@ private fun DayColumn(state: AgendaUiState, actions: AgendaActions, day: LocalDa
     val wash = if (today && metrics.days > 1) colors.ink.copy(alpha = 0.03f) else Color.Transparent
     val line = colors.line
     val shade = offHoursShade()
-    val edge = colors.lineStrong
+    val edge = colors.ink3
     val off = state.workingHours.offMinutes(day.dayOfWeek)
     val edges = state.workingHours.edgeMinutes(day.dayOfWeek)
     val canCreate = state.canCreate

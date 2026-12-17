@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -20,9 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.LocalTime
 
 /** The working hours: the shaded grid of "Jour" and "3 jours", and their section of the Agendas sheet. */
 @RunWith(RobolectricTestRunner::class)
@@ -37,7 +36,7 @@ class WorkingHoursScreenshotTest {
 
     /** 07:10: the day view opens on 06:00, the start of the working hours in sight. */
     private val early = base.copy(now = base.now.toLocalDate().atTime(7, 10))
-    private val custom = WorkingHours(LocalTime.of(7, 30), LocalTime.of(16, 0), WorkingHours.Weekdays + DayOfWeek.SATURDAY)
+    private val custom = WorkingHours(7, 16)
 
     private fun shot(name: String, content: @Composable () -> Unit) {
         var dark by mutableStateOf(false)
@@ -59,7 +58,7 @@ class WorkingHoursScreenshotTest {
     @Test
     fun dayWeekend() = screen("day_weekend", early.copy(selected = LocalDate.of(2026, 12, 6)))
 
-    /** Friday to Sunday: a day worked, then the weekend shaded whole. */
+    /** Friday to Sunday: a day worked, then the weekend tinted whole. */
     @Test
     fun threeDays() = screen("three_days", early.copy(view = AgendaView.ThreeDays, selected = LocalDate.of(2026, 12, 4)))
 
@@ -77,17 +76,30 @@ class WorkingHoursScreenshotTest {
     }
 
     @Test
-    fun tappingADayTogglesIt() {
+    fun theSteppersMoveByAnHourAndStopAtTheBounds() {
         var changed: WorkingHours? = null
         val record = object : AgendaActions {
             override fun setWorkingHours(hours: WorkingHours) {
                 changed = hours
             }
         }
-        compose.setContent { PlimailTheme { CalendarsPanel(base, record) } }
-        compose.onNodeWithContentDescription("samedi").performScrollTo().performClick()
-        assertEquals(WorkingHours.Default.toggle(DayOfWeek.SATURDAY), changed)
-        compose.onNodeWithContentDescription("lundi").performScrollTo().performClick()
-        assertEquals(WorkingHours.Default.toggle(DayOfWeek.MONDAY), changed)
+        var state by mutableStateOf(base.copy(workingHours = WorkingHours(8, 9)))
+        compose.setContent { PlimailTheme { CalendarsPanel(state, record) } }
+        compose.onNodeWithContentDescription("Commencer une heure plus tôt").performScrollTo().performClick()
+        assertEquals(WorkingHours(7, 9), changed)
+        compose.onNodeWithContentDescription("Finir une heure plus tard").performScrollTo().performClick()
+        assertEquals(WorkingHours(8, 10), changed)
+        // 8 to 9: the start cannot pass the end, nor the end the start.
+        compose.onNodeWithContentDescription("Commencer une heure plus tard").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Finir une heure plus tôt").assertIsNotEnabled()
+        state = base.copy(workingHours = WorkingHours(0, 24))
+        compose.onNodeWithContentDescription("Commencer une heure plus tôt").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Finir une heure plus tard").assertIsNotEnabled()
+    }
+
+    @Test
+    fun theDaysCannotBePicked() {
+        compose.setContent { PlimailTheme { CalendarsPanel(base, actions) } }
+        compose.onNodeWithContentDescription("samedi").assertDoesNotExist()
     }
 }

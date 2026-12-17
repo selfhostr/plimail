@@ -1,6 +1,7 @@
 package io.selfhostr.plimail.feature.agenda
 
 import app.cash.turbine.test
+import io.selfhostr.plimail.api.endpoints.AuthApi
 import io.selfhostr.plimail.api.endpoints.CalendarApi
 import io.selfhostr.plimail.core.network.PlimailHttp
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
@@ -23,9 +24,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
-import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.LocalTime
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -44,6 +43,7 @@ class AgendaViewModelTest {
             "GET /api/calendar/events" to (200 to Fixtures.EVENTS),
             "POST /api/calendar/events" to (200 to """{"ok":true,"eventId":"new-1"}"""),
             "GET /api/calendar/invitations" to (200 to Fixtures.INVITATIONS),
+            "GET /api/auth/preferences" to (200 to """{"timeFormat":"24h","workingHours":{"start":7,"end":16}}"""),
         ),
     )
 
@@ -59,7 +59,7 @@ class AgendaViewModelTest {
     }
 
     private val store = InMemoryAgendaViewStore()
-    private val hours = InMemoryWorkingHoursRepository(WorkingHours(LocalTime.of(7, 30), LocalTime.of(16, 0), WorkingHours.Weekdays))
+    private val hours by lazy { ServerWorkingHoursRepository(mock.api<AuthApi>()) }
     private var rescheduled = 0
     private val scheduler = ReminderScheduler { rescheduled++ }
     private val vm by lazy { AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store, scheduler, hours).also { it.undoWindowMs = Long.MAX_VALUE } }
@@ -359,30 +359,60 @@ class AgendaViewModelTest {
     }
 
     @Test
-    fun `the working hours are read at start and kept when changed`() = runTest {
-        val s = until { it.workingHours.start == LocalTime.of(7, 30) }
-        assertEquals(LocalTime.of(16, 0), s.workingHours.end)
-        val next = s.workingHours.toggle(DayOfWeek.SATURDAY).withEnd(LocalTime.of(17, 0))
-        vm.setWorkingHours(next)
-        assertEquals(next, vm.state.value.workingHours)
-        assertEquals(next, hours.hours)
+    fun `the working hours are read from the preferences`() = runTest {
+        val s = until { it.workingHours != WorkingHours.Default }
+        assertEquals(WorkingHours(7, 16), s.workingHours)
     }
 
     @Test
-    fun `working hours that cannot be kept go back to the previous ones`() = runTest {
-        val failing = object : WorkingHoursRepository {
-            override suspend fun load() = WorkingHours.Default
-            override suspend fun save(hours: WorkingHours) = throw java.io.IOException("disk")
+    fun `missing or out of bounds working hours read as 8 to 18`() = runTest {
+        routes["GET /api/auth/preferences"] = 200 to """{"workingHours":{"start":18,"end":8}}"""
+        assertEquals(WorkingHours.Default, hours.load())
+        routes["GET /api/auth/preferences"] = 200 to """{"timeFormat":"auto"}"""
+        assertEquals(WorkingHours.Default, hours.load())
+    }
+
+    @Test
+    fun `a change is sent whole as workingHours in whole hours`() = runTest {
+        until { it.workingHours == WorkingHours(7, 16) }
+        vm.setWorkingHours(WorkingHours(7, 17))
+        assertEquals(WorkingHours(7, 17), vm.state.value.workingHours)
+        val deadline = System.currentTimeMillis() + 5_000
+        withContext(Dispatchers.IO) {
+            while (requests.none { it.first.method == "PATCH" } && System.currentTimeMillis() < deadline) Thread.sleep(10)
         }
-        val local = AgendaViewModel(mock.api<CalendarApi>(), Fixtures.clock, store, scheduler, failing)
-        local.setWorkingHours(WorkingHours.Default.withStart(LocalTime.of(9, 0)))
-        local.state.test {
-            var s = awaitItem()
-            while (s.error == null) s = awaitItem()
-            assertEquals(AgendaError.Save, s.error)
-            assertEquals(WorkingHours.Default, s.workingHours)
-            cancelAndIgnoreRemainingEvents()
-        }
+        val body = json(sent("PATCH", "/api/auth/preferences").second)
+        assertEquals("""{"workingHours":{"start":7,"end":17}}""", body.toString())
+    }
+
+    @Test
+    fun `a value out of bounds is never sent`() = runTest {
+        loaded()
+        vm.setWorkingHours(WorkingHours(18, 18))
+        assertEquals(AgendaError.WorkingHours, vm.state.value.error)
+        assertTrue(requests.none { it.first.method == "PATCH" })
+        vm.setWorkingHours(WorkingHours(0, 25))
+        assertTrue(requests.none { it.first.method == "PATCH" })
+    }
+
+    @Test
+    fun `a 400 puts the previous hours back and says why`() = runTest {
+        routes["PATCH /api/auth/preferences"] = 400 to """{"error":"workingHours must be { start, end } in whole hours, 0 <= start < end <= 24"}"""
+        until { it.workingHours == WorkingHours(7, 16) }
+        vm.setWorkingHours(WorkingHours(6, 16))
+        val s = until { it.error != null }
+        assertEquals(AgendaError.WorkingHours, s.error)
+        assertEquals(WorkingHours(7, 16), s.workingHours)
+    }
+
+    @Test
+    fun `another failure puts the previous hours back too`() = runTest {
+        routes["PATCH /api/auth/preferences"] = 500 to """{"error":"boom"}"""
+        until { it.workingHours == WorkingHours(7, 16) }
+        vm.setWorkingHours(WorkingHours(7, 20))
+        val s = until { it.error != null }
+        assertEquals(AgendaError.Save, s.error)
+        assertEquals(WorkingHours(7, 16), s.workingHours)
     }
 
     @Test

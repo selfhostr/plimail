@@ -164,5 +164,10 @@
     <string name="working_hours_title">Heures de travail</string>
     <string name="working_hours_start">Début</string>
     <string name="working_hours_end">Fin</string>
-    <string name="working_hours_hint">En dehors de ces heures, et les jours non cochés, la grille des vues Jour et 3 jours est grisée.</string>
+    <string name="working_hours_hint">En dehors de ces heures, et tout le samedi et le dimanche, la grille des vues Jour et 3 jours est teintée. Le web et l\'iPhone suivent le même réglage.</string>
+    <string name="working_hours_start_earlier">Commencer une heure plus tôt</string>
+    <string name="working_hours_start_later">Commencer une heure plus tard</string>
+    <string name="working_hours_end_earlier">Finir une heure plus tôt</string>
+    <string name="working_hours_end_later">Finir une heure plus tard</string>
+    <string name="agenda_error_working_hours">Ces heures de travail n\'ont pas été acceptées : le début doit précéder la fin, en heures entières de 0 à 24.</string>
 </resources>

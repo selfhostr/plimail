@@ -24,11 +24,13 @@ public enum PushReceiver {
     public enum Decrypted: Equatable, Sendable {
         case mail(NewMailPush)
         case calendarReminder(CalendarReminderPush)
+        case chatMessage(ChatMessagePush)
     }
 
     public static func decrypted(userInfo: [AnyHashable: Any], keys: PushKeys?) -> Decrypted? {
         guard let plain = plaintext(userInfo: userInfo, keys: keys) else { return nil }
         if let reminder = CalendarReminderPush.parse(plain) { return .calendarReminder(reminder) }
+        if let chat = ChatMessagePush.parse(plain) { return .chatMessage(chat) }
         return NewMailPush.parse(plain).map(Decrypted.mail)
     }
 

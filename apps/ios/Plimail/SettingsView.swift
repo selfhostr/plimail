@@ -73,6 +73,14 @@ struct SettingsView: View {
                     }
                     .accessibilityIdentifier("defaultReminderRow")
                 }
+                if store.chat.me?.org != nil {
+                    group(String(localized: "Messagerie")) {
+                        NavigationLink { ChatSettingsView() } label: {
+                            SettingsRow(symbol: "bubble.left.and.bubble.right", title: String(localized: "Profil et statut"), value: nil)
+                        }
+                        .accessibilityIdentifier("chatSettingsRow")
+                    }
+                }
                 group(String(localized: "Appareil")) {
                     NavigationLink { NotificationsView() } label: {
                         SettingsRow(symbol: "bell", title: String(localized: "Notifications"), value: nil)

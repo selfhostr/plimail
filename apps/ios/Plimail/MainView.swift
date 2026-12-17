@@ -46,7 +46,8 @@ struct MainView: View {
         // The chat's unread count shows on its tab before the tab is opened.
         .task(id: scenePhase) {
             guard scenePhase == .active, store.sample == nil, tab != .chat else { return }
-            await store.chat.refresh()
+            // The count of `chat.me` is enough for the badge; the list is read when the tab opens.
+            await store.chat.refreshBadge()
         }
         // The server's live updates while the app is on screen: a delete or a read on the computer shows here too.
         .task(id: scenePhase) {
@@ -94,6 +95,10 @@ struct MainView: View {
         // A tapped reminder opens its event in the agenda (AgendaView).
         .onChange(of: ReminderCenter.shared.opening, initial: true) { _, link in
             if link != nil { select(.agenda) }
+        }
+        // A tapped chat notification opens its conversation in the Messagerie tab (ChatView).
+        .onChange(of: ChatLinkCenter.shared.opening, initial: true) { _, id in
+            if id != nil { select(.chat) }
         }
         // The reminders of the coming days, scheduled on the phone whenever the app comes back.
         .task(id: scenePhase) {

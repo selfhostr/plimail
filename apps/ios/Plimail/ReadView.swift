@@ -767,7 +767,7 @@ struct ReadView: View {
 }
 
 /// QuickLook on a downloaded file, in a sheet with its own Done button.
-private struct QuickLookSheet: UIViewControllerRepresentable {
+struct QuickLookSheet: UIViewControllerRepresentable {
     let url: URL
     @Environment(\.dismiss) private var dismiss
 

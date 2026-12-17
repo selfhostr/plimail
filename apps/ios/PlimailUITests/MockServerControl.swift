@@ -26,6 +26,25 @@ enum MockServerControl {
     /// Takes the user out of the chat's organisation (until the next `reset`).
     static func leaveChatOrganisation() -> Bool { call("chat?org=none") }
 
+    /// Makes the user an organisation `admin` or a plain `member` (a member cannot create groups).
+    static func setChatRole(_ role: String) -> Bool { call("chat?role=\(role)") }
+
+    /// Turns the server's GIF search on or off.
+    static func setChatGifs(_ on: Bool) -> Bool { call("chat?gifs=\(on ? "on" : "off")") }
+
+    /// The status the user chose, nil for automatic.
+    static func chatPresenceStatus() -> String? {
+        guard let url = URL(string: "\(url)/api/chat/presence/settings") else { return nil }
+        let done = DispatchSemaphore(value: 0)
+        let box = Box()
+        URLSession.shared.dataTask(with: url) { data, _, _ in
+            box.json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            done.signal()
+        }.resume()
+        done.wait()
+        return box.json?["status"] as? String
+    }
+
     /// What the mock holds now: the ids left in the first account's inbox, and the user's preferences.
     static func state() -> (inbox: [String], prefs: [String: Any])? {
         guard let url = URL(string: "\(url)/__mock/state") else { return nil }

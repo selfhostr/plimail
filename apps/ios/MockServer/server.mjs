@@ -2,6 +2,7 @@
 // Same answers as PlimailKitTesting.FixtureTransport: the fixtures, the user `alex` / `demo-password`,
 // TOTP `123456`, and the session in a `connect.sid` cookie. No dependencies.
 import { createHash, randomBytes } from 'node:crypto';
+import { deflateSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
@@ -15,19 +16,112 @@ const day = 24 * 3600 * 1000;
 // source of the two OpenPGP messages, all from PGPCore/testdata (made by OpenPGP.js, as the web app writes them).
 const testdata = (name) => readFileSync(new URL(`../PGPCore/testdata/${name}`, import.meta.url));
 
-// The team chat (specs/api/chat.md): the user `alex` is in the organisation "Lac" with Camille and Marc; `seq` counts
-// the messages of the whole mock. `GET /__mock/chat?org=none` takes the user out of the organisation.
+// ---- Pictures for the chat, made here so that the mock needs no binary fixture. ----
+const crcTable = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+const crc32 = (buf) => {
+  let c = 0xffffffff;
+  for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+};
+function png(width, height, pixel) {
+  const raw = Buffer.alloc((width * 3 + 1) * height);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const [r, g, b] = pixel(x, y);
+      const at = y * (width * 3 + 1) + 1 + x * 3;
+      raw[at] = r; raw[at + 1] = g; raw[at + 2] = b;
+    }
+  const chunk = (type, data) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(data.length);
+    head.write(type, 4, 'latin1');
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])));
+    return Buffer.concat([head, data, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+// An animated GIF: `frames` are functions (x, y) -> palette index, over a 16-colour palette.
+function gif(width, height, palette, frames, delay = 12) {
+  const bytes = [];
+  const word = (n) => bytes.push(n & 255, n >> 8);
+  bytes.push(...Buffer.from('GIF89a'));
+  word(width); word(height);
+  bytes.push(0xf3, 0, 0);
+  for (let i = 0; i < 16; i++) bytes.push(...(palette[i] ?? [0, 0, 0]));
+  bytes.push(0x21, 0xff, 0x0b, ...Buffer.from('NETSCAPE2.0'), 3, 1, 0, 0, 0);
+  for (const frame of frames) {
+    bytes.push(0x21, 0xf9, 4, 0, delay & 255, delay >> 8, 0, 0);
+    bytes.push(0x2c); word(0); word(0); word(width); word(height); bytes.push(0);
+    // LZW with 4-bit codes: a clear code before the table fills keeps every code at 5 bits, whatever the pixels.
+    const codes = [];
+    let sinceClear = 0;
+    codes.push(16);
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) {
+        codes.push(frame(x, y));
+        if (++sinceClear === 14) { codes.push(16); sinceClear = 0; }
+      }
+    codes.push(17);
+    let bits = 0, nbits = 0;
+    const out = [];
+    for (const code of codes) {
+      bits |= code << nbits; nbits += 5;
+      while (nbits >= 8) { out.push(bits & 255); bits >>= 8; nbits -= 8; }
+    }
+    if (nbits) out.push(bits & 255);
+    bytes.push(4);
+    for (let k = 0; k < out.length; k += 255) { const part = out.slice(k, k + 255); bytes.push(part.length, ...part); }
+    bytes.push(0);
+  }
+  bytes.push(0x3b);
+  return Buffer.from(bytes);
+}
+const mockPhoto = () => png(640, 400, (x, y) => {
+  const sky = [Math.round(70 + y * 0.2), Math.round(130 + y * 0.25), 210];
+  const sun = (x - 480) ** 2 + (y - 110) ** 2 < 55 ** 2;
+  const hill = y > 250 + 30 * Math.sin(x / 70);
+  return sun ? [255, 214, 90] : hill ? [58, 130, 92] : sky;
+});
+const mockAvatar = () => png(64, 64, (x, y) => ((x - 32) ** 2 + (y - 24) ** 2 < 11 ** 2 || (y > 40 && (x - 32) ** 2 + (y - 70) ** 2 < 30 ** 2) ? [255, 255, 255] : [200, 90, 60]));
+const mockGif = () => {
+  const palette = [[250, 204, 21], [244, 63, 94], [56, 189, 248], [34, 197, 94], [255, 255, 255]];
+  const frames = [0, 1, 2, 3].map((k) => (x, y) => (Math.floor((x + k * 24) / 24) % 4 === 0 ? 4 : (k + Math.floor(y / 30)) % 4));
+  return gif(160, 120, palette, frames, 10);
+};
+
+// The team chat (specs/api/chat.md, chat-presence.md, chat-profile.md): the user `alex` (organisation admin, unless
+// `GET /__mock/chat?role=member`) is in the organisation "Lac" with Camille and Marc; `seq` counts the messages of the
+// whole mock. `GET /__mock/chat?org=none` takes the user out of the organisation.
+const chatTypeOf = (data) =>
+  data.subarray(0, 4).toString('latin1') === '\x89PNG' ? 'image/png'
+    : data.subarray(0, 3).toString('latin1') === 'GIF' ? 'image/gif'
+      : data[0] === 0xff && data[1] === 0xd8 ? 'image/jpeg'
+        : data.subarray(0, 4).toString('latin1') === 'RIFF' ? 'image/webp' : null;
+const chatSize = (data, type) =>
+  type === 'image/png' ? { width: data.readUInt32BE(16), height: data.readUInt32BE(20) }
+    : type === 'image/gif' ? { width: data.readUInt16LE(6), height: data.readUInt16LE(8) } : { width: null, height: null };
 function loadChat() {
   const at = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
   const people = [
-    { id: '0d4e6f8a-1b2c-4d3e-8f5a-6b7c8d9e0f12', username: 'alex', displayName: 'Alex Martin', role: 'member', online: true },
+    { id: '0d4e6f8a-1b2c-4d3e-8f5a-6b7c8d9e0f12', username: 'alex', displayName: 'Alex Martin', role: 'admin', online: true },
     { id: 'a1000000-0000-4000-8000-000000000002', username: 'camille', displayName: 'Camille Roy', role: 'admin', online: true },
-    { id: 'a1000000-0000-4000-8000-000000000003', username: 'marc', displayName: null, role: 'member', online: false },
+    { id: 'a1000000-0000-4000-8000-000000000003', username: 'marc', displayName: null, role: 'member', online: true },
+    { id: 'a1000000-0000-4000-8000-000000000004', username: 'sophie', displayName: 'Sophie Blanc', role: 'member', online: false },
   ];
   const general = 'b1000000-0000-4000-8000-000000000001';
   const direct = 'b1000000-0000-4000-8000-000000000002';
-  const msg = (seq, conversationId, who, text, minutes) => ({
-    id: `d1000000-0000-4000-8000-${String(seq).padStart(12, '0')}`,
+  const id = (seq) => `d1000000-0000-4000-8000-${String(seq).padStart(12, '0')}`;
+  const msg = (seq, conversationId, who, text, minutes, extra = {}) => ({
+    id: id(seq),
     seq: String(seq),
     conversationId,
     authorId: people[who].id,
@@ -38,11 +132,30 @@ function loadChat() {
     card: null,
     mentions: [],
     createdAt: at(minutes),
+    attachments: [],
+    reactions: [],
+    gifs: [],
+    ...extra,
   });
+  const photo = mockPhoto();
+  const animation = mockGif();
+  const file = (n, name, data, type, conversationId, inline = true) => ({
+    id: `f1000000-0000-4000-8000-${String(n).padStart(12, '0')}`, filename: name, contentType: type, size: data.length, ...chatSize(data, type), inline, data, conversationId, sent: true,
+  });
+  const files = [file(1, 'plan-salle-b.png', photo, 'image/png', general), file(2, 'bravo.gif', animation, 'image/gif', general)];
+  const expose = (f) => ({ id: f.id, filename: f.filename, contentType: f.contentType, size: f.size, width: f.width, height: f.height, inline: f.inline, url: `/api/chat/conversations/${f.conversationId}/attachments/${f.id}` });
   chat = {
     org: { id: 'e1000000-0000-4000-8000-000000000001', name: 'Lac' },
+    role: 'admin',
     people,
-    seq: 5,
+    seq: 7,
+    files,
+    expose,
+    photos: { [people[1].id]: { version: 1, data: mockAvatar() } },
+    gifSearch: true,
+    // `{ status, calendarDnd }` of the user, and the status the others show.
+    presenceSettings: { status: null, calendarDnd: true },
+    presence: { [people[0].id]: 'online', [people[1].id]: 'online', [people[2].id]: 'away', [people[3].id]: 'offline' },
     conversations: [
       { id: general, kind: 'team', name: 'general', peer: null, lastReadSeq: '1' },
       { id: direct, kind: 'direct', name: 'Camille Roy', peer: people[1], lastReadSeq: '0' },
@@ -51,16 +164,44 @@ function loadChat() {
       msg(1, general, 0, 'Bienvenue dans le salon.', 600),
       msg(2, general, 1, 'La réunion est à 14 h.', 30),
       msg(3, general, 1, 'Salle B, apportez le budget.', 29),
-      msg(4, general, 2, 'Bien reçu.', 12),
-      msg(5, direct, 1, 'Tu as vu le budget ?', 5),
+      msg(4, general, 1, 'Voici le plan de la salle.', 20, {
+        attachments: [expose(files[0])],
+        reactions: [{ emoji: '👍', count: 2, me: false }, { emoji: '🎉', count: 1, me: true }],
+      }),
+      msg(5, general, 2, '', 15, {
+        attachments: [expose(files[1])],
+      }),
+      msg(6, general, 2, 'Bien reçu.', 12),
+      msg(7, direct, 1, 'Tu as vu le budget ?', 5),
     ],
   };
 }
+const chatPresenceOf = (p) => {
+  const mine = p.id === chat.people[0].id;
+  const status = mine ? (chat.presenceSettings.status === 'offline' ? 'offline' : chat.presenceSettings.status ?? 'online') : chat.presence[p.id] ?? 'offline';
+  return { userId: p.id, status, source: mine && chat.presenceSettings.status ? 'manual' : 'auto' };
+};
+const excerptOf = (m) => {
+  const line = m.text.split(/\s+/).filter(Boolean).join(' ');
+  if (line) return line.length > 140 ? `${line.slice(0, 139)}…` : line;
+  const first = m.attachments[0];
+  if (!first) return '';
+  if (first.contentType === 'image/gif') return 'GIF';
+  return `📎 ${first.filename}${m.attachments.length > 1 ? ` (+${m.attachments.length - 1})` : ''}`;
+};
 const chatConversation = (c) => {
   const mine = chat.messages.filter((m) => m.conversationId === c.id);
   const unread = mine.filter((m) => Number(m.seq) > Number(c.lastReadSeq) && m.authorId !== chat.people[0].id).length;
-  return { ...c, unread, mentioned: false, lastMessageAt: mine.at(-1)?.createdAt ?? null };
+  const last = mine.at(-1);
+  return {
+    ...c, unread, mentioned: false, lastMessageAt: last?.createdAt ?? null,
+    lastMessage: last ? { seq: last.seq, authorId: last.authorId, authorName: last.authorName, excerpt: excerptOf(last), createdAt: last.createdAt } : null,
+  };
 };
+// What the others see as the reactions of a message, for the user: `me` is the user's own.
+const chatReactions = (m) => m.reactions;
+const chatMembers = () => chat.people.map((p) => ({ ...p, online: chatPresenceOf(p).status !== 'offline' }));
+const chatUnreadTotal = () => chat.conversations.reduce((sum, c) => sum + chatConversation(c).unread, 0);
 
 function load() {
   loadChat();
@@ -226,6 +367,11 @@ function send(res, status, body, cookie) {
   res.end(JSON.stringify(body));
 }
 
+async function readBody(req) {
+  const parts = [];
+  for await (const chunk of req) parts.push(chunk);
+  return Buffer.concat(parts);
+}
 async function readJson(req) {
   let text = '';
   for await (const chunk of req) text += chunk;
@@ -302,6 +448,8 @@ createServer(async (req, res) => {
   console.log(route, session ?? '-');
   if (route === 'GET /__mock/chat') {
     if (url.searchParams.get('org') === 'none') chat.org = null;
+    if (url.searchParams.get('role')) chat.role = url.searchParams.get('role');
+    if (url.searchParams.get('gifs')) chat.gifSearch = url.searchParams.get('gifs') === 'on';
     return send(res, 200, { org: chat.org });
   }
   if (route === 'GET /__mock/offline' || route === 'GET /__mock/online') {
@@ -714,23 +862,137 @@ createServer(async (req, res) => {
   if (route === 'DELETE /api/contacts/c0000000-0000-4000-8000-000000000001')
     return send(res, 200, { ok: true });
   if (url.pathname.startsWith('/api/chat/')) {
+    const me = chat.people[0];
     if (route === 'GET /api/chat/me')
-      return send(res, 200, { org: chat.org, role: chat.org ? 'member' : null, userId: chat.people[0].id });
+      return send(res, 200, {
+        org: chat.org, role: chat.org ? chat.role : null, userId: me.id,
+        features: { gifs: chat.gifSearch, maxAttachmentBytes: 26214400 },
+        unreadTotal: chat.org ? chatUnreadTotal() : 0,
+      });
     const closed = () => send(res, 404, { error: 'Not found', code: 'chat_not_found' });
     if (!chat.org) return closed();
-    if (route === 'GET /api/chat/members') return send(res, 200, { members: chat.people });
+    if (route === 'GET /api/chat/members') return send(res, 200, { members: chatMembers() });
     if (route === 'GET /api/chat/conversations')
       return send(res, 200, { conversations: chat.conversations.map(chatConversation) });
     if (route === 'POST /api/chat/directs') {
       const { userId } = await readJson(req);
       const person = chat.people.find((p) => p.id === userId);
-      if (!person || userId === chat.people[0].id) return send(res, 400, { error: 'Cannot open a conversation with yourself' });
+      if (!person || userId === me.id) return send(res, 400, { error: 'Cannot open a conversation with yourself' });
       let c = chat.conversations.find((x) => x.peer?.id === userId);
       if (!c) {
         c = { id: `b1000000-0000-4000-8000-${String(100 + chat.conversations.length).padStart(12, '0')}`, kind: 'direct', name: person.displayName ?? person.username, peer: person, lastReadSeq: '0' };
         chat.conversations.push(c);
       }
       return send(res, 200, { conversation: chatConversation(c) });
+    }
+    if (route === 'POST /api/chat/teams') {
+      if (chat.role !== 'admin') return send(res, 403, { error: 'Organisation admin required', code: 'chat_admin_required' });
+      const input = await readJson(req);
+      const name = String(input.name ?? '').trim().replace(/^#+/, '').trim();
+      if (!name || !Array.isArray(input.memberIds)) return send(res, 400, { error: 'Invalid body: name' });
+      if (chat.conversations.some((c) => c.kind === 'team' && c.name.toLowerCase() === name.toLowerCase()))
+        return send(res, 409, { error: 'A team with this name already exists', code: 'chat_team_exists' });
+      if (input.memberIds.some((id) => !chat.people.some((p) => p.id === id))) return closed();
+      const team = { id: `b1000000-0000-4000-8000-${String(100 + chat.conversations.length).padStart(12, '0')}`, name, memberIds: input.memberIds };
+      chat.conversations.push({ id: team.id, kind: 'team', name, peer: null, lastReadSeq: '0' });
+      return send(res, 201, { team });
+    }
+    if (route === 'GET /api/chat/presence') return send(res, 200, { presence: chat.people.map(chatPresenceOf) });
+    const settings = () => ({ status: chat.presenceSettings.status, calendarDnd: chat.presenceSettings.calendarDnd, effective: chatPresenceOf(me) });
+    if (route === 'GET /api/chat/presence/settings') return send(res, 200, settings());
+    if (route === 'PATCH /api/chat/presence/settings') {
+      const input = await readJson(req);
+      if (!('status' in input) && !('calendarDnd' in input)) return send(res, 400, { error: 'Invalid body: Nothing to update' });
+      if ('status' in input) {
+        if (input.status !== null && !['online', 'away', 'dnd', 'offline'].includes(input.status)) return send(res, 400, { error: 'Invalid body: status' });
+        chat.presenceSettings.status = input.status;
+      }
+      if ('calendarDnd' in input) chat.presenceSettings.calendarDnd = input.calendarDnd === true;
+      return send(res, 200, settings());
+    }
+    if (route === 'GET /api/chat/profiles')
+      return send(res, 200, {
+        profiles: chat.people.map((p) => ({ userId: p.id, photoUrl: chat.photos[p.id] ? `/api/chat/photos/${p.id}?v=${chat.photos[p.id].version}` : null })),
+      });
+    const photo = /^GET \/api\/chat\/photos\/([0-9a-f-]{36})$/.exec(route);
+    if (photo) {
+      const found = chat.photos[photo[1]];
+      if (!found) return closed();
+      res.writeHead(200, { 'Content-Type': 'image/png', ETag: `"${found.version}"` });
+      return res.end(found.data);
+    }
+    if (route === 'PUT /api/chat/profile/photo') {
+      const data = await readBody(req);
+      const type = req.headers['content-type'];
+      if (type !== 'image/jpeg' && type !== 'image/png') return send(res, 415, { error: 'The photo must be a JPEG or PNG image' });
+      if (!data.length) return send(res, 400, { error: 'The photo is empty' });
+      const version = (chat.photos[me.id]?.version ?? 0) + 1;
+      chat.photos[me.id] = { version, data };
+      return send(res, 200, { profile: { userId: me.id, photoUrl: `/api/chat/photos/${me.id}?v=${version}` } });
+    }
+    if (route === 'DELETE /api/chat/profile/photo') {
+      delete chat.photos[me.id];
+      return send(res, 200, { ok: true });
+    }
+    if (route === 'GET /api/chat/gifs') {
+      if (!chat.gifSearch) return send(res, 404, { error: 'GIF search is not set up', code: 'chat_gifs_disabled' });
+      const q = (url.searchParams.get('q') ?? '').toLowerCase();
+      const all = ['bravo', 'merci', 'ok', 'fete', 'chat', 'cafe'].filter((t) => !q || t.includes(q));
+      const offset = Number(url.searchParams.get('offset') ?? 0);
+      const page = all.slice(offset, offset + 4);
+      const media = (t) => `/api/chat/gifs/media?u=${encodeURIComponent(`https://media.giphy.com/media/${t}/giphy.gif`)}`;
+      return send(res, 200, {
+        gifs: page.map((t) => ({ id: t, title: t, url: `https://media.giphy.com/media/${t}/giphy.gif`, src: media(t), previewSrc: media(t), width: 160, height: 120 })),
+        nextOffset: offset + 4 < all.length ? offset + 4 : null,
+      });
+    }
+    if (route === 'GET /api/chat/gifs/media') {
+      res.writeHead(200, { 'Content-Type': 'image/gif' });
+      return res.end(mockGif());
+    }
+    const attachments = /^(POST|GET|DELETE) \/api\/chat\/conversations\/([^/]+)\/attachments(?:\/([^/]+))?$/.exec(route);
+    if (attachments) {
+      const c = chat.conversations.find((x) => x.id === attachments[2]);
+      if (!c) return closed();
+      if (attachments[1] === 'POST') {
+        const data = await readBody(req);
+        if (!data.length) return send(res, 415, { error: 'The file is empty' });
+        const name = decodeURIComponent(String(req.headers['x-filename'] ?? ''));
+        if (!name) return send(res, 400, { error: 'Invalid attachment filename' });
+        const type = chatTypeOf(data);
+        const n = chat.files.length + 1;
+        const f = {
+          id: `f1000000-0000-4000-8000-${String(n).padStart(12, '0')}`, filename: name, contentType: type ?? (req.headers['content-type'] || 'application/octet-stream'),
+          size: data.length, ...(type ? chatSize(data, type) : { width: null, height: null }), inline: Boolean(type), data, conversationId: c.id, sent: false,
+        };
+        chat.files.push(f);
+        return send(res, 201, { attachment: chat.expose(f) });
+      }
+      const f = chat.files.find((x) => x.id === attachments[3] && x.conversationId === c.id);
+      if (!f) return closed();
+      if (attachments[1] === 'DELETE') {
+        if (f.sent) return closed();
+        chat.files = chat.files.filter((x) => x !== f);
+        return send(res, 200, { ok: true });
+      }
+      res.writeHead(200, { 'Content-Type': f.inline ? f.contentType : 'application/octet-stream', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(f.filename)}` });
+      return res.end(f.data);
+    }
+    const reaction = /^(PUT|DELETE) \/api\/chat\/conversations\/([^/]+)\/messages\/([^/]+)\/reactions\/(.+)$/.exec(route);
+    if (reaction) {
+      const m = chat.messages.find((x) => x.id === reaction[3] && x.conversationId === reaction[2]);
+      if (!m) return closed();
+      const emoji = decodeURIComponent(reaction[4]);
+      const found = m.reactions.find((r) => r.emoji === emoji);
+      if (reaction[1] === 'PUT') {
+        if (!found) m.reactions.push({ emoji, count: 1, me: true });
+        else if (!found.me) { found.count += 1; found.me = true; }
+      } else if (found?.me) {
+        found.count -= 1;
+        found.me = false;
+        if (found.count <= 0) m.reactions = m.reactions.filter((r) => r !== found);
+      }
+      return send(res, 200, { reactions: chatReactions(m) });
     }
     const thread = /^(GET|POST) \/api\/chat\/conversations\/([^/]+)\/(messages|read)$/.exec(route);
     if (thread) {
@@ -742,13 +1004,19 @@ createServer(async (req, res) => {
         return send(res, 200, { ok: true });
       }
       if (thread[1] === 'POST') {
-        const { text } = await readJson(req);
-        if (typeof text !== 'string' || !text.trim()) return send(res, 400, { error: 'Invalid body: text: Message is empty' });
+        const { text = '', attachmentIds = [] } = await readJson(req);
+        if (typeof text !== 'string' || (!text.trim() && !attachmentIds.length)) return send(res, 400, { error: 'Invalid body: text: Message is empty' });
+        const sent = attachmentIds.map((id) => chat.files.find((f) => f.id === id && f.conversationId === c.id && !f.sent));
+        if (sent.some((f) => !f)) return send(res, 400, { error: 'Unknown attachment', code: 'chat_attachment_invalid' });
+        sent.forEach((f) => { f.sent = true; });
         chat.seq += 1;
+        const trimmed = text.trimEnd();
+        const gifs = /^https:\/\/media\.giphy\.com\/\S+\.gif$/.test(trimmed)
+          ? [{ url: trimmed, src: `/api/chat/gifs/media?u=${encodeURIComponent(trimmed)}` }] : [];
         const message = {
           id: `d1000000-0000-4000-8000-${String(chat.seq).padStart(12, '0')}`, seq: String(chat.seq), conversationId: c.id,
-          authorId: chat.people[0].id, authorName: 'Alex Martin', webhookId: null, webhook: false, text: text.trimEnd(), card: null,
-          mentions: [], createdAt: new Date().toISOString(),
+          authorId: me.id, authorName: 'Alex Martin', webhookId: null, webhook: false, text: trimmed, card: null,
+          mentions: [], createdAt: new Date().toISOString(), attachments: sent.map(chat.expose), reactions: [], gifs,
         };
         chat.messages.push(message);
         c.lastReadSeq = message.seq;

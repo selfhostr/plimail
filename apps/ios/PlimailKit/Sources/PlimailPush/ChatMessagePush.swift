@@ -1,0 +1,67 @@
+import Foundation
+
+// The push of a team chat message (specs/api/push.md#chat-message): decrypted like a new mail, shown by the
+// Notification Service Extension, opened on the conversation by a tap. No CryptoKit here: tested on Linux too.
+
+/// The decrypted `chat_message` push. `excerpt` only comes when the install registered with previews.
+public struct ChatMessagePush: Decodable, Equatable, Sendable {
+    public var v: Int
+    public var type: String
+    /// `chat:<conversationId>`: a newer message of the conversation replaces the previous notification.
+    public var key: String
+    public var conversationId: String
+    public var messageId: String?
+    public var authorName: String
+    public var conversationName: String
+    public var mention: Bool?
+    public var excerpt: String?
+
+    public static let type = "chat_message"
+
+    /// Nil for anything else than a version 1 `chat_message`, and for one without a conversation to open.
+    public static func parse(_ plain: Data) -> ChatMessagePush? {
+        guard let push = try? JSONDecoder().decode(ChatMessagePush.self, from: plain), push.v == 1,
+            push.type == Self.type, !push.conversationId.isEmpty
+        else { return nil }
+        return push
+    }
+}
+
+/// What the notification of a chat message shows and carries.
+public struct ChatMessageNotification: Equatable, Sendable {
+    public var title: String
+    /// The author, when the title is the team's name.
+    public var subtitle: String
+    public var body: String
+    public var threadIdentifier: String
+    public var categoryIdentifier: String
+    public var conversationId: String
+    /// What the app reads back on a tap (`conversationId(userInfo:)`).
+    public var userInfo: [String: String]
+
+    public static let category = "chat_message"
+    public static let fallbackBody = "Nouveau message"
+    /// The key the notification's `userInfo` carries the conversation under.
+    public static let conversationKey = "chatConversationId"
+
+    /// Title: the conversation's name, else the author's. Body: the excerpt, else "Nouveau message". Thread: the
+    /// conversation, so its messages stack.
+    public init(_ push: ChatMessagePush) {
+        let name = push.conversationName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let author = push.authorName.trimmingCharacters(in: .whitespacesAndNewlines)
+        title = name.isEmpty ? author : name
+        // A direct message's conversation is the author: no need to say it twice.
+        subtitle = (!name.isEmpty && name != author) ? author : ""
+        let excerpt = push.excerpt?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        body = excerpt.isEmpty ? Self.fallbackBody : excerpt
+        threadIdentifier = push.conversationId
+        categoryIdentifier = Self.category
+        conversationId = push.conversationId
+        userInfo = [Self.conversationKey: push.conversationId]
+    }
+
+    /// The conversation a delivered notification opens, nil for any other notification.
+    public static func conversationId(userInfo: [AnyHashable: Any]) -> String? {
+        (userInfo[conversationKey] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    }
+}

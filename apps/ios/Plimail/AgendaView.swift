@@ -208,12 +208,7 @@ struct AgendaView: View {
 
     private var titleRow: some View {
         HStack(spacing: 4) {
-            Text(title)
-                .plimailFont(22, weight: .semibold)
-                .foregroundStyle(Color.ink)
-                .lineLimit(1)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("agendaTitle")
+            TabHeaderTitle(text: title, identifier: "agendaTitle")
             Spacer(minLength: 8)
             if !todayInView {
                 todayButton.transition(.scale(scale: 0.5).combined(with: .opacity))

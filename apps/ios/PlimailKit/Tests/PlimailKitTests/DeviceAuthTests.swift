@@ -376,14 +376,14 @@ private func signedInWithToken() async throws -> (PlimailClient, FixtureTranspor
         #expect(transport.requests.last?.method == .delete)
     }
 
-    @Test func everyRegistrationDeclaresTheReminderPushItCanShow() async throws {
+    @Test func everyRegistrationDeclaresThePushesItCanShow() async throws {
         let (client, transport, _) = try await signedInWithToken()
         _ = try await client.registerPushDevice(
             endpoint: "https://push.example.org/push/abc", p256dh: "BKey", auth: "secret", appVersion: "0.1.19",
             locale: "fr-CH", previews: true)
         // A registration without `features` clears the list on the instance: the install would get no reminder.
-        #expect(transport.lastBody?["features"] as? [String] == ["calendar_reminder"])
-        #expect(PushFeatures.supported == ["calendar_reminder"])
+        #expect(transport.lastBody?["features"] as? [String] == ["calendar_reminder", "chat"])
+        #expect(PushFeatures.supported == ["calendar_reminder", "chat"])
     }
 
     @Test func theXWingKeyGoesWithTheWebPushKeysWhenThereIsOne() async throws {

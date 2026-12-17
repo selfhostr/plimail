@@ -86,4 +86,100 @@ import Testing
         #expect(merged.map(\.id) == ["m1", "m2", "m3"])
         #expect(ChatThread.isAfter("10", "9"))
     }
+
+    // MARK: v2
+
+    @Test func aV1MessageWithoutFilesReactionsOrGifsStillDecodes() throws {
+        let message = try ChatCoding.decoder().decode(ChatMessage.self, from: Data(Self.messageJSON.utf8))
+        #expect(message.attachments.isEmpty && message.reactions.isEmpty && message.gifs.isEmpty)
+    }
+
+    @Test func aV2MessageCarriesFilesReactionsAndGifLinks() throws {
+        let json = """
+            {"id":"m2","seq":"43","conversationId":"c1","authorId":"u2","authorName":"Camille","webhookId":null,
+             "webhook":false,"text":"https://media.giphy.com/media/x/giphy.gif","card":null,"mentions":[],
+             "createdAt":"2026-12-17T09:31:00.000Z",
+             "attachments":[{"id":"a1","filename":"plan.png","contentType":"image/png","size":2048,"width":800,"height":400,
+               "inline":true,"url":"/api/chat/conversations/c1/attachments/a1"},
+              {"id":"a2","filename":"budget.pdf","contentType":"application/pdf","size":99000,"width":null,"height":null,
+               "inline":false,"url":"/api/chat/conversations/c1/attachments/a2"}],
+             "reactions":[{"emoji":"👍","count":2,"me":true},{"emoji":"🎉","count":1,"me":false}],
+             "gifs":[{"url":"https://media.giphy.com/media/x/giphy.gif","src":"/api/chat/gifs/media?u=abc"}]}
+            """
+        let message = try ChatCoding.decoder().decode(ChatMessage.self, from: Data(json.utf8))
+        #expect(message.attachments.count == 2)
+        #expect(message.attachments[0].isImage && !message.attachments[0].isGIF && message.attachments[0].aspect == 2)
+        #expect(!message.attachments[1].isImage && message.attachments[1].aspect == 4.0 / 3.0)
+        #expect(message.reactions == [ChatReaction(emoji: "👍", count: 2, me: true), ChatReaction(emoji: "🎉", count: 1, me: false)])
+        // A message that is only a GIF link shows the GIF, not the link.
+        #expect(message.gifs.count == 1 && message.shownText == "")
+    }
+
+    @Test func aTextWithAGifLinkAmongWordsKeepsItsText() {
+        let message = ChatMessage(
+            id: "m", seq: "1", conversationId: "c", authorId: "a", authorName: "a", text: "regarde https://x/y.gif",
+            createdAt: .now, gifs: [ChatGifLink(url: "https://x/y.gif", src: "/s")])
+        #expect(message.shownText == "regarde https://x/y.gif")
+    }
+
+    @Test func meCarriesFeaturesAndTheUnreadTotalAndDefaultsOnAV1Server() throws {
+        let v2 = try ChatCoding.decoder().decode(
+            ChatMe.self,
+            from: Data(
+                #"{"org":{"id":"o","name":"Lac"},"role":"admin","userId":"u1","unreadTotal":7,"features":{"gifs":true,"maxAttachmentBytes":1000}}"#
+                    .utf8))
+        #expect(v2.isAdmin && v2.unreadTotal == 7 && v2.features == ChatFeatures(gifs: true, maxAttachmentBytes: 1000))
+        let v1 = try ChatCoding.decoder().decode(ChatMe.self, from: Data(#"{"org":null,"role":null,"userId":"u1"}"#.utf8))
+        #expect(!v1.isAdmin && v1.unreadTotal == 0 && v1.features.gifs == false)
+    }
+
+    @Test func aConversationCarriesItsLastMessage() throws {
+        let json = """
+            {"id":"c1","kind":"team","name":"general","peer":null,"unread":1,"mentioned":false,
+             "lastMessageAt":"2026-12-17T09:30:00.000Z","lastReadSeq":"40",
+             "lastMessage":{"seq":"41","authorId":"u2","authorName":"Camille","excerpt":"📎 plan.png","createdAt":"2026-12-17T09:30:00.000Z"}}
+            """
+        let c = try ChatCoding.decoder().decode(ChatConversation.self, from: Data(json.utf8))
+        #expect(c.lastMessage?.excerpt == "📎 plan.png" && c.lastMessage?.authorName == "Camille")
+        let none = try ChatCoding.decoder().decode(
+            ChatConversation.self,
+            from: Data(#"{"id":"c","kind":"team","name":"n","peer":null,"unread":0,"mentioned":false,"lastMessageAt":null,"lastReadSeq":"0","lastMessage":null}"#.utf8))
+        #expect(none.lastMessage == nil)
+    }
+
+    @Test func theExcerptOfAMessageSaysItsFileOrItsGif() {
+        func message(_ text: String, _ files: [ChatAttachment] = []) -> ChatMessage {
+            ChatMessage(
+                id: "m", seq: "1", conversationId: "c", authorId: "a", authorName: "a", text: text, createdAt: .now,
+                attachments: files)
+        }
+        let png = ChatAttachment(id: "1", filename: "plan.png", contentType: "image/png", size: 1, inline: true, url: "/p")
+        let gif = ChatAttachment(id: "2", filename: "x.gif", contentType: "image/gif", size: 1, inline: true, url: "/g")
+        #expect(ChatLastMessage(message("  salut\n  toi ")).excerpt == "salut toi")
+        #expect(ChatLastMessage(message("", [png])).excerpt == "📎 plan.png")
+        #expect(ChatLastMessage(message("", [png, png])).excerpt == "📎 plan.png (+1)")
+        #expect(ChatLastMessage(message("", [gif])).excerpt == "GIF")
+        #expect(ChatLastMessage(message(String(repeating: "a", count: 300))).excerpt.count == 140)
+    }
+
+    @Test func reactionPresenceAndProfileFrames() {
+        let reaction = parse(
+            #"{"type":"chat","kind":"reaction","conversationId":"c1","messageId":"m1","reactions":[{"emoji":"👍","count":1,"me":true}]}"#)
+        #expect(
+            reaction == .chat(.reaction(conversationId: "c1", messageId: "m1", reactions: [ChatReaction(emoji: "👍", count: 1, me: true)])))
+        #expect(
+            parse(#"{"type":"chat","kind":"presence","presence":{"userId":"u2","status":"dnd","source":"calendar"}}"#)
+                == .chat(.presence(ChatPresence(userId: "u2", status: .dnd, source: .calendar))))
+        #expect(parse(#"{"type":"chat","kind":"profile","userId":"u2"}"#) == .chat(.profile(userId: "u2")))
+        #expect(parse(#"{"type":"chat","kind":"presence"}"#) == nil)
+    }
+
+    @Test func presenceSettingsAndProfilesDecode() throws {
+        let settings = try ChatCoding.decoder().decode(
+            ChatPresenceSettings.self,
+            from: Data(#"{"status":null,"calendarDnd":true,"effective":{"userId":"u1","status":"online","source":"auto"}}"#.utf8))
+        #expect(settings.status == nil && settings.calendarDnd && settings.effective.status == .online)
+        let profile = try JSONDecoder().decode(ChatProfile.self, from: Data(#"{"userId":"u1","photoUrl":null}"#.utf8))
+        #expect(profile.photoUrl == nil)
+    }
 }

@@ -54,6 +54,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             await MainActor.run { ReminderCenter.shared.open(eventId: eventId, start: start) }
             return
         }
+        if let conversation = ChatMessageNotification.conversationId(userInfo: response.notification.request.content.userInfo) {
+            await MainActor.run { ChatLinkCenter.shared.open(conversation) }
+            return
+        }
         guard let link = MailLink(userInfo: response.notification.request.content.userInfo) else { return }
         await Self.respond(response.actionIdentifier, to: link)
     }

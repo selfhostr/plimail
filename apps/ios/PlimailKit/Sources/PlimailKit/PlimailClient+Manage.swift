@@ -201,7 +201,8 @@ private struct APIFailure: Decodable { var error: String? }
 extension PlimailClient {
     /// One JSON call with the credential; returns the body of a 2xx, throws the server's message otherwise.
     func manageCall(
-        _ method: String, _ path: [String], query: [URLQueryItem] = [], body: (any Encodable & Sendable)? = nil
+        _ method: String, _ path: [String], query: [URLQueryItem] = [], body: (any Encodable & Sendable)? = nil,
+        raw: RawBody? = nil, accept: String = "application/json"
     ) async throws -> Data {
         try await signedIn {
             guard let credential = store.load() else { throw PlimailError.unauthorized(nil) }
@@ -213,7 +214,7 @@ extension PlimailClient {
             }
             var request = URLRequest(url: url)
             request.httpMethod = method
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.setValue(accept, forHTTPHeaderField: "Accept")
             switch credential {
             case .sessionCookie(let value):
                 request.setValue("\(AuthMiddleware.sessionCookieName)=\(value)", forHTTPHeaderField: "Cookie")
@@ -225,7 +226,18 @@ extension PlimailClient {
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 request.httpBody = try JSONEncoder().encode(body)
             }
-            let (data, response) = try await Self.manageSession.data(for: request)
+            let data: Data
+            let response: URLResponse
+            if let raw {
+                // A file or a photo: the bytes as they are, with their own type and headers.
+                request.setValue(raw.contentType, forHTTPHeaderField: "Content-Type")
+                for (name, value) in raw.headers { request.setValue(value, forHTTPHeaderField: name) }
+                request.timeoutInterval = 300
+                (data, response) = try await Self.manageSession.upload(
+                    for: request, from: raw.data, delegate: raw.progress.map(UploadProgress.init))
+            } else {
+                (data, response) = try await Self.manageSession.data(for: request)
+            }
             guard let http = response as? HTTPURLResponse else { throw PlimailError.rejected("response", message: nil) }
             switch http.statusCode {
             case 200..<300: return data
@@ -234,6 +246,28 @@ extension PlimailClient {
                 let message = (try? JSONDecoder().decode(APIFailure.self, from: data))?.error
                 throw PlimailError.rejected("status\(http.statusCode)", message: message)
             }
+        }
+    }
+
+    /// The bytes of an upload (a chat file, a profile photo) with the type and headers it goes with, and a callback for
+    /// the share sent so far (0 to 1).
+    struct RawBody: Sendable {
+        var data: Data
+        var contentType: String
+        var headers: [String: String] = [:]
+        var progress: (@Sendable (Double) -> Void)?
+    }
+
+    private final class UploadProgress: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+        let report: @Sendable (Double) -> Void
+        init(_ report: @escaping @Sendable (Double) -> Void) { self.report = report }
+
+        func urlSession(
+            _ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64,
+            totalBytesExpectedToSend: Int64
+        ) {
+            guard totalBytesExpectedToSend > 0 else { return }
+            report(Double(totalBytesSent) / Double(totalBytesExpectedToSend))
         }
     }
 

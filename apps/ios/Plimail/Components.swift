@@ -29,6 +29,22 @@ struct ScreenTitle: View {
     }
 }
 
+/// The title of the Agenda and Messagerie headers ("Décembre", "Messagerie"): 22 pt semibold, one line. Both screens
+/// draw it with this view so that the two cannot drift apart.
+struct TabHeaderTitle: View {
+    let text: String
+    var identifier: String?
+
+    var body: some View {
+        Text(text)
+            .plimailFont(22, weight: .semibold)
+            .foregroundStyle(Color.ink)
+            .lineLimit(1)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier(identifier ?? "")
+    }
+}
+
 /// A small grey heading above a group of rows ("Aujourd'hui", a contact letter).
 struct SectionLabel: View {
     let text: String

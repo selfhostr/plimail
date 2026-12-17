@@ -21,6 +21,8 @@ final class NotificationService: UNNotificationServiceExtension {
         case .calendarReminder(let reminder):
             // Before the generic fallback: a reminder is never "Nouveau message".
             deliver(reminder: CalendarReminderNotification(reminder, time: { TimeFormat.stored().time($0) }))
+        case .chatMessage(let push):
+            deliver(chat: ChatMessageNotification(push))
         case .mail(let push):
             let preview = NotificationPreview.load(from: NotificationPreview.mainDefaults)
             deliver(MailNotification(push, preview: preview))
@@ -48,6 +50,24 @@ final class NotificationService: UNNotificationServiceExtension {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [shown.localIdentifier])
         center.removeDeliveredNotifications(withIdentifiers: [shown.localIdentifier])
+        var userInfo = content.userInfo
+        userInfo.removeValue(forKey: PushReceiver.ciphertextKey)
+        for (key, value) in shown.userInfo { userInfo[key] = value }
+        content.userInfo = userInfo
+        contentHandler(content)
+    }
+
+    private func deliver(chat shown: ChatMessageNotification) {
+        guard let contentHandler, let content else { return }
+        self.contentHandler = nil
+        content.title = shown.title
+        content.subtitle = shown.subtitle
+        content.body = shown.body
+        // One thread per conversation; the push's `key` makes the server replace the notification of a conversation.
+        content.threadIdentifier = shown.threadIdentifier
+        content.categoryIdentifier = shown.categoryIdentifier
+        content.targetContentIdentifier = shown.conversationId
+        content.sound = .default
         var userInfo = content.userInfo
         userInfo.removeValue(forKey: PushReceiver.ciphertextKey)
         for (key, value) in shown.userInfo { userInfo[key] = value }

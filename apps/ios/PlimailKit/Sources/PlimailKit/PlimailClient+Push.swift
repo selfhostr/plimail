@@ -64,7 +64,8 @@ public struct RelayRegistration: Sendable, Codable, Equatable {
 /// these (it would otherwise show one it cannot read as "Nouveau message"), and each registration replaces the list.
 public enum PushFeatures {
     public static let calendarReminder = "calendar_reminder"
-    public static let supported = [calendarReminder]
+    public static let chat = "chat"
+    public static let supported = [calendarReminder, chat]
 }
 
 extension PlimailClient {

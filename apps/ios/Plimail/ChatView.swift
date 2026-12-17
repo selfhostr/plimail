@@ -1,5 +1,7 @@
+import PhotosUI
 import PlimailKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The fourth tab, Messagerie (docs/design/mobile/Chat.dc.html): the conversations of the user's organisation, its
 /// teams then the direct messages, each with its last message and its unread count; a conversation opens on its
@@ -9,7 +11,13 @@ struct ChatView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.timeFormat) private var timeFormat
     @State private var path: [String] = []
-    @State private var choosing = false
+    @State private var sheet: NewChat?
+
+    /// What the composer button opens.
+    private enum NewChat: String, Identifiable {
+        case direct, group
+        var id: String { rawValue }
+    }
 
     private var chat: ChatStore { store.chat }
 
@@ -33,35 +41,71 @@ struct ChatView: View {
             guard scenePhase == .active else { return }
             await chat.refresh()
         }
-        .sheet(isPresented: $choosing) {
-            ChatNewDirectSheet { conversation in
-                choosing = false
-                path = [conversation.id]
+        // A tapped notification opens its conversation (ChatLinkCenter, the app delegate).
+        .onChange(of: ChatLinkCenter.shared.opening, initial: true) { _, id in
+            guard let id else { return }
+            path = [id]
+            ChatLinkCenter.shared.opening = nil
+        }
+        .sheet(item: $sheet) { which in
+            Group {
+                switch which {
+                case .direct:
+                    ChatNewDirectSheet { conversation in
+                        sheet = nil
+                        path = [conversation.id]
+                    }
+                case .group:
+                    ChatNewGroupSheet { conversation in
+                        sheet = nil
+                        path = [conversation.id]
+                    }
+                }
             }
             .environment(store)
         }
     }
 
+    /// The same row as the Agenda's (`AgendaView.titleRow`): the 22 pt title, the 44 pt round button at the right whose
+    /// glyph sits 14 pt from the edge, a 44 pt line, the same paddings.
     private var header: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 0) {
-                ScreenTitle(text: String(localized: "Messagerie"), identifier: "chatTitle")
-                if let org = chat.me?.org {
-                    Text(org.name).plimailFont(13).foregroundStyle(Color.ink2).lineLimit(1)
-                }
-            }
+        HStack(spacing: 4) {
+            TabHeaderTitle(text: String(localized: "Messagerie"), identifier: "chatTitle")
             Spacer(minLength: 8)
-            if chat.phase == .ready {
-                IconButton(symbol: "square.and.pencil", label: String(localized: "Nouveau message direct")) {
-                    choosing = true
-                }
-                .accessibilityIdentifier("newDirectButton")
-            }
+            if chat.phase == .ready { composeButton.padding(.trailing, -12) }
         }
-        .padding(.leading, 20)
-        .padding(.trailing, 8)
-        .padding(.top, 12)
+        .frame(height: 44)
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
         .padding(.bottom, 8)
+    }
+
+    /// An organisation admin chooses between a message and a group; anyone else goes straight to the people.
+    @ViewBuilder private var composeButton: some View {
+        if chat.canCreateGroups {
+            ThemedMenu(actions: {
+                [
+                    MenuAction(
+                        title: String(localized: "Nouveau message"), symbol: "person", identifier: "newDirectAction"
+                    ) { sheet = .direct },
+                    MenuAction(
+                        title: String(localized: "Nouveau groupe"), symbol: "person.2", identifier: "newGroupAction"
+                    ) { sheet = .group },
+                ]
+            }) {
+                Image(systemName: "square.and.pencil").plimailFont(20)
+                    .foregroundStyle(Color.ink)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(String(localized: "Nouvelle discussion"))
+            .accessibilityIdentifier("newDirectButton")
+        } else {
+            IconButton(symbol: "square.and.pencil", label: String(localized: "Nouveau message direct"), size: 20) {
+                sheet = .direct
+            }
+            .accessibilityIdentifier("newDirectButton")
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -120,7 +164,7 @@ struct ChatView: View {
     }
 
     private func row(_ conversation: ChatConversation) -> some View {
-        ChatRowView(conversation: conversation, preview: chat.previews[conversation.id], me: chat.userId)
+        ChatRowView(conversation: conversation, me: chat.userId)
             .contentShape(Rectangle())
             .onTapGesture { path.append(conversation.id) }
             .accessibilityElement(children: .combine)
@@ -130,7 +174,7 @@ struct ChatView: View {
     }
 }
 
-/// The round mark of a conversation: a `#` for a team, the person's initial (with a green dot while online).
+/// The round mark of a conversation: a `#` for a team, the person's photo or initial with their status dot.
 struct ChatAvatar: View {
     let conversation: ChatConversation
     var size: CGFloat = 44
@@ -145,13 +189,9 @@ struct ChatAvatar: View {
                     .frame(width: size, height: size)
                     .background(Color.lineStrong, in: Circle())
             case .direct:
-                InitialAvatar(initial: conversation.peer?.initial ?? "?", size: size)
-            }
-        }
-        .overlay(alignment: .bottomTrailing) {
-            if conversation.peer?.online == true {
-                Circle().fill(Color.connector).frame(width: 12, height: 12)
-                    .overlay(Circle().stroke(Color.canvas, lineWidth: 2))
+                ChatPerson(
+                    initial: conversation.peer?.initial ?? "?", userId: conversation.peer?.id, size: size,
+                    fallbackOnline: conversation.peer?.online == true)
             }
         }
         .accessibilityHidden(true)
@@ -160,7 +200,6 @@ struct ChatAvatar: View {
 
 private struct ChatRowView: View {
     let conversation: ChatConversation
-    let preview: ChatMessage?
     let me: String?
     @Environment(\.timeFormat) private var timeFormat
 
@@ -196,15 +235,15 @@ private struct ChatRowView: View {
     }
 
     private var previewText: String {
-        guard let preview else {
+        guard let preview = conversation.lastMessage else {
             return conversation.lastMessageAt == nil ? String(localized: "Aucun message") : ""
         }
-        let text = preview.text.replacingOccurrences(of: "\n", with: " ")
+        let text = preview.excerpt
         // A team's preview names the author; a direct message's does not repeat the person's name.
         guard conversation.kind == .team else {
             return preview.authorId == me ? String(localized: "Vous : \(text)") : text
         }
-        let who = preview.authorId == me && !preview.webhook ? String(localized: "Vous") : preview.authorName
+        let who = preview.authorId == me && preview.authorId != nil ? String(localized: "Vous") : preview.authorName
         return "\(who) : \(text)"
     }
 }
@@ -227,16 +266,38 @@ struct UnreadBadge: View {
 // MARK: Thread
 
 /// One conversation: the bubbles (the user's on the right in the ink colour, the others on the grey ground), a
-/// person's run of messages grouped with the time once under the last, the composer under them.
+/// person's run of messages grouped with the time once under the last, files, GIFs and reactions on the messages, the
+/// composer under them.
 struct ChatThreadView: View {
     let conversationId: String
     @Environment(MailStore.self) private var store
     @Environment(AppModel.self) private var model
     @Environment(\.timeFormat) private var timeFormat
     @State private var draft = ""
+    @State private var files: [ChatDraftFile] = []
     @State private var sending = false
+    @State private var progress: Double?
     @State private var loadingOlder = false
+    @State private var actions: ChatMessage?
+    @State private var viewing: ViewedImage?
+    @State private var openedFile: OpenedFile?
+    @State private var pickingGif = false
+    @State private var pickingPhoto = false
+    @State private var photoItems: [PhotosPickerItem] = []
+    @State private var pickingFile = false
+    @State private var takingPhoto = false
     @FocusState private var focused: Bool
+
+    struct ViewedImage: Identifiable {
+        let path: String
+        let title: String
+        var id: String { path }
+    }
+
+    struct OpenedFile: Identifiable {
+        let url: URL
+        var id: URL { url }
+    }
 
     private var chat: ChatStore { store.chat }
     private var conversation: ChatConversation? { chat.conversation(conversationId) }
@@ -261,8 +322,14 @@ struct ChatThreadView: View {
                     }
                     ForEach(rows) { row in
                         if let day = row.dayHeader { DayLabel(date: day) }
-                        BubbleRow(row: row, showsName: conversation?.kind == .team)
-                            .id(row.id)
+                        BubbleRow(
+                            row: row, showsName: conversation?.kind == .team,
+                            openImage: { viewing = ViewedImage(path: $0, title: $1) },
+                            openFile: { attachment in Task { await open(attachment) } },
+                            react: { emoji in Task { await react(emoji, on: row.message) } },
+                            showActions: { actions = row.message }
+                        )
+                        .id(row.id)
                     }
                     Color.clear.frame(height: 8).id("bottom")
                 }
@@ -288,8 +355,12 @@ struct ChatThreadView: View {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
                     Text(conversation?.name ?? "").plimailFont(16, weight: .semibold).foregroundStyle(Color.ink).lineLimit(1)
-                    if conversation?.peer?.online == true {
-                        Text("En ligne").plimailFont(11).foregroundStyle(Color.ink2)
+                        .accessibilityIdentifier("chatThreadTitle")
+                    if let peer = conversation?.peer {
+                        let status = chat.status(of: peer.id, fallbackOnline: peer.online)
+                        if status != .offline {
+                            Text(PresenceDot.title(status)).plimailFont(11).foregroundStyle(Color.ink2)
+                        }
                     }
                 }
             }
@@ -300,6 +371,34 @@ struct ChatThreadView: View {
             await chat.loadThread(conversationId)
         }
         .onDisappear { if chat.openId == conversationId { chat.openId = nil } }
+        .sheet(item: $actions) { message in
+            ChatMessageActions(message: message) { emoji in Task { await react(emoji, on: message) } }
+                .presentationDetents([.height(210), .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $pickingGif) {
+            ChatGifSheet { gif in
+                pickingGif = false
+                Task { await sendGif(gif) }
+            }
+            .environment(store)
+        }
+        .fullScreenCover(item: $viewing) { image in ChatImageViewer(path: image.path, title: image.title) }
+        .sheet(item: $openedFile) { file in QuickLookSheet(url: file.url).ignoresSafeArea() }
+        .photosPicker(isPresented: $pickingPhoto, selection: $photoItems, maxSelectionCount: 10, matching: .images)
+        .onChange(of: photoItems) { _, items in Task { await addPhotos(items) } }
+        .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result { addFiles(urls) }
+        }
+        .fullScreenCover(isPresented: $takingPhoto) {
+            CameraPicker { image in
+                takingPhoto = false
+                if let image, let data = image.jpegData(compressionQuality: 0.85) {
+                    attach(ChatDraftFile.image(data, filename: "Photo.jpg", contentType: "image/jpeg"))
+                }
+            }
+            .ignoresSafeArea()
+        }
     }
 
     private func older(_ proxy: ScrollViewProxy) async {
@@ -310,48 +409,275 @@ struct ChatThreadView: View {
         proxy.scrollTo(first, anchor: .top)
     }
 
-    private var composer: some View {
+    // MARK: Composer
+
+    private var canSend: Bool {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        return HStack(alignment: .bottom, spacing: 8) {
-            TextField("", text: $draft, prompt: Text("Message").foregroundStyle(Color.ink2), axis: .vertical)
-                .plimailFont(16)
-                .foregroundStyle(Color.ink)
-                .lineLimit(1...5)
-                .focused($focused)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(Color.surface2, in: RoundedRectangle(cornerRadius: 22))
-                .accessibilityLabel("Message")
-                .accessibilityIdentifier("chatField")
-            Button {
-                Task { await send(text) }
-            } label: {
-                Image(systemName: "arrow.up")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Color.onPrimary)
-                    .frame(width: 44, height: 44)
-                    .background(Color.primaryFill.opacity(text.isEmpty || sending ? 0.35 : 1), in: Circle())
+        return (!text.isEmpty || !files.isEmpty) && !sending && text.count <= 4000
+    }
+
+    private var composer: some View {
+        VStack(spacing: 0) {
+            if !files.isEmpty { draftStrip }
+            if let progress {
+                ProgressView(value: progress).tint(Color.info).padding(.horizontal, 12)
+                    .accessibilityIdentifier("chatUploadProgress")
             }
-            .disabled(text.isEmpty || sending || text.count > 4000)
-            .accessibilityLabel("Envoyer")
-            .accessibilityIdentifier("chatSendButton")
+            HStack(alignment: .bottom, spacing: 6) {
+                attachMenu
+                if chat.features.gifs {
+                    Button { pickingGif = true } label: {
+                        Text("GIF")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(Color.inkSoft)
+                            .frame(width: 34, height: 24)
+                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.inkSoft, lineWidth: 1.5))
+                            .frame(width: 40, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("GIF")
+                    .accessibilityIdentifier("chatGifButton")
+                }
+                TextField("", text: $draft, prompt: Text("Message").foregroundStyle(Color.ink2), axis: .vertical)
+                    .plimailFont(16)
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1...5)
+                    .focused($focused)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(Color.surface2, in: RoundedRectangle(cornerRadius: 22))
+                    .accessibilityLabel("Message")
+                    .accessibilityIdentifier("chatField")
+                Button {
+                    Task { await send() }
+                } label: {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(Color.onPrimary)
+                        .frame(width: 44, height: 44)
+                        .background(Color.primaryFill.opacity(canSend ? 1 : 0.35), in: Circle())
+                }
+                .disabled(!canSend)
+                .accessibilityLabel("Envoyer")
+                .accessibilityIdentifier("chatSendButton")
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 8)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
         .background(Color.canvas)
         .overlay(alignment: .top) { RowDivider() }
     }
 
-    private func send(_ text: String) async {
-        guard !text.isEmpty else { return }
+    /// The paperclip: a photo from the library, a photo taken now, a file.
+    private var attachMenu: some View {
+        ThemedMenu(actions: {
+            var list = [
+                MenuAction(title: String(localized: "Photothèque"), symbol: "photo", identifier: "attachPhoto") {
+                    pickingPhoto = true
+                }
+            ]
+            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                list.append(
+                    MenuAction(title: String(localized: "Appareil photo"), symbol: "camera", identifier: "attachCamera") {
+                        takingPhoto = true
+                    })
+            }
+            list.append(
+                MenuAction(title: String(localized: "Fichier"), symbol: "doc", identifier: "attachFile") {
+                    pickingFile = true
+                })
+            // The photo library is another process, which a UI test cannot drive: it brings a generated picture instead.
+            if ProcessInfo.processInfo.arguments.contains("-chatSampleImage") {
+                list.append(
+                    MenuAction(title: String(localized: "Image d'essai"), symbol: "photo.badge.plus", identifier: "attachSampleImage") {
+                        attach(ChatDraftFile.image(Self.sampleImage(), filename: "essai.png", contentType: "image/png"))
+                    })
+            }
+            return list
+        }) {
+            Image(systemName: "paperclip").plimailFont(20)
+                .foregroundStyle(Color.inkSoft)
+                .frame(width: 40, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(String(localized: "Joindre"))
+        .accessibilityIdentifier("chatAttachButton")
+    }
+
+    /// The files waiting to go: a thumbnail for a picture, a card for another file, each with its remove button.
+    private var draftStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(files) { file in
+                    ZStack(alignment: .topTrailing) {
+                        Group {
+                            if let thumbnail = file.thumbnail {
+                                Image(uiImage: thumbnail).resizable().scaledToFill()
+                            } else {
+                                VStack(spacing: 4) {
+                                    Image(systemName: "doc").plimailFont(22).foregroundStyle(Color.ink2)
+                                    Text(file.filename).plimailFont(11).foregroundStyle(Color.ink).lineLimit(2)
+                                        .multilineTextAlignment(.center)
+                                }
+                                .padding(6)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .background(Color.surface2)
+                            }
+                        }
+                        .frame(width: 72, height: 72)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .accessibilityLabel(file.filename)
+                        .accessibilityIdentifier("draft-\(file.filename)")
+                        Button {
+                            files.removeAll { $0.id == file.id }
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 20))
+                                .foregroundStyle(Color.ink, Color.canvas)
+                                .frame(width: 44, height: 44, alignment: .topTrailing)
+                                .contentShape(Rectangle())
+                        }
+                        .offset(x: 14, y: -14)
+                        .accessibilityLabel(String(localized: "Retirer \(file.filename)"))
+                        .accessibilityIdentifier("draftRemove-\(file.filename)")
+                    }
+                    .padding(.top, 8)
+                    .padding(.trailing, 6)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 6)
+        }
+    }
+
+    private static func sampleImage() -> Data {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 640, height: 400))
+        return renderer.pngData { context in
+            let colors = [UIColor.systemTeal.cgColor, UIColor.systemIndigo.cgColor]
+            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: [0, 1])!
+            context.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 640, y: 400), options: [])
+            UIColor.white.withAlphaComponent(0.85).setFill()
+            UIBezierPath(ovalIn: CGRect(x: 420, y: 60, width: 120, height: 120)).fill()
+        }
+    }
+
+    private func attach(_ file: ChatDraftFile?) {
+        guard let file else {
+            store.show(String(localized: "Impossible d'ajouter ce fichier."), isError: true)
+            return
+        }
+        guard files.count < 10 else {
+            store.show(String(localized: "Dix fichiers au plus par message."), isError: true)
+            return
+        }
+        files.append(file)
+    }
+
+    private func addPhotos(_ items: [PhotosPickerItem]) async {
+        guard !items.isEmpty else { return }
+        var missed = 0
+        for item in items {
+            guard let data = try? await item.loadTransferable(type: Data.self) else {
+                missed += 1
+                continue
+            }
+            let type = item.supportedContentTypes.first
+            let name = "Photo-\(files.count + 1).\(type?.preferredFilenameExtension ?? "jpg")"
+            attach(ChatDraftFile.image(data, filename: name, contentType: type?.preferredMIMEType))
+        }
+        if missed > 0 { store.show(String(localized: "Une photo n'a pas pu être ajoutée."), isError: true) }
+        photoItems = []
+    }
+
+    private func addFiles(_ urls: [URL]) {
+        for url in urls {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url) else {
+                store.show(String(localized: "Impossible de lire \(url.lastPathComponent)."), isError: true)
+                continue
+            }
+            let type = UTType(filenameExtension: url.pathExtension)
+            if let type, type.conforms(to: .image),
+                let image = ChatDraftFile.image(data, filename: url.lastPathComponent, contentType: type.preferredMIMEType)
+            {
+                attach(image)
+            } else {
+                attach(
+                    ChatDraftFile(
+                        filename: url.lastPathComponent, contentType: type?.preferredMIMEType ?? "application/octet-stream",
+                        data: data, thumbnail: nil))
+            }
+        }
+    }
+
+    private func send() async {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty || !files.isEmpty else { return }
         sending = true
-        defer { sending = false }
+        progress = files.isEmpty ? nil : 0
+        defer {
+            sending = false
+            progress = nil
+        }
         do {
-            try await chat.send(text, in: conversationId)
+            try await chat.send(
+                text, files: files, in: conversationId,
+                progress: { share in Task { @MainActor in progress = share } })
             draft = ""
+            files = []
         } catch {
-            // The text stays in the field: nothing is lost on a failed send.
-            if let message = model.failure(error) { store.show(message, isError: true) }
+            // The text and the files stay: nothing is lost on a failed send.
+            fail(error)
+        }
+    }
+
+    private func sendGif(_ gif: ChatGif) async {
+        do {
+            try await chat.send(gif.url, in: conversationId)
+        } catch {
+            fail(error)
+        }
+    }
+
+    private func react(_ emoji: String, on message: ChatMessage) async {
+        // The thread's copy is the one the latest reactions are on.
+        let current = messages.first { $0.id == message.id } ?? message
+        do {
+            try await chat.toggleReaction(emoji, on: current)
+        } catch {
+            fail(error)
+        }
+    }
+
+    private func fail(_ error: any Error) {
+        if let error = error as? ChatSendError, case .tooLarge(let name, let limit) = error {
+            let size = ByteCountFormatter.string(fromByteCount: Int64(limit), countStyle: .file)
+            store.show(String(localized: "\(name) dépasse \(size)."), isError: true)
+        } else if let message = model.failure(error) {
+            store.show(message, isError: true)
+        }
+    }
+
+    /// A file of a message, downloaded to the temporary folder and shown in QuickLook, as the mail's attachments are.
+    private func open(_ attachment: ChatAttachment) async {
+        do {
+            let data = try await ChatMedia.shared.data(attachment.url)
+            let folder = FileManager.default.temporaryDirectory
+                .appending(path: "chat-files", directoryHint: .isDirectory)
+                .appending(path: attachment.id.replacingOccurrences(of: "/", with: "_"), directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let name = attachment.filename.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
+            let url = folder.appending(path: name.isEmpty ? "fichier" : name, directoryHint: .notDirectory)
+            try data.write(to: url, options: .atomic)
+            openedFile = OpenedFile(url: url)
+        } catch {
+            if let message = model.failure(error) {
+                store.show(message, isError: true)
+            } else if !(error is CancellationError) {
+                store.show(String(localized: "Impossible d'ouvrir le fichier."), isError: true)
+            }
         }
     }
 }
@@ -380,19 +706,38 @@ private struct DayLabel: View {
 private struct BubbleRow: View {
     let row: ChatRow
     let showsName: Bool
+    let openImage: (String, String) -> Void
+    let openFile: (ChatAttachment) -> Void
+    let react: (String) -> Void
+    let showActions: () -> Void
     @Environment(\.timeFormat) private var timeFormat
+
+    private var message: ChatMessage { row.message }
 
     var body: some View {
         VStack(alignment: row.isMine ? .trailing : .leading, spacing: 2) {
             if row.showsAuthor && showsName {
-                Text(row.message.authorName)
+                Text(message.authorName)
                     .plimailFont(12, weight: .medium)
                     .foregroundStyle(Color.ink2)
                     .padding(.horizontal, 6)
             }
-            bubble
+            VStack(alignment: row.isMine ? .trailing : .leading, spacing: 4) {
+                ForEach(message.attachments) { attachment in
+                    if attachment.isImage { imageTile(attachment) } else { fileCard(attachment) }
+                }
+                ForEach(Array(message.gifs.enumerated()), id: \.offset) { _, gif in gifTile(gif) }
+                if hasBubble { bubble }
+            }
+            // A long press opens the reactions; a tap on a picture or a file is the child's own.
+            .onLongPressGesture(minimumDuration: 0.4) {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                showActions()
+            }
+            .accessibilityAction(named: Text("Réagir")) { showActions() }
+            if !message.reactions.isEmpty { reactions }
             if row.showsTime {
-                Text(timeFormat.time(row.message.createdAt))
+                Text(timeFormat.time(message.createdAt))
                     .plimailFont(11)
                     .foregroundStyle(Color.ink3)
                     .padding(.horizontal, 6)
@@ -400,18 +745,109 @@ private struct BubbleRow: View {
         }
         .frame(maxWidth: .infinity, alignment: row.isMine ? .trailing : .leading)
         .padding(.top, row.startsGroup ? 10 : 2)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var hasBubble: Bool { message.card != nil || !message.shownText.isEmpty }
+
+    private func size(of attachment: ChatAttachment) -> CGSize {
+        let width: CGFloat = 240
+        return CGSize(width: width, height: min(300, max(80, width / attachment.aspect)))
+    }
+
+    private func imageTile(_ attachment: ChatAttachment) -> some View {
+        let box = size(of: attachment)
+        return Button { openImage(attachment.url, attachment.filename) } label: {
+            ChatImage(path: attachment.url, animated: attachment.isGIF)
+                .frame(width: box.width, height: box.height)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.line, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(attachment.filename)
+        .accessibilityAddTraits(.isImage)
+        .accessibilityIdentifier("chatImage-\(attachment.filename)")
+    }
+
+    private func gifTile(_ gif: ChatGifLink) -> some View {
+        Button { openImage(gif.src, "GIF") } label: {
+            ChatImage(path: gif.src, contentMode: .fit, animated: true)
+                .frame(width: 220, height: 165)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("GIF")
+        .accessibilityIdentifier("chatGif")
+    }
+
+    private func fileCard(_ attachment: ChatAttachment) -> some View {
+        Button { openFile(attachment) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: Self.symbol(for: attachment))
+                    .plimailFont(20)
+                    .foregroundStyle(Color.ink2)
+                    .frame(width: 40, height: 40)
+                    .background(Color.canvas, in: RoundedRectangle(cornerRadius: 10))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(attachment.filename).plimailFont(15, weight: .medium).foregroundStyle(Color.ink).lineLimit(1)
+                    Text(ByteCountFormatter.string(fromByteCount: Int64(attachment.size), countStyle: .file))
+                        .plimailFont(12).foregroundStyle(Color.ink2)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .frame(width: 260)
+            .background(Color.surface2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(attachment.filename)
+        .accessibilityIdentifier("chatFile-\(attachment.filename)")
+    }
+
+    private static func symbol(for attachment: ChatAttachment) -> String {
+        let type = attachment.contentType
+        if type == "application/pdf" { return "doc.richtext" }
+        if type.hasPrefix("audio/") { return "waveform" }
+        if type.hasPrefix("video/") { return "film" }
+        if type.contains("zip") || type.contains("compressed") { return "doc.zipper" }
+        return "doc"
+    }
+
+    private var reactions: some View {
+        ChatFlow(spacing: 4) {
+            ForEach(message.reactions, id: \.emoji) { reaction in
+                Button { react(reaction.emoji) } label: {
+                    HStack(spacing: 4) {
+                        Text(reaction.emoji).font(.system(size: 14))
+                        Text("\(reaction.count)").plimailFont(13, weight: .medium)
+                            .foregroundStyle(reaction.me ? Color.ink : Color.ink2)
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 28)
+                    .background(reaction.me ? Color.selected : Color.surface2, in: Capsule())
+                    .overlay(Capsule().stroke(reaction.me ? Color.ink2 : Color.clear, lineWidth: 1))
+                    .frame(minHeight: 32)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(reaction.emoji) \(reaction.count)")
+                .accessibilityValue(reaction.me ? String(localized: "Vous avez réagi") : "")
+                .accessibilityIdentifier("reaction-\(reaction.emoji)")
+            }
+        }
+        .frame(maxWidth: 300, alignment: row.isMine ? .trailing : .leading)
+        .padding(.horizontal, 2)
     }
 
     private var bubble: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let card = row.message.card {
+            if let card = message.card {
                 if let title = card.title { Text(title).plimailFont(15, weight: .semibold) }
                 ForEach(Array(card.fields.enumerated()), id: \.offset) { _, field in
                     Text("\(field.label) : \(field.value)").plimailFont(14)
                 }
             }
-            if !row.message.text.isEmpty { Text(row.message.text).plimailFont(16) }
+            if !message.shownText.isEmpty { Text(message.shownText).plimailFont(16) }
         }
         .foregroundStyle(row.isMine ? Color.onPrimary : Color.ink)
         .padding(.horizontal, 14)
@@ -423,6 +859,43 @@ private struct BubbleRow: View {
         .frame(maxWidth: 300, alignment: row.isMine ? .trailing : .leading)
         .frame(maxWidth: .infinity, alignment: row.isMine ? .trailing : .leading)
         .textSelection(.enabled)
+    }
+}
+
+/// Chips that wrap onto the next line: the reactions of a message, the people chosen for a group.
+struct ChatFlow: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(width: proposal.width ?? .infinity, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let placed = arrange(width: bounds.width, subviews)
+        for (index, frame) in placed.frames.enumerated() {
+            subviews[index].place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: .unspecified)
+        }
+    }
+
+    private func arrange(width: CGFloat, _ subviews: Subviews) -> (frames: [CGRect], size: CGSize) {
+        var frames: [CGRect] = []
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var widest: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > width {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            frames.append(CGRect(origin: CGPoint(x: x, y: y), size: size))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+            widest = max(widest, x - spacing)
+        }
+        return (frames, CGSize(width: widest, height: y + rowHeight))
     }
 }
 
@@ -464,7 +937,7 @@ struct ChatNewDirectSheet: View {
                 ForEach(people) { person in
                     Button { Task { await open(person) } } label: {
                         HStack(spacing: 12) {
-                            InitialAvatar(initial: person.initial)
+                            ChatPerson(initial: person.initial, userId: person.id, fallbackOnline: person.online)
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(person.name).plimailFont(16).foregroundStyle(Color.ink).lineLimit(1)
                                 if person.name != person.username {

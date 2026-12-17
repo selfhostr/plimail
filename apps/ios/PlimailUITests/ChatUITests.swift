@@ -1,7 +1,7 @@
 import XCTest
 
-/// The Messagerie tab against `MockServer/server.mjs`: the conversations, a thread, sending, a new direct message,
-/// and the screen of a user who is in no organisation. Signed in by a pairing QR. The Contacts icon of Courrier is
+/// The Messagerie tab against `MockServer/server.mjs`: the conversations, a thread, sending, a new direct message, a
+/// new group, a picture sent, a reaction, a GIF, the status, and the screen of a user who is in no organisation. Signed in by a pairing QR. The Contacts icon of Courrier is
 /// checked here too.
 final class ChatUITests: XCTestCase {
     private var mockURL: String { MockServerControl.url }
@@ -75,11 +75,164 @@ final class ChatUITests: XCTestCase {
     func testNewDirectMessage() throws {
         let app = launchSignedIn()
         tapWhenReady(app.buttons["tab-chat"])
+        // The mock's user is an organisation admin: the button offers a message or a group.
         tapWhenReady(app.buttons["newDirectButton"])
+        tapWhenReady(app.buttons["newDirectAction"])
         tapWhenReady(app.buttons["person-marc"])
         let field = app.textViews["chatField"].exists ? app.textViews["chatField"] : app.textFields["chatField"]
         XCTAssertTrue(field.waitForExistence(timeout: 20), "the new direct message opens on its thread")
         XCTAssertTrue(app.staticTexts["chatThreadEmpty"].exists || app.staticTexts["Aucun message. Dites bonjour."].exists)
+    }
+
+    @MainActor
+    private func openChatThread(_ app: XCUIApplication, _ name: String = "general") {
+        tapWhenReady(app.buttons["tab-chat"])
+        tapWhenReady(app.descendants(matching: .any)["chat-\(name)"])
+        XCTAssertTrue(app.staticTexts["chatThreadTitle"].waitForExistence(timeout: 20))
+    }
+
+    @MainActor
+    private func chatField(_ app: XCUIApplication) -> XCUIElement {
+        app.textViews["chatField"].exists ? app.textViews["chatField"] : app.textFields["chatField"]
+    }
+
+    /// "Messagerie" is drawn by the view the Agenda's "Décembre" is: same place, same height, the button on the same line,
+    /// and the organisation's name is not under it.
+    @MainActor
+    func testHeaderMatchesTheAgendaAndHasNoOrganisation() throws {
+        let app = launchSignedIn()
+        tapWhenReady(app.buttons["tab-agenda"])
+        let agenda = app.staticTexts["agendaTitle"]
+        XCTAssertTrue(agenda.waitForExistence(timeout: 20))
+        let agendaFrame = agenda.frame
+        screenshot("chat-h-agenda")
+        tapWhenReady(app.buttons["tab-chat"])
+        let title = app.staticTexts["chatTitle"]
+        XCTAssertTrue(title.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.descendants(matching: .any)["chat-general"].waitForExistence(timeout: 20))
+        XCTAssertEqual(title.frame.minX, agendaFrame.minX, accuracy: 1, "same left edge")
+        XCTAssertEqual(title.frame.minY, agendaFrame.minY, accuracy: 1, "same vertical position")
+        XCTAssertEqual(title.frame.height, agendaFrame.height, accuracy: 1, "same type size")
+        let compose = app.buttons["newDirectButton"]
+        XCTAssertTrue(compose.exists)
+        XCTAssertEqual(compose.frame.height, 44, accuracy: 1, "a 44 pt header button, as the Agenda's")
+        XCTAssertEqual(compose.frame.midY, title.frame.midY, accuracy: 2, "on the title's line")
+        XCTAssertFalse(app.staticTexts["Lac"].exists, "the organisation's name is gone")
+        screenshot("chat-h-liste")
+    }
+
+    @MainActor
+    func testCreateAGroup() throws {
+        let app = launchSignedIn()
+        tapWhenReady(app.buttons["tab-chat"])
+        tapWhenReady(app.buttons["newDirectButton"])
+        tapWhenReady(app.buttons["newGroupAction"])
+        let name = app.textFields["chatGroupName"]
+        tapWhenReady(name)
+        name.typeText("Projet lac")
+        XCTAssertFalse(app.buttons["chatGroupCreate"].isEnabled, "a group needs people")
+        tapWhenReady(app.buttons["person-camille"])
+        tapWhenReady(app.buttons["person-marc"])
+        XCTAssertTrue(app.buttons["chip-camille"].waitForExistence(timeout: 10), "the chosen people show as chips")
+        XCTAssertTrue(app.buttons["chip-marc"].exists)
+        screenshot("chat-g-nouveau-groupe")
+        tapWhenReady(app.buttons["chatGroupCreate"])
+        XCTAssertTrue(app.staticTexts["chatThreadTitle"].waitForExistence(timeout: 20))
+        XCTAssertEqual(app.staticTexts["chatThreadTitle"].label, "Projet lac", "the new group's thread opens")
+    }
+
+    @MainActor
+    func testOnlyAdminsCreateGroups() throws {
+        XCTAssertTrue(MockServerControl.setChatRole("member"))
+        let app = launchSignedIn()
+        tapWhenReady(app.buttons["tab-chat"])
+        tapWhenReady(app.buttons["newDirectButton"])
+        XCTAssertTrue(app.buttons["person-marc"].waitForExistence(timeout: 20), "a member goes straight to the people")
+        XCTAssertFalse(app.buttons["newGroupAction"].exists)
+    }
+
+    @MainActor
+    func testSendAnImage() throws {
+        let app = launchSignedIn(extra: ["-chatSampleImage"])
+        openChatThread(app)
+        tapWhenReady(app.buttons["chatAttachButton"])
+        tapWhenReady(app.buttons["attachSampleImage"])
+        XCTAssertTrue(app.images["draft-essai.png"].waitForExistence(timeout: 10), "the preview shows before sending")
+        screenshot("chat-i-apercu")
+        tapWhenReady(app.buttons["chatSendButton"])
+        XCTAssertTrue(app.buttons["chatImage-essai.png"].waitForExistence(timeout: 30), "the picture is in the thread")
+        XCTAssertFalse(app.images["draft-essai.png"].exists, "and the draft is empty")
+    }
+
+    @MainActor
+    func testThreadShowsAPictureAGifAndReactions() throws {
+        let app = launchSignedIn()
+        openChatThread(app)
+        XCTAssertTrue(app.buttons["chatImage-plan-salle-b.png"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["chatImage-bravo.gif"].exists)
+        XCTAssertTrue(app.buttons["reaction-👍"].exists && app.buttons["reaction-🎉"].exists)
+        screenshot("chat-f-image-gif-reactions")
+        tapWhenReady(app.buttons["chatImage-plan-salle-b.png"])
+        XCTAssertTrue(app.otherElements["chatImageViewer"].waitForExistence(timeout: 10) || app.images["chatImageViewer"].exists)
+        screenshot("chat-f-plein-ecran")
+        tapWhenReady(app.buttons["chatImageClose"])
+        XCTAssertTrue(app.buttons["chatImage-plan-salle-b.png"].waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    func testReactToAMessage() throws {
+        let app = launchSignedIn()
+        openChatThread(app)
+        let message = app.staticTexts["Salle B, apportez le budget."]
+        XCTAssertTrue(message.waitForExistence(timeout: 20))
+        message.press(forDuration: 0.9)
+        screenshot("chat-r-palette")
+        tapWhenReady(app.buttons["react-❤️"])
+        let chip = app.buttons["reaction-❤️"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 20), "the reaction shows under the message")
+        XCTAssertEqual(chip.label, "❤️ 1")
+        // A tap on the chip takes it off again.
+        chip.tap()
+        XCTAssertTrue(chip.waitForDisappearance(timeout: 20))
+    }
+
+    @MainActor
+    func testSendAGif() throws {
+        let app = launchSignedIn()
+        openChatThread(app)
+        tapWhenReady(app.buttons["chatGifButton"])
+        tapWhenReady(app.buttons["gif-bravo"])
+        XCTAssertTrue(app.buttons["chatGif"].waitForExistence(timeout: 30), "the GIF is in the thread")
+        // The link itself is not shown as text.
+        XCTAssertFalse(app.staticTexts["https://media.giphy.com/media/bravo/giphy.gif"].exists)
+    }
+
+    @MainActor
+    func testGifButtonIsHiddenWhenTheServerHasNoGifSearch() throws {
+        XCTAssertTrue(MockServerControl.setChatGifs(false))
+        let app = launchSignedIn()
+        openChatThread(app)
+        XCTAssertTrue(chatField(app).waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["chatGifButton"].exists)
+    }
+
+    @MainActor
+    func testStatusAndNotDisturbInSettings() throws {
+        let app = launchSignedIn()
+        tapWhenReady(app.buttons["tab-chat"])
+        XCTAssertTrue(app.descendants(matching: .any)["chat-general"].waitForExistence(timeout: 20))
+        tapWhenReady(app.buttons["tab-mail"])
+        tapWhenReady(app.buttons["mailboxesButton"])
+        tapWhenReady(app.buttons["settingsButton"])
+        let row = app.buttons["chatSettingsRow"]
+        for _ in 0..<8 where !(row.exists && row.isHittable) { app.swipeUp() }
+        tapWhenReady(row)
+        tapWhenReady(app.buttons["status-dnd"])
+        XCTAssertTrue(
+            MockServerControl.chatPresenceStatus() == "dnd", "the status reached the server")
+        screenshot("chat-s-statut")
+        tapWhenReady(app.buttons["status-auto"])
+        XCTAssertTrue(MockServerControl.chatPresenceStatus() == nil)
     }
 
     @MainActor

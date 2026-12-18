@@ -1,47 +1,15 @@
-// Signing a Google or Microsoft account in with the provider (specs/api/oauth.md): the buttons, the link that
-// starts a sign-in or signs a broken account in again, and the notice that says how the last one ended.
+// Signing a Google or Microsoft account in with the provider (specs/api/oauth.md): the notice that says how the
+// last sign-in ended. The sign-in itself starts from the address (useAccountForm) or from a broken account's link.
 import { route } from '@plimail/client';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useAnnounce } from '../../a11y/announce.ts';
 import { api } from '../../app/api.ts';
 import { FailureNotice } from '../../status/FailureNotice.tsx';
 import { kit } from '../kit/Kit.tsx';
 import s from './Accounts.module.css';
-import { type OAuthProvider, oauthStartHref } from './oauthParams.ts';
+import type { OAuthProvider } from './oauthParams.ts';
 import { a } from './strings.ts';
-
-export { type OAuthProvider, oauthStartHref };
-
-/** Which provider sign-ins the server offers. Asked once per page; nothing is offered while it loads. */
-export function useOAuthProviders(enabled = true) {
-  return useQuery({
-    queryKey: ['integrations.status'],
-    queryFn: ({ signal }) => api.call(route('integrations.status'), {}, { signal }),
-    enabled,
-    staleTime: 5 * 60_000,
-  });
-}
-
-/** "Se connecter avec Google" and "Microsoft", for the providers the server offers; nothing otherwise. */
-export function OAuthButtons({ from }: { from: 'settings' | 'app' }) {
-  const status = useOAuthProviders();
-  const offered = (['google', 'microsoft'] as const).filter((p) => status.data?.[p].configured);
-  if (offered.length === 0) return null;
-  return (
-    <div className={s.fieldGroup}>
-      <span className={s.fieldLabel}>{a.oauth.title}</span>
-      <div className={s.inline}>
-        {offered.map((p) => (
-          <a key={p} className={`${kit.textBtn} ${s.linkBtn}`} href={oauthStartHref(p, { from })}>
-            {a.form.oauthButton(a.mail.oauth(p))}
-          </a>
-        ))}
-      </div>
-      <p className={s.hintBox}>{a.oauth.hint}</p>
-    </div>
-  );
-}
 
 type Outcome =
   | { ok: true; provider: OAuthProvider; email: string; created: boolean }

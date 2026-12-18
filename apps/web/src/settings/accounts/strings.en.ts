@@ -12,8 +12,6 @@ export const a: Shape<typeof fr> = {
     failed: 'The name could not be saved.',
   },
   oauth: {
-    title: 'Sign in with the provider',
-    hint: 'No password: you confirm with the provider, Plimail never sees your password.',
     close: 'Close',
     linked: (email: string) => `${email} is connected.`,
     syncing: 'The first mail sync is starting.',
@@ -163,12 +161,15 @@ export const a: Shape<typeof fr> = {
     starttls: 'STARTTLS',
     skipVerify: "Don't verify the server certificate",
     skipVerifyHint: 'Avoid: only for a test server or a self-signed certificate.',
-    oauthTitle: 'Sign in with the provider',
-    oauthHint: (p: string) => `${p} signs in without a password: you confirm with ${p}.`,
-    oauthButton: (p: string) => `Sign in with ${p}`,
-    oauthOff: (p: string) =>
-      `This server hasn't configured sign-in with ${p}. Ask its administrator, or use an app password.`,
-    oauthLoading: 'Checking the sign-in with the provider…',
+    next: 'Continue',
+    addressHint:
+      'Plimail recognizes your provider: Gmail and Outlook open on their own page, no password. Other accounts ask for a password.',
+    changeAddress: 'Change address',
+    redirecting: (p: string) => `Redirecting to ${p}…`,
+    oauthUnavailable: (p: string) =>
+      p === 'Google'
+        ? `Google sign-in is not available on this server: use an app password.`
+        : `${p} sign-in is not available on this server: use an app password, if your account allows one.`,
     test: 'Test connection',
     submitAdd: 'Add',
     submitAnyway: 'Add anyway',

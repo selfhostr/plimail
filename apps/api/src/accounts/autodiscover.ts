@@ -20,6 +20,8 @@ export type DiscoveryDns = {
   resolveTxt(name: string): Promise<string[][]>;
   resolve4(name: string): Promise<string[]>;
   resolve6(name: string): Promise<string[]>;
+  /** CNAME targets of a name; optional so a double without it just never matches by `autodiscover.<domain>`. */
+  resolveCname?(name: string): Promise<string[]>;
 };
 
 export type Server = { host: string; port: number; tls: 'SSL' | 'STARTTLS' };
@@ -180,6 +182,40 @@ const MX_PROVIDERS = [
   },
 ];
 
+const GOOGLE_SERVERS = MX_PROVIDERS[0] as (typeof MX_PROVIDERS)[number];
+const MICROSOFT_SERVERS = MX_PROVIDERS[1] as (typeof MX_PROVIDERS)[number];
+
+/**
+ * Addresses that are Google or Microsoft whatever DNS says, so the commonest ones are known without a lookup
+ * (and still work when the DNS or the network is slow). A domain the provider hosts for someone else is found
+ * by its MX or its `autodiscover` CNAME instead.
+ */
+const KNOWN_DOMAINS: ReadonlyMap<string, 'google' | 'microsoft'> = new Map([
+  ['gmail.com', 'google'],
+  ['googlemail.com', 'google'],
+  ...[
+    'outlook.com',
+    'outlook.fr',
+    'outlook.de',
+    'outlook.it',
+    'outlook.es',
+    'outlook.be',
+    'outlook.at',
+    'outlook.ie',
+  ]
+    .concat([
+      'hotmail.com',
+      'hotmail.fr',
+      'hotmail.de',
+      'hotmail.it',
+      'hotmail.es',
+      'hotmail.co.uk',
+      'hotmail.be',
+    ])
+    .concat(['live.com', 'live.fr', 'live.de', 'live.it', 'live.co.uk', 'live.nl', 'live.be', 'msn.com'])
+    .map((d) => [d, 'microsoft'] as const),
+]);
+
 /** Which provider sign-in owns a server, so the form can offer it instead of a password. */
 export function oauthFor(imapHost: string): 'google' | 'microsoft' | null {
   const h = imapHost.toLowerCase();
@@ -299,6 +335,12 @@ async function caldavFromSrv(domain: string, ctx: Ctx): Promise<string | null> {
   return `https://${host}${port}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
+/** Microsoft 365 hosts the mailbox when `autodiscover.<domain>` points at Exchange Online, whatever the MX. */
+async function microsoftByAutodiscover(domain: string, ctx: Ctx): Promise<boolean> {
+  const targets = await quiet(ctx.dns.resolveCname?.(`autodiscover.${domain}`) ?? Promise.resolve([]));
+  return targets.some((t) => /(?:^|\.)autodiscover\.outlook\.com\.?$/i.test(t));
+}
+
 async function fromMx(
   domain: string,
   email: string,
@@ -307,10 +349,12 @@ async function fromMx(
   const mx = (await quiet(ctx.dns.resolveMx(domain)))
     .filter((r) => r?.exchange)
     .sort((a, b) => a.priority - b.priority)[0];
-  if (!mx) return null;
-  const exchange = mx.exchange.toLowerCase().replace(/\.+$/, '');
-  const provider = MX_PROVIDERS.find((p) => p.test.test(exchange));
+  const exchange = mx?.exchange.toLowerCase().replace(/\.+$/, '');
+  const provider = exchange ? MX_PROVIDERS.find((p) => p.test.test(exchange)) : undefined;
   if (provider) return { source: 'mx', imap: provider.imap, smtp: provider.smtp, oauth: provider.oauth };
+  if (await microsoftByAutodiscover(domain, ctx).catch(() => false))
+    return { source: 'mx', imap: MICROSOFT_SERVERS.imap, smtp: MICROSOFT_SERVERS.smtp, oauth: 'microsoft' };
+  if (!exchange) return null;
   const base = mxBaseDomain(exchange);
   if (!base || base === domain) return null;
   const found = pickFromConfig(await fetchAutoconfig(`${ISPDB_URL}${base}`, email, ctx), ctx);
@@ -342,6 +386,22 @@ export async function discoverAccountSettings(email: string, ctx: Ctx): Promise<
   if (!who) return null;
   const { domain } = who;
   const own = (url: string) => fetchAutoconfig(url, who.address, ctx).then((c) => pickFromConfig(c, ctx));
+
+  // The best-known domains need no lookup: nothing is requested, so nothing can be slow or fail.
+  const known = KNOWN_DOMAINS.get(domain);
+  if (known) {
+    const p = known === 'google' ? GOOGLE_SERVERS : MICROSOFT_SERVERS;
+    return {
+      source: 'ispdb',
+      domain,
+      imap: p.imap,
+      smtp: p.smtp,
+      username: who.address,
+      smtpUsername: null,
+      oauth: known,
+      caldavUrl: null,
+    };
+  }
 
   // The three documents are requested together and taken in this order.
   const [ispdb, autoconfig, wellknown, srv, caldavSrv] = await Promise.all([

@@ -179,6 +179,38 @@ describe('start', () => {
     expect(res.headers.get('location')).toContain('oauth_error=locked');
   });
 
+  it('hands the typed address to the provider as login_hint when adding an account', async () => {
+    const ctx = build();
+    const { id, cookie } = await session(ctx, ann);
+    const auth = await start(
+      ctx,
+      cookie,
+      'google',
+      `?email=${encodeURIComponent('Ann+tag@gmail.com')}&from=settings`,
+    );
+    expect(auth.searchParams.get('login_hint')).toBe('Ann+tag@gmail.com');
+    const flows = Object.values(
+      ctx.deps.sessions.sessions.get(id)?.data.oauthFlows as Record<string, { accountId: unknown }>,
+    );
+    expect(flows[0]?.accountId).toBeNull();
+  });
+
+  it('ignores an address that is not one, and prefers the repaired account’s own', async () => {
+    const ctx = build();
+    const { cookie } = await session(ctx, ann);
+    for (const q of [
+      '?email=not-an-address',
+      `?email=${encodeURIComponent('a b@x.co')}`,
+      '?email=a@b@c.co',
+    ]) {
+      expect((await start(ctx, cookie, 'google', q)).searchParams.has('login_hint')).toBe(false);
+    }
+    await signIn(ctx, cookie, 'google');
+    const [mine] = await accounts();
+    const auth = await start(ctx, cookie, 'google', `?accountId=${mine.id}&email=other@gmail.com`);
+    expect(auth.searchParams.get('login_hint')).toBe('ann@gmail.com');
+  });
+
   it('refuses to repair an account that is not the user’s, or not of this provider', async () => {
     const ctx = build();
     const { cookie: bobCookie } = await session(ctx, bob);

@@ -122,7 +122,7 @@ test('Réglages > Comptes adds an account with the same detect, test and create 
   await page.getByRole('button', { name: 'Ajouter un compte' }).click();
   const dialog = page.getByRole('dialog', { name: 'Ajouter un compte mail' });
   await dialog.getByRole('textbox', { name: 'Adresse e-mail' }).fill('noe@exemple.ch');
-  await dialog.getByRole('button', { name: 'Détecter les réglages' }).click();
+  await dialog.getByRole('button', { name: 'Continuer' }).click();
   await expect(dialog.getByText(/Réglages de exemple\.ch trouvés/)).toBeVisible();
   await dialog.getByLabel('Mot de passe').fill('wrong');
   await dialog.getByRole('button', { name: 'Tester la connexion' }).click();

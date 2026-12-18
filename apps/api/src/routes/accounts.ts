@@ -496,7 +496,15 @@ export const registerAccountRoutes: RouteModule = (api) => {
         });
         if (!found) return c.json({ error: BAD_ADDRESS }, 400);
         const { caldavFromSrv: _internal, ...answer } = found;
-        return c.json(answer, 200);
+        const provider = answer.oauth ?? 'imap';
+        return c.json(
+          {
+            ...answer,
+            provider,
+            oauthAvailable: provider !== 'imap' && Boolean(deps.oauth?.config[provider]),
+          },
+          200,
+        );
       } catch (err) {
         log.warn({ err }, 'autodiscovery failed');
         return c.json({ error: 'Could not look up the settings for this address' }, 502);

@@ -23,12 +23,16 @@ let next = 1;
 /** Ids of the accounts created through the mock, for `createdMailAccounts`. */
 const created = new Set<string>();
 /** What the mock saw, newest last: tests read the bodies the screen sent. */
+/** Which provider sign-ins the mock server offers (`accounts.autodiscover` says so). Off, as on a fresh install. */
+export const oauthOffered = { google: false, microsoft: false };
 export const accountCalls: { route: string; id?: string; body?: unknown }[] = [];
 
 function seed() {
   next = 1;
   created.clear();
   accountCalls.length = 0;
+  oauthOffered.google = false;
+  oauthOffered.microsoft = false;
   mail = fx.accounts.map((acc) => ({ ...acc, aliases: [...acc.aliases] }));
   const proton = mail[3];
   if (proton) {
@@ -245,6 +249,21 @@ export const accountsHandlers: RequestHandler[] = [
         username: email,
         smtpUsername: null,
         oauth: 'google',
+        provider: 'google',
+        oauthAvailable: oauthOffered.google,
+        caldavUrl: null,
+      };
+    if (domain.includes('outlook'))
+      return {
+        source: 'ispdb',
+        domain,
+        imap: { host: 'outlook.office365.com', port: 993, tls: 'SSL' },
+        smtp: { host: 'smtp.office365.com', port: 587, tls: 'STARTTLS' },
+        username: email,
+        smtpUsername: null,
+        oauth: 'microsoft',
+        provider: 'microsoft',
+        oauthAvailable: oauthOffered.microsoft,
         caldavUrl: null,
       };
     return {
@@ -255,6 +274,8 @@ export const accountsHandlers: RequestHandler[] = [
       username: email,
       smtpUsername: null,
       oauth: null,
+      provider: 'imap',
+      oauthAvailable: false,
       caldavUrl: null,
     };
   }),

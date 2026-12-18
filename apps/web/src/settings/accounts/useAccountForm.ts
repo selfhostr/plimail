@@ -3,12 +3,13 @@
 // draw it.
 import { ApiError, type CallResult, type RouteById, route } from '@plimail/client';
 import type { ConnectionProbe } from '@plimail/contract';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import type { z } from 'zod';
 import { nextFreeColor } from '../../accounts/palette.ts';
 import { api, useAccounts } from '../../app/api.ts';
 import { codeOf, statusOf } from './errors.ts';
+import { navigation, type OAuthProvider, oauthStartHref } from './oauthParams.ts';
 import { a } from './strings.ts';
 
 export type Account = CallResult<RouteById<'accounts.list'>>[number];
@@ -85,7 +86,14 @@ export function useAccountForm(
   account: Account | null,
   onSaved: (account: SavedAccount) => void,
   /** Réglages lets the person add an account whose test failed; the first-run page does not. */
-  { addAnyway = true }: { addAnyway?: boolean } = {},
+  {
+    addAnyway = true,
+    from = 'settings',
+  }: {
+    addAnyway?: boolean;
+    /** Where the provider sends the browser back to once the account is linked. */
+    from?: 'settings' | 'app';
+  } = {},
 ) {
   const qc = useQueryClient();
   const adding = account === null;
@@ -100,6 +108,18 @@ export function useAccountForm(
   };
   const [showServer, setShowServer] = useState(!adding);
   const [discovered, setDiscovered] = useState<Discovered | null>(null);
+  // Adding: the address first, then either the provider's own page or the password form.
+  const [step, setStep] = useState<'address' | 'details'>(adding ? 'address' : 'details');
+  /** The provider whose page the browser is leaving for. */
+  const [redirecting, setRedirecting] = useState<OAuthProvider | null>(null);
+  // Back from the provider's page (the browser restores this one): the form is usable again.
+  useEffect(() => {
+    const back = (e: PageTransitionEvent) => {
+      if (e.persisted) setRedirecting(null);
+    };
+    window.addEventListener('pageshow', back);
+    return () => window.removeEventListener('pageshow', back);
+  }, []);
   const [detectError, setDetectError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
@@ -107,17 +127,18 @@ export function useAccountForm(
   const jmap = draft.protocol === 'jmap';
   const refresh = () => qc.invalidateQueries({ queryKey: ['accounts.list'] });
 
-  const integrations = useQuery({
-    queryKey: ['integrations.status'],
-    queryFn: ({ signal }) => api.call(route('integrations.status'), {}, { signal }),
-    enabled: discovered?.oauth != null,
-  });
-
   const detect = useMutation({
     mutationFn: (email: string) => api.call(route('accounts.autodiscover'), { body: { email } }),
-    onSuccess: (r) => {
+    onSuccess: (r, email) => {
       setDiscovered(r);
       setDetectError(null);
+      // Google and Microsoft: no password, the provider's own sign-in page takes over.
+      if (!jmap && r.oauth && r.oauthAvailable) {
+        setRedirecting(r.oauth);
+        navigation.go(oauthStartHref(r.oauth, { from, email }));
+        return;
+      }
+      setStep('details');
       setDraft((d) => ({
         ...d,
         name: d.name || r.domain,
@@ -133,8 +154,12 @@ export function useAccountForm(
     },
     onError: (err) => {
       setDiscovered(null);
-      setShowServer(true);
       const status = statusOf(err);
+      // A bad address is corrected where it was typed; anything else leaves the servers to type.
+      if (status !== 400) {
+        setShowServer(true);
+        setStep('details');
+      }
       setDetectError(
         status === 429 ? a.form.detectTooMany : status === 400 ? a.form.detectInvalid : a.form.detectFailed,
       );
@@ -307,10 +332,21 @@ export function useAccountForm(
     save.mutate();
   }
 
+  /** The address is a Google or Microsoft one but this server cannot sign it in: a password it is. */
+  const oauthUnavailable = discovered?.oauth && !discovered.oauthAvailable ? discovered.oauth : null;
+  const changeAddress = () => {
+    setDiscovered(null);
+    setStep('address');
+  };
+
   return {
     adding,
     jmap,
     oauth,
+    step,
+    redirecting,
+    oauthUnavailable,
+    changeAddress,
     current,
     draft,
     set,
@@ -329,6 +365,5 @@ export function useAccountForm(
     failedTest,
     submit,
     runTest,
-    integrations,
   };
 }

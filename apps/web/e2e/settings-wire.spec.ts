@@ -51,7 +51,7 @@ for (const theme of themes) {
     await page.getByRole('button', { name: 'Ajouter un compte', exact: true }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('textbox', { name: 'Adresse e-mail' }).fill('marie@exemple.ch');
-    await dialog.getByRole('button', { name: 'Détecter les réglages' }).click();
+    await dialog.getByRole('button', { name: 'Continuer' }).click();
     await expect(dialog.getByText(/Réglages de exemple\.ch trouvés/)).toBeVisible();
     await dialog.getByLabel('Mot de passe').fill('wrong');
     await dialog.getByRole('button', { name: 'Tester la connexion' }).click();

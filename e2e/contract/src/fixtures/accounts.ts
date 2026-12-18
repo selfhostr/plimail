@@ -85,7 +85,20 @@ export default defineFixtures({
     },
   ],
   'accounts.reorder': { body: (ctx) => ({ ids: [ctx.account.id, stored<string>(ctx, 'account2')] }) },
-  'accounts.autodiscover': { skip: 'looks the domain up on the internet (DNS, ISPDB)' },
+  // A domain looked up on the internet (DNS, ISPDB) is skipped; the best-known ones are answered with no lookup.
+  'accounts.autodiscover': [
+    {
+      name: 'gmail.com, known without a lookup',
+      body: { email: 'someone@gmail.com' },
+      expectStatus: 200,
+      legacySkip: 'the answer has `provider` and `oauthAvailable`, new with the single sign-in screen',
+    },
+    {
+      name: 'not an address',
+      body: { email: 'nobody' },
+      expectStatus: 400,
+    },
+  ],
   'accounts.update': [
     { name: 'rename', params: account2, body: { name: 'Lab second, renamed', color: '#10b981' } },
     {

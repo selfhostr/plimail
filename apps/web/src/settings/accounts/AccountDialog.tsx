@@ -9,7 +9,6 @@ import s from './Accounts.module.css';
 import { AliasList } from './aliases.tsx';
 import { DavOfferFields, useDavOffer } from './DavOffer.tsx';
 import { codeText } from './errors.ts';
-import { OAuthButtons, oauthStartHref } from './oauth.tsx';
 import { a } from './strings.ts';
 import {
   type Account,
@@ -97,14 +96,21 @@ function MailAccountDialog({
     discovered,
     detect,
     detectError,
+    step,
+    redirecting,
+    oauthUnavailable,
   } = f;
   const { error, passwordError, setPasswordError, save, base, testRunning, failedTest, submit, runTest } = f;
-  const { integrations } = f;
-  const oauthKind = discovered?.oauth ?? null;
-  const oauthName = oauthKind ? a.mail.oauth(oauthKind) : '';
-  const configured = oauthKind && integrations.data ? integrations.data[oauthKind].configured : false;
-
-  const submitLabel = adding ? (failedTest ? a.form.submitAnyway : a.form.submitAdd) : a.dav.save;
+  // Adding an IMAP account starts with the address alone: the rest of the form follows the lookup.
+  const addressStep = adding && !jmap && step === 'address';
+  const submitLabel = addressStep
+    ? a.form.next
+    : adding
+      ? failedTest
+        ? a.form.submitAnyway
+        : a.form.submitAdd
+      : a.dav.save;
+  const email = draft.email.trim();
 
   return (
     <>
@@ -112,13 +118,13 @@ function MailAccountDialog({
         open
         title={account ? a.form.editTitle(account.name) : a.form.addTitle}
         submitLabel={submitLabel}
-        pending={save.isPending || testRunning}
-        canSubmit={base}
+        pending={save.isPending || testRunning || detect.isPending || redirecting !== null}
+        canSubmit={addressStep ? email !== '' && redirecting === null : base}
         error={error}
-        onSubmit={() => void submit()}
+        onSubmit={() => (addressStep ? detect.mutate(email) : void submit())}
         onClose={onClose}
         extraAction={
-          oauth === null ? (
+          oauth === null && !addressStep ? (
             <TextButton onPress={() => void runTest()} isDisabled={!base || testRunning || save.isPending}>
               {a.form.test}
             </TextButton>
@@ -135,23 +141,27 @@ function MailAccountDialog({
               onChange={(v) => set('protocol', v)}
             />
           )}
-          {adding && !jmap ? (
+          {addressStep ? (
+            <Field
+              label={a.form.email}
+              type="email"
+              value={draft.email}
+              onChange={(v) => set('email', v)}
+              autoComplete="off"
+              autoFocus
+              hint={a.form.addressHint}
+              error={detectError}
+            />
+          ) : adding && !jmap ? (
             <div className={s.inline}>
               <Field
                 label={a.form.email}
-                type="email"
                 value={draft.email}
-                onChange={(v) => set('email', v)}
-                autoComplete="off"
-                autoFocus
+                onChange={() => {}}
+                isDisabled
                 error={detectError}
               />
-              <TextButton
-                onPress={() => detect.mutate(draft.email.trim())}
-                isDisabled={draft.email.trim() === '' || detect.isPending}
-              >
-                {detect.isPending ? a.form.detecting : a.form.detect}
-              </TextButton>
+              <TextButton onPress={f.changeAddress}>{a.form.changeAddress}</TextButton>
             </div>
           ) : adding ? (
             <Field
@@ -175,95 +185,99 @@ function MailAccountDialog({
               autoComplete="off"
             />
           )}
-          {discovered && !jmap && (
+          {redirecting && (
+            <p role="status" className={s.hintBox}>
+              {a.form.redirecting(a.mail.oauth(redirecting))}
+            </p>
+          )}
+          {!addressStep && discovered && !jmap && !redirecting && (
             <p role="status" className={s.hintBox}>
               {a.form.detected(a.form.sources[discovered.source] ?? discovered.source, discovered.domain)}
             </p>
           )}
-          {adding && !jmap && <ProviderHelp email={draft.email} />}
-          {adding && !jmap && !oauthKind && <OAuthButtons from="settings" />}
-          {oauthKind && !jmap && (
-            <OauthChoice
-              kind={oauthKind}
-              name={oauthName}
-              loading={integrations.isPending}
-              configured={configured}
-              from="settings"
-            />
+          {oauthUnavailable && !addressStep && (
+            <p role="status" className={s.hintBox}>
+              {a.form.oauthUnavailable(a.mail.oauth(oauthUnavailable))}
+            </p>
           )}
-          <div className={s.half}>
-            <Field
-              label={a.form.name}
-              value={draft.name}
-              onChange={(v) => set('name', v)}
-              autoComplete="off"
-            />
-            <Field
-              label={a.form.senderName}
-              value={draft.senderName}
-              onChange={(v) => set('senderName', v)}
-              hint={a.form.senderHint}
-            />
-          </div>
-          {adding && jmap && (
-            <Segmented
-              legend={a.form.jmapAuth}
-              value={draft.useToken ? 'token' : 'password'}
-              options={jmapAuthOptions}
-              onChange={(v) => set('useToken', v === 'token')}
-            />
+          {adding && !jmap && !addressStep && <ProviderHelp email={draft.email} />}
+          {!addressStep && (
+            <>
+              <div className={s.half}>
+                <Field
+                  label={a.form.name}
+                  value={draft.name}
+                  onChange={(v) => set('name', v)}
+                  autoComplete="off"
+                />
+                <Field
+                  label={a.form.senderName}
+                  value={draft.senderName}
+                  onChange={(v) => set('senderName', v)}
+                  hint={a.form.senderHint}
+                />
+              </div>
+              {adding && jmap && (
+                <Segmented
+                  legend={a.form.jmapAuth}
+                  value={draft.useToken ? 'token' : 'password'}
+                  options={jmapAuthOptions}
+                  onChange={(v) => set('useToken', v === 'token')}
+                />
+              )}
+              {jmap && adding && !draft.useToken && (
+                <Field
+                  label={a.form.user}
+                  value={draft.user}
+                  onChange={(v) => set('user', v)}
+                  autoComplete="off"
+                  placeholder={draft.email}
+                />
+              )}
+              {jmap && draft.useToken && (
+                <Field
+                  label={a.form.jmapToken}
+                  type="password"
+                  value={draft.jmapToken}
+                  onChange={(v) => set('jmapToken', v)}
+                  hint={a.form.jmapTokenHint}
+                  autoComplete="off"
+                />
+              )}
+              {!oauth && !(jmap && draft.useToken) && (
+                <Field
+                  label={a.form.password}
+                  type="password"
+                  value={draft.password}
+                  onChange={(v) => {
+                    set('password', v);
+                    setPasswordError(null);
+                  }}
+                  autoComplete="new-password"
+                  hint={adding ? undefined : a.form.passwordKeep}
+                  error={passwordError}
+                />
+              )}
+              <div className={s.fieldGroup}>
+                <span className={s.fieldLabel}>{a.form.color}</span>
+                <ColorPicker value={draft.color} onChange={(c) => set('color', c)} />
+              </div>
+              {!adding && (
+                <Check label={a.form.unified} checked={draft.unified} onChange={(v) => set('unified', v)} />
+              )}
+              {!jmap && (
+                <TextButton
+                  className={s.start}
+                  onPress={() => setShowServer((v) => !v)}
+                  aria-expanded={showServer}
+                >
+                  {showServer ? a.form.serverHide : a.form.serverShow}
+                </TextButton>
+              )}
+              {!jmap && showServer && <ServerFields draft={draft} set={set} locked={oauth !== null} />}
+              {!adding && account && <AliasList accountId={account.id} />}
+            </>
           )}
-          {jmap && adding && !draft.useToken && (
-            <Field
-              label={a.form.user}
-              value={draft.user}
-              onChange={(v) => set('user', v)}
-              autoComplete="off"
-              placeholder={draft.email}
-            />
-          )}
-          {jmap && draft.useToken && (
-            <Field
-              label={a.form.jmapToken}
-              type="password"
-              value={draft.jmapToken}
-              onChange={(v) => set('jmapToken', v)}
-              hint={a.form.jmapTokenHint}
-              autoComplete="off"
-            />
-          )}
-          {!oauth && !(jmap && draft.useToken) && (
-            <Field
-              label={a.form.password}
-              type="password"
-              value={draft.password}
-              onChange={(v) => {
-                set('password', v);
-                setPasswordError(null);
-              }}
-              autoComplete="new-password"
-              hint={adding ? undefined : a.form.passwordKeep}
-              error={passwordError}
-            />
-          )}
-          <div className={s.fieldGroup}>
-            <span className={s.fieldLabel}>{a.form.color}</span>
-            <ColorPicker value={draft.color} onChange={(c) => set('color', c)} />
-          </div>
-          {!adding && (
-            <Check label={a.form.unified} checked={draft.unified} onChange={(v) => set('unified', v)} />
-          )}
-          {!jmap && (
-            <TextButton
-              className={s.start}
-              onPress={() => setShowServer((v) => !v)}
-              aria-expanded={showServer}
-            >
-              {showServer ? a.form.serverHide : a.form.serverShow}
-            </TextButton>
-          )}
-          {!jmap && showServer && <ServerFields draft={draft} set={set} locked={oauth !== null} />}
-          {!adding && account && <AliasList accountId={account.id} />}
         </>
       </FormDialog>
     </>
@@ -313,35 +327,6 @@ function TestResult({ test }: { test: Test }) {
   return (
     <div role="status" className={s.fieldGroup} aria-label={a.test.title}>
       <Status tone={test.state === 'running' ? 'busy' : 'bad'}>{text}</Status>
-    </div>
-  );
-}
-
-export function OauthChoice({
-  kind,
-  name,
-  loading,
-  configured,
-  from,
-}: {
-  kind: 'google' | 'microsoft';
-  name: string;
-  loading: boolean;
-  configured: boolean;
-  from: 'settings' | 'app';
-}) {
-  return (
-    <div className={s.fieldGroup}>
-      <span className={s.fieldLabel}>{a.form.oauthTitle}</span>
-      {/* Not offered by this server: no button, only the way around it. */}
-      {configured && (
-        <a className={`${kit.textBtn} ${s.linkBtn}`} href={oauthStartHref(kind, { from })}>
-          {a.form.oauthButton(name)}
-        </a>
-      )}
-      <p className={s.hintBox}>
-        {loading ? a.form.oauthLoading : configured ? a.form.oauthHint(name) : a.form.oauthOff(name)}
-      </p>
     </div>
   );
 }

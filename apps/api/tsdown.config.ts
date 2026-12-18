@@ -16,5 +16,10 @@ export default defineConfig({
   minify: true,
   clean: true,
   // The base schema of a fresh install (src/baseline.ts), read next to server.mjs at startup.
-  copy: [{ from: '../../packages/core/test/schema.sql', to: 'dist', rename: 'baseline.sql' }],
+  copy: [
+    { from: '../../packages/core/test/schema.sql', to: 'dist', rename: 'baseline.sql' },
+    // The WebAssembly runtime of the semantic search, loaded at run time from dist/ort (src/semantic/embedder.ts).
+    { from: 'node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm', to: 'dist/ort' },
+    { from: 'node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs', to: 'dist/ort' },
+  ],
 });

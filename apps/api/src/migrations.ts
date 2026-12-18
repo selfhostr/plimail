@@ -1136,6 +1136,34 @@ const APP_MIGRATIONS: Migration[] = [
       'CREATE INDEX IF NOT EXISTS idx_message_embeddings_account ON message_embeddings (account_id, model)',
     ],
   },
+  {
+    // specs/api/chat-voice.md: what makes a chat file a voice note (its length and waveform) and the background
+    // transcription of it, with the summary once someone asked for one. New table only (0074 and 0077 are
+    // untouched; the old backend ignores it). A row goes with its file (ON DELETE CASCADE: an unsent file swept
+    // after 24 hours, a deleted message, a deleted conversation) and carries the file's org and conversation,
+    // held by the composite foreign key to chat_conversations. `updated_at` dates `pending`, so a job lost with
+    // its process is reported failed after ten minutes instead of pending forever.
+    name: '0083_chat_voice_notes',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS chat_voice_notes (
+        attachment_id    UUID PRIMARY KEY REFERENCES chat_attachments(id) ON DELETE CASCADE,
+        org_id           UUID NOT NULL,
+        conversation_id  UUID NOT NULL,
+        duration_ms      INTEGER NOT NULL CHECK (duration_ms BETWEEN 1 AND 300000),
+        waveform         SMALLINT[] NOT NULL CHECK (cardinality(waveform) BETWEEN 1 AND 64),
+        status           TEXT NOT NULL DEFAULT 'pending'
+                         CHECK (status IN ('pending', 'done', 'failed', 'unavailable')),
+        transcript       TEXT,
+        language         TEXT,
+        words            INTEGER NOT NULL DEFAULT 0 CHECK (words >= 0),
+        summary          TEXT,
+        created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        FOREIGN KEY (conversation_id, org_id) REFERENCES chat_conversations(id, org_id) ON DELETE CASCADE
+      )`,
+      'CREATE INDEX IF NOT EXISTS chat_voice_notes_conversation_idx ON chat_voice_notes (org_id, conversation_id)',
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

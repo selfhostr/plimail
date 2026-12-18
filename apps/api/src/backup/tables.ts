@@ -856,6 +856,7 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   chat_attachments: CHAT_V1,
   chat_reactions: CHAT_V1,
   chat_message_edits: CHAT_V1,
+  chat_voice_notes: CHAT_V1,
   ai_codex_credentials: AI_REMOVED,
   ai_codex_device_flows: AI_REMOVED,
   user_ai_settings: AI_REMOVED,

@@ -6,6 +6,7 @@ import { fakeClient } from '../actions/fakeClient.ts';
 import { LOCAL_WINS_WINDOW_MS } from '../actions/index.ts';
 import type { BodyRef, BodyService } from '../body/index.ts';
 import { BodyUidValidityError } from '../body/index.ts';
+import type { BodyIndexer } from '../body/indexer.ts';
 import type { InboxReader } from '../conn/staleness.ts';
 import type { ConnEvent, ConnHealth, CredentialsProvider, TickHandler } from '../conn/types.ts';
 import { type WsEvent, ws } from '../events/index.ts';
@@ -1768,13 +1769,82 @@ describe('ImapMailEngine body index', () => {
     expect(t.engine.bodyIndexProgress('a')).toBeUndefined();
   });
 
-  it('leaves a poll-only account out', async () => {
+  it('gives a poll-only account no queue: its bodies are filled on each poll, on the poll connection, last', async () => {
     const { infos, logger } = logged();
-    const t = setup({ logger, bodyIndex: true });
-    t.healthOf.set('a', health({ mode: 'poll-only' }));
+    const statusStore: StatusStore = {
+      listSelectable: async () => [],
+      nextRevision: async () => '1',
+      recordSample: async () => true,
+      recordError: async () => {},
+      checkpoint: async () => true,
+    };
+    const t = setup({ logger, bodyIndex: true, statusStore });
+    t.healthOf.set('a', health({ mode: 'poll-only', idling: false }));
     await t.engine.start('a');
     expect(t.engine.bodyIndexProgress('a')).toBeUndefined();
-    expect(infos).toContain('body index skipped: the account is poll-only');
+    expect(infos).not.toContain('body index started');
+    const indexer = (t.engine as unknown as { bodyIndexer: BodyIndexer }).bodyIndexer;
+    const passes: Array<{ syncsBefore: number; maxMs: number | undefined; on: unknown }> = [];
+    vi.spyOn(indexer, 'runOn').mockImplementation(async (_id, using, budget) => {
+      passes.push({
+        syncsBefore: t.syncs.length,
+        maxMs: budget?.maxMs,
+        on: await using('a', async (c) => c),
+      });
+      return 0;
+    });
+    const tickClient = Object.assign(fakeClient({ folders: {} }).client, { usable: true });
+    await (t.engine as unknown as { tick: TickHandler }).tick({
+      accountId: 'a',
+      client: tickClient,
+      reason: 'poll',
+      mode: 'poll-only',
+    });
+    expect(passes).toHaveLength(1);
+    // after the poll's sync work, on its own connection, inside the poll's wall clock
+    expect(passes[0]?.syncsBefore).toBe(t.syncs.length);
+    expect(passes[0]?.on).toBe(tickClient);
+    expect(passes[0]?.maxMs).toBeLessThanOrEqual(indexer.pollMs);
+    expect(passes[0]?.maxMs).toBeGreaterThan(0);
+    // a connection that broke during the poll gets no pass
+    Object.assign(tickClient, { usable: false });
+    await (t.engine as unknown as { tick: TickHandler }).tick({
+      accountId: 'a',
+      client: tickClient,
+      reason: 'poll',
+      mode: 'poll-only',
+    });
+    expect(passes).toHaveLength(1);
+    await t.engine.shutdown();
+  });
+
+  it('stops the queue of an account that went poll-only at its first poll, and starts it again on reconnect', async () => {
+    const statusStore: StatusStore = {
+      listSelectable: async () => [],
+      nextRevision: async () => '1',
+      recordSample: async () => true,
+      recordError: async () => {},
+      checkpoint: async () => true,
+    };
+    const t = setup({ bodyIndex: true, statusStore });
+    await t.engine.start('a');
+    const indexer = (t.engine as unknown as { bodyIndexer: BodyIndexer }).bodyIndexer;
+    expect(indexer.queued('a')).toBe(true);
+    vi.spyOn(indexer, 'runOn').mockResolvedValue(0);
+    t.healthOf.set('a', health({ mode: 'poll-only', idling: false }));
+    const tick = (t.engine as unknown as { tick: TickHandler }).tick;
+    const polled = Object.assign(fakeClient({ folders: {} }).client, { usable: true });
+    await tick({ accountId: 'a', client: polled, reason: 'poll', mode: 'poll-only' });
+    expect(indexer.queued('a')).toBe(false);
+    expect(indexer.runOn).toHaveBeenCalledOnce();
+    t.healthOf.set('a', health());
+    await tick({
+      accountId: 'a',
+      client: fakeClient({ folders: {} }).client,
+      reason: 'initial',
+      mode: 'persistent',
+    });
+    expect(indexer.queued('a')).toBe(true);
     await t.engine.shutdown();
   });
 

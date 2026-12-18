@@ -106,7 +106,9 @@ describe('IMAP_SYNC_INTERVAL_FLOOR_SECONDS', () => {
 
 describe('bodyIndexOption', () => {
   it('is on by default with the default pace and size cap', () => {
-    expect(bodyIndexOption({})).toEqual({ bodyIndex: { paceMs: 2000, maxBytes: 2 * 1024 * 1024 } });
+    expect(bodyIndexOption({})).toEqual({
+      bodyIndex: { paceMs: 2000, maxBytes: 2 * 1024 * 1024, pollBodies: 10, pollMs: 15_000 },
+    });
   });
 
   it('is off for 0, false, no or off', () => {
@@ -117,12 +119,24 @@ describe('bodyIndexOption', () => {
   it('reads the pace and the cap, keeps a floor, and ignores a value that is not a whole number', () => {
     expect(
       bodyIndexOption({ PLIMAIL_BODY_INDEX_PACE_MS: '500', PLIMAIL_BODY_INDEX_MAX_BYTES: '1048576' }),
-    ).toEqual({ bodyIndex: { paceMs: 500, maxBytes: 1048576 } });
-    expect(bodyIndexOption({ PLIMAIL_BODY_INDEX_PACE_MS: '5', PLIMAIL_BODY_INDEX_MAX_BYTES: '10' })).toEqual({
+    ).toMatchObject({ bodyIndex: { paceMs: 500, maxBytes: 1048576 } });
+    expect(
+      bodyIndexOption({ PLIMAIL_BODY_INDEX_PACE_MS: '5', PLIMAIL_BODY_INDEX_MAX_BYTES: '10' }),
+    ).toMatchObject({
       bodyIndex: { paceMs: 200, maxBytes: 65536 },
     });
     expect(
       bodyIndexOption({ PLIMAIL_BODY_INDEX_PACE_MS: 'fast', PLIMAIL_BODY_INDEX_MAX_BYTES: '1.5' }),
-    ).toEqual({ bodyIndex: { paceMs: 2000, maxBytes: 2 * 1024 * 1024 } });
+    ).toMatchObject({ bodyIndex: { paceMs: 2000, maxBytes: 2 * 1024 * 1024 } });
+  });
+
+  it('reads the per-poll budget of poll-only accounts, kept inside the poll', () => {
+    expect(bodyIndexOption({}).bodyIndex).toMatchObject({ pollBodies: 10, pollMs: 15_000 });
+    expect(
+      bodyIndexOption({ PLIMAIL_BODY_INDEX_POLL_BODIES: '0', PLIMAIL_BODY_INDEX_POLL_MS: '90000' }).bodyIndex,
+    ).toMatchObject({ pollBodies: 0, pollMs: 30_000 });
+    expect(
+      bodyIndexOption({ PLIMAIL_BODY_INDEX_POLL_BODIES: '500', PLIMAIL_BODY_INDEX_POLL_MS: '10' }).bodyIndex,
+    ).toMatchObject({ pollBodies: 100, pollMs: 1000 });
   });
 });

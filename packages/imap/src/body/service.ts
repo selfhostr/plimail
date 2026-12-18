@@ -140,8 +140,16 @@ export function createBodyService(deps: BodyServiceDeps) {
     });
   };
 
-  /** One attempt, then at most one more over a fresh login when the failure looks like a dropped connection. */
-  async function downloadWithRetry(ref: BodyRef, background: boolean): Promise<ServerBody | null> {
+  /**
+   * One attempt, then at most one more over a fresh login when the failure looks like a dropped connection.
+   * `using`: that connection only (a poll-only account's poll, rule 20): no retry, which would be a login.
+   */
+  async function downloadWithRetry(
+    ref: BodyRef,
+    background: boolean,
+    using?: WithClient,
+  ): Promise<ServerBody | null> {
+    if (using) return download(ref, using);
     const path = background ? paths.background : paths.user;
     try {
       return await download(ref, path.pooled);
@@ -178,18 +186,22 @@ export function createBodyService(deps: BodyServiceDeps) {
    * The body of one message: the stored one when it is there and settled, else downloaded, sanitized once,
    * stored and returned. `background` fetches (prefetch, hover) do not count as user activity and take the
    * low-priority connection path. Concurrent calls for one row share a single fetch and its outcome, error
-   * included: two downloads would race to store, and the loser's guard would refuse its write.
+   * included: two downloads would race to store, and the loser's guard would refuse its write. `using` runs
+   * the download on that connection only (the body indexer on a poll's own connection).
    */
-  function fetchBody(ref: BodyRef, opts: { background?: boolean } = {}): Promise<ServedBody> {
+  function fetchBody(
+    ref: BodyRef,
+    opts: { background?: boolean; using?: WithClient } = {},
+  ): Promise<ServedBody> {
     if (!opts.background) lastUserActivity = Date.now();
     const running = inflight.get(ref.id);
     if (running) return running;
-    const run = loadBody(ref, opts.background === true).finally(() => inflight.delete(ref.id));
+    const run = loadBody(ref, opts.background === true, opts.using).finally(() => inflight.delete(ref.id));
     inflight.set(ref.id, run);
     return run;
   }
 
-  async function loadBody(ref: BodyRef, background: boolean): Promise<ServedBody> {
+  async function loadBody(ref: BodyRef, background: boolean, using?: WithClient): Promise<ServedBody> {
     const stored = await getStoredBody(db, ref.id);
     if (
       stored &&
@@ -200,7 +212,7 @@ export function createBodyService(deps: BodyServiceDeps) {
       return present(stored);
     }
 
-    const fetched = await downloadWithRetry(ref, background);
+    const fetched = await downloadWithRetry(ref, background, using);
     const guard: BodyGuard | undefined = stored
       ? { html: stored.html, text: stored.text, uid: ref.uid, folder: ref.folder }
       : undefined;

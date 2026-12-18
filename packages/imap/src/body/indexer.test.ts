@@ -33,6 +33,8 @@ type Opts = {
   measure?: BodyIndexerDeps['measure'];
   isRefusal?: (err: unknown) => boolean;
   tuning?: BodyIndexerDeps['tuning'];
+  /** How long one body fetch takes on the clock. */
+  fetchMs?: number;
 };
 
 /**
@@ -47,6 +49,7 @@ function harness(o: Opts = {}) {
   const sleeps: number[] = [];
   const seen: BodyIndexProgress[] = [];
   const stops: Promise<void>[] = [];
+  const measured: Array<{ folder: string; uids: number[]; using: unknown }> = [];
   let clock = 1_000_000;
   const log = { info: vi.fn(), warn: vi.fn(), debug: vi.fn() };
   const counts = async (id: string): Promise<BodyIndexCounts> => {
@@ -66,6 +69,7 @@ function harness(o: Opts = {}) {
     bodies: {
       fetchBody: (async (r: BodyRef, opts: unknown) => {
         fetched.push([r.id, opts]);
+        clock += o.fetchMs ?? 0;
         const out = o.fetchBody ? await o.fetchBody(r) : BODY;
         filled.add(r.id);
         return out;
@@ -93,7 +97,8 @@ function harness(o: Opts = {}) {
         .slice(0, limit),
     measure:
       o.measure ??
-      (async (id, folder, uids) => {
+      (async (id, folder, uids, using) => {
+        measured.push({ folder, uids, using });
         const m = new Map<number, number>();
         for (const uid of uids) {
           const size = o.sizes ? o.sizes(id, folder, uid) : 1000;
@@ -114,7 +119,7 @@ function harness(o: Opts = {}) {
     await vi.waitFor(() => expect(stops.length).toBeGreaterThanOrEqual(ids.length), { timeout: 5000 });
     await Promise.all(stops);
   };
-  return { indexer, run, fetched, skipped, filled, sleeps, seen, log, clock: () => clock };
+  return { indexer, run, fetched, skipped, filled, sleeps, seen, log, measured, clock: () => clock };
 }
 
 describe('BodyIndexer', () => {
@@ -243,6 +248,108 @@ describe('BodyIndexer', () => {
       expect.objectContaining({ accountId: 'a', state: expect.any(String), total: 5 }),
       'body index progress',
     );
+  });
+});
+
+describe('BodyIndexer during the polls of a poll-only account', () => {
+  const tick = (async () => {
+    throw new Error('the harness fetches nothing');
+  }) as never;
+
+  it('fills at most the per-poll count, newest first, on the poll connection only, and resumes at the next poll', async () => {
+    const rows = { a: Array.from({ length: 25 }, (_, i) => ref('a', i + 1)) };
+    const h = harness({ rows });
+    expect(await h.indexer.runOn('a', tick)).toBe(10);
+    expect(h.fetched.map(([id]) => id)).toEqual(rows.a.slice(0, 10).map((r) => r.id));
+    for (const [, opts] of h.fetched) expect(opts).toEqual({ background: true, using: tick });
+    for (const m of h.measured) expect(m.using).toBe(tick);
+    // no pace, no queue: the poll's connection is its own
+    expect(h.sleeps).toEqual([]);
+    expect(h.indexer.queued('a')).toBe(false);
+    expect(h.indexer.progress('a')).toEqual({ state: 'running', total: 25, filled: 10, skipped: 0 });
+    expect(await h.indexer.runOn('a', tick)).toBe(10);
+    expect(await h.indexer.runOn('a', tick)).toBe(5);
+    expect(h.indexer.progress('a')).toEqual({ state: 'done', total: 25, filled: 25, skipped: 0 });
+    expect(await h.indexer.runOn('a', tick)).toBe(0);
+  });
+
+  it('takes the same caps and skips as the queue', async () => {
+    const h = harness({
+      rows: { a: [1, 2, 3, 4].map((n) => ref('a', n)) },
+      sizes: (_a, _f, uid) => (uid === 2 ? undefined : uid === 3 ? 10 * 1024 * 1024 : 1000),
+      fetchBody: async (r) => (r.uid === 4 ? { html: null, text: null, attachments: [] } : BODY),
+    });
+    expect(await h.indexer.runOn('a', tick)).toBe(1);
+    expect([...h.skipped]).toEqual([
+      ['a-m2', 'gone'],
+      ['a-m3', 'too_big'],
+      ['a-m4', 'empty'],
+    ]);
+  });
+
+  it('stops at its time budget, and takes its budget from the tuning', async () => {
+    const h = harness({ rows: { a: Array.from({ length: 30 }, (_, i) => ref('a', i + 1)) }, fetchMs: 2_000 });
+    // 2 s per body: 7 end inside the 15 s default; the 8th, still running at the end, is the connection's
+    expect(await h.indexer.runOn('a', tick)).toBe(7);
+    expect(await h.indexer.runOn('a', tick, { maxMs: 4_000 })).toBe(1);
+    const t = harness({ rows: { a: [1, 2, 3, 4].map((n) => ref('a', n)) }, tuning: { pollBodies: 3 } });
+    expect(await t.indexer.runOn('a', tick)).toBe(3);
+    const off = harness({ tuning: { pollBodies: 0 } });
+    expect(await off.indexer.runOn('a', tick)).toBe(0);
+    expect(off.fetched).toEqual([]);
+  });
+
+  it('ends the pass at a refusal, and leaves a message out after repeated failures across polls', async () => {
+    const refused = new Error('too many connections');
+    const r = harness({
+      rows: { a: [1, 2].map((n) => ref('a', n)) },
+      fetchBody: async () => {
+        throw refused;
+      },
+      isRefusal: (e) => e === refused,
+    });
+    expect(await r.indexer.runOn('a', tick)).toBe(0);
+    expect(r.fetched).toHaveLength(1);
+    expect(r.skipped.size).toBe(0);
+    const f = harness({
+      rows: { a: [ref('a', 1)] },
+      fetchBody: async () => {
+        throw new Error('broken message');
+      },
+    });
+    for (let i = 0; i < BODY_INDEX_MAX_ATTEMPTS; i++) await f.indexer.runOn('a', tick);
+    expect([...f.skipped]).toEqual([['a-m1', 'failed']]);
+  });
+
+  it('ends the pass at a dead poll connection without counting it against the messages', async () => {
+    let usable = true;
+    const h = harness({
+      rows: { a: [1, 2, 3].map((n) => ref('a', n)) },
+      fetchBody: async () => {
+        usable = false;
+        throw new Error('Connection not available');
+      },
+    });
+    for (let i = 0; i < BODY_INDEX_MAX_ATTEMPTS + 1; i++) {
+      usable = true;
+      expect(await h.indexer.runOn('a', tick, { alive: () => usable })).toBe(0);
+    }
+    expect(h.fetched).toHaveLength(BODY_INDEX_MAX_ATTEMPTS + 1);
+    expect(h.skipped.size).toBe(0);
+  });
+
+  it('does nothing for an account with a queue, and forgets the polls when stopped', async () => {
+    const h = harness({ rows: { a: [ref('a', 1)], b: [ref('b', 1)] }, syncBusy: () => true });
+    h.indexer.start('a');
+    expect(h.indexer.queued('a')).toBe(true);
+    expect(await h.indexer.runOn('a', tick)).toBe(0);
+    await h.indexer.stop('a');
+    expect(await h.indexer.runOn('b', tick)).toBe(1);
+    expect(h.indexer.progress('b')).toMatchObject({ state: 'done', filled: 1 });
+    await h.indexer.stop('b', true);
+    expect(h.indexer.progress('b')).toBeDefined();
+    await h.indexer.stop('b');
+    expect(h.indexer.progress('b')).toBeUndefined();
   });
 });
 

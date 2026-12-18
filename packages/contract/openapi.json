@@ -37198,6 +37198,9 @@
           },
           "bodyIndex": {
             "$ref": "#/components/schemas/BodyIndexProgress"
+          },
+          "statusFreshness": {
+            "$ref": "#/components/schemas/StatusFreshness"
           }
         },
         "required": [
@@ -51401,6 +51404,46 @@
         },
         "required": [
           "scopes"
+        ]
+      },
+      "StatusFreshness": {
+        "type": "object",
+        "properties": {
+          "folders": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "stale": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "neverObserved": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "oldestAgeMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "boundMs": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "folders",
+          "stale",
+          "neverObserved",
+          "oldestAgeMs",
+          "boundMs"
         ]
       },
       "StoredCategory": {

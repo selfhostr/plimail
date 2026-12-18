@@ -29,6 +29,33 @@ describe('system contract', () => {
     expect(HealthBody.safeParse({ status: 'ok', accounts: [odd] }).success).toBe(false);
   });
 
+  it('accepts an account with or without its STATUS freshness, and refuses a negative count', () => {
+    const account = {
+      accountId: 'a',
+      connected: true,
+      idling: true,
+      mode: 'idle',
+      lastSyncAt: null,
+      lastError: null,
+    };
+    const statusFreshness = {
+      folders: 24,
+      stale: 2,
+      neverObserved: 1,
+      oldestAgeMs: 912_000,
+      boundMs: 600_000,
+    };
+    expect(HealthBody.safeParse({ status: 'ok', accounts: [{ ...account, statusFreshness }] }).success).toBe(
+      true,
+    );
+    const none = { ...statusFreshness, folders: 0, stale: 0, neverObserved: 0, oldestAgeMs: null };
+    expect(
+      HealthBody.safeParse({ status: 'ok', accounts: [{ ...account, statusFreshness: none }] }).success,
+    ).toBe(true);
+    const odd = { ...account, statusFreshness: { ...statusFreshness, stale: -1 } };
+    expect(HealthBody.safeParse({ status: 'ok', accounts: [odd] }).success).toBe(false);
+  });
+
   it('accepts the enabled and disabled update answers', () => {
     const enabled = {
       current: '0.1.0',

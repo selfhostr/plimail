@@ -641,7 +641,7 @@ export function registerAuthQrRoutes(api: Api): void {
         req = open;
       }
     }
-    if (!req || req.status !== 'scanned') return c.json({ error: LOGIN_NOT_FOUND }, 404);
+    if (req?.status !== 'scanned') return c.json({ error: LOGIN_NOT_FOUND }, 404);
     const pin = await deps.db
       .selectFrom('users')
       .select('lock_pin_hash')

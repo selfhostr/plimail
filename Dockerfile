@@ -59,6 +59,27 @@ EXPOSE 3001
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s CMD wget -qO- http://127.0.0.1:3001/health >/dev/null || exit 1
 CMD ["node", "--disable-warning=ExperimentalWarning", "relay.mjs"]
 
+# The model of the search by meaning (specs/search-semantic.md#model): multilingual-e5-small, int8 ONNX export
+# by Xenova of intfloat/multilingual-e5-small (MIT). Fetched here, at build time, from a pinned revision and
+# checked by sha256, so the running instance never downloads anything.
+FROM ${ALPINE_IMAGE} AS model
+ARG E5_REV=761b726dd34fb83930e26aab4e9ac3899aa1fa78
+# hadolint ignore=DL3018
+RUN apk add --no-cache curl \
+ && mkdir -p /model/onnx \
+ && B=https://huggingface.co/Xenova/multilingual-e5-small/resolve/${E5_REV} \
+ && curl -fsSL --retry 3 -o /model/onnx/model_quantized.onnx $B/onnx/model_quantized.onnx \
+ && curl -fsSL --retry 3 -o /model/tokenizer.json $B/tokenizer.json \
+ && curl -fsSL --retry 3 -o /model/tokenizer_config.json $B/tokenizer_config.json \
+ && cd /model \
+ && printf '%s  %s\n' \
+    f80102d3f2a1229f387d3c81909990d8945513e347b0eab049f7de3c6f98c193 onnx/model_quantized.onnx \
+    0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39 tokenizer.json \
+    a1d6bc8734a6f635dc158508bef000f8e2e5a759c7d92f984b2c86e5ff53425b tokenizer_config.json \
+  | sha256sum -c - \
+ && printf '%s\n' 'multilingual-e5-small (int8 ONNX), MIT licence, (c) intfloat.' \
+    "Source: https://huggingface.co/Xenova/multilingual-e5-small revision ${E5_REV}" > NOTICE
+
 FROM ${NODE_IMAGE} AS node
 
 # The runtime is Alpine with the node binary and nothing else of the node image: no npm, yarn or corepack,
@@ -77,6 +98,9 @@ WORKDIR /app
 COPY --from=web-build /repo/apps/web/dist ./public
 COPY --from=build /repo/apps/api/dist/*.mjs ./dist/
 COPY --from=build /repo/apps/api/dist/baseline.sql ./dist/
+# WebAssembly runtime and model of the search by meaning (apps/api/tsdown.config.ts, src/semantic/embedder.ts)
+COPY --from=build /repo/apps/api/dist/ort ./dist/ort
+COPY --from=model /model ./models/multilingual-e5-small
 COPY --from=build /repo/THIRD_PARTY_LICENSES ./
 COPY LICENSE ./
 # Read-only at run time: the code is root's and the process writes nothing to disk, so `read_only: true` works.

@@ -212,6 +212,9 @@ importers:
       '@hono/node-server':
         specifier: ^2.1.11
         version: 2.1.11(hono@4.13.23)
+      '@huggingface/tokenizers':
+        specifier: 0.2.0
+        version: 0.2.0
       '@plimail/calendar':
         specifier: workspace:*
         version: link:../../packages/calendar
@@ -266,6 +269,9 @@ importers:
       nodemailer:
         specifier: ^10.6.2
         version: 10.6.2
+      onnxruntime-web:
+        specifier: 1.21.0
+        version: 1.21.0
       openpgp:
         specifier: ^6.3.2
         version: 6.3.3
@@ -326,7 +332,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
 
   apps/push-relay:
     dependencies:
@@ -351,7 +357,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
 
   apps/web:
     dependencies:
@@ -524,7 +530,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
 
   e2e/contract:
     dependencies:
@@ -552,7 +558,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
 
   e2e/diff:
     dependencies:
@@ -574,7 +580,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
 
   e2e/har:
     devDependencies:
@@ -592,7 +598,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
 
   lab:
     dependencies:
@@ -620,7 +626,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
 
   lab/soak:
     dependencies:
@@ -651,7 +657,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
 
   packages/calendar:
     dependencies:
@@ -679,7 +685,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
 
   packages/carddav:
     dependencies:
@@ -695,7 +701,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
 
   packages/client:
     dependencies:
@@ -735,7 +741,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
       ws:
         specifier: ^8.23.1
         version: 8.23.1
@@ -754,7 +760,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
       zod-openapi:
         specifier: ^6.0.3
         version: 6.0.3(zod@4.6.7)
@@ -791,7 +797,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
 
   packages/imap:
     dependencies:
@@ -828,7 +834,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
 
   packages/jmap:
     dependencies:
@@ -859,7 +865,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
 
   packages/mime:
     dependencies:
@@ -899,7 +905,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
 
   packages/push:
     dependencies:
@@ -936,7 +942,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
 
   packages/sieve:
     dependencies:
@@ -958,7 +964,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
 
   packages/smtp:
     dependencies:
@@ -998,7 +1004,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
 
   packages/tasks:
     dependencies:
@@ -1020,7 +1026,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
 
   packages/tokens:
     devDependencies:
@@ -1032,7 +1038,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
 
   packages/ui:
     dependencies:
@@ -1060,7 +1066,7 @@ importers:
         version: 19.3.0(@types/react@19.3.3)
       jsdom:
         specifier: ^31.0.1
-        version: 31.0.1(@noble/hashes@2.4.0)
+        version: 31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -1072,7 +1078,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
+        version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
 
 packages:
 
@@ -1255,6 +1261,9 @@ packages:
     engines: {node: '>=20'}
     peerDependencies:
       hono: ^4 || ^5.0.0-0
+
+  '@huggingface/tokenizers@0.2.0':
+    resolution: {integrity: sha512-LidMHe1FpcSYH4vcSjXooda34pC0M8m1gmDOv7SQi6Iv+ib1zX7J3sHBCC9/3FPCkn2k1b55FneVqMRxrr99pg==}
 
   '@inquirer/ansi@2.1.1':
     resolution: {integrity: sha512-WwCc5T9554vU/M3W6mztOJvZK/5RgMwQsGlSZSZpKA/H2IfsTWIPdn1WiS8+HHjhe3H0IsmQCXUlDbvGM6vvuA==}
@@ -1510,6 +1519,33 @@ packages:
     resolution: {integrity: sha512-y+NCIRm2LvY4slUVWvGh1nujJ8RF/hEisIsq2mtUPgdQC4L701bq5hZGMhrpeXjACvwvO9tj5dJqhvM6TP9lbw==}
     engines: {node: '>=20'}
     hasBin: true
+
+  '@protobufjs/aspromise@1.1.2':
+    resolution: {integrity: sha512-j+gKExEuLmKwvz3OgROXtrJ2UG2x8Ch2YZUxahh+s1F2HZ+wAceUNLkvy6zKCPVRkU++ZWQrdxsUeQXmcg4uoQ==}
+
+  '@protobufjs/base64@1.1.2':
+    resolution: {integrity: sha512-AZkcAA5vnN/v4PDqKyMR5lx7hZttPDgClv83E//FMNhR2TMcLUhfRUBHCmSl0oi9zMgDDqRUJkSxO3wm85+XLg==}
+
+  '@protobufjs/codegen@2.0.5':
+    resolution: {integrity: sha512-zgXFLzW3Ap33e6d0Wlj4MGIm6Ce8O89n/apUaGNB/jx+hw+ruWEp7EwGUshdLKVRCxZW12fp9r40E1mQrf/34g==}
+
+  '@protobufjs/eventemitter@1.1.1':
+    resolution: {integrity: sha512-vW1GmwMZNnL+gMRaovlh9yZX74kc+TTU3FObkkurpMaRtBfLP3ldjS9KQWlwZgraRE0+dheEEoAxdzcJQ8eXZg==}
+
+  '@protobufjs/fetch@1.1.1':
+    resolution: {integrity: sha512-GpptLrs57adMSuHi3VNj0mAF8dwh36LMaYF6XyJ6JMWlVsc+t42tm1HSEDmOs3A8fC9yyeisgLhsTVQokOZ0zw==}
+
+  '@protobufjs/float@1.0.2':
+    resolution: {integrity: sha512-Ddb+kVXlXst9d+R9PfTIxh1EdNkgoRe5tOX6t01f1lYWOvJnSPDBlG241QLzcyPdoNTsblLUdujGSE4RzrTZGQ==}
+
+  '@protobufjs/path@1.1.2':
+    resolution: {integrity: sha512-6JOcJ5Tm08dOHAbdR3GrvP+yUUfkjG5ePsHYczMFLq3ZmMkAD98cDgcT2iA1lJ9NVwFd4tH/iSSoe44YWkltEA==}
+
+  '@protobufjs/pool@1.1.0':
+    resolution: {integrity: sha512-0kELaGSIDBKvcgS4zkjz1PeddatrjYcmMWOlAuAPwAeccUrPHdUqo/J6LiymHHEiJT5NrF1UVwxY14f+fy4WQw==}
+
+  '@protobufjs/utf8@1.1.2':
+    resolution: {integrity: sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==}
 
   '@quansync/fs@1.1.0':
     resolution: {integrity: sha512-qAPG/t3HqML1TlN7sY/pTbEjzFVAKsMjNNMGheyDosro+kT4iw2KCUoHcVdmliwWjorm4elZbgNQyU2eD97eDg==}
@@ -2538,6 +2574,9 @@ packages:
     resolution: {integrity: sha512-PpOwAdQ/YlXQ2vj8a3h8IipDuYRi3wceVQQGYWxNINccq40Anw7BlsEXCMbt1Zt+OLA6Fq9suIpIWD0OsnISlw==}
     engines: {node: '>=8'}
 
+  flatbuffers@25.9.23:
+    resolution: {integrity: sha512-MI1qs7Lo4Syw0EOzUl0xjs2lsoeqFku44KpngfIduHBYvzm8h2+7K8YMQh1JtVVVrUvhLpNwqVi4DERegUJhPQ==}
+
   fsevents@2.3.3:
     resolution: {integrity: sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==}
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
@@ -2558,6 +2597,9 @@ packages:
   get-tsconfig@5.0.0-beta.6:
     resolution: {integrity: sha512-X6fBC0pmImC70gvX2zm56go9hx0MyoGVdG0tUCkg/D+Xnh5TJsOZ7iDbOdI3PvmtrDxnu1YdDufpK2QJX1Meqw==}
     engines: {node: '>=20.20.0'}
+
+  guid-typescript@1.0.9:
+    resolution: {integrity: sha512-Y8T4vYhEfwJOTbouREvG+3XDsjr8E3kIr7uf+JZ0BYloFsttiHU0WfvANVsR7TxNUJa/WpCnw/Ino/p+DeBhBQ==}
 
   has-flag@4.0.0:
     resolution: {integrity: sha512-EykJT/Q1KjTWctppgIAgfSO0tKVuZUjhgMr17kqTumMl6Afv3EISleU7qZUzoXDFTAHTDC4NOoG/ZxU3EvlMPQ==}
@@ -2849,6 +2891,9 @@ packages:
     resolution: {integrity: sha512-t7hw9pI+WvuwNJXwk5zVHpyhIqzg2qTlklJOf0mVxGSbe3Fp2VieZcduNYjaLDoy6p9uGpQEGWG87WpMKlNq8g==}
     engines: {node: '>=8'}
 
+  long@5.3.2:
+    resolution: {integrity: sha512-mNAgZ1GmyNhD7AuqnTG3/VQ26o760+ZYBPKjPvugO8+nLbYfX6TVpJPseBvopbdY+qpZ/lKUnmEc1LeZYS3QAA==}
+
   lop@0.4.2:
     resolution: {integrity: sha512-RefILVDQ4DKoRZsJ4Pj22TxE3omDO47yFpkIBoDKzkqPRISs5U1cnAdg/5583YPkWPaLIYHOKRMQSvjFsO26cw==}
 
@@ -2933,6 +2978,12 @@ packages:
   on-exit-leak-free@2.1.2:
     resolution: {integrity: sha512-0eJJY6hXLGf1udHwfNftBqH+g73EU4B504nZeKpz1sYRKafAghwxEJunB2O7rDZkL4PGfsMVnTXZ2EjibbqcsA==}
     engines: {node: '>=14.0.0'}
+
+  onnxruntime-common@1.21.0:
+    resolution: {integrity: sha512-Q632iLLrtCAVOTO65dh2+mNbQir/QNTVBG3h/QdZBpns7mZ0RYbLRBgGABPbpU9351AgYy7SJf1WaeVwMrBFPQ==}
+
+  onnxruntime-web@1.21.0:
+    resolution: {integrity: sha512-adzOe+7uI7lKz6pQNbAsLMQd2Fq5Jhmoxd8LZjJr8m3KvbFyiYyRxRiC57/XXD+jb18voppjeGAjoZmskXG+7A==}
 
   openpgp@6.3.3:
     resolution: {integrity: sha512-W0foQI+Zb7/TCy7Z50gqZejYe3oJkiZJ9OSV4ImuRT8MmoKOJhtAMvRm6w9STlyYluLiuezG7+0Qdqbcmmx7ig==}
@@ -3062,6 +3113,9 @@ packages:
     resolution: {integrity: sha512-cIqOLfh5k52us715qf3B3+kTOxZv+WDv77HN7xokLScYQGYQHi4m/ynoDIPpvF2LvCyUJGyvzY64i0QCXtzu1g==}
     hasBin: true
 
+  platform@1.3.6:
+    resolution: {integrity: sha512-fnWVljUchTro6RiCFvCXBbNhJc2NijN7oIQxbwsyL0buWJPG85v81ehlHI9fXrJsMNgTofEoWIQeClKpgxFLrg==}
+
   playwright-core@1.65.1:
     resolution: {integrity: sha512-hqPpz7blSMPxWVdoeE1yiBSzXsKiVOd2k+kjCvmUywD2GPO2Dd9HfcWnq9NN0GHbNZDFgZ9JfBFr+X5/BLo0qw==}
     engines: {node: '>=20'}
@@ -3156,6 +3210,10 @@ packages:
 
   prosemirror-view@1.44.0:
     resolution: {integrity: sha512-Ga7889C0DYI1AI0zzgXBNVElPRLh6B2+K87XLjza90Bm/02XyEGXUr0gnla+Oefv7krvo3VIUDwM+YHKU9xGxg==}
+
+  protobufjs@7.6.6:
+    resolution: {integrity: sha512-dYDWdjSl5RNb7SgPxGQcRU+GtvP7s2fpkrY0r432PcOIaZ0/rBcxEZnQN67iJhFuQiVw754JDoPruPCNdGsbjg==}
+    engines: {node: '>=12.0.0'}
 
   proxy-agent-negotiate@1.1.0:
     resolution: {integrity: sha512-N8IBcM3UgCVzz2L2Lqv8DVntDnnC8/hiV4nEDUPkqq72TPUgYWjQc+bdZlBPZK9LzPAvOY//gAt0S0DApoOXWQ==}
@@ -3926,6 +3984,8 @@ snapshots:
     dependencies:
       hono: 4.13.23
 
+  '@huggingface/tokenizers@0.2.0': {}
+
   '@inquirer/ansi@2.1.1': {}
 
   '@inquirer/confirm@6.4.1(@types/node@22.20.7)':
@@ -4216,6 +4276,26 @@ snapshots:
   '@playwright/test@1.65.1':
     dependencies:
       playwright: 1.65.1
+
+  '@protobufjs/aspromise@1.1.2': {}
+
+  '@protobufjs/base64@1.1.2': {}
+
+  '@protobufjs/codegen@2.0.5': {}
+
+  '@protobufjs/eventemitter@1.1.1': {}
+
+  '@protobufjs/fetch@1.1.1':
+    dependencies:
+      '@protobufjs/aspromise': 1.1.2
+
+  '@protobufjs/float@1.0.2': {}
+
+  '@protobufjs/path@1.1.2': {}
+
+  '@protobufjs/pool@1.1.0': {}
+
+  '@protobufjs/utf8@1.1.2': {}
 
   '@quansync/fs@1.1.0':
     dependencies:
@@ -5060,6 +5140,8 @@ snapshots:
       locate-path: 5.0.0
       path-exists: 4.0.0
 
+  flatbuffers@25.9.23: {}
+
   fsevents@2.3.3:
     optional: true
 
@@ -5072,6 +5154,8 @@ snapshots:
   get-tsconfig@5.0.0-beta.6:
     dependencies:
       resolve-pkg-maps: 1.0.0
+
+  guid-typescript@1.0.9: {}
 
   has-flag@4.0.0: {}
 
@@ -5200,29 +5284,6 @@ snapshots:
     transitivePeerDependencies:
       - '@noble/hashes'
 
-  jsdom@31.0.1(@noble/hashes@2.4.0):
-    dependencies:
-      '@exodus/bytes': 1.16.0(@noble/hashes@2.4.0)
-      bcp-47: 2.1.2
-      bcp-47-match: 2.0.3
-      data-urls: 8.0.0(@noble/hashes@2.4.0)
-      decimal.js: 10.6.0
-      html-encoding-sniffer: 7.0.0(@noble/hashes@2.4.0)
-      is-potential-custom-element-name: 1.0.1
-      lru-cache: 11.5.4
-      parse5: 8.1.1
-      parse5-parser-stream: 8.1.1
-      saxes: 6.0.0
-      tough-cookie: 6.1.0
-      undici: 8.14.0
-      w3c-xmlserializer: 6.0.0
-      webidl-conversions: 8.0.1
-      whatwg-mimetype: 5.0.0
-      whatwg-url: 17.3.0(@noble/hashes@2.4.0)
-      xml-name-validator: 5.0.0
-    transitivePeerDependencies:
-      - '@noble/hashes'
-
   jsesc@3.1.0: {}
 
   json-parse-even-better-errors@2.3.1: {}
@@ -5347,6 +5408,8 @@ snapshots:
     dependencies:
       p-locate: 4.1.0
 
+  long@5.3.2: {}
+
   lop@0.4.2:
     dependencies:
       duck: 0.1.12
@@ -5428,6 +5491,17 @@ snapshots:
   obug@3.0.0: {}
 
   on-exit-leak-free@2.1.2: {}
+
+  onnxruntime-common@1.21.0: {}
+
+  onnxruntime-web@1.21.0:
+    dependencies:
+      flatbuffers: 25.9.23
+      guid-typescript: 1.0.9
+      long: 5.3.2
+      onnxruntime-common: 1.21.0
+      platform: 1.3.6
+      protobufjs: 7.6.6
 
   openpgp@6.3.3:
     dependencies:
@@ -5568,6 +5642,8 @@ snapshots:
     dependencies:
       pngjs: 7.0.0
 
+  platform@1.3.6: {}
+
   playwright-core@1.65.1: {}
 
   playwright@1.65.1:
@@ -5681,6 +5757,20 @@ snapshots:
       prosemirror-model: 1.25.13
       prosemirror-state: 1.4.4
       prosemirror-transform: 1.12.7
+
+  protobufjs@7.6.6:
+    dependencies:
+      '@protobufjs/aspromise': 1.1.2
+      '@protobufjs/base64': 1.1.2
+      '@protobufjs/codegen': 2.0.5
+      '@protobufjs/eventemitter': 1.1.1
+      '@protobufjs/fetch': 1.1.1
+      '@protobufjs/float': 1.0.2
+      '@protobufjs/path': 1.1.2
+      '@protobufjs/pool': 1.1.0
+      '@protobufjs/utf8': 1.1.2
+      '@types/node': 22.20.7
+      long: 5.3.2
 
   proxy-agent-negotiate@1.1.0: {}
 
@@ -6074,29 +6164,6 @@ snapshots:
       '@types/node': 22.20.7
       '@vitest/coverage-v8': 5.1.2(vitest@5.1.2)
       jsdom: 31.0.1(@napi-rs/canvas@1.2.1)(@noble/hashes@2.4.0)
-    transitivePeerDependencies:
-      - msw
-
-  vitest@5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.4.0))(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7)):
-    dependencies:
-      '@types/chai': 5.2.3
-      '@vitest/mocker': 5.1.2(msw@3.0.8(@types/node@22.20.7)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@22.20.7)))(vite@8.4.0(@types/node@22.20.7))
-      chai: 6.3.0
-      es-module-lexer: 2.3.2
-      expect-type: 1.4.0
-      magic-string: 1.4.5
-      obug: 3.0.0
-      picomatch: 4.0.7
-      std-env: 4.3.0
-      tinybench: 6.2.5
-      tinyexec: 1.4.0
-      tinyglobby: 0.2.17
-      vite: 8.4.0(@types/node@22.20.7)
-      why-is-node-running: 3.2.1
-    optionalDependencies:
-      '@types/node': 22.20.7
-      '@vitest/coverage-v8': 5.1.2(vitest@5.1.2)
-      jsdom: 31.0.1(@noble/hashes@2.4.0)
     transitivePeerDependencies:
       - msw
 

@@ -66,6 +66,11 @@ const SWITCHES: ReadonlyArray<{
     hint: 'only 0, false, off or no turn it off',
   },
   {
+    name: 'PLIMAIL_SEMANTIC',
+    legacy: (raw) => !['0', 'false', 'off', 'no'].includes(raw.trim().toLowerCase()),
+    hint: 'only 0, false, off or no turn it off',
+  },
+  {
     name: 'IMAP_SHARED_CONNECTIONS',
     legacy: (raw) => !['0', 'false', 'off', 'no'].includes(raw.trim().toLowerCase()),
     hint: 'only 0, false, off or no turn it off',

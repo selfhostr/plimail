@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
+    "@huggingface/tokenizers": "0.2.0",
     "@plimail/calendar": "workspace:*",
     "@plimail/carddav": "workspace:*",
     "@plimail/contract": "workspace:*",
@@ -35,6 +36,7 @@
     "jpeg-js": "^0.4.4",
     "kysely": "^0.29.9",
     "nodemailer": "^10.6.2",
+    "onnxruntime-web": "1.21.0",
     "openpgp": "^6.3.2",
     "otplib": "^13.6.0",
     "pngjs": "^7.0.0",

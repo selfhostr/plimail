@@ -4,3 +4,5 @@ packages:
   - e2e/*
   - lab
   - lab/soak
+allowBuilds:
+  protobufjs: false

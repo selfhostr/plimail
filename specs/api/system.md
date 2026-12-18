@@ -27,7 +27,7 @@ checks poll the HTTP code, and a monitor reads `status`. Every degraded answer i
 Without a session (or with a locked one) the body is only `{ "status": "ok" | "degraded" }`. The per-account
 detail is raw engine state (`lastError` can name internal hosts and quote server replies), so it is withheld
 from anonymous callers and from non-admin users alike. It is added as `accounts`, one entry per enabled
-account `{ accountId, connected, idling, mode, lastSyncAt, lastError, problem?, bodyIndex? }` read from
+account `{ accountId, connected, idling, mode, lastSyncAt, lastError, problem?, bodyIndex?, semantic? }` read from
 `MailEngine.health` (`mode` is `null` until the engine reports it), only when:
 
 - the session is unlocked and its user is an admin (re-read from the database), or
@@ -47,6 +47,12 @@ from the server, an empty answer, repeated failures). `state` is `running`, `pau
 the last seconds or a sync of the account runs), `backoff` (the engine backs the account's connections off),
 `done` (nothing left to fill) or `off` (`PLIMAIL_BODY_INDEX=0`, a poll-only account, or not started). The
 counts are refreshed by the indexer, not read on each call. It never makes the account degraded.
+
+`semantic` is the progress of the semantic indexer for the account (specs/search-semantic.md): `{ state,
+filled, total }`, `filled` messages of `total` having a vector. `state` is `running`, `paused` (a search runs, or
+the body indexer still has the message), `done`, `off` (`PLIMAIL_SEMANTIC=0`) or `unavailable` (no model files,
+or the runtime failed to load: search is then full-text only). Absent when the instance has no semantic indexer.
+It never makes the account degraded.
 
 Remote DAV accounts (address books, specs/api/address-books.md#periodic-sync, and calendars,
 specs/api/calendar.md) are checked under the same rule: `status` is `"degraded"` when one has a `problem`,

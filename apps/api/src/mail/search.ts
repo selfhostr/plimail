@@ -2,14 +2,17 @@
 import type { Database } from '@plimail/core';
 import {
   escapeSearchLike,
+  parseSearchQuery,
   planSearch,
   SEARCH_ORDER,
   SEARCH_TIMEOUT_MS,
   SearchTimeoutError,
 } from '@plimail/imap';
-import { sql } from 'kysely';
+import { type RawBuilder, sql } from 'kysely';
 import { hasKeyword } from '../labels/sql.ts';
 import { foldName, listLabels } from '../labels/store.ts';
+import type { SemanticService } from '../semantic/service.ts';
+import { fuseRanks } from '../semantic/vector.ts';
 import { ROW_COLUMNS } from './lists.ts';
 import { enabledAccounts } from './store.ts';
 
@@ -25,7 +28,12 @@ export type SearchOptions = {
   offset: number;
   /** Default SEARCH_TIMEOUT_MS of @plimail/imap. */
   timeoutMs?: number;
+  /** Search by meaning (specs/search-semantic.md): its hits join the full-text ones. Absent: full-text only. */
+  semantic?: SemanticService;
 };
+
+/** Hits each leg of the hybrid search contributes at most, the page included. */
+const LEG_MAX = 300;
 
 const LABEL_FILTER = /(-?)\blabel:(?:"([^"]*)"|(\S+))/gi;
 
@@ -47,16 +55,8 @@ export function takeLabelFilters(raw: string): {
   return { q, labels };
 }
 
-/**
- * One page of search results, newest first, as message rows. The query language, the scope (the user's
- * enabled accounts only) and the WHERE clause are the engine's (`planSearch` of @plimail/imap).
- * `null`: the user has no account in scope. `[]` with no condition: nothing to search for.
- * Throws SearchTimeoutError when Postgres takes longer than the timeout.
- */
-export async function searchMessages(
-  db: Database,
-  o: SearchOptions,
-): Promise<Record<string, unknown>[] | null> {
+/** The user's own labels as conditions of the plan (`label:`), the words of the query left. */
+async function planOf(db: Database, o: SearchOptions, skipTerms: boolean) {
   const { q, labels } = takeLabelFilters(o.q);
   const mine = labels.length > 0 ? await listLabels(db, o.userId) : [];
   const plan = await planSearch(db, {
@@ -64,30 +64,90 @@ export async function searchMessages(
     q,
     accountId: o.accountId,
     folder: o.folder,
+    skipTerms,
     extra: labels.map((l) => {
       // A name the user has no label for matches nothing (and its negation everything).
       const on = hasKeyword(mine.find((x) => foldName(x.name) === foldName(l.name))?.keyword ?? null);
       return l.negate ? sql`NOT ${on}` : on;
     }),
   });
+  return { plan, q };
+}
+
+/**
+ * One page of search results, newest first, as message rows. The query language, the scope (the user's
+ * enabled accounts only) and the WHERE clause are the engine's (`planSearch` of @plimail/imap).
+ * `null`: the user has no account in scope. `[]` with no condition: nothing to search for.
+ * Throws SearchTimeoutError when Postgres takes longer than the timeout.
+ * With `semantic` (and its model available) the page comes from the full-text and the by-meaning hits fused
+ * by rank (specs/search-semantic.md#hybrid-ranking); otherwise it is the full-text search alone.
+ */
+export async function searchMessages(
+  db: Database,
+  o: SearchOptions,
+): Promise<Record<string, unknown>[] | null> {
+  const { plan, q } = await planOf(db, o, false);
   if (plan.kind === 'no_account') return null;
-  if (plan.kind === 'empty') return [];
   const timeout = Math.max(1, Math.trunc(o.timeoutMs ?? SEARCH_TIMEOUT_MS));
+  const text = o.semantic?.enabled
+    ? parseSearchQuery(q.trim())
+        .terms.filter((t) => !t.negate)
+        .map((t) => t.value)
+        .join(' ')
+    : '';
+  if (!text) return plan.kind === 'empty' ? [] : await page(db, plan.where, o.limit, o.offset, timeout);
+
+  // Both legs read up to the end of the requested page; the fused list is cut at the page.
+  const need = Math.min(o.offset + o.limit, LEG_MAX);
+  const lexical = plan.kind === 'empty' ? [] : await page(db, plan.where, need, 0, timeout);
+  const scope = (await planOf(db, o, true)).plan;
+  let meaning: string[] | null = null;
+  if (scope.kind === 'ready') {
+    try {
+      meaning = await o.semantic!.rank({ where: scope.where, text, limit: need, timeoutMs: timeout });
+    } catch (err) {
+      if ((err as { code?: string }).code === '57014') throw new SearchTimeoutError();
+      throw err;
+    }
+  }
+  if (meaning === null) return lexical.slice(o.offset, o.offset + o.limit);
+  const rows = new Map(lexical.map((r) => [String(r.id), r]));
+  const fused = fuseRanks([lexical.map((r) => String(r.id)), meaning]).slice(o.offset, o.offset + o.limit);
+  const missing = fused.filter((id) => !rows.has(id));
+  if (missing.length > 0) {
+    const more = await byIds(db, missing, timeout);
+    for (const r of more) rows.set(String(r.id), r);
+  }
+  return fused.map((id) => rows.get(id)).filter((r): r is Record<string, unknown> => r !== undefined);
+}
+
+async function page(
+  db: Database,
+  where: RawBuilder<unknown>,
+  limit: number,
+  offset: number,
+  timeout: number,
+): Promise<Record<string, unknown>[]> {
   try {
     return await db.transaction().execute(async (trx) => {
       await sql`SELECT set_config('statement_timeout', ${String(timeout)}, true)`.execute(trx);
       const { rows } = await sql<Record<string, unknown>>`
         SELECT ${ROW_COLUMNS}, m.thread_id
         FROM messages m JOIN email_accounts a ON a.id = m.account_id
-        WHERE ${plan.where}
+        WHERE ${where}
         ORDER BY ${SEARCH_ORDER}
-        LIMIT ${o.limit} OFFSET ${o.offset}`.execute(trx);
+        LIMIT ${limit} OFFSET ${offset}`.execute(trx);
       return rows;
     });
   } catch (err) {
     if ((err as { code?: string }).code === '57014') throw new SearchTimeoutError();
     throw err;
   }
+}
+
+/** The rows of messages the by-meaning leg found beyond the full-text ones (already in the user's scope). */
+async function byIds(db: Database, ids: string[], timeout: number): Promise<Record<string, unknown>[]> {
+  return page(db, sql`m.id = ANY(${ids}::uuid[])`, ids.length, 0, timeout);
 }
 
 const MACHINE_SENDER = /(^|[._+-])(no-?reply|donotreply|mailer-daemon|notifications?|bounces?[^@]*)@/i;

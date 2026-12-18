@@ -61,6 +61,7 @@ import { createEngineWithHooks, createWsHub, engineHostPolicy } from './engineWi
 import type { AppDeps } from './env.ts';
 import { createApiLogger } from './logging.ts';
 import { BACKGROUND_CLOSE_MS } from './mail/context.ts';
+import type { EngineExtras } from './mail/engine.ts';
 import { ProtocolEngine, pgProtocolDirectory } from './mail/protocolEngine.ts';
 import { startSnoozeWaker } from './mail/snoozeWaker.ts';
 import { mappingsOf, roleFolder } from './mail/store.ts';
@@ -85,6 +86,7 @@ import { addressBookRuntime } from './routes/addressBooks.ts';
 import { categoryTasks, exportBuilds, mailRuntime } from './routes/index.ts';
 import { notificationsOf } from './routes/notifications.ts';
 import { createEngineRulesRunner } from './rules/runner.ts';
+import { createSemantic } from './semantic/index.ts';
 import { engineMailbox } from './send/engineMailbox.ts';
 import { PgSendStore } from './send/pgStore.ts';
 import { createRuleForwarder, pgAccountOwner } from './send/ruleForwarder.ts';
@@ -375,6 +377,23 @@ const chatPush = vapid
       rules: (userId) => new PushStore(db).notifyRules(userId),
     })
   : undefined;
+// Search by meaning (specs/search-semantic.md): on unless PLIMAIL_SEMANTIC=0; without the model files it stays
+// off by itself (full-text search only).
+const bodyIndexEnv = process.env.PLIMAIL_BODY_INDEX?.trim().toLowerCase();
+const semantic = createSemantic({
+  db,
+  log,
+  env: process.env,
+  // finished body indexing is the signal to start an account; the user's activity and a running sync pause it
+  bodyIndexDone: (accountId) =>
+    (engine as Pick<EngineExtras, 'bodyIndexProgress'>).bodyIndexProgress?.(accountId)?.state === 'done',
+  busy: (accountId) => (engine as Pick<EngineExtras, 'backgroundBusy'>).backgroundBusy?.(accountId) === true,
+  // no body indexer at all, or a poll-only account it leaves out: embed from the subject and the snippet
+  bodyIndexOff: (accountId) =>
+    ['0', 'false', 'off', 'no'].includes(bodyIndexEnv ?? '') ||
+    ((engine as Pick<EngineExtras, 'bodyIndexProgress'>).bodyIndexProgress?.(accountId)?.state === 'off' &&
+      engine.health(accountId).mode === 'poll'),
+});
 const deps: AppDeps = {
   config: api,
   chatPush,
@@ -406,6 +425,7 @@ const deps: AppDeps = {
   system,
   db,
   ai: createAiServices(boot.ai),
+  semantic,
   // Linking new Google and Microsoft accounts: offered for each provider whose client is configured, on APP_URL.
   oauth: createOAuthSignIn({
     config: () => oauthSettings.signIn(),
@@ -572,6 +592,7 @@ shutdown = createShutdown({
     calendar.sync.stop();
     void calendarFeeds.stop();
     void addressBookFeeds.stop();
+    void semantic.stop();
   },
   cancelBoot: () => {
     accountsBoot?.cancel();
@@ -639,5 +660,6 @@ try {
 } catch (err) {
   log.error({ err }, 'mail accounts not started at boot: they start when their user signs in');
 }
+semantic.start();
 // Records the invitations of recent mail that arrived while the process was down (30 s after start).
 cancelInviteCatchUp = calendar.startInviteCatchUp();

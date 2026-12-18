@@ -73,6 +73,8 @@ export type EngineExtras = {
   syncNow?(accountId: string): Promise<void>;
   /** Progress of the background body indexer of the account (/api/health); undefined or null when none. */
   bodyIndexProgress?(accountId: string): BodyIndexProgress | null | undefined;
+  /** True while the user is active (last 8 s) or a sync of the account runs: background work waits. */
+  backgroundBusy?(accountId: string): boolean;
   /** Reads again which folders the account does not sync (`folder_sync_exclusions`). */
   reloadSyncSelection?(accountId: string): Promise<void>;
   /**

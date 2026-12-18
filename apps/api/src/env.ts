@@ -16,6 +16,7 @@ import type { OAuthSignIn } from './oauth/service.ts';
 import type { OAuthSettings } from './oauth/settings.ts';
 import type { PasswordVerifier, PgpDirectory } from './pgpDirectory.ts';
 import type { RulesRunner } from './rules/runner.ts';
+import type { SemanticService } from './semantic/service.ts';
 import type { SendServices } from './send/sending.ts';
 import type { Session, SessionStore } from './session.ts';
 import type { SieveConnectOptions } from './sieve/accountSieve.ts';
@@ -121,6 +122,8 @@ export type AppDeps = {
   oauthSettings: OAuthSettings;
   /** The AI assistant (routes/ai.ts). Absent: off, as with an empty `AI_PROVIDERS`. */
   ai?: AiServices;
+  /** Search by meaning (specs/search-semantic.md): the indexer and the vector leg of the search. Absent: full-text only. */
+  semantic?: SemanticService;
   /** ManageSieve port, deadline and extra CA for the server filters routes (tests). Default: port 4190. */
   sieve?: SieveConnectOptions;
   /**

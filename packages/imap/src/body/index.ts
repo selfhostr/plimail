@@ -3,6 +3,7 @@ export { INLINE_IMAGE_REPEAT_BUDGET, MAX_INLINE_IMAGE_BYTES } from './download.t
 export {
   BODY_INDEX_MAX_BYTES,
   BODY_INDEX_PACE_MS,
+  BODY_INDEX_QUIET_MS,
   type BodyIndexCounts,
   BodyIndexer,
   type BodyIndexerDeps,

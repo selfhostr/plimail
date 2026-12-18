@@ -112,6 +112,112 @@ the flow below. Otherwise the usual IMAP/SMTP form, pre-filled, asks for a passw
 `/oauth/*` is behind the session middleware but not the CSRF guard (browser navigations): the state bound to
 the session is the CSRF protection of the callback, and the start only sends the user to the provider.
 
+## The selfhostr relay (built-in Google and Microsoft apps)
+
+Without a client of its own, an instance uses the selfhostr apps, so nobody has to create a Google or Microsoft
+app to link a mailbox. Providers accept only registered redirect URIs and one instance cannot register its own
+address in somebody else's app, so every instance uses the same fixed one,
+`https://auth.selfhostr.io/oauth/<provider>/callback`, served by `apps/oauth-relay`. The relay forwards the
+browser to the instance that started the flow. It never sees a token, a password or the PKCE verifier: the code
+exchange stays on the instance (step 3 of "Flow"), with `redirect_uri` = the relay URL.
+
+### Which client is used
+
+Per provider, first match: a client saved by an admin, then the environment (`GOOGLE_CLIENT_ID`, `MS_CLIENT_ID`;
+a provider with a client id set is "own", even incomplete: it is never completed with the built-in one), then
+the built-in app of the release (`apps/api/src/oauth/builtin.ts`: Google client id and secret, Microsoft client
+id with tenant `common`, no secret). The built-in apps need `OAUTH_RELAY_URL` (default
+`https://auth.selfhostr.io`; empty, `off`, `0` or `false` turns them off; an origin, `https:`, or `http:` on
+localhost) and a usable `APP_URL`. An own client keeps the old redirect URI (`<origin of APP_URL>/oauth/<provider>/callback`)
+and never touches the relay. The token refresh uses the same client as the sign-in (the built-in one is placed
+in `clients`), and a Microsoft account records its `oauth_client_id` as before.
+`integrations.list` says `source: "builtin"` and `redirectUri` = the relay URL for a built-in client.
+Google's secret ships in the source: for a distributed app it is not a secret (as in Thunderbird); it only
+identifies the app. Never a real value in a test or an example.
+
+### Flow through the relay
+
+1. Start: as step 1 of "Flow", with `redirect_uri` = `<OAUTH_RELAY_URL>/oauth/<provider>/callback`, and one more
+   thing before the `302`: the instance registers the flow with the relay, server to server,
+   `POST <relay>/v1/states` `{ "state", "provider", "origin" }` (`state` is the flow's random state, `origin`
+   the origin of APP_URL), 5 s deadline, redirects refused. Anything but `201` (or no answer): the flow is not
+   stored, redirect with `oauth_error=provider`. The relay is not asked for anything else.
+2. The provider redirects the browser to the relay with `code` and `state` (or `error`).
+3. The relay looks the state up (below), removes it, and answers `302` to
+   `<origin>/oauth/<provider>/callback?state=<state>&code=<code>` (or `&error=<error>`), the origin it recorded.
+4. The instance continues at step 2 of "Flow" unchanged: the session holds the flow, the state is the CSRF
+   protection, the code is exchanged with the verifier and the relay redirect URI.
+
+### State format and signing
+
+No signed state and no secret shared with the instances: the state is the instance's own random 24 bytes
+(base64url, 32 characters), kept by the relay as `SHA-256(state)` only, with provider, origin and the time. A
+guessable or forged state does not exist: either the relay holds it (registered by the instance that created
+it, who alone knows the value) or the callback is refused. Registration refuses a state already held (`409`),
+so a state cannot be replaced. This replaces a signature: nothing to verify, nothing to leak, no key to rotate,
+and expiry and one-use are the relay's own.
+
+### Relay endpoints
+
+- `GET /health`: `{ "ok": true }`.
+- `POST /v1/states`: body at most 1 KB JSON. `state`: `^[A-Za-z0-9_-]{22,64}$`. `provider`: `google` or
+  `microsoft`. `origin`: a bare origin (no path, query, credentials), `https:` with a DNS name (no IP literal, no
+  `localhost`, a dot, at most 253 characters), or `http:` on `localhost`/`127.0.0.1` only when
+  `RELAY_ALLOW_LOCAL=true`; not in `RELAY_DENIED_ORIGINS`, and when `RELAY_ALLOWED_ORIGINS` is set, in it
+  (exact origins or `https://*.example.org`). `400` bad body or origin, `403` denied or not allowed, `409` known state,
+  `429` over 30 registrations per client address and minute, `503` over `RELAY_MAX_PENDING` (default 100000)
+  pending states. `201 {}` otherwise. A state lives 10 minutes (the instance's own flow lifetime).
+- `GET /oauth/<provider>/callback`: query `state` (required, same pattern), `code` (at most 2048 characters,
+  printable) or `error` (`^[A-Za-z_]{1,64}$`; `error_description` is dropped: it is free text). Provider other
+  than `google` or `microsoft`: `404`. Unknown, expired, already used state, a state of the other provider, no
+  `code` and no `error`, or a malformed value: `400` with a plain text page, no redirect, and the state is
+  removed whatever the outcome (one use: a replay or a provider mix-up finds nothing the second time). Every
+  answer: `Cache-Control: no-store`, `Referrer-Policy: no-referrer`. Over 60 callbacks per client address and
+  minute: `429`.
+- Storage: memory only. A relay restart drops the flows in progress (the user starts again); nothing else is lost.
+- Logs: `provider`, the hash of the state (12 characters), the outcome and the origin; never the `code`, the
+  state, or the query string.
+
+### Failure modes
+
+Relay down at start: the instance shows `oauth_error=provider`, nothing was stored. Relay down at callback: the
+browser shows the provider's error page; nothing was linked. Instance down when redirected: the browser error;
+the state is already used, the user starts again. An expired state (user took over 10 minutes): `400` page.
+
+### Security analysis
+
+- Open redirect: the relay redirects only to the origin the starting instance registered under that state, once,
+  built as `origin + /oauth/<provider>/callback` (the path is fixed, only `state`, `code`, `error` are copied,
+  each validated and URL-encoded). A request cannot name a destination. The origin is validated at registration
+  as above.
+- State forgery, replay, mix-up: states are 192-bit random values held by the relay, single use, bound to the
+  provider; the callback of the other provider path finds the state refused. On the instance the flow is bound
+  to the session, the user and the provider (steps 2 of "Flow"), so a state registered for another session
+  forwards a code the instance does not accept.
+- A code in the URL passes through the relay and the browser: it is single use and useless without the PKCE
+  verifier (which stays in the session of the instance) and, for Google, the client secret.
+- Residual risk, inherent to any shared app: someone running their own server can register a state for their
+  origin and send a user to the provider's consent page of the selfhostr app; the user then sees "Plimail" and
+  the code reaches that server. Mitigations: PKCE binds the code to a verifier the attacker chose, so this is
+  phishing, not a flaw of an honest flow; the consent page shows the app and the scopes; rate limits; the
+  operator can set `RELAY_DENIED_ORIGINS` or switch to `RELAY_ALLOWED_ORIGINS` (a closed list) at any time. Own
+  clients remain available to those who do not accept this.
+- Denial of service: registrations are rate limited per address and capped; a state is 100 bytes in memory.
+
+### Microsoft: what the registration must be
+
+Microsoft documents `https` redirect URIs as valid for every HTTP-based platform, without a query string for an
+app that also signs in personal accounts (ours has none, state and code are added by Microsoft, not registered).
+A public client may redeem a code with PKCE and no secret only when the app registration has "Allow public client
+flows" on and the redirect URI is registered under the platform "Mobile and desktop applications" (custom
+redirect URI). Under the "Web" platform Microsoft demands a client secret at redemption (`AADSTS7000218`), and
+under "Single-page application" it redeems only from a browser (`AADSTS9002327`), so neither fits. Working
+setup: platform "Mobile and desktop applications" with the relay URL, public client flows on, no secret (as an
+instance with its own app already runs, `oauth_public_client`). Fallback if Microsoft refuses it in practice: a
+"Web" platform with a client secret shipped like Google's. Also needed: audience "any organization and personal
+accounts", the optional claim `xms_edov` on the ID token, and publisher verification (without it, many work
+tenants block user consent).
+
 ## Sign in again (reauth)
 
 An account whose refresh fails for good is marked `sync_error_code = oauth_reauth` (or `oauth_app_config`)
@@ -148,7 +254,7 @@ Source: `backend/src/routes/integrations.js` l. 130-160 (shape).
 `GET /api/integrations`. Admin, read only (`403 { "error": "Admin access required" }` otherwise).
 
 `200` `{ "google": Client, "microsoft": Client & { "tenantId": string } }`, `Client` =
-`{ "clientId": string | null, "secretSet": bool, "source": "settings" | "environment" | "none", "configured":
+`{ "clientId": string | null, "secretSet": bool, "source": "settings" | "environment" | "builtin" | "none", "configured":
 bool, "redirectUri": string | null, "scopes": string[] }`. The client as used now (`source` says where it comes
 from); the secret is never sent, only `secretSet`. `configured` is what `integrations.status` says;
 `redirectUri` the one to register at the provider, null when APP_URL cannot carry a sign-in; `scopes` what the

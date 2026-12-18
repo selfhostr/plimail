@@ -5,6 +5,7 @@
 import type { Database, Logger } from '@plimail/core';
 import { decrypt, encrypt, scrubEmails } from '@plimail/core';
 import { sql } from 'kysely';
+import { registerRelayState } from './builtin.ts';
 import {
   exchangeCode,
   type Provider,
@@ -248,6 +249,8 @@ export type OAuthSignIn = {
   /** The providers offered now: read at each request, so a change on the admin page applies at once. */
   readonly config: SignInConfig;
   exchange(client: SignInClient, code: string, verifier: string, nonce: string): Promise<SignedIn>;
+  /** A built-in app: tells the relay where this flow's browser goes back to. False: do not send the browser away. */
+  registerState(client: SignInClient, state: string): Promise<boolean>;
   store: OAuthLinkStore;
   /**
    * Called before an account row is deleted. For a Google account, returns what to run once the row is gone:
@@ -277,6 +280,8 @@ export function createOAuthSignIn(opts: {
       return typeof config === 'function' ? config() : config;
     },
     store,
+    registerState: (client, state) =>
+      registerRelayState({ client, state, log, ...(opts.fetch ? { fetch: opts.fetch } : {}) }),
     exchange: (client, code, verifier, nonce) =>
       exchangeCode({
         client,

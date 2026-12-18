@@ -30,8 +30,9 @@ export type TokenProvider = {
 
 export type OAuthErrorCode = 'oauth_reauth' | 'oauth_app_config';
 
-export type GoogleClient = { clientId?: string; clientSecret?: string };
-export type MicrosoftClient = { clientId?: string; clientSecret?: string; tenantId: string };
+/** `builtin`: the selfhostr app of the release (oauth/builtin.ts), signed in through the relay. */
+export type GoogleClient = { clientId?: string; clientSecret?: string; builtin?: true };
+export type MicrosoftClient = { clientId?: string; clientSecret?: string; tenantId: string; builtin?: true };
 export type OAuthClients = { google: GoogleClient; microsoft: MicrosoftClient };
 
 export const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';

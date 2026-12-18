@@ -150,11 +150,12 @@ struct PresenceDot: View {
         }
     }
 
+    /// The web's status colours, the same in light and dark; nothing for offline (the lists draw a grey ring).
     static func color(_ status: ChatPresenceStatus) -> Color? {
         switch status {
-        case .online: Color(red: 0.29, green: 0.78, blue: 0.45)
-        case .away: Color.warning
-        case .dnd: Color.red
+        case .online: Color(red: 0x3f / 255, green: 0xb9 / 255, blue: 0x50 / 255)  // #3fb950
+        case .away: Color(red: 0xd2 / 255, green: 0x99 / 255, blue: 0x22 / 255)  // #d29922
+        case .dnd: Color(red: 0xf8 / 255, green: 0x51 / 255, blue: 0x49 / 255)  // #f85149
         case .offline: nil
         }
     }

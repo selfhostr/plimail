@@ -52,6 +52,29 @@
         "code"
       ]
     },
+    "WsActivity": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "activity"
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "conversationId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "type",
+        "visible"
+      ]
+    },
     "WsBackfillAllComplete": {
       "type": "object",
       "properties": {
@@ -538,16 +561,22 @@
       ]
     },
     "WsClientMessage": {
-      "type": "object",
-      "properties": {
-        "type": {
-          "type": "string",
-          "const": "ping"
+      "oneOf": [
+        {
+          "$ref": "#/$defs/WsPing"
+        },
+        {
+          "$ref": "#/$defs/WsActivity"
         }
-      },
-      "required": [
-        "type"
-      ]
+      ],
+      "type": "object",
+      "discriminator": {
+        "propertyName": "type",
+        "mapping": {
+          "ping": "#/$defs/WsPing",
+          "activity": "#/$defs/WsActivity"
+        }
+      }
     },
     "WsConnected": {
       "type": "object",
@@ -926,6 +955,18 @@
         "type",
         "id",
         "kind"
+      ]
+    },
+    "WsPing": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "ping"
+        }
+      },
+      "required": [
+        "type"
       ]
     },
     "WsPong": {

@@ -64,7 +64,7 @@ of the organisation gets a `presence` event.
 
 Chat pushes to the phones (when the team chat sends them) stay silent for a member in do-not-disturb, asked
 through `isDoNotDisturb(userId)` (`apps/api/src/chat/presence.ts`). It reads the stored settings, not the sockets
-(a push only goes to a member with no open socket, who shows `offline`): true when the member chose `dnd`, or
+(a member with open sockets may still get pushes, [chat.md#push-notifications](chat.md#push-notifications)): true when the member chose `dnd`, or
 when `calendarDnd` is on and an event of their calendar is in progress (same rules as above). A chosen `offline`
 is not do-not-disturb. A read that fails counts as not in do-not-disturb.
 
@@ -73,6 +73,6 @@ is not do-not-disturb. A read that fails counts as not in do-not-disturb.
 `{ "type": "chat", "kind": "presence", "presence": ChatPresence }` ([ws.md](../ws.md#chat)), to every member of
 the organisation (the member's own sockets too), each time the effective status of a member changes: their first
 socket opens or their last one closes, they change their settings, an event of their calendar starts or ends. The
-socket stays push-only: a status is chosen through REST. On a reconnect the web reads `chat.presence` again.
+status is chosen through REST, never on the socket. On a reconnect the web reads `chat.presence` again.
 
 Source: none in the old backend (new feature, asked by Noé, 2026-12-17).

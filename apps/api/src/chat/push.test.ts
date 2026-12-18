@@ -26,7 +26,11 @@ function device(
 
 function setup(opts: {
   devices?: Record<string, PushDeviceTarget[]>;
-  online?: string[];
+  /** What the hub says each user can see (their sockets' activity). */
+  attention?: Record<
+    string,
+    'active' | 'foreground' | ((conversationId: string) => 'active' | 'foreground' | null)
+  >;
   dnd?: string[];
   quiet?: string[];
   start?: number;
@@ -35,6 +39,7 @@ function setup(opts: {
   const bodies: Array<{ userId: string; device: string; json: Record<string, unknown> }> = [];
   const owners = new Map<string, string>();
   for (const [u, list] of Object.entries(opts.devices ?? {})) for (const d of list) owners.set(d.id, u);
+  const logs: Array<Record<string, unknown> & { msg: string }> = [];
   const pusher = createChatPusher({
     fanout: {
       devices: {
@@ -52,8 +57,15 @@ function setup(opts: {
       },
       log: { warn: () => {}, error: () => {} },
     },
-    log: { warn: () => {}, error: () => {} },
-    online: (u) => (opts.online ?? []).includes(u),
+    log: {
+      info: ((o: object, m: string) => void logs.push({ ...o, msg: m })) as never,
+      warn: () => {},
+      error: () => {},
+    },
+    attention: (u, c) => {
+      const a = opts.attention?.[u];
+      return typeof a === 'function' ? a(c) : (a ?? null);
+    },
     isDoNotDisturb: (u) => (opts.dnd ?? []).includes(u),
     rules: async (u) => ({
       quietHours: (opts.quiet ?? []).includes(u)
@@ -63,7 +75,7 @@ function setup(opts: {
     now: () => clock,
     env: {},
   });
-  return { pusher, bodies, tick: (ms: number) => (clock += ms) };
+  return { pusher, bodies, logs, tick: (ms: number) => (clock += ms) };
 }
 
 const msg = (over: Partial<ChatPushMessage> = {}): ChatPushMessage => ({
@@ -114,16 +126,44 @@ describe('chat push', () => {
     expect(s.bodies.map((b) => b.device)).toEqual(['new']);
   });
 
-  it('not to a member with an open socket, nor in do-not-disturb, even when mentioned', async () => {
+  it('not to a member active on a visible page, nor in do-not-disturb, even when mentioned', async () => {
     const s = setup({
       devices: { [BOB]: [device('d-b')], [CAROL]: [device('d-c')] },
-      online: [BOB],
+      attention: { [BOB]: 'active' },
       dnd: [CAROL],
     });
     const out = await s.pusher.notify(msg({ mentions: [BOB, CAROL] }), [BOB, CAROL]);
-    expect(out.get(BOB)).toBe('online');
+    expect(out.get(BOB)).toBe('active');
     expect(out.get(CAROL)).toBe('dnd');
     expect(s.bodies).toEqual([]);
+  });
+
+  it('not for the conversation open on screen, but for another one', async () => {
+    const open = 'd0000000-0000-4000-8000-000000000004';
+    const s = setup({
+      devices: { [BOB]: [device('d-b')] },
+      attention: { [BOB]: (c) => (c === open ? 'foreground' : null) },
+    });
+    expect((await s.pusher.notify(msg(), [BOB])).get(BOB)).toBe('foreground');
+    expect((await s.pusher.notify(msg({ conversationId: 'other' }), [BOB])).get(BOB)).toBe('sent');
+    expect(s.bodies.map((b) => b.json.conversationId)).toEqual(['other']);
+  });
+
+  it('logs each decision with ids and the outcome only, never the text or names', async () => {
+    const s = setup({
+      devices: { [BOB]: [device('d-b')], [CAROL]: [device('d-c')] },
+      attention: { [CAROL]: 'active' },
+    });
+    await s.pusher.notify(msg(), [AUTHOR, BOB, CAROL]);
+    const lines = s.logs.filter((l) => l.msg === 'chat push');
+    expect(lines.map((l) => [l.userId, l.outcome]).sort()).toEqual([
+      [BOB, 'sent'],
+      [CAROL, 'active'],
+    ]);
+    for (const l of lines) {
+      expect(Object.keys(l).sort()).toEqual(['conversationId', 'messageId', 'msg', 'outcome', 'userId']);
+    }
+    expect(JSON.stringify(s.logs)).not.toMatch(/disk is full|Ann|support/);
   });
 
   it('during quiet hours only a mention goes', async () => {
@@ -161,8 +201,8 @@ describe('chat push', () => {
         },
         log: { warn: () => {}, error: () => {} },
       },
-      log: { warn: () => {}, error: () => {} },
-      online: () => false,
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+      attention: () => null,
       rules: async () => ({ quietHours: null }),
       env: { PUSH_DISABLED: 'true' },
     });

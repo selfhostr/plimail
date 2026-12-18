@@ -342,7 +342,11 @@ device table), only to the installs that declared the feature `chat` at registra
 conversation, in this order:
 
 1. Never to the author of the message (a webhook message has no author: every member is a candidate).
-2. Not while the member holds an open `/ws` socket (on this process): the web shows it.
+2. Not while the member can see it, from the `activity` their clients send on `/ws`
+   ([ws.md#activity](../ws.md#activity)), over all their sockets on this process: a visible page or app with
+   an activity in the last 2 minutes holds back every chat push; a visible page or app with this conversation
+   open, with an activity in the last 10 minutes, holds back the pushes of this conversation. An open socket
+   alone (a background tab, another computer, a client that sends no `activity`) holds nothing back.
 3. Not while the member is in do-not-disturb (chat presence, `specs/api/chat-presence.md`; without it,
    nobody is).
 4. During the member's quiet hours (`quietHours` of the preferences, as for mail), only a message that mentions
@@ -352,7 +356,9 @@ conversation, in this order:
    phone replaces the previous notification of that conversation.
 
 A push never delays or fails the send: it runs after the answer, and an error is logged with the conversation
-and user ids only. `PUSH_DISABLED` stops it like every push.
+and user ids only. Each decision is logged at info level, `chat push`, with the user, conversation and message
+ids and the outcome (`sent`, `none` when no install was reached, or skipped: `active`, `foreground`, `dnd`,
+`quiet`, `coalesced`), never the text or names. `PUSH_DISABLED` stops it like every push.
 
 ## Incoming webhooks
 

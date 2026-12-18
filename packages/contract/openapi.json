@@ -37328,6 +37328,9 @@
           },
           "bodyIndex": {
             "$ref": "#/components/schemas/BodyIndexProgress"
+          },
+          "semantic": {
+            "$ref": "#/components/schemas/SemanticIndexProgress"
           }
         },
         "required": [
@@ -50224,6 +50227,36 @@
           "account_color",
           "delivery_addresses",
           "thread_id"
+        ]
+      },
+      "SemanticIndexProgress": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "running",
+              "paused",
+              "done",
+              "off",
+              "unavailable"
+            ]
+          },
+          "filled": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "state",
+          "filled",
+          "total"
         ]
       },
       "SendBody": {

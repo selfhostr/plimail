@@ -29,6 +29,21 @@ describe('system contract', () => {
     expect(HealthBody.safeParse({ status: 'ok', accounts: [odd] }).success).toBe(false);
   });
 
+  it('accepts an account with or without the semantic indexer progress, and refuses an unknown state', () => {
+    const account = {
+      accountId: 'a',
+      connected: true,
+      idling: true,
+      mode: 'idle',
+      lastSyncAt: null,
+      lastError: null,
+    };
+    const semantic = { state: 'running', filled: 120, total: 20215 };
+    expect(HealthBody.safeParse({ status: 'ok', accounts: [{ ...account, semantic }] }).success).toBe(true);
+    const odd = { ...account, semantic: { ...semantic, state: 'stuck' } };
+    expect(HealthBody.safeParse({ status: 'ok', accounts: [odd] }).success).toBe(false);
+  });
+
   it('accepts the enabled and disabled update answers', () => {
     const enabled = {
       current: '0.1.0',

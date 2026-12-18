@@ -20,6 +20,17 @@ export const BodyIndexProgress = z.object({
   skipped: z.number().int().nonnegative(),
 });
 
+/**
+ * The semantic indexer of one account (specs/search-semantic.md): `filled` of `total` messages have a vector.
+ * `state`: `running`, `paused` (a search or the body indexer is ahead), `done`, `off` (`PLIMAIL_SEMANTIC=0`),
+ * `unavailable` (no model files or the runtime failed to load: search is full-text only).
+ */
+export const SemanticIndexProgress = z.object({
+  state: z.enum(['running', 'paused', 'done', 'off', 'unavailable']),
+  filled: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+});
+
 /** One enabled account as the health check sees it (INV-12). `problem` is absent when it is fine. */
 export const AccountHealthReport = z.object({
   accountId: z.string(),
@@ -31,6 +42,8 @@ export const AccountHealthReport = z.object({
   problem: z.string().optional(),
   /** Absent when the engine has no body indexer. Never makes the account degraded. */
   bodyIndex: BodyIndexProgress.optional(),
+  /** Absent when the instance has no semantic indexer. Never makes the account degraded. */
+  semantic: SemanticIndexProgress.optional(),
 });
 
 /**

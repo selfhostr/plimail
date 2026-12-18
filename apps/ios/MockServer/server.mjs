@@ -496,9 +496,9 @@ const mockServer = createServer(async (req, res) => {
     if (url.searchParams.get('org') === 'none') chat.org = null;
     if (url.searchParams.get('role')) chat.role = url.searchParams.get('role');
     if (url.searchParams.get('gifs')) chat.gifSearch = url.searchParams.get('gifs') === 'on';
-    // `?status=camille:soon` gives Camille a custom status that ends in 6 seconds (the app hides it itself then).
+    // `?status=camille:soon` gives Camille a custom status that ends in 20 seconds (the app hides it itself then).
     if (url.searchParams.get('status') === 'camille:soon')
-      chat.details[chat.people[1].id] = { ...chat.details[chat.people[1].id], customStatus: { text: 'Au téléphone', emoji: '☎️', expiresAt: new Date(Date.now() + 6000).toISOString() } };
+      chat.details[chat.people[1].id] = { ...chat.details[chat.people[1].id], customStatus: { text: 'Au téléphone', emoji: '☎️', expiresAt: new Date(Date.now() + 20000).toISOString() } };
     const mine = chat.details[chat.people[0].id] ?? {};
     return send(res, 200, { org: chat.org, presenceStatus: chat.presenceSettings.status, customStatus: mine.customStatus ?? null, jobTitle: mine.jobTitle ?? null });
   }

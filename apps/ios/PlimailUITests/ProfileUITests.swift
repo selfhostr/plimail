@@ -105,9 +105,14 @@ final class ProfileUITests: XCTestCase {
         let app = launchSignedIn()
         tapWhenReady(app.buttons["profileButton"])
         let field = app.textFields["profileNameField"]
-        tapWhenReady(field)
-        field.press(forDuration: 1)
-        if app.menuItems["Tout sélectionner"].waitForExistence(timeout: 2) { app.menuItems["Tout sélectionner"].tap() }
+        XCTAssertTrue(field.waitForExistence(timeout: 20))
+        // The caret goes to the end by a tap at the right edge, then the name is deleted: the "Tout sélectionner" menu of a
+        // long press is not always there in time.
+        for _ in 0..<4 where !field.waitForKeyboardFocus(timeout: 3) {
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+        }
+        let current = (field.value as? String) ?? ""
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count + 2))
         field.typeText("Alex M.\n")
         let saved = NSPredicate(format: "value == %@", "Alex M.")
         expectation(for: saved, evaluatedWith: field)

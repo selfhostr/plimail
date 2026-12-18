@@ -119,7 +119,7 @@ final class ChatLot4UITests: XCTestCase {
         let text = app.textFields["customStatusText"]
         tapWhenReady(text)
         text.typeText("En vacances")
-        app.staticTexts["Statut"].tap()
+        app.staticTexts["Effacer après"].tap()
         tapWhenReady(app.buttons["expiry-hour"])
         screenshot("lot4-statut-perso")
         tapWhenReady(app.buttons["customStatusSave"])
@@ -143,11 +143,13 @@ final class ChatLot4UITests: XCTestCase {
 
     @MainActor
     func testADirectMessageShowsTheJobAndTheStatusAndTheStatusEndsByItself() throws {
-        XCTAssertTrue(MockServerControl.giveCamilleAShortStatus())
         let app = launchSignedIn()
+        // Given once signed in (the sign-in takes longer than the status lasts), before the Messagerie tab reads it.
+        XCTAssertTrue(MockServerControl.giveCamilleAShortStatus())
         tapWhenReady(app.buttons["tab-chat"])
-        let mark = app.descendants(matching: .any)["rowStatus-Camille Roy"]
-        XCTAssertTrue(mark.waitForExistence(timeout: 20), "the status shows in the list")
+        let row = app.descendants(matching: .any)["chat-Camille Roy"]
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        XCTAssertTrue(row.label.contains("☎️"), "the status shows in the list: \(row.label)")
         screenshot("lot4-liste-statut")
         tapWhenReady(app.descendants(matching: .any)["chat-Camille Roy"])
         let subtitle = app.staticTexts["chatThreadSubtitle"]
@@ -158,7 +160,7 @@ final class ChatLot4UITests: XCTestCase {
         // No request, no tap: the status ends and the header draws again without it.
         let gone = NSPredicate(format: "label CONTAINS 'Au téléphone'")
         expectation(for: NSCompoundPredicate(notPredicateWithSubpredicate: gone), evaluatedWith: subtitle)
-        waitForExpectations(timeout: 25)
+        waitForExpectations(timeout: 50)
         XCTAssertTrue(subtitle.label.contains("Responsable"))
     }
 
@@ -220,7 +222,7 @@ final class ChatLot4UITests: XCTestCase {
         XCTAssertTrue(app.buttons["react-👍"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["chatEditMessage"].exists, "someone else's message cannot be edited")
         XCTAssertFalse(app.buttons["chatDeleteMessage"].exists, "nor deleted")
-        app.swipeDown(velocity: .fast)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
 
         let box = field(app)
         tapWhenReady(box)
@@ -233,7 +235,10 @@ final class ChatLot4UITests: XCTestCase {
         XCTAssertTrue(app.otherElements["chatEditBanner"].waitForExistence(timeout: 10) || app.staticTexts["Modifier le message"].exists)
         screenshot("lot4-modifier")
         let editing = field(app)
-        tapWhenReady(editing)
+        for _ in 0..<4 {
+            tapWhenReady(editing)
+            if editing.waitForKeyboardFocus() { break }
+        }
         editing.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 14))
         editing.typeText("Version finale")
         tapWhenReady(app.buttons["chatSendButton"])
@@ -264,7 +269,7 @@ final class ChatLot4UITests: XCTestCase {
         XCTAssertTrue(names.waitForExistence(timeout: 10))
         XCTAssertEqual(names.label, "Camille Roy et marc")
         screenshot("lot4-qui-a-reagi")
-        app.swipeDown(velocity: .fast)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
         XCTAssertTrue(names.waitForNonExistence(timeout: 10))
         // A plain tap still adds or removes the user's own.
         let party = app.buttons["reaction-🎉"]

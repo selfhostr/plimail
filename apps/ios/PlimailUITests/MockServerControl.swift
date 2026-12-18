@@ -32,7 +32,7 @@ enum MockServerControl {
     /// Turns the server's GIF search on or off.
     static func setChatGifs(_ on: Bool) -> Bool { call("chat?gifs=\(on ? "on" : "off")") }
 
-    /// Gives Camille a custom status that ends in about 6 seconds (the app hides it itself at its end).
+    /// Gives Camille a custom status that ends in about 20 seconds (the app hides it itself at its end).
     static func giveCamilleAShortStatus() -> Bool { call("chat?status=camille:soon") }
 
     /// What the app told the mock's WebSocket (`activity` frames): the open sockets and every frame, oldest first.

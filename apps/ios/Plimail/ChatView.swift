@@ -216,9 +216,8 @@ private struct ChatRowView: View {
                         .lineLimit(1)
                     // A person's custom status, in the list as it is in their direct message's header.
                     if conversation.kind == .direct, let status = store.chat.customStatus(of: conversation.peer?.id) {
+                        // No label of its own: the row reads as one element, the emoji is in it.
                         Text(status.emoji ?? "💬").font(.system(size: 14))
-                            .accessibilityLabel(status.line)
-                            .accessibilityIdentifier("rowStatus-\(conversation.name)")
                     }
                     Spacer(minLength: 0)
                     if let at = conversation.lastMessageAt {

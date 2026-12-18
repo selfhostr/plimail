@@ -159,6 +159,24 @@ final class PreferencesUITests: XCTestCase {
         XCTAssertTrue(after.inbox.contains(middle) && after.inbox.contains(newest), "the rest of the conversation stays")
     }
 
+    /// The swipe's Archiver on one row takes that mail alone: the other two of the conversation stay on the server.
+    @MainActor
+    func testSwipingOneMailArchivesOnlyThatMail() throws {
+        let app = launchSignedIn()
+        let title = app.staticTexts["Budget du projet Lac"]
+        reveal(title, in: app)
+        title.swipeLeft()
+        let archive = app.buttons["Archiver"]
+        XCTAssertTrue(archive.waitForExistence(timeout: 5), "the swipe shows Archiver")
+        screenshot("balayage-un-mail")
+        archive.tap()
+        XCTAssertTrue(
+            waitForServer("the archive") { inbox, _ in !inbox.contains(self.oldest) }, "the swiped mail left the inbox")
+        sleep(3)
+        let after = try XCTUnwrap(MockServerControl.state())
+        XCTAssertTrue(after.inbox.contains(middle) && after.inbox.contains(newest), "the rest of the conversation stays")
+    }
+
     /// Réglages writes the preference; grouped, a row is the conversation with its count, and archiving it takes
     /// every mail.
     @MainActor

@@ -1,6 +1,6 @@
 # Plimail mobile : maquettes de référence (iOS et Android)
 
-Ces 16 écrans font foi pour les deux applications natives. iOS (SwiftUI) et Android (Jetpack Compose) doivent avoir les mêmes écrans, les mêmes libellés et les mêmes couleurs, celles des tokens de `packages/tokens`. Seules les conventions natives changent : barre de navigation, geste retour, feuilles modales, sélecteurs de date.
+Ces écrans font foi pour les deux applications natives. iOS (SwiftUI) et Android (Jetpack Compose) doivent avoir les mêmes écrans, les mêmes libellés et les mêmes couleurs, celles des tokens de `packages/tokens`. Seules les conventions natives changent : barre de navigation, geste retour, feuilles modales, sélecteurs de date.
 
 | Fichier | Écran |
 |---|---|
@@ -10,8 +10,9 @@ Ces 16 écrans font foi pour les deux applications natives. iOS (SwiftUI) et And
 | Approve.dc.html | Approuver la connexion d'un ordinateur (parcours B) |
 | Lock.dc.html | Verrouillage par code PIN, avec Face ID ou empreinte |
 | Inbox.dc.html | Courrier : avatar (Profil) et titre, toutes les boîtes, pastilles des comptes, recherche, « Aujourd'hui » et « Plus anciens », bouton Écrire, barre d'onglets |
+| InboxGroupe.dc.html | Courrier avec « Regrouper les mails par conversation » activé : une ligne par conversation, pastille du nombre de mails. Par défaut (Inbox.dc.html) : une ligne par mail |
 | Mailboxes.dc.html | Boîtes et dossiers par compte, dossiers masqués, point rouge seulement en cas d'erreur. Pas de Réglages : il est dans Profil |
-| Read.dc.html | Lecture : expéditeur avec son adresse toujours visible, bandeau des images masquées, pièces jointes, barre d'actions |
+| Read.dc.html | Lecture : expéditeur avec son adresse toujours visible, bandeau des images masquées, pièces jointes, reste de la conversation replié sous le mail (« Dans la conversation · N autres mails »), barre d'actions qui agit sur ce mail seul |
 | Compose.dc.html | Écrire : De, À, Objet, barre d'outils en bas (joindre, photo, mise en forme, emoji, IA, PGP, options) |
 | Agenda.dc.html | Agenda : avatar (Profil) devant le titre, semaine en haut, événements du jour, réponse aux invitations |
 | Contacts.dc.html | Contacts : recherche, filtres « Contacts » et « Collectés », liste alphabétique. Plus un onglet : s'ouvre depuis l'icône à droite de la recherche de Courrier, avec une flèche retour et sans barre d'onglets |

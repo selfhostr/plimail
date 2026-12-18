@@ -48,7 +48,11 @@ final class PreferencesUITests: XCTestCase {
     /// Scrolls until `element` can be touched (a list or a settings page longer than the screen).
     @MainActor
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<8 where !(element.exists && element.isHittable) { app.swipeUp() }
+        // Hittable is not enough: at the bottom edge the tap lands on the tab bar or the compose button.
+        let screen = app.windows.firstMatch.frame
+        for _ in 0..<8 where !(element.exists && (screen.height * 0.2)...(screen.height * 0.7) ~= element.frame.midY && element.isHittable) {
+            app.swipeUp()
+        }
         XCTAssertTrue(element.waitForExistence(timeout: 15), "\(element) is on screen")
     }
 
@@ -170,8 +174,8 @@ final class PreferencesUITests: XCTestCase {
             waitForServer("the preference", timeout: 15) { _, prefs in prefs["groupByConversation"] as? Bool == true },
             "written to the account")
         app.buttons["backButton"].tap()
-        // Réglages was pushed from the menu of the mailboxes: closed too, back on the list.
-        let done = app.buttons["doneButton"]
+        // Réglages was pushed in the profile sheet: closed too, back on the list.
+        let done = app.buttons["profileCloseButton"]
         if done.waitForExistence(timeout: 5) { done.tap() }
         let conversation = conversationRows(app).element(boundBy: 0)
         XCTAssertTrue(conversation.waitForExistence(timeout: 30), "the list is read again, grouped")
@@ -262,14 +266,14 @@ final class PreferencesUITests: XCTestCase {
         screenshot("reglages-heures-de-travail")
 
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        // Réglages was opened from the mailboxes sheet, which is what its back button returns to: closed, the tab bar is
+        // Réglages was opened from the profile sheet, which is what its back button returns to: closed, the tab bar is
         // back under the finger.
         let agendaTab = app.buttons["tab-agenda"]
         let back = app.buttons["backButton"]
         XCTAssertTrue(back.waitForExistence(timeout: 10))
         back.tap()
         let close = app.buttons["Fermer"]
-        XCTAssertTrue(close.waitForExistence(timeout: 10), "the mailboxes sheet shows again")
+        XCTAssertTrue(close.waitForExistence(timeout: 10), "the profile sheet shows again")
         close.tap()
         let shown = NSPredicate { _, _ in agendaTab.exists && agendaTab.isHittable }
         XCTAssertEqual(

@@ -90,6 +90,18 @@ class ProfileScreenTest {
         }
     }
 
+    /** The dots of iOS and the web, in both themes: Absent is amber, never red. */
+    @Test
+    fun statusColoursAreTheSharedOnes() {
+        listOf(false, true).forEach { dark ->
+            val colors = if (dark) io.selfhostr.plimail.core.designsystem.DarkColors else io.selfhostr.plimail.core.designsystem.LightColors
+            assertEquals(androidx.compose.ui.graphics.Color(0xFF3FB950), ChatStatus.Online.color(colors))
+            assertEquals(androidx.compose.ui.graphics.Color(0xFFD29922), ChatStatus.Away.color(colors))
+            assertEquals(androidx.compose.ui.graphics.Color(0xFFF85149), ChatStatus.Dnd.color(colors))
+            assertEquals(colors.ink3, ChatStatus.Offline.color(colors))
+        }
+    }
+
     @Test
     fun profileScreen() = shot("screen") { ProfileScreen(me, "0.1.20", object : ProfileActions {}) }
 

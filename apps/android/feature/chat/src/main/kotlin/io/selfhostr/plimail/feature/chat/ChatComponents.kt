@@ -99,13 +99,20 @@ internal fun ChatAvatar(
     }
 }
 
-/** The colour of a status dot: green online, amber away, red do-not-disturb, grey offline. */
+/**
+ * The colour of a status dot, the same in both themes and as on iOS and the web: online green, away (Absent) amber,
+ * do-not-disturb red, offline grey. Absent is never red.
+ */
 internal fun ChatStatus.color(colors: io.selfhostr.plimail.core.designsystem.PlimailColors): Color = when (this) {
-    ChatStatus.Online -> colors.signal
-    ChatStatus.Away -> colors.advisory
-    ChatStatus.Dnd -> colors.warning
+    ChatStatus.Online -> StatusOnline
+    ChatStatus.Away -> StatusAway
+    ChatStatus.Dnd -> StatusDnd
     ChatStatus.Offline -> colors.ink3
 }
+
+internal val StatusOnline = Color(0xFF3FB950)
+internal val StatusAway = Color(0xFFD29922)
+internal val StatusDnd = Color(0xFFF85149)
 
 @get:androidx.annotation.StringRes
 internal val ChatStatus.label: Int

@@ -1,6 +1,7 @@
 package io.selfhostr.plimail.feature.maillist
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
@@ -31,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -132,6 +134,18 @@ class MailListScreenshotTest {
     @Test
     fun inboxHeaderHasTheProfileButton() {
         shot("inbox_profile") { CompositionLocalProvider(LocalProfileEntry provides profileEntry()) { InboxScreen(inbox, object : InboxActions {}) } }
+    }
+
+    /** As Agenda and Messagerie: the button, then « Courrier » at 22 sp on the same line, the capsule under them. */
+    @Test
+    fun theTitleRowHasTheButtonThenCourrierAboveTheCapsule() {
+        compose.setContent { PlimailTheme { CompositionLocalProvider(LocalProfileEntry provides profileEntry()) { InboxScreen(inbox, object : InboxActions {}) } } }
+        val button = compose.onNodeWithTag("profileButton").fetchSemanticsNode().boundsInRoot
+        val title = compose.onNodeWithText("Courrier").fetchSemanticsNode().boundsInRoot
+        val capsule = compose.onNodeWithTag("mailboxesButton").fetchSemanticsNode().boundsInRoot
+        assertTrue(button.right <= title.left + 1f)
+        assertEquals(button.center.y, title.center.y, 2f)
+        assertTrue(capsule.top >= button.bottom - 1f)
     }
 
     @Test

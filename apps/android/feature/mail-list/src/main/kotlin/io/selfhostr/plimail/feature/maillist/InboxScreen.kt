@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -225,14 +226,22 @@ private fun Header(state: InboxUiState, actions: InboxActions, onContacts: () ->
         if (state.selecting) {
             SelectionHeader(state, actions)
         } else {
-            // One capsule, as in Gmail: the menu, then the search. The name of what is shown goes below, small.
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            // The user's own button, as on Agenda and Messagerie; the capsule takes the rest of the row.
+            // The row of the title, the same as Agenda's and Messagerie's: the user's button, then « Courrier ».
             val hasProfile = LocalProfileEntry.current != null
-            ProfileButton(Modifier.padding(start = 4.dp, top = 4.dp))
+            Row(Modifier.padding(start = if (hasProfile) 4.dp else 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                ProfileButton()
+                Text(
+                    stringResource(R.string.mail_title),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically).semantics { heading() },
+                    style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold),
+                    color = colors.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            // Then one capsule, as in Gmail: the menu, the search, and the Contacts icon at its end. The name of what is
+            // shown goes below, small.
             SearchCapsule(
-                modifier = Modifier.weight(1f),
-                startPadding = if (hasProfile) 0.dp else 16.dp,
                 prompt = stringResource(R.string.mail_search_prompt),
                 text = "",
                 onTextChange = {},
@@ -251,7 +260,6 @@ private fun Header(state: InboxUiState, actions: InboxActions, onContacts: () ->
                     ) { Icon(Symbols.Group, contentDescription = null, tint = colors.ink, modifier = Modifier.size(24.dp)) }
                 },
             )
-            }
             Text(
                 titleText(state.title),
                 style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),

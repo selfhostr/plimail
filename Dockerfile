@@ -59,6 +59,25 @@ EXPOSE 3001
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s CMD wget -qO- http://127.0.0.1:3001/health >/dev/null || exit 1
 CMD ["node", "--disable-warning=ExperimentalWarning", "relay.mjs"]
 
+# OAuth relay (apps/oauth-relay): its own image, `docker build --target oauth-relay`. No volume: state is in memory.
+FROM deps AS oauth-relay-build
+COPY tsconfig.base.json ./
+COPY apps/oauth-relay apps/oauth-relay
+COPY scripts/licenses.mjs scripts/
+RUN pnpm --filter @plimail/oauth-relay build \
+ && node scripts/licenses.mjs notices THIRD_PARTY_LICENSES @plimail/oauth-relay
+
+FROM ${NODE_IMAGE} AS oauth-relay
+ENV NODE_ENV=production PORT=3002
+WORKDIR /app
+COPY --from=oauth-relay-build /repo/apps/oauth-relay/dist/oauth-relay.mjs ./relay.mjs
+COPY --from=oauth-relay-build /repo/THIRD_PARTY_LICENSES ./
+COPY LICENSE ./
+USER node
+EXPOSE 3002
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s CMD wget -qO- http://127.0.0.1:3002/health >/dev/null || exit 1
+CMD ["node", "relay.mjs"]
+
 FROM ${NODE_IMAGE} AS node
 
 # The runtime is Alpine with the node binary and nothing else of the node image: no npm, yarn or corepack,

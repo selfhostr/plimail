@@ -18,6 +18,7 @@ import {
 } from '@plimail/contract';
 import type { Database, Logger } from '@plimail/core';
 import { SearchTimeoutError, searchMessages } from '../mail/search.ts';
+import type { SemanticService } from '../semantic/service.ts';
 import type { ToolCall, ToolDef } from './providers.ts';
 
 /** Longest query the model may run, as the search route takes it. */
@@ -127,6 +128,7 @@ export class SearchSession {
   private readonly log: Logger;
   private readonly userId: string;
   private readonly timeoutMs: number | undefined;
+  private readonly semantic: SemanticService | undefined;
   private readonly byRef = new Map<string, AiFoundMessage>();
   private readonly refOf = new Map<string, string>();
   /** Refs of the last search that found something. */
@@ -143,11 +145,14 @@ export class SearchSession {
     log: Logger;
     userId: string;
     timeoutMs?: number;
+    /** Search by meaning: the model's searches use it like the user's own. */
+    semantic?: SemanticService;
     read?: (id: string) => Promise<string | undefined>;
   }) {
     this.db = o.db;
     this.log = o.log;
     this.userId = o.userId;
+    this.semantic = o.semantic;
     this.timeoutMs = o.timeoutMs;
     this.read = o.read;
   }
@@ -191,6 +196,7 @@ export class SearchSession {
         limit: AI_SEARCH_MAX_RESULTS,
         offset: 0,
         timeoutMs: this.timeoutMs,
+        semantic: this.semantic,
       });
     } catch (err) {
       if (err instanceof SearchTimeoutError || (err as Error | null)?.name === 'SearchTimeoutError') {

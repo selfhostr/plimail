@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { SemanticService } from '../semantic/service.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie } from '../testing.ts';
 import { registerSystemRoutes } from './system.ts';
 
@@ -45,6 +46,20 @@ describe('system routes', () => {
     expect(body.accounts[0]).toMatchObject({ connected: true, idling: true });
     expect(body.accounts[1].problem).toContain('AUTHENTICATIONFAILED');
     expect(body.accounts[0].problem).toBeUndefined();
+  });
+
+  it('shows the semantic indexer counter of each account to an admin, and nothing without a session', async () => {
+    const { app, deps } = build();
+    deps.users.add('admin', true);
+    deps.semantic = {
+      progress: (id: string) => ({ state: 'running', filled: id === 'acc-1' ? 2 : 0, total: 5 }),
+    } as unknown as SemanticService;
+    await twoAccounts(deps);
+    const cookie = await loginCookie(deps, { userId: 'admin' });
+    const body = await jsonOf(await app.request('/api/health', { headers: { cookie } }));
+    expect(body.accounts[0].semantic).toEqual({ state: 'running', filled: 2, total: 5 });
+    expect(body.accounts[1].semantic).toEqual({ state: 'running', filled: 0, total: 5 });
+    expect(await jsonOf(await app.request('/api/health'))).toEqual({ status: 'degraded' });
   });
 
   it('is degraded by a stuck INBOX sync even though the account is connected and error free', async () => {

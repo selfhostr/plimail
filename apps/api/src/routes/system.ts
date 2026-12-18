@@ -50,6 +50,8 @@ export function registerSystemRoutes(api: Api, now: () => number = Date.now): vo
   // the IMAP engine's background body indexer (not in MailEngine)
   const progressOf = (engine as Pick<EngineExtras, 'bodyIndexProgress'>).bodyIndexProgress?.bind(engine);
 
+  const semanticProgress = (id: string) => api.deps.semantic?.progress(id);
+
   // INV-12: per account, not just the process. A degraded answer is still 200 (the backup restore screen
   // polls `response.ok`), so monitors read `status`; every degraded check is also logged.
   api.route(health, async (c) => {
@@ -60,6 +62,7 @@ export function registerSystemRoutes(api: Api, now: () => number = Date.now): vo
         accountId,
         health: engine.health(accountId) as ReportedHealth,
         bodyIndex: progressOf?.(accountId),
+        semantic: semanticProgress(accountId),
       })),
       at,
       startedAt,

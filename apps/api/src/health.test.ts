@@ -24,6 +24,14 @@ const run = (health: Parameters<typeof aggregateHealth>[0][number]['health']) =>
   aggregateHealth([{ accountId: 'a', health }], NOW, START);
 
 describe('aggregateHealth', () => {
+  it('carries the semantic indexer progress, which never makes the account degraded', () => {
+    const semantic = { state: 'unavailable' as const, filled: 3, total: 9 };
+    const out = aggregateHealth([{ accountId: 'a', health: good, semantic }], NOW, START);
+    expect(out.status).toBe('ok');
+    expect(out.accounts[0]?.semantic).toEqual(semantic);
+    expect(run(good).accounts[0]).not.toHaveProperty('semantic');
+  });
+
   it('carries the body indexer progress, which never makes the account degraded', () => {
     const bodyIndex = { state: 'backoff' as const, filled: 1, total: 9, skipped: 0 };
     const out = aggregateHealth([{ accountId: 'a', health: good, bodyIndex }], NOW, START);

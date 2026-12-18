@@ -980,6 +980,10 @@ Message search with operators.
   folders (special use `\Trash`, or a name containing `trash` or `deleted`) are excluded.
 - **200.** `{ "messages": SearchResult[], "query": "<q as sent, untrimmed>" }`, newest first. Fields:
   column `S` of the field table.
+- **By meaning.** When the semantic index is on and its model loads (`PLIMAIL_SEMANTIC`, specs/search-semantic.md),
+  a query with words also reads the messages nearest in meaning (any language) inside the same scope and
+  operators, and the page is cut from both lists fused by rank (RRF) instead of newest first. The shape of the
+  answer does not change. Without the model, or with `PLIMAIL_SEMANTIC=0`, the search is the full-text one above.
 - **200 empty.** `{ "messages": [] }` when the user has no account in scope.
 - **500.** `{ "error": "Search failed" }`.
 - **503.** `{ "error": "Search took too long. Try a more specific query." }` when Postgres cancels the

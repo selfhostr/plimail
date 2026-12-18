@@ -894,6 +894,7 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
         folder: query.folder,
         ...page,
         timeoutMs: ctx.runtime.searchTimeoutMs,
+        semantic: api.deps.semantic,
       });
       return c.json(rows === null ? { messages: [] } : { messages: rows, query: q });
     } catch (err) {

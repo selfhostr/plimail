@@ -1100,6 +1100,23 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    // The background body indexer (@plimail/imap body/indexer.ts) fills the bodies the sync never fetched,
+    // newest first, so search finds words of the body. Its queue is derived from the data (a row without a
+    // stored body is still to do); this table only remembers the rows it chose to leave out (too big, gone
+    // from the server, empty answer, repeated failure), so a restart does not try them again. A row goes with
+    // its message or its account. New table only: no column on `messages`, which the old backend owns.
+    name: '0081_body_index_skips',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS body_index_skips (
+        message_id  UUID PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+        account_id  UUID NOT NULL REFERENCES email_accounts(id) ON DELETE CASCADE,
+        reason      TEXT NOT NULL,
+        skipped_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+      )`,
+      'CREATE INDEX IF NOT EXISTS idx_body_index_skips_account ON body_index_skips (account_id)',
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

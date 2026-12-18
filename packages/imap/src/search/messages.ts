@@ -25,6 +25,11 @@ export type MessageSearchOptions = {
   extra?: RawBuilder<unknown>[];
   /** The query is cancelled past this (default SEARCH_TIMEOUT_MS) and SearchTimeoutError thrown. */
   timeoutMs?: number;
+  /**
+   * Plan the scope, the operators and the negated words only: the words to find are left out, a caller that
+   * ranks by meaning looks for them itself (the plan is `ready` even when nothing else restricts it).
+   */
+  skipTerms?: boolean;
 };
 
 /** A search left unbounded would hold a connection for as long as it runs. */
@@ -151,10 +156,11 @@ export async function planSearch(db: Database, o: Omit<MessageSearchOptions, 'li
   });
   parsed.terms.forEach((t, i) => {
     const at = filters.length + i;
+    if (o.skipTerms && !t.negate) return;
     conds.push(termCondition(folded[at] ?? '', stems[at] ?? null, t.negate));
   });
   conds.push(...(o.extra ?? []));
-  if (conds.length === 0) return { kind: 'empty', parsed } satisfies SearchPlan;
+  if (conds.length === 0 && !o.skipTerms) return { kind: 'empty', parsed } satisfies SearchPlan;
 
   // `is_deleted = false` (not coalesce) so the partial index idx_messages_search_order applies.
   const where: RawBuilder<unknown>[] = [

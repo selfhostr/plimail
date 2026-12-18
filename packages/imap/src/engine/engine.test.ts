@@ -1778,6 +1778,31 @@ describe('ImapMailEngine body index', () => {
     await t.engine.shutdown();
   });
 
+  it('backgroundBusy is true in the user-activity window and during a sync or reindex, false otherwise', async () => {
+    const t = setup();
+    const inner = t.engine as unknown as {
+      bodies: { lastUserActivity: () => number };
+      syncing: Map<string, number>;
+      reindexes: Map<string, Promise<void>>;
+    };
+    let last = 0;
+    inner.bodies.lastUserActivity = () => last;
+    expect(t.engine.backgroundBusy('a')).toBe(false);
+    last = Date.now() - 1000;
+    expect(t.engine.backgroundBusy('a')).toBe(true);
+    last = Date.now() - 20_000;
+    expect(t.engine.backgroundBusy('a')).toBe(false);
+    inner.syncing.set('a', 1);
+    expect(t.engine.backgroundBusy('a')).toBe(true);
+    expect(t.engine.backgroundBusy('b')).toBe(false);
+    inner.syncing.delete('a');
+    inner.reindexes.set('a', Promise.resolve());
+    expect(t.engine.backgroundBusy('a')).toBe(true);
+    inner.reindexes.clear();
+    expect(t.engine.backgroundBusy('a')).toBe(false);
+    await t.engine.shutdown();
+  });
+
   it('stops the account queue when the account stops', async () => {
     const t = setup({ bodyIndex: true });
     await t.engine.start('a');

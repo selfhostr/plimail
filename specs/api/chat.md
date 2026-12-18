@@ -55,7 +55,8 @@ migrations `0074_chat` and `0077_chat_v2` (new tables only).
 ## Shapes
 
 - `ChatOrg`: `{ id, name }`.
-- `ChatMember`: `{ id, username, displayName: string | null, role: "admin" | "member", online: boolean }`.
+- `ChatMember`: `{ id, username, displayName: string | null, role: "admin" | "member", online: boolean, customStatus:
+  ChatCustomStatus | null, jobTitle: string | null }` (status and title: [chat-profile.md](chat-profile.md#shapes)).
   `online`: the user holds an open `/ws` socket on this process and does not appear offline
   ([chat-presence.md](chat-presence.md)).
 - `ChatConversation`: `{ id, kind: "team" | "direct", name, peer: ChatMember | null, unread, mentioned,

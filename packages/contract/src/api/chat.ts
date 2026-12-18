@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { BinaryBody, CodedErrorBody, ErrorBody, OkBody, queryInt } from '../common.ts';
 import { defineRoutes } from '../route.ts';
+import { ChatCustomStatus } from './chat-profile.ts';
 
 const SPEC = 'specs/api/chat.md';
 
@@ -46,6 +47,10 @@ export const ChatMember = z.object({
   displayName: z.string().nullable(),
   role: ChatRole,
   online: z.boolean(),
+  /** The member's current custom status (specs/api/chat-profile.md); null: none or expired. Always sent. */
+  customStatus: ChatCustomStatus.nullable().optional(),
+  /** The member's job title; null: none. Always sent. */
+  jobTitle: z.string().nullable().optional(),
 });
 export type ChatMember = z.infer<typeof ChatMember>;
 

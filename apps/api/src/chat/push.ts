@@ -1,6 +1,7 @@
-// Chat pushes to the native apps (specs/api/chat.md#push-notifications, specs/api/push.md#chat-message): a new
-// message of a conversation goes to the installs of its members that declared the feature `chat`, through the
-// relay and with the same encryption as new mail (fanOutToDevices: RFC 8291, X-Wing when the install has a key).
+// Chat pushes (specs/api/chat.md#push-notifications, specs/api/push.md#chat-message): a new message of a
+// conversation goes to the installs of its members that declared the feature `chat`, through the relay and with
+// the same encryption as new mail (fanOutToDevices: RFC 8291, X-Wing when the install has a key), and by Web Push
+// to their browser subscriptions (push.md#in-a-browser).
 // For each member, in order: never the author; not while they can see it (an activity on a visible page,
 // specs/ws.md#activity: an open socket alone holds nothing back); not in do-not-disturb
 // (chat presence, through `isDoNotDisturb`); during quiet hours only a mention; at most one per conversation every
@@ -13,6 +14,8 @@ import {
   type MobileFanoutDeps,
   type NotifyRules,
   type PushDeviceTarget,
+  type PushSender,
+  type PushStore,
   truncateGraphemes,
 } from '@plimail/push';
 import { pushDisabled } from '../push/guard.ts';
@@ -39,7 +42,10 @@ export type ChatPushMessage = {
 };
 
 export type ChatPushDeps = {
-  fanout: MobileFanoutDeps;
+  /** The native app installs, through the relay; absent without a relay. */
+  fanout?: MobileFanoutDeps;
+  /** The browser subscriptions (`auth.pushSubscribe`), by Web Push; absent without VAPID keys. */
+  web?: { store: Pick<PushStore, 'list' | 'removeIds'>; send: PushSender };
   log: Pick<Logger, 'info' | 'warn' | 'error'>;
   /**
    * Whether the user can see a new message of the conversation now (the hub's `chatAttention`, from the
@@ -85,34 +91,102 @@ export function chatPushBody(message: ChatPushMessage, userId: string, device: P
   return JSON.stringify(payload);
 }
 
+/** The Web Push to a browser (push.md#in-a-browser): the shape of the new mail push, `kind` set, no `messageId`. */
+export function chatWebPushBody(message: ChatPushMessage, userId: string): string {
+  const author = truncateGraphemes(message.authorName, NAME_BYTES);
+  const excerpt = message.excerpt ? truncateGraphemes(message.excerpt, EXCERPT_BYTES) : '';
+  const team = message.teamName !== null;
+  return JSON.stringify({
+    kind: 'chat_message',
+    title: truncateGraphemes(message.teamName ?? message.authorName, NAME_BYTES),
+    body: excerpt ? (team ? `${author}: ${excerpt}` : excerpt) : author,
+    icon: '/icon-512.png',
+    badge: '/badge-96.png',
+    url: `/chat?c=${encodeURIComponent(message.conversationId)}`,
+    key: `chat:${message.conversationId}`,
+    conversationId: message.conversationId,
+    chatMessageId: message.messageId,
+    mention: message.mentions.includes(userId),
+  });
+}
+
+/** Cuts an endpoint to its origin: its path is a capability, so logs never carry it. */
+function originOf(endpoint: string): string {
+  try {
+    return new URL(endpoint).origin;
+  } catch {
+    return 'invalid';
+  }
+}
+
 export function createChatPusher(deps: ChatPushDeps): ChatPusher {
   const now = deps.now ?? Date.now;
   /** `<userId>|<conversationId>` -> when the last push went. */
   const last = new Map<string, number>();
-  async function decide(message: ChatPushMessage, userId: string): Promise<ChatPushOutcome> {
-    if (message.authorId && userId.toLowerCase() === message.authorId.toLowerCase()) return 'author';
+  type Decision = { outcome: ChatPushOutcome; apps?: number; web?: number };
+  async function decide(message: ChatPushMessage, userId: string): Promise<Decision> {
+    if (message.authorId && userId.toLowerCase() === message.authorId.toLowerCase())
+      return { outcome: 'author' };
     const seen = deps.attention(userId, message.conversationId);
-    if (seen) return seen;
-    if (deps.isDoNotDisturb && (await deps.isDoNotDisturb(userId))) return 'dnd';
+    if (seen) return { outcome: seen };
+    if (deps.isDoNotDisturb && (await deps.isDoNotDisturb(userId))) return { outcome: 'dnd' };
     const mentioned = message.mentions.includes(userId);
     if (!mentioned) {
       const rules = await deps.rules(userId);
-      if (inQuietHours(rules.quietHours, new Date(now()))) return 'quiet';
+      if (inQuietHours(rules.quietHours, new Date(now()))) return { outcome: 'quiet' };
     }
     const key = `${userId}|${message.conversationId}`;
     const at = now();
     const before = last.get(key);
-    if (before !== undefined && at - before < CHAT_PUSH_COALESCE_MS) return 'coalesced';
+    if (before !== undefined && at - before < CHAT_PUSH_COALESCE_MS) return { outcome: 'coalesced' };
     last.set(key, at);
     if (last.size > COALESCE_CAP) {
       for (const [k, t] of last) if (at - t >= CHAT_PUSH_COALESCE_MS) last.delete(k);
     }
-    // Only the installs that declared `chat`: an install without the feature never gets a chat push.
-    const reached = await fanOutToDevices(deps.fanout, userId, (d) => chatPushBody(message, userId, d), {
+    // Each way on its own: a failing one is a log line and leaves the other.
+    const failed = (way: string) => (err: unknown) => {
+      deps.log.warn({ err, userId, conversationId: message.conversationId, way }, 'chat push failed');
+      return 0;
+    };
+    const [apps, web] = await Promise.all([
+      toApps(message, userId).catch(failed('apps')),
+      toBrowsers(message, userId).catch(failed('web')),
+    ]);
+    return { outcome: apps + web > 0 ? 'sent' : 'none', apps, web };
+  }
+
+  /** Only the installs that declared `chat`: an install without the feature never gets a chat push. */
+  async function toApps(message: ChatPushMessage, userId: string): Promise<number> {
+    if (!deps.fanout) return 0;
+    return fanOutToDevices(deps.fanout, userId, (d) => chatPushBody(message, userId, d), {
       feature: CHAT_PUSH_FEATURE,
       send: { ttl: CHAT_PUSH_TTL_SECONDS, urgency: 'high' },
     });
-    return reached > 0 ? 'sent' : 'none';
+  }
+
+  /** Every browser subscription; an expired one (404, 410) is removed. */
+  async function toBrowsers(message: ChatPushMessage, userId: string): Promise<number> {
+    const web = deps.web;
+    if (!web) return 0;
+    const subs = await web.store.list(userId);
+    if (subs.length === 0) return 0;
+    const body = chatWebPushBody(message, userId);
+    const stale: number[] = [];
+    let reached = 0;
+    await Promise.all(
+      subs.map(async (sub) => {
+        try {
+          await web.send(sub, body, { ttl: CHAT_PUSH_TTL_SECONDS, urgency: 'high' });
+          reached++;
+        } catch (err) {
+          const status = (err as { statusCode?: number }).statusCode;
+          if (status === 404 || status === 410) stale.push(sub.id);
+          else deps.log.warn({ err, userId, endpoint: originOf(sub.endpoint) }, 'chat web push failed');
+        }
+      }),
+    );
+    if (stale.length > 0) await web.store.removeIds(stale);
+    return reached;
   }
 
   return {
@@ -122,11 +196,17 @@ export function createChatPusher(deps: ChatPushDeps): ChatPusher {
       await Promise.all(
         [...new Set(memberIds)].map(async (userId) => {
           try {
-            const outcome = await decide(message, userId);
+            const { outcome, ...reached } = await decide(message, userId);
             out.set(userId, outcome);
             if (outcome !== 'author') {
               deps.log.info(
-                { userId, conversationId: message.conversationId, messageId: message.messageId, outcome },
+                {
+                  userId,
+                  conversationId: message.conversationId,
+                  messageId: message.messageId,
+                  outcome,
+                  ...reached,
+                },
                 'chat push',
               );
             }

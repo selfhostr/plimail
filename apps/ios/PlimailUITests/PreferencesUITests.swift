@@ -66,7 +66,9 @@ final class PreferencesUITests: XCTestCase {
         let views = ["agendaDay", "agendaThreeDays", "agendaMonth", "agendaYear", "agendaList"]
             .map { app.descendants(matching: .any).matching(identifier: $0).firstMatch }
         let tab = app.buttons["tab-agenda"]
-        for _ in 0..<4 where !views.contains(where: \.exists) {
+        // The agenda is kept alive under the other tabs, so its views (and its buttons) exist while Courrier is on
+        // screen: the tab bar says which is shown.
+        for _ in 0..<4 where !(tab.isSelected && views.contains(where: \.exists)) {
             XCTAssertTrue(tab.waitForExistence(timeout: 15))
             tab.tap()
             _ = views[0].waitForExistence(timeout: 6)
@@ -195,12 +197,14 @@ final class PreferencesUITests: XCTestCase {
         if app.descendants(matching: .any).matching(identifier: "agendaList").firstMatch.waitForExistence(timeout: 3) {
             app.buttons["agendaListButton"].tap()
         }
-        for id in ["agendaThreeDays", "agendaMonth", "agendaYear"] {
-            let other = app.descendants(matching: .any).matching(identifier: id).firstMatch
-            for _ in 0..<3 where other.exists && !day.exists {
-                other.pinch(withScale: 2, velocity: 1)
-                sleep(1)
-            }
+        // Zoomed in one step at a time, from wherever an earlier test left it (the year takes three pinches).
+        for _ in 0..<5 where !day.exists {
+            let other = ["agendaThreeDays", "agendaMonth", "agendaYear"]
+                .map { app.descendants(matching: .any).matching(identifier: $0).firstMatch }
+                .first { $0.exists }
+            guard let other else { break }
+            other.pinch(withScale: 2, velocity: 1)
+            _ = day.waitForExistence(timeout: 2)
         }
         XCTAssertTrue(day.waitForExistence(timeout: 10), "on the day")
         let weekday = Calendar.current.component(.weekday, from: .now)
@@ -256,8 +260,24 @@ final class PreferencesUITests: XCTestCase {
         screenshot("reglages-heures-de-travail")
 
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.buttons["backButton"].tap()
+        // Réglages was opened from the mailboxes sheet, which is what its back button returns to: closed, the tab bar is
+        // back under the finger.
+        let agendaTab = app.buttons["tab-agenda"]
+        let back = app.buttons["backButton"]
+        XCTAssertTrue(back.waitForExistence(timeout: 10))
+        back.tap()
+        let close = app.buttons["Fermer"]
+        XCTAssertTrue(close.waitForExistence(timeout: 10), "the mailboxes sheet shows again")
+        close.tap()
+        let shown = NSPredicate { _, _ in agendaTab.exists && agendaTab.isHittable }
+        XCTAssertEqual(
+            XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: shown, object: nil)], timeout: 10), .completed,
+            "back on the mail list, the tab bar shows")
         openAgenda(app)
+        // The pinch back in from the three days landed on the middle column: from Thursday or Friday that is Saturday,
+        // whose tint is the weekend's whatever the hours. Back on today, the weekday's tint is the one on screen.
+        let backToToday = app.buttons["todayButton"]
+        if backToToday.isHittable { backToToday.tap() }
         if kind == "weekday" {
             let changed = app.descendants(matching: .any).matching(
                 NSPredicate(format: "identifier == 'workingHoursShade-weekday' AND value == '9-17'")

@@ -28,6 +28,8 @@ function cal(
     ignored: false,
     visible: true,
     readOnly: false,
+    reminders: true,
+    accountReminders: true,
     color,
     ...extra,
   };
@@ -43,6 +45,7 @@ const seed = (): Cal[] => [
 export const calendarMock = {
   calendars: seed(),
   patches: [] as { id: string; patch: Record<string, unknown> }[],
+  accountPatches: [] as { id: string; reminders: boolean }[],
 };
 
 export const calendarHandlers: RequestHandler[] = [
@@ -59,10 +62,31 @@ export const calendarHandlers: RequestHandler[] = [
     cal.name = cal.displayName ?? cal.serverName;
     return cal;
   }),
+  mockRoute(route('calendar.updateAccount'), async ({ params, request }) => {
+    const { reminders } = await body<{ reminders: boolean }>(request);
+    const id = String(params.id);
+    const mine = calendarMock.calendars.filter((x) => x.accountId === id);
+    if (mine.length === 0) return fail(404, 'Not found');
+    calendarMock.accountPatches.push({ id, reminders });
+    for (const cal of mine) cal.accountReminders = reminders;
+    return {
+      id,
+      name: mine[0]?.accountName ?? '',
+      serverUrl: 'https://dav.example/',
+      username: 'u',
+      intervalMin: 15,
+      lastSyncAt: null,
+      lastError: null,
+      calendarCount: mine.length,
+      eventCount: 0,
+      reminders,
+    };
+  }),
 ];
 
 /** Puts the mock state back as it was (between tests). */
 export function resetCalendarMocks() {
   calendarMock.calendars = seed();
   calendarMock.patches.length = 0;
+  calendarMock.accountPatches.length = 0;
 }

@@ -109,6 +109,24 @@ describe('accounts', () => {
     expect(await json(slow)).toEqual({ error: 'Could not reach the CalDAV server' });
   });
 
+  it('switches the reminders of a whole account off and on', async () => {
+    kit = await createKit();
+    const { accountId, calendarId } = await kit.seedCalendar();
+    const off = await kit.call('PATCH', `/api/calendar/accounts/${accountId}`, { reminders: false });
+    expect(await json(off)).toMatchObject({ id: accountId, reminders: false });
+    expect((await json(await kit.call('GET', '/api/calendar/accounts')))[0]).toMatchObject({
+      reminders: false,
+    });
+    expect(await json(await kit.call('GET', '/api/calendar/calendars'))).toMatchObject([
+      { id: calendarId, reminders: true, accountReminders: false },
+    ]);
+    const on = await kit.call('PATCH', `/api/calendar/accounts/${accountId}`, { reminders: true });
+    expect(await json(on)).toMatchObject({ reminders: true });
+    expect(
+      (await mutes('caldav_account_reminder_mutes')),
+    ).toEqual([]);
+  });
+
   it('patches the name, interval and password; unknown or malformed ids are 404', async () => {
     kit = await createKit();
     const { accountId } = await kit.seedCalendar();
@@ -309,6 +327,10 @@ describe('mail accounts', () => {
   });
 });
 
+/** The rows of a reminder mute table (not in the generated database types: written with raw SQL). */
+const mutes = async (table: 'calendar_reminder_mutes' | 'caldav_account_reminder_mutes') =>
+  (await sql<Record<string, string>>`SELECT * FROM ${sql.table(table)}`.execute(kit.pg.db)).rows;
+
 describe('calendars', () => {
   it('lists calendars with the fallback colour, and ignored ones only with all=1', async () => {
     kit = await createKit();
@@ -328,6 +350,8 @@ describe('calendars', () => {
         color: '#6366f1',
         visible: true,
         readOnly: false,
+        reminders: true,
+        accountReminders: true,
         // The fallback colour is not in the palette: an event may wear any palette colour.
         eventColors: [...CALENDAR_COLORS],
       },
@@ -357,6 +381,63 @@ describe('calendars', () => {
     expect(bad.status).toBe(400);
     expect(await json(bad)).toEqual({ error: 'Invalid color' });
     expect((await kit.call('PATCH', '/api/calendar/calendars/zzz', {})).status).toBe(404);
+  });
+
+  it('switches the reminders of a calendar off and on, without touching its other settings', async () => {
+    kit = await createKit();
+    const a = await kit.seedCalendar({ name: 'Work' });
+    const b = await kit.seedCalendar({ name: 'Home', accountId: a.accountId });
+    const patch = (id: string, body: object) => kit.call('PATCH', `/api/calendar/calendars/${id}`, body);
+    const off = await patch(a.calendarId, { reminders: false });
+    expect(off.status).toBe(200);
+    expect(await json(off)).toMatchObject({ reminders: false, accountReminders: true, visible: true });
+    // Switching it off twice keeps one mute; the other calendar of the account is not touched.
+    await patch(a.calendarId, { reminders: false });
+    expect((await mutes('calendar_reminder_mutes'))).toMatchObject([
+      { calendar_id: a.calendarId },
+    ]);
+    const list = await json(await kit.call('GET', '/api/calendar/calendars'));
+    expect(list.map((c: { name: string; reminders: boolean }) => [c.name, c.reminders])).toEqual(
+      expect.arrayContaining([
+        ['Work', false],
+        ['Home', true],
+      ]),
+    );
+    expect(await json(await patch(a.calendarId, { visible: false }))).toMatchObject({ reminders: false });
+    expect(await json(await patch(a.calendarId, { reminders: true }))).toMatchObject({ reminders: true });
+    expect((await mutes('calendar_reminder_mutes'))).toEqual([]);
+    expect((await patch(b.calendarId, { reminders: 'no' })).status).toBe(400);
+  });
+
+  it('does not mute the calendar of another user', async () => {
+    kit = await createKit();
+    const a = await kit.seedCalendar();
+    const other = await kit.pg.db
+      .insertInto('users')
+      .values({ username: 'eve' })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    kit.deps.users.add(other.id);
+    const { loginCookie } = await import('../testing.ts');
+    const cookie = await loginCookie(kit.deps, { userId: other.id });
+    const headers = { cookie, 'X-Requested-With': 'Plimail', 'content-type': 'application/json' };
+    const body = JSON.stringify({ reminders: false });
+    const res = await kit.app.request(`/api/calendar/calendars/${a.calendarId}`, {
+      method: 'PATCH',
+      headers,
+      body,
+    });
+    expect(res.status).toBe(404);
+    const acc = await kit.app.request(`/api/calendar/accounts/${a.accountId}`, {
+      method: 'PATCH',
+      headers,
+      body,
+    });
+    expect(acc.status).toBe(404);
+    expect(
+      (await mutes('caldav_account_reminder_mutes')),
+    ).toEqual([]);
+    expect((await mutes('calendar_reminder_mutes'))).toEqual([]);
   });
 
   it('ignoring a calendar deletes its local events; un-ignoring syncs the account again', async () => {

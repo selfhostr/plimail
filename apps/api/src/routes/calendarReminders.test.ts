@@ -341,6 +341,19 @@ describe('due reminders and the default reminder', () => {
     expect((await json(await kit.call('GET', '/api/auth/preferences'))).eventReminderMinutes).toBe(0);
   });
 
+  it('leaves out the calendars and accounts whose reminders are off', async () => {
+    kit = await createKit();
+    const cal = await kit.seedCalendar({ name: 'Work' });
+    const shared = await kit.seedCalendar({ name: 'Shared', accountId: cal.accountId });
+    await kit.seedEvent(cal, 'a.ics', ics({ uid: 'a', summary: 'Mine' }));
+    await kit.seedEvent(shared, 'b.ics', ics({ uid: 'b', summary: 'Theirs' }));
+    expect((await due()).map(([summary]: string[]) => summary).sort()).toEqual(['Mine', 'Theirs']);
+    await kit.call('PATCH', `/api/calendar/calendars/${shared.calendarId}`, { reminders: false });
+    expect((await due()).map(([summary]: string[]) => summary)).toEqual(['Mine']);
+    await kit.call('PATCH', `/api/calendar/accounts/${cal.accountId}`, { reminders: false });
+    expect(await due()).toEqual([]);
+  });
+
   it('leaves out a cancelled event and one the user declined', async () => {
     kit = await createKit();
     const cal = await kit.seedCalendar();

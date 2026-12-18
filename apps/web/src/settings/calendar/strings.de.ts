@@ -8,6 +8,11 @@ export const c: Shape<typeof fr> = {
   readOnly: 'Schreibgeschützt',
   subscriptionFailed: (error: string) =>
     `Abonnement, nur lesbar. Letzte Aktualisierung fehlgeschlagen: ${error}`,
+  reminders: 'Erinnerungen',
+  remindersOf: (name: string) => `Erinnerungen für ${name}`,
+  accountReminders: (account: string) => `Erinnerungen des Kontos ${account}`,
+  accountRemindersHint: 'Schaltet die Erinnerungen aller Kalender dieses Kontos aus oder ein.',
+  accountRemindersOff: 'Erinnerungen sind für dieses Konto aus',
   ignored: 'Ignoriert',
   menu: (name: string) => name,
   rename: 'Bearbeiten',

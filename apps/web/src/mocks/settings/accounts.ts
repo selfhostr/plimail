@@ -71,6 +71,7 @@ function seed() {
       lastError: null,
       calendarCount: 2,
       eventCount: 120,
+      reminders: true,
     },
   ];
   carddav = [
@@ -373,6 +374,7 @@ export const accountsHandlers: RequestHandler[] = [
       lastError: null,
       calendarCount: 0,
       eventCount: 0,
+      reminders: true,
     };
     caldav = [...caldav, acc];
     return acc;
@@ -396,6 +398,7 @@ export const accountsHandlers: RequestHandler[] = [
       lastError: null,
       calendarCount: 0,
       eventCount: 0,
+      reminders: true,
     };
     caldav = [...caldav, acc];
     return acc;

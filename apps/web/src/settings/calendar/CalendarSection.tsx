@@ -38,6 +38,9 @@ type Cal = {
   color: string;
   visible: boolean;
   readOnly: boolean;
+  /** Absent on a subscribed or shared calendar: it has no reminders to switch. */
+  reminders?: boolean | undefined;
+  accountReminders?: boolean | undefined;
   subscription?: { lastError: string | null };
 };
 
@@ -55,8 +58,23 @@ function useUpdate() {
   return useMutation({
     mutationFn: (v: {
       id: string;
-      patch: { visible?: boolean; color?: string; displayName?: string | null; ignored?: boolean };
+      patch: {
+        visible?: boolean;
+        color?: string;
+        displayName?: string | null;
+        ignored?: boolean;
+        reminders?: boolean;
+      };
     }) => api.call(route('calendar.updateCalendar'), { params: { id: v.id }, body: v.patch }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: [LIST_KEY] }),
+  });
+}
+
+function useUpdateAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: string; reminders: boolean }) =>
+      api.call(route('calendar.updateAccount'), { params: { id: v.id }, body: { reminders: v.reminders } }),
     onSettled: () => queryClient.invalidateQueries({ queryKey: [LIST_KEY] }),
   });
 }
@@ -92,9 +110,17 @@ function EditDialog({ cal, onClose }: { cal: Cal; onClose: () => void }) {
   );
 }
 
+/** The account's reminders switch, when its calendars have one (a subscription or a share has none). */
+function accountSwitch(items: Cal[]): { on: boolean } | null {
+  const own = items.filter((cal) => cal.reminders !== undefined);
+  const first = own[0];
+  return first ? { on: first.accountReminders !== false } : null;
+}
+
 function Calendars() {
   const calendars = useCalendars();
   const update = useUpdate();
+  const updateAccount = useUpdateAccount();
   const [editing, setEditing] = useState<Cal | null>(null);
 
   const byAccount = useMemo(() => {
@@ -131,6 +157,17 @@ function Calendars() {
       {byAccount.map(([accountId, g], i) => (
         <Group key={accountId} title={g.name}>
           <List label={c.listLabel(g.name)}>
+            {accountSwitch(g.items) && (
+              <li>
+                <Row label={c.accountReminders(g.name)} hint={c.accountRemindersHint}>
+                  <Toggle
+                    aria-label={c.accountReminders(g.name)}
+                    checked={accountSwitch(g.items)?.on ?? true}
+                    onChange={(reminders) => updateAccount.mutate({ id: accountId, reminders })}
+                  />
+                </Row>
+              </li>
+            )}
             {g.items.map((cal) => (
               <li key={cal.id}>
                 <Row
@@ -144,6 +181,20 @@ function Calendars() {
                         : undefined
                   }
                 >
+                  {!cal.ignored &&
+                    cal.reminders !== undefined &&
+                    (cal.accountReminders === false ? (
+                      <Status tone="muted">{c.accountRemindersOff}</Status>
+                    ) : (
+                      <>
+                        <Status tone={cal.reminders ? 'ok' : 'muted'}>{c.reminders}</Status>
+                        <Toggle
+                          aria-label={c.remindersOf(cal.name)}
+                          checked={cal.reminders}
+                          onChange={(reminders) => update.mutate({ id: cal.id, patch: { reminders } })}
+                        />
+                      </>
+                    ))}
                   {cal.ignored ? (
                     <Status tone="muted">{c.ignored}</Status>
                   ) : (
@@ -172,7 +223,7 @@ function Calendars() {
           </List>
         </Group>
       ))}
-      {update.isError && <ErrorText>{k.saveError}</ErrorText>}
+      {(update.isError || updateAccount.isError) && <ErrorText>{k.saveError}</ErrorText>}
       {editing && <EditDialog key={editing.id} cal={editing} onClose={() => setEditing(null)} />}
     </>
   );

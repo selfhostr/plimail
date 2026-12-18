@@ -20,6 +20,7 @@ export type AccountRow = {
   created_at: Date;
   calendar_count: number;
   event_count: number;
+  reminders?: boolean;
 };
 
 export function publicAccount(a: AccountRow) {
@@ -33,6 +34,7 @@ export function publicAccount(a: AccountRow) {
     lastError: a.last_error,
     calendarCount: a.calendar_count ?? 0,
     eventCount: a.event_count ?? 0,
+    reminders: a.reminders ?? true,
   };
 }
 
@@ -52,6 +54,9 @@ function accountsQuery(db: Database) {
       sql<number>`(SELECT COUNT(*)::int FROM calendars c WHERE c.account_id = a.id)`.as('calendar_count'),
       sql<number>`(SELECT COUNT(*)::int FROM calendar_events e JOIN calendars c ON c.id = e.calendar_id WHERE c.account_id = a.id)`.as(
         'event_count',
+      ),
+      sql<boolean>`NOT EXISTS (SELECT 1 FROM caldav_account_reminder_mutes m WHERE m.account_id = a.id)`.as(
+        'reminders',
       ),
     ]);
 }
@@ -155,6 +160,10 @@ export type CalendarListRow = {
   ignored: boolean;
   visible: boolean;
   read_only: boolean;
+  /** False when the calendar's reminders are switched off (`calendar_reminder_mutes`). */
+  reminders?: boolean;
+  /** False when the reminders of its whole CalDAV account are switched off. */
+  account_reminders?: boolean;
 };
 
 export function publicCalendar(c: CalendarListRow) {
@@ -169,6 +178,10 @@ export function publicCalendar(c: CalendarListRow) {
     color: c.color || c.server_color || FALLBACK_COLOR,
     visible: c.visible,
     readOnly: c.read_only,
+    // Only a calendar of the user's own CalDAV accounts has the switches (a shared or subscribed one has none).
+    ...(c.reminders === undefined
+      ? {}
+      : { reminders: c.reminders, accountReminders: c.account_reminders ?? true }),
   };
 }
 
@@ -187,6 +200,12 @@ function calendarsQuery(db: Database) {
       'c.ignored',
       'c.visible',
       'c.read_only',
+      sql<boolean>`NOT EXISTS (SELECT 1 FROM calendar_reminder_mutes m WHERE m.calendar_id = c.id)`.as(
+        'reminders',
+      ),
+      sql<boolean>`NOT EXISTS (SELECT 1 FROM caldav_account_reminder_mutes m WHERE m.account_id = c.account_id)`.as(
+        'account_reminders',
+      ),
     ]);
 }
 

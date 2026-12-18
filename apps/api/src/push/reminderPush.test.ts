@@ -73,17 +73,31 @@ describe('the reminder push', () => {
         [user],
       );
     let n = 0;
-    const add = async (ical: string, rangeStart: number, rangeEnd: number | null) =>
+    const addCalendar = async (name: string) =>
       (
         await q(
-          'INSERT INTO calendar_events (calendar_id, user_id, href, ical, range_start, range_end) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
+          'INSERT INTO calendars (account_id, user_id, url, name) VALUES ($1, $2, $3, $4) RETURNING id',
+          [acc, user, `https://d.example/${name}/`, name],
+        )
+      ).rows[0]?.id as string;
+    const add = async (
+      ical: string,
+      rangeStart: number,
+      rangeEnd: number | null,
+      calendarId: string = cal,
+      uid: string | null = null,
+    ) =>
+      (
+        await q(
+          'INSERT INTO calendar_events (calendar_id, user_id, href, ical, range_start, range_end, uid) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id',
           [
-            cal,
+            calendarId,
             user,
             `e${n++}.ics`,
             ical,
             new Date(rangeStart),
             rangeEnd === null ? null : new Date(rangeEnd),
+            uid,
           ],
         )
       ).rows[0]?.id as string;
@@ -117,6 +131,9 @@ describe('the reminder push', () => {
     return {
       q,
       user,
+      acc,
+      cal,
+      addCalendar,
       add,
       sent,
       mobile,
@@ -222,6 +239,137 @@ describe('the reminder push', () => {
     await s.add(ics(past, 10), past, past + 1_800_000);
     await s.make().tick();
     expect(s.sent).toHaveLength(0);
+  });
+
+  describe('calendars and accounts with their reminders off', () => {
+    const start = NOW + 10 * 60_000;
+
+    it('sends nothing for a calendar whose reminders are off, and rings once they are back on', async () => {
+      const s = await setup();
+      await s.add(ics(start, 15), start, start + 1_800_000);
+      await s.q('INSERT INTO calendar_reminder_mutes (calendar_id, user_id) VALUES ($1, $2)', [
+        s.cal,
+        s.user,
+      ]);
+      expect((await s.make().tick()).sent).toBe(0);
+      expect(s.sent).toHaveLength(0);
+      expect(s.live).toHaveLength(0);
+      // Nothing was claimed while it was off: it goes out when switched back on (inside the catch-up window).
+      await s.q('DELETE FROM calendar_reminder_mutes');
+      await s.make().tick();
+      expect(s.sent).toHaveLength(1);
+    });
+
+    it('sends nothing for a calendar of an account whose reminders are off, and still rings the others', async () => {
+      const s = await setup();
+      const other = (
+        await s.q(
+          "INSERT INTO caldav_accounts (user_id, name, server_url, username, password) VALUES ($1, 'b', 'https://e.example/', 'u', 'p') RETURNING id",
+          [s.user],
+        )
+      ).rows[0]?.id;
+      const otherCal = (
+        await s.q(
+          "INSERT INTO calendars (account_id, user_id, url, name) VALUES ($1, $2, 'https://e.example/c/', 'c2') RETURNING id",
+          [other, s.user],
+        )
+      ).rows[0]?.id as string;
+      await s.add(ics(start, 15), start, start + 1_800_000);
+      await s.add(
+        ics(start, 15).replace('SUMMARY:Standup', 'SUMMARY:Dentist'),
+        start,
+        start + 1_800_000,
+        otherCal,
+      );
+      await s.q('INSERT INTO caldav_account_reminder_mutes (account_id, user_id) VALUES ($1, $2)', [
+        s.acc,
+        s.user,
+      ]);
+      await s.make().tick();
+      expect(s.sent.map((m) => m.payload.title)).toEqual(['Dentist']);
+    });
+  });
+
+  describe('the same appointment on several calendars', () => {
+    const start = NOW + 10 * 60_000;
+    const end = start + 1_800_000;
+
+    it('rings once when two calendars hold the same title, start and reminder', async () => {
+      const s = await setup();
+      const second = await s.addCalendar('shared');
+      await s.add(ics(start, 15), start, end, s.cal, 'uid-a');
+      await s.add(ics(start, 15), start, end, second, 'uid-b');
+      expect((await s.make().tick()).sent).toBe(1);
+      expect(s.sent).toHaveLength(1);
+      expect(s.live).toHaveLength(1);
+    });
+
+    it('reads the title without case, edge spaces or doubled spaces', async () => {
+      const s = await setup();
+      const second = await s.addCalendar('shared');
+      await s.add(ics(start, 15), start, end);
+      await s.add(ics(start, 15).replace('SUMMARY:Standup', 'SUMMARY:  STANDUP   '), start, end, second);
+      await s.make().tick();
+      expect(s.sent).toHaveLength(1);
+    });
+
+    it('rings once for the same iCal UID even when a copy was renamed', async () => {
+      const s = await setup();
+      const second = await s.addCalendar('copy');
+      await s.add(ics(start, 15), start, end, s.cal, 'same-uid');
+      await s.add(ics(start, 15).replace('SUMMARY:Standup', 'SUMMARY:Daily'), start, end, second, 'same-uid');
+      await s.make().tick();
+      expect(s.sent).toHaveLength(1);
+    });
+
+    it('rings twice for two different appointments at the same time', async () => {
+      const s = await setup();
+      const second = await s.addCalendar('other');
+      await s.add(ics(start, 15), start, end, s.cal, 'uid-a');
+      await s.add(ics(start, 15).replace('SUMMARY:Standup', 'SUMMARY:Dentist'), start, end, second, 'uid-b');
+      expect((await s.make().tick()).sent).toBe(2);
+      expect(s.sent.map((m) => m.payload.title).sort()).toEqual(['Dentist', 'Standup']);
+    });
+
+    it('rings twice for the same title at another start or another reminder', async () => {
+      const s = await setup();
+      const second = await s.addCalendar('other');
+      await s.add(ics(start, 15), start, end, s.cal, 'uid-a');
+      await s.add(ics(start + 60_000, 16), start + 60_000, end + 60_000, second, 'uid-b');
+      await s.make().tick();
+      expect(s.sent).toHaveLength(2);
+    });
+
+    it('does not ring a duplicate again after a restart, a later look, or a copy that arrives later', async () => {
+      const s = await setup();
+      const second = await s.addCalendar('shared');
+      await s.add(ics(start, 15), start, end, s.cal, 'uid-a');
+      await s.add(ics(start, 15), start, end, second, 'uid-b');
+      await s.make().tick();
+      expect(s.sent).toHaveLength(1);
+      // A restart (new pusher) and the next minutes of the same reminder.
+      await s.make().tick();
+      s.setClock(NOW + 60_000);
+      await s.make().tick();
+      // A third copy synced after the first rang.
+      const third = await s.addCalendar('late');
+      await s.add(ics(start, 15), start, end, third, 'uid-c');
+      await Promise.all([s.make().tick(), s.make().tick()]);
+      expect(s.sent).toHaveLength(1);
+    });
+
+    it('rings the copy of a calendar that is on when the other one has its reminders off', async () => {
+      const s = await setup();
+      const second = await s.addCalendar('shared');
+      await s.add(ics(start, 15), start, end, s.cal, 'uid-a');
+      await s.add(ics(start, 15), start, end, second, 'uid-b');
+      await s.q('INSERT INTO calendar_reminder_mutes (calendar_id, user_id) VALUES ($1, $2)', [
+        s.cal,
+        s.user,
+      ]);
+      await s.make().tick();
+      expect(s.sent).toHaveLength(1);
+    });
   });
 
   it('reaches the native apps only when an install declared calendar_reminder', async () => {

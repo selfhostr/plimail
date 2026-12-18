@@ -8,12 +8,19 @@
 // Once per user and reminder, across restarts and several API processes: a reminder is claimed in
 // `calendar_reminder_pushes` (INSERT ... ON CONFLICT DO NOTHING) before it is sent, and only the process
 // whose insert took it sends. A crash between the claim and the send loses that one reminder (at most once).
+// The same appointment on two calendars (shared with two people, copied) rings once per user: next to its own key a
+// reminder also claims `dedupeKeysOf` (the iCal UID, and the normalized title with the start), and is dropped when
+// another event already holds one of them. Calendars and CalDAV accounts the user switched the reminders off for
+// (`calendar_reminder_mutes`, `caldav_account_reminder_mutes`) are not read at all.
 // After a restart only the reminders that came due in the last REMINDER_CATCH_UP_MS are sent; older ones are dropped.
+
+import { createHash } from 'node:crypto';
 import { eventLoopYielder, REMINDER_REACH_MS, remindersBetween } from '@plimail/calendar';
 import type { WsServerEvent } from '@plimail/contract';
 import type { Database, Logger } from '@plimail/core';
 import { type PushDeviceTarget, truncateGraphemes } from '@plimail/push';
 import { sql } from 'kysely';
+import { remindersOnSql } from '../calendar/reminderMutes.ts';
 import { defaultReach, reminderSettingsOf } from '../calendar/reminderSettings.ts';
 import { pushDisabled } from './guard.ts';
 
@@ -189,9 +196,33 @@ export function wsReminder(due: DueForPush, zone: string | null): WsReminder {
   };
 }
 
+/** What makes two events one appointment: the title without case or extra spaces. Empty: never merged. */
+export const normalizeTitle = (summary: string): string =>
+  summary.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+
+const hash = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 32);
+
+/**
+ * The keys that stand for "this appointment at this reminder time" whichever calendar holds it: the iCal UID and
+ * occurrence (the same event copied or shared between calendars keeps its UID), and the normalized title with the
+ * occurrence's start (the same appointment entered twice). Both end with the reminder's minute.
+ */
+export function dedupeKeysOf(
+  uid: string | null,
+  due: Pick<DueForPush, 'summary' | 'start' | 'recurrenceId' | 'at'>,
+): string[] {
+  const minute = Math.floor(Date.parse(due.at) / 60_000);
+  const keys: string[] = [];
+  if (uid) keys.push(`u|${hash(uid)}|${due.recurrenceId ?? ''}|${minute}`);
+  const title = normalizeTitle(due.summary);
+  if (title) keys.push(`t|${hash(title)}|${due.start}|${minute}`);
+  return keys;
+}
+
 type Row = {
   id: string;
   user_id: string;
+  uid: string | null;
   ical: string;
   preferences: unknown;
   has_web: boolean;
@@ -268,7 +299,7 @@ export class ReminderPusher {
     // Events with a VALARM within its reach, and every event that starts soon enough for a default reminder (those
     // of a user whose default is off are skipped below, before any parsing).
     const { rows } = await sql<Row>`
-      SELECT e.id, e.user_id, e.ical, u.preferences,
+      SELECT e.id, e.user_id, e.uid, e.ical, u.preferences,
         EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.user_id = e.user_id) AS has_web,
         EXISTS (SELECT 1 FROM push_devices d JOIN push_device_features f ON f.device_id = d.id
                 WHERE d.user_id = e.user_id AND f.feature = ${REMINDER_FEATURE}) AS has_app
@@ -276,6 +307,7 @@ export class ReminderPusher {
       JOIN calendars c ON c.id = e.calendar_id
       JOIN users u ON u.id = e.user_id
       WHERE c.visible AND NOT c.ignored
+        AND ${remindersOnSql}
         AND (
           (e.ical ILIKE '%BEGIN:VALARM%'
             AND e.range_start < ${new Date(nowMs + REMINDER_REACH_MS)}
@@ -322,6 +354,8 @@ export class ReminderPusher {
             VALUES (${row.user_id}, ${due.key}, ${new Date(d.at)})
             ON CONFLICT DO NOTHING RETURNING key`.execute(db);
           if (claimed.rows.length === 0) continue;
+          // The same appointment of another calendar may already have rung (or be ringing in another process).
+          if (!(await this.claimAppointment(row, due))) continue;
           report.sent++;
           await this.deliver(row, due, nowMs, settings.zone);
         }
@@ -333,6 +367,17 @@ export class ReminderPusher {
       .execute(db)
       .catch((err: unknown) => log.warn({ err }, 'reminder push: old claims not pruned'));
     return report;
+  }
+
+  /** True when this event is the first to claim every `dedupeKeysOf` of the reminder. */
+  private async claimAppointment(row: Row, due: DueForPush): Promise<boolean> {
+    const keys = dedupeKeysOf(row.uid, due);
+    if (keys.length === 0) return true;
+    const claimed = await sql<{ key: string }>`
+      INSERT INTO calendar_reminder_pushes (user_id, key, due_at)
+      SELECT ${row.user_id}::uuid, k, ${new Date(due.at)}::timestamptz FROM unnest(${keys}::text[]) AS k
+      ON CONFLICT DO NOTHING RETURNING key`.execute(this.deps.db);
+    return claimed.rows.length === keys.length;
   }
 
   /** One claimed reminder to every way the user can get it; one log line per reminder, never its title or place. */

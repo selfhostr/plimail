@@ -227,7 +227,8 @@ describe('the profile dialog', () => {
     await user.type(within(dialog).getByLabelText('Texte du statut'), 'Télétravail');
     await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
     await waitFor(() => expect(writes).toHaveLength(1));
-    const sent = (writes[0]?.body as { customStatus: { expiresAt: string } }).customStatus;
+    const body = writes[0]?.body as { customStatus: { expiresAt: string } };
+    const sent = body.customStatus;
     expect(new Date(sent.expiresAt).getHours()).toBe(23);
     // Back in the dialog, the status can be cleared altogether.
     await user.click(await screen.findByRole('button', { name: PROFILE }));

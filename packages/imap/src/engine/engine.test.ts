@@ -1620,7 +1620,7 @@ describe('ImapMailEngine hardening', () => {
     const t = setup({ client, inboxReader });
     await t.engine.start('a');
     const live = {};
-    t.healthOf.set('a', health());
+    t.healthOf.set('a', health({ lastSyncAt: new Date(0).toISOString() }));
     t.probeOf.set('a', { connection: live, syncRunningMs: null });
     const staleness = (t.engine as unknown as { staleness: { checkAll(): Promise<void> } }).staleness;
 
@@ -1658,7 +1658,7 @@ describe('ImapMailEngine hardening', () => {
     const { client } = fakeClient({ folders: { INBOX: [{ uid: 6 }] }, arrivals: { INBOX: [{ uid: 6 }] } });
     const t = setup({ client, inboxReader });
     await t.engine.start('a');
-    t.healthOf.set('a', health());
+    t.healthOf.set('a', health({ lastSyncAt: new Date(0).toISOString() }));
     t.probeOf.set('a', { connection: {}, syncRunningMs: null });
     await (t.engine as unknown as { staleness: { checkAll(): Promise<void> } }).staleness.checkAll();
     expect(t.engine.health('a').staleness).toMatchObject({ lastError: 'db down', recycled: 0 });

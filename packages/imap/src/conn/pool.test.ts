@@ -264,16 +264,119 @@ describe('AccountPool', () => {
     await a.lease;
   });
 
-  it('evict closes everything and rejects waiters', async () => {
-    const { p, created } = pool({ cap: () => 1 });
+  it('evict closes idle sessions at once and rejects waiters', async () => {
+    const { p, created } = pool({ cap: () => 2 });
+    await p.prewarm();
     const a = hold(p);
+    await vi.advanceTimersByTimeAsync(0);
+    const b = hold(p);
     await vi.advanceTimersByTimeAsync(0);
     const waiting = p.lease(async () => {});
     p.evict();
     await expect(waiting).rejects.toThrow('IMAP pool evicted');
-    expect(created[0]?.closed).toBe(true);
     a.release();
-    await a.lease.catch(() => {});
+    b.release();
+    await Promise.all([a.lease, b.lease]);
+    expect(created.every((c) => c.closed)).toBe(true);
+    expect(p.stats()).toEqual({ size: 0, idle: 0, waiting: 0 });
+  });
+
+  it('evict lets a leased session finish its command, then closes it on release', async () => {
+    const { p } = pool({ cap: () => 2 });
+    const a = hold(p);
+    await vi.advanceTimersByTimeAsync(0);
+    const b = hold(p);
+    await vi.advanceTimersByTimeAsync(0);
+    b.release();
+    await b.lease;
+    p.evict();
+    // the idle one goes now; the one in use is not cut under its command
+    expect(asFake(b.client()).closed).toBe(true);
+    expect(asFake(a.client()).closed).toBe(false);
+    expect(p.stats()).toEqual({ size: 1, idle: 0, waiting: 0 });
+    a.release();
+    await expect(a.lease).resolves.toBe(a.client());
+    expect(asFake(a.client()).closed).toBe(true);
+    expect(p.stats()).toEqual({ size: 0, idle: 0, waiting: 0 });
+    // the next lease gets a session of the new generation
+    await p.lease(async (c) => expect(c).not.toBe(a.client()));
+  });
+
+  it('an evicted session in use still counts against the cap until released, and its slot goes to a waiter', async () => {
+    const { p, created } = pool({ cap: () => 1 });
+    const a = hold(p);
+    await vi.advanceTimersByTimeAsync(0);
+    p.evict();
+    const next = hold(p);
+    await vi.advanceTimersByTimeAsync(0);
+    // no second login while the evicted one is open
+    expect(created).toHaveLength(1);
+    expect(p.stats()).toEqual({ size: 1, idle: 0, waiting: 1 });
+    a.release();
+    await a.lease;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(created).toHaveLength(2);
+    expect(next.client()).toBe(created[1]);
+    next.release();
+    await next.lease;
+  });
+
+  it('an evicted session whose command hangs is cut after the stall timeout, even with the watchdog off', async () => {
+    const { p, created } = pool({ cap: () => 1, stallTimeoutMs: 45_000 });
+    const hung = p.lease(async (c) => asFake(c).hang(), { stallTimeout: false });
+    hung.catch(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    p.evict();
+    await vi.advanceTimersByTimeAsync(44_000);
+    expect(created[0]?.closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(created[0]?.closed).toBe(true);
+    await expect(hung).rejects.toThrow('Connection not available');
+    expect(p.stats()).toEqual({ size: 0, idle: 0, waiting: 0 });
+  });
+
+  it('an evicted session that the server drops frees its slot at once', async () => {
+    const { p, created } = pool({ cap: () => 1 });
+    const a = hold(p);
+    await vi.advanceTimersByTimeAsync(0);
+    p.evict();
+    created[0]?.drop();
+    expect(p.stats()).toEqual({ size: 0, idle: 0, waiting: 0 });
+    a.release();
+    await a.lease;
+  });
+
+  it('evict with now cuts the sessions in use too, and those an earlier evict left draining', async () => {
+    const { p, created } = pool({ cap: () => 2 });
+    const a = hold(p);
+    await vi.advanceTimersByTimeAsync(0);
+    p.evict();
+    const b = hold(p);
+    await vi.advanceTimersByTimeAsync(0);
+    p.evict('IMAP pool evicted', { now: true });
+    expect(created.map((c) => c.closed)).toEqual([true, true]);
+    expect(p.stats()).toEqual({ size: 0, idle: 0, waiting: 0 });
+    a.release();
+    b.release();
+    await Promise.all([a.lease, b.lease].map((l) => l.catch(() => {})));
+  });
+
+  it('an acquire refreshing a session when the pool is evicted gets an error and the session is closed', async () => {
+    const { p, created } = pool({ cap: () => 1 });
+    await p.lease(async (c) => {
+      // a selected mailbox: the next acquire refreshes with a NOOP first
+      asFake(c).mailbox = { path: 'INBOX' };
+    });
+    const fake = created[0] as FakeImap;
+    fake.noopBehaviour = 'hang';
+    const taking = p.lease(async () => {});
+    taking.catch(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    p.evict();
+    fake.noopBehaviour = 'ok';
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(taking).rejects.toThrow();
+    expect(fake.closed).toBe(true);
     expect(p.stats()).toEqual({ size: 0, idle: 0, waiting: 0 });
   });
 });

@@ -2,15 +2,20 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
 import { preferencePatches } from '../../mocks/handlers.ts';
 import { server } from '../../mocks/server.ts';
-import { accountCalls, accountsHandlers, resetAccountsMocks } from '../../mocks/settings/accounts.ts';
+import {
+  accountCalls,
+  accountsHandlers,
+  oauthOffered,
+  resetAccountsMocks,
+} from '../../mocks/settings/accounts.ts';
 import { findNestedDialog, nestedDialog } from '../../test/dialogs.ts';
 import { renderApp } from '../../test/renderApp.tsx';
-import { OauthChoice } from './AccountDialog.tsx';
-import { OAuthResultNotice, oauthStartHref } from './oauth.tsx';
+import { OAuthResultNotice } from './oauth.tsx';
+import { navigation, oauthStartHref } from './oauthParams.ts';
 
 // This section's mock server answers before the app-wide one (which other screens share).
 beforeEach(() => server.use(...accountsHandlers));
@@ -175,7 +180,7 @@ describe('JMAP accounts', () => {
   it('tests and creates a JMAP account with no IMAP or SMTP field', async () => {
     const { user, list } = await open();
     const dialog = await openJmap(user);
-    expect(within(dialog).queryByRole('button', { name: 'Détecter les réglages' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Continuer' })).toBeNull();
     expect(within(dialog).queryByRole('textbox', { name: 'Serveur IMAP' })).toBeNull();
     expect(within(dialog).getByText(/Laisser vide pour la découverte automatique/)).toBeTruthy();
     await user.type(within(dialog).getByRole('textbox', { name: 'Adresse e-mail' }), 'lea@jmap.test');
@@ -253,7 +258,7 @@ describe('add an account', () => {
     await user.click(screen.getByRole('button', { name: 'Ajouter un compte' }));
     const dialog = await screen.findByRole('dialog', { name: 'Ajouter un compte mail' });
     await user.type(within(dialog).getByRole('textbox', { name: 'Adresse e-mail' }), email);
-    await user.click(within(dialog).getByRole('button', { name: 'Détecter les réglages' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Continuer' }));
     return dialog;
   }
 
@@ -447,56 +452,88 @@ describe('add an account', () => {
     expect(await within(dialog).findByText(/La recherche a échoué/)).toBeTruthy();
   });
 
-  it('hides Google sign-in and says why when the server has none configured', async () => {
-    const { user } = await open();
-    const dialog = await fillAndDetect(user, 'noe@gmail.com');
-    expect(await within(dialog).findByText(/n'a pas configuré la connexion avec Google/)).toBeTruthy();
-    expect(within(dialog).queryByRole('link', { name: 'Se connecter avec Google' })).toBeNull();
-    expect(within(dialog).queryByRole('button', { name: 'Se connecter avec Google' })).toBeNull();
-  });
-
-  it('offers the provider buttons at once when the server has them configured', async () => {
-    server.use(http.get('*/api/integrations/status', () => HttpResponse.json(configuredStatus)));
+  it('asks for the address alone first: no password, no server field, no provider button', async () => {
     const { user } = await open();
     await user.click(screen.getByRole('button', { name: 'Ajouter un compte' }));
-    const dialog = await findNestedDialog();
-    const google = await within(dialog).findByRole('link', { name: 'Se connecter avec Google' });
-    expect(google.getAttribute('href')).toMatch(/^\/oauth\/google\?(.+&)?from=settings$/);
-    expect(within(dialog).getByRole('link', { name: 'Se connecter avec Microsoft' })).toBeTruthy();
+    const dialog = await screen.findByRole('dialog', { name: 'Ajouter un compte mail' });
+    expect(within(dialog).getByRole('textbox', { name: 'Adresse e-mail' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Continuer' })).toBeTruthy();
+    for (const name of [/Mot de passe/, /Serveur IMAP/, /Se connecter avec/, /Détecter/])
+      expect(within(dialog).queryByLabelText(name)).toBeNull();
+    expect(within(dialog).queryByRole('link', { name: /Se connecter avec/ })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Ajouter' })).toBeNull();
+  });
+
+  describe('a Google or Microsoft address', () => {
+    const go = vi.spyOn(navigation, 'go');
+    beforeEach(() => go.mockReset().mockImplementation(() => {}));
+    afterEach(() => go.mockReset());
+
+    it('sends the browser to Google with the address, and creates nothing here', async () => {
+      oauthOffered.google = true;
+      const { user } = await open();
+      const dialog = await fillAndDetect(user, 'noe@gmail.com');
+      await waitFor(() => expect(go).toHaveBeenCalledTimes(1));
+      expect(go).toHaveBeenCalledWith('/oauth/google?email=noe%40gmail.com&from=settings');
+      expect(within(dialog).queryByLabelText('Mot de passe')).toBeNull();
+      expect(await within(dialog).findByText('Redirection vers Google…')).toBeTruthy();
+      expect(calls('accounts.create')).toHaveLength(0);
+    });
+
+    it('sends the browser to Microsoft for an Outlook address', async () => {
+      oauthOffered.microsoft = true;
+      const { user } = await open();
+      await fillAndDetect(user, 'marie@outlook.com');
+      await waitFor(() =>
+        expect(go).toHaveBeenCalledWith('/oauth/microsoft?email=marie%40outlook.com&from=settings'),
+      );
+    });
+
+    it('falls back to the password form, and says why, when this server has no Google sign-in', async () => {
+      const { user } = await open();
+      const dialog = await fillAndDetect(user, 'noe@gmail.com');
+      expect(
+        await within(dialog).findByText(
+          /La connexion Google n'est pas disponible sur ce serveur : utilisez un mot de passe d'application/,
+        ),
+      ).toBeTruthy();
+      expect(within(dialog).getByLabelText('Mot de passe')).toBeTruthy();
+      expect(within(dialog).getByRole('textbox', { name: 'Adresse e-mail' })).toHaveProperty(
+        'disabled',
+        true,
+      );
+      expect(within(dialog).queryByRole('link', { name: /Se connecter avec/ })).toBeNull();
+      expect(go).not.toHaveBeenCalled();
+    });
+
+    it('does not send an ordinary address anywhere: it gets the password form', async () => {
+      oauthOffered.google = true;
+      oauthOffered.microsoft = true;
+      const { user } = await open();
+      const dialog = await fillAndDetect(user, 'marie@exemple.ch');
+      expect(await within(dialog).findByLabelText('Mot de passe')).toBeTruthy();
+      expect(within(dialog).queryByText(/n'est pas disponible sur ce serveur/)).toBeNull();
+      expect(go).not.toHaveBeenCalled();
+    });
+
+    it('lets the person go back and type another address', async () => {
+      const { user } = await open();
+      const dialog = await fillAndDetect(user, 'marie@exemple.ch');
+      await within(dialog).findByLabelText('Mot de passe');
+      await user.click(within(dialog).getByRole('button', { name: "Changer d'adresse" }));
+      const email = within(dialog).getByRole('textbox', { name: 'Adresse e-mail' });
+      expect(email).toHaveProperty('disabled', false);
+      expect(within(dialog).queryByLabelText('Mot de passe')).toBeNull();
+    });
   });
 });
 
-const configuredStatus = {
-  microsoft: {
-    configured: true,
-    builtinApp: false,
-    builtinAppShipped: false,
-    personalAccounts: false,
-    personalVia: null,
-    workAccounts: false,
-    workRedirect: true,
-    personalRedirect: false,
-  },
-  google: { configured: true, signIn: true, envRedirectUri: false },
-};
-
-describe('OAuth choice', () => {
-  it('is a full page link to the provider when it is configured', () => {
-    render(<OauthChoice kind="google" name="Google" loading={false} configured from="settings" />);
-    expect(screen.getByRole('link', { name: 'Se connecter avec Google' }).getAttribute('href')).toBe(
-      '/oauth/google?from=settings',
-    );
-  });
-
-  it('points Microsoft to its own start route', () => {
-    render(<OauthChoice kind="microsoft" name="Microsoft" loading={false} configured from="app" />);
-    expect(screen.getByRole('link', { name: 'Se connecter avec Microsoft' }).getAttribute('href')).toBe(
-      '/oauth/microsoft?from=app',
-    );
-  });
-
-  it('names the account to sign in again', () => {
+describe('the sign-in links', () => {
+  it('names the account to sign in again (repair), and the address of a new one', () => {
     expect(oauthStartHref('google', { accountId: 'a-1' })).toBe('/oauth/google?accountId=a-1');
+    expect(oauthStartHref('microsoft', { email: 'a@b.co', from: 'app' })).toBe(
+      '/oauth/microsoft?email=a%40b.co&from=app',
+    );
   });
 });
 

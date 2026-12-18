@@ -1078,6 +1078,8 @@ describe('accounts', () => {
         username: 'Jo',
         smtpUsername: 'Jo@example.org',
         oauth: null,
+        provider: 'imap',
+        oauthAvailable: false,
         caldavUrl: null,
       });
       expect(urls).toEqual(
@@ -1174,6 +1176,126 @@ describe('accounts', () => {
       expect(
         (await call('POST', '/api/accounts/autodiscover', { email: 'a@example.net' }, other)).status,
       ).toBe(200);
+    });
+
+    describe('the provider of an address (one sign-in screen)', () => {
+      const offered = (deps: { oauth?: unknown }, ...which: string[]) => {
+        deps.oauth = { config: Object.fromEntries(which.map((p) => [p, { clientId: 'id' }])) };
+      };
+      const noNetwork = (deps: Awaited<ReturnType<typeof setup>>['deps']) => {
+        deps.mailAccounts.discoveryDns = dns({
+          resolveMx: async () => {
+            throw new Error('DNS must not be asked');
+          },
+        });
+        deps.mailAccounts.fetchText = async () => {
+          throw new Error('the network must not be used');
+        };
+      };
+
+      it.each([
+        ['me@gmail.com', 'google', 'imap.gmail.com'],
+        ['me@GoogleMail.com', 'google', 'imap.gmail.com'],
+        ['me@outlook.com', 'microsoft', 'outlook.office365.com'],
+        ['me@hotmail.fr', 'microsoft', 'outlook.office365.com'],
+        ['me@live.com', 'microsoft', 'outlook.office365.com'],
+      ])('knows %s without a lookup', async (email, provider, host) => {
+        const { deps, call } = await setup();
+        noNetwork(deps);
+        offered(deps, 'google', 'microsoft');
+        const r = await call('POST', '/api/accounts/autodiscover', { email });
+        expect(r.status).toBe(200);
+        expect(r.json).toMatchObject({
+          provider,
+          oauth: provider,
+          oauthAvailable: true,
+          imap: { host, port: 993, tls: 'SSL' },
+          username: email.replace(/@googlemail/i, '@googlemail'),
+          caldavUrl: null,
+        });
+      });
+
+      it('finds a Google Workspace domain by its MX', async () => {
+        const { deps, call } = await setup();
+        deps.mailAccounts.fetchText = async () => null;
+        deps.mailAccounts.discoveryDns = dns({
+          resolveMx: async () => [{ exchange: 'aspmx.l.google.com.', priority: 1 }],
+        });
+        offered(deps, 'google');
+        const r = await call('POST', '/api/accounts/autodiscover', { email: 'a@corp.example' });
+        expect(r.json).toMatchObject({ provider: 'google', oauthAvailable: true, source: 'mx' });
+      });
+
+      it('finds a Microsoft 365 domain by its MX, and one behind a filter by its autodiscover CNAME', async () => {
+        const { deps, call } = await setup();
+        deps.mailAccounts.fetchText = async () => null;
+        offered(deps, 'microsoft');
+        deps.mailAccounts.discoveryDns = dns({
+          resolveMx: async () => [{ exchange: 'corp-example.mail.protection.outlook.com', priority: 0 }],
+        });
+        const byMx = await call('POST', '/api/accounts/autodiscover', { email: 'a@corp.example' });
+        expect(byMx.json).toMatchObject({ provider: 'microsoft', oauthAvailable: true, source: 'mx' });
+        deps.mailAccounts.discoveryDns = dns({
+          resolveMx: async () => [{ exchange: 'mx.eu.mimecast.example', priority: 0 }],
+          resolveCname: async (name) =>
+            name === 'autodiscover.filtered.example' ? ['autodiscover.outlook.com'] : [],
+        });
+        const byCname = await call('POST', '/api/accounts/autodiscover', { email: 'a@filtered.example' });
+        expect(byCname.json).toMatchObject({
+          provider: 'microsoft',
+          oauth: 'microsoft',
+          imap: { host: 'outlook.office365.com' },
+        });
+      });
+
+      it('falls back to a password account with the guessed servers for any other domain', async () => {
+        const { deps, call } = await setup();
+        deps.mailAccounts.fetchText = async () => null;
+        deps.mailAccounts.discoveryDns = dns({
+          resolveMx: async () => [{ exchange: 'mx.plain.example', priority: 1 }],
+          resolveCname: async () => ['autodiscover.somewhere-else.example'],
+        });
+        offered(deps, 'google', 'microsoft');
+        const r = await call('POST', '/api/accounts/autodiscover', { email: 'a@plain.example' });
+        expect(r.json).toMatchObject({
+          provider: 'imap',
+          oauth: null,
+          oauthAvailable: false,
+          source: 'guess',
+        });
+      });
+
+      it('says the provider is detected but its sign-in is not offered on this server', async () => {
+        const { deps, call } = await setup();
+        noNetwork(deps);
+        offered(deps, 'microsoft');
+        const google = await call('POST', '/api/accounts/autodiscover', { email: 'me@gmail.com' });
+        expect(google.json).toMatchObject({
+          provider: 'google',
+          oauthAvailable: false,
+          imap: { host: 'imap.gmail.com', port: 993, tls: 'SSL' },
+          smtp: { host: 'smtp.gmail.com', port: 587, tls: 'STARTTLS' },
+        });
+        deps.oauth = undefined;
+        const none = await call('POST', '/api/accounts/autodiscover', { email: 'me@outlook.com' });
+        expect(none.json).toMatchObject({ provider: 'microsoft', oauthAvailable: false });
+      });
+
+      it('does not reach a private host named by a lookalike domain', async () => {
+        const { deps, call } = await setup();
+        const urls: string[] = [];
+        deps.mailAccounts.fetchText = async (url) => {
+          urls.push(url);
+          return null;
+        };
+        deps.mailAccounts.discoveryDns = dns({
+          resolveMx: async () => [{ exchange: 'aspmx.l.google.com.evil.example', priority: 1 }],
+          resolveCname: async () => ['autodiscover.outlook.com.evil.example'],
+        });
+        const r = await call('POST', '/api/accounts/autodiscover', { email: 'a@gmail.com.evil.example' });
+        expect(r.json).toMatchObject({ provider: 'imap' });
+        expect(urls.every((u) => u.startsWith('https://'))).toBe(true);
+      });
     });
 
     it('answers 502 when the lookup itself breaks', async () => {

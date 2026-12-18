@@ -392,9 +392,13 @@ Responses:
 
 - `200` `AutodiscoverResult`:
   `{ source, domain, imap: { host, port, tls }, smtp: { host, port, tls } | null, username, smtpUsername,
-  oauth, caldavUrl }`. `tls` is `SSL` or `STARTTLS`. `username` falls back to the full address.
-  `smtpUsername` is null unless it differs from `username`. `oauth` is `google`, `microsoft` or null (the
-  form then offers the provider sign-in instead of a password). `caldavUrl` is an https URL or null, always
+  oauth, provider, oauthAvailable, caldavUrl }`. `tls` is `SSL` or `STARTTLS`. `username` falls back to the full address.
+  `smtpUsername` is null unless it differs from `username`. `oauth` is `google`, `microsoft` or null.
+  `provider` says the same thing for the front (`google`, `microsoft`, or `imap` when `oauth` is null) and
+  `oauthAvailable` whether this server can sign that provider in (client configured, usable `APP_URL`; always
+  false for `imap`). The front sends the browser to the provider's page when `oauthAvailable` is true
+  (`specs/api/oauth.md`, "One way in"); else it shows the IMAP/SMTP form, with a notice when `oauth` is set
+  (the sign-in is not available on this server: use an app password). `caldavUrl` is an https URL or null, always
   null when `oauth` is set. `source` is one of `ispdb`, `autoconfig`, `wellknown`, `srv`, `mx`, `mx-ispdb`,
   `guess`.
 - `400 { "error": "A valid email address is required" }`: not a string, empty, over 254 chars, no `@` after
@@ -402,6 +406,12 @@ Responses:
   normalize.
 - `429 { "error": "Too many lookups, try again in a minute" }` with a `Retry-After` header in seconds.
 - `502 { "error": "Could not look up the settings for this address" }`: unexpected failure.
+
+Known addresses need no lookup: `gmail.com` and `googlemail.com` are Google, `outlook.com`, `hotmail.com`,
+`live.com`, `msn.com` and their usual country variants (`outlook.fr`, `hotmail.co.uk`, ...) are Microsoft (fixed
+servers, `source` `ispdb`, nothing fetched). For other domains a hosted mailbox is found by the MX (below) or,
+when the MX is a filter, by `autodiscover.<domain>` being a CNAME to `autodiscover.outlook.com` (Microsoft 365,
+`source` `mx`).
 
 Lookup order (source in brackets): the domain's own `https://autoconfig.<domain>/mail/config-v1.1.xml`
 (`autoconfig`), `https://<domain>/.well-known/autoconfig/mail/config-v1.1.xml` (`wellknown`), Thunderbird's

@@ -45,7 +45,6 @@ const adminIcons: Record<AdminSectionId, ReactNode> = {
     <Icon d="M4 5h11a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H9l-4 3v-3H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM19 9h1a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-1v3l-4-3h-4" />
   ),
   email: <Icon d="M3 6h18v12H3zM3 7l9 7 9-7" />,
-  oauth: <Icon d="M8 12a4 4 0 1 1 0-.01M8 12h13M18 12v3M21 12v2" />,
   health: <Icon d="M3 12h4l3-7 4 14 3-7h4" />,
   audit: <Icon d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7" />,
 };

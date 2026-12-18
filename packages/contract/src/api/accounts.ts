@@ -234,6 +234,10 @@ export const AutodiscoverResult = z.object({
   username: z.string(),
   smtpUsername: z.string().nullable(),
   oauth: z.enum(['google', 'microsoft']).nullable(),
+  /** Who hosts the mailbox: `google` and `microsoft` have a provider sign-in, `imap` takes a password. Same as `oauth`, with `imap` for null. */
+  provider: z.enum(['google', 'microsoft', 'imap']),
+  /** This server can sign that provider in (client configured, APP_URL usable). False for `imap`. */
+  oauthAvailable: z.boolean(),
   caldavUrl: z.string().nullable(),
 });
 

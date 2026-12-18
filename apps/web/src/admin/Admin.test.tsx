@@ -80,7 +80,6 @@ describe('admin: access', () => {
       ['Utilisateurs', '/settings/admin/users'],
       ['Inscriptions', '/settings/admin/signup'],
       ['E-mail système', '/settings/admin/email'],
-      ['Google et Microsoft', '/settings/admin/oauth'],
       ['Sauvegarde', '/settings/admin/backup'],
       ['Assistant IA', '/settings/admin/ai'],
       ['Organisations', '/settings/admin/chat'],

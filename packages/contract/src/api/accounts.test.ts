@@ -150,10 +150,24 @@ describe('accounts contract', () => {
       username: 'ann@example.org',
       smtpUsername: null,
       oauth: null,
+      provider: 'imap',
+      oauthAvailable: false,
       caldavUrl: 'https://dav.example.org/',
     };
     expect(AutodiscoverResult.parse(found)).toBeTruthy();
-    expect(AutodiscoverResult.parse({ ...found, smtp: null, oauth: 'google', caldavUrl: null })).toBeTruthy();
+    expect(
+      AutodiscoverResult.parse({
+        ...found,
+        smtp: null,
+        oauth: 'google',
+        provider: 'google',
+        oauthAvailable: true,
+        caldavUrl: null,
+      }),
+    ).toBeTruthy();
+    // The front decides between the provider's page and the password form on these two.
+    expect(AutodiscoverResult.safeParse({ ...found, provider: 'yahoo' }).success).toBe(false);
+    expect(AutodiscoverResult.safeParse({ ...found, oauthAvailable: undefined }).success).toBe(false);
   });
 
   it('accepts the three reconnect reports', () => {

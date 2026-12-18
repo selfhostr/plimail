@@ -11,8 +11,6 @@ export const a = defineStrings('settings.accounts.strings.a', {
     failed: 'Le nom n’a pas pu être enregistré.',
   },
   oauth: {
-    title: 'Connexion par le fournisseur',
-    hint: 'Sans mot de passe : vous confirmez chez le fournisseur, Plimail ne voit jamais votre mot de passe.',
     close: 'Fermer',
     linked: (email: string) => `${email} est connecté.`,
     syncing: 'Le premier relevé du courrier commence.',
@@ -167,12 +165,15 @@ export const a = defineStrings('settings.accounts.strings.a', {
     starttls: 'STARTTLS',
     skipVerify: 'Ne pas vérifier le certificat du serveur',
     skipVerifyHint: 'À éviter : seulement pour un serveur de test ou un certificat auto-signé.',
-    oauthTitle: 'Connexion par le fournisseur',
-    oauthHint: (p: string) => `${p} se connecte sans mot de passe : vous confirmez chez ${p}.`,
-    oauthButton: (p: string) => `Se connecter avec ${p}`,
-    oauthOff: (p: string) =>
-      `Ce serveur n'a pas configuré la connexion avec ${p}. Demandez à son administrateur, ou utilisez un mot de passe d'application.`,
-    oauthLoading: 'Vérification de la connexion avec le fournisseur…',
+    next: 'Continuer',
+    addressHint:
+      "Plimail reconnaît votre fournisseur : Gmail et Outlook s'ouvrent chez eux, sans mot de passe. Les autres comptes demandent un mot de passe.",
+    changeAddress: "Changer d'adresse",
+    redirecting: (p: string) => `Redirection vers ${p}…`,
+    oauthUnavailable: (p: string) =>
+      p === 'Google'
+        ? `La connexion Google n'est pas disponible sur ce serveur : utilisez un mot de passe d'application.`
+        : `La connexion ${p} n'est pas disponible sur ce serveur : utilisez un mot de passe d'application, si votre compte en accepte.`,
     test: 'Tester la connexion',
     submitAdd: 'Ajouter',
     submitAnyway: 'Ajouter quand même',

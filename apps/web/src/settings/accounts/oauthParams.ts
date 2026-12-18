@@ -17,12 +17,21 @@ export function hasOAuthParams(): boolean {
  */
 export function oauthStartHref(
   provider: OAuthProvider,
-  opts: { accountId?: string; from?: 'settings' | 'app' } = {},
+  opts: { accountId?: string; email?: string; from?: 'settings' | 'app' } = {},
 ): string {
   const q = new URLSearchParams();
   if (opts.accountId) q.set('accountId', opts.accountId);
+  // A new account: the address typed, so the provider's page opens on it.
+  if (opts.email) q.set('email', opts.email);
   if (opts.from) q.set('from', opts.from);
   const path = route(provider === 'google' ? 'oauth.googleStart' : 'oauth.microsoftStart').path;
   const query = q.toString();
   return query ? `${path}?${query}` : path;
 }
+
+/** Leaves for the provider's page. A seam so a test can see where the browser would go. */
+export const navigation = {
+  go(href: string) {
+    window.location.assign(href);
+  },
+};

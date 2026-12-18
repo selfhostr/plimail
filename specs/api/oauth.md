@@ -8,13 +8,16 @@ engine and SMTP log in with SASL XOAUTH2 through the same TokenProvider.
 
 ## Configuration and when the sign-in is offered
 
-- Clients: what an admin saved in Settings > Administration > Google et Microsoft (`integration_config`, one
-  row per provider, the secret encrypted with `ENCRYPTION_KEY`), else the environment: `GOOGLE_CLIENT_ID` +
-  `GOOGLE_CLIENT_SECRET`; `MS_CLIENT_ID`, optional `MS_CLIENT_SECRET`, `MS_TENANT_ID` (default `common`). A
-  provider saved with a client id is taken whole from the database (its secret, its tenant, default `common`),
-  never mixed with the environment's values (`mergeOAuthClients`). Read at start, then again after each
-  `integrations.save` and `integrations.delete`: the sign-in and the token refresh use the new client at once,
-  without a restart. Accounts linked before keep refreshing with the client id they recorded (Microsoft).
+- Clients: from the environment: `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET`; `MS_CLIENT_ID`, optional
+  `MS_CLIENT_SECRET`, `MS_TENANT_ID` (default `common`). There is no page and no route to set them: the
+  administration no longer has « Google et Microsoft », and `integrations.save` and `integrations.delete` are
+  gone (`POST` and `DELETE /api/integrations/:provider` answer `404`). What an older version saved stays and is
+  still read: one `integration_config` row per provider, the secret encrypted with `ENCRYPTION_KEY`. A provider
+  with such a row (a client id) is taken whole from it (its secret, its tenant, default `common`), never mixed
+  with the environment's values (`mergeOAuthClients`). Read once at start; nothing writes the table, nothing
+  deletes it, and no migration touches it. The sign-in and the token refresh use these clients, so the accounts
+  already linked keep refreshing. Accounts linked before keep refreshing with the client id they recorded
+  (Microsoft).
 - Redirect URI: always `<origin of APP_URL>/oauth/<provider>/callback`. Never taken from the request or a
   header. `APP_URL` must be `https:` (or `http:` on `localhost`, `127.0.0.1`, `[::1]` for development) and
   carry no credentials; otherwise no sign-in is offered. `GOOGLE_REDIRECT_URI` and `MS_REDIRECT_URI` of the
@@ -23,8 +26,17 @@ engine and SMTP log in with SASL XOAUTH2 through the same TokenProvider.
   Microsoft is offered with its client id and a tenant that is a plain name; without `MS_CLIENT_SECRET` it is
   a public client: no secret is sent and the account is stored `oauth_public_client = true`, so its refresh
   sends none either.
-- A provider that is not offered: `integrations.status` says `configured: false`, the front hides its button,
-  and its start route redirects with `oauth_error=not_configured`.
+- A provider that is not offered: `integrations.status` says `configured: false`, `accounts.autodiscover` says
+  `oauthAvailable: false` (the front then asks for a password and says the sign-in is not available on this
+  server), and its start route redirects with `oauth_error=not_configured`.
+
+## One way in: the address
+
+Adding an account starts with the address alone (`specs/api/accounts.md#accountsautodiscover`). The front
+calls `accounts.autodiscover`; when it answers `provider` `google` or `microsoft` with `oauthAvailable: true`,
+the browser goes to `GET /oauth/<provider>?email=<address>&from=<settings|app>` and the account is linked by
+the flow below. Otherwise the usual IMAP/SMTP form, pre-filled, asks for a password. There are no separate
+« Connect a Google / Microsoft account » buttons. Repairing an existing account (`accountId`) is unchanged.
 
 ## Flow
 
@@ -37,7 +49,9 @@ engine and SMTP log in with SASL XOAUTH2 through the same TokenProvider.
    (the oldest dropped), each valid 10 minutes. Answer `302` to the provider's authorize endpoint with
    `client_id`, the fixed `redirect_uri`, `response_type=code`, `state`, `nonce`,
    `code_challenge=BASE64URL(SHA256(verifier))`, `code_challenge_method=S256`, and `login_hint` = the
-   account's address on a repair.
+   account's address on a repair, else the `email` of the query when it is a plain address (one `@`, no space,
+   no angle bracket or quote; anything else is dropped). The hint only opens the provider's page on it: who
+   signs in is checked at the callback, as ever.
    - Google: `https://accounts.google.com/o/oauth2/v2/auth`, scope `https://mail.google.com/ openid email
      profile`, `access_type=offline`, `prompt=consent select_account` (a refresh token on every consent).
      No CalDAV/CardDAV scope: the calendar and contacts of a Google account are not wired to OAuth.
@@ -131,7 +145,7 @@ Source: `backend/src/routes/integrations.js` l. 130-160 (shape).
 
 ## integrations.list
 
-`GET /api/integrations`. Admin (`403 { "error": "Admin access required" }` otherwise).
+`GET /api/integrations`. Admin, read only (`403 { "error": "Admin access required" }` otherwise).
 
 `200` `{ "google": Client, "microsoft": Client & { "tenantId": string } }`, `Client` =
 `{ "clientId": string | null, "secretSet": bool, "source": "settings" | "environment" | "none", "configured":
@@ -142,24 +156,10 @@ sign-in asks for.
 
 Source: `backend/src/routes/integrations.js` l. 104-117 (the old answer had another shape and a masked secret).
 
-## integrations.save
+## integrations.save and integrations.delete
 
-`POST /api/integrations/:provider` (`google` or `microsoft`, else `400`). Admin.
-
-Body `{ "clientId": string, "clientSecret"?: string | null, "tenantId"?: string }`. `clientSecret`: a string
-replaces the stored secret, absent keeps it, null removes it. The secret is stored encrypted. `tenantId`:
-Microsoft only, blank means `common`. Refused with `400 { error, code }`: `client_id` (blank, or characters
-other than printable ASCII), `secret_required` (Google without a secret: its web clients need one), `tenant`
-(not a plain name). Saved: the clients are read again and the answer is the new `integrations.list`.
-
-Source: `backend/src/routes/integrations.js` l. 176-215 (no redirect URI here: it follows APP_URL).
-
-## integrations.delete
-
-`DELETE /api/integrations/:provider`. Admin. Removes the saved client: the provider falls back to the
-environment, or is no longer offered. Answers the new `integrations.list`.
-
-Source: `backend/src/routes/integrations.js` l. 217.
+Removed. `POST /api/integrations/:provider` and `DELETE /api/integrations/:provider` answer `404`, whoever calls
+them: the clients come from the environment or from what an older version saved (see "Configuration").
 
 ## oauth.result
 
@@ -176,8 +176,8 @@ Source: `backend/src/routes/oauth.js` l. 69-74 (read once).
 
 ## oauth.googleStart
 
-`GET /oauth/google`. Session. Query `accountId?` (repair), `user?` (the page's user), `from?`
-(`settings` | `app`). `302` as in "Flow", step 1.
+`GET /oauth/google`. Session. Query `accountId?` (repair), `email?` (a new account: the typed address, for
+`login_hint`), `user?` (the page's user), `from?` (`settings` | `app`). `302` as in "Flow", step 1.
 
 Source: `backend/src/routes/oauth.js` l. 588 (behaviour; PKCE, nonce and the `user` check are new).
 

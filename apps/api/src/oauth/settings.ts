@@ -1,14 +1,12 @@
-// The Google and Microsoft OAuth clients as an admin sets them in Réglages > Administration (specs/api/oauth.md,
-// "Configuration"): one `integration_config` row per provider, the secret encrypted. They win over the
-// environment, provider by provider; the environment stays the fallback.
+// The Google and Microsoft OAuth clients (specs/api/oauth.md, "Configuration"): the environment, or a row of
+// `integration_config` that an older version let an admin save (the secret encrypted). A saved row wins over the
+// environment, provider by provider. Nothing writes the table any more: it is only read.
 //
 // This object owns the clients the process uses. `clients` is one object for the life of the process: the token
-// provider reads it at each refresh and the sign-in reads `signIn()` at each request, so `reload()` after a save
-// changes both at once, without a restart.
+// provider reads it at each refresh and the sign-in reads `signIn()` at each request, so a `load()`
+// changes both at once.
 
 import type { Database, Logger } from '@plimail/core';
-import { encrypt } from '@plimail/core';
-import { sql } from 'kysely';
 import {
   GOOGLE_SCOPE,
   MICROSOFT_SIGNIN_SCOPE,
@@ -18,13 +16,11 @@ import {
   signInOrigin,
 } from './signin.ts';
 import {
-  isOAuthSetting,
   mergeOAuthClients,
   type OAuthClients,
   oauthClientsFromEnv,
   readSavedOAuthClients,
   type SavedOAuthClients,
-  TENANT_RE,
 } from './tokens.ts';
 
 export type OAuthClientSource = 'settings' | 'environment' | 'none';
@@ -43,15 +39,6 @@ export type OAuthSettingsView = {
   microsoft: OAuthClientView & { tenantId: string };
 };
 
-export type OAuthSettingsInput = {
-  clientId: string;
-  /** A string replaces the stored secret, undefined keeps it, null removes it. */
-  clientSecret?: string | null | undefined;
-  tenantId?: string | undefined;
-};
-
-export type OAuthSaveRefusal = { error: string; code: 'client_id' | 'secret_required' | 'tenant' };
-
 export type OAuthSettings = {
   /** The clients in use, updated in place. */
   readonly clients: OAuthClients;
@@ -60,12 +47,7 @@ export type OAuthSettings = {
   /** At start: the saved clients over the environment; a database error leaves the environment, logged. */
   load(): Promise<void>;
   view(): OAuthSettingsView;
-  save(provider: Provider, input: OAuthSettingsInput): Promise<OAuthSaveRefusal | OAuthSettingsView>;
-  remove(provider: Provider): Promise<OAuthSettingsView>;
 };
-
-/** Printable ASCII, no space: what Google and Microsoft client ids are made of. */
-const CLIENT_ID_RE = /^[\x21-\x7e]{1,512}$/;
 
 const SCOPES: Record<Provider, string[]> = {
   google: GOOGLE_SCOPE.split(' '),
@@ -84,8 +66,6 @@ export function createOAuthSettings(opts: {
   const clients: OAuthClients = mergeOAuthClients(fromEnv, {});
   let saved: SavedOAuthClients = {};
   let offered: SignInConfig = signInConfig(clients, opts.appUrl);
-  // Saves one at a time: each reads the row it may keep the secret of, then the clients again.
-  let chain: Promise<unknown> = Promise.resolve();
 
   function apply(next: SavedOAuthClients) {
     saved = next;
@@ -117,72 +97,6 @@ export function createOAuthSettings(opts: {
     };
   }
 
-  async function storedSecret(provider: Provider): Promise<string | undefined> {
-    const row = await db
-      .selectFrom('integration_config')
-      .select('config')
-      .where('provider', '=', provider)
-      .executeTakeFirst();
-    const value = (row?.config as Record<string, unknown> | undefined)?.clientSecret;
-    if (typeof value !== 'string' || !isOAuthSetting(value)) return undefined;
-    // A secret the old backend stored in clear is encrypted on this save.
-    return value.startsWith('enc:') ? value : (encrypt(value, key) as string);
-  }
-
-  async function save(provider: Provider, input: OAuthSettingsInput) {
-    const clientId = input.clientId.trim();
-    if (!CLIENT_ID_RE.test(clientId)) {
-      return {
-        error: 'A client ID is required (printable characters, no spaces)',
-        code: 'client_id',
-      } as const;
-    }
-    const tenantId = provider === 'microsoft' ? input.tenantId?.trim() || 'common' : undefined;
-    if (tenantId !== undefined && !TENANT_RE.test(tenantId)) {
-      return { error: 'The tenant must be a GUID, a domain, or common', code: 'tenant' } as const;
-    }
-    const typed = typeof input.clientSecret === 'string' ? input.clientSecret.trim() : '';
-    const secret =
-      input.clientSecret === null
-        ? undefined
-        : typed
-          ? (encrypt(typed, key) as string)
-          : await storedSecret(provider);
-    if (provider === 'google' && !secret) {
-      return {
-        error: 'Google needs the client secret of its OAuth client',
-        code: 'secret_required',
-      } as const;
-    }
-    const config = {
-      clientId,
-      ...(secret ? { clientSecret: secret } : {}),
-      ...(tenantId ? { tenantId } : {}),
-    };
-    // No user_id: the row must outlive the admin who saved it (the column cascades on user deletion).
-    await sql`INSERT INTO integration_config (provider, config, updated_at)
-      VALUES (${provider}, ${JSON.stringify(config)}::jsonb, NOW())
-      ON CONFLICT (provider) DO UPDATE SET config = EXCLUDED.config, user_id = NULL, updated_at = NOW()`.execute(
-      db,
-    );
-    await reload();
-    log.info({ provider }, 'OAuth client saved by an admin');
-    return view();
-  }
-
-  async function remove(provider: Provider) {
-    await db.deleteFrom('integration_config').where('provider', '=', provider).execute();
-    await reload();
-    log.info({ provider }, 'OAuth client removed by an admin');
-    return view();
-  }
-
-  const serial = <T>(run: () => Promise<T>): Promise<T> => {
-    const p = chain.then(run, run);
-    chain = p.catch(() => {});
-    return p;
-  };
-
   return {
     clients,
     signIn: () => offered,
@@ -194,7 +108,5 @@ export function createOAuthSettings(opts: {
       }
     },
     view,
-    save: (provider, input) => serial(() => save(provider, input)),
-    remove: (provider) => serial(() => remove(provider)),
   };
 }

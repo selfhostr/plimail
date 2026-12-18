@@ -54,6 +54,7 @@ export function systemDiscoveryDns(): DiscoveryDns {
     resolveTxt: (n) => r.resolveTxt(n),
     resolve4: (n) => r.resolve4(n),
     resolve6: (n) => r.resolve6(n),
+    resolveCname: (n) => r.resolveCname(n),
   };
 }
 

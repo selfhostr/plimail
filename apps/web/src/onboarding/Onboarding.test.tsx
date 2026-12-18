@@ -2,11 +2,12 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { act } from 'react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { syncStoreFor } from '../app/sync.ts';
 import { listAccounts, syncedFolderCalls } from '../mocks/onboardingMock.ts';
 import { server } from '../mocks/server.ts';
-import { accountCalls } from '../mocks/settings/accounts.ts';
+import { accountCalls, oauthOffered } from '../mocks/settings/accounts.ts';
+import { navigation } from '../settings/accounts/oauthParams.ts';
 import { renderApp } from '../test/renderApp.tsx';
 
 beforeEach(() => {
@@ -91,6 +92,32 @@ describe('first run', () => {
     await user.click(screen.getByText('Réglages du serveur (avancé)'));
     expect((screen.getByLabelText('Serveur IMAP') as HTMLInputElement).value).toBe('imap.exemple.ch');
     expect((screen.getByLabelText('Port SMTP') as HTMLInputElement).value).toBe('587');
+  });
+
+  describe('a Google or Microsoft address', () => {
+    const go = vi.spyOn(navigation, 'go');
+    beforeEach(() => go.mockReset().mockImplementation(() => {}));
+    afterEach(() => go.mockReset());
+
+    it('goes straight to the provider, back to the app afterwards, with no password step', async () => {
+      oauthOffered.google = true;
+      const user = userEvent.setup();
+      await renderApp('/mail');
+      await startFlow(user);
+      await user.type(await screen.findByRole('textbox', { name: 'Adresse e-mail' }), 'noe@gmail.com');
+      await user.click(screen.getByRole('button', { name: 'Continuer' }));
+      await waitFor(() => expect(go).toHaveBeenCalledWith('/oauth/google?email=noe%40gmail.com&from=app'));
+      expect(screen.queryByLabelText('Mot de passe')).toBeNull();
+      expect(screen.queryByRole('link', { name: /Se connecter avec/ })).toBeNull();
+    });
+
+    it('shows the password step and says why when the server has no sign-in for it', async () => {
+      oauthOffered.microsoft = false;
+      const user = userEvent.setup();
+      await toServerStep(user, 'marie@outlook.com');
+      expect(screen.getByText(/La connexion Microsoft n'est pas disponible sur ce serveur/)).toBeTruthy();
+      expect(go).not.toHaveBeenCalled();
+    });
   });
 
   it('does not show the flow to a user who has accounts', async () => {

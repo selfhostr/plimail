@@ -6,9 +6,8 @@ import { Button } from '@plimail/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { api } from '../app/api.ts';
-import { OauthChoice } from '../settings/accounts/AccountDialog.tsx';
 import { DavOfferFields, useDavOffer } from '../settings/accounts/DavOffer.tsx';
-import { OAuthButtons, OAuthResultNotice } from '../settings/accounts/oauth.tsx';
+import { OAuthResultNotice } from '../settings/accounts/oauth.tsx';
 import { a } from '../settings/accounts/strings.ts';
 import { useAccountForm } from '../settings/accounts/useAccountForm.ts';
 import { InfoTip } from '../settings/kit/InfoTip.tsx';
@@ -37,15 +36,18 @@ export function AddAccountFlow({ onDone }: { onDone: () => void }) {
       void queryClient.invalidateQueries({ queryKey: ['accounts.list'] });
       setStep('folders');
     },
-    { addAnyway: false },
+    { addAnyway: false, from: 'app' },
   );
   const { draft, set, detect, discovered, test, testRunning, save } = form;
+  const redirecting = form.redirecting;
 
   const submitAddress = (e: FormEvent) => {
     e.preventDefault();
     const email = draft.email.trim();
     detect.mutate(email, {
-      onSuccess: () => {
+      onSuccess: (r) => {
+        // Google and Microsoft: the browser is already leaving for the provider's own page.
+        if (r.oauth && r.oauthAvailable) return;
         setManual(false);
         setStep('server');
       },
@@ -69,7 +71,6 @@ export function AddAccountFlow({ onDone }: { onDone: () => void }) {
   };
 
   const index = order.indexOf(step);
-  const oauthKind = discovered?.oauth ?? null;
   return (
     <div className={s.page}>
       <aside className={s.rail}>
@@ -133,10 +134,17 @@ export function AddAccountFlow({ onDone }: { onDone: () => void }) {
               </p>
             )}
             {!online && <p className={s.error}>{t.offline.banner}</p>}
-            <OAuthButtons from="app" />
             <div className={s.actions}>
-              <Button variant="primary" type="submit" isDisabled={detect.isPending || !online}>
-                {detect.isPending ? t.onboarding.searching : t.onboarding.next}
+              <Button
+                variant="primary"
+                type="submit"
+                isDisabled={detect.isPending || !online || redirecting !== null}
+              >
+                {redirecting
+                  ? a.form.redirecting(a.mail.oauth(redirecting))
+                  : detect.isPending
+                    ? t.onboarding.searching
+                    : t.onboarding.next}
               </Button>
               <Button onPress={() => setStep('theme')}>{t.onboarding.skip}</Button>
             </div>
@@ -152,14 +160,8 @@ export function AddAccountFlow({ onDone }: { onDone: () => void }) {
             manual={manual}
             source={discovered ? (a.form.sources[discovered.source] ?? discovered.source) : null}
             oauth={
-              oauthKind && (
-                <OauthChoice
-                  kind={oauthKind}
-                  name={a.mail.oauth(oauthKind)}
-                  loading={form.integrations.isPending}
-                  configured={form.integrations.data ? form.integrations.data[oauthKind].configured : false}
-                  from="app"
-                />
+              form.oauthUnavailable && (
+                <p className={s.notice}>{a.form.oauthUnavailable(a.mail.oauth(form.oauthUnavailable))}</p>
               )
             }
             onSubmit={() => {

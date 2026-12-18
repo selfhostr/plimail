@@ -63,6 +63,8 @@ type Outcome =
   | { ok: true; provider: Provider; accountId: string; email: string; created: boolean }
   | { ok: false; provider: Provider; error: ErrorCode; signedInAs?: string; expected?: string };
 
+/** A plain address: it only goes into a query string, the provider checks who actually signs in. */
+const EMAIL_HINT_RE = /^[^\s<>"@]{1,64}@[^\s<>"@]{1,253}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function flowsOf(session: Session, now: number): Record<string, PendingFlow> {
@@ -114,26 +116,10 @@ export function registerOAuthRoutes(api: Api): void {
     );
   });
 
-  // ── The clients, set by an admin (Réglages > Administration > Google et Microsoft) ──
+  // ── The clients in use: from the environment, or a row an older version saved (read only) ──
   const ADMIN: RouteOptions = { guard: 'admin' };
 
   api.route(pick('integrations.list'), (c) => c.json(deps.oauthSettings.view(), 200), ADMIN);
-
-  api.route(
-    pick('integrations.save'),
-    async (c, { params, body }) => {
-      const out = await deps.oauthSettings.save(params.provider, body);
-      if ('error' in out) return c.json(out, 400);
-      return c.json(out, 200);
-    },
-    ADMIN,
-  );
-
-  api.route(
-    pick('integrations.delete'),
-    async (c, { params }) => c.json(await deps.oauthSettings.remove(params.provider), 200),
-    ADMIN,
-  );
 
   api.route(result, (c) => {
     const session = c.get('session');
@@ -178,6 +164,9 @@ export function registerOAuthRoutes(api: Api): void {
         if (!owned || owned.oauth_provider !== provider) return fail('account_not_found');
         accountId = owned.id;
         loginHint = owned.email_address;
+      } else if (query.email && EMAIL_HINT_RE.test(query.email.trim())) {
+        // A new account: the address typed on the first screen, so the provider opens on it.
+        loginHint = query.email.trim();
       }
       const secrets = newFlowSecrets();
       const t = now();

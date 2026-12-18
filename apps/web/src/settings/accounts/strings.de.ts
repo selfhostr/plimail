@@ -12,8 +12,6 @@ export const a: Shape<typeof fr> = {
     failed: 'Der Name konnte nicht gespeichert werden.',
   },
   oauth: {
-    title: 'Beim Anbieter anmelden',
-    hint: 'Kein Passwort: Sie bestätigen beim Anbieter, Plimail sieht Ihr Passwort nie.',
     close: 'Schliessen',
     linked: (email: string) => `${email} ist verbunden.`,
     syncing: 'Die erste E-Mail-Synchronisierung beginnt.',
@@ -172,12 +170,15 @@ export const a: Shape<typeof fr> = {
     starttls: 'STARTTLS',
     skipVerify: 'Serverzertifikat nicht prüfen',
     skipVerifyHint: 'Vermeiden: nur für einen Testserver oder ein selbstsigniertes Zertifikat.',
-    oauthTitle: 'Beim Anbieter anmelden',
-    oauthHint: (p: string) => `${p} meldet ohne Passwort an: Sie bestätigen bei ${p}.`,
-    oauthButton: (p: string) => `Mit ${p} anmelden`,
-    oauthOff: (p: string) =>
-      `Dieser Server hat die Anmeldung mit ${p} nicht eingerichtet. Fragen Sie seinen Administrator oder verwenden Sie ein App-Passwort.`,
-    oauthLoading: 'Anmeldung beim Anbieter wird geprüft…',
+    next: 'Weiter',
+    addressHint:
+      'Plimail erkennt Ihren Anbieter: Gmail und Outlook öffnen ihre eigene Seite, ohne Passwort. Andere Konten verlangen ein Passwort.',
+    changeAddress: 'Adresse ändern',
+    redirecting: (p: string) => `Weiterleitung zu ${p}…`,
+    oauthUnavailable: (p: string) =>
+      p === 'Google'
+        ? `Die Anmeldung mit Google ist auf diesem Server nicht verfügbar: Verwenden Sie ein App-Passwort.`
+        : `Die Anmeldung mit ${p} ist auf diesem Server nicht verfügbar: Verwenden Sie ein App-Passwort, falls Ihr Konto eines erlaubt.`,
     test: 'Verbindung testen',
     submitAdd: 'Hinzufügen',
     submitAnyway: 'Trotzdem hinzufügen',

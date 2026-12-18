@@ -118,7 +118,6 @@ export const part3: Pick<
       users: 'Utenti',
       signup: 'Registrazioni',
       email: 'Email di sistema',
-      oauth: 'Google e Microsoft',
       backup: 'Backup',
       ai: 'Assistente IA',
       health: 'Stato',

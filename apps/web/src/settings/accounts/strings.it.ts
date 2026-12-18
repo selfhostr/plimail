@@ -12,8 +12,6 @@ export const a: Shape<typeof fr> = {
     failed: 'Non è stato possibile salvare il nome.',
   },
   oauth: {
-    title: 'Accedi con il provider',
-    hint: 'Nessuna password: confermi presso il provider, Plimail non vede mai la tua password.',
     close: 'Chiudi',
     linked: (email: string) => `${email} è collegato.`,
     syncing: 'La prima sincronizzazione della posta sta per iniziare.',
@@ -171,12 +169,15 @@ export const a: Shape<typeof fr> = {
     starttls: 'STARTTLS',
     skipVerify: 'Non verificare il certificato del server',
     skipVerifyHint: 'Da evitare: solo per un server di prova o un certificato autofirmato.',
-    oauthTitle: 'Accedi con il provider',
-    oauthHint: (p: string) => `${p} consente l’accesso senza password: confermi presso ${p}.`,
-    oauthButton: (p: string) => `Accedi con ${p}`,
-    oauthOff: (p: string) =>
-      `Questo server non ha configurato l’accesso con ${p}. Chiedi al suo amministratore, oppure usa una password per le app.`,
-    oauthLoading: 'Verifica dell’accesso con il provider…',
+    next: 'Continua',
+    addressHint:
+      'Plimail riconosce il tuo provider: Gmail e Outlook si aprono presso di loro, senza password. Gli altri account chiedono una password.',
+    changeAddress: 'Cambia indirizzo',
+    redirecting: (p: string) => `Reindirizzamento a ${p}…`,
+    oauthUnavailable: (p: string) =>
+      p === 'Google'
+        ? `L’accesso con Google non è disponibile su questo server: usa una password per le app.`
+        : `L’accesso con ${p} non è disponibile su questo server: usa una password per le app, se il tuo account la consente.`,
     test: 'Prova la connessione',
     submitAdd: 'Aggiungi',
     submitAnyway: 'Aggiungi comunque',

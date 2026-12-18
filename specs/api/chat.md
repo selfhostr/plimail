@@ -284,7 +284,8 @@ missing one `404`. 120 fetches per user per minute (`429 rate_limited`), 6 at on
 
 A chat message is pushed to the user's native app installs through the push relay, like new mail
 ([push.md#chat-message](push.md#chat-message): same encryption, RFC 8291 and the post-quantum layer, same
-device table), only to the installs that declared the feature `chat` at registration. For each member of the
+device table), only to the installs that declared the feature `chat` at registration, and by Web Push to every
+browser subscription of the user ([push.md#in-a-browser](push.md#in-a-browser)). For each member of the
 conversation, in this order:
 
 1. Never to the author of the message (a webhook message has no author: every member is a candidate).
@@ -303,8 +304,9 @@ conversation, in this order:
 
 A push never delays or fails the send: it runs after the answer, and an error is logged with the conversation
 and user ids only. Each decision is logged at info level, `chat push`, with the user, conversation and message
-ids and the outcome (`sent`, `none` when no install was reached, or skipped: `active`, `foreground`, `dnd`,
-`quiet`, `coalesced`), never the text or names. `PUSH_DISABLED` stops it like every push.
+ids, the outcome (`sent`, `none` when no install nor browser was reached, or skipped: `active`, `foreground`, `dnd`,
+`quiet`, `coalesced`) and, once sent, how many app installs (`apps`) and browsers (`web`) it reached, never the
+text or names. `PUSH_DISABLED` stops it like every push.
 
 ## Incoming webhooks
 

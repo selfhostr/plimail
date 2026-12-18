@@ -1,6 +1,7 @@
-// chat.profiles, chat.uploadPhoto, chat.deletePhoto, chat.photo (specs/api/chat-profile.md): the photo is resized
-// to a square JPEG without its metadata, served to the members of its owner's organisation only, refused past
-// its limits, and every change (photo or display name) is told to the organisation.
+// chat.profiles, chat.updateProfile, chat.uploadPhoto, chat.deletePhoto, chat.photo (specs/api/chat-profile.md): the
+// photo is resized to a square JPEG without its metadata, served to the members of its owner's organisation only,
+// refused past its limits; the custom status and job title are cleaned and bounded, an expired status is not
+// returned; every change (photo, status, title or display name) is told to the organisation.
 import type { WsServerEvent } from '@plimail/contract';
 import jpeg from 'jpeg-js';
 import pngjs from 'pngjs';
@@ -170,9 +171,12 @@ describe('chat profile: visibility', () => {
 
     const { profiles } = await w.ok(a2, 'GET', '/api/chat/profiles');
     expect(profiles).toHaveLength(2);
-    expect(profiles).toContainEqual({ userId: a1, photoUrl: profile.photoUrl });
-    expect(profiles).toContainEqual({ userId: a2, photoUrl: null });
-    expect((await w.ok(b1, 'GET', '/api/chat/profiles')).profiles).toEqual([{ userId: b1, photoUrl: null }]);
+    const none = { customStatus: null, jobTitle: null };
+    expect(profiles).toContainEqual({ userId: a1, photoUrl: profile.photoUrl, ...none });
+    expect(profiles).toContainEqual({ userId: a2, photoUrl: null, ...none });
+    expect((await w.ok(b1, 'GET', '/api/chat/profiles')).profiles).toEqual([
+      { userId: b1, photoUrl: null, ...none },
+    ]);
 
     const served = await w.get(a2, profile.photoUrl);
     expect(served.status).toBe(200);
@@ -303,6 +307,8 @@ describe('chat profile: removal and name', () => {
     expect((await w.ok(a1, 'GET', '/api/chat/profiles')).profiles).toContainEqual({
       userId: a2,
       photoUrl: null,
+      customStatus: null,
+      jobTitle: null,
     });
   });
 
@@ -329,5 +335,120 @@ describe('chat profile: removal and name', () => {
     await w.ok(lone, 'PATCH', '/api/auth/profile', { displayName: 'Solo' });
     expect(w.profileEvents()).toEqual([]);
     expect(w.profileEvents().map(([to]) => to)).not.toContain(b1);
+  });
+});
+
+describe('chat profile: custom status and job title', () => {
+  const soon = () => new Date(Date.now() + 3 * 86_400_000).toISOString();
+
+  it('sets, shows to the organisation only, tells it, and clears', async () => {
+    const w = await world();
+    const [a1, a2] = (await w.org('StatA', 2)) as [string, string];
+    const [b1] = (await w.org('StatB', 1)) as [string];
+    const expiresAt = soon();
+    const res = await w.call(a1, 'PATCH', '/api/chat/profile', {
+      customStatus: { text: "  En vacances\n jusqu'au\u202e 3 janv.  ", emoji: '🏖️', expiresAt },
+      jobTitle: ' Gérant ',
+    });
+    expect(res.status).toBe(200);
+    const status = { text: "En vacances jusqu'au 3 janv.", emoji: '🏖️', expiresAt };
+    expect((await jsonOf(res)).profile).toEqual({
+      userId: a1,
+      photoUrl: null,
+      customStatus: status,
+      jobTitle: 'Gérant',
+    });
+    expect(
+      w
+        .profileEvents()
+        .map(([to]) => to)
+        .sort(),
+    ).toEqual([a1, a2].sort());
+
+    const { profiles } = await w.ok(a2, 'GET', '/api/chat/profiles');
+    expect(profiles).toContainEqual({ userId: a1, photoUrl: null, customStatus: status, jobTitle: 'Gérant' });
+    const { members } = await w.ok(a2, 'GET', '/api/chat/members');
+    expect(members.find((m: { id: string }) => m.id === a1)).toMatchObject({
+      customStatus: status,
+      jobTitle: 'Gérant',
+    });
+    // A direct conversation shows it on its peer.
+    const { conversation } = await w.ok(a2, 'POST', '/api/chat/directs', { userId: a1 });
+    expect(conversation.peer).toMatchObject({ id: a1, customStatus: status, jobTitle: 'Gérant' });
+    // Another organisation sees none of it.
+    expect(
+      (await w.ok(b1, 'GET', '/api/chat/profiles')).profiles.map((p: { userId: string }) => p.userId),
+    ).toEqual([b1]);
+    expect(w.profileEvents().map(([to]) => to)).not.toContain(b1);
+
+    // The title alone leaves the status; null clears.
+    const kept = await w.ok(a1, 'PATCH', '/api/chat/profile', { jobTitle: null });
+    expect(kept.profile).toMatchObject({ customStatus: status, jobTitle: null });
+    const cleared = await w.ok(a1, 'PATCH', '/api/chat/profile', { customStatus: null });
+    expect(cleared.profile).toMatchObject({ customStatus: null, jobTitle: null });
+    // An emoji alone, no end.
+    const only = await w.ok(a1, 'PATCH', '/api/chat/profile', { customStatus: { emoji: '🇨🇭' } });
+    expect(only.profile.customStatus).toEqual({ text: '', emoji: '🇨🇭', expiresAt: null });
+  });
+
+  it('does not return a status once it has expired', async () => {
+    const w = await world();
+    const [a] = (await w.org('StatC', 1)) as [string];
+    await w.ok(a, 'PATCH', '/api/chat/profile', {
+      customStatus: { text: 'Réunion', expiresAt: soon() },
+      jobTitle: 'CEO',
+    });
+    await q(
+      "UPDATE chat_profile_details SET status_expires_at = NOW() - interval '1 minute' WHERE user_id = $1",
+      [a],
+    );
+    const { profiles } = await w.ok(a, 'GET', '/api/chat/profiles');
+    expect(profiles[0]).toMatchObject({ customStatus: null, jobTitle: 'CEO' });
+    const { members } = await w.ok(a, 'GET', '/api/chat/members');
+    expect(members[0]).toMatchObject({ customStatus: null, jobTitle: 'CEO' });
+  });
+
+  it('refuses what is past its limits, with a code', async () => {
+    const w = await world();
+    const [a] = (await w.org('StatD', 1)) as [string];
+    const code = async (body: unknown) => {
+      const res = await w.call(a, 'PATCH', '/api/chat/profile', body);
+      expect(res.status).toBe(400);
+      return (await jsonOf(res)).code;
+    };
+    expect(await code({ customStatus: { text: 'x'.repeat(101) } })).toBe('chat_status_too_long');
+    expect(await code({ customStatus: { text: 'ok', emoji: '🏖️🏖️' } })).toBe('chat_status_emoji_invalid');
+    expect(await code({ customStatus: { text: 'ok', emoji: 'a' } })).toBe('chat_status_emoji_invalid');
+    expect(await code({ customStatus: { text: ' \u200b ', emoji: '' } })).toBe('chat_status_empty');
+    expect(
+      await code({ customStatus: { text: 'ok', expiresAt: new Date(Date.now() - 1000).toISOString() } }),
+    ).toBe('chat_status_expired');
+    expect(
+      await code({
+        customStatus: { text: 'ok', expiresAt: new Date(Date.now() + 366 * 86_400_000).toISOString() },
+      }),
+    ).toBe('chat_status_expiry_too_far');
+    expect(await code({ jobTitle: 'x'.repeat(61) })).toBe('chat_job_title_too_long');
+    // The schema's own 400s: nothing to update, a malformed date, a raw string past its bound.
+    expect(await code({})).toBeUndefined();
+    expect(await code({ customStatus: { text: 'ok', expiresAt: 'tomorrow' } })).toBeUndefined();
+    expect(await code({ jobTitle: 'x'.repeat(1001) })).toBeUndefined();
+    // 100 graphemes of a combined emoji fit.
+    expect(
+      (await w.call(a, 'PATCH', '/api/chat/profile', { customStatus: { text: '👨‍👩‍👧'.repeat(100) } }))
+        .status,
+    ).toBe(200);
+    expect(w.profileEvents()).toHaveLength(1);
+  });
+
+  it('is for organisation members only: 404 for a user in none', async () => {
+    const w = await world();
+    const lone = await user('lone');
+    const res = await w.call(lone, 'PATCH', '/api/chat/profile', { jobTitle: 'Gérant' });
+    expect(res.status).toBe(404);
+    expect(await jsonOf(res)).toEqual({ error: 'Not found', code: 'chat_not_found' });
+    expect(
+      (await q('SELECT count(*)::int AS n FROM chat_profile_details WHERE user_id = $1', [lone]))[0]?.n,
+    ).toBe(0);
   });
 });

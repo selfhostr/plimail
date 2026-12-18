@@ -2,9 +2,9 @@ import { NO_ID } from './helpers.ts';
 import { type Ctx, defineFixtures, type FixtureCase } from './types.ts';
 
 /**
- * Fixtures of the chat profile photo (specs/api/chat-profile.md): new routes, the old backend has none. The reads
+ * Fixtures of the chat profile (photo, custom status, job title; specs/api/chat-profile.md): new routes, the old backend has none. The reads
  * find the admin in no org (404); in the write phase the chat fixtures (chatAdmin.*, run first) have put the admin
- * in the run's org, and the admin sets, reads and removes their own photo.
+ * in the run's org, and the admin sets, reads and removes their own photo and sets their status and title.
  */
 const NEW = 'new route (team chat profile): the old backend has none';
 
@@ -41,6 +41,22 @@ export default defineFixtures({
       },
       expectStatus: 413,
     }),
+  ],
+  'chat.updateProfile': [
+    { name: 'in no org', phase: 'read', body: { jobTitle: 'Manager' }, expectStatus: 404, legacySkip: NEW },
+    w({
+      name: 'ok',
+      body: () => ({
+        customStatus: {
+          text: 'On holiday',
+          emoji: '🏖️',
+          expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+        },
+        jobTitle: 'Manager',
+      }),
+    }),
+    w({ name: 'two emojis', body: { customStatus: { emoji: '🏖️🏖️' } }, expectStatus: 400 }),
+    w({ name: 'nothing to update', body: {}, invalidInput: true, expectStatus: 400 }),
   ],
   'chat.photo': [
     { name: 'in no org', params: { userId: NO_ID }, expectStatus: 404, legacySkip: NEW },

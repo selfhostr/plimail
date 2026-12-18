@@ -18,6 +18,7 @@ import type {
 } from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
+import { type DetailsRow, detailsColumns, detailsOf } from './details.ts';
 import { attachFiles, filesOf } from './files.ts';
 import { gifLinksOf, isOnlyGifs } from './gifs.ts';
 import { reactionsOf } from './reactions.ts';
@@ -62,7 +63,7 @@ type MemberRow = {
   username: string;
   display_name: string | null;
   role: ChatRole;
-};
+} & DetailsRow;
 const member =
   (online: Presence) =>
   (r: MemberRow): ChatMember => ({
@@ -71,12 +72,14 @@ const member =
     displayName: r.display_name || null,
     role: r.role,
     online: online(r.id),
+    ...detailsOf(r),
   });
 
 export async function listOrgMembers(db: Database, orgId: string, online: Presence): Promise<ChatMember[]> {
   const { rows } = await sql<MemberRow>`
-    SELECT u.id, u.username, u.display_name, m.role
+    SELECT u.id, u.username, u.display_name, m.role, ${detailsColumns}
     FROM chat_org_members m JOIN users u ON u.id = m.user_id
+    LEFT JOIN chat_profile_details d ON d.user_id = m.user_id
     WHERE m.org_id = ${orgId}::uuid
     ORDER BY lower(coalesce(nullif(u.display_name, ''), u.username)), u.username`.execute(db);
   return rows.map(member(online));
@@ -130,16 +133,17 @@ export async function listConversationMembers(
   online: Presence,
 ): Promise<ChatMember[]> {
   const { rows } = await sql<MemberRow>`
-    SELECT u.id, u.username, u.display_name, om.role
+    SELECT u.id, u.username, u.display_name, om.role, ${detailsColumns}
     FROM chat_conversation_members cm
     JOIN chat_org_members om ON om.org_id = cm.org_id AND om.user_id = cm.user_id
     JOIN users u ON u.id = cm.user_id
+    LEFT JOIN chat_profile_details d ON d.user_id = cm.user_id
     WHERE cm.org_id = ${orgId}::uuid AND cm.conversation_id = ${conversationId}::uuid
     ORDER BY lower(coalesce(nullif(u.display_name, ''), u.username)), u.username`.execute(db);
   return rows.map(member(online));
 }
 
-type ConversationRow = {
+type ConversationRow = DetailsRow & {
   id: string;
   kind: 'team' | 'direct';
   name: string | null;
@@ -211,7 +215,7 @@ export async function listConversations(
         WHERE x.conversation_id = c.id AND x.seq > m.last_read_seq
           AND ${userId}::uuid = ANY (x.mentions)) AS mentioned,
       p.user_id AS peer_id, pu.username AS peer_username, pu.display_name AS peer_display_name,
-      po.role AS peer_role,
+      po.role AS peer_role, ${detailsColumns},
       lm.seq::text AS lm_seq, lm.author_id AS lm_author_id, lm.author_name AS lm_author_name,
       lm.body AS lm_body, lm.created_at AS lm_created_at, lm.files AS lm_files,
       lm.file_name AS lm_file_name, lm.file_type AS lm_file_type
@@ -235,6 +239,7 @@ export async function listConversations(
     ) lm ON true
     LEFT JOIN users pu ON pu.id = p.user_id
     LEFT JOIN chat_org_members po ON po.org_id = c.org_id AND po.user_id = p.user_id
+    LEFT JOIN chat_profile_details d ON d.user_id = po.user_id
     WHERE m.org_id = ${orgId}::uuid AND m.user_id = ${userId}::uuid
       AND (${only ?? null}::uuid IS NULL OR c.id = ${only ?? null}::uuid)
     ORDER BY (c.kind = 'direct'), CASE WHEN c.kind = 'team' THEN lower(c.name) END,
@@ -249,6 +254,10 @@ export async function listConversations(
         username: r.peer_username,
         display_name: r.peer_display_name,
         role: r.peer_role,
+        status_text: r.status_text,
+        status_emoji: r.status_emoji,
+        status_expires_at: r.status_expires_at,
+        job_title: r.job_title,
       });
     }
     out.push({
@@ -770,7 +779,7 @@ export async function adminOrgExists(db: Database, id: string): Promise<boolean>
 }
 
 export async function adminListMembers(db: Database, orgId: string): Promise<ChatAdminMember[]> {
-  const { rows } = await sql<MemberRow>`
+  const { rows } = await sql<Omit<MemberRow, keyof DetailsRow>>`
     SELECT u.id, u.username, u.display_name, m.role
     FROM chat_org_members m JOIN users u ON u.id = m.user_id
     WHERE m.org_id = ${orgId}::uuid

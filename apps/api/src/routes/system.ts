@@ -7,6 +7,7 @@ import { clientAddress } from '../clientAddress.ts';
 import type { AppEnv } from '../env.ts';
 import { sessionUser } from '../guards.ts';
 import { aggregateHealth, davHealth, type ReportedHealth } from '../health.ts';
+import type { EngineExtras } from '../mail/engine.ts';
 import type { Api } from '../route.ts';
 
 const [health, version, update] = systemRoutes;
@@ -46,6 +47,8 @@ export function registerSystemRoutes(api: Api, now: () => number = Date.now): vo
     return (await sessionUser(users, session))?.isAdmin === true;
   }
   const startedAt = now();
+  // the IMAP engine's background body indexer (not in MailEngine)
+  const progressOf = (engine as Pick<EngineExtras, 'bodyIndexProgress'>).bodyIndexProgress?.bind(engine);
 
   // INV-12: per account, not just the process. A degraded answer is still 200 (the backup restore screen
   // polls `response.ok`), so monitors read `status`; every degraded check is also logged.
@@ -53,7 +56,11 @@ export function registerSystemRoutes(api: Api, now: () => number = Date.now): vo
     const ids = await accounts.listEnabledIds();
     const at = now();
     const mail = aggregateHealth(
-      ids.map((accountId) => ({ accountId, health: engine.health(accountId) as ReportedHealth })),
+      ids.map((accountId) => ({
+        accountId,
+        health: engine.health(accountId) as ReportedHealth,
+        bodyIndex: progressOf?.(accountId),
+      })),
       at,
       startedAt,
     );

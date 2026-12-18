@@ -1,5 +1,9 @@
 // Health per account (INV-12, specs/invariants.md): the check asserts the sync, not just the process.
-import type { AccountHealth } from '@plimail/contract';
+import type { AccountHealth, BodyIndexProgress as BodyIndexProgressBody } from '@plimail/contract';
+import type { z } from 'zod';
+
+/** The background body indexer of one account, as the health detail shows it. */
+export type BodyIndexProgress = z.infer<typeof BodyIndexProgressBody>;
 
 /** An account unsynced for longer than this is degraded. */
 export const STALE_SYNC_MS = 10 * 60 * 1000;
@@ -20,6 +24,8 @@ export type AccountReport = {
   lastError: string | null;
   /** Why the account is degraded; absent when it is fine. */
   problem?: string;
+  /** The background body indexer's progress, when the engine has one; never a problem. */
+  bodyIndex?: BodyIndexProgress;
 };
 
 export type HealthReport = {
@@ -35,12 +41,12 @@ export type HealthReport = {
  * (`mode: 'poll'`) never idles.
  */
 export function aggregateHealth(
-  accounts: Array<{ accountId: string; health: ReportedHealth }>,
+  accounts: Array<{ accountId: string; health: ReportedHealth; bodyIndex?: BodyIndexProgress | null }>,
   now: number,
   startedAt: number,
   staleMs = STALE_SYNC_MS,
 ): HealthReport {
-  const reports = accounts.map(({ accountId, health: h }): AccountReport => {
+  const reports = accounts.map(({ accountId, health: h, bodyIndex }): AccountReport => {
     const report: AccountReport = {
       accountId,
       connected: h.connected,
@@ -51,6 +57,7 @@ export function aggregateHealth(
     };
     const lastSync = h.lastSyncAt ? Date.parse(h.lastSyncAt) : Number.NaN;
     const since = Number.isNaN(lastSync) ? startedAt : lastSync;
+    if (bodyIndex) report.bodyIndex = bodyIndex;
     if (h.problem) report.problem = h.problem;
     else if (h.lastError) report.problem = `error: ${h.lastError}`;
     else if (!h.connected) report.problem = 'not connected';

@@ -84,6 +84,7 @@ function setup(
     statusStore?: StatusStore;
     prefetchBodies?: boolean;
     bodyBackfill?: boolean;
+    bodyIndex?: boolean;
     logger?: Logger;
     lease?: <T>(run: () => Promise<T>) => Promise<T>;
     shutdownSettleMs?: number;
@@ -219,6 +220,7 @@ function setup(
     readOnly: opts.readOnly ?? false,
     prefetchBodies: opts.prefetchBodies ?? false,
     ...(opts.bodyBackfill ? { bodyBackfill: true } : {}),
+    ...(opts.bodyIndex ? { bodyIndex: {} } : {}),
     ...(opts.shutdownSettleMs !== undefined ? { shutdownSettleMs: opts.shutdownSettleMs } : {}),
     ...(opts.snippets ? { snippets: opts.snippets } : {}),
     ...(opts.bodies ? { bodies: opts.bodies } : {}),
@@ -1734,6 +1736,55 @@ describe('ImapMailEngine body backfill', () => {
 
   it('starts when the account starts, once enabled', async () => {
     expect(await started(true)).toContain('body backfill started');
+  });
+});
+
+describe('ImapMailEngine body index', () => {
+  const logged = () => {
+    const infos: string[] = [];
+    const logger = {
+      ...silent,
+      info: (_o: unknown, msg?: string) => void infos.push(String(msg)),
+      child: () => logger,
+    } as unknown as Logger;
+    return { infos, logger };
+  };
+
+  it('is off unless given, and then reports no progress', async () => {
+    const t = setup();
+    await t.engine.start('a');
+    expect(t.engine.bodyIndexProgress('a')).toBeUndefined();
+    await t.engine.shutdown();
+  });
+
+  it('starts with the account, replaces the body backfill, and stops with the engine', async () => {
+    const { infos, logger } = logged();
+    const t = setup({ logger, bodyIndex: true, bodyBackfill: true });
+    await t.engine.start('a');
+    expect(t.engine.bodyIndexProgress('a')).toMatchObject({ state: expect.any(String) });
+    await flush();
+    expect(infos).not.toContain('body backfill started');
+    await t.engine.shutdown();
+    expect(t.engine.bodyIndexProgress('a')).toBeUndefined();
+  });
+
+  it('leaves a poll-only account out', async () => {
+    const { infos, logger } = logged();
+    const t = setup({ logger, bodyIndex: true });
+    t.healthOf.set('a', health({ mode: 'poll-only' }));
+    await t.engine.start('a');
+    expect(t.engine.bodyIndexProgress('a')).toBeUndefined();
+    expect(infos).toContain('body index skipped: the account is poll-only');
+    await t.engine.shutdown();
+  });
+
+  it('stops the account queue when the account stops', async () => {
+    const t = setup({ bodyIndex: true });
+    await t.engine.start('a');
+    expect(t.engine.bodyIndexProgress('a')).toBeDefined();
+    await t.engine.stop('a');
+    expect(t.engine.bodyIndexProgress('a')).toBeUndefined();
+    await t.engine.shutdown();
   });
 });
 

@@ -1,6 +1,21 @@
 export { renderCalendarInvite } from './calendarInvite.ts';
 export { INLINE_IMAGE_REPEAT_BUDGET, MAX_INLINE_IMAGE_BYTES } from './download.ts';
 export {
+  BODY_INDEX_MAX_BYTES,
+  BODY_INDEX_PACE_MS,
+  type BodyIndexCounts,
+  BodyIndexer,
+  type BodyIndexerDeps,
+  type BodyIndexProgress,
+  type BodyIndexSkipReason,
+  type BodyIndexState,
+  type BodyIndexTuning,
+  bodyIndexCandidates,
+  bodyIndexCounts,
+  indexBytes,
+  skipBodyIndex,
+} from './indexer.ts';
+export {
   classifyWarning,
   createParseWarningReporter,
   hashMessageId,

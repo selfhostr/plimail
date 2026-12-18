@@ -1,4 +1,5 @@
 import type { Config, Database, EventBus, Logger } from '@plimail/core';
+import { BODY_INDEX_MAX_BYTES, BODY_INDEX_PACE_MS, type BodyIndexTuning } from '../body/indexer.ts';
 import { defaultTimings, type Timings } from '../conn/constants.ts';
 import { parseIdleProbeSeconds } from '../conn/idleProbe.ts';
 import {
@@ -98,6 +99,27 @@ export function imapReadOnly(env: Record<string, string | undefined>): boolean {
   return v !== undefined && v !== '' && v !== '0' && v !== 'false';
 }
 
+/**
+ * The background body indexer's settings from the environment, or nothing when PLIMAIL_BODY_INDEX turns it
+ * off (0, false, no, off). PLIMAIL_BODY_INDEX_PACE_MS (milliseconds between two bodies of an account, at
+ * least 200) and PLIMAIL_BODY_INDEX_MAX_BYTES (text parts plus inline images, at least 64 KiB); a value that
+ * is not a whole number keeps the default.
+ */
+export function bodyIndexOption(env: Record<string, string | undefined>): { bodyIndex?: BodyIndexTuning } {
+  const off = env.PLIMAIL_BODY_INDEX?.trim().toLowerCase();
+  if (off === '0' || off === 'false' || off === 'no' || off === 'off') return {};
+  const whole = (v: string | undefined, min: number, fallback: number) => {
+    const n = v === undefined || v.trim() === '' ? Number.NaN : Number(v);
+    return Number.isSafeInteger(n) ? Math.max(min, n) : fallback;
+  };
+  return {
+    bodyIndex: {
+      paceMs: whole(env.PLIMAIL_BODY_INDEX_PACE_MS, 200, BODY_INDEX_PACE_MS),
+      maxBytes: whole(env.PLIMAIL_BODY_INDEX_MAX_BYTES, 64 * 1024, BODY_INDEX_MAX_BYTES),
+    },
+  };
+}
+
 /** The production engine: Postgres for accounts and cache, imapflow for the servers. */
 export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine {
   const env = opts.env ?? process.env;
@@ -111,6 +133,7 @@ export function createMailEngine(opts: CreateMailEngineOptions): ImapMailEngine 
     pending: createPendingPushStore(opts.db, { log: opts.log }),
     readOnly,
     bodyBackfill: env.PLIMAIL_BODY_BACKFILL === '1' || env.PLIMAIL_BODY_BACKFILL === 'true',
+    ...bodyIndexOption(env),
     // The staleness probe logs in afresh each time: below the floor it would log in more often than the
     // floor allows the sync itself, on the servers the floor is there to spare.
     stalenessCheckMs: Math.max(STALENESS_CHECK_MS, syncIntervalFloorMs),

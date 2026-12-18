@@ -27,7 +27,7 @@ checks poll the HTTP code, and a monitor reads `status`. Every degraded answer i
 Without a session (or with a locked one) the body is only `{ "status": "ok" | "degraded" }`. The per-account
 detail is raw engine state (`lastError` can name internal hosts and quote server replies), so it is withheld
 from anonymous callers and from non-admin users alike. It is added as `accounts`, one entry per enabled
-account `{ accountId, connected, idling, mode, lastSyncAt, lastError, problem? }` read from
+account `{ accountId, connected, idling, mode, lastSyncAt, lastError, problem?, bodyIndex? }` read from
 `MailEngine.health` (`mode` is `null` until the engine reports it), only when:
 
 - the session is unlocked and its user is an admin (re-read from the database), or
@@ -38,6 +38,15 @@ account `{ accountId, connected, idling, mode, lastSyncAt, lastError, problem? }
   are limited to 10 per minute per client address (`clientAddress()`, in memory); past that, the address gets
   the plain `{ "status" }` answer even with the right token, until the window ends. A right token is not
   counted.
+
+`bodyIndex` is the progress of the background body indexer of the account (the IMAP engine's
+`bodyIndexProgress`, absent when the engine has none): `{ state, filled, total, skipped }`. `total` counts the
+account's messages the indexer may fill (not deleted, not in Drafts, Trash or Junk), `filled` those of them
+with a stored body, `skipped` those it left out for good (larger than `PLIMAIL_BODY_INDEX_MAX_BYTES`, gone
+from the server, an empty answer, repeated failures). `state` is `running`, `paused` (the user was active in
+the last seconds or a sync of the account runs), `backoff` (the engine backs the account's connections off),
+`done` (nothing left to fill) or `off` (`PLIMAIL_BODY_INDEX=0`, a poll-only account, or not started). The
+counts are refreshed by the indexer, not read on each call. It never makes the account degraded.
 
 Remote DAV accounts (address books, specs/api/address-books.md#periodic-sync, and calendars,
 specs/api/calendar.md) are checked under the same rule: `status` is `"degraded"` when one has a `problem`,

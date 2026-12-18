@@ -1,0 +1,420 @@
+// Background body indexer: fills the bodies the sync never fetched (it fetches headers only, and a body
+// otherwise comes only on read or hover prefetch), newest first, so search (plimail_search_text over
+// body_text, under its GIN index) finds the words of the body.
+//
+// - One queue per account, one body at a time, `paceMs` apart, through the same BodyService path as a hover
+//   prefetch (`fetchBody(ref, { background: true })`: BODY.PEEK of the text parts, sanitize, store), so the
+//   stored row and its search text are exactly what a normal open would write. It takes the background
+//   connection path (a pooled lease that leaves the last idle session to the user, the host's background
+//   slot), never counts as user activity.
+// - Waits while the engine backs the account off (`cooldownUntil` in the future: what `prefetchVerdict`
+//   answers `later` to), while the user was active in the last `quietMs`, and while a sync of the account
+//   runs.
+// - Before fetching, reads the BODYSTRUCTURE of the batch (one FETCH per folder) and leaves out a message
+//   whose text parts and inline images add up to more than `maxBytes`. Attachments are never downloaded:
+//   the body path reads the text parts and the inline images the HTML references only.
+// - Resumes after a restart from the data: a row without a stored body is still to do. Rows it chose to
+//   leave out (too big, gone, empty, failing) go to `body_index_skips` (migration 0081), so it never loops.
+
+import type { Database, Logger } from '@plimail/core';
+import { pgpKindOfStructure } from '@plimail/mime';
+import { sql } from 'kysely';
+import type { WithClient } from '../status/index.ts';
+import { MAX_INLINE_IMAGE_BYTES } from './download.ts';
+import { isProviderRefusal, NOT_DRAFT_TRASH_JUNK } from './prefetch.ts';
+import type { BodyRef, BodyService } from './service.ts';
+import { analyzeStructure, type StructNode } from './structure.ts';
+
+/** One body every this many milliseconds per account (PLIMAIL_BODY_INDEX_PACE_MS). */
+export const BODY_INDEX_PACE_MS = 2000;
+/** Text parts plus inline images above this are left out (PLIMAIL_BODY_INDEX_MAX_BYTES). */
+export const BODY_INDEX_MAX_BYTES = 2 * 1024 * 1024;
+export const BODY_INDEX_BATCH = 50;
+/** No fetch until the user has been idle this long. */
+export const BODY_INDEX_QUIET_MS = 8000;
+/** How often a paused queue looks again whether the sync is over. */
+export const BODY_INDEX_POLL_MS = 1000;
+/** After the queue ran dry: look again this often for rows a sync added without a body. */
+export const BODY_INDEX_SWEEP_MS = 15 * 60_000;
+/** After a provider refusal or repeated errors: wait this long (or the engine's cooldown, if longer). */
+export const BODY_INDEX_PAUSE_MS = 5 * 60_000;
+/** One info line per account this often while it runs. */
+export const BODY_INDEX_LOG_MS = 10 * 60_000;
+/** A message that failed this many times (in this process) is left out for good. */
+export const BODY_INDEX_MAX_ATTEMPTS = 3;
+export const BODY_INDEX_MAX_CONSECUTIVE_ERRORS = 3;
+
+export type BodyIndexState = 'running' | 'paused' | 'backoff' | 'done' | 'off';
+
+export type BodyIndexProgress = {
+  state: BodyIndexState;
+  filled: number;
+  total: number;
+  skipped: number;
+};
+
+export type BodyIndexCounts = Omit<BodyIndexProgress, 'state'>;
+
+export type BodyIndexSkipReason = 'too_big' | 'gone' | 'empty' | 'failed';
+
+export type BodyIndexTuning = {
+  paceMs?: number;
+  maxBytes?: number;
+};
+
+export type BodyIndexerDeps = {
+  db: Database;
+  bodies: Pick<BodyService, 'fetchBody' | 'lastUserActivity'>;
+  /** The background connection path of the account (for the BODYSTRUCTURE reads). */
+  withClient: WithClient;
+  log: Pick<Logger, 'info' | 'warn' | 'debug'>;
+  /** The engine's backoff for the account: no fetch while this is in the future. */
+  cooldownUntil: (accountId: string) => string | null | undefined;
+  /** A sync (tick, on-demand, reindex) of the account runs: the queue waits for it. */
+  syncBusy: (accountId: string) => boolean;
+  tuning?: BodyIndexTuning;
+  now?: () => number;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  isRefusal?: (err: unknown) => boolean;
+  // Test seams; default to the SQL and IMAP below.
+  list?: (accountId: string, limit: number, tried: ReadonlySet<string>) => Promise<BodyRef[]>;
+  measure?: (accountId: string, folder: string, uids: number[]) => Promise<Map<number, number>>;
+  counts?: (accountId: string) => Promise<BodyIndexCounts>;
+  skip?: (ref: BodyRef, reason: BodyIndexSkipReason) => Promise<void>;
+  quietMs?: number;
+  sweepMs?: number;
+  pauseMs?: number;
+  logMs?: number;
+};
+
+const abortableSleep = (ms: number, signal?: AbortSignal): Promise<void> =>
+  new Promise<void>((resolve) => {
+    if (signal?.aborted) return resolve();
+    const done = () => {
+      clearTimeout(t);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    };
+    const t = setTimeout(done, ms);
+    t.unref?.();
+    signal?.addEventListener('abort', done);
+  });
+
+const NO_BODY = sql<boolean>`messages.body_html IS NULL AND messages.body_text IS NULL`;
+
+/** The account's messages still without a body, newest first, not left out before and not `tried` in this run. */
+export async function bodyIndexCandidates(
+  db: Database,
+  accountId: string,
+  limit: number,
+  tried: ReadonlySet<string>,
+): Promise<BodyRef[]> {
+  let q = db
+    .selectFrom('messages')
+    .select(['id', 'account_id', 'folder', 'uid'])
+    .where('account_id', '=', accountId)
+    .where('is_deleted', '=', false)
+    .where(NO_BODY)
+    .where(NOT_DRAFT_TRASH_JUNK)
+    .where(sql<boolean>`NOT EXISTS (SELECT 1 FROM body_index_skips s WHERE s.message_id = messages.id)`);
+  if (tried.size > 0) q = q.where('id', 'not in', [...tried]);
+  const rows = await q
+    .orderBy('date', (ob) => ob.desc().nullsLast())
+    .orderBy('id', 'desc')
+    .limit(limit)
+    .execute();
+  return rows.map((r) => ({ id: r.id, accountId: r.account_id, folder: r.folder, uid: Number(r.uid) }));
+}
+
+/** `total`: the messages the indexer may fill; `filled`: those with a stored body; `skipped`: left out for good. */
+export async function bodyIndexCounts(db: Database, accountId: string): Promise<BodyIndexCounts> {
+  const row = await db
+    .selectFrom('messages')
+    .select([
+      sql<string>`count(*)`.as('total'),
+      sql<string>`count(*) FILTER (WHERE NOT (${NO_BODY}))`.as('filled'),
+      sql<string>`count(*) FILTER (WHERE ${NO_BODY} AND EXISTS (
+        SELECT 1 FROM body_index_skips s WHERE s.message_id = messages.id))`.as('skipped'),
+    ])
+    .where('account_id', '=', accountId)
+    .where('is_deleted', '=', false)
+    .where(NOT_DRAFT_TRASH_JUNK)
+    .executeTakeFirst();
+  return {
+    total: Number(row?.total ?? 0),
+    filled: Number(row?.filled ?? 0),
+    skipped: Number(row?.skipped ?? 0),
+  };
+}
+
+export async function skipBodyIndex(db: Database, ref: BodyRef, reason: BodyIndexSkipReason): Promise<void> {
+  await sql`INSERT INTO body_index_skips (message_id, account_id, reason)
+    VALUES (${ref.id}, ${ref.accountId}, ${reason}) ON CONFLICT (message_id) DO NOTHING`.execute(db);
+}
+
+/**
+ * The bytes a body fetch of this message would read: its text parts and the inline images small enough to be
+ * embedded. Attachments are not counted: never read. (A calendar part read in place of a missing text is not
+ * in the BODYSTRUCTURE analysis with a size; the body path caps it.)
+ */
+export function indexBytes(structure: StructNode): number {
+  if (pgpKindOfStructure(structure) === 'encrypted') return 0;
+  const a = analyzeStructure(structure);
+  let bytes = 0;
+  for (const p of a.bodyParts) bytes += p.size || 0;
+  for (const c of a.inline) if (c.entry.size <= MAX_INLINE_IMAGE_BYTES) bytes += c.entry.size || 0;
+  return bytes;
+}
+
+/** The BODYSTRUCTURE of `uids` in one FETCH: UID to `indexBytes`. A UID the server does not answer is gone. */
+export function measureOver(withClient: WithClient) {
+  return (accountId: string, folder: string, uids: number[]): Promise<Map<number, number>> =>
+    withClient(accountId, async (client) => {
+      const lock = await client.getMailboxLock(folder);
+      try {
+        const out = new Map<number, number>();
+        const found = await client.fetchAll(
+          uids.join(','),
+          { uid: true, bodyStructure: true },
+          { uid: true },
+        );
+        for (const m of found) {
+          if (m.bodyStructure) out.set(m.uid, indexBytes(m.bodyStructure as unknown as StructNode));
+        }
+        return out;
+      } finally {
+        lock.release();
+      }
+    });
+}
+
+type Run = {
+  abort: AbortController;
+  done: Promise<void>;
+  state: BodyIndexState;
+  counts: BodyIndexCounts;
+  fetched: number;
+};
+
+/** The per-account queues. `start` is idempotent; `progress` reads what the queue last counted. */
+export class BodyIndexer {
+  private readonly deps: BodyIndexerDeps;
+  private readonly runs = new Map<string, Run>();
+  /** Failures per message id, across the sweeps of this process. */
+  private readonly attempts = new Map<string, number>();
+  readonly paceMs: number;
+  readonly maxBytes: number;
+
+  constructor(deps: BodyIndexerDeps) {
+    this.deps = deps;
+    this.paceMs = Math.max(0, deps.tuning?.paceMs ?? BODY_INDEX_PACE_MS);
+    this.maxBytes = Math.max(0, deps.tuning?.maxBytes ?? BODY_INDEX_MAX_BYTES);
+  }
+
+  start(accountId: string): void {
+    if (this.runs.has(accountId)) return;
+    const run: Run = {
+      abort: new AbortController(),
+      done: Promise.resolve(),
+      state: 'running',
+      counts: { filled: 0, total: 0, skipped: 0 },
+      fetched: 0,
+    };
+    this.runs.set(accountId, run);
+    run.done = this.loop(accountId, run)
+      .catch((err) => this.deps.log.warn({ err, accountId }, 'body index stopped on an error'))
+      .finally(() => {
+        if (this.runs.get(accountId) === run) this.runs.delete(accountId);
+      });
+  }
+
+  async stop(accountId: string): Promise<void> {
+    const run = this.runs.get(accountId);
+    if (!run) return;
+    run.abort.abort();
+    await run.done;
+  }
+
+  async stopAll(): Promise<void> {
+    await Promise.all([...this.runs.keys()].map((id) => this.stop(id)));
+  }
+
+  /** Undefined when the account has no queue (not started, poll-only, stopped). */
+  progress(accountId: string): BodyIndexProgress | undefined {
+    const run = this.runs.get(accountId);
+    return run ? { state: run.state, ...run.counts } : undefined;
+  }
+
+  private async refresh(accountId: string, run: Run): Promise<void> {
+    try {
+      run.counts = await (this.deps.counts ?? ((id) => bodyIndexCounts(this.deps.db, id)))(accountId);
+    } catch (err) {
+      this.deps.log.debug({ err, accountId }, 'body index: counts not read');
+    }
+  }
+
+  /**
+   * Resolves true once a fetch may go: no backoff, the user quiet, no sync of the account running. False
+   * when aborted meanwhile. Sets the state the health check shows.
+   */
+  private async gate(accountId: string, run: Run): Promise<boolean> {
+    const now = this.deps.now ?? Date.now;
+    const sleep = this.deps.sleep ?? abortableSleep;
+    const quietMs = this.deps.quietMs ?? BODY_INDEX_QUIET_MS;
+    for (;;) {
+      if (run.abort.signal.aborted) return false;
+      const until = this.deps.cooldownUntil(accountId);
+      const cool = until ? Date.parse(until) - now() : 0;
+      if (cool > 0) {
+        run.state = 'backoff';
+        await sleep(cool, run.abort.signal);
+        continue;
+      }
+      const quiet = quietMs - (now() - this.deps.bodies.lastUserActivity());
+      const busy = this.deps.syncBusy(accountId);
+      if (quiet > 0 || busy) {
+        run.state = 'paused';
+        await sleep(busy ? Math.max(quiet, BODY_INDEX_POLL_MS) : quiet, run.abort.signal);
+        continue;
+      }
+      run.state = 'running';
+      return true;
+    }
+  }
+
+  private logProgress(accountId: string, run: Run, message: string): void {
+    this.deps.log.info({ accountId, state: run.state, ...run.counts, fetched: run.fetched }, message);
+  }
+
+  private async loop(accountId: string, run: Run): Promise<void> {
+    const { deps } = this;
+    const now = deps.now ?? Date.now;
+    const sleep = deps.sleep ?? abortableSleep;
+    const refusal = deps.isRefusal ?? isProviderRefusal;
+    const list = deps.list ?? ((a, n, t) => bodyIndexCandidates(deps.db, a, n, t));
+    const measure = deps.measure ?? measureOver(deps.withClient);
+    const skip = deps.skip ?? ((ref, reason) => skipBodyIndex(deps.db, ref, reason));
+    const signal = run.abort.signal;
+    const pause = async (ms: number) => {
+      const until = deps.cooldownUntil(accountId);
+      const cool = until ? Date.parse(until) - now() : 0;
+      run.state = 'backoff';
+      await sleep(Math.max(ms, cool), signal);
+    };
+    const leaveOut = async (ref: BodyRef, reason: BodyIndexSkipReason) => {
+      this.attempts.delete(ref.id);
+      await skip(ref, reason).catch((err) =>
+        deps.log.warn({ err, accountId, reason }, 'body index: skip not recorded'),
+      );
+      deps.log.debug({ accountId, folder: ref.folder, uid: ref.uid, reason }, 'body index: message left out');
+    };
+    /** A failed fetch or measure: true when the queue should pause (refusal or too many in a row). */
+    let errors = 0;
+    const failed = async (err: unknown, refs: BodyRef[]): Promise<boolean> => {
+      if (refusal(err)) {
+        deps.log.warn({ accountId, err }, 'body index paused: the provider is refusing connections');
+        await pause(deps.pauseMs ?? BODY_INDEX_PAUSE_MS);
+        return true;
+      }
+      for (const ref of refs) {
+        const n = (this.attempts.get(ref.id) ?? 0) + 1;
+        this.attempts.set(ref.id, n);
+        if (n >= BODY_INDEX_MAX_ATTEMPTS) await leaveOut(ref, 'failed');
+      }
+      if (++errors >= BODY_INDEX_MAX_CONSECUTIVE_ERRORS) {
+        deps.log.warn({ accountId, err }, 'body index paused after repeated errors');
+        errors = 0;
+        await pause(deps.pauseMs ?? BODY_INDEX_PAUSE_MS);
+        return true;
+      }
+      return false;
+    };
+
+    await this.refresh(accountId, run);
+    this.logProgress(accountId, run, 'body index started');
+    let lastLog = now();
+    // Ids tried in this sweep (fetched, failed, or answered empty without a skip): never twice in a sweep.
+    let tried = new Set<string>();
+    for (;;) {
+      if (signal.aborted) return;
+      if (now() - lastLog >= (deps.logMs ?? BODY_INDEX_LOG_MS)) {
+        await this.refresh(accountId, run);
+        this.logProgress(accountId, run, 'body index progress');
+        lastLog = now();
+      }
+      const batch = await list(accountId, BODY_INDEX_BATCH, tried);
+      if (batch.length === 0) {
+        await this.refresh(accountId, run);
+        if (run.state !== 'done') {
+          run.state = 'done';
+          this.logProgress(accountId, run, 'body index done');
+        }
+        await sleep(deps.sweepMs ?? BODY_INDEX_SWEEP_MS, signal);
+        tried = new Set();
+        continue;
+      }
+      // The sizes first, one FETCH per folder, under the same gate as a body fetch.
+      const sizes = new Map<string, number | undefined>();
+      const byFolder = new Map<string, BodyRef[]>();
+      for (const ref of batch) {
+        const list = byFolder.get(ref.folder);
+        if (list) list.push(ref);
+        else byFolder.set(ref.folder, [ref]);
+      }
+      let paused = false;
+      for (const [folder, refs] of byFolder) {
+        if (!(await this.gate(accountId, run))) return;
+        try {
+          const got = await measure(
+            accountId,
+            folder,
+            refs.map((r) => Number(r.uid)),
+          );
+          for (const r of refs) sizes.set(r.id, got.get(Number(r.uid)));
+          errors = 0;
+        } catch (err) {
+          deps.log.debug({ err, accountId, folder }, 'body index: structures not read');
+          // a refused folder is tried again after the pause; another failure moves on to the next folder
+          if (!refusal(err)) for (const r of refs) tried.add(r.id);
+          if (await failed(err, refs)) {
+            paused = true;
+            break;
+          }
+        }
+      }
+      if (paused) continue;
+      for (const ref of batch) {
+        if (!sizes.has(ref.id)) continue; // its folder failed above
+        tried.add(ref.id);
+        const bytes = sizes.get(ref.id);
+        if (bytes === undefined) {
+          await leaveOut(ref, 'gone');
+          continue;
+        }
+        if (bytes > this.maxBytes) {
+          await leaveOut(ref, 'too_big');
+          continue;
+        }
+        if (!(await this.gate(accountId, run))) return;
+        try {
+          const body = await deps.bodies.fetchBody(ref, { background: true });
+          errors = 0;
+          this.attempts.delete(ref.id);
+          if (body.html === null && body.text === null && body.attachments.length === 0) {
+            await leaveOut(ref, 'empty');
+          } else {
+            run.fetched++;
+            run.counts = { ...run.counts, filled: run.counts.filled + 1 };
+          }
+        } catch (err) {
+          deps.log.debug({ err, accountId, folder: ref.folder, uid: ref.uid }, 'body index: fetch failed');
+          if (refusal(err)) tried.delete(ref.id); // the provider's answer, not the message's: again after the pause
+          if (await failed(err, [ref])) break;
+        }
+        await sleep(this.paceMs, signal);
+        if (signal.aborted) return;
+      }
+      await this.refresh(accountId, run);
+    }
+  }
+}

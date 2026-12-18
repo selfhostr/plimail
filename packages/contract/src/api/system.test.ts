@@ -13,6 +13,22 @@ describe('system contract', () => {
     expect(VersionBody.safeParse({ version: '0.1.0', sha: 'dev' }).success).toBe(true);
   });
 
+  it('accepts an account with or without the body indexer progress, and refuses an unknown state', () => {
+    const account = {
+      accountId: 'a',
+      connected: true,
+      idling: true,
+      mode: 'idle',
+      lastSyncAt: null,
+      lastError: null,
+    };
+    const bodyIndex = { state: 'running', filled: 5175, total: 20215, skipped: 3 };
+    expect(HealthBody.safeParse({ status: 'ok', accounts: [account] }).success).toBe(true);
+    expect(HealthBody.safeParse({ status: 'ok', accounts: [{ ...account, bodyIndex }] }).success).toBe(true);
+    const odd = { ...account, bodyIndex: { ...bodyIndex, state: 'stuck' } };
+    expect(HealthBody.safeParse({ status: 'ok', accounts: [odd] }).success).toBe(false);
+  });
+
   it('accepts the enabled and disabled update answers', () => {
     const enabled = {
       current: '0.1.0',

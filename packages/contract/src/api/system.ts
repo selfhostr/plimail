@@ -7,6 +7,19 @@ import { AccountErrorCode } from '../ws.ts';
 
 const SPEC = 'specs/api/system.md';
 
+/**
+ * The background body indexer of one account (specs/api/system.md#systemhealth): `filled` of `total`
+ * messages have a stored body; `skipped` were left out (too big, gone, empty, failing). `state`: `running`,
+ * `paused` (the user or a sync is active), `backoff` (the engine backs the account's connections off),
+ * `done` (nothing left), `off` (the indexer is not running for this account).
+ */
+export const BodyIndexProgress = z.object({
+  state: z.enum(['running', 'paused', 'backoff', 'done', 'off']),
+  filled: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+  skipped: z.number().int().nonnegative(),
+});
+
 /** One enabled account as the health check sees it (INV-12). `problem` is absent when it is fine. */
 export const AccountHealthReport = z.object({
   accountId: z.string(),
@@ -16,6 +29,8 @@ export const AccountHealthReport = z.object({
   lastSyncAt: z.string().nullable(),
   lastError: z.string().nullable(),
   problem: z.string().optional(),
+  /** Absent when the engine has no body indexer. Never makes the account degraded. */
+  bodyIndex: BodyIndexProgress.optional(),
 });
 
 /**

@@ -22,6 +22,7 @@ import type {
 } from '@plimail/contract';
 import type { Logger } from '@plimail/core';
 import { parseMessage } from '@plimail/mime';
+import type { BodyIndexProgress } from '../health.ts';
 import type { PartWindow, ReadWindow } from './partStream.ts';
 
 type Flag = Parameters<MailEngine['setFlags']>[1][number];
@@ -70,6 +71,8 @@ export type EngineExtras = {
   supportsUidExpunge?(accountId: string): Promise<boolean>;
   /** The "sync now" button: wakes the account's own sync cycle, never opens a connection of its own. */
   syncNow?(accountId: string): Promise<void>;
+  /** Progress of the background body indexer of the account (/api/health); undefined or null when none. */
+  bodyIndexProgress?(accountId: string): BodyIndexProgress | null | undefined;
   /** Reads again which folders the account does not sync (`folder_sync_exclusions`). */
   reloadSyncSelection?(accountId: string): Promise<void>;
   /**

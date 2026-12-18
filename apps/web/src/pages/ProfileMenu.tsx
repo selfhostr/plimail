@@ -4,7 +4,17 @@
 import { IconContacts, IconSettings } from '@plimail/ui';
 import { useNavigate } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
-import { Button, Menu, MenuItem, MenuSection, MenuTrigger, Popover, Separator } from 'react-aria-components';
+import {
+  Button,
+  Dialog,
+  DialogTrigger,
+  Menu,
+  MenuItem,
+  MenuSection,
+  MenuTrigger,
+  Popover,
+  Separator,
+} from 'react-aria-components';
 import { useSignOut } from '../screens/auth/queries.ts';
 import p from '../screens/mail/Popover.module.css';
 import { IconHelp, IconLogout } from './icons.tsx';
@@ -26,7 +36,8 @@ export function ProfileMenu({
   avatarClass,
   nameClass,
   avatar,
-  lead,
+  panel,
+  panelClass,
 }: {
   name: string;
   label: string;
@@ -35,14 +46,15 @@ export function ProfileMenu({
   nameClass?: string | undefined;
   /** In place of the initial (the chat photo with its status). Decorative: the name is said by the button. */
   avatar?: ReactNode;
-  /** Sections at the top of the menu (the profile and the chat status), before the pages. */
-  lead?: ReactNode;
+  /** The whole popover, in place of the plain menu: a user in an organisation has their profile in it (chat/ProfileMenuPanel.tsx). */
+  panel?: (close: () => void) => ReactNode;
+  panelClass?: string | undefined;
 }) {
   const navigate = useNavigate();
   const signOut = useSignOut();
   const go = (to: string) => void navigate({ to } as never);
-  return (
-    <MenuTrigger>
+  const trigger = (
+    <>
       {/* The initial and the name; the column's stylesheet cuts the name with … when it is narrow, and hides it
           when it is very narrow. The accessible name always has it. */}
       <Button className={className}>
@@ -64,6 +76,20 @@ export function ProfileMenu({
           </span>
         ) : null}
       </Button>
+    </>
+  );
+  if (panel)
+    return (
+      <DialogTrigger>
+        {trigger}
+        <Popover placement="top start" className={panelClass}>
+          <Dialog aria-label={ps.menu.label}>{({ close }) => panel(close)}</Dialog>
+        </Popover>
+      </DialogTrigger>
+    );
+  return (
+    <MenuTrigger>
+      {trigger}
       <Popover placement="top start" className={p.popover}>
         <Menu
           aria-label={ps.menu.label}
@@ -73,7 +99,6 @@ export function ProfileMenu({
             else if (key === 'settings' || key === 'contacts' || key === 'help') go(`/${key}`);
           }}
         >
-          {lead}
           <MenuItem id="settings" className={p.item}>
             <IconSettings />
             {ps.menu.settings}

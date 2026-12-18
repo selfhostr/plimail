@@ -1,0 +1,358 @@
+/* The profile menu of a user in an organisation: the photo and the name on top, the custom status, the status in
+   one line that unfolds, then the pages. Tokens only; it follows the light and the dark theme with them. */
+
+.popover {
+  width: 300px;
+  max-width: calc(100vw - var(--space-8));
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-raised);
+  box-shadow: var(--shadow-float);
+  outline: none;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-4);
+  outline: none;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-4) var(--space-4) var(--space-5);
+}
+
+.photo {
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: none;
+  cursor: pointer;
+  /* The avatar draws its status dot with a ring in the colour of what is behind it: here, this menu. */
+  --c-canvas: var(--c-surface-raised);
+  --c-canvas-deep: var(--c-surface-raised);
+}
+
+.photo [data-status] {
+  z-index: 1;
+  right: 0;
+  bottom: 0;
+  width: 12px;
+  height: 12px;
+}
+
+.pen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-round);
+  background: color-mix(in srgb, var(--c-ink) 55%, transparent);
+  color: var(--c-surface-raised);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.photo:hover .pen,
+.photo:focus-visible .pen {
+  opacity: 1;
+}
+
+.photo:focus-visible,
+.who:focus-visible,
+.row:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 1px;
+}
+
+.who {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-2) var(--space-4);
+  margin: calc(var(--space-2) * -1) calc(var(--space-4) * -1);
+  border: 0;
+  border-radius: var(--radius-item);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.who:hover {
+  background: var(--c-line);
+}
+
+.whoText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.name,
+.job {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name {
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+}
+
+.job {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+
+.pencil {
+  flex: none;
+  color: var(--c-ink-3);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.who:hover .pencil,
+.who:focus-visible .pencil {
+  opacity: 1;
+}
+
+.edit {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+
+.input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 30px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-chip);
+  background: var(--c-surface-raised);
+  color: var(--c-ink);
+  font: inherit;
+  font-size: var(--fs-md);
+}
+
+.input:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 1px;
+}
+
+.editActions {
+  display: flex;
+  gap: var(--space-3);
+  justify-content: flex-end;
+}
+
+.photoActions {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0 var(--space-4) var(--space-3);
+  padding: var(--space-2);
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-block);
+}
+
+.photoActions .row {
+  flex: 1;
+  justify-content: center;
+}
+
+.menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: var(--radius-item);
+  background: none;
+  color: var(--c-ink);
+  font: inherit;
+  font-size: var(--fs-md);
+  text-align: left;
+  cursor: pointer;
+}
+
+.row:hover {
+  background: var(--c-line);
+}
+
+.row svg {
+  flex: none;
+  color: var(--c-ink-2);
+}
+
+.custom {
+  margin-bottom: var(--space-2);
+  border: 1px solid var(--c-line-strong);
+  color: var(--c-ink-3);
+}
+
+.customSet {
+  color: var(--c-ink);
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hint {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+
+.chevron {
+  transition: transform 0.15s;
+}
+
+.chevronOpen {
+  transform: rotate(180deg);
+}
+
+.dotBox {
+  display: inline-flex;
+  flex: none;
+  width: 16px;
+  justify-content: center;
+}
+
+.sub {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-2) var(--space-8);
+  padding-left: var(--space-4);
+  border-left: 1px solid var(--c-line);
+}
+
+.check {
+  width: 14px;
+  color: var(--c-ink);
+  font-size: var(--fs-sm);
+}
+
+.switch {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 18px;
+  border-radius: 9px;
+  background: var(--c-line-strong);
+  transition: background 0.15s;
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-round);
+  background: var(--c-surface-raised);
+  transition: left 0.15s;
+}
+
+.switchOn {
+  background: var(--c-ink);
+}
+
+.switchOn::after {
+  left: 14px;
+}
+
+.dnd {
+  align-items: center;
+  min-height: 40px;
+  padding-top: var(--space-3);
+  padding-bottom: var(--space-3);
+  border-top: 1px solid var(--c-line);
+  border-radius: 0 0 var(--radius-item) var(--radius-item);
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+}
+
+.separator {
+  height: 1px;
+  margin: var(--space-2) var(--space-1);
+  background: var(--c-line);
+}
+
+.quiet {
+  min-height: 28px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+
+.danger,
+.danger svg {
+  color: var(--c-warning-ink);
+}
+
+.error {
+  margin: 0;
+  padding: var(--space-2) var(--space-5);
+  color: var(--c-warning-ink);
+  font-size: var(--fs-sm);
+}
+
+.save {
+  flex: none;
+  width: auto;
+  min-height: 28px;
+  justify-content: center;
+  background: var(--c-ink);
+  color: var(--c-surface-raised);
+  font-size: var(--fs-sm);
+}
+
+.save:hover {
+  background: var(--c-ink);
+  opacity: 0.88;
+}
+
+.save:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

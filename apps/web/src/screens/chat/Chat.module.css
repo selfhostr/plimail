@@ -1089,30 +1089,6 @@
   border-color: var(--c-canvas);
 }
 
-/* The head of the profile menu: the photo and the name. */
-.profileCard {
-  display: flex;
-  align-items: center;
-  gap: var(--space-6);
-  padding: var(--space-4);
-}
-
-.profileCard .avatar {
-  width: 44px;
-  height: 44px;
-  font-size: var(--fs-md);
-}
-
-.profileName {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--c-ink);
-  font-size: var(--fs-md);
-  font-weight: var(--fw-medium);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .menuPopover {
   min-width: 260px;
   outline: none;

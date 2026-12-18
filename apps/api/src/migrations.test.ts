@@ -1272,10 +1272,10 @@ describe('0080_calendar_reminder_mutes', () => {
       )
     ).rows[0]?.id;
     const cal = (
-      await q("INSERT INTO calendars (account_id, user_id, url, name) VALUES ($1, $2, '/c', 'c') RETURNING id", [
-        account,
-        user,
-      ])
+      await q(
+        "INSERT INTO calendars (account_id, user_id, url, name) VALUES ($1, $2, '/c', 'c') RETURNING id",
+        [account, user],
+      )
     ).rows[0]?.id;
     await q('INSERT INTO calendar_reminder_mutes (calendar_id, user_id) VALUES ($1, $2)', [cal, user]);
     await expect(

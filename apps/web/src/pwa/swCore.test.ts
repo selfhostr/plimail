@@ -254,3 +254,48 @@ describe('a calendar reminder', () => {
     expect(card.options.body).not.toContain('Room');
   });
 });
+
+describe('a team chat message', () => {
+  const chat = {
+    kind: 'chat_message',
+    title: 'support',
+    body: 'Ann Example: @bob can you look at the disk alert?',
+    icon: '/icon-512.png',
+    badge: '/badge-96.png',
+    url: '/chat?c=6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f',
+    key: 'chat:6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f',
+    conversationId: '6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f',
+    chatMessageId: '7a1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f',
+    mention: true,
+  };
+
+  it('shows the team and the author with the text, tagged by the conversation, and opens it', () => {
+    const card = cardFor(chat, { hideContent: false });
+    expect(card.title).toBe('support');
+    expect(card.options.body).toBe('Ann Example: @bob can you look at the disk alert?');
+    expect(card.options.tag).toBe('chat:6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f');
+    expect(card.options.data.path).toBe('/chat?c=6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f');
+    expect(card.options.data.messageId).toBeUndefined();
+  });
+
+  it('hides the names and the text with the content preference, keeping the tag and the target', () => {
+    const card = cardFor(chat, { hideContent: true });
+    expect(card.title).toBe('Plimail');
+    expect(card.options.body).toBe('Vous êtes mentionné');
+    expect(JSON.stringify(card)).not.toContain('Ann');
+    expect(JSON.stringify(card)).not.toContain('disk alert');
+    expect(card.options.tag).toBe(chat.key);
+    expect(cardFor({ ...chat, mention: false }, { hideContent: true }).options.body).toBe('Nouveau message');
+  });
+
+  it('is not the new mail card, and falls back on the chat for a url that is not a path of the app', () => {
+    expect(cardFor(chat, { hideContent: false }).options.tag).not.toMatch(/^(msg:|new-mail)/);
+    expect(cardFor({ ...chat, url: 'https://evil.example/' }, { hideContent: false }).options.data.path).toBe(
+      '/chat',
+    );
+    expect(cardFor({ ...chat, url: '//evil.example' }, { hideContent: false }).options.data.path).toBe(
+      '/chat',
+    );
+    expect(cardFor({ ...chat, key: undefined }, { hideContent: false }).options.tag).toBeUndefined();
+  });
+});

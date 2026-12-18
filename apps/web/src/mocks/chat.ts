@@ -36,6 +36,8 @@ type Person = {
   online: boolean;
   /** What the member shows (the caller's own is computed from `mySettings`). */
   show: ChatPresence;
+  jobTitle?: string;
+  status?: { text: string; emoji: string | null; expiresAt: string | null };
 };
 type Stored = {
   attachment: ChatAttachment;
@@ -51,6 +53,8 @@ type Conv = {
   name: string | null;
   members: Set<string>;
   read: Map<string, bigint>;
+  /** A team's creator (the caller, a colleague, or none). */
+  createdBy?: string | null;
 };
 type Hook = ChatWebhook & { conversationId: string };
 
@@ -157,6 +161,7 @@ function seed() {
     name: 'support',
     members: new Set(people.map((p) => p.id)),
     read: new Map(),
+    createdBy: fx.me.id,
   };
   const general: Conv = {
     id: fx.id(7102),
@@ -164,6 +169,7 @@ function seed() {
     name: 'général',
     members: new Set([fx.me.id, uid(1), uid(2), uid(3)]),
     read: new Map(),
+    createdBy: uid(1),
   };
   const dm: Conv = {
     id: fx.id(7201),
@@ -247,6 +253,13 @@ function seed() {
     return attachment;
   };
   const [me, theo, claire, julien] = people as [Person, Person, Person, Person];
+  theo.jobTitle = 'Gérant';
+  claire.jobTitle = 'Comptable';
+  claire.status = {
+    text: 'En vacances',
+    emoji: '🏖️',
+    expiresAt: new Date(Date.now() + 3 * 86_400_000).toISOString(),
+  };
   add(support, 60 * 26, theo, 'Bonjour à tous, le nouveau serveur de mail est en place.');
   add(support, 60 * 26 - 1, theo, 'Dites-moi si quelque chose ne va pas.');
   add(support, 60 * 25, me, 'Merci Théo, tout fonctionne de mon côté.');
@@ -373,7 +386,13 @@ const member = (p: Person): ChatMember => ({
   online: shown(p).status !== 'offline',
   photoUrl: db().photos.has(p.id) ? `/api/chat/photos/${p.id}?v=${db().photos.get(p.id)}` : null,
   status: shown(p).status,
+  customStatus: customOf(p),
+  jobTitle: p.jobTitle ?? null,
 });
+
+/** A status that ended is not returned, like the server. */
+const customOf = (p: Person) =>
+  p.status && (p.status.expiresAt === null || Date.parse(p.status.expiresAt) > Date.now()) ? p.status : null;
 
 const settingsOf = () => ({
   status: db().mySettings.status,
@@ -423,6 +442,7 @@ function summary(c: Conv): ChatConversation {
     mentioned: unread.some((m) => m.mentions.includes(fx.me.id)),
     lastMessageAt: last.at(-1)?.createdAt ?? null,
     lastReadSeq: String(read),
+    createdBy: c.kind === 'team' ? (c.createdBy ?? null) : null,
     lastMessage: newest
       ? {
           seq: newest.seq,
@@ -555,7 +575,21 @@ if (typeof window !== 'undefined') {
   };
 }
 
-const teamOf = (c: Conv) => ({ id: c.id, name: c.name ?? '', memberIds: [...c.members] });
+const teamOf = (c: Conv) => ({
+  id: c.id,
+  name: c.name ?? '',
+  memberIds: [...c.members],
+  createdBy: c.createdBy ?? null,
+});
+
+const managerRequired = () =>
+  fail(403, 'Team creator or organisation admin required', { code: 'chat_team_manager_required' });
+const mayManage = (c: Conv) => (db().roles.get(fx.me.id) ?? 'member') === 'admin' || c.createdBy === fx.me.id;
+
+/** Tests: the role of the caller in the organisation (admin by default). */
+export function setMyChatRole(role: ChatRole) {
+  db().roles.set(fx.me.id, role);
+}
 
 export const chatHandlers = [
   mockRoute(route('chat.me'), () =>
@@ -591,11 +625,15 @@ export const chatHandlers = [
       .sort((a, b) => (b.lastMessageAt ?? '').localeCompare(a.lastMessageAt ?? ''));
     return { conversations: [...teams, ...directs] };
   }),
-  mockRoute(route('chat.teams'), () => ({
-    teams: db()
-      .convs.filter((c) => c.kind === 'team')
-      .map(teamOf),
-  })),
+  mockRoute(route('chat.teams'), () =>
+    (db().roles.get(fx.me.id) ?? 'member') === 'admin'
+      ? {
+          teams: db()
+            .convs.filter((c) => c.kind === 'team')
+            .map(teamOf),
+        }
+      : fail(403, 'Organisation admin required', { code: 'chat_admin_required' }),
+  ),
   mockRoute(route('chat.createTeam'), async ({ request }) => {
     const b = await body<{ name: string; memberIds: string[] }>(request);
     const name = b.name.trim().replace(/^#+/, '').trim();
@@ -606,8 +644,11 @@ export const chatHandlers = [
       id: fx.id(7500 + Number(seq)),
       kind: 'team',
       name,
-      members: new Set(b.memberIds),
+      members: new Set(
+        (db().roles.get(fx.me.id) ?? 'member') === 'admin' ? b.memberIds : [...b.memberIds, fx.me.id],
+      ),
       read: new Map(),
+      createdBy: fx.me.id,
     };
     db().convs.push(c);
     return HttpResponse.json({ team: teamOf(c) }, { status: 201 });
@@ -615,6 +656,7 @@ export const chatHandlers = [
   mockRoute(route('chat.updateTeam'), async ({ request, params }) => {
     const c = db().convs.find((x) => x.id === params.id && x.kind === 'team');
     if (!c) return notFound();
+    if (!mayManage(c)) return managerRequired();
     const b = await body<{ name?: string; memberIds?: string[] }>(request);
     if (b.name) c.name = b.name.trim().replace(/^#+/, '').trim();
     if (b.memberIds) c.members = new Set(b.memberIds);
@@ -622,6 +664,8 @@ export const chatHandlers = [
   }),
   mockRoute(route('chat.deleteTeam'), ({ params }) => {
     const s = db();
+    const team = s.convs.find((c) => c.id === params.id && c.kind === 'team');
+    if (team && !mayManage(team)) return managerRequired();
     s.convs = s.convs.filter((c) => c.id !== params.id);
     return { ok: true };
   }),
@@ -867,9 +911,49 @@ export const chatHandlers = [
           profiles: db().people.map((p) => ({
             userId: p.id,
             photoUrl: db().photos.has(p.id) ? `/api/chat/photos/${p.id}?v=${db().photos.get(p.id)}` : null,
+            customStatus: customOf(p),
+            jobTitle: p.jobTitle ?? null,
           })),
         },
   ),
+  mockRoute(route('chat.updateProfile'), async ({ request }) => {
+    const b = await body<{
+      customStatus?: { text?: string; emoji?: string | null; expiresAt?: string | null } | null;
+      jobTitle?: string | null;
+    }>(request);
+    const bad = (code: string, error: string) => fail(400, error, { code });
+    const clean = (v: string) => v.replace(/\s+/g, ' ').trim();
+    const me = db().people.find((p) => p.id === fx.me.id) as Person;
+    if (b.customStatus === undefined && b.jobTitle === undefined) return fail(400, 'Nothing to update');
+    if (typeof b.jobTitle === 'string') {
+      const title = clean(b.jobTitle);
+      if ([...title].length > 60) return bad('chat_job_title_too_long', 'The job title is too long');
+      me.jobTitle = title || undefined;
+    } else if (b.jobTitle === null) me.jobTitle = undefined;
+    if (b.customStatus === null) me.status = undefined;
+    else if (b.customStatus) {
+      const text = clean(b.customStatus.text ?? '');
+      const emoji = (b.customStatus.emoji ?? '').trim();
+      const expires = b.customStatus.expiresAt ?? null;
+      if ([...text].length > 100) return bad('chat_status_too_long', 'The status text is too long');
+      if (emoji !== '' && [...emoji.replace(/\uFE0F/g, '')].length !== 1)
+        return bad('chat_status_emoji_invalid', 'The status needs one emoji');
+      if (text === '' && emoji === '') return bad('chat_status_empty', 'A status needs a text or an emoji');
+      if (expires !== null && Date.parse(expires) <= Date.now())
+        return bad('chat_status_expired', 'The status must end in the future');
+      if (expires !== null && Date.parse(expires) > Date.now() + 365 * 86_400_000)
+        return bad('chat_status_expiry_too_far', 'The status ends too far away');
+      me.status = { text, emoji: emoji || null, expiresAt: expires };
+    }
+    return {
+      profile: {
+        userId: me.id,
+        photoUrl: db().photos.has(me.id) ? `/api/chat/photos/${me.id}?v=${db().photos.get(me.id)}` : null,
+        customStatus: customOf(me),
+        jobTitle: me.jobTitle ?? null,
+      },
+    };
+  }),
   mockRoute(route('chat.uploadPhoto'), async ({ request }) => {
     const type = request.headers.get('content-type') ?? '';
     if (!/^image\/(jpeg|png)$/.test(type)) return fail(415, 'Unsupported image type');

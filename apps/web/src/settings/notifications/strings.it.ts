@@ -15,14 +15,17 @@ export const n: Shape<typeof fr> = {
   states: {
     on: 'Attive',
     off: 'Disattivate',
-    ask: 'Non ancora richieste',
-    denied: 'Bloccate',
+    ask: 'Non attivate',
+    denied: 'Bloccate dal browser',
     unsupported: 'Non disponibili',
   },
   enable: 'Attiva',
   disable: 'Disattiva',
+  offHelp:
+    'Attivale per essere avvisato di nuove mail, promemoria del calendario e messaggi della chat, anche a scheda chiusa.',
+  onHelp: 'Questo browser è avvisato di nuove mail, promemoria del calendario e messaggi della chat.',
   deniedHelp:
-    "Questo browser blocca le notifiche di Plimail. Consentile nelle impostazioni del sito (l'icona a sinistra dell'indirizzo), poi ricarica la pagina.",
+    "Questo browser blocca le notifiche di Plimail, quindi non arriverà nulla finché restano bloccate. Consentile nelle impostazioni del sito (l'icona a sinistra dell'indirizzo), poi ricarica la pagina.",
   unsupported: 'Questo browser non supporta le notifiche push (service worker o PushManager mancante).',
   notConfigured:
     "Il push non è configurato su questo server: chiedi all'amministratore di definire le chiavi VAPID.",

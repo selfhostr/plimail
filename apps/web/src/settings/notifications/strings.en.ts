@@ -15,14 +15,17 @@ export const n: Shape<typeof fr> = {
   states: {
     on: 'On',
     off: 'Off',
-    ask: 'Not asked yet',
-    denied: 'Blocked',
+    ask: 'Not turned on',
+    denied: 'Blocked by the browser',
     unsupported: 'Unavailable',
   },
   enable: 'Turn on',
   disable: 'Turn off',
+  offHelp:
+    'Turn them on to hear of new mail, calendar reminders and chat messages, even with the tab closed.',
+  onHelp: 'This browser is told of new mail, calendar reminders and chat messages.',
   deniedHelp:
-    'This browser blocks Plimail notifications. Allow them in the site settings (the icon to the left of the address), then reload the page.',
+    'This browser blocks Plimail notifications, so nothing will arrive while they are blocked. Allow them in the site settings (the icon to the left of the address), then reload the page.',
   unsupported: 'This browser does not support push notifications (service worker or PushManager missing).',
   notConfigured: 'Push is not set up on this server: ask its administrator to define the VAPID keys.',
   enableError: "Couldn't turn on notifications. Try again in a moment.",

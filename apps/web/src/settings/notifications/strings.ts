@@ -14,14 +14,18 @@ export const n = defineStrings('settings.notifications.strings.n', {
   states: {
     on: 'Activées',
     off: 'Désactivées',
-    ask: 'Pas encore demandées',
-    denied: 'Refusées',
+    ask: 'Non activées',
+    denied: 'Bloquées par le navigateur',
     unsupported: 'Indisponibles',
   },
   enable: 'Activer',
   disable: 'Désactiver',
+  offHelp:
+    'Activez-les pour être prévenu des nouveaux mails, des rappels de l’agenda et des messages de la messagerie, même onglet fermé.',
+  onHelp:
+    'Ce navigateur est prévenu des nouveaux mails, des rappels de l’agenda et des messages de la messagerie.',
   deniedHelp:
-    "Ce navigateur bloque les notifications de Plimail. Autorisez-les dans les réglages du site (l'icône à gauche de l'adresse), puis rechargez la page.",
+    "Ce navigateur bloque les notifications de Plimail : rien n'arrivera tant qu'elles sont bloquées. Autorisez-les dans les réglages du site (l'icône à gauche de l'adresse), puis rechargez la page.",
   unsupported: 'Ce navigateur ne gère pas les notifications push (service worker ou PushManager absent).',
   notConfigured:
     "Le push n'est pas configuré sur ce serveur : demandez à son administrateur de définir les clés VAPID.",

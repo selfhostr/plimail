@@ -5,28 +5,14 @@ import { api } from '../../app/api.ts';
 import { HideContent } from '../../pwa/HideContent.tsx';
 import { ErrorText, Grid, Group, Note, PrimaryButton, Row, Status, TextButton } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
+import { type BrowserPushState, enableBrowserPush, pushFailure, readBrowserPush } from './browserPush.ts';
 import { pushEnv } from './pushEnv.ts';
 import { AccountRules, MutedThreads, QuietHoursGroup, Vips } from './Rules.tsx';
 import { SoundGroup } from './Sound.tsx';
 import { n } from './strings.ts';
 
-type Browser =
-  | { kind: 'loading' }
-  | { kind: 'unsupported' }
-  | { kind: 'denied' }
-  | { kind: 'ask' }
-  | { kind: 'off' }
-  | { kind: 'on'; endpoint: string };
-
-async function readBrowser(): Promise<Browser> {
-  const env = pushEnv();
-  if (!env.supported()) return { kind: 'unsupported' };
-  const perm = env.permission();
-  if (perm === 'denied') return { kind: 'denied' };
-  if (perm === 'default') return { kind: 'ask' };
-  const sub = await env.current();
-  return sub ? { kind: 'on', endpoint: sub.endpoint } : { kind: 'off' };
-}
+type Browser = BrowserPushState;
+const readBrowser = readBrowserPush;
 
 function BrowserPush() {
   const [state, setState] = useState<Browser>({ kind: 'loading' });
@@ -44,17 +30,9 @@ function BrowserPush() {
   }, [refresh]);
 
   const enable = useMutation({
-    mutationFn: async () => {
-      const env = pushEnv();
-      const perm = await env.requestPermission();
-      if (perm !== 'granted') return;
-      const { publicKey } = await api.call(route('auth.pushVapidKey'), {});
-      const sub = await env.subscribe(publicKey);
-      await api.call(route('auth.pushSubscribe'), { body: { endpoint: sub.endpoint, keys: sub.keys } });
-    },
+    mutationFn: enableBrowserPush,
     onMutate: () => setError(null),
-    onError: (e) =>
-      setError(e instanceof Error && 'status' in e && e.status === 503 ? n.notConfigured : n.enableError),
+    onError: (e) => setError(pushFailure(e) === 'not_configured' ? n.notConfigured : n.enableError),
     onSettled: refresh,
   });
 
@@ -86,6 +64,8 @@ function BrowserPush() {
           </TextButton>
         )}
       </Row>
+      {(state.kind === 'ask' || state.kind === 'off') && <Note>{n.offHelp}</Note>}
+      {state.kind === 'on' && <Note>{n.onHelp}</Note>}
       {state.kind === 'denied' && <Note>{n.deniedHelp}</Note>}
       {state.kind === 'unsupported' && <Note>{n.unsupported}</Note>}
       {error && <ErrorText>{error}</ErrorText>}

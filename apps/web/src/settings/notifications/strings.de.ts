@@ -15,14 +15,17 @@ export const n: Shape<typeof fr> = {
   states: {
     on: 'Ein',
     off: 'Aus',
-    ask: 'Noch nicht angefragt',
-    denied: 'Blockiert',
+    ask: 'Nicht eingeschaltet',
+    denied: 'Vom Browser blockiert',
     unsupported: 'Nicht verfügbar',
   },
   enable: 'Einschalten',
   disable: 'Ausschalten',
+  offHelp:
+    'Einschalten, um über neue Mails, Kalendererinnerungen und Chat-Nachrichten informiert zu werden, auch bei geschlossenem Tab.',
+  onHelp: 'Dieser Browser wird über neue Mails, Kalendererinnerungen und Chat-Nachrichten informiert.',
   deniedHelp:
-    'Dieser Browser blockiert die Benachrichtigungen von Plimail. In den Website-Einstellungen (Symbol links neben der Adresse) erlauben, dann die Seite neu laden.',
+    'Dieser Browser blockiert die Benachrichtigungen von Plimail, solange kommt nichts an. In den Website-Einstellungen (Symbol links neben der Adresse) erlauben, dann die Seite neu laden.',
   unsupported:
     'Dieser Browser unterstützt keine Push-Benachrichtigungen (Service Worker oder PushManager fehlt).',
   notConfigured:

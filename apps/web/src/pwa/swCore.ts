@@ -111,6 +111,9 @@ export type PushData = {
   start?: unknown;
   allDay?: unknown;
   location?: unknown;
+  /** The notification's tag of a `chat_message`: `chat:<conversationId>`, so a newer message replaces the last. */
+  key?: unknown;
+  mention?: unknown;
 };
 
 export function parsePush(text: string | null): PushData {
@@ -152,6 +155,7 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== 
  * that something arrived. A tag per message means the same message never shows twice.
  */
 export function cardFor(data: PushData, prefs: NotifyPrefs, ctx: { now?: Date; locale?: string } = {}): Card {
+  if (data.kind === 'chat_message') return chatCard(data, prefs);
   if (data.kind === 'reminder') return reminderCard(data, prefs, ctx.now ?? new Date(), ctx.locale);
   const messageId = str(data.messageId);
   const body = str(data.body) ?? '';
@@ -176,6 +180,36 @@ export function cardFor(data: PushData, prefs: NotifyPrefs, ctx: { now?: Date; l
       data: { path: targetPath(data.url), ...(messageId ? { messageId } : {}) },
     },
   };
+}
+
+/**
+ * A team chat message (push.md#in-a-browser): `title` is the team or the author, `body` the author and the
+ * start of the text. The tag is `key` (one per conversation, the newest message replaces the last); a click
+ * opens `url`. With `hideContent` neither names nor text show, only that a message arrived.
+ */
+function chatCard(data: PushData, prefs: NotifyPrefs): Card {
+  const key = str(data.key);
+  const hidden = prefs.hideContent;
+  return {
+    title: hidden ? 'Plimail' : (str(data.title) ?? 'Plimail'),
+    options: {
+      body: hidden
+        ? data.mention === true
+          ? 'Vous êtes mentionné'
+          : 'Nouveau message'
+        : (str(data.body) ?? ''),
+      icon: str(data.icon),
+      badge: str(data.badge),
+      ...(key ? { tag: key } : {}),
+      data: { path: chatTarget(data.url) },
+    },
+  };
+}
+
+/** The server sends `/chat?c=<conversationId>`; anything else on the origin is followed, the rest opens the chat. */
+function chatTarget(url: unknown): string {
+  if (typeof url !== 'string' || !url.startsWith('/') || url.startsWith('//')) return '/chat';
+  return targetPath(url);
 }
 
 /** "in 15 minutes (9:15 AM)", "tomorrow, 9:00", "started 5 minutes ago": from the start, in the browser's language and zone. */

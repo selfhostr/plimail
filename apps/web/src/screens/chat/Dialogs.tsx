@@ -38,6 +38,8 @@ export function ConfirmDialog(props: {
   text: string;
   action: string;
   onConfirm: () => Promise<unknown> | undefined;
+  /** The text for a failed confirmation; the generic one by default. */
+  failure?: (err: unknown) => string;
   onClose: () => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -59,8 +61,8 @@ export function ConfirmDialog(props: {
             try {
               await props.onConfirm();
               props.onClose();
-            } catch {
-              setError(tc.saveFailed);
+            } catch (err) {
+              setError(props.failure?.(err) ?? tc.saveFailed);
               setBusy(false);
             }
           }}
@@ -98,7 +100,14 @@ export function TeamDialog(props: {
       props.onSaved?.(team.id);
       props.onClose();
     } catch (err) {
-      setError(err instanceof ApiError && err.code === 'chat_team_exists' ? tc.teamExists : tc.saveFailed);
+      const code = err instanceof ApiError ? err.code : undefined;
+      setError(
+        code === 'chat_team_exists'
+          ? tc.teamExists
+          : code === 'chat_team_manager_required'
+            ? tc.teamManagerRequired
+            : tc.saveFailed,
+      );
     }
   }
 
@@ -111,6 +120,11 @@ export function TeamDialog(props: {
         action={tc.delete}
         onClose={props.onClose}
         onConfirm={() => remove.mutateAsync(team.id).then(() => props.onDeleted?.())}
+        failure={(err) =>
+          err instanceof ApiError && err.code === 'chat_team_manager_required'
+            ? tc.teamManagerRequired
+            : tc.saveFailed
+        }
       />
     );
   }

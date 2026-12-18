@@ -4,9 +4,9 @@
 // usual pages. The one place the user sets their chat presence, on every page. Loaded apart from the shell
 // (lazy in shell/BottomBar.tsx) so the main bundle does not carry the chat's queries.
 import { cx } from '@plimail/ui';
-import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Header, MenuItem, MenuSection, type Selection } from 'react-aria-components';
+import { useMe } from '../../app/api.ts';
 import { ProfileMenu } from '../../pages/ProfileMenu.tsx';
 import { Avatar, Presence } from './Avatar.tsx';
 import {
@@ -20,6 +20,9 @@ import {
 } from './api.ts';
 import s from './Chat.module.css';
 import { PhotoDialog } from './PhotoDialog.tsx';
+import { ProfileDialog } from './ProfileDialog.tsx';
+import { useChatPush } from './PushBanner.tsx';
+import { activeStatus, statusLine } from './profile.ts';
 import { tc } from './strings.ts';
 
 const STATUSES: readonly ChatPresenceStatus[] = ['online', 'away', 'dnd', 'offline'];
@@ -36,12 +39,15 @@ export default function ChatProfileMenu(props: {
   const settings = usePresenceSettings();
   const update = useUpdatePresenceSettings();
   const removePhoto = useDeletePhoto();
-  const navigate = useNavigate();
+  const account = useMe().data?.user;
+  const push = useChatPush();
   const [dialog, setDialog] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!me?.org) return <ProfileMenu {...props} />;
 
   const photo = self?.photoUrl || null;
+  const custom = activeStatus(self);
   const chosen = settings.data?.status ?? null;
   const effective = self ? statusOfMember(self) : (settings.data?.effective.status ?? 'online');
   const change = (patch: Parameters<typeof update.mutate>[0]) => {
@@ -54,7 +60,11 @@ export default function ChatProfileMenu(props: {
       <MenuSection aria-label={tc.profile.photo}>
         <Header className={s.profileCard}>
           <Avatar name={props.name} userId={me.userId} online plain />
-          <span className={s.profileName}>{props.name}</span>
+          <span className={s.profileText}>
+            <span className={s.profileName}>{props.name}</span>
+            {self?.jobTitle && <span className={s.profileSub}>{self.jobTitle}</span>}
+            {custom && <span className={s.profileSub}>{statusLine(custom)}</span>}
+          </span>
         </Header>
         <MenuItem
           id="photo"
@@ -80,10 +90,20 @@ export default function ChatProfileMenu(props: {
           id="editProfile"
           textValue={tc.profile.edit}
           className={cx(s.menuItem, s.menuPlain)}
-          onAction={() => void navigate({ to: '/settings/$section', params: { section: 'accounts' } })}
+          onAction={() => setEditing(true)}
         >
           <span className={s.menuLabel}>{tc.profile.edit}</span>
         </MenuItem>
+        {push.canEnable && (
+          <MenuItem
+            id="pushChat"
+            textValue={tc.push.menu}
+            className={cx(s.menuItem, s.menuPlain)}
+            onAction={push.enable}
+          >
+            <span className={s.menuLabel}>{tc.push.menu}</span>
+          </MenuItem>
+        )}
       </MenuSection>
       <MenuSection
         aria-label={tc.statusSection}
@@ -138,10 +158,17 @@ export default function ChatProfileMenu(props: {
         lead={lead}
         avatar={<Avatar name={props.name} userId={me.userId} online fill />}
       />
-      {error && (
+      {(error ?? push.error) && (
         <p className={s.selfError} role="alert">
-          {error}
+          {error ?? push.error}
         </p>
+      )}
+      {editing && (
+        <ProfileDialog
+          member={self}
+          displayName={account?.displayName ?? null}
+          onClose={() => setEditing(false)}
+        />
       )}
       {dialog && <PhotoDialog name={props.name} current={photo} onClose={() => setDialog(false)} />}
     </>

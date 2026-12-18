@@ -1,5 +1,5 @@
 // The top of the left column on the Discussions screen: the organisation's name, a search, its teams with their
-// unread counters, then the direct messages with a presence dot. An organisation admin creates teams from here.
+// unread counters, then the direct messages with a presence dot. Any member creates teams from here.
 import { Button, cx, IconButton, IconCompose, IconPlus, NavItem } from '@plimail/ui';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -59,7 +59,6 @@ export function ChatNav() {
         (m) => m.id !== me.userId && !withDirect.has(m.id) && (match(nameOf(m)) || match(m.username)),
       )
     : [];
-  const isAdmin = me.role === 'admin';
 
   const open = (id: string) => void navigate({ to: '/chat', search: { c: id } });
   const startDirect = (userId: string) =>
@@ -90,14 +89,12 @@ export function ChatNav() {
       <nav aria-label={tc.nav} className={s.nav}>
         <div className={s.sectionHead}>
           <h3 className={s.sectionTitle}>{tc.teams}</h3>
-          {isAdmin && (
-            <IconButton
-              size="sm"
-              icon={<IconPlus size="sm" />}
-              aria-label={tc.newTeam}
-              onPress={() => setNewTeam(true)}
-            />
-          )}
+          <IconButton
+            size="sm"
+            icon={<IconPlus size="sm" />}
+            aria-label={tc.newTeam}
+            onPress={() => setNewTeam(true)}
+          />
         </div>
         {teams.map((c) => (
           <NavItem

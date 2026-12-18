@@ -669,8 +669,10 @@ describe('applying to a database in each state', () => {
       'address_verification_sends',
       'ai_conversation_messages',
       'ai_conversations',
+      'caldav_account_reminder_mutes',
       'calendar_event_search',
       'calendar_public_links',
+      'calendar_reminder_mutes',
       'calendar_reminder_pushes',
       'calendar_share_recipients',
       'calendar_share_recipients_backfill',
@@ -1252,5 +1254,43 @@ describe('0078_chat_v21', () => {
     expect((await q('SELECT count(*)::int AS n FROM chat_message_edits')).rows[0]?.n).toBe(1);
     await q('DELETE FROM chat_messages WHERE id = $1', [msg]);
     expect((await q('SELECT count(*)::int AS n FROM chat_message_edits')).rows[0]?.n).toBe(0);
+  });
+});
+
+describe('0080_calendar_reminder_mutes', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('keeps one mute per calendar and per account, and lets them go with their owner', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const user = (await q("INSERT INTO users (username) VALUES ('mu') RETURNING id")).rows[0]?.id;
+    const account = (
+      await q(
+        "INSERT INTO caldav_accounts (user_id, name, server_url, username, password) VALUES ($1, 'a', 'https://x', 'u', 'p') RETURNING id",
+        [user],
+      )
+    ).rows[0]?.id;
+    const cal = (
+      await q("INSERT INTO calendars (account_id, user_id, url, name) VALUES ($1, $2, '/c', 'c') RETURNING id", [
+        account,
+        user,
+      ])
+    ).rows[0]?.id;
+    await q('INSERT INTO calendar_reminder_mutes (calendar_id, user_id) VALUES ($1, $2)', [cal, user]);
+    await expect(
+      q('INSERT INTO calendar_reminder_mutes (calendar_id, user_id) VALUES ($1, $2)', [cal, user]),
+    ).rejects.toThrow();
+    await q('INSERT INTO caldav_account_reminder_mutes (account_id, user_id) VALUES ($1, $2)', [
+      account,
+      user,
+    ]);
+    // Running the migrations again keeps the rows.
+    await applyMigrations(t.db);
+    expect((await q('SELECT count(*)::int AS n FROM calendar_reminder_mutes')).rows[0]?.n).toBe(1);
+    // The calendar goes with its account, and its mute with it; the account's own mute goes with the account.
+    await q('DELETE FROM caldav_accounts WHERE id = $1', [account]);
+    expect((await q('SELECT count(*)::int AS n FROM calendar_reminder_mutes')).rows[0]?.n).toBe(0);
+    expect((await q('SELECT count(*)::int AS n FROM caldav_account_reminder_mutes')).rows[0]?.n).toBe(0);
   });
 });

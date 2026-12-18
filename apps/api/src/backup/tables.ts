@@ -442,6 +442,22 @@ export const RECORDS: readonly RecordSpec[] = [
     },
   },
   {
+    table: 'calendar_reminder_mutes',
+    kind: 'calendarReminderMute',
+    entity: 'calendars',
+    v: 1,
+    key: ['calendar_id'],
+    columns: { calendar_id: true, user_id: true },
+  },
+  {
+    table: 'caldav_account_reminder_mutes',
+    kind: 'caldavAccountReminderMute',
+    entity: 'calendars',
+    v: 1,
+    key: ['account_id'],
+    columns: { account_id: true, user_id: true },
+  },
+  {
     table: 'calendar_events',
     kind: 'calendarEvent',
     entity: 'calendars',

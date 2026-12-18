@@ -16,15 +16,15 @@ extension PlimailClient {
     }
 
     /// The server's live updates while the stream is being read: connects, reconnects with a growing wait (up to
-    /// 30 s), pings every 25 s as the server expects, and ends when the reading task is cancelled. Authenticated
+    /// 30 s), pings every 25 s as the server expects, tells the server what the user does (`activity`), and ends when the reading task is cancelled. Authenticated
     /// as the REST calls are (device token or session cookie). Never throws: a refused or lost socket is a retry.
-    public func liveEvents() -> AsyncStream<LiveEvent> {
+    public func liveEvents(activity: LiveActivity? = nil) -> AsyncStream<LiveEvent> {
         AsyncStream { continuation in
             let task = Task {
                 var attempt = 0
                 while !Task.isCancelled {
                     let opened = Date()
-                    await self.listen(continuation)
+                    await self.listen(continuation, activity: activity)
                     if Task.isCancelled { break }
                     // A socket that stayed open a while was a good one: start the waits over.
                     attempt = Date().timeIntervalSince(opened) > 10 ? 0 : attempt + 1
@@ -37,7 +37,7 @@ extension PlimailClient {
     }
 
     /// One socket, until it closes or the task is cancelled.
-    private func listen(_ continuation: AsyncStream<LiveEvent>.Continuation) async {
+    private func listen(_ continuation: AsyncStream<LiveEvent>.Continuation, activity: LiveActivity?) async {
         guard let credential = store.load(), let url = Self.liveURL(serverURL) else { return }
         var request = URLRequest(url: url)
         switch credential {
@@ -56,7 +56,15 @@ extension PlimailClient {
                 try? await socket.send(.string(#"{"type":"ping"}"#))
             }
         }
+        // The activity frames go out one after the other, in the order they were made.
+        let (frames, outbox) = AsyncStream<Data>.makeStream()
+        let sender = Task {
+            for await frame in frames { try? await socket.send(.string(String(decoding: frame, as: UTF8.self))) }
+        }
         defer {
+            activity?.detach()
+            outbox.finish()
+            sender.cancel()
             pinger.cancel()
             socket.cancel(with: .goingAway, reason: nil)
             session.invalidateAndCancel()
@@ -74,7 +82,13 @@ extension PlimailClient {
                 case .data(let bytes): data = bytes
                 @unknown default: data = nil
                 }
-                if let data, let event = LiveEvent.parse(data) { continuation.yield(event) }
+                if let data, let event = LiveEvent.parse(data) {
+                    // The server is told what the user does with the app as soon as it says `connected`.
+                    if event == .connected {
+                        activity?.attach { frame in outbox.yield(frame) }
+                    }
+                    continuation.yield(event)
+                }
             } catch {
                 return
             }

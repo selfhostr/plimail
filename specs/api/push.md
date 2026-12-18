@@ -138,7 +138,7 @@ service shows a push it cannot read as « Nouveau message », and the Android ap
 
 To an install that declared the feature `chat` at registration (`features` of `push.registerDevice`, as for
 `calendar_reminder`), when a team chat message arrives in one of the user's conversations, under the rules of
-[chat.md#push-notifications](chat.md#push-notifications) (not the author, no open socket, not in
+[chat.md#push-notifications](chat.md#push-notifications) (not the author, not while they can see it, not in
 do-not-disturb, quiet hours let mentions through, one per conversation every 10 s). Same encryption, relay and
 delivery rules as new mail, TTL 1 hour, urgency high. The decrypted JSON:
 

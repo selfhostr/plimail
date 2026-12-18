@@ -2,6 +2,7 @@
 // schema (PGlite): the relay and the providers are fakes, never the network. The relay's own behaviour is tested
 // in apps/oauth-relay.
 import { createHash } from 'node:crypto';
+import { encrypt } from '@plimail/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { BUILTIN_APPS, type BuiltinApps, relayUrlFromEnv } from '../oauth/builtin.ts';
 import { fakeIdp, googleClaims, idToken, microsoftClaims } from '../oauth/idp.testkit.ts';
@@ -192,15 +193,19 @@ describe('priority', () => {
     expect(settings.clients.google).toEqual({ clientId: 'env-g-id', clientSecret: undefined });
   });
 
-  it('a client saved by an admin wins over the built-in one, and removing it gives the built-in one back', async () => {
+  it('a client saved by an older version wins over the built-in one, and without the row the built-in one is back', async () => {
     const { settings } = await build();
-    await settings.save('google', { clientId: 'saved-g-id', clientSecret: 'saved-g-secret' });
+    await t.pool.query(`INSERT INTO integration_config (provider, config) VALUES ('google', $1)`, [
+      JSON.stringify({ clientId: 'saved-g-id', clientSecret: encrypt('saved-g-secret', KEY) }),
+    ]);
+    await settings.load();
     expect(settings.signIn().google).toMatchObject({
       clientId: 'saved-g-id',
       redirectUri: `${APP}/oauth/google/callback`,
     });
     expect(settings.signIn().google?.relay).toBeUndefined();
-    await settings.remove('google');
+    await t.pool.query(`DELETE FROM integration_config`);
+    await settings.load();
     expect(settings.signIn().google).toMatchObject({
       clientId: 'dummy-builtin-google-id',
       redirectUri: `${RELAY}/oauth/google/callback`,

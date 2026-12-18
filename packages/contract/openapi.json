@@ -45512,6 +45512,7 @@
         "enum": [
           "settings",
           "environment",
+          "builtin",
           "none"
         ]
       },

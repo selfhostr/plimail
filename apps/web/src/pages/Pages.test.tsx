@@ -6,6 +6,7 @@ import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeRouter } from '../app/router.tsx';
 import { server } from '../mocks/server.ts';
+import { noChat } from '../test/chatProfile.ts';
 import { renderApp } from '../test/renderApp.tsx';
 import { collectInfo as describeError, framesOf, screenOf } from './errorInfo.ts';
 import { pageOf, titleOf } from './titles.ts';
@@ -82,6 +83,7 @@ describe('pages', () => {
   });
 
   it('opens Aide from the profile menu', async () => {
+    noChat();
     const { router } = await renderApp('/mail');
     await userEvent.click(await screen.findByRole('button', { name: /Profil et réglages/ }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Aide' }));
@@ -91,6 +93,7 @@ describe('pages', () => {
 
 describe('profile menu', () => {
   it('lists Réglages, Contacts, Aide and Se déconnecter, no account switching, with an icon each, and nothing that lives in Réglages', async () => {
+    noChat();
     await renderApp('/mail');
     await userEvent.click(await screen.findByRole('button', { name: /Profil et réglages/ }));
     const items = await screen.findAllByRole('menuitem');
@@ -98,6 +101,7 @@ describe('profile menu', () => {
     for (const i of items) expect(i.querySelector('svg')).toBeTruthy();
   });
   it('marks « Se déconnecter » as the one destructive entry, with the shared menu item', async () => {
+    noChat();
     await renderApp('/mail');
     await userEvent.click(await screen.findByRole('button', { name: /Profil et réglages/ }));
     const items = await screen.findAllByRole('menuitem');
@@ -113,6 +117,7 @@ describe('profile menu', () => {
         return HttpResponse.json({ ok: true, endSessionUrl: null });
       }),
     );
+    noChat();
     const { router } = await renderApp('/mail');
     await userEvent.click(await screen.findByRole('button', { name: /Profil et réglages/ }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Se déconnecter' }));

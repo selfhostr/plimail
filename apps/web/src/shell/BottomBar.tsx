@@ -1,5 +1,5 @@
 import { cx, IconCalendar, IconMail, IconTasks, NavItem } from '@plimail/ui';
-import { Fragment } from 'react';
+import { Fragment, lazy, Suspense } from 'react';
 import { useMe } from '../app/api.ts';
 import { ProfileMenu } from '../pages/ProfileMenu.tsx';
 import { IconChat } from '../screens/chat/icons.tsx';
@@ -12,6 +12,8 @@ import { AssistantButton } from './AssistantButton.tsx';
 import s from './BottomBar.module.css';
 
 /** Contacts is not in this row: it opens from the profile menu (pages/ProfileMenu.tsx), the address book being a place to look something up rather than one to live in. */
+
+const ChatProfileMenu = lazy(() => import('../screens/chat/ChatProfileMenu.tsx'));
 
 export type AppId = 'mail' | 'calendar' | 'contacts' | 'tasks' | 'chat' | 'settings';
 
@@ -29,16 +31,25 @@ export function BottomBar({ app }: { app: AppId }) {
   const unread = useChatUnread();
   const user = me.data?.user;
   const name = user ? (user.displayName ?? user.username) : '';
+  const profile = {
+    name,
+    label: t.profile,
+    className: cx(s.profile, (app === 'settings' || app === 'contacts') && s.active),
+    avatarClass: s.avatar,
+    nameClass: s.name,
+  };
   return (
     <div className={s.bar}>
       <div className={s.who}>
-        <ProfileMenu
-          name={name}
-          label={t.profile}
-          className={cx(s.profile, (app === 'settings' || app === 'contacts') && s.active)}
-          avatarClass={s.avatar}
-          nameClass={s.name}
-        />
+        {/* A user in an organisation sets their chat photo and status here, on every page: the menu with them
+            is loaded apart from the shell, the plain menu stands in until it is. */}
+        {chatOn ? (
+          <Suspense fallback={<ProfileMenu {...profile} />}>
+            <ChatProfileMenu {...profile} />
+          </Suspense>
+        ) : (
+          <ProfileMenu {...profile} />
+        )}
       </div>
       <NotificationBell />
       <nav aria-label={t.apps} className={s.apps} data-crowded={chatOn ? '' : undefined}>

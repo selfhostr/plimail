@@ -7,6 +7,7 @@ import { api } from '../app/api.ts';
 import * as fx from '../mocks/fixtures.ts';
 import { resetPreferences } from '../mocks/handlers.ts';
 import { server } from '../mocks/server.ts';
+import { chatProfileReady, noChat } from '../test/chatProfile.ts';
 import { renderApp } from '../test/renderApp.tsx';
 import { appOf } from './Shell.tsx';
 
@@ -406,8 +407,72 @@ describe('bottom bar', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/ \d{4}$/); // the week shown
   });
 
+  it('is the one place of the chat status and photo, on every page: the avatar shows the status, the menu sets it', async () => {
+    const user = userEvent.setup();
+    for (const [path, shown] of [
+      ['/mail', 'En ligne'],
+      ['/calendar', 'Absent'],
+    ] as const) {
+      const { unmount } = await renderApp(path);
+      await chatProfileReady();
+      const profile = await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ });
+      // The avatar carries the status dot of what the user shows; the initial stands in for the photo.
+      expect(within(profile).getByRole('img', { name: shown, hidden: true })).toBeTruthy();
+      await user.click(profile);
+      const menu = await screen.findByRole('menu');
+      expect(within(menu).getByRole('menuitem', { name: 'Ajouter une photo' })).toBeTruthy();
+      expect(within(menu).getByRole('menuitem', { name: 'Modifier le profil' })).toBeTruthy();
+      expect(
+        within(menu)
+          .getAllByRole('menuitemradio')
+          .map((i) => i.textContent),
+      ).toEqual([
+        `Automatique${shown === 'En ligne' ? ' · En ligne' : ''}`,
+        'En ligne',
+        'Absent',
+        'Ne pas déranger',
+        'Hors ligne',
+      ]);
+      expect(
+        within(menu).getByRole('menuitemcheckbox', { name: 'Ne pas déranger pendant mes événements' }),
+      ).toBeTruthy();
+      // The usual pages stay below.
+      for (const name of ['Réglages', 'Contacts', 'Aide', 'Se déconnecter'])
+        expect(within(menu).getByRole('menuitem', { name })).toBeTruthy();
+      // The status chosen on the first page is the one the second shows.
+      if (shown === 'En ligne') await user.click(within(menu).getByRole('menuitemradio', { name: 'Absent' }));
+      else await user.keyboard('{Escape}');
+      await waitFor(() =>
+        expect(
+          within(screen.getByRole('button', { name: /^Noé ?Profil et réglages$/ })).getByRole('img', {
+            name: 'Absent',
+            hidden: true,
+          }),
+        ).toBeTruthy(),
+      );
+      unmount();
+    }
+  });
+
+  it('opens the account settings from « Modifier le profil »', async () => {
+    const user = userEvent.setup();
+    const { router } = await renderApp('/mail');
+    await chatProfileReady();
+    await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Modifier le profil' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/settings/accounts'));
+  });
+
+  it('has no status block at the foot of the Discussions column', async () => {
+    await renderApp('/chat');
+    const nav = await screen.findByRole('navigation', { name: 'Discussions de l’organisation' });
+    expect(within(nav).queryByRole('button', { name: /^Mon statut/ })).toBeNull();
+    expect(screen.getAllByRole('button', { name: /Profil et réglages/ })).toHaveLength(1);
+  });
+
   it('opens the contacts from the profile menu, which then shows as the current place', async () => {
     const user = userEvent.setup();
+    noChat();
     const { router } = await renderApp('/mail');
     await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
     await user.click(await screen.findByRole('menuitem', { name: 'Contacts' }));
@@ -416,6 +481,7 @@ describe('bottom bar', () => {
 
   it('opens the settings page from the profile', async () => {
     const user = userEvent.setup();
+    noChat();
     const { router } = await renderApp('/mail');
     await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
     await user.click(await screen.findByRole('menuitem', { name: 'Réglages' }));

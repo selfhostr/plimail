@@ -49,6 +49,7 @@ afterEach(() => {
   resetNotices();
   resetMailMock();
   resetChat();
+  (globalThis as { __mockNoChat?: boolean }).__mockNoChat = false;
   resetProfileName();
   resetContacts();
   resetContactGroups();

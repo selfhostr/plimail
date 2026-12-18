@@ -3,6 +3,7 @@
 
 import { IconContacts, IconSettings } from '@plimail/ui';
 import { useNavigate } from '@tanstack/react-router';
+import type { ReactNode } from 'react';
 import { Button, Menu, MenuItem, MenuSection, MenuTrigger, Popover, Separator } from 'react-aria-components';
 import { useSignOut } from '../screens/auth/queries.ts';
 import p from '../screens/mail/Popover.module.css';
@@ -24,12 +25,18 @@ export function ProfileMenu({
   className,
   avatarClass,
   nameClass,
+  avatar,
+  lead,
 }: {
   name: string;
   label: string;
   className?: string | undefined;
   avatarClass?: string | undefined;
   nameClass?: string | undefined;
+  /** In place of the initial (the chat photo with its status). Decorative: the name is said by the button. */
+  avatar?: ReactNode;
+  /** Sections at the top of the menu (the profile and the chat status), before the pages. */
+  lead?: ReactNode;
 }) {
   const navigate = useNavigate();
   const signOut = useSignOut();
@@ -42,9 +49,15 @@ export function ProfileMenu({
         {/* The name comes from this text, not from an aria-label: the label would have to contain the visible
             initial and name (axe label-content-name-mismatch). */}
         <span style={VISUALLY_HIDDEN}>{name ? `${name} ${label}` : label}</span>
-        <span aria-hidden="true" className={avatarClass} title={name}>
-          {name.charAt(0).toUpperCase()}
-        </span>
+        {avatar ? (
+          <span aria-hidden="true" className={avatarClass} data-photo="" title={name}>
+            {avatar}
+          </span>
+        ) : (
+          <span aria-hidden="true" className={avatarClass} title={name}>
+            {name.charAt(0).toUpperCase()}
+          </span>
+        )}
         {name ? (
           <span aria-hidden="true" className={nameClass}>
             {name}
@@ -57,9 +70,10 @@ export function ProfileMenu({
           className={p.menu}
           onAction={(key) => {
             if (key === 'logout') void signOut();
-            else go(`/${key}`);
+            else if (key === 'settings' || key === 'contacts' || key === 'help') go(`/${key}`);
           }}
         >
+          {lead}
           <MenuItem id="settings" className={p.item}>
             <IconSettings />
             {ps.menu.settings}

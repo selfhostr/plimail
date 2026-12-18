@@ -225,16 +225,11 @@ final class ChatUITests: XCTestCase {
     }
 
     @MainActor
-    func testStatusAndNotDisturbInSettings() throws {
+    func testStatusAndNotDisturbInProfile() throws {
         let app = launchSignedIn()
         tapWhenReady(app.buttons["tab-chat"])
         XCTAssertTrue(app.descendants(matching: .any)["chat-general"].waitForExistence(timeout: 20))
-        tapWhenReady(app.buttons["tab-mail"])
-        tapWhenReady(app.buttons["mailboxesButton"])
-        tapWhenReady(app.buttons["settingsButton"])
-        let row = app.buttons["chatSettingsRow"]
-        for _ in 0..<8 where !(row.exists && row.isHittable) { app.swipeUp() }
-        tapWhenReady(row)
+        tapWhenReady(app.buttons["profileButton"])
         tapWhenReady(app.buttons["status-dnd"])
         XCTAssertTrue(waitForStatus("dnd"), "the status reached the server")
         screenshot("chat-s-statut")

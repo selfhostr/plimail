@@ -662,6 +662,14 @@ createServer(async (req, res) => {
       user: { ...user, hasPassword: true, hasLockPin: true, lockPinLength: 4, locked: false },
     });
   }
+  if (route === 'PATCH /api/auth/profile') {
+    const input = await readJson(req);
+    if (!('displayName' in input) || (input.displayName !== null && typeof input.displayName !== 'string')) return send(res, 400, { error: 'Invalid body: displayName' });
+    user.displayName = input.displayName;
+    const me = chat?.people?.find((p) => p.username === user.username);
+    if (me) me.displayName = input.displayName;
+    return send(res, 200, { ok: true, displayName: user.displayName });
+  }
   if (route === 'POST /api/auth/logout') return send(res, 200, { ok: true, endSessionUrl: null }, 'ended');
   if (route === 'GET /api/accounts') return send(res, 200, accounts);
   const accountUpdate = /^PUT \/api\/accounts\/([^/]+)$/.exec(route);

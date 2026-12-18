@@ -11,6 +11,8 @@ final class ShellChrome {
     var scrolledDown = false
     /// Courrier's badge: the unread messages of the inboxes.
     var unread = 0
+    /// The profile sheet (photo, status, Réglages, Contacts), opened by the avatar at the left of each tab's title row.
+    var showingProfile = false
     /// The invitations waiting for an answer: the list of "À traiter", and the count on the agenda's bell and on its
     /// tab. One list, so the three always agree; nothing else is counted there, as nothing else waits for the user.
     var invitations: [PendingInvitation] = []

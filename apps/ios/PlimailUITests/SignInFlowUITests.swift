@@ -30,10 +30,10 @@ final class SignInFlowUITests: XCTestCase {
         return app
     }
 
-    /// Réglages is behind the burger: the menu's last row.
+    /// Réglages is in the profile sheet, behind the avatar of the tab.
     @MainActor
     private func openSettings(_ app: XCUIApplication) {
-        tap(app.buttons["mailboxesButton"], in: app)
+        tap(app.buttons["profileButton"], in: app)
         tap(app.buttons["settingsButton"], in: app)
     }
 

@@ -54,7 +54,9 @@ final class PreferencesUITests: XCTestCase {
 
     @MainActor
     private func openSettings(_ app: XCUIApplication) {
-        app.buttons["mailboxesButton"].tap()
+        let profile = app.buttons["profileButton"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 15))
+        profile.tap()
         let settings = app.buttons["settingsButton"]
         XCTAssertTrue(settings.waitForExistence(timeout: 15))
         settings.tap()

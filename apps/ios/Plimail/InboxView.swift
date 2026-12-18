@@ -298,6 +298,14 @@ struct InboxView: View {
                 }
                 .padding(.horizontal, 4)
             } else {
+                // The same row as the Agenda's and the Messagerie's: the avatar (the profile sheet), then the title.
+                HStack(spacing: 4) {
+                    ProfileAvatarButton().padding(.leading, -6)
+                    TabHeaderTitle(text: String(localized: "Courrier"), identifier: "mailTitle").padding(.leading, 2)
+                    Spacer(minLength: 0)
+                }
+                .frame(height: 44)
+                .padding(.horizontal, 16)
                 // One capsule, as in Gmail: the menu, then the search. No title above it: the name of what is
                 // shown goes below, small. Pulling the list down syncs, so no sync button.
                 SearchCapsule(

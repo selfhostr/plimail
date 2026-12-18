@@ -209,4 +209,21 @@ extension PlimailClient {
     public func chatDeletePhoto() async throws {
         _ = try await manageCall("DELETE", ["chat", "profile", "photo"])
     }
+
+    // MARK: Display name (PATCH /api/auth/profile)
+
+    /// The body of the request: `displayName` is always sent, `null` when the name is blank (back to the username).
+    static func displayNameBody(_ name: String?) throws -> Data {
+        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value: Any = trimmed?.isEmpty == false ? trimmed! : NSNull()
+        return try JSONSerialization.data(withJSONObject: ["displayName": value])
+    }
+
+    /// Sets the name shown to the others (nil or blank: back to the username). Returns what the server kept.
+    public func updateDisplayName(_ name: String?) async throws -> String? {
+        struct Reply: Decodable { var displayName: String? }
+        let data = try await manageCall(
+            "PATCH", ["auth", "profile"], raw: RawBody(data: try Self.displayNameBody(name), contentType: "application/json"))
+        return try JSONDecoder().decode(Reply.self, from: data).displayName
+    }
 }

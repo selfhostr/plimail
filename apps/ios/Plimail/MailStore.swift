@@ -36,12 +36,16 @@ final class MailStore {
     static let undoSeconds = max(6, toastSeconds)
 
     let client: PlimailClient
-    let user: User
+    /// The signed-in user; the display name changes from the profile sheet.
+    private(set) var user: User
     private(set) var accounts: [MailAccount] = []
     /// What the mail screens follow of the user's preferences (the sender's address beside the name).
     /// The clock the widgets were last given, until the server answers.
     private(set) var preferences = MailPreferences(timeFormat: TimeFormat.stored())
     var compose: ComposeRequest?
+
+    func setDisplayName(_ name: String?) { user.displayName = name }
+
     /// Moves when the composer saved, deleted or sent a message: the lists read their mailbox again.
     private(set) var revision = 0
     private(set) var toast: Toast?

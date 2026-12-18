@@ -3,7 +3,7 @@ import SwiftUI
 
 /// ios-mockups/Menu.png, full screen: "Toutes les boîtes", then every account (its colour dot) with its mailboxes and
 /// their unread count, the folders the user left out of sync under "Dossiers masqués", a red dot only when the
-/// account's sync failed, and Réglages pinned at the bottom.
+/// account's sync failed. Réglages is in the profile sheet (the avatar of the tabs), no longer here.
 struct MailboxesSheet: View {
     @Environment(MailStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -36,7 +36,6 @@ struct MailboxesSheet: View {
         var undo: (@MainActor () -> Void)?
     }
 
-    @State private var showingSettings = false
 
     var body: some View {
         NavigationStack {
@@ -81,24 +80,9 @@ struct MailboxesSheet: View {
                     .padding(.top, 8)
                     .padding(.bottom, 16)
                 }
-                // Réglages is pinned under the list, behind a line.
-                Button { showingSettings = true } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "gearshape").plimailFont(18).foregroundStyle(Color.ink2).frame(width: 20)
-                        Text("Réglages").plimailFont(15).foregroundStyle(Color.ink)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 20)
-                    .frame(height: 56)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("settingsButton")
-                .overlay(alignment: .top) { RowDivider() }
             }
             .background(Color.canvas.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(isPresented: $showingSettings) { SettingsView() }
         }
         .foregroundStyle(Color.ink)
         .tint(Color.ink)

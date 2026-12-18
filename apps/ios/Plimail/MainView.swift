@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 
 /// The signed-in app: Courrier, Agenda and Messagerie under the docked bar of the mockups (`ShellBar`), the composer
-/// that any screen can open, and the toast. Réglages is reached from the mailboxes menu, Tâches from Réglages.
+/// that any screen can open, and the toast. The avatar at the left of every title row opens the profile sheet: Réglages and Contacts are there, Tâches in Réglages.
 struct MainView: View {
     enum Tab: String, Hashable {
         case mail, agenda, chat, tasks, settings
@@ -61,6 +61,12 @@ struct MainView: View {
         }
         .environment(store)
         .environment(\.timeFormat, store.preferences.timeFormat)
+        .sheet(isPresented: $chrome.showingProfile) {
+            ProfileSheet()
+                .environment(store)
+                .environment(chrome)
+                .environment(\.timeFormat, store.preferences.timeFormat)
+        }
         .sheet(item: $store.compose) { request in
             ComposeView(draft: request.draft, files: request.files)
                 .environment(store)

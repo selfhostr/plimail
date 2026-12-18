@@ -183,6 +183,15 @@ import Testing
         #expect(profile.photoUrl == nil)
     }
 
+    @Test func displayNameBodyAlwaysCarriesTheKey() throws {
+        func body(_ name: String?) throws -> [String: Any] {
+            try #require(try JSONSerialization.jsonObject(with: PlimailClient.displayNameBody(name)) as? [String: Any])
+        }
+        #expect(try body("  Alex M. ")["displayName"] as? String == "Alex M.")
+        #expect(try body("   ")["displayName"] is NSNull)
+        #expect(try body(nil)["displayName"] is NSNull)
+    }
+
     @Test func anUploadNameIsOneTheServerAccepts() {
         #expect(PlimailClient.uploadName("plan.png") == "plan.png")
         #expect(PlimailClient.uploadName("a/b\\c\nd.txt") == "a_b_c_d.txt")

@@ -3,7 +3,7 @@ import PlimailWidgetData
 import SwiftUI
 
 /// ios-mockups/Reglages.png: groups of rows on the raised surface (Comptes, Courrier, Appareil), each with its small
-/// heading. Pushed from the menu of the mailboxes, whose Réglages row is the only way in.
+/// heading. Pushed from the profile sheet (the avatar of the tabs), whose Réglages row is the only way in.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
@@ -72,14 +72,6 @@ struct SettingsView: View {
                             value: MailPreferences.eventReminderLabel(store.preferences.eventReminderMinutes))
                     }
                     .accessibilityIdentifier("defaultReminderRow")
-                }
-                if store.chat.me?.org != nil {
-                    group(String(localized: "Messagerie")) {
-                        NavigationLink { ChatSettingsView() } label: {
-                            SettingsRow(symbol: "bubble.left.and.bubble.right", title: String(localized: "Profil et statut"), value: nil)
-                        }
-                        .accessibilityIdentifier("chatSettingsRow")
-                    }
                 }
                 group(String(localized: "Appareil")) {
                     NavigationLink { NotificationsView() } label: {

@@ -122,9 +122,7 @@ describe('accounts', () => {
     ]);
     const on = await kit.call('PATCH', `/api/calendar/accounts/${accountId}`, { reminders: true });
     expect(await json(on)).toMatchObject({ reminders: true });
-    expect(
-      (await mutes('caldav_account_reminder_mutes')),
-    ).toEqual([]);
+    expect(await mutes('caldav_account_reminder_mutes')).toEqual([]);
   });
 
   it('patches the name, interval and password; unknown or malformed ids are 404', async () => {
@@ -393,9 +391,7 @@ describe('calendars', () => {
     expect(await json(off)).toMatchObject({ reminders: false, accountReminders: true, visible: true });
     // Switching it off twice keeps one mute; the other calendar of the account is not touched.
     await patch(a.calendarId, { reminders: false });
-    expect((await mutes('calendar_reminder_mutes'))).toMatchObject([
-      { calendar_id: a.calendarId },
-    ]);
+    expect(await mutes('calendar_reminder_mutes')).toMatchObject([{ calendar_id: a.calendarId }]);
     const list = await json(await kit.call('GET', '/api/calendar/calendars'));
     expect(list.map((c: { name: string; reminders: boolean }) => [c.name, c.reminders])).toEqual(
       expect.arrayContaining([
@@ -405,7 +401,7 @@ describe('calendars', () => {
     );
     expect(await json(await patch(a.calendarId, { visible: false }))).toMatchObject({ reminders: false });
     expect(await json(await patch(a.calendarId, { reminders: true }))).toMatchObject({ reminders: true });
-    expect((await mutes('calendar_reminder_mutes'))).toEqual([]);
+    expect(await mutes('calendar_reminder_mutes')).toEqual([]);
     expect((await patch(b.calendarId, { reminders: 'no' })).status).toBe(400);
   });
 
@@ -434,10 +430,8 @@ describe('calendars', () => {
       body,
     });
     expect(acc.status).toBe(404);
-    expect(
-      (await mutes('caldav_account_reminder_mutes')),
-    ).toEqual([]);
-    expect((await mutes('calendar_reminder_mutes'))).toEqual([]);
+    expect(await mutes('caldav_account_reminder_mutes')).toEqual([]);
+    expect(await mutes('calendar_reminder_mutes')).toEqual([]);
   });
 
   it('ignoring a calendar deletes its local events; un-ignoring syncs the account again', async () => {

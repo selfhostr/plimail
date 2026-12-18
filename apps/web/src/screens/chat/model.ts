@@ -1,6 +1,6 @@
 // What the chat screen computes from the messages: groups by person and day, the parts of a text that mention
 // someone, and the `@word` being typed in the composer. Pure, tested in model.test.ts.
-import type { ChatMessage } from '@plimail/contract';
+import type { ChatMessage, ChatReaction } from '@plimail/contract';
 
 /** Consecutive messages of one author closer than this stay in one group. */
 export const GROUP_GAP_MS = 5 * 60_000;
@@ -211,4 +211,46 @@ export function quoteOf(author: string, text: string): string {
   const first = text.split('\n').find((l) => l.trim() !== '') ?? '';
   const short = first.length > 120 ? `${first.slice(0, 120)}…` : first;
   return `> ${author}: ${short}\n\n`;
+}
+
+/** The tooltip of a reaction: who put it ("Claire, Julien and you", "Claire, you and 3 others"). */
+export type ReactionWho = {
+  /** Display names of the others, in the order they reacted. */
+  names: string[];
+  /** The caller is one of them: said last, as « vous ». */
+  me: boolean;
+  /** Members the server did not name (it names the first 10). */
+  others: number;
+};
+
+/**
+ * Who put `r`: the names the server gave without the caller's, whether the caller is one of them, and how many
+ * are not named. Null when the server gave no names (v2: only the count), then the tooltip counts.
+ */
+export function reactionWho(r: ChatReaction, selfId: string | undefined): ReactionWho | null {
+  if (!r.users) return null;
+  const names = r.users.filter((u) => u.userId !== selfId).map((u) => u.name);
+  return {
+    names,
+    me: r.me,
+    others: Math.max(0, r.count - names.length - (r.me ? 1 : 0)),
+  };
+}
+
+/** `who` as a sentence in the language `lang`: the names, the caller as `you`, then the unnamed ones. */
+export function formatWho(
+  who: ReactionWho,
+  labels: { you: string; others: (n: number) => string },
+  lang: string,
+): string {
+  const items = [...who.names];
+  if (who.me) items.push(labels.you);
+  if (who.others > 0) items.push(labels.others(who.others));
+  let out: string;
+  try {
+    out = new Intl.ListFormat(lang, { style: 'long', type: 'conjunction' }).format(items);
+  } catch {
+    out = items.join(', ');
+  }
+  return who.me && items.length === 1 ? out.charAt(0).toLocaleUpperCase(lang) + out.slice(1) : out;
 }

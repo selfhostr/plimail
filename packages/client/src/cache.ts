@@ -165,27 +165,37 @@ const effects: { [T in WsServerEventType]: (event: Event<T>, own: boolean) => Ef
   notification: () => ({ invalidate: [{ queryKey: ['notifications.list'] }] }),
   // The team chat (specs/api/chat.md#websocket). A message is added to the open history in place (no refetch of
   // its pages) and the counters (the list, and `unreadTotal` of chat.me) are read again; a read mark moved on
-  // another tab, the counters only. What the event carries is written in place: the reactions of a message
-  // (`reaction`) and what a member shows (`presence`); a `profile` change reads the photos and the names again;
-  // anything else about the user's conversations or organisation, every chat query.
+  // another tab, the counters only. What the event carries is written in place, in every cached history of the
+  // conversation (the latest one and a view opened on a search result): a new message, the reactions of a message
+  // (`reaction`), an edited or deleted message (`edit`, `delete`), and what a member shows (`presence`, written
+  // in the member lists and the peers of the conversations). A deleted message also changes the counters and
+  // the last message of the list; an edit only that last message. A `profile` change reads the photos and the
+  // names again; anything else about the user's conversations or organisation, every chat query.
   chat: (e) => {
     const counters = [{ queryKey: ['chat.conversations'] }, { queryKey: ['chat.me'] }];
+    const histories = (conversationId: string) => ({ queryKey: ['chat.messages', { id: conversationId }] });
     if (e.kind === 'message' && e.conversationId && e.message) {
-      const message = e.message;
+      const { conversationId, message } = { conversationId: e.conversationId, message: e.message };
       return {
         invalidate: counters,
         write: (cache) =>
-          cache.setQueryData(['chat.messages', { id: e.conversationId }], (old: unknown) =>
-            appendChatMessage(old, message),
-          ),
+          cache.setQueriesData(histories(conversationId), (old: unknown) => appendChatMessage(old, message)),
       };
     }
     if (e.kind === 'read') return { invalidate: counters };
+    if ((e.kind === 'edit' || e.kind === 'delete') && e.conversationId && e.message) {
+      const { conversationId, message } = { conversationId: e.conversationId, message: e.message };
+      return {
+        invalidate: e.kind === 'delete' ? counters : [{ queryKey: ['chat.conversations'] }],
+        write: (cache) =>
+          cache.setQueriesData(histories(conversationId), (old: unknown) => replaceChatMessage(old, message)),
+      };
+    }
     if (e.kind === 'reaction' && e.conversationId && e.messageId && e.reactions) {
       const { conversationId, messageId, reactions } = e;
       return {
         write: (cache) =>
-          cache.setQueryData(['chat.messages', { id: conversationId }], (old: unknown) =>
+          cache.setQueriesData(histories(conversationId), (old: unknown) =>
             setChatReactions(old, messageId, reactions),
           ),
       };
@@ -193,16 +203,21 @@ const effects: { [T in WsServerEventType]: (event: Event<T>, own: boolean) => Ef
     if (e.kind === 'presence' && e.presence) {
       const presence = e.presence;
       return {
-        // The caller's own `effective` status of the settings may have moved too (an event began).
-        invalidate: [{ queryKey: ['chat.presenceSettings'] }],
-        write: (cache) =>
-          cache.setQueryData(['chat.presence'], (old: unknown) => setChatPresence(old, presence)),
+        // The caller's own `effective` status of the settings, and `calendarDnd` of chat.me, may have moved too
+        // (an event began).
+        invalidate: [{ queryKey: ['chat.presenceSettings'] }, ownMe(presence.userId)],
+        write: (cache) => {
+          for (const key of [['chat.members'], ['chat.conversationMembers'], ['chat.conversations']]) {
+            cache.setQueriesData({ queryKey: key }, (old: unknown) =>
+              setChatMemberStatus(old, presence.userId, presence.status),
+            );
+          }
+        },
       };
     }
     if (e.kind === 'profile') {
       return {
         invalidate: [
-          { queryKey: ['chat.profiles'] },
           { queryKey: ['chat.members'] },
           { queryKey: ['chat.conversationMembers'] },
           { queryKey: ['chat.conversations'] },
@@ -313,19 +328,35 @@ export async function applyEvent(cache: CacheClient, event: WsServerEvent, optio
   await Promise.all((effect.invalidate ?? []).map((f) => cache.invalidateQueries(f, opts)));
 }
 
+type HistoryPage = { messages?: { id: string }[]; hasAfter?: boolean };
+
 /**
  * The cached history of a conversation (infinite pages, newest page first) with `message` at the end of its
  * newest page, unless it is there already (the sender's own tab adds it from the answer too). Nothing cached
- * yet: left alone, the history is read when it opens.
+ * yet: left alone, the history is read when it opens. A view opened on a search result whose newest page has
+ * newer messages after it (`hasAfter`) is left alone too: the message is not next to what it shows.
  */
 export function appendChatMessage(data: unknown, message: { id: string }): unknown {
   if (data === null || typeof data !== 'object') return data;
   const d = data as { pages?: unknown };
   if (!Array.isArray(d.pages) || d.pages.length === 0) return data;
-  const pages = d.pages as { messages?: { id: string }[] }[];
+  const pages = d.pages as HistoryPage[];
   if (pages.some((p) => p.messages?.some((m) => m.id === message.id))) return data;
   const [first, ...rest] = pages;
+  if (first?.hasAfter === true) return data;
   return { ...d, pages: [{ ...first, messages: [...(first?.messages ?? []), message] }, ...rest] };
+}
+
+/** The cached history with the message of the same id replaced (an edit, a deletion); not cached or not there: left alone. */
+export function replaceChatMessage(data: unknown, message: { id: string }): unknown {
+  if (data === null || typeof data !== 'object') return data;
+  const d = data as { pages?: unknown };
+  if (!Array.isArray(d.pages)) return data;
+  const pages = (d.pages as HistoryPage[]).map((p) => ({
+    ...p,
+    messages: p.messages?.map((m) => (m.id === message.id ? message : m)),
+  }));
+  return { ...d, pages };
 }
 
 /** The cached history of a conversation with the reactions of one message replaced (not cached: left alone). */
@@ -340,11 +371,27 @@ export function setChatReactions(data: unknown, messageId: string, reactions: un
   return { ...d, pages };
 }
 
-/** The cached presence list with the entry of that member put in (added when it was not there). */
-export function setChatPresence(data: unknown, presence: { userId: string }): unknown {
+type Shown = { id: string; status?: string; online?: boolean };
+
+/**
+ * A cached member list (`chat.members`, `chat.conversationMembers`: `members`) or conversation list
+ * (`chat.conversations`: the `peer` of each) with what one member shows put in; other data is left alone.
+ */
+export function setChatMemberStatus(data: unknown, userId: string, status: string): unknown {
   if (data === null || typeof data !== 'object') return data;
-  const d = data as { presence?: { userId: string }[] };
-  if (!Array.isArray(d.presence)) return data;
-  const rest = d.presence.filter((p) => p.userId !== presence.userId);
-  return { ...d, presence: [...rest, presence] };
+  const d = data as { members?: Shown[]; conversations?: { peer?: Shown | null }[] };
+  const set = (m: Shown): Shown => (m.id === userId ? { ...m, status, online: status !== 'offline' } : m);
+  if (Array.isArray(d.members)) return { ...d, members: d.members.map(set) };
+  if (Array.isArray(d.conversations))
+    return {
+      ...d,
+      conversations: d.conversations.map((c) => (c.peer ? { ...c, peer: set(c.peer) } : c)),
+    };
+  return data;
 }
+
+/** `chat.me`, read again when the member who changed what they show is the one it is about. */
+const ownMe = (userId: string): InvalidateQueryFilters => ({
+  queryKey: ['chat.me'],
+  predicate: (q) => (q.state.data as { userId?: string } | undefined)?.userId === userId,
+});

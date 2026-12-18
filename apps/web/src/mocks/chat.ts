@@ -207,6 +207,8 @@ function seed() {
       attachments: [],
       reactions: [],
       gifs: extra.gifs ?? [],
+      editedAt: null,
+      deletedAt: null,
     });
     return messages[messages.length - 1] as ChatMessage;
   };
@@ -274,8 +276,12 @@ function seed() {
   add(support, 4, 'hook', 'Le service IMAP ne répond plus.', {
     card: { title: 'mail-02', status: 'bad', fields: [{ label: 'Vérification', value: 'imap:993' }] },
   });
-  add(general, 60 * 3, theo, 'Pause café à 15 h ?');
+  add(general, 60 * 3, theo, 'Pause café à 15 h ?').editedAt = ago(170);
   add(general, 50, julien, '@noe tu peux valider le planning de la semaine ?', { mentions: [me.id] });
+  add(general, 48, me, 'C’est noté, je confirme avant ce soir.');
+  const gone = add(general, 47, claire, 'Oups, ce message n’était pas pour ici.');
+  gone.text = '';
+  gone.deletedAt = ago(46);
   const photoMsg = add(general, 45, theo, 'Voici les photos du nouvel atelier.');
   photoMsg.attachments = [
     file(
@@ -365,6 +371,8 @@ const member = (p: Person): ChatMember => ({
   displayName: p.displayName,
   role: db().roles.get(p.id) ?? 'member',
   online: shown(p).status !== 'offline',
+  photoUrl: db().photos.has(p.id) ? `/api/chat/photos/${p.id}?v=${db().photos.get(p.id)}` : null,
+  status: shown(p).status,
 });
 
 const settingsOf = () => ({
@@ -379,7 +387,15 @@ function render(m: ChatMessage): ChatMessage {
   const reactions: ChatReaction[] = byEmoji
     ? [...byEmoji.entries()]
         .filter(([, users]) => users.size > 0)
-        .map(([emoji, users]) => ({ emoji, count: users.size, me: users.has(fx.me.id) }))
+        .map(([emoji, users]) => ({
+          emoji,
+          count: users.size,
+          me: users.has(fx.me.id),
+          users: [...users].slice(0, 10).map((userId) => {
+            const p = db().people.find((x) => x.id === userId);
+            return { userId, name: p?.displayName ?? p?.username ?? '' };
+          }),
+        }))
     : [];
   return { ...m, reactions };
 }
@@ -392,7 +408,7 @@ const excerptOf = (m: ChatMessage) => {
 
 function summary(c: Conv): ChatConversation {
   const s = db();
-  const last = s.messages.filter((m) => m.conversationId === c.id);
+  const last = s.messages.filter((m) => m.conversationId === c.id && !m.deletedAt);
   const read = c.read.get(fx.me.id) ?? 0n;
   const newest = last.at(-1);
   const unread = last.filter((m) => BigInt(m.seq) > read && m.authorId !== fx.me.id);
@@ -446,6 +462,8 @@ function post(c: Conv, author: Person | null, text: string, attachmentIds: strin
     createdAt: new Date().toISOString(),
     attachments: [],
     reactions: [],
+    editedAt: null,
+    deletedAt: null,
     gifs: [...text.matchAll(/https?:\/\/\S+\.gif\b/g)].map((m) => ({
       url: m[0],
       src: `/api/chat/gifs/media?u=${encodeURIComponent(m[0])}`,
@@ -501,6 +519,32 @@ if (typeof window !== 'undefined') {
         }),
       );
     },
+    /** Someone else edited one of their messages: the `edit` event. */
+    edit(messageId: string, text: string) {
+      const m = db().messages.find((x) => x.id === messageId);
+      if (!m) return;
+      m.text = text;
+      m.editedAt = new Date().toISOString();
+      broadcast?.(
+        JSON.stringify({ type: 'chat', kind: 'edit', conversationId: m.conversationId, message: render(m) }),
+      );
+    },
+    /** Someone else deleted one of their messages: the `delete` event. */
+    remove(messageId: string) {
+      const m = db().messages.find((x) => x.id === messageId);
+      if (!m) return;
+      Object.assign(m, { text: '', card: null, mentions: [], attachments: [], gifs: [] });
+      m.deletedAt = new Date().toISOString();
+      db().reactions.delete(m.id);
+      broadcast?.(
+        JSON.stringify({
+          type: 'chat',
+          kind: 'delete',
+          conversationId: m.conversationId,
+          message: render(m),
+        }),
+      );
+    },
     /** Someone else set or changed their photo: the `profile` event. */
     photo(username: string) {
       const p = db().people.find((x) => x.username === username);
@@ -522,12 +566,14 @@ export const chatHandlers = [
           userId: fx.me.id,
           features: { gifs: false, maxAttachmentBytes: MAX_BYTES },
           unreadTotal: 0,
+          calendarDnd: true,
         }
       : {
           org: ORG,
           role: db().roles.get(fx.me.id) ?? 'member',
           userId: fx.me.id,
           features: { gifs: !gifsOff(), maxAttachmentBytes: MAX_BYTES },
+          calendarDnd: db().mySettings.calendarDnd,
           unreadTotal: db()
             .convs.filter((c) => c.members.has(fx.me.id))
             .reduce((n, c) => n + summary(c).unread, 0),
@@ -610,11 +656,65 @@ export const chatHandlers = [
     if (!c) return notFound();
     const q = new URL(request.url).searchParams;
     const limit = Number(q.get('limit') ?? 50);
-    const before = q.get('before');
-    const all = db().messages.filter(
-      (m) => m.conversationId === c.id && (!before || BigInt(m.seq) < BigInt(before)),
-    );
-    return { messages: all.slice(-limit).map(render), hasMore: all.length > limit };
+    const [before, after, around] = [q.get('before'), q.get('after'), q.get('around')];
+    if ([before, after, around].filter((v) => v !== null).length > 1)
+      return fail(400, 'Use one of before, after and around');
+    const all = db().messages.filter((m) => m.conversationId === c.id);
+    let start: number;
+    let end: number;
+    if (around !== null) {
+      // The page centred on `seq`: ceil(limit / 2) messages up to it, floor(limit / 2) after it.
+      const upTo = all.filter((m) => BigInt(m.seq) <= BigInt(around)).length;
+      start = Math.max(0, upTo - Math.ceil(limit / 2));
+      end = Math.min(all.length, upTo + Math.floor(limit / 2));
+    } else if (after !== null) {
+      start = all.filter((m) => BigInt(m.seq) <= BigInt(after)).length;
+      end = Math.min(all.length, start + limit);
+    } else {
+      end = before === null ? all.length : all.filter((m) => BigInt(m.seq) < BigInt(before)).length;
+      start = Math.max(0, end - limit);
+    }
+    return {
+      messages: all.slice(start, end).map(render),
+      hasMore: start > 0,
+      hasBefore: start > 0,
+      hasAfter: end < all.length,
+    };
+  }),
+  mockRoute(route('chat.editMessage'), async ({ request, params }) => {
+    const c = mine(params.id);
+    const m = db().messages.find((x) => x.id === params.messageId && x.conversationId === c?.id);
+    if (!c || !m) return notFound();
+    if (m.webhook) return fail(403, 'Not editable', { code: 'chat_message_webhook' });
+    if (m.authorId !== fx.me.id) return fail(403, 'Not the author', { code: 'chat_not_author' });
+    if (m.deletedAt) return fail(409, 'Deleted', { code: 'chat_message_deleted' });
+    const text = (await body<{ text: string }>(request)).text.replace(/^\s*\n/, '').trimEnd();
+    if (text === '' && m.attachments.length === 0)
+      return fail(400, 'Message is empty', { code: 'chat_message_empty' });
+    if (text !== m.text) {
+      m.text = text;
+      m.editedAt = new Date().toISOString();
+      m.gifs = [...text.matchAll(/https?:\/\/\S+\.gif\b/g)].map((g) => ({
+        url: g[0],
+        src: `/api/chat/gifs/media?u=${encodeURIComponent(g[0])}`,
+      }));
+      broadcast?.(JSON.stringify({ type: 'chat', kind: 'edit', conversationId: c.id, message: render(m) }));
+    }
+    return { message: render(m) };
+  }),
+  mockRoute(route('chat.deleteMessage'), ({ params }) => {
+    const c = mine(params.id);
+    const m = db().messages.find((x) => x.id === params.messageId && x.conversationId === c?.id);
+    if (!c || !m) return notFound();
+    if (m.webhook) return fail(403, 'Not deletable', { code: 'chat_message_webhook' });
+    if (m.authorId !== fx.me.id) return fail(403, 'Not the author', { code: 'chat_not_author' });
+    if (!m.deletedAt) {
+      Object.assign(m, { text: '', card: null, mentions: [], attachments: [], gifs: [] });
+      m.deletedAt = new Date().toISOString();
+      db().reactions.delete(m.id);
+      broadcast?.(JSON.stringify({ type: 'chat', kind: 'delete', conversationId: c.id, message: render(m) }));
+    }
+    return { message: render(m) };
   }),
   mockRoute(route('chat.send'), async ({ request, params }) => {
     const c = mine(params.id);
@@ -721,6 +821,7 @@ export const chatHandlers = [
       .messages.filter(
         (m) =>
           mineIds.has(m.conversationId) &&
+          !m.deletedAt &&
           (m.text.toLowerCase().includes(needle) ||
             m.attachments.some((a) => a.filename.toLowerCase().includes(needle))),
       )

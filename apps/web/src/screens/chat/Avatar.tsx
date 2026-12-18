@@ -1,7 +1,7 @@
 // The round avatar of the chat: the member's chat photo or their initials, and the dot of what they show.
 import { cx } from '@plimail/ui';
 import { useState } from 'react';
-import { statusOf, usePhotoUrl, usePresence } from './api.ts';
+import { statusOfMember, useMember } from './api.ts';
 import s from './Chat.module.css';
 import { initials, type Status } from './model.ts';
 import { tc } from './strings.ts';
@@ -23,7 +23,8 @@ export function Presence({ status }: { status: Status }) {
 
 /**
  * A round avatar: the member's chat photo when they have one, else the initials. With `userId` it carries the
- * member's presence (what `chat.presence` says, `online` standing in until it is read).
+ * member's status; photo and status come from the member list (`chat.members`), `online` standing in for a
+ * member who is not in it.
  */
 export function Avatar({
   name,
@@ -31,6 +32,7 @@ export function Avatar({
   online,
   small,
   plain,
+  fill,
 }: {
   name: string;
   userId?: string | undefined;
@@ -38,22 +40,20 @@ export function Avatar({
   small?: boolean;
   /** The photo or the initials only, no status dot. */
   plain?: boolean;
+  /** Fills its parent (the app bar sizes it). */
+  fill?: boolean;
 }) {
-  const photo = usePhotoUrl(userId);
-  const presence = usePresence().data?.presence;
-  const status = plain
-    ? null
-    : userId
-      ? statusOf(presence, userId, online)
-      : online === undefined
-        ? null
-        : online
-          ? 'online'
-          : 'offline';
+  const member = useMember(userId);
+  const photo = member?.photoUrl || null;
+  const shown = member ? statusOfMember(member) : online === undefined ? null : online ? 'online' : 'offline';
+  const status = plain ? null : shown;
   const [failed, setFailed] = useState<string | null>(null);
   const showPhoto = photo && failed !== photo;
   return (
-    <span className={cx(s.avatar, small && s.avatarSmall)} aria-hidden={status === null}>
+    <span
+      className={cx(s.avatar, small && s.avatarSmall, fill && s.avatarFill)}
+      aria-hidden={status === null}
+    >
       {showPhoto ? (
         <img src={photo} alt="" className={s.avatarImg} onError={() => setFailed(photo)} />
       ) : small ? (

@@ -1,10 +1,18 @@
 // Queries and mutations of the team chat (specs/api/chat.md). Keys start with the contract route id, so the `chat`
 // event of `/ws` (packages/client/src/cache.ts) finds them: a new message is written into the open history, the
 // counters are read again.
-import { type CallResult, type RouteById, route } from '@plimail/client';
+import {
+  appendChatMessage,
+  type CallResult,
+  type RouteById,
+  replaceChatMessage,
+  route,
+  setChatMemberStatus,
+} from '@plimail/client';
 import {
   CHAT_ATTACHMENTS_MAX,
   type ChatAttachment,
+  type ChatMember,
   type ChatMessage,
   type ChatPresence,
   type ChatPresenceStatus,
@@ -40,11 +48,11 @@ export const PAGE_SIZE = 50;
 export const conversationsKey = ['chat.conversations'] as const;
 export const membersKey = ['chat.members'] as const;
 export const teamsKey = ['chat.teams'] as const;
-export const messagesKey = (id: string) => ['chat.messages', { id }] as const;
+/** The history of a conversation; with `around`, the view opened on a search result (a different cache entry). */
+export const messagesKey = (id: string, around?: string) =>
+  (around ? ['chat.messages', { id, around }] : ['chat.messages', { id }]) as readonly unknown[];
 export const conversationMembersKey = (id: string) => ['chat.conversationMembers', { id }] as const;
-export const presenceKey = ['chat.presence'] as const;
 export const presenceSettingsKey = ['chat.presenceSettings'] as const;
-export const profilesKey = ['chat.profiles'] as const;
 export const webhooksKey = (id: string) => ['chat.webhooks', { id }] as const;
 
 export function useConversations(enabled = true) {
@@ -60,6 +68,8 @@ export function useMembers(enabled = true) {
     queryKey: membersKey,
     queryFn: ({ signal }) => api.call(route('chat.members'), {}, { signal }),
     enabled,
+    // Every avatar reads this list (photo and status are in it): the socket keeps it current.
+    staleTime: 5 * 60_000,
   });
 }
 
@@ -86,23 +96,36 @@ export function useWebhooks(id: string, enabled: boolean) {
   });
 }
 
-/** The history, newest page first; `fetchNextPage` reads the page before the oldest one shown. */
-export function useMessages(id: string) {
+type PageParam = { before: string } | { after: string } | { around: string } | Record<string, never>;
+
+/**
+ * The history, newest page first; `fetchNextPage` reads the page before the oldest one shown. With `around` (a
+ * search result) the first page is the one centred on that `seq` (chat.messages `around`, one request instead of
+ * reading the pages one by one); `fetchNextPage` still goes up, `fetchPreviousPage` reads the page after the
+ * newest one shown.
+ */
+export function useMessages(id: string, around?: string) {
   return useInfiniteQuery({
-    queryKey: messagesKey(id),
+    queryKey: messagesKey(id, around),
     queryFn: ({ signal, pageParam }) =>
       api.call(
         route('chat.messages'),
-        {
-          params: { id },
-          query: { limit: String(PAGE_SIZE), ...(pageParam ? { before: pageParam } : {}) },
-        },
+        { params: { id }, query: { limit: String(PAGE_SIZE), ...pageParam } },
         { signal },
       ),
-    initialPageParam: '' as string,
-    getNextPageParam: (last: MessagesPage) => (last.hasMore ? last.messages[0]?.seq : undefined),
-    // Messages arrive by the socket; a reconnect reads everything again.
-    staleTime: Number.POSITIVE_INFINITY,
+    initialPageParam: (around ? { around } : {}) as PageParam,
+    getNextPageParam: (last: MessagesPage): PageParam | undefined => {
+      const first = last.messages[0];
+      return (last.hasBefore ?? last.hasMore) && first ? { before: first.seq } : undefined;
+    },
+    getPreviousPageParam: (first: MessagesPage): PageParam | undefined => {
+      const newest = first.messages.at(-1);
+      return first.hasAfter && newest ? { after: newest.seq } : undefined;
+    },
+    // Messages arrive by the socket; a reconnect reads everything again. A view on a search result is read
+    // again each time it opens and dropped when it closes.
+    staleTime: around ? 0 : Number.POSITIVE_INFINITY,
+    gcTime: around ? 0 : 5 * 60_000,
   });
 }
 
@@ -121,15 +144,7 @@ export function useSend(id: string) {
         body: { text: v.text, ...(v.attachmentIds?.length ? { attachmentIds: v.attachmentIds } : {}) },
       }),
     onSuccess: ({ message }) => {
-      qc.setQueryData(
-        messagesKey(id),
-        (old: { pages: MessagesPage[]; pageParams: unknown[] } | undefined) => {
-          if (!old?.pages.length) return old;
-          if (old.pages.some((p) => p.messages.some((m) => m.id === message.id))) return old;
-          const [first, ...rest] = old.pages;
-          return { ...old, pages: [{ ...first, messages: [...(first?.messages ?? []), message] }, ...rest] };
-        },
-      );
+      qc.setQueriesData({ queryKey: messagesKey(id) }, (old: unknown) => appendChatMessage(old, message));
       void qc.invalidateQueries({ queryKey: conversationsKey });
     },
   });
@@ -214,20 +229,19 @@ export function useChatFeatures() {
   };
 }
 
-type History = { pages: MessagesPage[]; pageParams: unknown[] };
-
-/** Rewrites one message of the cached history of a conversation (nothing cached: left alone). */
+/** Rewrites one message in every cached history of a conversation (nothing cached: left alone). */
 export function patchMessage(
   qc: QueryClient,
   conversationId: string,
   messageId: string,
   patch: (m: ChatMessage) => ChatMessage,
 ) {
-  qc.setQueryData(messagesKey(conversationId), (old: History | undefined) => {
-    if (!old) return old;
+  qc.setQueriesData({ queryKey: messagesKey(conversationId) }, (old: unknown) => {
+    const d = old as { pages?: MessagesPage[] } | undefined;
+    if (!d?.pages) return old;
     return {
-      ...old,
-      pages: old.pages.map((p) => ({
+      ...d,
+      pages: d.pages.map((p) => ({
         ...p,
         messages: p.messages.map((m) => (m.id === messageId ? patch(m) : m)),
       })),
@@ -319,6 +333,40 @@ export function useReact(conversationId: string) {
   });
 }
 
+/** Changes the text of one's own message; the answer is the message as now stored (`editedAt` set). */
+export function useEditMessage(conversationId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { messageId: string; text: string }) =>
+      api.call(route('chat.editMessage'), {
+        params: { id: conversationId, messageId: v.messageId },
+        body: { text: v.text },
+      }),
+    onSuccess: ({ message }) => {
+      qc.setQueriesData({ queryKey: messagesKey(conversationId) }, (old: unknown) =>
+        replaceChatMessage(old, message),
+      );
+      void qc.invalidateQueries({ queryKey: conversationsKey });
+    },
+  });
+}
+
+/** Deletes one's own message: it stays in the history as a deleted one (`deletedAt` set). */
+export function useDeleteMessage(conversationId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (messageId: string) =>
+      api.call(route('chat.deleteMessage'), { params: { id: conversationId, messageId } }),
+    onSuccess: ({ message }) => {
+      qc.setQueriesData({ queryKey: messagesKey(conversationId) }, (old: unknown) =>
+        replaceChatMessage(old, message),
+      );
+      void qc.invalidateQueries({ queryKey: conversationsKey });
+      void qc.invalidateQueries({ queryKey: meKey });
+    },
+  });
+}
+
 /** Messages matching `q` over every conversation of the caller, newest first. Off under the server's minimum. */
 export function useChatSearch(q: string, enabled: boolean) {
   return useQuery({
@@ -341,26 +389,15 @@ export function useGifSearch(q: string, enabled: boolean) {
   });
 }
 
-/** What every member of the organisation shows (online, away, do-not-disturb, offline). */
-export function usePresence(enabled = true) {
-  return useQuery({
-    queryKey: presenceKey,
-    queryFn: ({ signal }) => api.call(route('chat.presence'), {}, { signal }),
-    enabled,
-    staleTime: 60_000,
-    retry: false,
-  });
+/** What a member shows: `status` of `chat.members` (v2.1), else its `online` flag from an older server. */
+export function statusOfMember(m: { status?: ChatPresenceStatus | undefined; online: boolean }) {
+  return m.status ?? (m.online ? 'online' : 'offline');
 }
 
-/** The status of `userId` by id: the shown presence, else what `chat.members` says (online or not). */
-export function statusOf(
-  presence: readonly ChatPresence[] | undefined,
-  userId: string,
-  online?: boolean,
-): ChatPresenceStatus | null {
-  const p = presence?.find((x) => x.userId === userId);
-  if (p) return p.status;
-  return online === undefined ? null : online ? 'online' : 'offline';
+/** A member of the organisation by id, from the one list every avatar reads (photo and status are in it). */
+export function useMember(userId: string | undefined): ChatMember | undefined {
+  const members = useMembers().data?.members;
+  return userId ? members?.find((m) => m.id === userId) : undefined;
 }
 
 export function usePresenceSettings() {
@@ -379,30 +416,32 @@ export function useUpdatePresenceSettings() {
       api.call(route('chat.updatePresenceSettings'), { body }),
     onSuccess: (settings) => {
       qc.setQueryData(presenceSettingsKey, settings);
-      qc.setQueryData(presenceKey, (old: { presence: ChatPresence[] } | undefined) => {
-        if (!old) return old;
-        const rest = old.presence.filter((p) => p.userId !== settings.effective.userId);
-        return { presence: [...rest, settings.effective] };
-      });
+      // chat.me carries `calendarDnd`; what the member shows goes in the lists that carry it.
+      qc.setQueryData(meKey, (old: ChatMe | undefined) =>
+        old ? { ...old, calendarDnd: settings.calendarDnd } : old,
+      );
+      for (const key of [membersKey, ['chat.conversationMembers'], conversationsKey]) {
+        qc.setQueriesData({ queryKey: key }, (old: unknown) =>
+          setChatMemberStatus(old, settings.effective.userId, settings.effective.status),
+        );
+      }
     },
   });
 }
 
-/** The chat photo of each member who has one (never the account's: there is none). */
-export function useProfiles(enabled = true) {
-  return useQuery({
-    queryKey: profilesKey,
-    queryFn: ({ signal }) => api.call(route('chat.profiles'), {}, { signal }),
-    enabled,
-    staleTime: 5 * 60_000,
-    retry: false,
-  });
+/** The photo of `userId` (a member of the organisation), or null. */
+export function usePhotoUrl(userId: string | undefined): string | null {
+  return useMember(userId)?.photoUrl || null;
 }
 
-/** The photo of `userId`, or null. */
-export function usePhotoUrl(userId: string | undefined): string | null {
-  const profiles = useProfiles().data?.profiles;
-  return (userId && profiles?.find((p) => p.userId === userId)?.photoUrl) || null;
+/** The photo changed: the lists that carry `photoUrl` are read again. */
+function usePhotoChanged() {
+  const qc = useQueryClient();
+  return () => {
+    void qc.invalidateQueries({ queryKey: membersKey });
+    void qc.invalidateQueries({ queryKey: ['chat.conversationMembers'] });
+    void qc.invalidateQueries({ queryKey: conversationsKey });
+  };
 }
 
 export type PhotoError = 'too_large' | 'type' | 'rate' | 'busy' | 'other';
@@ -417,7 +456,7 @@ export class PhotoFailure extends Error {
 
 /** PUT of the raw image (chat.uploadPhoto); the server resizes it. */
 export function useUploadPhoto() {
-  const qc = useQueryClient();
+  const changed = usePhotoChanged();
   return useMutation({
     mutationFn: async (image: Blob) => {
       let res: Response;
@@ -449,14 +488,14 @@ export function useUploadPhoto() {
         );
       return (await res.json()) as { profile: { userId: string; photoUrl: string | null } };
     },
-    onSuccess: () => void qc.invalidateQueries({ queryKey: profilesKey }),
+    onSuccess: changed,
   });
 }
 
 export function useDeletePhoto() {
-  const qc = useQueryClient();
+  const changed = usePhotoChanged();
   return useMutation({
     mutationFn: () => api.call(route('chat.deletePhoto')),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: profilesKey }),
+    onSuccess: changed,
   });
 }

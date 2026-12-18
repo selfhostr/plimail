@@ -7,6 +7,7 @@ import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
+import { chatProfileReady } from '../../test/chatProfile.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 /** `chat.me` with other features than the mock's: a small file limit, no GIF provider. */
@@ -139,8 +140,9 @@ describe('reactions', () => {
     const thumbs = chip('👍');
     expect(thumbs.getAttribute('aria-label')).toBe('👍 2');
     expect(thumbs.getAttribute('aria-pressed')).toBe('false');
-    expect(thumbs.title).toBe('2 personnes');
-    expect(chip('😂').title).toBe('Vous et 2 autres');
+    // The tooltip names who reacted; the user is last, said « vous ».
+    expect(thumbs.title).toBe('Julien Favre et Claire Dubois');
+    expect(chip('😂').title).toBe('Théo Rossier, Claire Dubois et vous');
     expect(chip('😂').getAttribute('aria-pressed')).toBe('true');
   });
 
@@ -220,29 +222,40 @@ describe('presence', () => {
     await waitFor(() => expect(within(claire).getByRole('img', { name: 'Absent' })).toBeTruthy());
   });
 
-  it('changes the user’s own status from the foot of the left column', async () => {
+  it('changes the user’s own status from the profile menu of the app bar', async () => {
     const user = userEvent.setup();
     await renderApp('/chat');
-    const button = await screen.findByRole('button', { name: 'Mon statut : En ligne' });
-    expect(button.textContent).toContain('Automatique');
+    await chatProfileReady();
+    const button = await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ });
+    expect(within(button).getByRole('img', { name: 'En ligne', hidden: true })).toBeTruthy();
     await user.click(button);
     const menu = await screen.findByRole('menu');
     const choices = within(menu)
       .getAllByRole('menuitemradio')
       .map((i) => i.textContent);
-    expect(choices).toEqual(['Automatique', 'En ligne', 'Absent', 'Ne pas déranger', 'Hors ligne']);
+    expect(choices).toEqual([
+      'Automatique · En ligne',
+      'En ligne',
+      'Absent',
+      'Ne pas déranger',
+      'Hors ligne',
+    ]);
     await user.click(within(menu).getByRole('menuitemradio', { name: 'Ne pas déranger' }));
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Mon statut : Ne pas déranger' }).textContent).toContain(
-        'Ne pas déranger',
-      ),
+      expect(
+        within(screen.getByRole('button', { name: /^Noé ?Profil et réglages$/ })).getByRole('img', {
+          name: 'Ne pas déranger',
+          hidden: true,
+        }),
+      ).toBeTruthy(),
     );
   });
 
-  it('turns « do not disturb during my events » off and on, on by default', async () => {
+  it('reads « do not disturb during my events » from chat.me, off and on, on by default', async () => {
     const user = userEvent.setup();
     await renderApp('/chat');
-    await user.click(await screen.findByRole('button', { name: /^Mon statut/ }));
+    await chatProfileReady();
+    await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
     const item = await screen.findByRole('menuitemcheckbox', {
       name: 'Ne pas déranger pendant mes événements',
     });
@@ -250,13 +263,28 @@ describe('presence', () => {
     await user.click(item);
     await waitFor(() => expect(item.getAttribute('aria-checked')).toBe('false'));
   });
+
+  it('asks neither chat.presence nor chat.profiles: the member lists carry the status and the photo', async () => {
+    const asked: string[] = [];
+    server.events.on('request:start', ({ request }) => {
+      const path = new URL(request.url).pathname;
+      if (/\/api\/chat\/(presence|profiles)$/.test(path)) asked.push(path);
+    });
+    await renderApp('/chat');
+    const nav = await screen.findByRole('navigation', { name: 'Discussions de l’organisation' });
+    const claire = await within(nav).findByRole('link', { name: /Claire Dubois/ });
+    await waitFor(() => expect(within(claire).getByRole('img', { name: 'Absent' })).toBeTruthy());
+    expect(asked).toEqual([]);
+    server.events.removeAllListeners();
+  });
 });
 
 describe('chat photo', () => {
   it('sends the chosen picture and shows it on the avatar, and only there', async () => {
     const user = userEvent.setup();
     await renderApp('/chat');
-    await user.click(await screen.findByRole('button', { name: /^Mon statut/ }));
+    await chatProfileReady();
+    await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
     await user.click(await screen.findByRole('menuitem', { name: 'Ajouter une photo' }));
     const dialog = await screen.findByRole('dialog', { name: 'Photo de profil' });
     // Saving waits for a picture.
@@ -272,8 +300,8 @@ describe('chat photo', () => {
       timeout: 6000,
     });
     await waitFor(() => expect(document.querySelector('img[src^="/api/chat/photos/"]')).toBeTruthy());
-    // The foot of the column offers to change it and to remove it.
-    await user.click(screen.getByRole('button', { name: /^Mon statut/ }));
+    // The profile menu offers to change it and to remove it.
+    await user.click(screen.getByRole('button', { name: /^Noé ?Profil et réglages$/ }));
     expect(await screen.findByRole('menuitem', { name: 'Changer la photo' })).toBeTruthy();
     await user.click(screen.getByRole('menuitem', { name: 'Retirer la photo' }));
     await waitFor(() => {
@@ -285,7 +313,8 @@ describe('chat photo', () => {
   it('refuses a picture that is not a JPEG or a PNG, before sending it', async () => {
     const user = userEvent.setup();
     await renderApp('/chat');
-    await user.click(await screen.findByRole('button', { name: /^Mon statut/ }));
+    await chatProfileReady();
+    await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
     await user.click(await screen.findByRole('menuitem', { name: 'Ajouter une photo' }));
     const dialog = await screen.findByRole('dialog', { name: 'Photo de profil' });
     fireEvent.change(within(dialog).getByLabelText('Choisir une image', { selector: 'input' }), {

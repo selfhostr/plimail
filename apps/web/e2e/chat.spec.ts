@@ -168,3 +168,75 @@ for (const light of [false, true]) {
     await shot(page, `admin-orgs-${light ? 'light' : 'dark'}`);
   });
 }
+
+const MINE = 'C’est noté, je confirme avant ce soir.';
+
+for (const light of [false, true]) {
+  const theme = light ? 'light' : 'dark';
+
+  test(`v2.1: edit, delete, edited and deleted messages, names in the tooltip (${theme})`, async ({
+    page,
+  }) => {
+    await start(page, { light });
+    await page.goto(`/chat?c=${GENERAL}`);
+    const centre = page.getByRole('region', { name: '#général' });
+    // An edited message by someone else, a deleted one, and the names of who reacted.
+    await expect(centre.getByText('(modifié)')).toBeVisible();
+    await expect(centre.getByText('Message supprimé')).toBeVisible();
+    await expect(centre.getByRole('button', { name: /^😂 3/ })).toHaveAttribute(
+      'title',
+      'Théo Rossier, Claire Dubois et vous',
+    );
+    // Edit in place: Enter saves.
+    const mine = centre.locator('[data-seq]', { hasText: MINE });
+    await mine.hover();
+    await mine.getByRole('button', { name: 'Modifier' }).click();
+    const field = centre.getByRole('textbox', { name: 'Modifier le message' });
+    await expect(field).toBeFocused();
+    await shot(page, `chat-v21-edit-${theme}`);
+    await field.fill('Confirmé pour ce soir.');
+    await field.press('Enter');
+    await expect(centre.locator('[data-seq]', { hasText: 'Confirmé pour ce soir.' })).toContainText(
+      '(modifié)',
+    );
+    // Delete asks first.
+    const edited = centre.locator('[data-seq]', { hasText: 'Confirmé pour ce soir.' });
+    await edited.hover();
+    await edited.getByRole('button', { name: 'Plus' }).click();
+    await page.getByRole('menuitem', { name: 'Supprimer le message' }).click();
+    const dialog = page.getByRole('alertdialog', { name: 'Supprimer ce message ?' });
+    await expect(dialog).toBeVisible();
+    await shot(page, `chat-v21-delete-${theme}`);
+    await dialog.getByRole('button', { name: 'Supprimer' }).click();
+    await expect(centre.getByText('Message supprimé')).toHaveCount(2);
+    await shot(page, `chat-v21-deleted-${theme}`);
+  });
+
+  test(`v2.1: one profile entry in the app bar, with photo and status, on every page (${theme})`, async ({
+    page,
+  }) => {
+    await start(page, { light });
+    for (const path of ['/chat', '/mail']) {
+      await page.goto(path);
+      await expect(page.locator('[data-photo]')).toBeVisible();
+      await expect(page.getByRole('button', { name: /Profil et réglages/ })).toHaveCount(1);
+      // No second « me » at the foot of the Discussions column.
+      await expect(page.getByRole('button', { name: /^Mon statut/ })).toHaveCount(0);
+    }
+    await page.goto('/chat');
+    await expect(page.locator('[data-photo]')).toBeVisible();
+    await page.getByRole('button', { name: /Profil et réglages/ }).click();
+    await expect(page.getByRole('menuitemradio', { name: 'Absent' })).toBeVisible();
+    await shot(page, `chat-v21-profile-menu-${theme}`);
+  });
+
+  test(`v2.1: a search result opens in its place (${theme})`, async ({ page }) => {
+    await start(page, { light });
+    await page.goto(`/chat?c=${SUPPORT}`);
+    await page.getByRole('searchbox', { name: 'Rechercher dans les messages' }).fill('planning');
+    await page.getByRole('button', { name: /valider le planning/ }).click();
+    const centre = page.getByRole('region', { name: '#général' });
+    await expect(centre.getByText('valider le planning')).toBeVisible();
+    await shot(page, `chat-v21-search-${theme}`);
+  });
+}

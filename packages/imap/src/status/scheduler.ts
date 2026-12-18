@@ -508,6 +508,8 @@ export class StatusScheduler {
         }
         if (err instanceof StatusTimeout || lost) {
           result.broken = true;
+          // the folder that hit the lost connection was not read either: it is replayed with the rest
+          if (lost) reached.delete(folder.path);
           break; // closed connection: the rest waits for the next cycle
         }
         continue;

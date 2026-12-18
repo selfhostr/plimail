@@ -452,6 +452,24 @@ describe('StatusScheduler lost connection', () => {
     await t.sched.tick();
     expect(new Set(t.asked)).toEqual(new Set(paths));
   });
+
+  it('replays the folder that met the lost connection, even when it was the last one of the pass', async () => {
+    const paths = ['INBOX', 'A', 'B'];
+    let dead = true;
+    const t = setup(
+      paths.map((p) => mkFolder(p)),
+      () => (dead && t.asked.length === 3 ? lost() : goodAnswer),
+    );
+    t.sched.fullPass('acc');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.asked).toEqual(['INBOX', 'A', 'B']);
+    dead = false;
+    t.asked.length = 0;
+    await vi.advanceTimersByTimeAsync(120_000);
+    await t.sched.tick();
+    expect(t.asked).toContain('B');
+    expect(new Set(t.asked)).toEqual(new Set(paths));
+  });
 });
 
 describe('StatusScheduler on a sync tick (poll-only accounts)', () => {

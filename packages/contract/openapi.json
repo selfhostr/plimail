@@ -18989,16 +18989,6 @@
               }
             }
           },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CodedErrorBody"
-                }
-              }
-            }
-          },
           "404": {
             "description": "Not Found",
             "content": {
@@ -40301,6 +40291,12 @@
               "excerpt",
               "createdAt"
             ]
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -40769,6 +40765,12 @@
             "items": {
               "type": "string"
             }
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [

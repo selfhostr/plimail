@@ -249,7 +249,9 @@ for (const light of [false, true]) {
     await page.goto(`/chat?c=${SUPPORT}`);
     // Web Push is there and nothing was asked yet: the bar offers it.
     const bar = page.getByRole('region', { name: 'Notifications de la messagerie' });
-    await expect(bar.getByText('Recevoir les notifications de la messagerie sur cet ordinateur')).toBeVisible();
+    await expect(
+      bar.getByText('Recevoir les notifications de la messagerie sur cet ordinateur'),
+    ).toBeVisible();
     await expect(bar.getByRole('button', { name: 'Activer' })).toBeVisible();
     await shot(page, `chat-lot4-push-bar-${theme}`);
     // The members carry their job title and status; the author's name opens a card.

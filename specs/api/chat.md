@@ -11,8 +11,9 @@ migrations `0074_chat` and `0077_chat_v2` (new tables only).
   existing Plimail users to it, each as `admin` or `member`. A user belongs to one organisation at most (v1).
   All members of an organisation see each other. There are no invitations, no links between organisations and
   nobody from outside.
-- **Team.** A named group (`support`, `général`, ...) of members of the organisation, created and edited by an
-  organisation admin, who picks its members. One group conversation per team; a team is that conversation.
+- **Team.** A named group (`support`, `général`, ...) of members of the organisation. Any member may create
+  one and pick its members; its creator and the organisation admins may rename it, change its members or delete
+  it. One group conversation per team; a team is that conversation.
 - **Direct message.** A one-to-one conversation between two members of the same organisation, opened by either
   of them ([chat.openDirect](#chatopendirect)). Opening it again returns the same conversation.
 - **Message.** Plain text (up to 4000 characters once trimmed of surrounding blank lines; at least one
@@ -40,8 +41,10 @@ migrations `0074_chat` and `0077_chat_v2` (new tables only).
   and every query is bounded by it. A conversation the caller is not a member of answers the same `404
   chat_not_found` as one that does not exist, whatever its organisation. A user id of another organisation
   (team members, direct message) is `404 chat_not_found` too.
-- Team management needs the `admin` role in the organisation: `403 { "error": "Organisation admin required",
-  "code": "chat_admin_required" }` otherwise. The instance admin routes (`/api/admin/chat/*`) need `is_admin`.
+- Creating a team is open to every member. Renaming a team, changing its members or deleting it needs to be its
+  creator or to have the `admin` role in the organisation: `403 { "error": "Team creator or organisation admin
+  required", "code": "chat_team_manager_required" }` otherwise. Listing every team ([chat.teams](#chatteams))
+  needs the `admin` role: `403 { "error": "Organisation admin required", "code": "chat_admin_required" }`. The instance admin routes (`/api/admin/chat/*`) need `is_admin`.
 - Personal API tokens reach no chat route (none is in the allowlist, specs/api/api-tokens.md), except
   [chat.webhookIngress](#chatwebhookingress), which a token does not authenticate: its URL does.
 - Files, reactions, search and the GIF proxy follow the same rules: every query is bounded by the caller's
@@ -59,9 +62,11 @@ migrations `0074_chat` and `0077_chat_v2` (new tables only).
   `online`: the user holds an open `/ws` socket on this process and does not appear offline
   ([chat-presence.md](chat-presence.md)).
 - `ChatConversation`: `{ id, kind: "team" | "direct", name, peer: ChatMember | null, unread, mentioned,
-  lastMessageAt: ISO | null, lastReadSeq, lastMessage: ChatLastMessage | null }`. `name` is the team's name, or
+  lastMessageAt: ISO | null, lastReadSeq, lastMessage: ChatLastMessage | null, createdBy: uuid | null }`. `name` is the team's name, or
   for a direct message the other member's display name (else username); `peer` is that member (null for a team).
-  `lastMessage` is null while the conversation has no message.
+  `lastMessage` is null while the conversation has no message. `createdBy` is a team's creator (null for a direct
+  message, or once that user is deleted): with `chat.me`'s `role`, it tells a client whether the caller may manage
+  the team.
 - `ChatLastMessage`: `{ seq, authorId: uuid | null, authorName, excerpt, createdAt }`. `authorName` is the
   author's name as stored on the message (a webhook's name for a webhook). `excerpt`: the text on one line
   (white space runs become one space), cut to 140 characters on a grapheme boundary with `…`; a message with no
@@ -81,7 +86,7 @@ migrations `0074_chat` and `0077_chat_v2` (new tables only).
   shows it through the server ([chat.gifMedia](#chatgifmedia)).
 - `ChatGif`: `{ id, title, url, src, previewSrc, width, height }`: a result of [chat.gifSearch](#chatgifsearch).
 - `ChatCard`: `{ title: string | null, status: "ok" | "warn" | "bad" | null, fields: { label, value }[] }`.
-- `ChatTeam`: `{ id, name, memberIds: uuid[] }`.
+- `ChatTeam`: `{ id, name, memberIds: uuid[], createdBy: uuid | null }`.
 - `ChatWebhook`: `{ id, name, createdAt, lastUsedAt: ISO | null, createdBy: string | null }` (the creator's
   display name or username).
 
@@ -115,16 +120,18 @@ its members, by name, whether the admin is in it or not. No message is ever read
 
 ## chat.createTeam
 
-`POST /api/chat/teams`. Organisation admin. Body `{ "name": string (1 to 80 characters, trimmed, a leading `#`
+`POST /api/chat/teams`. Any member of the organisation. Body `{ "name": string (1 to 80 characters, trimmed, a leading `#`
 dropped), "memberIds": uuid[] (0 to 500) }`. Every id must be a member of the organisation (`404
 chat_not_found` otherwise). A team with the same name (case-insensitive) answers `409 { "error": "A team with
-this name already exists", "code": "chat_team_exists" }`.
+this name already exists", "code": "chat_team_exists" }`. A member who is not an organisation admin is always a
+member of the team they create (added when left out); an admin may create a team without being in it. The caller
+is the team's creator (`createdBy`).
 
 201 `{ "team": ChatTeam }`. Each member is sent a `chat` event `conversations`.
 
 ## chat.updateTeam
 
-`PATCH /api/chat/teams/:id`. Organisation admin. Body `{ "name"?: string, "memberIds"?: uuid[] }`, same rules.
+`PATCH /api/chat/teams/:id`. The team's creator or an organisation admin. Body `{ "name"?: string, "memberIds"?: uuid[] }`, same rules.
 `memberIds` replaces the member list: who leaves keeps nothing of the conversation (no history, no unread); who joins sees the
 history, already read.
 
@@ -132,7 +139,7 @@ history, already read.
 
 ## chat.deleteTeam
 
-`DELETE /api/chat/teams/:id`. Organisation admin. Deletes the team, its messages and webhooks. 200
+`DELETE /api/chat/teams/:id`. The team's creator or an organisation admin. Deletes the team, its messages and webhooks. 200
 `{ "ok": true }`; its members get a `conversations` event.
 
 ## chat.openDirect

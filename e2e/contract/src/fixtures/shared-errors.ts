@@ -133,8 +133,6 @@ export const ID_ERRORS: Record<string, IdErrorSetup> = {
   'mailSend.deleteScheduled': { only: 'unknown' },
   'rules.update': { only: 'malformed' },
   'sieve.getScript': { only: 'unknown' },
-  'sieve.saveVacation': { only: 'malformed' },
-  'sieve.saveScript': { only: 'malformed' },
   'sieve.setActive': { only: 'unknown' },
   'signatures.delete': { only: 'unknown' },
 };

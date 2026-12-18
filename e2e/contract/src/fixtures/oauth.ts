@@ -51,7 +51,8 @@ export default defineFixtures({
       expectStatus: 400,
       legacySkip: NEW,
     },
-    // Last: whatever ran before, the backend under test is left without the run's client.
-    { name: 'google', params: { provider: 'google' }, phase: 'last', legacySkip: NEW },
+    // Among the deletes, after every write: the backend under test is left without the run's client. Not in
+    // the last phase, where auth.logout (an earlier domain) has already ended the session.
+    { name: 'google', params: { provider: 'google' }, phase: 'destroy', legacySkip: NEW },
   ],
 });

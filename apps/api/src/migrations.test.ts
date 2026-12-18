@@ -706,6 +706,7 @@ describe('applying to a database in each state', () => {
       'mail_attachment_uploads',
       'mail_autoreply_log',
       'mail_autoreply_settings',
+      'message_embeddings',
       'message_pins',
       'oauth_account_identities',
       'pending_flag_pushes',
@@ -1368,5 +1369,45 @@ describe('0081_body_index_skips', () => {
     expect((await q('SELECT count(*)::int AS n FROM body_index_skips')).rows[0]?.n).toBe(1);
     await q('DELETE FROM email_accounts WHERE id = $1', [account]);
     expect((await q('SELECT count(*)::int AS n FROM body_index_skips')).rows[0]?.n).toBe(0);
+  });
+});
+
+describe('0082_message_embeddings', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('keeps one vector per message, and lets it go with its message or its account', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const user = (await q("INSERT INTO users (username) VALUES ('se') RETURNING id")).rows[0]?.id;
+    const account = (
+      await q(
+        "INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'a', 'se@x.test') RETURNING id",
+        [user],
+      )
+    ).rows[0]?.id;
+    const msg = async (uid: number) =>
+      (
+        await q("INSERT INTO messages (account_id, uid, folder) VALUES ($1, $2, 'INBOX') RETURNING id", [
+          account,
+          uid,
+        ])
+      ).rows[0]?.id;
+    const m1 = await msg(1);
+    const m2 = await msg(2);
+    const put = (id: string) =>
+      q(
+        "INSERT INTO message_embeddings (message_id, account_id, model, dims, vec) VALUES ($1, $2, 'm', 4, '\\x0000803f01020304')",
+        [id, account],
+      );
+    await put(m1);
+    await expect(put(m1)).rejects.toThrow();
+    await put(m2);
+    await applyMigrations(t.db);
+    expect((await q('SELECT count(*)::int AS n FROM message_embeddings')).rows[0]?.n).toBe(2);
+    await q('DELETE FROM messages WHERE id = $1', [m1]);
+    expect((await q('SELECT count(*)::int AS n FROM message_embeddings')).rows[0]?.n).toBe(1);
+    await q('DELETE FROM email_accounts WHERE id = $1', [account]);
+    expect((await q('SELECT count(*)::int AS n FROM message_embeddings')).rows[0]?.n).toBe(0);
   });
 });

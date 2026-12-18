@@ -7,7 +7,7 @@ import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
-import { chatProfileReady } from '../../test/chatProfile.ts';
+import { chatProfileReady, expandStatus } from '../../test/chatProfile.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 /** `chat.me` with other features than the mock's: a small file limit, no GIF provider. */
@@ -230,6 +230,7 @@ describe('presence', () => {
     expect(within(button).getByRole('img', { name: 'En ligne', hidden: true })).toBeTruthy();
     await user.click(button);
     const menu = await screen.findByRole('menu');
+    await expandStatus(user);
     const choices = within(menu)
       .getAllByRole('menuitemradio')
       .map((i) => i.textContent);
@@ -243,10 +244,10 @@ describe('presence', () => {
     await user.click(within(menu).getByRole('menuitemradio', { name: 'Ne pas déranger' }));
     await waitFor(() =>
       expect(
-        within(screen.getByRole('button', { name: /^Noé ?Profil et réglages$/ })).getByRole('img', {
-          name: 'Ne pas déranger',
-          hidden: true,
-        }),
+        within(screen.getByRole('button', { name: /^Noé ?Profil et réglages$/, hidden: true })).getByRole(
+          'img',
+          { name: 'Ne pas déranger', hidden: true },
+        ),
       ).toBeTruthy(),
     );
   });
@@ -256,6 +257,7 @@ describe('presence', () => {
     await renderApp('/chat');
     await chatProfileReady();
     await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
+    await expandStatus(user);
     const item = await screen.findByRole('menuitemcheckbox', {
       name: 'Ne pas déranger pendant mes événements',
     });
@@ -285,7 +287,8 @@ describe('chat photo', () => {
     await renderApp('/chat');
     await chatProfileReady();
     await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Ajouter une photo' }));
+    await user.click(await screen.findByRole('button', { name: 'Modifier la photo' }));
+    await user.click(await screen.findByRole('button', { name: 'Ajouter' }));
     const dialog = await screen.findByRole('dialog', { name: 'Photo de profil' });
     // Saving waits for a picture.
     expect(
@@ -302,8 +305,9 @@ describe('chat photo', () => {
     await waitFor(() => expect(document.querySelector('img[src^="/api/chat/photos/"]')).toBeTruthy());
     // The profile menu offers to change it and to remove it.
     await user.click(screen.getByRole('button', { name: /^Noé ?Profil et réglages$/ }));
-    expect(await screen.findByRole('menuitem', { name: 'Changer la photo' })).toBeTruthy();
-    await user.click(screen.getByRole('menuitem', { name: 'Retirer la photo' }));
+    await user.click(await screen.findByRole('button', { name: 'Modifier la photo' }));
+    expect(await screen.findByRole('button', { name: 'Changer' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Retirer' }));
     await waitFor(() => {
       const mine = [...document.querySelectorAll<HTMLImageElement>('img[src^="/api/chat/photos/"]')];
       expect(mine.some((i) => i.src.includes(fx.me.id))).toBe(false);
@@ -315,7 +319,8 @@ describe('chat photo', () => {
     await renderApp('/chat');
     await chatProfileReady();
     await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Ajouter une photo' }));
+    await user.click(await screen.findByRole('button', { name: 'Modifier la photo' }));
+    await user.click(await screen.findByRole('button', { name: 'Ajouter' }));
     const dialog = await screen.findByRole('dialog', { name: 'Photo de profil' });
     fireEvent.change(within(dialog).getByLabelText('Choisir une image', { selector: 'input' }), {
       target: { files: [new File(['gif'], 'a.gif', { type: 'image/gif' })] },

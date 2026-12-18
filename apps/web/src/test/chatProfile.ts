@@ -1,4 +1,4 @@
-import { waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { expect } from 'vitest';
 
 /** A user in no organisation: the profile menu in the app bar is the plain one (reset after each test). */
@@ -10,6 +10,11 @@ export function noChat() {
  * Waits for the profile menu of a user in an organisation: it is loaded apart from the shell (the plain one stands
  * in), and clicking before it is there would lose the open menu to the swap.
  */
+/** Unfolds the status line of the profile menu (the one entry with `aria-expanded`). */
+export async function expandStatus(user: { click: (el: Element) => Promise<void> }) {
+  await user.click(await screen.findByRole('menuitem', { expanded: false }));
+}
+
 export async function chatProfileReady() {
   await waitFor(() => expect(document.querySelector('[data-photo]')).toBeTruthy());
 }

@@ -226,6 +226,7 @@ for (const light of [false, true]) {
     await page.goto('/chat');
     await expect(page.locator('[data-photo]')).toBeVisible();
     await page.getByRole('button', { name: /Profil et réglages/ }).click();
+    await page.getByRole('menuitem', { expanded: false }).click();
     await expect(page.getByRole('menuitemradio', { name: 'Absent' })).toBeVisible();
     await shot(page, `chat-v21-profile-menu-${theme}`);
   });
@@ -261,7 +262,7 @@ for (const light of [false, true]) {
     await shot(page, `chat-lot4-members-${theme}`);
     await page.getByRole('button', { name: 'Pas maintenant' }).click();
     await page.getByRole('button', { name: /Profil et réglages/ }).click();
-    await page.getByRole('menuitem', { name: 'Modifier le profil' }).click();
+    await page.getByRole('button', { name: 'Définir un statut personnalisé' }).click();
     const dialog = page.getByRole('dialog', { name: 'Modifier le profil' });
     await dialog.getByLabel('Fonction').fill('Gérant de l’atelier');
     await dialog.getByRole('button', { name: 'Emoji : 🏠' }).click();
@@ -273,7 +274,9 @@ for (const light of [false, true]) {
     const me = aside.getByText(/\(vous\)/).locator('xpath=ancestor::li');
     await expect(me.getByText('🏠 Télétravail jusqu’à vendredi')).toBeVisible();
     await page.getByRole('button', { name: /Profil et réglages/ }).click();
-    await expect(page.getByRole('menu').getByText('Gérant de l’atelier')).toBeVisible();
+    await expect(
+      page.getByRole('dialog', { name: /Profil et réglages/ }).getByText('Gérant de l’atelier'),
+    ).toBeVisible();
     await shot(page, `chat-lot4-menu-${theme}`);
     await page.keyboard.press('Escape');
     await page.goto(`/chat?c=${GENERAL}`);

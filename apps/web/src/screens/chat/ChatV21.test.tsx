@@ -8,7 +8,7 @@ import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
-import { chatProfileReady } from '../../test/chatProfile.ts';
+import { chatProfileReady, expandStatus } from '../../test/chatProfile.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 const GENERAL = '00000000-0000-4000-8000-000000007102';
@@ -236,7 +236,9 @@ describe('photos and statuses of the member lists', () => {
     );
     await renderApp('/chat');
     await chatProfileReady();
-    await userEvent.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
+    await expandStatus(user);
     const item = await screen.findByRole('menuitemcheckbox', {
       name: 'Ne pas déranger pendant mes événements',
     });

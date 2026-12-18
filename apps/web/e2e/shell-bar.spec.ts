@@ -50,16 +50,10 @@ const style = (l: Locator, props: string[]) =>
     return Object.fromEntries(ps.map((p) => [p, cs.getPropertyValue(p)]));
   }, props);
 
-const MENU_PROPS = ['border-top-left-radius', 'background-color', 'border-top-color', 'padding-top'];
-const ITEM_PROPS = [
-  'font-size',
-  'font-family',
-  'font-weight',
-  'padding-top',
-  'padding-left',
-  'border-top-left-radius',
-  'gap',
-];
+// The profile menu is laid out as its mockup (34 px rows, a head with the photo): it shares the surface, the type
+// and the radius of the mail menus, not their density.
+const ITEM_PROPS = ['font-size', 'font-family', 'font-weight', 'border-top-left-radius'];
+const SURFACE_PROPS = ['border-top-left-radius', 'background-color', 'border-top-color'];
 
 for (const theme of ['dark', 'light'] as const) {
   test.describe(theme, () => {
@@ -123,7 +117,7 @@ for (const theme of ['dark', 'light'] as const) {
       const mailPopover = page.locator('[data-placement]').first();
       const mailItem = mailMenu.getByRole('menuitem').first();
       const mailStyle = {
-        popover: await style(mailPopover, MENU_PROPS),
+        popover: await style(mailPopover, SURFACE_PROPS),
         item: await style(mailItem, ITEM_PROPS),
       };
       await page.keyboard.press('Escape');
@@ -134,7 +128,7 @@ for (const theme of ['dark', 'light'] as const) {
       await expect(menu).toBeVisible();
       const popover = page.locator('[data-placement]').first();
       const item = menu.getByRole('menuitem', { name: 'Réglages' });
-      expect(await style(popover, MENU_PROPS)).toEqual(mailStyle.popover);
+      expect(await style(popover, SURFACE_PROPS)).toEqual(mailStyle.popover);
       expect(await style(item, ITEM_PROPS)).toEqual(mailStyle.item);
       await page.screenshot({ path: join(outDir, `profile-menu-${theme}.png`) });
       expect(await violations(page)).toEqual([]);

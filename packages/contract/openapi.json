@@ -37325,6 +37325,9 @@
           },
           "problem": {
             "type": "string"
+          },
+          "bodyIndex": {
+            "$ref": "#/components/schemas/BodyIndexProgress"
           }
         },
         "required": [
@@ -39673,6 +39676,42 @@
         },
         "required": [
           "error"
+        ]
+      },
+      "BodyIndexProgress": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "running",
+              "paused",
+              "backoff",
+              "done",
+              "off"
+            ]
+          },
+          "filled": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "skipped": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "state",
+          "filled",
+          "total",
+          "skipped"
         ]
       },
       "CaldavReadOnlyBody": {

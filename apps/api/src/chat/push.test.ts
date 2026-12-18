@@ -1,7 +1,7 @@
 // The chat push rules (specs/api/chat.md#push-notifications): one test per rule, on a fake device table and sender.
 import type { PushDeviceTarget } from '@plimail/push';
 import { describe, expect, it } from 'vitest';
-import { type ChatPushMessage, createChatPusher } from './push.ts';
+import { type ChatPushMessage, chatWebPushBody, createChatPusher } from './push.ts';
 
 const AUTHOR = 'a0000000-0000-4000-8000-000000000001';
 const BOB = 'b0000000-0000-4000-8000-000000000002';
@@ -34,29 +34,68 @@ function setup(opts: {
   dnd?: string[];
   quiet?: string[];
   start?: number;
+  /** Browser subscriptions per user (endpoint names); `web: false` leaves Web Push out. */
+  browsers?: Record<string, string[]> | false;
+  /** No relay: no native app push. */
+  noRelay?: boolean;
+  /** Endpoint names a push service answers with this status. */
+  failing?: Record<string, number>;
 }) {
   let clock = opts.start ?? Date.UTC(2026, 11, 17, 12, 0);
   const bodies: Array<{ userId: string; device: string; json: Record<string, unknown> }> = [];
   const owners = new Map<string, string>();
   for (const [u, list] of Object.entries(opts.devices ?? {})) for (const d of list) owners.set(d.id, u);
   const logs: Array<Record<string, unknown> & { msg: string }> = [];
+  const web: Array<{ userId: string; endpoint: string; json: Record<string, unknown> }> = [];
+  const removed: number[] = [];
+  const subs = new Map<number, { userId: string; endpoint: string }>();
+  let n = 0;
+  for (const [u, list] of Object.entries(opts.browsers || {}))
+    for (const e of list) subs.set(++n, { userId: u, endpoint: e });
   const pusher = createChatPusher({
-    fanout: {
-      devices: {
-        any: async () => true,
-        targets: async (userId) => opts.devices?.[userId] ?? [],
-        removeIds: async () => {},
-        touch: async () => {},
-      },
-      send: async (target, body) => {
-        bodies.push({
-          userId: owners.get((target as PushDeviceTarget).id) ?? '',
-          device: (target as PushDeviceTarget).id,
-          json: JSON.parse(String(body)),
-        });
-      },
-      log: { warn: () => {}, error: () => {} },
-    },
+    ...(opts.browsers === false
+      ? {}
+      : {
+          web: {
+            store: {
+              list: async (userId: string) =>
+                [...subs]
+                  .filter(([id, s]) => s.userId === userId && !removed.includes(id))
+                  .map(([id, s]) => ({ id, endpoint: s.endpoint, p256dh: 'k', auth: 'a' })),
+              removeIds: async (ids: number[]) => void removed.push(...ids),
+            } as never,
+            send: async (target, body) => {
+              const status = opts.failing?.[target.endpoint];
+              if (status) throw Object.assign(new Error('push service'), { statusCode: status });
+              const owner = [...subs.values()].find((s) => s.endpoint === target.endpoint);
+              web.push({
+                userId: owner?.userId ?? '',
+                endpoint: target.endpoint,
+                json: JSON.parse(String(body)),
+              });
+            },
+          },
+        }),
+    ...(opts.noRelay
+      ? {}
+      : {
+          fanout: {
+            devices: {
+              any: async () => true,
+              targets: async (userId) => opts.devices?.[userId] ?? [],
+              removeIds: async () => {},
+              touch: async () => {},
+            },
+            send: async (target, body) => {
+              bodies.push({
+                userId: owners.get((target as PushDeviceTarget).id) ?? '',
+                device: (target as PushDeviceTarget).id,
+                json: JSON.parse(String(body)),
+              });
+            },
+            log: { warn: () => {}, error: () => {} },
+          },
+        }),
     log: {
       info: ((o: object, m: string) => void logs.push({ ...o, msg: m })) as never,
       warn: () => {},
@@ -75,7 +114,7 @@ function setup(opts: {
     now: () => clock,
     env: {},
   });
-  return { pusher, bodies, logs, tick: (ms: number) => (clock += ms) };
+  return { pusher, bodies, web, removed, logs, tick: (ms: number) => (clock += ms) };
 }
 
 const msg = (over: Partial<ChatPushMessage> = {}): ChatPushMessage => ({
@@ -161,7 +200,8 @@ describe('chat push', () => {
       [CAROL, 'active'],
     ]);
     for (const l of lines) {
-      expect(Object.keys(l).sort()).toEqual(['conversationId', 'messageId', 'msg', 'outcome', 'userId']);
+      const keys = ['conversationId', 'messageId', 'msg', 'outcome', 'userId'];
+      expect(Object.keys(l).sort()).toEqual(l.outcome === 'sent' ? [...keys, 'apps', 'web'].sort() : keys);
     }
     expect(JSON.stringify(s.logs)).not.toMatch(/disk is full|Ann|support/);
   });
@@ -207,5 +247,79 @@ describe('chat push', () => {
       env: { PUSH_DISABLED: 'true' },
     });
     expect((await off.notify(msg(), [BOB])).size).toBe(0);
+  });
+
+  describe('to browsers (Web Push)', () => {
+    it('goes to every browser of the member, in the shape of the mail push, without messageId', async () => {
+      const s = setup({
+        devices: { [BOB]: [device('d-b')] },
+        browsers: { [BOB]: ['w1', 'w2'], [CAROL]: ['w3'] },
+      });
+      const out = await s.pusher.notify(msg({ mentions: [BOB] }), [AUTHOR, BOB]);
+      expect(out.get(BOB)).toBe('sent');
+      expect(s.web.map((w) => w.endpoint)).toEqual(['w1', 'w2']);
+      expect(s.web[0]?.json).toEqual({
+        kind: 'chat_message',
+        title: 'support',
+        body: 'Ann: the disk is full',
+        icon: '/icon-512.png',
+        badge: '/badge-96.png',
+        url: '/chat?c=d0000000-0000-4000-8000-000000000004',
+        key: 'chat:d0000000-0000-4000-8000-000000000004',
+        conversationId: 'd0000000-0000-4000-8000-000000000004',
+        chatMessageId: 'e0000000-0000-4000-8000-000000000005',
+        mention: true,
+      });
+      expect(s.bodies).toHaveLength(1);
+      expect(s.logs.find((l) => l.userId === BOB)).toMatchObject({ outcome: 'sent', apps: 1, web: 2 });
+    });
+
+    it('a direct message is titled with its author; a message without text says the author', () => {
+      expect(JSON.parse(chatWebPushBody(msg({ kind: 'direct', teamName: null }), BOB))).toMatchObject({
+        title: 'Ann',
+        body: 'the disk is full',
+      });
+      expect(JSON.parse(chatWebPushBody(msg({ excerpt: '' }), BOB)).body).toBe('Ann');
+    });
+
+    it('keeps the long names and texts within their bytes', () => {
+      const body = chatWebPushBody(msg({ teamName: 'é'.repeat(500), excerpt: 'x'.repeat(5000) }), BOB);
+      expect(Buffer.byteLength(body)).toBeLessThan(1200);
+    });
+
+    it('under the same rules: not when active, nor in the conversation on screen, nor in DND or quiet hours', async () => {
+      const s = setup({
+        browsers: { [BOB]: ['wb'], [CAROL]: ['wc'], [AUTHOR]: ['wa'] },
+        attention: { [BOB]: 'active', [CAROL]: 'foreground' },
+        dnd: [AUTHOR],
+        quiet: [BOB],
+      });
+      const out = await s.pusher.notify(msg({ authorId: null }), [AUTHOR, BOB, CAROL]);
+      expect([out.get(AUTHOR), out.get(BOB), out.get(CAROL)]).toEqual(['dnd', 'active', 'foreground']);
+      expect(s.web).toEqual([]);
+    });
+
+    it('a background tab does not silence the browser push either, and the 10 s window is shared', async () => {
+      const s = setup({ browsers: { [BOB]: ['wb'] }, devices: { [BOB]: [device('d-b')] } });
+      expect((await s.pusher.notify(msg(), [BOB])).get(BOB)).toBe('sent');
+      expect((await s.pusher.notify(msg(), [BOB])).get(BOB)).toBe('coalesced');
+      expect(s.web).toHaveLength(1);
+      expect(s.bodies).toHaveLength(1);
+    });
+
+    it('without a relay the browsers still get it; with neither it is none', async () => {
+      const s = setup({ noRelay: true, browsers: { [BOB]: ['wb'] } });
+      expect((await s.pusher.notify(msg(), [BOB, CAROL])).get(BOB)).toBe('sent');
+      expect(s.web.map((w) => w.userId)).toEqual([BOB]);
+      const none = setup({ noRelay: true, browsers: false });
+      expect((await none.pusher.notify(msg(), [BOB])).get(BOB)).toBe('none');
+    });
+
+    it('removes an expired subscription (410), keeps one that failed otherwise', async () => {
+      const s = setup({ browsers: { [BOB]: ['gone', 'busy', 'ok'] }, failing: { gone: 410, busy: 503 } });
+      expect((await s.pusher.notify(msg(), [BOB])).get(BOB)).toBe('sent');
+      expect(s.removed).toEqual([1]);
+      expect(s.web.map((w) => w.endpoint)).toEqual(['ok']);
+    });
   });
 });

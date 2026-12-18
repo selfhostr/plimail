@@ -239,4 +239,44 @@ for (const light of [false, true]) {
     await expect(centre.getByText('valider le planning')).toBeVisible();
     await shot(page, `chat-v21-search-${theme}`);
   });
+
+  test(`lot 4: the « Activer » bar, the profile dialog and what it shows (${theme})`, async ({ page }) => {
+    await start(page, { light });
+    // A headless Chrome says « denied » without asking; a browser nobody asked yet says « default ».
+    await page.addInitScript(() => {
+      Object.defineProperty(Notification, 'permission', { get: () => 'default' });
+    });
+    await page.goto(`/chat?c=${SUPPORT}`);
+    // Web Push is there and nothing was asked yet: the bar offers it.
+    const bar = page.getByRole('region', { name: 'Notifications de la messagerie' });
+    await expect(bar.getByText('Recevoir les notifications de la messagerie sur cet ordinateur')).toBeVisible();
+    await expect(bar.getByRole('button', { name: 'Activer' })).toBeVisible();
+    await shot(page, `chat-lot4-push-bar-${theme}`);
+    // The members carry their job title and status; the author's name opens a card.
+    const aside = page.getByRole('complementary', { name: 'Détails de la discussion' });
+    await expect(aside.getByText('🏖️ En vacances')).toBeVisible();
+    await expect(aside.getByText('Gérant')).toBeVisible();
+    await shot(page, `chat-lot4-members-${theme}`);
+    await page.getByRole('button', { name: 'Pas maintenant' }).click();
+    await page.getByRole('button', { name: /Profil et réglages/ }).click();
+    await page.getByRole('menuitem', { name: 'Modifier le profil' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Modifier le profil' });
+    await dialog.getByLabel('Fonction').fill('Gérant de l’atelier');
+    await dialog.getByRole('button', { name: 'Emoji : 🏠' }).click();
+    await dialog.getByLabel('Texte du statut').fill('Télétravail jusqu’à vendredi');
+    await dialog.getByLabel('Effacer le statut').selectOption({ label: 'Cette semaine' });
+    await shot(page, `chat-lot4-profile-${theme}`);
+    await dialog.getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(dialog).toHaveCount(0);
+    const me = aside.getByText(/\(vous\)/).locator('xpath=ancestor::li');
+    await expect(me.getByText('🏠 Télétravail jusqu’à vendredi')).toBeVisible();
+    await page.getByRole('button', { name: /Profil et réglages/ }).click();
+    await expect(page.getByRole('menu').getByText('Gérant de l’atelier')).toBeVisible();
+    await shot(page, `chat-lot4-menu-${theme}`);
+    await page.keyboard.press('Escape');
+    await page.goto(`/chat?c=${GENERAL}`);
+    await page.getByRole('button', { name: 'Théo Rossier' }).first().click();
+    await expect(page.getByRole('dialog', { name: 'Théo Rossier' }).getByText('Gérant')).toBeVisible();
+    await shot(page, `chat-lot4-card-${theme}`);
+  });
 }

@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -76,6 +77,18 @@ class ProfileScreenTest {
 
     private fun entry(state: MyProfileState, onOpen: () -> Unit = {}) =
         ProfileEntry("Mon profil", onOpen) { size -> MyAvatar(state, size) }
+
+    /** The status dot at every size the app draws an avatar (30 header, 44 list, 64, 104 Profil): whole, over the corner. */
+    @Test
+    fun statusDotIsWholeAtEverySize() = shot("avatar_sizes") {
+        androidx.compose.foundation.layout.Row(
+            Modifier.padding(24.dp),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(20.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.Bottom,
+        ) {
+            listOf(30, 44, 64, 104).forEach { ChatAvatar("N", size = it, status = ChatStatus.Online) }
+        }
+    }
 
     @Test
     fun profileScreen() = shot("screen") { ProfileScreen(me, "0.1.20", object : ProfileActions {}) }

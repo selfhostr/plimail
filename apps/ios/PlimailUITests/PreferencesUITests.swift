@@ -164,10 +164,17 @@ final class PreferencesUITests: XCTestCase {
     func testSwipingOneMailArchivesOnlyThatMail() throws {
         let app = launchSignedIn()
         let title = app.staticTexts["Budget du projet Lac"]
+        sleep(2)  // the list is still settling after the sign-in
         reveal(title, in: app)
-        title.swipeLeft()
+        // The whole row, not its title: the cell that holds it.
+        let row = app.cells.containing(.staticText, identifier: "Budget du projet Lac").firstMatch
+        XCTAssertTrue(row.exists, "the row is a cell")
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).press(
+            forDuration: 0.1, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)),
+            withVelocity: .slow, thenHoldForDuration: 0.5)
         let archive = app.buttons["Archiver"]
-        XCTAssertTrue(archive.waitForExistence(timeout: 5), "the swipe shows Archiver")
+        if !archive.waitForExistence(timeout: 5) { print("HIERARCHY", app.debugDescription) }
+        XCTAssertTrue(archive.exists, "the swipe shows Archiver")
         screenshot("balayage-un-mail")
         archive.tap()
         XCTAssertTrue(

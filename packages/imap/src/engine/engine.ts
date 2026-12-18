@@ -56,6 +56,9 @@ import {
 } from '../actions/index.ts';
 import { type ActionLogger, fetchIdentities, groupBy, hasCapability, KeyedMutex } from '../actions/types.ts';
 import {
+  BodyIndexer,
+  type BodyIndexProgress,
+  type BodyIndexTuning,
   type BodyService,
   BodyUidValidityError,
   backfillBodies,
@@ -219,6 +222,11 @@ export type ImapMailEngineDeps = {
   prefetchBodies?: boolean;
   /** Slowly store the bodies that are missing (PLIMAIL_BODY_BACKFILL=1). Default false. */
   bodyBackfill?: boolean;
+  /**
+   * The background body indexer (body/indexer.ts), with its pace and size cap; off when absent (the
+   * tests). The production engine turns it on unless PLIMAIL_BODY_INDEX=0. It replaces bodyBackfill.
+   */
+  bodyIndex?: BodyIndexTuning;
   /** Test seams of the snippet indexer's scheduling. */
   snippets?: Partial<Pick<SnippetSchedulerDeps, 'index' | 'backlog' | 'now' | 'sweepMs'>>;
   /** Sends the forwards of inbox rules. Without it a forward rule fails, and its message stays in INBOX. */
@@ -306,6 +314,9 @@ export class ImapMailEngine implements MailEngine {
   private readonly prefetchBodies: boolean;
   private readonly bodyBackfill: boolean;
   private readonly backfilling = new Map<string, AbortController>();
+  private readonly bodyIndexer: BodyIndexer | null;
+  /** Syncs of each account under way (ticks, folder syncs): the body indexer waits for them. */
+  private readonly syncing = new Map<string, number>();
   private readonly ruleForwarder: RuleForwarder | undefined;
   private readonly onRuleProblem: ((problem: RuleProblem) => void) | undefined;
   private readonly onNewMessages: NewMessagesHook | undefined;
@@ -407,6 +418,17 @@ export class ImapMailEngine implements MailEngine {
         withBackgroundFreshClient: guard((id, fn) => this.conn.withFreshLogin(id, fn, { background: true })),
         log: this.log,
       });
+    this.bodyIndexer = deps.bodyIndex
+      ? new BodyIndexer({
+          db: this.db,
+          bodies: this.bodies,
+          withClient: guard((id, fn) => this.conn.withClient(id, fn, { background: true })),
+          log: this.log,
+          cooldownUntil: (id) => this.conn.health(id).cooldownUntil,
+          syncBusy: (id) => (this.syncing.get(id) ?? 0) > 0 || this.reindexes.has(id),
+          tuning: deps.bodyIndex,
+        })
+      : null;
     this.snippets = new SnippetScheduler({
       db: this.db,
       log: this.log,
@@ -512,6 +534,7 @@ export class ImapMailEngine implements MailEngine {
     // false: the connect failed or is backing off; the error is already shown and the health check retries
     await this.conn.start(accountId);
     this.snippets.start(accountId);
+    this.startBodyIndex(accountId);
     this.kickBodyBackfill(accountId);
   }
 
@@ -531,7 +554,7 @@ export class ImapMailEngine implements MailEngine {
     this.markQueue.forget(accountId);
     this.staleness.forget(accountId);
     this.scheduler.forget(accountId);
-    return this.snippets.stop(accountId);
+    return Promise.all([this.snippets.stop(accountId), this.bodyIndexer?.stop(accountId)]).then(() => {});
   }
 
   /** Stops every account and background job; the engine can be dropped afterwards. */
@@ -544,6 +567,7 @@ export class ImapMailEngine implements MailEngine {
     await this.staleness.stop();
     await this.scheduler.stop();
     await this.snippets.stopAll();
+    await this.bodyIndexer?.stopAll();
     // A sync under way (an IDLE tick for new mail) still writes its rows, previews, inbox rules and contacts:
     // closing its connection and then the pool under it loses that work until the next sync, and the rules
     // never run on those rows. It gets a bounded time to end first.
@@ -1345,7 +1369,7 @@ export class ImapMailEngine implements MailEngine {
 
   private async guardedTick(t: Parameters<TickHandler>[0]): Promise<void> {
     try {
-      await this.runTick(t);
+      await this.whileSyncing(t.accountId, () => this.runTick(t));
     } catch (err) {
       // The account row went while the tick ran (the API deletes it, then stops the account): a quiet stop.
       if (await this.accountGone(t.accountId)) {
@@ -1438,7 +1462,9 @@ export class ImapMailEngine implements MailEngine {
     const options = { ...this.folderOptions(accountId), ...extra };
     if (folder === 'INBOX')
       options.screenNewMail = (ids) => this.applyRules(deps.rulesWithClient, accountId, ids);
-    const result = await this.sync.syncFolder(deps, accountId, folder, options);
+    const result = await this.whileSyncing(accountId, () =>
+      this.sync.syncFolder(deps, accountId, folder, options),
+    );
     if (this.started.has(accountId)) this.incomplete.note(accountId, folder, result);
     // rule 20: a poll-only account warms no bodies, it would open pool connections past its budget
     if (folder === 'INBOX' && result.inserted > 0 && !this.pollOnly(accountId)) this.prefetch(accountId);
@@ -1582,6 +1608,39 @@ export class ImapMailEngine implements MailEngine {
     void this.track(this.sync.syncFolderList(this.deps, accountId));
   }
 
+  /** Runs `fn` counted as a sync of the account (the body indexer waits while one runs). */
+  private async whileSyncing<T>(accountId: string, fn: () => Promise<T>): Promise<T> {
+    this.syncing.set(accountId, (this.syncing.get(accountId) ?? 0) + 1);
+    try {
+      return await fn();
+    } finally {
+      const n = (this.syncing.get(accountId) ?? 1) - 1;
+      if (n > 0) this.syncing.set(accountId, n);
+      else this.syncing.delete(accountId);
+    }
+  }
+
+  /**
+   * The background body indexer of the account, when the engine has one. A poll-only account is left out:
+   * each fetch there would be a login of its own, past the account's connection budget.
+   */
+  private startBodyIndex(accountId: string): void {
+    if (this.closing || !this.bodyIndexer || !this.started.has(accountId)) return;
+    if (this.pollOnly(accountId)) {
+      this.log.info({ accountId }, 'body index skipped: the account is poll-only');
+      return;
+    }
+    this.bodyIndexer.start(accountId);
+  }
+
+  /**
+   * Progress of the account's background body indexer (not in MailEngine: /api/health reads it when the
+   * engine has it). Undefined when the indexer is off or does not run for the account.
+   */
+  bodyIndexProgress(accountId: string): BodyIndexProgress | undefined {
+    return this.bodyIndexer?.progress(accountId);
+  }
+
   private kickSnippets(accountId: string): void {
     if (this.started.has(accountId)) void this.snippets.kick(accountId);
   }
@@ -1601,7 +1660,8 @@ export class ImapMailEngine implements MailEngine {
    * couple of seconds. A poll-only account is left out: each fetch there would be a login of its own.
    */
   private kickBodyBackfill(accountId: string): void {
-    if (this.closing || !this.bodyBackfill || this.backfilling.has(accountId)) return;
+    // the body indexer does the same work, paced and resumable: the two never run side by side
+    if (this.closing || !this.bodyBackfill || this.bodyIndexer || this.backfilling.has(accountId)) return;
     if (this.pollOnly(accountId)) {
       this.log.warn({ accountId }, 'body backfill skipped: the account is poll-only');
       return;

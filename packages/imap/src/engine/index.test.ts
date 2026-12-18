@@ -1,7 +1,7 @@
 import type { Database } from '@plimail/core';
 import { describe, expect, it, vi } from 'vitest';
 import type { ConnectionManagerOptions } from '../conn/manager.ts';
-import { createMailEngine } from './index.ts';
+import { bodyIndexOption, createMailEngine } from './index.ts';
 
 const managerOptions: ConnectionManagerOptions[] = [];
 vi.mock('../conn/manager.ts', async (importOriginal) => {
@@ -101,5 +101,28 @@ describe('IMAP_SYNC_INTERVAL_FLOOR_SECONDS', () => {
     // no floor, or one below the probe's own 180 s: the probe keeps its pace
     expect(await intervals({})).toEqual([180_000]);
     expect(await intervals({ IMAP_SYNC_INTERVAL_FLOOR_SECONDS: '60' })).toEqual([180_000]);
+  });
+});
+
+describe('bodyIndexOption', () => {
+  it('is on by default with the default pace and size cap', () => {
+    expect(bodyIndexOption({})).toEqual({ bodyIndex: { paceMs: 2000, maxBytes: 2 * 1024 * 1024 } });
+  });
+
+  it('is off for 0, false, no or off', () => {
+    for (const v of ['0', 'false', 'No', ' off '])
+      expect(bodyIndexOption({ PLIMAIL_BODY_INDEX: v })).toEqual({});
+  });
+
+  it('reads the pace and the cap, keeps a floor, and ignores a value that is not a whole number', () => {
+    expect(
+      bodyIndexOption({ PLIMAIL_BODY_INDEX_PACE_MS: '500', PLIMAIL_BODY_INDEX_MAX_BYTES: '1048576' }),
+    ).toEqual({ bodyIndex: { paceMs: 500, maxBytes: 1048576 } });
+    expect(bodyIndexOption({ PLIMAIL_BODY_INDEX_PACE_MS: '5', PLIMAIL_BODY_INDEX_MAX_BYTES: '10' })).toEqual({
+      bodyIndex: { paceMs: 200, maxBytes: 65536 },
+    });
+    expect(
+      bodyIndexOption({ PLIMAIL_BODY_INDEX_PACE_MS: 'fast', PLIMAIL_BODY_INDEX_MAX_BYTES: '1.5' }),
+    ).toEqual({ bodyIndex: { paceMs: 2000, maxBytes: 2 * 1024 * 1024 } });
   });
 });

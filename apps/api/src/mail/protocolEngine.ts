@@ -103,7 +103,7 @@ const EXTRAS_BY_ACCOUNT = [
 const EXTRAS_BY_REFS = ['copy', 'setKeywords', 'setFlagsReport'] as const;
 const EXTRAS_BY_REF = ['readPartWindow'] as const;
 /** Synchronous, account first; an unsupported account reads null. */
-const SYNC_EXTRAS = ['statusCadence'] as const;
+const SYNC_EXTRAS = ['statusCadence', 'bodyIndexProgress'] as const;
 
 /** The JMAP engine: MailEngine plus the extras it has. */
 export type JmapEngineLike = MailEngine & Partial<Record<ForwardedExtra, unknown>>;

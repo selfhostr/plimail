@@ -24,6 +24,14 @@ const run = (health: Parameters<typeof aggregateHealth>[0][number]['health']) =>
   aggregateHealth([{ accountId: 'a', health }], NOW, START);
 
 describe('aggregateHealth', () => {
+  it('carries the body indexer progress, which never makes the account degraded', () => {
+    const bodyIndex = { state: 'backoff' as const, filled: 1, total: 9, skipped: 0 };
+    const out = aggregateHealth([{ accountId: 'a', health: good, bodyIndex }], NOW, START);
+    expect(out.status).toBe('ok');
+    expect(out.accounts[0]?.bodyIndex).toEqual(bodyIndex);
+    expect(run(good).accounts[0]).not.toHaveProperty('bodyIndex');
+  });
+
   it('is ok with no account and with a healthy one', () => {
     expect(aggregateHealth([], NOW, START)).toEqual({ status: 'ok', accounts: [] });
     expect(run(good).status).toBe('ok');

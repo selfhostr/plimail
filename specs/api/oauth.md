@@ -240,7 +240,7 @@ Source: `backend/src/routes/integrations.js` l. 130-160 (shape).
 `GET /api/integrations`. Admin (`403 { "error": "Admin access required" }` otherwise).
 
 `200` `{ "google": Client, "microsoft": Client & { "tenantId": string } }`, `Client` =
-`{ "clientId": string | null, "secretSet": bool, "source": "settings" | "environment" | "none", "configured":
+`{ "clientId": string | null, "secretSet": bool, "source": "settings" | "environment" | "builtin" | "none", "configured":
 bool, "redirectUri": string | null, "scopes": string[] }`. The client as used now (`source` says where it comes
 from); the secret is never sent, only `secretSet`. `configured` is what `integrations.status` says;
 `redirectUri` the one to register at the provider, null when APP_URL cannot carry a sign-in; `scopes` what the

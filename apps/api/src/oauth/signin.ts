@@ -55,7 +55,10 @@ export type SignInClient = {
   clientSecret?: string;
   /** Microsoft only. */
   tenantId?: string;
+  /** What the provider redirects to: the instance's own callback, or the relay's for a built-in app. */
   redirectUri: string;
+  /** A built-in app: the relay to register the flow with, and the origin it sends the browser back to. */
+  relay?: { url: string; origin: string };
 };
 
 export type SignInConfig = Partial<Record<Provider, SignInClient>>;
@@ -79,27 +82,36 @@ export function signInOrigin(appUrl: string | null | undefined): string | null {
 }
 
 /** Which sign-ins are offered: a provider needs its client (Google: and its secret) and a usable APP_URL. */
-export function signInConfig(clients: OAuthClients, appUrl: string | null | undefined): SignInConfig {
+export function signInConfig(
+  clients: OAuthClients,
+  appUrl: string | null | undefined,
+  /** Origin of the relay the built-in apps sign in through; null: they are not offered. */
+  relayUrl: string | null = null,
+): SignInConfig {
   const origin = signInOrigin(appUrl);
   if (!origin) return {};
   const out: SignInConfig = {};
+  // A built-in app redirects to the relay, which sends the browser back to this origin.
+  const where = (provider: Provider, builtin: boolean) =>
+    builtin
+      ? relayUrl
+        ? { redirectUri: `${relayUrl}/oauth/${provider}/callback`, relay: { url: relayUrl, origin } }
+        : null
+      : { redirectUri: `${origin}/oauth/${provider}/callback` };
   const g = clients.google;
-  if (g.clientId && g.clientSecret) {
-    out.google = {
-      provider: 'google',
-      clientId: g.clientId,
-      clientSecret: g.clientSecret,
-      redirectUri: `${origin}/oauth/google/callback`,
-    };
+  const gw = where('google', g.builtin === true);
+  if (g.clientId && g.clientSecret && gw) {
+    out.google = { provider: 'google', clientId: g.clientId, clientSecret: g.clientSecret, ...gw };
   }
   const m = clients.microsoft;
-  if (m.clientId && TENANT_RE.test(m.tenantId)) {
+  const mw = where('microsoft', m.builtin === true);
+  if (m.clientId && TENANT_RE.test(m.tenantId) && mw) {
     out.microsoft = {
       provider: 'microsoft',
       clientId: m.clientId,
       ...(m.clientSecret ? { clientSecret: m.clientSecret } : {}),
       tenantId: m.tenantId,
-      redirectUri: `${origin}/oauth/microsoft/callback`,
+      ...mw,
     };
   }
   return out;

@@ -180,6 +180,8 @@ export function registerOAuthRoutes(api: Api): void {
         loginHint = owned.email_address;
       }
       const secrets = newFlowSecrets();
+      // A built-in app comes back through the relay: it must know where, before the browser leaves.
+      if (client.relay && !(await deps.oauth.registerState(client, secrets.state))) return fail('provider');
       const t = now();
       const flows = flowsOf(session, t);
       const kept = Object.entries(flows)

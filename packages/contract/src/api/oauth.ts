@@ -31,7 +31,7 @@ export const IntegrationsStatus = z.object({
 });
 
 /** Where a provider's client comes from: the admin page, the environment (`GOOGLE_CLIENT_ID`...), or nowhere. */
-export const OAuthClientSource = z.enum(['settings', 'environment', 'none']);
+export const OAuthClientSource = z.enum(['settings', 'environment', 'builtin', 'none']);
 
 /** One provider on the admin page. The secret itself is never sent back: only whether one is stored. */
 export const OAuthClientSettings = z.object({

@@ -9,6 +9,7 @@
 import type { Database, Logger } from '@plimail/core';
 import { encrypt } from '@plimail/core';
 import { sql } from 'kysely';
+import { BUILTIN_APPS, type BuiltinApps, isShipped, relayUrlFromEnv } from './builtin.ts';
 import {
   GOOGLE_SCOPE,
   MICROSOFT_SIGNIN_SCOPE,
@@ -27,7 +28,7 @@ import {
   TENANT_RE,
 } from './tokens.ts';
 
-export type OAuthClientSource = 'settings' | 'environment' | 'none';
+export type OAuthClientSource = 'settings' | 'environment' | 'builtin' | 'none';
 
 export type OAuthClientView = {
   clientId: string | null;
@@ -78,21 +79,46 @@ export function createOAuthSettings(opts: {
   encryptionKey: string;
   appUrl: string | null | undefined;
   log: Pick<Logger, 'info' | 'warn' | 'error'>;
+  /** The apps of the release; tests pass their own. */
+  builtin?: BuiltinApps;
 }): OAuthSettings {
   const { db, encryptionKey: key, log } = opts;
   const fromEnv = oauthClientsFromEnv(opts.env);
-  const clients: OAuthClients = mergeOAuthClients(fromEnv, {});
+  const relayUrl = relayUrlFromEnv(opts.env.OAUTH_RELAY_URL);
+  const builtin = opts.builtin ?? BUILTIN_APPS;
+  // A provider with no client of its own (saved or in the environment, even half set) uses the built-in app,
+  // when the release ships one and a relay is set. The refresh uses the same client as the sign-in.
+  const withBuiltin = (c: OAuthClients): OAuthClients => {
+    if (!relayUrl) return c;
+    const g = builtin.google;
+    const m = builtin.microsoft;
+    return {
+      google:
+        !c.google.clientId && isShipped(g, 'google')
+          ? {
+              clientId: g.clientId,
+              ...(g.clientSecret ? { clientSecret: g.clientSecret } : {}),
+              builtin: true,
+            }
+          : c.google,
+      microsoft:
+        !c.microsoft.clientId && isShipped(m, 'microsoft')
+          ? { clientId: m.clientId, tenantId: 'common', builtin: true }
+          : c.microsoft,
+    };
+  };
+  const clients: OAuthClients = withBuiltin(mergeOAuthClients(fromEnv, {}));
   let saved: SavedOAuthClients = {};
-  let offered: SignInConfig = signInConfig(clients, opts.appUrl);
+  let offered: SignInConfig = signInConfig(clients, opts.appUrl, relayUrl);
   // Saves one at a time: each reads the row it may keep the secret of, then the clients again.
   let chain: Promise<unknown> = Promise.resolve();
 
   function apply(next: SavedOAuthClients) {
     saved = next;
-    const merged = mergeOAuthClients(fromEnv, next);
+    const merged = withBuiltin(mergeOAuthClients(fromEnv, next));
     clients.google = merged.google;
     clients.microsoft = merged.microsoft;
-    offered = signInConfig(clients, opts.appUrl);
+    offered = signInConfig(clients, opts.appUrl, relayUrl);
   }
 
   const reload = async () => apply(await readSavedOAuthClients(db, key, log));
@@ -101,13 +127,24 @@ export function createOAuthSettings(opts: {
     const origin = signInOrigin(opts.appUrl);
     const one = (p: Provider): OAuthClientView => {
       const c = clients[p];
-      const source: OAuthClientSource = saved[p] ? 'settings' : c.clientId ? 'environment' : 'none';
+      const source: OAuthClientSource = saved[p]
+        ? 'settings'
+        : c.builtin
+          ? 'builtin'
+          : c.clientId
+            ? 'environment'
+            : 'none';
       return {
         clientId: c.clientId ?? null,
-        secretSet: Boolean(c.clientSecret),
+        // A built-in app's secret is the release's, not one an admin stored.
+        secretSet: Boolean(c.clientSecret) && !c.builtin,
         source,
         configured: Boolean(offered[p]),
-        redirectUri: origin ? `${origin}/oauth/${p}/callback` : null,
+        redirectUri: c.builtin
+          ? (offered[p]?.redirectUri ?? null)
+          : origin
+            ? `${origin}/oauth/${p}/callback`
+            : null,
         scopes: [...SCOPES[p]],
       };
     };

@@ -196,13 +196,16 @@ public struct AutoReply: Sendable, Hashable {
     public init() {}
 }
 
-private struct APIFailure: Decodable { var error: String? }
+private struct APIFailure: Decodable {
+    var error: String?
+    var code: String?
+}
 
 extension PlimailClient {
     /// One JSON call with the credential; returns the body of a 2xx, throws the server's message otherwise.
     func manageCall(
         _ method: String, _ path: [String], query: [URLQueryItem] = [], body: (any Encodable & Sendable)? = nil,
-        raw: RawBody? = nil, accept: String = "application/json"
+        raw: RawBody? = nil, accept: String = "application/json", coded: Bool = false
     ) async throws -> Data {
         try await signedIn {
             guard let credential = store.load() else { throw PlimailError.unauthorized(nil) }
@@ -243,8 +246,10 @@ extension PlimailClient {
             case 200..<300: return data
             case 401: throw PlimailError.unauthorized((try? JSONDecoder().decode(APIFailure.self, from: data))?.error)
             default:
-                let message = (try? JSONDecoder().decode(APIFailure.self, from: data))?.error
-                throw PlimailError.rejected("status\(http.statusCode)", message: message)
+                let failure = try? JSONDecoder().decode(APIFailure.self, from: data)
+                // The chat's calls read the server's `code` (`chat_status_too_long`...) to say what went wrong.
+                if coded { throw ChatAPIError(status: http.statusCode, code: failure?.code, message: failure?.error) }
+                throw PlimailError.rejected("status\(http.statusCode)", message: failure?.error)
             }
         }
     }

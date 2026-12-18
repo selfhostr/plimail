@@ -57,19 +57,70 @@ public struct ChatFeatures: Codable, Equatable, Sendable {
     }
 }
 
+/// A custom status: an emoji and a short text, until `expiresAt` (nil: until changed). The server stops sending it once
+/// it has ended, but says nothing when that happens, so a client hides it itself (`shown(at:)`).
+public struct ChatCustomStatus: Codable, Equatable, Sendable {
+    /// The longest text the server takes, in characters.
+    public static let textLimit = 100
+
+    /// Empty for an emoji alone.
+    public var text: String
+    public var emoji: String?
+    public var expiresAt: Date?
+
+    public init(text: String = "", emoji: String? = nil, expiresAt: Date? = nil) {
+        self.text = text
+        self.emoji = emoji
+        self.expiresAt = expiresAt
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        emoji = try c.decodeIfPresent(String.self, forKey: .emoji)?.nilIfEmpty
+        expiresAt = try c.decodeIfPresent(Date.self, forKey: .expiresAt)
+    }
+
+    /// Whether it still shows at `now`: it has an emoji or a text and its end is not past.
+    public func isShown(at now: Date = Date()) -> Bool {
+        if let expiresAt, expiresAt <= now { return false }
+        return emoji != nil || !text.isEmpty
+    }
+
+    /// `self`, or nil once it has ended.
+    public func shown(at now: Date = Date()) -> ChatCustomStatus? { isShown(at: now) ? self : nil }
+
+    /// "🏖️ En vacances", the emoji and the text on one line.
+    public var line: String { [emoji, text.nilIfEmpty].compactMap { $0 }.joined(separator: " ") }
+}
+
 public struct ChatMember: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var username: String
     public var displayName: String?
     public var role: String
     public var online: Bool
+    /// The chat photo (`/api/chat/photos/<id>?v=…`), nil without one (v2.1: `chat.profiles` is no longer needed).
+    public var photoUrl: String?
+    /// What the member shows now, as `chat.presence` says it (v2.1); nil from an older server.
+    public var status: ChatPresenceStatus?
+    public var customStatus: ChatCustomStatus?
+    public var jobTitle: String?
 
-    public init(id: String, username: String, displayName: String? = nil, role: String = "member", online: Bool = false) {
+    public init(
+        id: String, username: String, displayName: String? = nil, role: String = "member", online: Bool = false,
+        photoUrl: String? = nil, status: ChatPresenceStatus? = nil, customStatus: ChatCustomStatus? = nil,
+        jobTitle: String? = nil
+    ) {
         self.id = id
         self.username = username
         self.displayName = displayName
         self.role = role
         self.online = online
+        self.photoUrl = photoUrl
+        self.status = status
+        self.customStatus = customStatus
+        self.jobTitle = jobTitle
     }
 
     /// What the person is called: the display name, else the username.
@@ -95,12 +146,17 @@ public struct ChatConversation: Codable, Equatable, Sendable, Identifiable {
     public var lastReadSeq: String
     /// The newest message, for the list: no request per conversation.
     public var lastMessage: ChatLastMessage?
+    /// A team's creator (nil for a direct message, or once that user is deleted): with `ChatMe.role` it says who may
+    /// rename the team, change its members or delete it.
+    public var createdBy: String?
 
     public init(
         id: String, kind: Kind, name: String, peer: ChatMember? = nil, unread: Int = 0, mentioned: Bool = false,
-        lastMessageAt: Date? = nil, lastReadSeq: String = "0", lastMessage: ChatLastMessage? = nil
+        lastMessageAt: Date? = nil, lastReadSeq: String = "0", lastMessage: ChatLastMessage? = nil,
+        createdBy: String? = nil
     ) {
         self.lastMessage = lastMessage
+        self.createdBy = createdBy
         self.id = id
         self.kind = kind
         self.name = name
@@ -109,6 +165,15 @@ public struct ChatConversation: Codable, Equatable, Sendable, Identifiable {
         self.mentioned = mentioned
         self.lastMessageAt = lastMessageAt
         self.lastReadSeq = lastReadSeq
+    }
+}
+
+extension ChatConversation {
+    /// Whether `userId` may rename a group, change its people or delete it: its creator, or an organisation admin
+    /// (`chat_team_manager_required` otherwise). A direct message has no such rights.
+    public func canBeManaged(by userId: String?, isAdmin: Bool) -> Bool {
+        guard kind == .team else { return false }
+        return isAdmin || (createdBy != nil && createdBy == userId)
     }
 }
 
@@ -193,16 +258,62 @@ public struct ChatAttachment: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-/// One emoji on a message: how many put it and whether the user is one of them.
-public struct ChatReaction: Codable, Equatable, Sendable {
+/// A member named on a reaction (v2.1).
+public struct ChatReactionUser: Codable, Equatable, Sendable {
+    public var userId: String
+    public var name: String
+
+    public init(userId: String, name: String) {
+        self.userId = userId
+        self.name = name
+    }
+}
+
+/// One emoji on a message: how many put it, whether the user is one of them and, since v2.1, the first ten of them.
+public struct ChatReaction: Codable, Equatable, Sendable, Identifiable {
+    public var id: String { emoji }
     public var emoji: String
     public var count: Int
     public var me: Bool
+    /// The first 10 who put it, in that order; `count - users.count` more are not named. Empty from an older server.
+    public var users: [ChatReactionUser]
 
-    public init(emoji: String, count: Int, me: Bool) {
+    public init(emoji: String, count: Int, me: Bool, users: [ChatReactionUser] = []) {
         self.emoji = emoji
         self.count = count
         self.me = me
+        self.users = users
+    }
+
+    private enum CodingKeys: String, CodingKey { case emoji, count, me, users }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        emoji = try c.decode(String.self, forKey: .emoji)
+        count = try c.decode(Int.self, forKey: .count)
+        me = try c.decode(Bool.self, forKey: .me)
+        users = try c.decodeIfPresent([ChatReactionUser].self, forKey: .users) ?? []
+    }
+
+    /// "Claire, Julien et 3 autres", for the long press on a chip; "Vous" for the user themselves.
+    public func names(me userId: String?) -> String {
+        var names = users.map { $0.userId == userId ? "Vous" : $0.name }
+        // The user first, as the web puts them.
+        if let index = users.firstIndex(where: { $0.userId == userId }), index > 0 {
+            let mine = names.remove(at: index)
+            names.insert(mine, at: 0)
+        }
+        let more = max(0, count - users.count)
+        if names.isEmpty { return count == 1 ? "1 personne" : "\(count) personnes" }
+        let head: String
+        if more > 0 {
+            head = names.joined(separator: ", ") + " et \(more) autre\(more > 1 ? "s" : "")"
+        } else if names.count > 1 {
+            head = names.dropLast().joined(separator: ", ") + " et " + names.last!
+        } else {
+            head = names[0]
+        }
+        return head
     }
 }
 
@@ -249,6 +360,7 @@ public struct ChatTeam: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var name: String
     public var memberIds: [String]
+    public var createdBy: String?
 }
 
 public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
@@ -265,12 +377,18 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
     public var attachments: [ChatAttachment]
     public var reactions: [ChatReaction]
     public var gifs: [ChatGifLink]
+    /// When the author last changed the text (v2.1), nil if never.
+    public var editedAt: Date?
+    /// When the author deleted it (v2.1): the message keeps its place with an empty text and no files.
+    public var deletedAt: Date?
 
     public init(
         id: String, seq: String, conversationId: String, authorId: String?, authorName: String, webhook: Bool = false,
         text: String, card: ChatCard? = nil, createdAt: Date, attachments: [ChatAttachment] = [],
-        reactions: [ChatReaction] = [], gifs: [ChatGifLink] = []
+        reactions: [ChatReaction] = [], gifs: [ChatGifLink] = [], editedAt: Date? = nil, deletedAt: Date? = nil
     ) {
+        self.editedAt = editedAt
+        self.deletedAt = deletedAt
         self.id = id
         self.seq = seq
         self.conversationId = conversationId
@@ -287,6 +405,7 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, seq, conversationId, authorId, authorName, webhook, text, card, createdAt, attachments, reactions, gifs
+        case editedAt, deletedAt
     }
 
     /// A v1 server sends no files, reactions or GIF links: they decode as none.
@@ -304,7 +423,12 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
         attachments = try c.decodeIfPresent([ChatAttachment].self, forKey: .attachments) ?? []
         reactions = try c.decodeIfPresent([ChatReaction].self, forKey: .reactions) ?? []
         gifs = try c.decodeIfPresent([ChatGifLink].self, forKey: .gifs) ?? []
+        editedAt = try c.decodeIfPresent(Date.self, forKey: .editedAt)
+        deletedAt = try c.decodeIfPresent(Date.self, forKey: .deletedAt)
     }
+
+    public var isDeleted: Bool { deletedAt != nil }
+    public var isEdited: Bool { editedAt != nil && deletedAt == nil }
 
     /// `seq` as a number, for comparing (the digits fit in an Int64).
     public var order: Int64 { Int64(seq) ?? 0 }
@@ -350,15 +474,47 @@ public struct ChatPresenceSettings: Codable, Equatable, Sendable {
     }
 }
 
-/// What the chat shows of a member besides the name: a photo, in the chat only.
+/// What the chat shows of a member besides the name: a photo, a custom status and a job title, in the chat only.
 public struct ChatProfile: Codable, Equatable, Sendable {
     public var userId: String
     /// `/api/chat/photos/<userId>?v=<version>`; nil: no photo.
     public var photoUrl: String?
+    public var customStatus: ChatCustomStatus?
+    public var jobTitle: String?
 
-    public init(userId: String, photoUrl: String?) {
+    /// The longest job title the server takes, in characters.
+    public static let jobTitleLimit = 60
+
+    public init(userId: String, photoUrl: String?, customStatus: ChatCustomStatus? = nil, jobTitle: String? = nil) {
         self.userId = userId
         self.photoUrl = photoUrl
+        self.customStatus = customStatus
+        self.jobTitle = jobTitle
+    }
+}
+
+/// How long a custom status lasts, as the profile sheet offers it.
+public enum ChatStatusExpiry: Equatable, Sendable {
+    case never, oneHour, today, thisWeek
+    /// The end of this day (23:59:59, local time).
+    case date(Date)
+
+    /// The instant it ends, nil for "Ne pas effacer". "Aujourd'hui" and a date end at the close of that day.
+    public func end(from now: Date = Date(), calendar: Calendar = .current) -> Date? {
+        switch self {
+        case .never: return nil
+        case .oneHour: return now.addingTimeInterval(3600)
+        case .today: return Self.endOfDay(now, calendar)
+        case .thisWeek:
+            guard let week = calendar.dateInterval(of: .weekOfYear, for: now) else { return Self.endOfDay(now, calendar) }
+            return week.end.addingTimeInterval(-1)
+        case .date(let day): return Self.endOfDay(day, calendar)
+        }
+    }
+
+    private static func endOfDay(_ date: Date, _ calendar: Calendar) -> Date {
+        let start = calendar.startOfDay(for: date)
+        return calendar.date(byAdding: .day, value: 1, to: start)?.addingTimeInterval(-1) ?? date
     }
 }
 
@@ -367,6 +523,9 @@ public struct ChatPage: Equatable, Sendable {
     public var messages: [ChatMessage]
     /// Whether older messages exist.
     public var hasMore: Bool
+    /// Whether older and newer ones exist (v2.1, for a page read `around` a message); nil from an older server.
+    public var hasBefore: Bool?
+    public var hasAfter: Bool?
 }
 
 /// What the `chat` frame of the WebSocket says (specs/ws.md#chat).
@@ -380,8 +539,12 @@ public enum ChatEvent: Equatable, Sendable {
     case reaction(conversationId: String, messageId: String, reactions: [ChatReaction])
     /// A member's effective status changed.
     case presence(ChatPresence)
-    /// A member's photo or name changed: read the profiles and the members again.
+    /// A member's photo, name, custom status or job title changed: read the members again.
     case profile(userId: String)
+    /// The author changed a message's text (v2.1): replaces it in place.
+    case edit(ChatMessage)
+    /// The author deleted a message (v2.1): shown as deleted; the unread counts and the last messages may change.
+    case delete(ChatMessage)
 }
 
 enum ChatCoding {
@@ -484,7 +647,57 @@ extension ChatEvent {
         case "profile":
             guard let id = object["userId"] as? String else { return nil }
             return .profile(userId: id)
+        case "edit", "delete":
+            guard let raw = object["message"], JSONSerialization.isValidJSONObject(raw),
+                let data = try? JSONSerialization.data(withJSONObject: raw),
+                let message = try? ChatCoding.decoder().decode(ChatMessage.self, from: data)
+            else { return .conversationsChanged }
+            return object["kind"] as? String == "edit" ? .edit(message) : .delete(message)
         default: return nil
+        }
+    }
+}
+
+/// A refusal of a chat call: the HTTP status and the server's `code` (specs/api/chat*.md), with what the app says of it.
+public struct ChatAPIError: Error, Equatable, Sendable {
+    public var status: Int
+    public var code: String?
+    /// The server's English text; never shown, the app says it in its own words (`text`).
+    public var message: String?
+
+    public init(status: Int, code: String?, message: String? = nil) {
+        self.status = status
+        self.code = code
+        self.message = message
+    }
+
+    /// What the app tells the user.
+    public var text: String {
+        switch code {
+        case "chat_status_too_long": "Le statut est trop long : \(ChatCustomStatus.textLimit) caractères au plus."
+        case "chat_status_emoji_invalid": "Choisissez un seul emoji."
+        case "chat_status_empty": "Écrivez un texte ou choisissez un emoji."
+        case "chat_status_expired": "La fin du statut est déjà passée : choisissez un moment à venir."
+        case "chat_status_expiry_too_far": "La fin du statut ne peut pas dépasser un an."
+        case "chat_job_title_too_long": "La fonction est trop longue : \(ChatProfile.jobTitleLimit) caractères au plus."
+        case "chat_team_manager_required": "Seul le créateur du groupe ou un administrateur de l'organisation peut le modifier."
+        case "chat_admin_required": "Seul un administrateur de l'organisation peut le faire."
+        case "chat_team_exists": "Un groupe porte déjà ce nom."
+        case "chat_not_author": "Vous ne pouvez modifier que vos propres messages."
+        case "chat_message_webhook": "Ce message vient d'un webhook : il ne peut pas être modifié."
+        case "chat_message_deleted": "Ce message a été supprimé."
+        case "chat_message_empty": "Le message ne peut pas être vide."
+        case "chat_not_found": "Introuvable : il a peut-être été supprimé."
+        case "rate_limited": "Trop de demandes. Réessayez dans un instant."
+        default:
+            switch status {
+            case 400: "Le serveur a refusé ces valeurs."
+            case 403: "Vous n'avez pas le droit de faire cela."
+            case 404: "Introuvable : il a peut-être été supprimé."
+            case 409: "Un conflit : la demande ne peut pas aboutir."
+            case 429: "Trop de demandes. Réessayez dans un instant."
+            default: "Le serveur a refusé la demande."
+            }
         }
     }
 }

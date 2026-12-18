@@ -20,17 +20,50 @@ extension PlimailClient {
         return try ChatCoding.decoder().decode(Body.self, from: try await manageCall("GET", ["chat", "members"])).members
     }
 
-    /// The `limit` messages just before `before` (the newest ones without it), oldest first.
-    public func chatMessages(conversationId: String, before: String? = nil, limit: Int = 50) async throws -> ChatPage {
+    /// The `limit` messages just before `before` (the newest ones without it), oldest first. v2.1: `around` gives the page
+    /// centred on a `seq` (to open a search result in its place), `after` the messages just after it. At most one of the
+    /// three (the server answers 400 otherwise).
+    public func chatMessages(
+        conversationId: String, before: String? = nil, after: String? = nil, around: String? = nil, limit: Int = 50
+    ) async throws -> ChatPage {
         struct Body: Decodable {
             var messages: [ChatMessage]
             var hasMore: Bool
+            var hasBefore: Bool?
+            var hasAfter: Bool?
         }
         var query = [URLQueryItem(name: "limit", value: String(limit))]
         if let before { query.append(URLQueryItem(name: "before", value: before)) }
+        if let after { query.append(URLQueryItem(name: "after", value: after)) }
+        if let around { query.append(URLQueryItem(name: "around", value: around)) }
         let data = try await manageCall("GET", ["chat", "conversations", conversationId, "messages"], query: query)
         let body = try ChatCoding.decoder().decode(Body.self, from: data)
-        return ChatPage(messages: body.messages, hasMore: body.hasMore)
+        return ChatPage(messages: body.messages, hasMore: body.hasMore, hasBefore: body.hasBefore, hasAfter: body.hasAfter)
+    }
+
+    /// The members of one conversation (a group's people, for its management sheet).
+    public func chatConversationMembers(conversationId: String) async throws -> [ChatMember] {
+        struct Body: Decodable { var members: [ChatMember] }
+        let data = try await manageCall("GET", ["chat", "conversations", conversationId, "members"])
+        return try ChatCoding.decoder().decode(Body.self, from: data).members
+    }
+
+    /// Changes the text of one of the user's own messages (`chat_not_author`, `chat_message_deleted`,
+    /// `chat_message_empty` otherwise). Returns the message with its `editedAt`.
+    public func chatEditMessage(conversationId: String, messageId: String, text: String) async throws -> ChatMessage {
+        struct Input: Encodable, Sendable { var text: String }
+        struct Body: Decodable { var message: ChatMessage }
+        let data = try await manageCall(
+            "PATCH", ["chat", "conversations", conversationId, "messages", messageId], body: Input(text: text), coded: true)
+        return try ChatCoding.decoder().decode(Body.self, from: data).message
+    }
+
+    /// Deletes one of the user's own messages: it stays in its place as « Message supprimé ». Returns it as deleted.
+    public func chatDeleteMessage(conversationId: String, messageId: String) async throws -> ChatMessage {
+        struct Body: Decodable { var message: ChatMessage }
+        let data = try await manageCall(
+            "DELETE", ["chat", "conversations", conversationId, "messages", messageId], coded: true)
+        return try ChatCoding.decoder().decode(Body.self, from: data).message
     }
 
     /// Sends `text` and the files uploaded to this conversation (`attachmentIds`, in this order).
@@ -59,15 +92,34 @@ extension PlimailClient {
         return try ChatCoding.decoder().decode(Body.self, from: data).conversation
     }
 
-    /// A group (a team): organisation admins only (`403 chat_admin_required` otherwise). Its members get it in their list.
+    /// A group (a team): any member of the organisation, who becomes its creator (and is added to it unless an admin).
+    /// Its members get it in their list. `ChatAPIError` for `chat_team_exists`.
     public func chatCreateTeam(name: String, memberIds: [String]) async throws -> ChatTeam {
         struct Input: Encodable, Sendable {
             var name: String
             var memberIds: [String]
         }
         struct Body: Decodable { var team: ChatTeam }
-        let data = try await manageCall("POST", ["chat", "teams"], body: Input(name: name, memberIds: memberIds))
+        let data = try await manageCall("POST", ["chat", "teams"], body: Input(name: name, memberIds: memberIds), coded: true)
         return try ChatCoding.decoder().decode(Body.self, from: data).team
+    }
+
+    /// Renames a group and/or replaces its members (`nil` leaves it). Its creator or an organisation admin only
+    /// (`chat_team_manager_required`).
+    public func chatUpdateTeam(id: String, name: String? = nil, memberIds: [String]? = nil) async throws -> ChatTeam {
+        struct Input: Encodable, Sendable {
+            var name: String?
+            var memberIds: [String]?
+        }
+        struct Body: Decodable { var team: ChatTeam }
+        let data = try await manageCall(
+            "PATCH", ["chat", "teams", id], body: Input(name: name, memberIds: memberIds), coded: true)
+        return try ChatCoding.decoder().decode(Body.self, from: data).team
+    }
+
+    /// Deletes a group with its messages. Its creator or an organisation admin only.
+    public func chatDeleteTeam(id: String) async throws {
+        _ = try await manageCall("DELETE", ["chat", "teams", id], coded: true)
     }
 
     // MARK: Files
@@ -208,6 +260,51 @@ extension PlimailClient {
 
     public func chatDeletePhoto() async throws {
         _ = try await manageCall("DELETE", ["chat", "profile", "photo"])
+    }
+
+    /// What `PATCH /api/chat/profile` takes: a field left out stays, `null` clears it.
+    struct ProfileUpdate: Encodable, Sendable {
+        /// `.some(nil)` clears the status.
+        var customStatus: ChatCustomStatus??
+        /// `.some(nil)` clears the job title.
+        var jobTitle: String??
+
+        func encode(to encoder: any Encoder) throws {
+            var c = encoder.container(keyedBy: Keys.self)
+            switch customStatus {
+            case .some(.some(let status)):
+                var inner = c.nestedContainer(keyedBy: StatusKeys.self, forKey: .customStatus)
+                try inner.encode(status.text, forKey: .text)
+                if let emoji = status.emoji { try inner.encode(emoji, forKey: .emoji) } else { try inner.encodeNil(forKey: .emoji) }
+                if let end = status.expiresAt {
+                    try inner.encode(end.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: false)), forKey: .expiresAt)
+                } else {
+                    try inner.encodeNil(forKey: .expiresAt)
+                }
+            case .some(.none): try c.encodeNil(forKey: .customStatus)
+            case .none: break
+            }
+            switch jobTitle {
+            case .some(.some(let title)): try c.encode(title, forKey: .jobTitle)
+            case .some(.none): try c.encodeNil(forKey: .jobTitle)
+            case .none: break
+            }
+        }
+
+        enum Keys: String, CodingKey { case customStatus, jobTitle }
+        enum StatusKeys: String, CodingKey { case text, emoji, expiresAt }
+    }
+
+    /// Sets the user's own custom status and/or job title (`.some(nil)` clears one, `nil` leaves it). A refusal is a
+    /// `ChatAPIError` (`chat_status_too_long`, `chat_status_emoji_invalid`, `chat_status_empty`, `chat_status_expired`,
+    /// `chat_status_expiry_too_far`, `chat_job_title_too_long`).
+    public func chatUpdateProfile(customStatus: ChatCustomStatus?? = nil, jobTitle: String?? = nil) async throws
+        -> ChatProfile
+    {
+        struct Body: Decodable { var profile: ChatProfile }
+        let body = try await manageCall(
+            "PATCH", ["chat", "profile"], body: ProfileUpdate(customStatus: customStatus, jobTitle: jobTitle), coded: true)
+        return try ChatCoding.decoder().decode(Body.self, from: body).profile
     }
 
     // MARK: Display name (PATCH /api/auth/profile)

@@ -199,4 +199,171 @@ import Testing
         let long = PlimailClient.uploadName(String(repeating: "é", count: 300) + ".pdf")
         #expect(long.utf16.count <= 200 && long.hasSuffix(".pdf"))
     }
+
+    // MARK: Custom profile (chat-profile.md)
+
+    private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
+        try ChatCoding.decoder().decode(type, from: Data(json.utf8))
+    }
+
+    @Test func aMemberCarriesPhotoStatusCustomStatusAndJobTitle() throws {
+        let member = try decode(
+            ChatMember.self,
+            """
+            {"id":"u2","username":"camille","displayName":"Camille Roy","role":"member","online":true,
+             "photoUrl":"/api/chat/photos/u2?v=3","status":"away","jobTitle":"Gérante",
+             "customStatus":{"text":"En vacances","emoji":"🏖️","expiresAt":"2026-12-24T17:00:00.000Z"}}
+            """)
+        #expect(member.photoUrl == "/api/chat/photos/u2?v=3" && member.status == .away && member.jobTitle == "Gérante")
+        #expect(member.customStatus?.line == "🏖️ En vacances")
+        // An older server sends none of them.
+        let older = try decode(ChatMember.self, #"{"id":"u3","username":"marc","displayName":null,"role":"member","online":false}"#)
+        #expect(older.photoUrl == nil && older.status == nil && older.customStatus == nil && older.jobTitle == nil)
+    }
+
+    @Test func aCustomStatusIsHiddenFromItsEndOnAndNeverBeforeWithoutOne() throws {
+        let end = Date(timeIntervalSince1970: 1_800_000_000)
+        let status = ChatCustomStatus(text: "Déjeuner", emoji: "🍽️", expiresAt: end)
+        #expect(status.isShown(at: end.addingTimeInterval(-1)))
+        #expect(!status.isShown(at: end), "at expiresAt it is gone")
+        #expect(status.shown(at: end.addingTimeInterval(60)) == nil)
+        #expect(ChatCustomStatus(text: "Ici", emoji: nil).isShown(at: end.addingTimeInterval(86400 * 400)), "no end: until changed")
+        #expect(ChatCustomStatus(text: "", emoji: "🏖️").line == "🏖️", "an emoji alone")
+        #expect(!ChatCustomStatus(text: "", emoji: nil).isShown())
+        let decoded = try decode(ChatCustomStatus.self, #"{"text":"","emoji":"","expiresAt":null}"#)
+        #expect(decoded.emoji == nil && !decoded.isShown())
+    }
+
+    @Test func expiryChoicesEndWhereTheNamesSay() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Europe/Paris"))
+        calendar.firstWeekday = 2
+        // Wednesday 16 December 2026, 10:30 in Paris.
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 10, minute: 30)))
+        func parts(_ date: Date?) -> DateComponents {
+            calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date!)
+        }
+        #expect(ChatStatusExpiry.never.end(from: now, calendar: calendar) == nil)
+        #expect(ChatStatusExpiry.oneHour.end(from: now, calendar: calendar) == now.addingTimeInterval(3600))
+        let today = parts(ChatStatusExpiry.today.end(from: now, calendar: calendar))
+        #expect(today.day == 16 && today.hour == 23 && today.minute == 59 && today.second == 59)
+        let week = parts(ChatStatusExpiry.thisWeek.end(from: now, calendar: calendar))
+        #expect(week.day == 20 || week.day == 21, "the end of the week: \(week)")
+        let picked = try #require(calendar.date(from: DateComponents(year: 2027, month: 1, day: 3, hour: 8)))
+        let day = parts(ChatStatusExpiry.date(picked).end(from: now, calendar: calendar))
+        #expect(day.year == 2027 && day.month == 1 && day.day == 3 && day.hour == 23)
+    }
+
+    @Test func theProfileUpdateSendsOnlyWhatChangedAndNullClears() throws {
+        func body(_ update: PlimailClient.ProfileUpdate) throws -> [String: Any] {
+            try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(update)) as? [String: Any])
+        }
+        let end = Date(timeIntervalSince1970: 1_800_000_000)
+        let set = try body(.init(customStatus: .some(ChatCustomStatus(text: "En vacances", emoji: "🏖️", expiresAt: end))))
+        #expect(set.keys.contains("jobTitle") == false, "a field left out stays as it is")
+        let status = try #require(set["customStatus"] as? [String: Any])
+        #expect(status["text"] as? String == "En vacances" && status["emoji"] as? String == "🏖️")
+        #expect((status["expiresAt"] as? String)?.hasSuffix("Z") == true)
+        let open = try #require(try body(.init(customStatus: .some(ChatCustomStatus(text: "Ici", emoji: nil))))["customStatus"] as? [String: Any])
+        #expect(open["emoji"] is NSNull && open["expiresAt"] is NSNull)
+        let cleared = try body(.init(customStatus: .some(nil), jobTitle: .some(nil)))
+        #expect(cleared["customStatus"] is NSNull && cleared["jobTitle"] is NSNull)
+        #expect(try body(.init(jobTitle: .some("Gérant")))["jobTitle"] as? String == "Gérant")
+    }
+
+    @Test func everyCodeOfAChatRefusalHasItsOwnSentence() {
+        let codes = [
+            "chat_status_too_long", "chat_status_emoji_invalid", "chat_status_empty", "chat_status_expired",
+            "chat_status_expiry_too_far", "chat_job_title_too_long", "chat_team_manager_required", "chat_admin_required",
+            "chat_team_exists", "chat_not_author", "chat_message_webhook", "chat_message_deleted", "chat_message_empty",
+            "chat_not_found", "rate_limited",
+        ]
+        let generic = ChatAPIError(status: 400, code: nil).text
+        var seen = Set<String>()
+        for code in codes {
+            let text = ChatAPIError(status: 400, code: code).text
+            #expect(text != generic, "\(code) has its own text")
+            #expect(seen.insert(text).inserted || code == "chat_not_found", "\(code) is not a copy: \(text)")
+        }
+        #expect(ChatAPIError(status: 400, code: "chat_status_too_long").text.contains("100"))
+        #expect(ChatAPIError(status: 400, code: "chat_job_title_too_long").text.contains("60"))
+        // Without a code the status says it; the server's English text is never shown.
+        #expect(ChatAPIError(status: 403, code: nil, message: "Forbidden").text.contains("droit"))
+        #expect(!ChatAPIError(status: 400, code: nil, message: "Invalid body").text.contains("Invalid"))
+    }
+
+    // MARK: Open groups (chat.md#chatcreateteam)
+
+    @Test func onlyACreatorOrAnAdminManagesAGroup() throws {
+        let team = try decode(
+            ChatConversation.self,
+            #"{"id":"c1","kind":"team","name":"projet","peer":null,"unread":0,"mentioned":false,"lastMessageAt":null,"lastReadSeq":"0","createdBy":"u2"}"#)
+        #expect(team.createdBy == "u2")
+        #expect(team.canBeManaged(by: "u2", isAdmin: false), "its creator")
+        #expect(team.canBeManaged(by: "u9", isAdmin: true), "an organisation admin")
+        #expect(!team.canBeManaged(by: "u9", isAdmin: false), "another member")
+        #expect(!team.canBeManaged(by: nil, isAdmin: false))
+        let orphan = ChatConversation(id: "c2", kind: .team, name: "ancien", createdBy: nil)
+        #expect(!orphan.canBeManaged(by: nil, isAdmin: false), "a creator who was deleted is nobody")
+        #expect(orphan.canBeManaged(by: "u9", isAdmin: true))
+        let direct = ChatConversation(id: "c3", kind: .direct, name: "Camille", createdBy: nil)
+        #expect(!direct.canBeManaged(by: "u1", isAdmin: true), "a direct message has nothing to manage")
+        let created = try decode(ChatTeam.self, #"{"id":"c1","name":"projet","memberIds":["u1","u2"],"createdBy":"u1"}"#)
+        #expect(created.createdBy == "u1")
+    }
+
+    // MARK: Editing and deleting (chat.md v2.1)
+
+    private static let editedJSON = """
+        {"id":"m1","seq":"42","conversationId":"c1","authorId":"u2","authorName":"Camille","webhook":false,"text":"Corrigé",
+         "createdAt":"2026-12-17T09:30:00.000Z","editedAt":"2026-12-17T09:31:00.000Z","deletedAt":null}
+        """
+    private static let deletedJSON = """
+        {"id":"m1","seq":"42","conversationId":"c1","authorId":"u2","authorName":"Camille","webhook":false,"text":"",
+         "createdAt":"2026-12-17T09:30:00.000Z","editedAt":null,"deletedAt":"2026-12-17T09:32:00.000Z"}
+        """
+
+    @Test func anEditedAndADeletedMessageDecode() throws {
+        let edited = try decode(ChatMessage.self, Self.editedJSON)
+        #expect(edited.isEdited && !edited.isDeleted && edited.text == "Corrigé")
+        let deleted = try decode(ChatMessage.self, Self.deletedJSON)
+        #expect(deleted.isDeleted && !deleted.isEdited && deleted.text.isEmpty)
+        let plain = try decode(ChatMessage.self, Self.messageJSON)
+        #expect(!plain.isEdited && !plain.isDeleted, "an older server sends neither field")
+    }
+
+    @Test func editAndDeleteFramesReplaceTheMessage() {
+        let edit = parse(#"{"type":"chat","kind":"edit","conversationId":"c1","message":\#(Self.editedJSON)}"#)
+        guard case .chat(.edit(let message))? = edit else { Issue.record("not an edit: \(String(describing: edit))"); return }
+        #expect(message.id == "m1" && message.isEdited)
+        let delete = parse(
+            #"{"type":"chat","kind":"delete","conversationId":"c1","messageId":"m1","seq":"42","message":\#(Self.deletedJSON)}"#)
+        guard case .chat(.delete(let gone))? = delete else { Issue.record("not a delete: \(String(describing: delete))"); return }
+        #expect(gone.isDeleted && gone.seq == "42")
+        // A frame without its message still tells the lists to read again.
+        #expect(parse(#"{"type":"chat","kind":"edit","conversationId":"c1"}"#) == .chat(.conversationsChanged))
+    }
+
+    // MARK: Reaction names (chat.md v2.1)
+
+    @Test func reactionNamesReadLikeTheWebTooltip() throws {
+        let reaction = try decode(
+            ChatReaction.self,
+            #"{"emoji":"👍","count":5,"me":true,"users":[{"userId":"u2","name":"Claire"},{"userId":"u1","name":"Alex"},{"userId":"u3","name":"Julien"}]}"#)
+        #expect(reaction.users.count == 3)
+        #expect(reaction.names(me: "u1") == "Vous, Claire, Julien et 2 autres")
+        #expect(reaction.names(me: nil) == "Claire, Alex, Julien et 2 autres")
+        let two = ChatReaction(emoji: "🎉", count: 2, me: false, users: [.init(userId: "a", name: "Claire"), .init(userId: "b", name: "Julien")])
+        #expect(two.names(me: "z") == "Claire et Julien")
+        let one = ChatReaction(emoji: "🎉", count: 1, me: false, users: [.init(userId: "a", name: "Claire")])
+        #expect(one.names(me: "z") == "Claire")
+        #expect(ChatReaction(emoji: "🎉", count: 3, me: false).names(me: nil) == "3 personnes", "an older server names nobody")
+        let older = try decode(ChatReaction.self, #"{"emoji":"👍","count":2,"me":false}"#)
+        #expect(older.users.isEmpty)
+    }
+
+    @Test func aPageCarriesWhetherThereAreMessagesBeforeAndAfter() throws {
+        let page = ChatPage(messages: [], hasMore: true, hasBefore: true, hasAfter: false)
+        #expect(page.hasBefore == true && page.hasAfter == false)
+    }
 }

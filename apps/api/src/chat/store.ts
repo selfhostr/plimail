@@ -143,6 +143,7 @@ type ConversationRow = {
   id: string;
   kind: 'team' | 'direct';
   name: string | null;
+  created_by: string | null;
   last_message_at: Date | null;
   last_read_seq: string;
   unread: number;
@@ -203,7 +204,7 @@ export async function listConversations(
   only?: string,
 ): Promise<ChatConversation[]> {
   const { rows } = await sql<ConversationRow>`
-    SELECT c.id, c.kind, c.name, c.last_message_at, m.last_read_seq::text AS last_read_seq,
+    SELECT c.id, c.kind, c.name, c.created_by, c.last_message_at, m.last_read_seq::text AS last_read_seq,
       (SELECT count(*)::int FROM chat_messages x
         WHERE x.conversation_id = c.id AND x.seq > m.last_read_seq
           AND x.author_id IS DISTINCT FROM ${userId}::uuid) AS unread,
@@ -261,6 +262,7 @@ export async function listConversations(
       lastMessageAt: iso(r.last_message_at),
       lastReadSeq: String(r.last_read_seq),
       lastMessage: lastMessageOf(r),
+      createdBy: r.kind === 'team' ? r.created_by : null,
     });
   }
   return out;
@@ -287,14 +289,24 @@ export class TeamExistsError extends Error {}
 const isUniqueViolation = (err: unknown) => (err as { code?: string })?.code === '23505';
 
 export async function listTeams(db: Database, orgId: string): Promise<ChatTeam[]> {
-  const { rows } = await sql<{ id: string; name: string; member_ids: string[] | null }>`
-    SELECT c.id, c.name,
+  const { rows } = await sql<{
+    id: string;
+    name: string;
+    created_by: string | null;
+    member_ids: string[] | null;
+  }>`
+    SELECT c.id, c.name, c.created_by,
       (SELECT array_agg(m.user_id::text ORDER BY m.user_id) FROM chat_conversation_members m
         WHERE m.conversation_id = c.id) AS member_ids
     FROM chat_conversations c
     WHERE c.org_id = ${orgId}::uuid AND c.kind = 'team'
     ORDER BY lower(c.name)`.execute(db);
-  return rows.map((r) => ({ id: r.id, name: r.name, memberIds: r.member_ids ?? [] }));
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    memberIds: r.member_ids ?? [],
+    createdBy: r.created_by,
+  }));
 }
 
 export async function teamOf(db: Database, orgId: string, teamId: string): Promise<ChatTeam | null> {
@@ -315,7 +327,7 @@ export async function createTeam(
         VALUES (${orgId}::uuid, 'team', ${name}, ${createdBy}::uuid) RETURNING id`.execute(trx);
       const id = (rows[0] as { id: string }).id;
       await setTeamMembers(trx, orgId, id, memberIds);
-      return { id, name, memberIds: [...new Set(memberIds)].sort() };
+      return { id, name, memberIds: [...new Set(memberIds)].sort(), createdBy };
     });
   } catch (err) {
     if (isUniqueViolation(err)) throw new TeamExistsError();

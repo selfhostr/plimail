@@ -9,20 +9,20 @@ Ces 16 écrans font foi pour les deux applications natives. iOS (SwiftUI) et And
 | Scan.dc.html | Scanner le QR code affiché par le web |
 | Approve.dc.html | Approuver la connexion d'un ordinateur (parcours B) |
 | Lock.dc.html | Verrouillage par code PIN, avec Face ID ou empreinte |
-| Inbox.dc.html | Courrier : toutes les boîtes, pastilles des comptes, recherche, « Aujourd'hui » et « Plus anciens », bouton Écrire, barre d'onglets |
-| Mailboxes.dc.html | Boîtes et dossiers par compte, dossiers masqués, point rouge seulement en cas d'erreur |
+| Inbox.dc.html | Courrier : avatar (Profil) et titre, toutes les boîtes, pastilles des comptes, recherche, « Aujourd'hui » et « Plus anciens », bouton Écrire, barre d'onglets |
+| Mailboxes.dc.html | Boîtes et dossiers par compte, dossiers masqués, point rouge seulement en cas d'erreur. Pas de Réglages : il est dans Profil |
 | Read.dc.html | Lecture : expéditeur avec son adresse toujours visible, bandeau des images masquées, pièces jointes, barre d'actions |
 | Compose.dc.html | Écrire : De, À, Objet, barre d'outils en bas (joindre, photo, mise en forme, emoji, IA, PGP, options) |
-| Agenda.dc.html | Agenda : semaine en haut, événements du jour, réponse aux invitations |
+| Agenda.dc.html | Agenda : avatar (Profil) devant le titre, semaine en haut, événements du jour, réponse aux invitations |
 | Contacts.dc.html | Contacts : recherche, filtres « Contacts » et « Collectés », liste alphabétique. Plus un onglet : s'ouvre depuis l'icône à droite de la recherche de Courrier, avec une flèche retour et sans barre d'onglets |
 | Chat.dc.html | Messagerie (onglet) : en-tête de l'Agenda (titre 22 pt, sans nom d'organisation), salons puis messages directs, dernier message du serveur (📎, GIF), statuts et photos, non-lus |
 | ChatFil.dc.html | Une discussion : bulles groupées, images, GIF animés, fichiers, réactions, saisie avec trombone et GIF |
 | ChatNouveau.dc.html | Nouveau message direct : choisir une personne (menu composer pour un administrateur) |
 | ChatGroupe.dc.html | Nouveau groupe (administrateur de l'organisation) : nom, puces, recherche |
 | ChatReactions.dc.html | Appui long sur un message : six emoji et « + », copier |
-| ChatReglages.dc.html | Réglages › Messagerie : photo de profil (messagerie seulement), statut, ne pas déranger pendant les événements |
+| Profil.dc.html | Feuille Profil, ouverte par l'avatar en haut à gauche de chaque onglet (Courrier, Agenda, Messagerie) : photo (appui pour changer ou retirer), nom affiché, statut, ne pas déranger pendant les événements, puis Réglages, Contacts et la version. Place prévue pour un statut personnalisé et une fonction (pas encore affichés) |
 | ChatSansOrganisation.dc.html | Messagerie d'un utilisateur qui n'est dans aucune organisation |
-| Settings.dc.html | Réglages : utilisateur (bascule), comptes, signatures, notifications, apparence, regroupement des mails par conversation (désactivé par défaut), heures de travail de l'agenda, verrouillage, appareils, PGP |
+| Settings.dc.html | Réglages (ouverts depuis Profil, plus d'onglet) : utilisateur (bascule), comptes, signatures, notifications, apparence, regroupement des mails par conversation (désactivé par défaut), heures de travail de l'agenda, verrouillage, appareils, PGP |
 
 **Gestes communs :**
 - balayer un mail vers la droite : lu ou non lu ;

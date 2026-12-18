@@ -38008,6 +38008,9 @@
       "AiFoundMessage": {
         "type": "object",
         "properties": {
+          "ref": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -38466,7 +38469,7 @@
             "maxLength": 20000
           },
           "searches": {
-            "maxItems": 4,
+            "maxItems": 5,
             "type": "array",
             "items": {
               "type": "string",

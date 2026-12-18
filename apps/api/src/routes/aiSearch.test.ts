@@ -4,9 +4,12 @@
 import { randomUUID } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
 import {
+  AI_ASSISTANT_MAX_READS,
   AI_SEARCH_MAX_FIELD,
   AI_SEARCH_MAX_RESULTS,
   AI_SEARCH_MAX_SEARCHES,
+  AI_SEARCH_MAX_SHOWN,
+  AI_SEARCH_MODEL_SNIPPET,
   type AiFoundMessage,
 } from '@plimail/contract';
 import { createLogger } from '@plimail/core';
@@ -160,7 +163,9 @@ const openaiText = (res: ServerResponse, text: string) =>
   });
 
 /** The `results` the model got back from the search tool in request `i` (the tool turns of its body). */
-function toolResultsSent(i: number): Array<{ query?: string; results?: any[]; error?: string }> {
+function toolResultsSent(
+  i: number,
+): Array<{ query?: string; results?: any[]; error?: string; [k: string]: any }> {
   return (bodyOf(fake.requests[i]).messages as Array<{ role: string; content: string }>)
     .filter((m) => m.role === 'tool')
     .map((m) => JSON.parse(m.content));
@@ -217,6 +222,7 @@ describe('ai.chat search mode: finding', () => {
     expect(first.tool_choice).toBe('auto');
     expect(first.tools.map((x: { function: { name: string } }) => x.function.name)).toEqual([
       'search_mail',
+      'read_mail',
       'show_results',
     ]);
     expect(first.messages[0].content).toContain('search_mail');
@@ -320,7 +326,7 @@ describe('ai.chat search mode: finding', () => {
     const evs = await events(await chat(w, searchBody("l'assurance")));
     expect(evs.map((e) => e.event)).toEqual(['search', 'delta', 'found', 'done']);
     const second = bodyOf(fake.requests[1]);
-    expect(second.tools).toHaveLength(2);
+    expect(second.tools).toHaveLength(3);
     expect(second.messages.at(-1)).toMatchObject({ role: 'tool', tool_name: 'search_mail' });
   });
 });
@@ -396,22 +402,109 @@ describe('ai.chat search mode: caps', () => {
     const evs = await events(await chat(w, searchBody('les rapports')));
     expect(evs.filter((e) => e.event === 'search')).toHaveLength(AI_SEARCH_MAX_SEARCHES);
     expect(evs.at(-1)?.event).toBe('done');
-    // The searches, one more call told there are no more, and the last round, made to answer in text.
-    expect(choices).toEqual([...Array(AI_SEARCH_MAX_SEARCHES + 1).fill('auto'), 'none']);
+    // The rounds (searches, reads, show_results, answer) are bounded: the last one answers in text.
+    const rounds = AI_SEARCH_MAX_SEARCHES + AI_ASSISTANT_MAX_READS + 2;
+    expect(choices).toEqual([...Array(rounds - 1).fill('auto'), 'none']);
     const all = toolResultsSent(fake.requests.length - 1);
-    expect(all).toHaveLength(AI_SEARCH_MAX_SEARCHES + 1);
+    expect(all).toHaveLength(rounds - 1);
     expect(all.at(-1)).toEqual({ error: 'no more searches: answer with what was found' });
     for (const r of all.slice(0, AI_SEARCH_MAX_SEARCHES)) {
       expect(r.results).toHaveLength(AI_SEARCH_MAX_RESULTS);
       for (const hit of r.results ?? []) {
         expect(hit.subject.length).toBeLessThanOrEqual(AI_SEARCH_MAX_FIELD);
-        expect(hit.snippet.length).toBeLessThanOrEqual(AI_SEARCH_MAX_FIELD);
+        expect(hit.snippet.length).toBeLessThanOrEqual(AI_SEARCH_MODEL_SNIPPET);
       }
     }
     // Newest first.
-    expect(all[0]?.results?.[0]?.date).toBe('2026-11-15');
+    expect(all[0]?.results?.[0]?.date).toBe('2026-11-30');
     for (const r of fake.requests) expect(r.body).not.toContain(BODY_SECRET);
-    expect(evs.find((e) => e.event === 'found')?.data.messages).toHaveLength(AI_SEARCH_MAX_RESULTS);
+    // The list is the last search, up to what `found` may carry; its rows have no ref (that is the Assistant's).
+    const listed = evs.find((e) => e.event === 'found')?.data.messages as AiFoundMessage[];
+    expect(listed).toHaveLength(Math.min(AI_SEARCH_MAX_RESULTS, AI_SEARCH_MAX_SHOWN));
+    expect(listed.every((m) => m.ref === undefined)).toBe(true);
+  });
+
+  it('25 results a search, snippets of 100 characters for the model, 5 searches', () => {
+    expect(AI_SEARCH_MAX_RESULTS).toBe(25);
+    expect(AI_SEARCH_MAX_SEARCHES).toBe(5);
+    expect(AI_SEARCH_MODEL_SNIPPET).toBe(100);
+  });
+});
+
+describe('ai.chat search mode: reading the candidates', () => {
+  it('may read a candidate before show_results; the list stays what the search found', async () => {
+    const w = await world();
+    await enable(w);
+    const other = await world();
+    const theirs = await seed(other.userId, { subject: 'Secret', body_text: 'Not yours 9981' });
+    const quote = await seed(w.userId, {
+      subject: 'Devis',
+      from_name: 'Marc',
+      snippet: 'voir ci-joint',
+      body_text: `Le devis de ${BODY_SECRET}`,
+      date: new Date('2026-11-05T08:00:00Z'),
+    });
+    await seed(w.userId, { subject: 'Devis bis', snippet: 'voir ci-joint', body_text: 'Autre devis' });
+    fake.handler = (_req, res) => {
+      const n = fake.requests.length;
+      if (n === 1) return openaiCalls(res, [{ name: 'search_mail', args: { query: 'devis' } }]);
+      if (n === 2) {
+        return openaiCalls(res, [
+          { name: 'read_mail', args: { ref: 'm1' } },
+          // Not a ref of this request: the other user's row id, and a ref never given out.
+          { name: 'read_mail', args: { ref: theirs } },
+          { name: 'read_mail', args: { ref: 'm9' } },
+        ]);
+      }
+      if (n === 3) return openaiCalls(res, [{ name: 'show_results', args: { refs: ['m1', theirs] } }]);
+      return openaiText(res, 'Voici le devis.');
+    };
+    const evs = await events(await chat(w, searchBody('le devis de Marc')));
+    expect(evs.map((e) => e.event)).toEqual(['search', 'delta', 'found', 'done']);
+    const names = (bodyOf(fake.requests[0]).tools ?? []).map(
+      (x: { function: { name: string } }) => x.function.name,
+    );
+    expect(names).toEqual(['search_mail', 'read_mail', 'show_results']);
+    const [, ok, own, unknown] = toolResultsSent(2);
+    expect(ok).toMatchObject({ subject: 'Devis' });
+    expect((ok as { text?: string }).text).toContain(BODY_SECRET);
+    expect(own?.error).toMatch(/unknown ref/);
+    expect(unknown?.error).toMatch(/unknown ref/);
+    for (const r of fake.requests) expect(r.body).not.toContain('9981');
+    const found = evs.find((e) => e.event === 'found')?.data.messages as AiFoundMessage[];
+    expect(found.map((m) => m.id)).toEqual([quote]);
+  });
+
+  it(`reads at most ${AI_ASSISTANT_MAX_READS} messages`, async () => {
+    const w = await world();
+    await enable(w);
+    for (let i = 0; i < 5; i++) await seed(w.userId, { subject: `Note ${i}`, body_text: `corps ${i}` });
+    fake.handler = (req, res) => {
+      const n = fake.requests.length;
+      if (JSON.parse(req.body).tool_choice === 'none') return openaiText(res, 'Fait.');
+      if (n === 1) return openaiCalls(res, [{ name: 'search_mail', args: { query: 'note' } }]);
+      return openaiCalls(
+        res,
+        [1, 2, 3, 4].map((k) => ({ name: 'read_mail', args: { ref: `m${k}` } })),
+      );
+    };
+    await events(await chat(w, searchBody('mes notes')));
+    const all = toolResultsSent(fake.requests.length - 1);
+    expect(all.filter((r) => 'text' in r)).toHaveLength(AI_ASSISTANT_MAX_READS);
+    expect(all.some((r) => r.error === 'no more reads: answer with what was found')).toBe(true);
+  });
+
+  it('the prompt says bodies are often not indexed and to try synonyms and other languages', async () => {
+    const w = await world();
+    await enable(w);
+    fake.handler = (_req, res) => openaiText(res, 'Rien.');
+    await events(await chat(w, searchBody('une facture')));
+    const system = bodyOf(fake.requests[0]).messages[0].content as string;
+    expect(system).toMatch(/not indexed/);
+    expect(system).toMatch(/subject or a sender/);
+    expect(system).toMatch(/synonym/);
+    expect(system).toMatch(/French, English, German/);
+    expect(system).toMatch(/read_mail/);
   });
 });
 

@@ -30,7 +30,8 @@ const stored = (m: ChatMessage) => ({
   role: m.role,
   content: m.content,
   ...(m.searches?.length ? { searches: m.searches } : {}),
-  ...(m.found ? { found: m.found } : {}),
+  // The citations of the Assistant are kept as `found`; their `ref` tells them from a list of search mode.
+  ...(m.found || m.cited ? { found: m.found ?? m.cited } : {}),
 });
 
 /** Without its empty answer: what a conversation cut short keeps. */
@@ -117,6 +118,7 @@ export function useChat(context: () => ChatContext, memory?: ChatMemory) {
       setState({ messages: [...history, { role: 'assistant', content: '' }], running: true, error: null });
       try {
         // The draft is read now, not when the panel opened: it is what the user has written since.
+        const search = latest.current().search === true;
         let partial: ChatMessage = { role: 'assistant', content: '' };
         const show = (next: ChatMessage) => {
           partial = next;
@@ -132,7 +134,11 @@ export function useChat(context: () => ChatContext, memory?: ChatMemory) {
         );
         if (ctrl.current !== c) return;
         const done: ChatMessage = { ...partial, role: 'assistant', content: answer.text };
-        if (answer.found) done.found = answer.found;
+        if (answer.found) {
+          // The same event: a list in search mode, the messages its text cites in the Assistant.
+          if (search) done.found = answer.found;
+          else done.cited = answer.found;
+        }
         messages.current = [...history, done];
         kept.current?.save(messages.current);
         persist(messages.current);
@@ -202,7 +208,9 @@ export function useChat(context: () => ChatContext, memory?: ChatMemory) {
       ctrl.current?.abort();
       ctrl.current = null;
       generation.current++;
-      const list: ChatMessage[] = conversation.messages.map((m) => ({ ...m }));
+      const list: ChatMessage[] = conversation.messages.map((m) =>
+        m.found?.some((f) => f.ref) ? { role: m.role, content: m.content, cited: m.found } : { ...m },
+      );
       messages.current = list;
       kept.current?.save(list);
       adopt(conversation.id);

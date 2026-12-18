@@ -58,6 +58,29 @@ function searchFor(req: ChatRequest): { queries: string[]; found: AiFoundMessage
   return { queries, found, text };
 }
 
+/** The Assistant citing mail it found: `[m1]` for a message of the fixtures, and a mark the server never gave. */
+function citedFor(): { found: AiFoundMessage[]; text: string } {
+  const [m] = searchResults(new Date(), 'shadow', { limit: 1 }).messages;
+  const found: AiFoundMessage[] = m
+    ? [
+        {
+          ref: 'm1',
+          id: m.id,
+          accountId: m.account_id,
+          folder: m.folder,
+          subject: m.subject,
+          fromName: m.from_name,
+          fromEmail: m.from_email,
+          date: m.date,
+          snippet: m.snippet,
+          isRead: m.is_read,
+          hasAttachments: m.has_attachments,
+        },
+      ]
+    : [];
+  return { found, text: 'Le lancement est validé [m1], voir aussi [m7].' };
+}
+
 function answerTo(req: ChatRequest): string {
   const asked = req.messages.at(-1)?.content.toLowerCase() ?? '';
   if (asked.includes('jeudi')) return 'Bonjour,\n\nC’est d’accord pour jeudi, je serai là.\n\nBelle journée,';
@@ -104,8 +127,9 @@ export const aiChatHandlers = [
     const enc = new TextEncoder();
     const send = (event: string, data: unknown) =>
       enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    const cites = !body.context.search && !body.context.draft && asked?.includes('cite') ? citedFor() : null;
     const search = body.context.search ? searchFor(body) : null;
-    const pieces = (search ? search.text : answerTo(body)).match(/\S+\s*|\s+/g) ?? [];
+    const pieces = (search?.text ?? cites?.text ?? answerTo(body)).match(/\S+\s*|\s+/g) ?? [];
     const stream = new ReadableStream<Uint8Array>({
       async start(ctrl) {
         for (const query of search?.queries ?? []) {
@@ -117,6 +141,7 @@ export const aiChatHandlers = [
           ctrl.enqueue(enc.encode(`event: delta\ndata: ${JSON.stringify({ text: p })}\n\n`));
         }
         if (search) ctrl.enqueue(send('found', { messages: search.found }));
+        if (cites) ctrl.enqueue(send('found', { messages: cites.found }));
         ctrl.enqueue(enc.encode('event: done\ndata: {}\n\n'));
         ctrl.close();
       },

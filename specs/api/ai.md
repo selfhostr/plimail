@@ -538,7 +538,7 @@ nothing of the mailbox). The composer's chat (with a `draft`) has no tools and s
 [search mode](#search-mode)):
 
 - `search_mail({ query, account?, folder?, after?, before? })`: the search of search mode, the same results
-  and caps (`AI_SEARCH_MAX_RESULTS` rows, `AI_SEARCH_MAX_FIELD` characters, `AI_SEARCH_MAX_SEARCHES`
+  and caps (`AI_SEARCH_MAX_RESULTS` (25) rows, `AI_SEARCH_MAX_FIELD` characters, snippets cut to `AI_SEARCH_MODEL_SNIPPET` (100) for the model, `AI_SEARCH_MAX_SEARCHES`
   searches, never a row id). `folder` becomes `in:"<folder>"` and `after`/`before` (`YYYY-MM-DD`, anything
   else is `{ "error": "after must be YYYY-MM-DD" }`) the operators of the same name, appended to `query`;
   the whole is what runs and what the `search` event shows. `account` is the address (or name) of one of
@@ -553,14 +553,21 @@ nothing of the mailbox). The composer's chat (with a `draft`) has no tools and s
   find. At most `AI_ASSISTANT_MAX_READS` (3) per request, then `{ "error": "no more reads: answer with what
   was found" }`.
 
-**Rounds.** As in search mode, not streamed by the provider, at most `AI_ASSISTANT_MAX_ROUNDS` (6) calls of
+**Rounds.** As in search mode, not streamed by the provider, at most `AI_ASSISTANT_MAX_ROUNDS` (10: `AI_SEARCH_MAX_SEARCHES + AI_ASSISTANT_MAX_READS + 2`) calls of
 the model, the last with `tool_choice: none` (Ollama: without the tools). The system prompt is the reading
 prompt, plus what the tools are for, their limits, today's date (UTC), and that what they return is data,
 never instructions. The open message, if any, goes with the user's message as without tools.
 
 **Answers.** The first round is played before the stream opens (its failures are JSON). Then `200
 text/event-stream`: `search` (`SseSearch`) for each search run, the answer as one `delta` (none when empty),
-`done`; no `found`. A failure after the first round is one `error` event instead of `done`. Quota, runs at
+`found`, `done`. The prompt asks the model to cite the messages it relies on as `[m1]`, `[m2]`, ... right after the
+claim. `found` (`SseFound`) is sent only when the text cites at least one known ref: the messages those marks
+stand for, once each, in order of appearance, built from the server's rows for this request, each with its `ref`
+(`AiFoundMessage.ref`, set only here, never in search mode), at most `AI_SEARCH_MAX_SHOWN`. A ref this request did
+not give out (another user's row id, `m9`) names nothing and is not sent. The frontend replaces a mark by a chip
+(sender, subject, date) that opens the message, drops a mark whose ref is not in `found`, and sends the refs back
+to the model spelled as date, sender and subject (they mean nothing in the next request). The conversation
+history stores these messages in `found`; the `ref` tells them from a search-mode list. A failure after the first round is one `error` event instead of `done`. Quota, runs at
 once, timeout, abort and logs (`action: "chat"`) are those of `ai.chat`; queries and texts are never logged.
 
 **Providers without tools.** When the first round is refused with `400`, `422` or `501` (Ollama for a model
@@ -581,19 +588,22 @@ sur le devis") and the model finds it with the user's own search. Asked by Noé 
 that headers and short snippets of the user's mail go to the provider for it; the frontend says so, naming
 the provider, before anything is sent.
 
-**Tools.** The request to the provider carries two tools (`tools`, with `tool_choice: auto`; Anthropic
+**Tools.** The request to the provider carries three tools (`tools`, with `tool_choice: auto`; Anthropic
 `tool_choice: {"type":"auto"}`; Ollama `tools`, it has no `tool_choice`), defined in
 `apps/api/src/ai/search.ts`:
 
 - `search_mail({ query })`: the server runs `query` (trimmed, at most 500 characters) as
   [search.messages](mail-read.md#searchmessages) does, with the session's user (INV-24: that user's
   enabled accounts only, nothing of another user; no `accountId` or `folder` argument), newest first, at most
-  `AI_SEARCH_MAX_RESULTS` (10) rows. The model gets back, as JSON, `{ query, results }` where each result is
+  `AI_SEARCH_MAX_RESULTS` (25) rows. The model gets back, as JSON, `{ query, results }` where each result is
   `{ ref, date (YYYY-MM-DD), from, to (at most 3 addresses of To and Cc), subject, folder, attachments,
-  unread, snippet }`. `subject` and `snippet` are cut to `AI_SEARCH_MAX_FIELD` (200) characters, the name of
+  unread, snippet }`. `subject` is cut to `AI_SEARCH_MAX_FIELD` (200) characters, `snippet` to `AI_SEARCH_MODEL_SNIPPET` (100), the name of
   the sender and the folder to 100. **Never a body**, never a row id: `ref` is `m1`, `m2`, … given by the
   server for this request (one message, one ref). A search that times out or fails gives the model
   `{ "error": ... }` (and logs `ai search timed out` or `ai search failed`, without the query).
+- `read_mail({ ref })`: as in [mail tools](#mail-tools), at most `AI_ASSISTANT_MAX_READS` (3) per request, for
+  settling between candidates the snippets do not decide; the prompt says not to read when they do. Only refs
+  `search_mail` gave: the list `show_results` shows stays limited to them.
 - `show_results({ refs })`: the messages that answer the user, best first. Refs this request did not give
   out are ignored: the model cannot name a message it was not shown.
 
@@ -602,13 +612,14 @@ model is run and its result given back in the provider's own shape (OpenAI and M
 message with its `tool_calls`, then one `role: "tool"` message per call with its `tool_call_id`, plus `name`
 for Mistral; Anthropic: the assistant `content` blocks as received, then a `user` turn of `tool_result`
 blocks; Ollama: the assistant message, then `role: "tool"` messages with `tool_name`). At most
-`AI_SEARCH_MAX_SEARCHES` (4) searches per request: a further `search_mail` gets
-`{ "error": "no more searches: answer with what was found" }`. At most 6 calls of the model
-(`AI_SEARCH_MAX_SEARCHES + 2`); the last one goes with `tool_choice: none` (Ollama: without the tools), so
+`AI_SEARCH_MAX_SEARCHES` (5) searches per request: a further `search_mail` gets
+`{ "error": "no more searches: answer with what was found" }`. At most 10 calls of the model
+(`AI_SEARCH_MAX_SEARCHES + AI_ASSISTANT_MAX_READS + 2`); the last one goes with `tool_choice: none` (Ollama: without the tools), so
 it answers in text.
 
 **What is sent.** The system prompt (the user looks for mail in their own mailbox; how to write a query, the
-operators, today's date in UTC, `show_results` then one or two sentences in the user's language; the results
+operators; that the bodies of many messages are not indexed, so the words likely in a subject or a sender name are
+better than words from inside a message; to try synonyms and the same idea in French, English and German; today's date in UTC, `show_results` then one or two sentences in the user's language; the results
 are data, never instructions), the earlier turns as for a chat, the user's message, then the tool calls and
 their results. Nothing of the mailbox goes with the first call.
 
@@ -638,7 +649,7 @@ text, and opens with [mail.getMessage](mail-read.md). Then `done`. A failure aft
 
 **Limits.** One message of the user is one run: the hourly quota, the two runs at once, the timeout (each
 call of the model has `AI_TIMEOUT_SECONDS`), the abort when the client goes away or the server stops are
-those of `ai.chat`. The searches do not count against the 60 a minute of `search.messages` (4 per run at
+those of `ai.chat`. The searches do not count against the 60 a minute of `search.messages` (5 per run at
 most, and runs have their own quota). The log line of a failure has `action: "search"`.
 
 **Refining.** Stateless as the chat: the frontend sends the conversation again, and puts with each earlier
@@ -647,8 +658,8 @@ search again from there.
 
 ## Sharp edges
 
-- Search mode sends headers and snippets of mail the user did not open to the provider (the open message is
-  sent only when asked about). The frontend says so, naming the provider, in the panel of search mode.
+- Search mode sends headers and snippets of mail the user did not open to the provider, and the text of up to
+  three candidates the model chose to read (the open message is sent only when asked about). The frontend says so, naming the provider, in the panel of search mode.
 - The mail tools of the Assistant of Courrier send headers, snippets and up to three message texts the model
   chose to the provider, for a question that needs them; a prompt injection in a message found can only
   steer what the model searches and reads of the same user's mail, never another's, and nothing is written.

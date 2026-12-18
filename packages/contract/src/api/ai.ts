@@ -259,11 +259,13 @@ export type AiChatInput = z.input<typeof AiChatBody>;
 // ── ai.chat with `context.search` ──
 
 /** Searches the model may run for one message of the user, at most. */
-export const AI_SEARCH_MAX_SEARCHES = 4;
+export const AI_SEARCH_MAX_SEARCHES = 5;
 /** Results of one search the model gets, at most (the newest first). */
-export const AI_SEARCH_MAX_RESULTS = 10;
+export const AI_SEARCH_MAX_RESULTS = 25;
 /** Characters of a subject, and of a snippet, the model gets at most. */
 export const AI_SEARCH_MAX_FIELD = 200;
+/** Characters of a snippet in a search result the model gets, at most (shorter than what the list shows). */
+export const AI_SEARCH_MODEL_SNIPPET = 100;
 /** Messages of the `found` event at most. */
 export const AI_SEARCH_MAX_SHOWN = 20;
 
@@ -274,10 +276,15 @@ export const AI_ASSISTANT_MAX_READS = 3;
 /** Characters of the text of one message `read_mail` gives the model, at most. */
 export const AI_ASSISTANT_READ_MAX_CHARS = 8_000;
 /** Calls of the model for one message of the user, at most (with tools; the last one answers in text). */
-export const AI_ASSISTANT_MAX_ROUNDS = 6;
+export const AI_ASSISTANT_MAX_ROUNDS = AI_SEARCH_MAX_SEARCHES + AI_ASSISTANT_MAX_READS + 2;
 
 /** A message the search found, from the user's own rows (never from the model): what the list shows. */
 export const AiFoundMessage = z.object({
+  /**
+   * The Assistant of Courrier only: the ref (`m1`, ...) its text wrote as `[m1]` for this message, in this
+   * request. Absent in search mode, which is how a stored `found` tells a list from citations.
+   */
+  ref: z.string().optional(),
   /** The message row id, as `mail.getMessage` takes it. */
   id: z.string(),
   accountId: z.string(),
@@ -295,7 +302,10 @@ export type AiFoundMessage = z.infer<typeof AiFoundMessage>;
 
 /** `data` of an `event: search` (search mode): the model runs this search, in the search language. */
 export const SseSearch = z.object({ query: z.string() });
-/** `data` of the one `event: found` of search mode, just before `done`: possibly empty. */
+/**
+ * `data` of the one `event: found`, just before `done`: possibly empty. Search mode: the messages to list.
+ * The Assistant of Courrier: the messages its text cites by their `ref` (`[m1]`), in order of appearance.
+ */
 export const SseFound = z.object({ messages: z.array(AiFoundMessage).max(AI_SEARCH_MAX_SHOWN) });
 
 /** `data` of the chat stream's last `event: done`. */
@@ -306,7 +316,8 @@ export const SseChatError = SseError.extend({ retryAfter: z.number().int().nulla
  * The 200 of `ai.chat` is `text/event-stream`: `event: delta` (`SseDelta`) any number of times, then one
  * `event: done` (`SseDone`), or one `event: error` (`SseChatError`) instead. In search mode, `event: search`
  * (`SseSearch`) for each search run, then one `event: found` (`SseFound`) just before `done`. Without a
- * draft (the Assistant of Courrier), `event: search` for each search the model runs, no `found`. This schema is
+ * draft (the Assistant of Courrier), `event: search` for each search the model runs, and one `event: found` with
+ * the messages its answer cites, when it cites any. This schema is
  * the raw text.
  */
 export const AiChatStream = z.string();

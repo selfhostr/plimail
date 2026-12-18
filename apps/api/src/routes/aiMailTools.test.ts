@@ -231,6 +231,52 @@ describe('ai.chat mail tools: search and read', () => {
     expect(w.deps.ai?.running.size).toBe(0);
   });
 
+  it('cites the messages it relies on as [mN]: the server sends those rows, and only those', async () => {
+    const w = await world();
+    await enable(w);
+    const other = await world();
+    const theirs = await seed(other.userId, { subject: 'Secret', from_name: 'Eve' });
+    const flight = await seed(w.userId, {
+      subject: 'Your flight to Lisbon',
+      from_name: 'Swiss',
+      from_email: 'booking@swiss.example',
+    });
+    await seed(w.userId, { subject: 'Not cited', from_name: 'Nobody' });
+    fake.handler = (_req, res) =>
+      fake.requests.length === 1
+        ? openaiCalls(res, [{ name: 'search_mail', args: { query: 'flight' } }])
+        : openaiText(res, `Leaves on the 20th [m1], see also [m9] and [${theirs}] and [m1].`);
+    const evs = await events(await chat(w, askBody('When is my flight?')));
+    expect(evs.map((e) => e.event)).toEqual(['search', 'delta', 'found', 'done']);
+    const cited = evs[2]?.data.messages as Array<{ id: string; ref?: string; fromName: string }>;
+    // Once, with its ref; the unknown refs and the other user's row id name nothing.
+    expect(cited.map((m) => [m.id, m.ref, m.fromName])).toEqual([[flight, 'm1', 'Swiss']]);
+    expect(JSON.stringify(evs)).not.toContain('Eve');
+  });
+
+  it('no found event when the answer cites nothing', async () => {
+    const w = await world();
+    await enable(w);
+    await seed(w.userId, { subject: 'Your flight to Lisbon' });
+    fake.handler = (_req, res) =>
+      fake.requests.length === 1
+        ? openaiCalls(res, [{ name: 'search_mail', args: { query: 'flight' } }])
+        : openaiText(res, 'It leaves on the 20th.');
+    const evs = await events(await chat(w, askBody('When is my flight?')));
+    expect(evs.map((e) => e.event)).toEqual(['search', 'delta', 'done']);
+  });
+
+  it('tells the model to cite with [mN] and about unindexed bodies and languages', async () => {
+    const w = await world();
+    await enable(w);
+    fake.handler = (_req, res) => openaiText(res, 'Hello.');
+    await events(await chat(w, askBody('Hi')));
+    const system = bodyOf(fake.requests[0]).messages[0].content as string;
+    expect(system).toMatch(/\[m1\]/);
+    expect(system).toMatch(/not indexed/);
+    expect(system).toMatch(/French, English, German/);
+  });
+
   it('the open message still goes as context, with the tools', async () => {
     const w = await world();
     await enable(w);

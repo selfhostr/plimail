@@ -108,6 +108,25 @@ describe('the Assistant column', () => {
     expect(within(panel).getByRole('status').textContent).toBe('Réponse ouverte dans Écrire.');
   });
 
+  it('shows the mails the answer cites as links that open them, and never a link for an unknown mark', async () => {
+    const { panel } = await openOn(`/mail?m=${thread}`);
+    await userEvent.type(field(panel), 'Cite le mail du lancement{Enter}');
+    const link = await within(panel).findByRole('link', { name: /shadow run G3/ });
+    expect(link.getAttribute('href')).toContain(`m=${thread}`);
+    // Sender, subject and date, in the chip.
+    expect(link.textContent).toMatch(/shadow run G3/);
+    expect(within(panel).getAllByRole('link')).toHaveLength(1);
+    // The raw marks are gone: the known one became the link, the unknown one is dropped.
+    expect(panel.textContent).not.toMatch(/\[m\d+\]/);
+    expect(panel.textContent).toContain('Le lancement est validé');
+    // What is sent back for the next question names the mail, not a ref that means nothing now.
+    await userEvent.type(field(panel), 'Merci{Enter}');
+    await waitFor(() => expect(chatRequests).toHaveLength(2));
+    const sent = chatRequests[1]?.messages[1]?.content ?? '';
+    expect(sent).not.toMatch(/\[m\d+\]/);
+    expect(sent).toContain('shadow run G3');
+  });
+
   it('closes on Échap and gives the caret back to its button', async () => {
     const { panel, toggle } = await openOn(`/mail?m=${thread}`);
     fireEvent.keyDown(field(panel), { key: 'Escape' });

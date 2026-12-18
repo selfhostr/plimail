@@ -1,9 +1,16 @@
 // Health per account (INV-12, specs/invariants.md): the check asserts the sync, not just the process.
-import type { AccountHealth, BodyIndexProgress as BodyIndexProgressBody } from '@plimail/contract';
+import type {
+  AccountHealth,
+  BodyIndexProgress as BodyIndexProgressBody,
+  StatusFreshness as StatusFreshnessBody,
+} from '@plimail/contract';
 import type { z } from 'zod';
 
 /** The background body indexer of one account, as the health detail shows it. */
 export type BodyIndexProgress = z.infer<typeof BodyIndexProgressBody>;
+
+/** Whether every folder of one account has a recent successful STATUS, as the health detail shows it. */
+export type StatusFreshness = z.infer<typeof StatusFreshnessBody>;
 
 /** An account unsynced for longer than this is degraded. */
 export const STALE_SYNC_MS = 10 * 60 * 1000;
@@ -26,6 +33,8 @@ export type AccountReport = {
   problem?: string;
   /** The background body indexer's progress, when the engine has one; never a problem. */
   bodyIndex?: BodyIndexProgress;
+  /** The folders' STATUS freshness, once the engine checked it; never a problem (the engine logs a violation). */
+  statusFreshness?: StatusFreshness;
 };
 
 export type HealthReport = {
@@ -41,12 +50,17 @@ export type HealthReport = {
  * (`mode: 'poll'`) never idles.
  */
 export function aggregateHealth(
-  accounts: Array<{ accountId: string; health: ReportedHealth; bodyIndex?: BodyIndexProgress | null }>,
+  accounts: Array<{
+    accountId: string;
+    health: ReportedHealth;
+    bodyIndex?: BodyIndexProgress | null;
+    statusFreshness?: StatusFreshness | null;
+  }>,
   now: number,
   startedAt: number,
   staleMs = STALE_SYNC_MS,
 ): HealthReport {
-  const reports = accounts.map(({ accountId, health: h, bodyIndex }): AccountReport => {
+  const reports = accounts.map(({ accountId, health: h, bodyIndex, statusFreshness }): AccountReport => {
     const report: AccountReport = {
       accountId,
       connected: h.connected,
@@ -58,6 +72,7 @@ export function aggregateHealth(
     const lastSync = h.lastSyncAt ? Date.parse(h.lastSyncAt) : Number.NaN;
     const since = Number.isNaN(lastSync) ? startedAt : lastSync;
     if (bodyIndex) report.bodyIndex = bodyIndex;
+    if (statusFreshness) report.statusFreshness = statusFreshness;
     if (h.problem) report.problem = h.problem;
     else if (h.lastError) report.problem = `error: ${h.lastError}`;
     else if (!h.connected) report.problem = 'not connected';

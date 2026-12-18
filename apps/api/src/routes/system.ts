@@ -49,6 +49,8 @@ export function registerSystemRoutes(api: Api, now: () => number = Date.now): vo
   const startedAt = now();
   // the IMAP engine's background body indexer (not in MailEngine)
   const progressOf = (engine as Pick<EngineExtras, 'bodyIndexProgress'>).bodyIndexProgress?.bind(engine);
+  // the IMAP engine's folder STATUS freshness check (not in MailEngine)
+  const freshnessOf = (engine as Pick<EngineExtras, 'statusFreshness'>).statusFreshness?.bind(engine);
 
   // INV-12: per account, not just the process. A degraded answer is still 200 (the backup restore screen
   // polls `response.ok`), so monitors read `status`; every degraded check is also logged.
@@ -60,6 +62,7 @@ export function registerSystemRoutes(api: Api, now: () => number = Date.now): vo
         accountId,
         health: engine.health(accountId) as ReportedHealth,
         bodyIndex: progressOf?.(accountId),
+        statusFreshness: freshnessOf?.(accountId),
       })),
       at,
       startedAt,

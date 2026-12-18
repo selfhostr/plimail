@@ -32,6 +32,20 @@ describe('aggregateHealth', () => {
     expect(run(good).accounts[0]).not.toHaveProperty('bodyIndex');
   });
 
+  it('carries the folder STATUS freshness, which never makes the account degraded', () => {
+    const statusFreshness = {
+      folders: 12,
+      stale: 3,
+      neverObserved: 0,
+      oldestAgeMs: 1_800_000,
+      boundMs: 600_000,
+    };
+    const out = aggregateHealth([{ accountId: 'a', health: good, statusFreshness }], NOW, START);
+    expect(out.status).toBe('ok');
+    expect(out.accounts[0]?.statusFreshness).toEqual(statusFreshness);
+    expect(run(good).accounts[0]).not.toHaveProperty('statusFreshness');
+  });
+
   it('is ok with no account and with a healthy one', () => {
     expect(aggregateHealth([], NOW, START)).toEqual({ status: 'ok', accounts: [] });
     expect(run(good).status).toBe('ok');

@@ -1739,6 +1739,37 @@ describe('ImapMailEngine body backfill', () => {
   });
 });
 
+describe('ImapMailEngine STATUS freshness', () => {
+  it('checks the folders the account syncs, reports them in statusFreshness and forgets a stopped account', async () => {
+    const checkpoint = { uidNext: null, uidValidity: null, modseq: null, at: null };
+    const folder = (path: string) => ({
+      id: path,
+      path,
+      cachedTotal: 0,
+      cachedUnread: 0,
+      attemptedAt: null,
+      server: { total: 0, unread: 0, at: new Date() },
+      statusError: null,
+      checkpoint,
+    });
+    const statusStore: StatusStore = {
+      listSelectable: async () => [folder('INBOX'), folder('Archive')],
+      nextRevision: async () => '1',
+      recordSample: async () => true,
+      recordError: async () => {},
+      checkpoint: async () => true,
+    };
+    const t = setup({ statusStore });
+    await t.engine.start('a');
+    expect(t.engine.statusFreshness('a')).toBeUndefined();
+    await (t.engine as unknown as { freshness: { checkAll(): Promise<void> } }).freshness.checkAll();
+    expect(t.engine.statusFreshness('a')).toMatchObject({ folders: 2, stale: 0, neverObserved: 0 });
+    await t.engine.stop('a');
+    expect(t.engine.statusFreshness('a')).toBeUndefined();
+    await t.engine.shutdown();
+  });
+});
+
 describe('ImapMailEngine body index', () => {
   const logged = () => {
     const infos: string[] = [];

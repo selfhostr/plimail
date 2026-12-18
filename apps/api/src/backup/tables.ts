@@ -828,6 +828,7 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   message_pins: 'pins of cached messages: they go with the mail cache (a restore does not keep them)',
   mail_invites: 'mail cache: resynced from IMAP',
   unfetchable_uids: 'mail cache: resynced from IMAP',
+  body_index_skips: 'mail cache: the body indexer decides again',
   pending_flag_pushes: 'mail cache: resynced from IMAP',
   jmap_emails: 'mail cache: resynced from JMAP under a new epoch (jmap_accounts.epoch + 1)',
   jmap_mailboxes: 'mail cache: resynced from JMAP',

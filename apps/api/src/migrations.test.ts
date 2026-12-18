@@ -669,6 +669,7 @@ describe('applying to a database in each state', () => {
       'address_verification_sends',
       'ai_conversation_messages',
       'ai_conversations',
+      'body_index_skips',
       'caldav_account_reminder_mutes',
       'calendar_event_search',
       'calendar_public_links',
@@ -1321,5 +1322,51 @@ describe('0080_calendar_reminder_mutes', () => {
     await q('DELETE FROM caldav_accounts WHERE id = $1', [account]);
     expect((await q('SELECT count(*)::int AS n FROM calendar_reminder_mutes')).rows[0]?.n).toBe(0);
     expect((await q('SELECT count(*)::int AS n FROM caldav_account_reminder_mutes')).rows[0]?.n).toBe(0);
+  });
+});
+
+describe('0081_body_index_skips', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('keeps one skip per message, and lets it go with its message or its account', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const user = (await q("INSERT INTO users (username) VALUES ('bi') RETURNING id")).rows[0]?.id;
+    const account = (
+      await q(
+        "INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'a', 'bi@x.test') RETURNING id",
+        [user],
+      )
+    ).rows[0]?.id;
+    const msg = async (uid: number) =>
+      (
+        await q("INSERT INTO messages (account_id, uid, folder) VALUES ($1, $2, 'INBOX') RETURNING id", [
+          account,
+          uid,
+        ])
+      ).rows[0]?.id;
+    const m1 = await msg(1);
+    const m2 = await msg(2);
+    await q("INSERT INTO body_index_skips (message_id, account_id, reason) VALUES ($1, $2, 'too_big')", [
+      m1,
+      account,
+    ]);
+    await expect(
+      q("INSERT INTO body_index_skips (message_id, account_id, reason) VALUES ($1, $2, 'gone')", [
+        m1,
+        account,
+      ]),
+    ).rejects.toThrow();
+    await q("INSERT INTO body_index_skips (message_id, account_id, reason) VALUES ($1, $2, 'gone')", [
+      m2,
+      account,
+    ]);
+    await applyMigrations(t.db);
+    expect((await q('SELECT count(*)::int AS n FROM body_index_skips')).rows[0]?.n).toBe(2);
+    await q('DELETE FROM messages WHERE id = $1', [m1]);
+    expect((await q('SELECT count(*)::int AS n FROM body_index_skips')).rows[0]?.n).toBe(1);
+    await q('DELETE FROM email_accounts WHERE id = $1', [account]);
+    expect((await q('SELECT count(*)::int AS n FROM body_index_skips')).rows[0]?.n).toBe(0);
   });
 });

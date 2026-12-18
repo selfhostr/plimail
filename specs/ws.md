@@ -641,7 +641,7 @@ reader's own sockets (`seq` the new read mark), `reaction` to every member of th
 of `messageId` was put or taken off (`reactions` the message's `ChatReaction[]`, `me` that of the recipient),
 `conversations` to whoever's list of conversations or
 organisation changed (no payload: read `chat.me` and `chat.conversations` again), `profile` to every member of
-the organisation when the name or chat photo of member `userId` changes ([api/chat-profile.md](api/chat-profile.md#websocket)), `presence` to every member of
+the organisation when the name, chat photo, custom status or job title of member `userId` changes ([api/chat-profile.md](api/chat-profile.md#websocket)), `presence` to every member of
 the organisation when what a member shows changes ([api/chat-presence.md](api/chat-presence.md#websocket)), `edit` and
 `delete` to every member of the conversation when the author edits or deletes `message` (`messageId` and `seq`
 its own on `delete`). The socket stays push-only:

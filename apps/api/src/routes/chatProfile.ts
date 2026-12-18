@@ -1,5 +1,5 @@
-// chat.profiles, chat.uploadPhoto, chat.deletePhoto, chat.photo (specs/api/chat-profile.md): the photo a member
-// shows in the team chat, and nowhere else. The organisation is read from `chat_org_members` on each request;
+// chat.profiles, chat.updateProfile, chat.uploadPhoto, chat.deletePhoto, chat.photo (specs/api/chat-profile.md):
+// the photo, custom status and job title a member shows in the team chat, and nowhere else. The organisation is read from `chat_org_members` on each request;
 // a photo is served to the members of its owner's organisation only, and anything else is the chat's 404.
 import {
   CHAT_PHOTO_MAX_BYTES,
@@ -9,7 +9,8 @@ import {
 } from '@plimail/contract';
 import type { Context } from 'hono';
 import { tooMany } from '../auth/http.ts';
-import { deletePhoto, listProfiles, photoInOrg, setPhoto, tellProfile } from '../chat/profile.ts';
+import { isDetailsError, parseUpdate, saveDetails } from '../chat/details.ts';
+import { deletePhoto, listProfiles, ownProfile, photoInOrg, setPhoto, tellProfile } from '../chat/profile.ts';
 import { orgOf } from '../chat/store.ts';
 import type { AppEnv } from '../env.ts';
 import { ThumbnailError, Thumbnails, thumbnailKind } from '../mail/thumbnails.ts';
@@ -28,7 +29,7 @@ export function registerChatProfileRoutes(
   thumbnails = new Thumbnails({ concurrency: 2, maxQueue: 8, maxPixels: CHAT_PHOTO_MAX_PIXELS }),
 ): void {
   const { deps } = api;
-  const [profiles, upload, photo, remove] = chatProfileRoutes;
+  const [profiles, upload, photo, update, remove] = chatProfileRoutes;
 
   api.route(profiles, async (c) => {
     const seat = await orgOf(deps.db, c.get('userId'));
@@ -66,13 +67,26 @@ export function registerChatProfileRoutes(
         if (err.reason === 'too_large') return c.json({ error: 'The photo is too large' }, 413);
         return c.json({ error: 'The photo cannot be read' }, 400);
       }
-      const profile = await setPhoto(deps.db, userId, image);
+      if (!(await setPhoto(deps.db, userId, image))) return notFound(c);
+      const profile = await ownProfile(deps.db, userId);
       if (!profile) return notFound(c);
       await tellProfile(deps, userId);
       return c.json({ profile }, 200);
     },
     { rawBody: true },
   );
+
+  api.route(update, async (c, { body }) => {
+    const userId = c.get('userId');
+    if (!(await orgOf(deps.db, userId))) return notFound(c);
+    const change = parseUpdate(body);
+    if (isDetailsError(change)) return c.json(change, 400);
+    if (!(await saveDetails(deps.db, userId, change))) return notFound(c);
+    const profile = await ownProfile(deps.db, userId);
+    if (!profile) return notFound(c);
+    await tellProfile(deps, userId);
+    return c.json({ profile }, 200);
+  });
 
   api.route(remove, async (c) => {
     const userId = c.get('userId');

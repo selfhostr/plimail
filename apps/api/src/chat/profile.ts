@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import type { ChatProfile, WsServerEvent } from '@plimail/contract';
 import type { Database, Logger } from '@plimail/core';
 import { sql } from 'kysely';
+import { type DetailsRow, detailsColumns, detailsOf } from './details.ts';
 import { orgOf } from './store.ts';
 
 export const photoUrl = (userId: string, etag: string): string =>
@@ -16,12 +17,31 @@ export const photoEtag = (image: Uint8Array): string =>
 
 /** One profile per member of the org. */
 export async function listProfiles(db: Database, orgId: string): Promise<ChatProfile[]> {
-  const { rows } = await sql<{ user_id: string; etag: string | null }>`
-    SELECT m.user_id, p.etag
+  const { rows } = await sql<ProfileRow>`
+    SELECT m.user_id, p.etag, ${detailsColumns}
     FROM chat_org_members m LEFT JOIN chat_profile_photos p ON p.user_id = m.user_id
+    LEFT JOIN chat_profile_details d ON d.user_id = m.user_id
     WHERE m.org_id = ${orgId}::uuid
     ORDER BY m.user_id`.execute(db);
-  return rows.map((r) => ({ userId: r.user_id, photoUrl: r.etag ? photoUrl(r.user_id, r.etag) : null }));
+  return rows.map(profileOf);
+}
+
+type ProfileRow = { user_id: string; etag: string | null } & DetailsRow;
+
+const profileOf = (r: ProfileRow): ChatProfile => ({
+  userId: r.user_id,
+  photoUrl: r.etag ? photoUrl(r.user_id, r.etag) : null,
+  ...detailsOf(r),
+});
+
+/** The profile of one member; null when they are in no organisation. */
+export async function ownProfile(db: Database, userId: string): Promise<ChatProfile | null> {
+  const { rows } = await sql<ProfileRow>`
+    SELECT m.user_id, p.etag, ${detailsColumns}
+    FROM chat_org_members m LEFT JOIN chat_profile_photos p ON p.user_id = m.user_id
+    LEFT JOIN chat_profile_details d ON d.user_id = m.user_id
+    WHERE m.user_id = ${userId}::uuid`.execute(db);
+  return rows[0] ? profileOf(rows[0]) : null;
 }
 
 /** Sets or replaces the photo of a member; false when they are no longer in an organisation. */

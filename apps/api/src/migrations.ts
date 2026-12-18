@@ -1046,8 +1046,25 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    // Reminders switched off per calendar and per CalDAV account (Réglages > Agenda > Calendriers): the reminder
+    // pusher and `calendar.dueReminders` skip them. Opt-out, so a calendar with no row rings as before. New
+    // tables only (no column added to `calendars` or `caldav_accounts`, which the old backend owns); a row goes
+    // with its calendar, its account or its user. Numbered 0080, not 0079: 0078 is the chat v2.1 and 0079 is
+    // left free for anything that lands beside it.
+    name: '0080_calendar_reminder_mutes',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS calendar_reminder_mutes (
+        calendar_id  UUID PRIMARY KEY REFERENCES calendars(id) ON DELETE CASCADE,
+        user_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE
+      )`,
+      `CREATE TABLE IF NOT EXISTS caldav_account_reminder_mutes (
+        account_id  UUID PRIMARY KEY REFERENCES caldav_accounts(id) ON DELETE CASCADE,
+        user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE
+      )`,
+    ],
+  },
 ];
-
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the
  * order of their names. Each one only creates its own tables, so a later app migration may follow a core one.

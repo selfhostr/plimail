@@ -19,8 +19,8 @@ internal fun VersionCatalog.lib(alias: String) = findLibrary(alias).get()
 
 internal object Sdk {
     const val MIN = 26
-    const val COMPILE = 35
-    const val TARGET = 35
+    const val COMPILE = 36
+    const val TARGET = 36
 }
 
 /** Shared Android and Kotlin settings of every module, plus JUnit 5 for the JVM unit tests. */

@@ -89,7 +89,8 @@ migrations `0074_chat` and `0077_chat_v2` (new tables only).
   boolean, url }`. `url` is [chat.getAttachment](#chatgetattachment)'s path. `inline` is true for a PNG, JPEG,
   GIF or WebP recognized by its first bytes (then `contentType` is that type, and `width`/`height` its size in
   pixels when readable): the web shows it, a GIF animated. Any other file is a download (`inline: false`,
-  `width`/`height` null).
+  `width`/`height` null). Since v2.2 also `voice: ChatVoice | null`, set for a voice note
+  ([chat-voice.md](chat-voice.md)), null for every other file.
 - `ChatReaction`: `{ emoji, count, me, users: { userId, name }[] }`: how many members put this emoji on the
   message, whether the caller is one of them, and the first 10 of them in the order they put it (`name`: their
   display name now, else username), for the tooltip « Claire, Julien et 3 autres » (`count - users.length`
@@ -111,7 +112,8 @@ Every route below needs a session (`401` otherwise) unless it says `auth: none`,
 `GET /api/chat/me`. 200 `{ "org": ChatOrg | null, "role": "admin" | "member" | null, "userId", "unreadTotal": number, "calendarDnd": boolean, "features": {
 "gifs": boolean, "maxAttachmentBytes": number } }`. Never a 404: this is how the web decides whether to show the
 chat. `features.gifs` is true when GIF search is set up on the server (a Giphy key saved by an admin, else `GIPHY_API_KEY`), and follows a change without a restart;
-`maxAttachmentBytes` is the largest file ([Files](#files)). `unreadTotal`: the sum of `unread` over the
+`maxAttachmentBytes` is the largest file ([Files](#files)); `voiceTranscription` (v2.2) is true when voice notes
+get a transcription ([chat-voice.md](chat-voice.md#the-transcription-service)). `unreadTotal`: the sum of `unread` over the
 conversations [chat.conversations](#chatconversations) lists (a direct message whose other member left the
 organisation is not counted, as it is not listed), read in one query; 0 outside an organisation. It is not in any WebSocket event:
 on a `chat` event `message`, `read` or `delete`, the apps read `chat.me` again (or add up the conversations they
@@ -303,6 +305,7 @@ there is fine. 200 `{ "reactions": ChatReaction[] }`.
 conversations the caller is a member of now, or in one of them (`conversationId`: one they are not a member of
 is `404 chat_not_found`). Newest first; `before` pages to older ones, `limit` 1 to 50 (default 20). 200 `{
 "messages": ChatMessage[], "hasMore": boolean }`. 30 searches per user per minute, else `429 rate_limited`.
+Since v2.2 a voice note's transcription counts as text of its message ([chat-voice.md](chat-voice.md#search)).
 Postgres full-text search is not used (the mail search does not use it either): an `ILIKE` bounded by the
 caller's conversations.
 

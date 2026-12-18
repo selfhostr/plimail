@@ -11,6 +11,9 @@ import {
   type AiResult,
   type AiSettingsData,
   ai,
+  CHAT_VOICE_SUMMARY_MIN_WORDS,
+  type ChatTranscriptionSettings,
+  chatVoiceRoutes,
   ReadAction,
 } from '@plimail/contract';
 import type { Context } from 'hono';
@@ -42,6 +45,7 @@ import { messageText, threadText } from '../ai/mailText.ts';
 import {
   buildChat,
   buildChatConversation,
+  buildVoiceSummary,
   isTimeZone,
   LANGUAGE_TAG,
   parseEvent,
@@ -61,8 +65,17 @@ import {
 import { ASSISTANT_TOOLS, SEARCH_TOOLS, SearchSession } from '../ai/search.ts';
 import type { AiServices } from '../ai/services.ts';
 import { loadAiState, type StoredAiSettings, saveAiSettings, type UserAiState } from '../ai/store.ts';
+import {
+  defaultModelFor,
+  loadTranscription,
+  resolveTranscription,
+  saveTranscription,
+  transcriptionKeyTarget,
+} from '../ai/transcription.ts';
 import { logAuthEvent } from '../auth/events.ts';
 import { clientIp } from '../auth/http.ts';
+import { conversationMemberIds, conversationOf, orgOf } from '../chat/store.ts';
+import { messageIdOfVoice, saveSummary, voiceForSummary } from '../chat/voice.ts';
 import type { AppEnv } from '../env.ts';
 import { MailOps } from '../mail/engine.ts';
 import type { Api } from '../route.ts';
@@ -121,7 +134,7 @@ function view(policy: Policy, state: UserAiState, hasKey: boolean): AiSettingsDa
 const bad = (c: Context<AppEnv>, code: string, error: string) => c.json({ error, code }, 400);
 
 /** A base URL a user typed: https, no credentials, no query, not a local or private literal. */
-function userBaseUrl(raw: string): string | null {
+export function userBaseUrl(raw: string): string | null {
   let url: URL;
   try {
     url = new URL(raw.trim());
@@ -357,6 +370,96 @@ export function registerAiRoutes(api: Api): void {
     { guard: 'admin', onInvalid: invalidRequest },
   );
 
+  // ── The speech-to-text service of the chat's voice notes (specs/api/chat-voice.md; admins) ──
+
+  async function transcriptionView(): Promise<ChatTranscriptionSettings> {
+    const cfg = config();
+    const [own, inst] = await Promise.all([
+      loadTranscription(deps.db, deps.log),
+      loadInstance(deps.db, deps.log),
+    ]);
+    const resolved = resolveTranscription(cfg, own, inst, deps.config.encryptionKey, deps.log);
+    const ownKey =
+      own.stored.baseUrl !== null &&
+      openAiKey(
+        transcriptionKeyTarget(own.stored.baseUrl),
+        own.apiKey,
+        deps.config.encryptionKey,
+        deps.log,
+      ) !== null;
+    const envKey =
+      own.stored.baseUrl === null &&
+      cfg.transcription.baseUrl !== null &&
+      openAiKey(
+        transcriptionKeyTarget(cfg.transcription.baseUrl),
+        own.apiKey,
+        deps.config.encryptionKey,
+        deps.log,
+      ) !== null;
+    return {
+      baseUrl: own.stored.baseUrl,
+      model: own.stored.model,
+      hasKey: ownKey || envKey,
+      defaultModel: cfg.transcription.model ?? defaultModelFor(cfg, inst),
+      via: resolved?.via ?? null,
+      ready: resolved !== null && deps.ai !== undefined,
+    };
+  }
+
+  const [summarizeVoice, getTranscription, updateTranscription] = chatVoiceRoutes;
+
+  api.route(
+    getTranscription,
+    async (c) => {
+      c.header('Cache-Control', 'no-store');
+      return c.json(await transcriptionView(), 200);
+    },
+    { guard: 'admin' },
+  );
+
+  api.route(
+    updateTranscription,
+    async (c, { body }) => {
+      const own = await loadTranscription(deps.db, deps.log);
+      const next = { ...own.stored };
+      if (body.model !== undefined) next.model = body.model?.trim() || null;
+      if (body.baseUrl !== undefined) {
+        if (!body.baseUrl?.trim()) next.baseUrl = null;
+        else {
+          const url = userBaseUrl(body.baseUrl);
+          if (!url) {
+            return bad(c, 'invalid_base_url', 'The address must be an https URL on a public host');
+          }
+          next.baseUrl = url;
+        }
+      }
+      // As for every AI key: a key is never sent to another address than the one it was given for.
+      let apiKey: string | null | undefined;
+      if (next.baseUrl !== own.stored.baseUrl) apiKey = null;
+      if (body.apiKey !== undefined) {
+        const key = body.apiKey?.trim();
+        const bindTo = next.baseUrl ?? config().transcription.baseUrl;
+        apiKey =
+          key && bindTo ? sealAiKey(transcriptionKeyTarget(bindTo), key, deps.config.encryptionKey) : null;
+      }
+      await saveTranscription(deps.db, next, apiKey);
+      const actor = await deps.db
+        .selectFrom('users')
+        .select('username')
+        .where('id', '=', c.get('userId'))
+        .executeTakeFirst();
+      await logAuthEvent(deps.db, deps.log, 'admin_ai_update', {
+        userId: c.get('userId'),
+        username: actor?.username ?? null,
+        actorUsername: actor?.username ?? null,
+        ip: clientIp(c),
+        success: true,
+      });
+      return c.json(await transcriptionView(), 200);
+    },
+    { guard: 'admin', onInvalid: invalidRequest },
+  );
+
   type Ready = { services: AiServices; state: UserAiState; policy: Policy };
 
   /** First check of a request that would reach a provider: 403 when the assistant is off for this user. */
@@ -464,6 +567,69 @@ export function registerAiRoutes(api: Api): void {
 
   const readThread = (userId: string, messageId: string) =>
     threadText(deps.db, new MailOps(deps.engine, deps.log), deps.log, userId, messageId);
+
+  // ── chat.summarizeVoice (specs/api/chat-voice.md#chatsummarizevoice) ──
+
+  api.route(summarizeVoice, async (c, { params }) => {
+    const userId = c.get('userId');
+    const notFound = () => c.json({ error: 'Not found', code: 'chat_not_found' }, 404);
+    const seat = await orgOf(deps.db, userId);
+    if (!seat || !(await conversationOf(deps.db, seat.orgId, userId, params.id))) return notFound();
+    const note = await voiceForSummary(deps.db, seat.orgId, params.id, params.attachmentId);
+    if (!note) return notFound();
+    const t = note.transcript;
+    // Cached: the same text for every member, no provider call and no quota.
+    if (t.summary) return c.json({ summary: t.summary, transcript: t }, 200);
+    if (t.status !== 'done' || t.text === null) {
+      return c.json({ error: 'The transcription is not ready', code: 'chat_voice_no_transcript' }, 409);
+    }
+    if (t.words < CHAT_VOICE_SUMMARY_MIN_WORDS) {
+      return c.json(
+        { error: 'The transcription is short enough to read', code: 'chat_voice_too_short' },
+        409,
+      );
+    }
+    const r = await ready(c, userId);
+    if (r instanceof Response) return r;
+    const target = targetFor(c, userId, r);
+    if (target instanceof Response) return target;
+    const run = admit(c, r.services, userId);
+    if (run instanceof Response) return run;
+    const logFailure = logFailureOf(target, 'voice_summary', Date.now());
+    try {
+      const answer = (await complete(r.services.http, target, buildVoiceSummary(t.text), run.signal)).trim();
+      if (!answer) throw new AiFailure(502, 'ai_provider_error', 'The assistant answered with nothing');
+      await saveSummary(deps.db, seat.orgId, params.attachmentId, answer);
+      // What was saved is what everyone reads (a concurrent summary may have won: the cache is the truth).
+      const saved = (await voiceForSummary(deps.db, seat.orgId, params.id, params.attachmentId))?.transcript;
+      const summary = saved?.summary ?? answer;
+      const transcript = { ...(saved ?? t), summary };
+      const messageId = await messageIdOfVoice(deps.db, seat.orgId, params.attachmentId);
+      if (messageId) {
+        for (const id of new Set(await conversationMemberIds(deps.db, seat.orgId, params.id))) {
+          try {
+            deps.hub.send(id, {
+              type: 'chat',
+              kind: 'voice',
+              conversationId: params.id,
+              messageId,
+              attachmentId: params.attachmentId,
+              transcript,
+            });
+          } catch (err) {
+            deps.log.warn({ err }, 'voice summary event not sent');
+          }
+        }
+      }
+      return c.json({ summary, transcript }, 200);
+    } catch (err) {
+      if (!(err instanceof AiFailure)) throw err;
+      logFailure(err);
+      return failure(c, err);
+    } finally {
+      run.done();
+    }
+  });
 
   api.route(
     ai.run,

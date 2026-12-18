@@ -170,6 +170,7 @@ type ConversationRow = DetailsRow & {
   lm_created_at: Date | null;
   lm_files: number | null;
   lm_file_name: string | null;
+  lm_voice_ms: number | null;
   lm_file_type: string | null;
 };
 
@@ -195,18 +196,29 @@ function cutGraphemes(text: string, max: number): string {
   return out;
 }
 
+/** `m:ss` of a voice note's length (rounded to the nearest second, at least one). */
+function durationLabel(ms: number): string {
+  const total = Math.max(1, Math.round(ms / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
 /**
  * A message in a few words (specs/api/chat.md#shapes, ChatLastMessage.excerpt): its text on one line, cut to 140
  * characters; without text its first file (`📎 name`, a GIF file `GIF`) and how many more; only GIF links: `GIF`.
  */
 export function excerptOf(
   text: string,
-  files: { count: number; first: { filename: string; contentType: string } | null },
+  files: { count: number; first: { filename: string; contentType: string; voiceMs?: number | null } | null },
 ): string {
   const line = text.replace(/\s+/g, ' ').trim();
   if (line) return isOnlyGifs(text) ? 'GIF' : cutGraphemes(line, EXCERPT_MAX);
   if (!files.first) return '';
-  const label = files.first.contentType === 'image/gif' ? 'GIF' : `📎 ${files.first.filename}`;
+  const label =
+    files.first.voiceMs != null
+      ? `🎤 ${durationLabel(files.first.voiceMs)}`
+      : files.first.contentType === 'image/gif'
+        ? 'GIF'
+        : `📎 ${files.first.filename}`;
   return cutGraphemes(files.count > 1 ? `${label} (+${files.count - 1})` : label, EXCERPT_MAX);
 }
 
@@ -233,7 +245,7 @@ export async function listConversations(
       po.role AS peer_role, pph.etag AS peer_photo_etag, ${detailsColumns},
       lm.seq::text AS lm_seq, lm.author_id AS lm_author_id, lm.author_name AS lm_author_name,
       lm.body AS lm_body, lm.created_at AS lm_created_at, lm.files AS lm_files,
-      lm.file_name AS lm_file_name, lm.file_type AS lm_file_type
+      lm.file_name AS lm_file_name, lm.file_type AS lm_file_type, lm.voice_ms AS lm_voice_ms
     FROM chat_conversation_members m
     JOIN chat_conversations c ON c.id = m.conversation_id AND c.org_id = m.org_id
     LEFT JOIN LATERAL (
@@ -243,10 +255,12 @@ export async function listConversations(
     LEFT JOIN LATERAL (
       SELECT x.seq, x.author_id, x.author_name, x.body, x.created_at,
         (SELECT count(*)::int FROM chat_attachments a WHERE a.message_id = x.id) AS files,
-        f.filename AS file_name, f.content_type AS file_type
+        f.filename AS file_name, f.content_type AS file_type, f.voice_ms
       FROM chat_messages x
       LEFT JOIN LATERAL (
-        SELECT filename, content_type FROM chat_attachments a WHERE a.message_id = x.id
+        SELECT a.filename, a.content_type,
+          (SELECT duration_ms FROM chat_voice_notes v WHERE v.attachment_id = a.id) AS voice_ms
+        FROM chat_attachments a WHERE a.message_id = x.id
         ORDER BY a.created_at, a.id LIMIT 1
       ) f ON true
       WHERE x.conversation_id = c.id AND x.org_id = c.org_id AND ${notDeleted('x')}
@@ -301,7 +315,9 @@ function lastMessageOf(r: ConversationRow): ChatLastMessage | null {
     authorName: r.lm_author_name ?? '',
     excerpt: excerptOf(r.lm_body ?? '', {
       count: r.lm_files ?? 0,
-      first: r.lm_file_name ? { filename: r.lm_file_name, contentType: r.lm_file_type ?? '' } : null,
+      first: r.lm_file_name
+        ? { filename: r.lm_file_name, contentType: r.lm_file_type ?? '', voiceMs: r.lm_voice_ms }
+        : null,
     }),
     createdAt: iso(r.lm_created_at) as string,
   };
@@ -814,7 +830,9 @@ export async function searchMessages(
         WHERE org_id = ${orgId}::uuid AND user_id = ${userId}::uuid)
       AND (${opts.conversationId ?? null}::uuid IS NULL OR x.conversation_id = ${opts.conversationId ?? null}::uuid)
       AND (${opts.before ?? null}::bigint IS NULL OR x.seq < ${opts.before ?? null}::bigint)
-      AND x.body ILIKE ${like} ESCAPE '\\'
+      AND (x.body ILIKE ${like} ESCAPE '\\'
+        OR EXISTS (SELECT 1 FROM chat_attachments a JOIN chat_voice_notes v ON v.attachment_id = a.id
+          WHERE a.message_id = x.id AND v.status = 'done' AND v.transcript ILIKE ${like} ESCAPE '\\'))
     ORDER BY x.seq DESC LIMIT ${opts.limit + 1}`.execute(db);
   const hasMore = rows.length > opts.limit;
   return { messages: await enrich(db, orgId, userId, rows.slice(0, opts.limit)), hasMore };

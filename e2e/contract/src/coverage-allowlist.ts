@@ -13,6 +13,17 @@ import { baseline } from './coverage-baseline.ts';
  */
 const justified: readonly Exemption[] = [
   {
+    route: 'chat.summarizeVoice',
+    want: 'success',
+    reason:
+      'needs a transcribed note and the assistant on: the run has no speech-to-text service nor provider; apps/api routes/chatVoice.test.ts covers it with a fake provider',
+  },
+  {
+    route: 'chat.summarizeVoice',
+    want: 403,
+    reason: 'ai_disabled needs a transcribed note first (see success): apps/api routes/chatVoice.test.ts covers it',
+  },
+  {
     route: 'chat.uploadAttachment',
     want: 409,
     reason:

@@ -7,6 +7,7 @@ import type { ChatAttachment } from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
 import { imageSize, sniffImage } from '../send/images.ts';
+import { insertVoice, sniffAudio, type VoiceMeta, voicesOf } from './voice.ts';
 
 /** An unsent file older than this is gone (invisible at once, deleted by the next upload's sweep). */
 export const PENDING_TTL_MS = 24 * 3_600_000;
@@ -41,6 +42,7 @@ const view = (r: FileRow): ChatAttachment => ({
   height: r.height,
   inline: INLINE_TYPES.has(r.content_type),
   url: attachmentUrl(r.conversation_id, r.id),
+  voice: null,
 });
 
 const COLUMNS = sql`id, conversation_id, message_id, filename, content_type, size, width, height`;
@@ -70,19 +72,28 @@ export function describeFile(
   };
 }
 
+/** A file sent as a voice note whose bytes are not a supported audio container (415 chat_voice_type). */
+export class VoiceTypeError extends Error {}
+
 /** Stores an unsent file; `full` when the user already keeps too much unsent. */
 export async function storeFile(
   db: Database,
   orgId: string,
   conversationId: string,
   userId: string,
-  file: { filename: string; declaredType: string; data: Buffer },
+  file: { filename: string; declaredType: string; data: Buffer; voice?: VoiceMeta },
   maxBytes: number,
   now: Date,
 ): Promise<ChatAttachment | 'full'> {
   await sql`DELETE FROM chat_attachments WHERE message_id IS NULL
     AND created_at < ${new Date(now.getTime() - PENDING_TTL_MS)}`.execute(db);
-  const kind = describeFile(file.data, file.declaredType);
+  let kind = describeFile(file.data, file.declaredType);
+  if (file.voice) {
+    // A voice note is stored and served under the type its first bytes show, never the declared one.
+    const audio = sniffAudio(file.data);
+    if (!audio) throw new VoiceTypeError();
+    kind = { contentType: audio, width: null, height: null };
+  }
   return db.transaction().execute(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(${QUOTA_LOCK}, hashtext(${userId}))`.execute(trx);
     const { rows } = await sql<{ bytes: string }>`
@@ -97,7 +108,9 @@ export async function storeFile(
       VALUES (${orgId}::uuid, ${conversationId}::uuid, ${userId}::uuid, ${file.filename}, ${kind.contentType},
         ${file.data.length}, ${kind.width}, ${kind.height}, ${file.data})
       RETURNING ${COLUMNS}`.execute(trx);
-    return view(inserted.rows[0] as FileRow);
+    const stored = view(inserted.rows[0] as FileRow);
+    if (file.voice) stored.voice = await insertVoice(trx, orgId, conversationId, stored.id, file.voice);
+    return stored;
   });
 }
 
@@ -178,6 +191,13 @@ export async function filesOf(
     const list = out.get(r.message_id as string) ?? [];
     list.push(view(r));
     out.set(r.message_id as string, list);
+  }
+  const audio = rows.filter((r) => r.content_type.startsWith('audio/')).map((r) => r.id);
+  if (audio.length > 0) {
+    const voices = await voicesOf(db, orgId, audio);
+    for (const list of out.values()) {
+      for (const a of list) a.voice = voices.get(a.id) ?? null;
+    }
   }
   return out;
 }

@@ -150,7 +150,7 @@ async function send(http: AiHttp, t: Target, built: Built, signal?: AbortSignal)
   return res;
 }
 
-async function readAll(res: AiHttpResponse): Promise<string> {
+export async function readAll(res: AiHttpResponse): Promise<string> {
   const decoder = new TextDecoder();
   let out = '';
   try {

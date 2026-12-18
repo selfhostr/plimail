@@ -40,6 +40,9 @@ async function sideTeam(ctx: Ctx, name: string): Promise<string> {
 
 /** The smallest GIF the server sniffs: a 1x1 header and trailer. */
 const GIF = Uint8Array.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0, 0, 0, 0, 0x3b]);
+/** The first bytes of a WebM file (EBML header) and padding: what the voice note sniff needs. */
+const WEBM = Uint8Array.from([0x1a, 0x45, 0xdf, 0xa3, ...new Array<number>(60).fill(7)]);
+const VOICE = { 'x-filename': 'voice.webm', 'x-voice-duration-ms': '4200', 'x-voice-waveform': '5,40,90,20' };
 /** Twenty emoji: one user's limit on one message. */
 const REACTIONS = [
   '😀',
@@ -415,6 +418,30 @@ export default defineFixtures({
       after: (ctx, body) => {
         ctx.store.set('chat:file', (body as { attachment: { id: string } }).attachment.id);
       },
+    }),
+    w({
+      name: 'voice note',
+      params: (ctx) => ({ id: teamId(ctx) }),
+      raw: { bytes: WEBM, type: 'audio/webm' },
+      headers: VOICE,
+      expectStatus: 201,
+      after: (ctx, body) => {
+        ctx.store.set('chat:voice', (body as { attachment: { id: string } }).attachment.id);
+      },
+    }),
+    w({
+      name: 'voice note that is not audio',
+      params: (ctx) => ({ id: teamId(ctx) }),
+      raw: { bytes: GIF, type: 'audio/webm' },
+      headers: VOICE,
+      expectStatus: 415,
+    }),
+    w({
+      name: 'voice note too long',
+      params: (ctx) => ({ id: teamId(ctx) }),
+      raw: { bytes: WEBM, type: 'audio/webm' },
+      headers: { ...VOICE, 'x-voice-duration-ms': '300001' },
+      expectStatus: 400,
     }),
     w({
       name: 'no file name',

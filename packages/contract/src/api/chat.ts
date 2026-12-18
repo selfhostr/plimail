@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { BinaryBody, CodedErrorBody, ErrorBody, OkBody, queryInt } from '../common.ts';
 import { defineRoutes } from '../route.ts';
+import { ChatPresenceStatus } from './chat-presence.ts';
 
 const SPEC = 'specs/api/chat.md';
 
@@ -30,6 +31,8 @@ export const CHAT_SEARCH_MIN = 2;
 export const CHAT_SEARCH_MAX = 200;
 export const CHAT_SEARCH_PAGE_MAX = 50;
 export const CHAT_GIF_PAGE_MAX = 50;
+/** Members a reaction names (`ChatReaction.users`), in the order they put it; `count` says how many in all. */
+export const CHAT_REACTION_USERS_MAX = 10;
 
 export const ChatRole = z.enum(['admin', 'member']);
 export type ChatRole = z.infer<typeof ChatRole>;
@@ -46,6 +49,13 @@ export const ChatMember = z.object({
   displayName: z.string().nullable(),
   role: ChatRole,
   online: z.boolean(),
+  /**
+   * The member's chat photo (`/api/chat/photos/<id>?v=<version>`), null without one. Since v2.1 (always set by the
+   * server; optional for older servers): no need for chat.profiles to show the list.
+   */
+  photoUrl: z.string().nullable().optional(),
+  /** What the member shows now (chat-presence.md), as chat.presence says it. Since v2.1, like `photoUrl`. */
+  status: ChatPresenceStatus.optional(),
 });
 export type ChatMember = z.infer<typeof ChatMember>;
 
@@ -107,11 +117,20 @@ export const ChatAttachment = z.object({
 });
 export type ChatAttachment = z.infer<typeof ChatAttachment>;
 
-/** One emoji on a message: how many members put it, and whether the caller is one of them. */
+/** A member who put a reaction: their id and their name now (display name, else username). */
+export const ChatReactionUser = z.object({ userId: z.string(), name: z.string() });
+export type ChatReactionUser = z.infer<typeof ChatReactionUser>;
+
+/**
+ * One emoji on a message: how many members put it, whether the caller is one of them, and the first
+ * CHAT_REACTION_USERS_MAX of them in the order they put it (the tooltip « Claire, Julien et 3 autres »: `count`
+ * minus `users.length` more). Since v2.1 `users` is always set; optional for older servers.
+ */
 export const ChatReaction = z.object({
   emoji: z.string(),
   count: z.number().int().positive(),
   me: z.boolean(),
+  users: z.array(ChatReactionUser).max(CHAT_REACTION_USERS_MAX).optional(),
 });
 export type ChatReaction = z.infer<typeof ChatReaction>;
 
@@ -137,6 +156,13 @@ export const ChatMessage = z.object({
   attachments: z.array(ChatAttachment),
   reactions: z.array(ChatReaction),
   gifs: z.array(ChatGifLink),
+  /** When its author last changed the text; null: never. Since v2.1 (always set; optional for older servers). */
+  editedAt: IsoInstant.nullable().optional(),
+  /**
+   * When its author deleted it; null: not deleted. A deleted message keeps its place (`id`, `seq`, author,
+   * `createdAt`) and loses the rest: `text` empty, no files, reactions, mentions nor GIFs. Since v2.1.
+   */
+  deletedAt: IsoInstant.nullable().optional(),
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;
 
@@ -231,6 +257,18 @@ export const ChatSendBody = z
   });
 export type ChatSendBody = z.infer<typeof ChatSendBody>;
 
+/**
+ * chat.editMessage: the new text (surrounding blank lines go; up to CHAT_TEXT_MAX). It may be empty only when the
+ * message carries files (the route checks it: `400 chat_message_empty`). Files are not changed by an edit.
+ */
+export const ChatEditBody = z.object({
+  text: z
+    .string()
+    .transform((s) => s.replace(/^\s*\n/, '').trimEnd())
+    .pipe(z.string().max(CHAT_TEXT_MAX)),
+});
+export type ChatEditBody = z.infer<typeof ChatEditBody>;
+
 /** One emoji (with its modifiers, joiners and keycaps), nothing else. */
 export const ChatEmoji = z
   .string()
@@ -249,6 +287,7 @@ const UploadHeaders = z.object({
 });
 const AttachmentParams = z.object({ id: uuid, attachmentId: uuid });
 const ReactionParams = z.object({ id: uuid, messageId: uuid, emoji: ChatEmoji });
+const MessageParams = z.object({ id: uuid, messageId: uuid });
 const TooLargeBody = CodedErrorBody.extend({ maxBytes: z.number().int() });
 
 const IdParams = z.object({ id: uuid });
@@ -280,6 +319,11 @@ export const chatRoutes = defineRoutes([
         features: ChatFeatures,
         /** Unread messages over all the caller's conversations (the tab badge); 0 outside an org. */
         unreadTotal: z.number().int().nonnegative(),
+        /**
+         * The caller's chat-presence setting `calendarDnd` (on by default), so the menu needs no
+         * chat.presenceSettings call. Since v2.1 (always set; optional for older servers).
+         */
+        calendarDnd: z.boolean().optional(),
       }),
       401: ErrorBody,
     },
@@ -390,12 +434,28 @@ export const chatRoutes = defineRoutes([
     path: '/api/chat/conversations/:id/messages',
     auth: 'session',
     params: IdParams,
-    query: z.object({
-      before: Seq.optional(),
-      limit: queryInt(z.string().regex(/^\d{1,3}$/)).optional(),
-    }),
+    /** At most one of `before` (older page), `after` (newer page) and `around` (a page centred on a seq). */
+    query: z
+      .object({
+        before: Seq.optional(),
+        after: Seq.optional(),
+        around: Seq.optional(),
+        limit: queryInt(z.string().regex(/^\d{1,3}$/)).optional(),
+      })
+      .refine(
+        (q) => [q.before, q.after, q.around].filter((v) => v !== undefined).length <= 1,
+        'Use one of before, after and around',
+      ),
     responses: {
-      200: z.object({ messages: z.array(ChatMessage), hasMore: z.boolean() }),
+      200: z.object({
+        messages: z.array(ChatMessage),
+        /** Older messages exist (same as `hasBefore`; kept for v2 clients). */
+        hasMore: z.boolean(),
+        /** Older messages than the first of the page exist. Since v2.1 (always set; optional for older servers). */
+        hasBefore: z.boolean().optional(),
+        /** Newer messages than the last of the page exist. Since v2.1, like `hasBefore`. */
+        hasAfter: z.boolean().optional(),
+      }),
       400: ErrorBody,
       401: ErrorBody,
       404: NotFound,
@@ -417,6 +477,38 @@ export const chatRoutes = defineRoutes([
       409: CodedErrorBody,
     },
     spec: `${SPEC}#chatsend`,
+  },
+  {
+    id: 'chat.editMessage',
+    method: 'PATCH',
+    path: '/api/chat/conversations/:id/messages/:messageId',
+    auth: 'session',
+    params: MessageParams,
+    body: ChatEditBody,
+    responses: {
+      200: z.object({ message: ChatMessage }),
+      400: ErrorBody.extend({ code: z.string().optional() }),
+      401: ErrorBody,
+      403: CodedErrorBody,
+      404: NotFound,
+      409: CodedErrorBody,
+    },
+    spec: `${SPEC}#chateditmessage`,
+  },
+  {
+    id: 'chat.deleteMessage',
+    method: 'DELETE',
+    path: '/api/chat/conversations/:id/messages/:messageId',
+    auth: 'session',
+    params: MessageParams,
+    responses: {
+      200: z.object({ message: ChatMessage }),
+      400: ErrorBody,
+      401: ErrorBody,
+      403: CodedErrorBody,
+      404: NotFound,
+    },
+    spec: `${SPEC}#chatdeletemessage`,
   },
   {
     id: 'chat.markRead',

@@ -201,7 +201,9 @@
             "conversations",
             "reaction",
             "profile",
-            "presence"
+            "presence",
+            "edit",
+            "delete"
           ]
         },
         "conversationId": {
@@ -371,6 +373,25 @@
                   },
                   "me": {
                     "type": "boolean"
+                  },
+                  "users": {
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "userId": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "userId",
+                        "name"
+                      ]
+                    }
                   }
                 },
                 "required": [
@@ -397,6 +418,18 @@
                   "src"
                 ]
               }
+            },
+            "editedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "deletedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -437,6 +470,25 @@
               },
               "me": {
                 "type": "boolean"
+              },
+              "users": {
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "userId": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "userId",
+                    "name"
+                  ]
+                }
               }
             },
             "required": [

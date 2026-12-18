@@ -57,7 +57,11 @@ migrations `0074_chat` and `0077_chat_v2` (new tables only).
 - `ChatOrg`: `{ id, name }`.
 - `ChatMember`: `{ id, username, displayName: string | null, role: "admin" | "member", online: boolean }`.
   `online`: the user holds an open `/ws` socket on this process and does not appear offline
-  ([chat-presence.md](chat-presence.md)).
+  ([chat-presence.md](chat-presence.md)). Since v2.1 also `photoUrl: string | null` (the member's chat photo,
+  as [chat.profiles](chat-profile.md#chatprofiles) gives it) and `status: "online" | "away" | "dnd" | "offline"`
+  (what they show, as [chat.presence](chat-presence.md#chatpresence) gives it; `online` is `status !==
+  "offline"`): the lists and the direct message's `peer` need no other call. Both are optional in the contract
+  for older servers; this server always sets them.
 - `ChatConversation`: `{ id, kind: "team" | "direct", name, peer: ChatMember | null, unread, mentioned,
   lastMessageAt: ISO | null, lastReadSeq, lastMessage: ChatLastMessage | null }`. `name` is the team's name, or
   for a direct message the other member's display name (else username); `peer` is that member (null for a team).
@@ -69,14 +73,22 @@ migrations `0074_chat` and `0077_chat_v2` (new tables only).
   ` (+N)` when more files follow. Read in the same query as the list (no query per conversation).
 - `ChatMessage`: `{ id, seq, conversationId, authorId: uuid | null, authorName, webhookId: uuid | null,
   webhook: boolean, text, card: ChatCard | null, mentions: uuid[], createdAt, attachments: ChatAttachment[],
-  reactions: ChatReaction[], gifs: ChatGifLink[] }`.
+  reactions: ChatReaction[], gifs: ChatGifLink[], editedAt: ISO | null, deletedAt: ISO | null }`. `editedAt`: when
+  the author last changed the text ([chat.editMessage](#chateditmessage)); `deletedAt`: when the author deleted it
+  ([chat.deleteMessage](#chatdeletemessage)). A deleted message keeps its place (`id`, `seq`, `conversationId`,
+  author, `createdAt`, `editedAt`) with an empty `text` and no `attachments`, `reactions`, `mentions`, `gifs` or
+  `card`: the apps show it as « Message supprimé ». Both fields are v2.1 (optional in the contract for older
+  servers; always set here).
 - `ChatAttachment`: `{ id, filename, contentType, size, width: number | null, height: number | null, inline:
   boolean, url }`. `url` is [chat.getAttachment](#chatgetattachment)'s path. `inline` is true for a PNG, JPEG,
   GIF or WebP recognized by its first bytes (then `contentType` is that type, and `width`/`height` its size in
   pixels when readable): the web shows it, a GIF animated. Any other file is a download (`inline: false`,
   `width`/`height` null).
-- `ChatReaction`: `{ emoji, count, me }`: how many members put this emoji on the message and whether the caller
-  is one of them. In the order the emoji was first put on the message.
+- `ChatReaction`: `{ emoji, count, me, users: { userId, name }[] }`: how many members put this emoji on the
+  message, whether the caller is one of them, and the first 10 of them in the order they put it (`name`: their
+  display name now, else username), for the tooltip « Claire, Julien et 3 autres » (`count - users.length`
+  more). In the order the emoji was first put on the message. `users` is v2.1 (optional in the contract for
+  older servers; always set here). A member who left the organisation is still named (their account's name).
 - `ChatGifLink`: `{ url, src }`: a GIF link of a known host in the text (`url` as written) and the path that
   shows it through the server ([chat.gifMedia](#chatgifmedia)).
 - `ChatGif`: `{ id, title, url, src, previewSrc, width, height }`: a result of [chat.gifSearch](#chatgifsearch).
@@ -90,13 +102,15 @@ Every route below needs a session (`401` otherwise) unless it says `auth: none`,
 
 ## chat.me
 
-`GET /api/chat/me`. 200 `{ "org": ChatOrg | null, "role": "admin" | "member" | null, "userId", "unreadTotal": number, "features": {
+`GET /api/chat/me`. 200 `{ "org": ChatOrg | null, "role": "admin" | "member" | null, "userId", "unreadTotal": number, "calendarDnd": boolean, "features": {
 "gifs": boolean, "maxAttachmentBytes": number } }`. Never a 404: this is how the web decides whether to show the
 chat. `features.gifs` is true when GIF search is set up on the server (a Giphy key saved by an admin, else `GIPHY_API_KEY`), and follows a change without a restart;
 `maxAttachmentBytes` is the largest file ([Files](#files)). `unreadTotal`: the sum of `unread` over the
 conversations [chat.conversations](#chatconversations) lists (a direct message whose other member left the
 organisation is not counted, as it is not listed), read in one query; 0 outside an organisation. It is not in any WebSocket event:
-on a `chat` event `message` or `read`, the apps read `chat.me` again (or add up the conversations they hold).
+on a `chat` event `message`, `read` or `delete`, the apps read `chat.me` again (or add up the conversations they
+hold). `calendarDnd` (v2.1): the caller's [presence setting](chat-presence.md#chatpresencesettings) of the same
+name (true when never set), for the menu without a chat.presenceSettings call.
 
 ## chat.members
 
@@ -150,8 +164,16 @@ the pair, creating it the first time (both become members; both get a `conversat
 ## chat.messages
 
 `GET /api/chat/conversations/:id/messages?before=<seq>&limit=50`. `before`: digits (default: from the newest);
-`limit`: 1 to 100, default 50. 200 `{ "messages": ChatMessage[], "hasMore": boolean }`, oldest first, the
-`limit` messages just before `before`. `hasMore` says whether older ones exist.
+`limit`: 1 to 100, default 50. 200 `{ "messages": ChatMessage[], "hasMore": boolean, "hasBefore": boolean,
+"hasAfter": boolean }`, oldest first, the `limit` messages just before `before`. `hasMore` (v2) and `hasBefore`
+say whether older ones exist, `hasAfter` whether newer ones do.
+
+v2.1, to open a search result in its place: `?around=<seq>` gives the page centred on `seq` (the message at
+`seq` when it is of this conversation, `ceil(limit / 2)` messages up to it and `floor(limit / 2)` after it, fewer
+on a side that has fewer), and `?after=<seq>` the `limit` messages just after `seq` (scrolling down from there).
+At most one of `before`, `after` and `around`, else `400`. Members only, like every route of a conversation (`404
+chat_not_found` otherwise); a `seq` of another conversation only positions the page. Deleted messages are in
+the pages, as deleted.
 
 ## chat.send
 
@@ -165,6 +187,38 @@ given. The sender's read
 mark moves to it. Each member gets a `chat` event `message`.
 In a direct message whose other member left the organisation, `409 { "error": "The other person is no longer in
 this conversation", "code": "chat_direct_closed" }` and nothing is stored.
+
+## chat.editMessage
+
+`PATCH /api/chat/conversations/:id/messages/:messageId`. Body `{ "text": string }` (up to 4000 characters once
+trimmed; surrounding blank lines go). Only the message's author, and only a message they wrote (a webhook's
+message is never editable: `403 { "code": "chat_message_webhook" }`; someone else's: `403 { "code":
+"chat_not_author" }`). A deleted message is `409 { "code": "chat_message_deleted" }`. An empty text is allowed only
+when the message carries files, else `400 { "code": "chat_message_empty" }`. Files, reactions, `seq` and
+`createdAt` do not change; the mentions are found again in the new text (a new mention marks the conversation
+`mentioned` for that member while unread; no push is sent for an edit). The same text changes nothing (no
+`editedAt`, no event). 200 `{ "message": ChatMessage }` with `editedAt` set; every member gets a `chat` event
+`edit`. The previous text is not kept. A message of another conversation, or a conversation the caller is not a
+member of, is `404 chat_not_found`. Allowed in a direct message whose other member left.
+
+## chat.deleteMessage
+
+`DELETE /api/chat/conversations/:id/messages/:messageId`. Same rules of who as [chat.editMessage](#chateditmessage)
+(author only, never a webhook's message). Soft delete: the message keeps its place and becomes a deleted message
+([Shapes](#shapes)): its text and mentions are emptied, its files are removed from storage (their URLs answer
+404), its reactions are dropped. Deleting a deleted message changes nothing. 200 `{ "message": ChatMessage }`
+(the deleted message); every member gets a `chat` event `delete` (none when it was already deleted).
+
+What stays coherent: a deleted message is not counted in `unread` nor `unreadTotal`, never makes a conversation
+`mentioned`, is never found by [chat.search](#chatsearch) (its text is gone), and `lastMessage` of a conversation is
+its newest message that is not deleted (null when all are). An edited message is searched and excerpted by its
+new text. `lastMessageAt` does not move.
+
+Storage: `chat_messages` (0074) gets no column. Its `body` and `mentions` are updated in place, and when the
+message was edited or deleted is kept in a new table, `chat_message_edits` (0078_chat_v21: `message_id` primary
+key and foreign key to `chat_messages` ON DELETE CASCADE, the org and conversation like every chat table,
+`edited_at` and `deleted_at`), one row per message ever edited or deleted. Reading a page joins it by
+`message_id` (one query per page); counting unread messages excludes the rows with `deleted_at`.
 
 ## chat.markRead
 
@@ -425,13 +479,20 @@ One event, `chat` ([ws.md](../ws.md#chat)), sent per user like every other; the 
   ([chat-profile.md](chat-profile.md#websocket)).
 - `presence`: `{ "type": "chat", "kind": "presence", "presence": ChatPresence }`: what a member shows changed
   ([chat-presence.md](chat-presence.md#websocket)).
+- `edit` (v2.1): `{ "type": "chat", "kind": "edit", "conversationId", "message": ChatMessage }`, to every member of
+  the conversation, `reactions` as each sees them: replace the message in place (and the conversation's
+  `lastMessage` when it is that one).
+- `delete` (v2.1): `{ "type": "chat", "kind": "delete", "conversationId", "messageId", "seq", "message":
+  ChatMessage }` (the deleted message), to every member of the conversation: show it as deleted, and read
+  `chat.conversations` (and `chat.me`) again, as `lastMessage` and `unread` may change.
 
 On a reconnect the web reads `chat.conversations` and the open conversation's last page again.
 
 ## Later
 
-Not in v1 nor v2: mobile apps, editing and deleting messages, threads, typing indicators, several organisations
+Not in v1, v2 nor v2.1: mobile apps, an edit history, deleting someone else's message (moderation), threads, typing indicators, several organisations
 per user, backup of the chat (files and reactions included), push notifications to phones, outgoing webhooks,
 GIF search through another provider than Giphy.
 
-Source: none in the old backend (new feature, asked by Noé, 2026-12-17; v2 the same day).
+Source: none in the old backend (new feature, asked by Noé, 2026-12-17; v2 the same day; v2.1 the same day:
+reaction names, `around`, photo and status in ChatMember, `calendarDnd`, edit and delete).

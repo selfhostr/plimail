@@ -1,7 +1,13 @@
 // Emoji reactions of the team chat (specs/api/chat.md#reactions, migration 0077_chat_v2). Every query is bounded
 // by the org; the route has checked that the caller is a member of the conversation and that the message is of
 // that conversation.
-import { CHAT_REACTIONS_PER_MESSAGE, CHAT_REACTIONS_PER_USER, type ChatReaction } from '@plimail/contract';
+import {
+  CHAT_REACTION_USERS_MAX,
+  CHAT_REACTIONS_PER_MESSAGE,
+  CHAT_REACTIONS_PER_USER,
+  type ChatReaction,
+  type ChatReactionUser,
+} from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
 
@@ -10,7 +16,10 @@ export class ReactionLimitError extends Error {}
 /** Namespace of the per-message advisory lock that makes the limit checks and the insert one step. */
 const REACTION_LOCK = 7_936_356;
 
-/** The reactions of these messages, by message id, as `viewerId` sees them (`me`), each in first-put order. */
+/**
+ * The reactions of these messages, by message id, as `viewerId` sees them (`me`), each in first-put order, with
+ * the first CHAT_REACTION_USERS_MAX members who put it (their name now) in the order they put it.
+ */
 export async function reactionsOf(
   db: Database,
   orgId: string,
@@ -19,15 +28,25 @@ export async function reactionsOf(
 ): Promise<Map<string, ChatReaction[]>> {
   const out = new Map<string, ChatReaction[]>();
   if (messageIds.length === 0) return out;
-  const { rows } = await sql<{ message_id: string; emoji: string; count: number; me: boolean }>`
-    SELECT message_id, emoji, count(*)::int AS count, bool_or(user_id = ${viewerId}::uuid) AS me
-    FROM chat_reactions
-    WHERE org_id = ${orgId}::uuid AND message_id = ANY(${[...messageIds]}::uuid[])
-    GROUP BY message_id, emoji
-    ORDER BY message_id, min(created_at), emoji`.execute(db);
+  const { rows } = await sql<{
+    message_id: string;
+    emoji: string;
+    count: number;
+    me: boolean;
+    users: ChatReactionUser[] | string;
+  }>`
+    SELECT r.message_id, r.emoji, count(*)::int AS count, bool_or(r.user_id = ${viewerId}::uuid) AS me,
+      to_json((array_agg(json_build_object('userId', r.user_id,
+        'name', coalesce(nullif(u.display_name, ''), u.username)) ORDER BY r.created_at, r.user_id))
+        [1:${CHAT_REACTION_USERS_MAX}::int]) AS users
+    FROM chat_reactions r JOIN users u ON u.id = r.user_id
+    WHERE r.org_id = ${orgId}::uuid AND r.message_id = ANY(${[...messageIds]}::uuid[])
+    GROUP BY r.message_id, r.emoji
+    ORDER BY r.message_id, min(r.created_at), r.emoji`.execute(db);
   for (const r of rows) {
     const list = out.get(r.message_id) ?? [];
-    list.push({ emoji: r.emoji, count: r.count, me: r.me });
+    const users = typeof r.users === 'string' ? (JSON.parse(r.users) as ChatReactionUser[]) : r.users;
+    list.push({ emoji: r.emoji, count: r.count, me: r.me, users: users ?? [] });
     out.set(r.message_id, list);
   }
   return out;

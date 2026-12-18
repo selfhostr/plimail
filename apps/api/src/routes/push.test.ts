@@ -525,8 +525,8 @@ describe('push.registerDevice features', () => {
         log: { warn: () => {}, error: () => {} },
         retry: { delays: [], sleep: async () => {} },
       },
-      log: { warn: () => {}, error: () => {} },
-      online: () => false,
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+      attention: () => null,
       rules: async () => ({ quietHours: null }),
       env: {},
     });

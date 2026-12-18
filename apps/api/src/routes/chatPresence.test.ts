@@ -410,7 +410,7 @@ describe('chat presence: do-not-disturb of chat pushes', () => {
     const w = await world();
     const [me] = (await w.org('PresH', 1)) as [string];
     const sent: string[] = [];
-    const log = { warn: () => {}, error: () => {} };
+    const log = { info: () => {}, warn: () => {}, error: () => {} };
     // Wired like main.ts: the tracker answers the pusher's do-not-disturb question.
     const pusher = createChatPusher({
       fanout: {
@@ -437,7 +437,7 @@ describe('chat presence: do-not-disturb of chat pushes', () => {
         log,
       },
       log,
-      online: () => false,
+      attention: () => null,
       isDoNotDisturb: (userId) => w.tracker.isDoNotDisturb(userId),
       rules: async () => ({ quietHours: null }),
     });

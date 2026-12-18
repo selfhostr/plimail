@@ -1,9 +1,11 @@
 // Chat pushes to the native apps (specs/api/chat.md#push-notifications, specs/api/push.md#chat-message): a new
 // message of a conversation goes to the installs of its members that declared the feature `chat`, through the
 // relay and with the same encryption as new mail (fanOutToDevices: RFC 8291, X-Wing when the install has a key).
-// For each member, in order: never the author; not with an open socket (the web shows it); not in do-not-disturb
+// For each member, in order: never the author; not while they can see it (an activity on a visible page,
+// specs/ws.md#activity: an open socket alone holds nothing back); not in do-not-disturb
 // (chat presence, through `isDoNotDisturb`); during quiet hours only a mention; at most one per conversation every
-// COALESCE_MS. Runs after the send's answer and never throws: a push error is a log line.
+// COALESCE_MS. Runs after the send's answer and never throws: a push error is a log line. Each decision is an info
+// line `chat push` with ids and the outcome only.
 import type { Logger } from '@plimail/core';
 import {
   fanOutToDevices,
@@ -38,9 +40,12 @@ export type ChatPushMessage = {
 
 export type ChatPushDeps = {
   fanout: MobileFanoutDeps;
-  log: Pick<Logger, 'warn' | 'error'>;
-  /** An open `/ws` socket on this process (the hub). */
-  online: (userId: string) => boolean;
+  log: Pick<Logger, 'info' | 'warn' | 'error'>;
+  /**
+   * Whether the user can see a new message of the conversation now (the hub's `chatAttention`, from the
+   * `activity` of their sockets): `active`, `foreground`, or null when nothing holds the push back.
+   */
+  attention: (userId: string, conversationId: string) => 'active' | 'foreground' | null;
   /** The user's notification rules (quiet hours), read fresh at each push. */
   rules: (userId: string) => Promise<Pick<NotifyRules, 'quietHours'>>;
   /** Do-not-disturb of chat presence (mathieu/chat-presence implements it); absent: nobody is. */
@@ -49,7 +54,15 @@ export type ChatPushDeps = {
   env?: NodeJS.ProcessEnv;
 };
 
-export type ChatPushOutcome = 'sent' | 'author' | 'online' | 'dnd' | 'quiet' | 'coalesced' | 'none';
+export type ChatPushOutcome =
+  | 'sent'
+  | 'author'
+  | 'active'
+  | 'foreground'
+  | 'dnd'
+  | 'quiet'
+  | 'coalesced'
+  | 'none';
 
 export type ChatPusher = {
   /** Pushes the message to each member; resolves with what was decided per member. Never rejects. */
@@ -78,7 +91,8 @@ export function createChatPusher(deps: ChatPushDeps): ChatPusher {
   const last = new Map<string, number>();
   async function decide(message: ChatPushMessage, userId: string): Promise<ChatPushOutcome> {
     if (message.authorId && userId.toLowerCase() === message.authorId.toLowerCase()) return 'author';
-    if (deps.online(userId)) return 'online';
+    const seen = deps.attention(userId, message.conversationId);
+    if (seen) return seen;
     if (deps.isDoNotDisturb && (await deps.isDoNotDisturb(userId))) return 'dnd';
     const mentioned = message.mentions.includes(userId);
     if (!mentioned) {
@@ -108,7 +122,14 @@ export function createChatPusher(deps: ChatPushDeps): ChatPusher {
       await Promise.all(
         [...new Set(memberIds)].map(async (userId) => {
           try {
-            out.set(userId, await decide(message, userId));
+            const outcome = await decide(message, userId);
+            out.set(userId, outcome);
+            if (outcome !== 'author') {
+              deps.log.info(
+                { userId, conversationId: message.conversationId, messageId: message.messageId, outcome },
+                'chat push',
+              );
+            }
           } catch (err) {
             deps.log.warn({ err, userId, conversationId: message.conversationId }, 'chat push failed');
           }

@@ -367,7 +367,7 @@ const chatPush =
     ? createChatPusher({
         fanout: { devices: new PushDeviceStore(db), send: webPushSender(vapid, relay), log },
         log,
-        online: (userId) => hub.isOnline(userId),
+        attention: (userId, conversationId) => hub.chatAttention(userId, conversationId),
         isDoNotDisturb: (userId) => chatPresence.isDoNotDisturb(userId),
         rules: (userId) => new PushStore(db).notifyRules(userId),
       })

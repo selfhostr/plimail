@@ -1066,6 +1066,23 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
+    // specs/api/chat-profile.md: what a member adds to their chat profile besides the photo, a custom status (short
+    // text, one emoji, an optional end) and a job title. New table only. It belongs to the membership like the
+    // photo: leaving the organisation deletes it. An expired status is simply not shown (no job clears it); the
+    // checks only bound the sizes, the routes check the rest.
+    name: '0079_chat_profile_custom',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS chat_profile_details (
+        user_id            UUID PRIMARY KEY REFERENCES chat_org_members(user_id) ON DELETE CASCADE,
+        status_text        TEXT CHECK (length(status_text) <= 1000),
+        status_emoji       TEXT CHECK (length(status_emoji) BETWEEN 1 AND 64),
+        status_expires_at  TIMESTAMPTZ,
+        job_title          TEXT CHECK (length(job_title) BETWEEN 1 AND 1000),
+        updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+    ],
+  },
+  {
     // Reminders switched off per calendar and per CalDAV account (Réglages > Agenda > Calendriers): the reminder
     // pusher and `calendar.dueReminders` skip them. Opt-out, so a calendar with no row rings as before. New
     // tables only (no column added to `calendars` or `caldav_accounts`, which the old backend owns); a row goes

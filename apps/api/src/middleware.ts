@@ -163,7 +163,7 @@ export function bodyLimits(chatAttachmentBytes = 26_214_400): MiddlewareHandler<
     maxSize: ICS_IMPORT_BYTES,
     onError: (c) => c.json({ error: 'The file may be at most 5 MB' }, 413),
   });
-  return async (c, next) => {
+  const limited: MiddlewareHandler<AppEnv> = async (c, next) => {
     if (!c.req.path.startsWith('/api/')) return next();
     if (ICS_IMPORT.test(c.req.path) && c.req.method === 'POST') {
       if (!c.get('session').userId) return c.json({ error: 'Not authenticated' }, 401);
@@ -201,6 +201,14 @@ export function bodyLimits(chatAttachmentBytes = 26_214_400): MiddlewareHandler<
     }
     if (CHAT_WEBHOOK_INGRESS.test(c.req.path) && c.req.method === 'POST') return chatHook(c, next);
     return small(c, next);
+  };
+  return async (c, next) => {
+    const out = await limited(c, next);
+    // An over-size answer is sent before the body is read: the server then drops that connection, so a client
+    // that kept it for its next request would fail with "other side closed" (chat.photo, over 5 MB).
+    const res = out ?? c.res;
+    if (res.status === 413) res.headers.set('Connection', 'close');
+    return out;
   };
 }
 

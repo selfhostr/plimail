@@ -124,6 +124,8 @@ describe('request chain', () => {
       body: 'x'.repeat(DEFAULT_BODY_BYTES + 1),
     });
     expect(res.status).toBe(413);
+    // answered before the body is read: the connection must not be offered for reuse
+    expect(res.headers.get('connection')).toBe('close');
     expect(await res.json()).toEqual({
       error: 'Request too large. Total attachment size must not exceed 25 MB.',
     });

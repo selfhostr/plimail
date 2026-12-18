@@ -54,9 +54,6 @@ export default defineFixtures({
       name: 'ok',
       before: (ctx) => setTokens(ctx, true),
       body: (ctx) => request(ctx, 'ok'),
-      after: (ctx, body) => {
-        ctx.store.set('apiTokenId', (body as { apiToken: { id: string } }).apiToken.id);
-      },
       legacySkip: NEW,
     },
     {
@@ -69,10 +66,10 @@ export default defineFixtures({
   'apiTokens.revoke': [
     { name: 'unknown token', params: { id: NO_ID }, expectStatus: 404, legacySkip: NEW },
     {
+      // A token of its own: the one of apiTokens.create is gone by now, auth.changePassword (same write
+      // phase) drops every token of the user (specs/api/api-tokens.md).
       name: 'own token',
-      params: async (ctx) => ({
-        id: (ctx.store.get('apiTokenId') as string) ?? (await newToken(ctx, 'revoke')).id,
-      }),
+      params: async (ctx) => ({ id: (await newToken(ctx, 'revoke')).id }),
       legacySkip: NEW,
     },
   ],

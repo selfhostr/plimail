@@ -9,8 +9,8 @@ android {
     namespace = "io.selfhostr.plimail"
     defaultConfig {
         applicationId = "io.selfhostr.plimail"
-        versionCode = 21
-        versionName = "0.1.21"
+        versionCode = 22
+        versionName = "0.1.22"
     }
     // The release key stays off the repository: a build that has to sign reads it from the environment
     // (PLIMAIL_KEYSTORE, PLIMAIL_KEYSTORE_PASSWORD, PLIMAIL_KEY_ALIAS, PLIMAIL_KEY_PASSWORD). Without it the

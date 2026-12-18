@@ -497,9 +497,19 @@ export class StatusScheduler {
         const message = err instanceof Error ? err.message : String(err);
         await store.recordError(folder.id, revision, message);
         result.failed += 1;
-        log.warn({ accountId, folder: folder.path, err }, 'folder status: STATUS failed');
-        if (err instanceof StatusTimeout) {
+        const lost = connectionLost(err, client);
+        if (lost) {
+          log.warn(
+            { accountId, folder: folder.path, err, left: batch.length - reached.size },
+            'folder status: connection lost, the rest of the cycle waits for the next one',
+          );
+        } else {
+          log.warn({ accountId, folder: folder.path, err }, 'folder status: STATUS failed');
+        }
+        if (err instanceof StatusTimeout || lost) {
           result.broken = true;
+          // the folder that hit the lost connection was not read either: it is replayed with the rest
+          if (lost) reached.delete(folder.path);
           break; // closed connection: the rest waits for the next cycle
         }
         continue;
@@ -569,6 +579,15 @@ export function capTickCycle(picked: FolderState[], changed: ReadonlySet<string>
   const keepRest = Math.min(rest.length, STATUS_FOLDER_BATCH - 1);
   const keptTouched = touched.slice(0, Math.max(0, room - keepRest));
   return [...inbox, ...keptTouched, ...rest.slice(0, room - keptTouched.length)];
+}
+
+/**
+ * The session is gone (imapflow's `NoConnection`, or no longer usable): the pool was evicted under the lease,
+ * the server hung up. Every further STATUS on it fails the same way at once, so a full pass of hundreds of
+ * folders logged and marked every one of them in a few seconds, and was never run again.
+ */
+function connectionLost(err: unknown, client: ImapFlow): boolean {
+  return (err as { code?: unknown } | null)?.code === 'NoConnection' || client.usable === false;
 }
 
 class StatusTimeout extends Error {

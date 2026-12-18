@@ -430,6 +430,48 @@ describe('StatusScheduler full pass', () => {
   });
 });
 
+describe('StatusScheduler lost connection', () => {
+  const lost = () => Object.assign(new Error('Connection not available'), { code: 'NoConnection' });
+
+  it('stops at the first NoConnection, logs once, and runs the full pass again in full', async () => {
+    const paths = ['INBOX', ...Array.from({ length: 40 }, (_, i) => `F${i}`)];
+    let dead = true;
+    let n = 0;
+    const t = setup(
+      paths.map((p) => mkFolder(p)),
+      () => (dead && ++n > 4 ? lost() : goodAnswer),
+    );
+    t.sched.fullPass('acc');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.asked).toHaveLength(5);
+    expect(t.warns).toHaveLength(1);
+    expect(t.errors).toHaveLength(1);
+    dead = false;
+    t.asked.length = 0;
+    await vi.advanceTimersByTimeAsync(120_000);
+    await t.sched.tick();
+    expect(new Set(t.asked)).toEqual(new Set(paths));
+  });
+
+  it('replays the folder that met the lost connection, even when it was the last one of the pass', async () => {
+    const paths = ['INBOX', 'A', 'B'];
+    let dead = true;
+    const t = setup(
+      paths.map((p) => mkFolder(p)),
+      () => (dead && t.asked.length === 3 ? lost() : goodAnswer),
+    );
+    t.sched.fullPass('acc');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.asked).toEqual(['INBOX', 'A', 'B']);
+    dead = false;
+    t.asked.length = 0;
+    await vi.advanceTimersByTimeAsync(120_000);
+    await t.sched.tick();
+    expect(t.asked).toContain('B');
+    expect(new Set(t.asked)).toEqual(new Set(paths));
+  });
+});
+
 describe('StatusScheduler on a sync tick (poll-only accounts)', () => {
   it('runs the cycle on the tick client, never opening one, and queues the syncs it finds', async () => {
     const none = { uidNext: null, uidValidity: null, modseq: null, at: null };

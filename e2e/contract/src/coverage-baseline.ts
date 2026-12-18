@@ -100,7 +100,6 @@ export const baseline: readonly Exemption[] = [
   { route: 'sieve.getScript', want: 422, reason: REASON },
   { route: 'sieve.saveRules', want: 409, reason: REASON },
   { route: 'sieve.saveRules', want: 422, reason: REASON },
-  { route: 'sieve.saveVacation', want: 404, reason: REASON },
   { route: 'sieve.saveVacation', want: 409, reason: REASON },
   { route: 'sieve.saveVacation', want: 422, reason: REASON },
   { route: 'sieve.saveScript', want: 409, reason: REASON },

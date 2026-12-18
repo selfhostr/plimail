@@ -9,6 +9,16 @@ import { type Ctx, defineFixtures } from './types.ts';
 const legacyTls = 'the old backend requires STARTTLS, which the lab ManageSieve does not offer';
 const account = (ctx: Ctx) => ({ accountId: ctx.account.id });
 const script = (ctx: Ctx) => ({ accountId: ctx.account.id, name: 'plimail' });
+/** An out-of-office reply that is off and never answers. */
+const offReply = {
+  enabled: false,
+  subject: '',
+  body: 'Contract run',
+  start: null,
+  end: null,
+  days: 7,
+  addresses: [],
+};
 
 /** Fixtures of the server filters routes, by route id. See e2e/README.md. */
 export default defineFixtures({
@@ -46,27 +56,37 @@ export default defineFixtures({
       expectStatus: 400,
     },
   ],
-  'sieve.saveVacation': {
-    params: account,
-    body: {
-      vacation: {
-        enabled: false,
-        subject: '',
-        body: 'Contract run',
-        start: null,
-        end: null,
-        days: 7,
-        addresses: [],
-      },
-      overwrite: true,
+  'sieve.saveVacation': [
+    { params: account, body: { vacation: offReply, overwrite: true }, legacySkip: legacyTls },
+    {
+      name: 'unknown account',
+      params: { accountId: NO_ID },
+      body: { vacation: offReply },
+      expectStatus: 404,
     },
-    legacySkip: legacyTls,
-  },
-  'sieve.saveScript': {
-    name: 'unknown account',
-    params: { accountId: NO_ID, name: 'plimail' },
-    body: { content: 'keep;\n' },
-    expectStatus: 404,
-  },
+    // An :accountId that is no UUID is a 404 too (specs/api/sieve.md, order of the first checks): the 400 is a
+    // reply that is not an object, refused before the account is looked up.
+    {
+      name: 'invalid reply',
+      params: account,
+      body: { vacation: 'off' },
+      invalidInput: true,
+      expectStatus: 400,
+    },
+  ],
+  'sieve.saveScript': [
+    {
+      name: 'unknown account',
+      params: { accountId: NO_ID, name: 'plimail' },
+      body: { content: 'keep;\n' },
+      expectStatus: 404,
+    },
+    {
+      name: 'invalid name',
+      params: (ctx) => ({ accountId: ctx.account.id, name: '\u0001' }),
+      body: { content: 'keep;\n' },
+      expectStatus: 400,
+    },
+  ],
   'sieve.setActive': { params: account, body: { name: null }, legacySkip: legacyTls },
 });

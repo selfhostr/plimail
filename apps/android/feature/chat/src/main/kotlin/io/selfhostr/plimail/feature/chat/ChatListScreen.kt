@@ -65,6 +65,7 @@ import io.selfhostr.plimail.core.designsystem.Chat
 import io.selfhostr.plimail.core.designsystem.reportsScroll
 import io.selfhostr.plimail.core.ui.clockText
 import io.selfhostr.plimail.core.ui.uses24Hour
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -216,13 +217,24 @@ private fun ConversationRowView(
         Box(Modifier.weight(1f).heightIn(min = 68.dp), contentAlignment = Alignment.CenterStart) {
             Row(Modifier.padding(vertical = Space.s4), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        c.name,
-                        style = TextStyle(fontSize = 16.sp, fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal),
-                        color = colors.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    // A person's status that has not ended: its emoji after the name, its line for a screen reader.
+                    val status = c.peer?.customStatus.activeAt(Instant.now())?.takeIf { it.line().isNotEmpty() }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            c.name,
+                            style = TextStyle(fontSize = 16.sp, fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal),
+                            color = colors.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        status?.emoji?.takeIf { it.isNotBlank() }?.let {
+                            Text(it, style = TextStyle(fontSize = 14.sp), modifier = Modifier.semantics { contentDescription = status.line() }.testTag("rowStatus-${c.id}"))
+                        }
+                    }
+                    c.peer?.jobTitle.cleanJob()?.let {
+                        Text(it, style = TextStyle(fontSize = 12.sp), color = colors.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("rowJob-${c.id}"))
+                    }
                     Text(
                         row.preview ?: if (c.lastMessageAt == null) stringResource(R.string.chat_no_message) else "",
                         style = TextStyle(fontSize = 14.sp, fontWeight = if (unread) FontWeight.Medium else FontWeight.Normal),
@@ -245,8 +257,7 @@ private fun ConversationRowView(
 
 /**
  * The row of the title, the Agenda's own (22 sp semibold, the 16 dp margin, 48 dp touch targets and 20 dp icons): the
- * user's profile button (shared by the three tabs), and the compose button, which writes to a person or, for an
- * organisation admin, creates a group.
+ * user's profile button (shared by the three tabs), and the compose button, which writes to a person or creates a group.
  */
 @Composable
 private fun ListHeader(state: ChatListUiState, actions: ChatListActions) {
@@ -269,7 +280,7 @@ private fun ListHeader(state: ChatListUiState, actions: ChatListActions) {
                 Box(contentAlignment = Alignment.Center) {
                     Box(
                         Modifier.size(Size.touch)
-                            .clickable(role = Role.Button, onClickLabel = compose) { if (state.isAdmin) menu = true else actions.newMessage() }
+                            .clickable(role = Role.Button, onClickLabel = compose) { menu = true }
                             .semantics { contentDescription = compose }.testTag("newChatButton"),
                         contentAlignment = Alignment.Center,
                     ) { Icon(Symbols.EditSquare, contentDescription = null, tint = colors.ink, modifier = Modifier.size(20.dp)) }

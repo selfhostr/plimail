@@ -4,6 +4,7 @@ import android.util.Log
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import dagger.hilt.android.AndroidEntryPoint
+import io.selfhostr.plimail.core.ui.ChatFocus
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
@@ -50,7 +51,11 @@ class PlimailMessagingService : FirebaseMessagingService() {
             null
         } ?: return
         // A team chat message; any type this app does not know is dropped (the instance only sends those in `features`).
-        ChatMessagePayload.parse(plain)?.let { return chatNotifier.show(it, registrar.preview()) }
+        ChatMessagePayload.parse(plain)?.let {
+            // The conversation is open in front: no notification, the thread reads the message again at once.
+            if (ChatFocus.swallow(it.conversationId)) return
+            return chatNotifier.show(it, registrar.preview())
+        }
         NewMailPayload.parse(plain)?.let {
             notifier.show(it, registrar.preview())
             return

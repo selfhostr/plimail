@@ -4,6 +4,7 @@ import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.navigation
+import androidx.navigation.toRoute
 import io.selfhostr.plimail.core.designsystem.MainTab
 import kotlinx.serialization.Serializable
 import javax.inject.Inject
@@ -22,6 +23,10 @@ data object ChatListDestination
 @Serializable
 data class ChatThreadDestination(val id: String, val name: String, val kind: String)
 
+/** A group's page (its members, and for its creator or an admin the controls): [name] shows until the server answers. */
+@Serializable
+data class GroupInfoDestination(val id: String, val name: String)
+
 @Serializable
 data object NewDirectDestination
 
@@ -36,6 +41,9 @@ class ChatBadge @Inject internal constructor(private val repository: ChatReposit
     suspend fun unreadTotal(): Int = repository.me().unreadTotal
 }
 
+/** The key under which a group's new name travels to the thread that opened its page. */
+internal const val RENAMED_KEY = "renamed"
+
 /** [onTab]: the bottom bar of the list, handled by the app. */
 fun NavGraphBuilder.chatGraph(navController: NavController, onTab: (MainTab) -> Unit = {}) {
     navigation<ChatGraph>(startDestination = ChatListDestination) {
@@ -47,7 +55,24 @@ fun NavGraphBuilder.chatGraph(navController: NavController, onTab: (MainTab) -> 
                 onTab = onTab,
             )
         }
-        composable<ChatThreadDestination> { ChatThreadRoute(onBack = { navController.popBackStack() }) }
+        composable<ChatThreadDestination> {
+            ChatThreadRoute(
+                onBack = { navController.popBackStack() },
+                onGroupInfo = { name ->
+                    val id = navController.currentBackStackEntry?.toRoute<ChatThreadDestination>()?.id
+                    if (id != null) navController.navigate(GroupInfoDestination(id, name)) { launchSingleTop = true }
+                },
+            )
+        }
+        composable<GroupInfoDestination> {
+            GroupInfoRoute(
+                onBack = { navController.popBackStack() },
+                // The thread underneath takes the new name when the page closes.
+                onRenamed = { navController.previousBackStackEntry?.savedStateHandle?.set(RENAMED_KEY, it) },
+                // The group is gone, and its conversation with it: back to the list.
+                onDeleted = { navController.popBackStack<ChatListDestination>(inclusive = false) },
+            )
+        }
         composable<NewGroupDestination> {
             NewGroupRoute(
                 onClose = { navController.popBackStack() },

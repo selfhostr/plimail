@@ -55,9 +55,11 @@ internal class NewDirectViewModel @Inject constructor(private val repository: Ch
             try {
                 val me = repository.myId()
                 val members = repository.members().filter { it.id != me }
-                _state.update { it.copy(people = members.sortedBy { m -> m.label.fold() }, loading = false, error = null) }
-                val directory = repository.directory()
-                _state.update { it.copy(photos = directory.photos, presence = directory.presence) }
+                // `chat.members` carries each person's photo and status: no other read.
+                val directory = ChatDirectory.of(members)
+                _state.update {
+                    it.copy(people = members.sortedBy { m -> m.label.fold() }, photos = directory.photos, presence = directory.presence, loading = false, error = null)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

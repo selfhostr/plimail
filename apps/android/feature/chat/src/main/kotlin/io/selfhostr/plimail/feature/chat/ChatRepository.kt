@@ -8,8 +8,20 @@ import okhttp3.RequestBody
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** The status and the photo path of each member that has one, by user id. */
-internal class ChatDirectory(val presence: Map<String, ChatStatus> = emptyMap(), val photos: Map<String, String> = emptyMap())
+/** What the members of a conversation show: their status and photo path where they have one, and the members themselves, by user id. */
+internal class ChatDirectory(
+    val presence: Map<String, ChatStatus> = emptyMap(),
+    val photos: Map<String, String> = emptyMap(),
+    val people: Map<String, ChatMember> = emptyMap(),
+) {
+    companion object {
+        fun of(members: List<ChatMember>) = ChatDirectory(
+            presence = members.mapNotNull { m -> m.presence?.let { m.id to it } }.toMap(),
+            photos = members.mapNotNull { m -> m.photoUrl?.let { m.id to it } }.toMap(),
+            people = members.associateBy { it.id },
+        )
+    }
+}
 
 /** What `chat.me` says: no [org] means the user is in none, and the chat has nothing to show. */
 internal class ChatSeat(
@@ -19,7 +31,6 @@ internal class ChatSeat(
     val features: ChatFeatures = ChatFeatures(),
     val unreadTotal: Int = 0,
 ) {
-    /** Only an organisation admin may create a team (`chat.createTeam` answers 403 to a member). */
     val isAdmin: Boolean get() = role == "admin"
 }
 
@@ -59,6 +70,23 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi) {
     suspend fun createTeam(name: String, memberIds: List<String>): ChatTeam =
         api.createTeam(CreateTeamBody(name, memberIds)).bodyOrThrow().team
 
+    /** Renames the team and/or replaces its members; what is null stays. The creator or an organisation admin only. */
+    suspend fun updateTeam(id: String, name: String? = null, memberIds: List<String>? = null): ChatTeam =
+        api.updateTeam(id, UpdateTeamBody(name, memberIds)).bodyOrThrow().team
+
+    suspend fun deleteTeam(id: String) {
+        api.deleteTeam(id).bodyOrThrow()
+    }
+
+    /** The members of one conversation, with what each shows (photo, status, job title). */
+    suspend fun conversationMembers(id: String): List<ChatMember> = api.conversationMembers(id).bodyOrThrow().members
+
+    suspend fun edit(conversationId: String, messageId: String, text: String): ChatMessage =
+        api.editMessage(conversationId, messageId, EditBody(text)).bodyOrThrow().message
+
+    suspend fun delete(conversationId: String, messageId: String): ChatMessage =
+        api.deleteMessage(conversationId, messageId).bodyOrThrow().message
+
     /** Uploads [body] as one file of the conversation, not yet sent with a message. */
     suspend fun upload(conversationId: String, filename: String, body: RequestBody): ChatAttachment =
         api.uploadAttachment(conversationId, headerName(filename), body).bodyOrThrow().attachment
@@ -75,12 +103,12 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi) {
     suspend fun gifs(query: String, offset: Int): GifsPage =
         api.gifs(query.trim().ifEmpty { null }, offset.takeIf { it > 0 }, GIF_PAGE).bodyOrThrow()
 
-    /** Who is on and who has a photo; a server without presence or profiles (404) gives none, never an error. */
-    suspend fun directory(withPhotos: Boolean = true): ChatDirectory {
-        val presence = softly { presence() } ?: emptyMap()
-        val photos = if (withPhotos) softly { photos() } ?: emptyMap() else emptyMap()
-        return ChatDirectory(presence, photos)
-    }
+    /**
+     * What the members of [conversationId] show, in one read of `chat.conversationMembers`; a server or a conversation
+     * that has none gives nothing, never an error.
+     */
+    suspend fun directory(conversationId: String): ChatDirectory =
+        softly { ChatDirectory.of(conversationMembers(conversationId)) } ?: ChatDirectory()
 
     /** [block]'s result, or null when it failed for a reason other than being cancelled. */
     private suspend fun <T> softly(block: suspend () -> T): T? = try {
@@ -90,9 +118,6 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi) {
     } catch (_: Exception) {
         null
     }
-
-    suspend fun presence(): Map<String, ChatStatus> =
-        api.presence().bodyOrThrow().presence.mapNotNull { p -> ChatStatus.of(p.status)?.let { p.userId to it } }.toMap()
 
     suspend fun presenceSettings(): ChatPresenceSettings = api.presenceSettings().bodyOrThrow()
 
@@ -108,9 +133,32 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi) {
         return api.updatePresenceSettings(body).bodyOrThrow()
     }
 
-    /** The photo of each member that has one, by user id. */
-    suspend fun photos(): Map<String, String> =
-        api.profiles().bodyOrThrow().profiles.mapNotNull { p -> p.photoUrl?.let { p.userId to it } }.toMap()
+    /** The caller's own profile (photo, custom status, job title); null from a server without profiles. */
+    suspend fun myProfile(userId: String): ChatProfile? =
+        softly { api.profiles().bodyOrThrow().profiles.firstOrNull { it.userId == userId } }
+
+    /**
+     * Sets the caller's custom status and/or job title; a key not given stays. [status] null with [setStatus] clears it.
+     * The status goes out whole: an empty emoji and an empty text are not sent.
+     */
+    suspend fun updateProfile(setStatus: Boolean, status: ChatCustomStatus?, setJob: Boolean, jobTitle: String?): ChatProfile {
+        val body = buildJsonObject {
+            if (setStatus) {
+                put(
+                    "customStatus",
+                    status?.let {
+                        buildJsonObject {
+                            put("text", JsonPrimitive(it.text))
+                            put("emoji", it.emoji?.let(::JsonPrimitive) ?: JsonNull)
+                            put("expiresAt", it.expiresAt?.let(::JsonPrimitive) ?: JsonNull)
+                        }
+                    } ?: JsonNull,
+                )
+            }
+            if (setJob) put("jobTitle", jobTitle?.let(::JsonPrimitive) ?: JsonNull)
+        }
+        return api.updateProfile(body).bodyOrThrow().profile
+    }
 
     suspend fun uploadPhoto(body: RequestBody): ChatProfile = api.uploadPhoto(body).bodyOrThrow().profile
 

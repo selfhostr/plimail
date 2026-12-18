@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,7 +25,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -40,19 +41,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.selfhostr.plimail.core.ui.ChatFocus
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.Space
@@ -95,6 +104,7 @@ import androidx.core.content.FileProvider
 import io.selfhostr.plimail.core.designsystem.MenuAction
 import io.selfhostr.plimail.core.designsystem.ThemedMenu
 import java.io.File
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -117,12 +127,21 @@ internal interface ChatThreadActions {
     fun searchGifs(query: String) {}
     fun moreGifs() {}
     fun sendGif(gif: ChatGif) {}
+    fun startEdit(messageId: String) {}
+    fun cancelEdit() {}
+    fun deleteMessage(messageId: String) {}
+    fun openGroup() {}
 }
 
 @Composable
-internal fun ChatThreadRoute(onBack: () -> Unit, viewModel: ChatThreadViewModel = hiltViewModel()) {
+internal fun ChatThreadRoute(onBack: () -> Unit, onGroupInfo: (name: String) -> Unit, viewModel: ChatThreadViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     PollWhileStarted(ChatThreadViewModel.POLL_MS, viewModel::sync)
+    // In front, with the app in front: a push for this conversation is not shown, the thread reads it at once instead.
+    LifecycleResumeEffect(viewModel) {
+        ChatFocus.opened(viewModel.conversationId)
+        onPauseOrDispose { ChatFocus.closed(viewModel.conversationId) }
+    }
     val context = LocalContext.current
     // A file downloaded for a tap: handed to the app the user picks.
     LaunchedEffect(state.toOpen) {
@@ -148,6 +167,10 @@ internal fun ChatThreadRoute(onBack: () -> Unit, viewModel: ChatThreadViewModel 
                 override fun searchGifs(query: String) = viewModel.searchGifs(query)
                 override fun moreGifs() = viewModel.moreGifs()
                 override fun sendGif(gif: ChatGif) = viewModel.sendGif(gif)
+                override fun startEdit(messageId: String) = viewModel.startEdit(messageId)
+                override fun cancelEdit() = viewModel.cancelEdit()
+                override fun deleteMessage(messageId: String) = viewModel.deleteMessage(messageId)
+                override fun openGroup() = onGroupInfo(state.title)
             },
         )
     }
@@ -180,6 +203,8 @@ internal fun ChatThreadScreen(state: ChatThreadUiState, actions: ChatThreadActio
     var reacting by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf<String?>(null) }
     var viewing by remember { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf<String?>(null) }
+    var naming by remember { mutableStateOf<ChatReaction?>(null) }
     Surface(Modifier.fillMaxSize(), color = colors.canvas) {
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
             ThreadBar(state, actions)
@@ -191,7 +216,7 @@ internal fun ChatThreadScreen(state: ChatThreadUiState, actions: ChatThreadActio
                         CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp, color = colors.ink2)
                     }
                     state.empty -> ChatEmpty(stringResource(R.string.chat_no_message), null)
-                    else -> MessageList(state, actions, onReact = { reacting = it }, onView = { viewing = it })
+                    else -> MessageList(state, actions, onReact = { reacting = it }, onView = { viewing = it }, onNames = { naming = it })
                 }
             }
             state.notice?.let { ChatNotice(stringResource(it.message)) }
@@ -208,6 +233,8 @@ internal fun ChatThreadScreen(state: ChatThreadUiState, actions: ChatThreadActio
                 message = message,
                 onPick = { emoji -> reacting = null; actions.toggleReaction(id, emoji) },
                 onMore = { reacting = null; picking = id },
+                onEdit = if (state.canChange(message)) ({ reacting = null; actions.startEdit(id) }) else null,
+                onDelete = if (state.canChange(message)) ({ reacting = null; deleting = id }) else null,
                 onDismiss = { reacting = null },
             )
         }
@@ -215,6 +242,20 @@ internal fun ChatThreadScreen(state: ChatThreadUiState, actions: ChatThreadActio
     picking?.let { id ->
         EmojiSheet(onPick = { emoji -> picking = null; actions.toggleReaction(id, emoji) }, onDismiss = { picking = null })
     }
+    deleting?.let { id ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text(stringResource(R.string.chat_delete_title)) },
+            text = { Text(stringResource(R.string.chat_delete_body)) },
+            confirmButton = {
+                TextButton(onClick = { deleting = null; actions.deleteMessage(id) }, modifier = Modifier.testTag("deleteConfirm")) {
+                    Text(stringResource(R.string.chat_delete), color = colors.warningInk)
+                }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.chat_cancel)) } },
+        )
+    }
+    naming?.let { reaction -> ReactorsDialog(reaction) { naming = null } }
     state.gif?.let { GifSheet(it, actions) }
     viewing?.let { path -> FullImage(path) { viewing = null } }
 }
@@ -237,21 +278,35 @@ private fun ThreadBar(state: ChatThreadUiState, actions: ChatThreadActions) {
                 photoPath = state.peerId?.let { state.photos[it] },
                 status = state.peerId?.let { state.presence[it] },
             )
-            Text(
-                state.title,
-                style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
-                color = colors.ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(start = Space.s6).semantics { heading() },
-            )
+            val subtitle = state.peer?.takeIf { state.direct }?.subtitle(Instant.now())
+            Column(Modifier.weight(1f).padding(start = Space.s6)) {
+                Text(
+                    state.title,
+                    style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
+                    color = colors.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() },
+                )
+                // The other person's job title and status line, as they set them.
+                if (subtitle != null) {
+                    Text(subtitle, style = TextStyle(fontSize = 13.sp), color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("threadSubtitle"))
+                }
+            }
+            if (!state.direct && state.kindResolved) {
+                val info = stringResource(R.string.chat_group_info)
+                Box(
+                    Modifier.size(Size.touch).clickable(role = Role.Button, onClick = actions::openGroup).semantics { contentDescription = info }.testTag("groupInfoButton"),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Symbols.Group, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(22.dp)) }
+            }
         }
         RowDivider()
     }
 }
 
 @Composable
-private fun MessageList(state: ChatThreadUiState, actions: ChatThreadActions, onReact: (String) -> Unit, onView: (String) -> Unit) {
+private fun MessageList(state: ChatThreadUiState, actions: ChatThreadActions, onReact: (String) -> Unit, onView: (String) -> Unit, onNames: (ChatReaction) -> Unit) {
     val zone = remember { ZoneId.systemDefault() }
     val items = remember(state.messages, state.myId, state.direct) { buildThread(state.messages, state.myId, zone, showNames = !state.direct) }
     // Newest first, drawn bottom-up: the newest message sits at the bottom edge, and a keyboard or a new message
@@ -279,7 +334,7 @@ private fun MessageList(state: ChatThreadUiState, actions: ChatThreadActions, on
         items(reversed, key = { it.key }) { item ->
             when (item) {
                 is ThreadItem.Day -> DayHeader(item.date, today)
-                is ThreadItem.Bubble -> BubbleRow(item, state, actions, onReact, onView)
+                is ThreadItem.Bubble -> BubbleRow(item, state, actions, onReact, onView, onNames)
             }
         }
         if (state.loadingMore) {
@@ -314,7 +369,7 @@ private val MEDIA_WIDTH = 240.dp
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BubbleRow(item: ThreadItem.Bubble, state: ChatThreadUiState, actions: ChatThreadActions, onReact: (String) -> Unit, onView: (String) -> Unit) {
+private fun BubbleRow(item: ThreadItem.Bubble, state: ChatThreadUiState, actions: ChatThreadActions, onReact: (String) -> Unit, onView: (String) -> Unit, onNames: (ChatReaction) -> Unit) {
     val colors = PlimailTheme.colors
     val h24 = uses24Hour()
     val message = item.message
@@ -354,27 +409,38 @@ private fun BubbleRow(item: ThreadItem.Bubble, state: ChatThreadUiState, actions
             }
             Column(
                 Modifier.widthIn(max = 300.dp).clip(shape).background(if (item.mine) colors.primary else colors.surface2)
-                    .combinedClickable(onClick = {}, onLongClick = { onReact(message.id) })
-                    .semantics { customActions = listOf(CustomAccessibilityAction(react) { onReact(message.id); true }) },
+                    .then(
+                        // A deleted message takes no reaction and offers nothing.
+                        if (message.deleted) Modifier else Modifier.combinedClickable(onClick = {}, onLongClick = { onReact(message.id) })
+                            .semantics { customActions = listOf(CustomAccessibilityAction(react) { onReact(message.id); true }) },
+                    ),
             ) {
                 val ink = if (item.mine) colors.onPrimary else colors.ink
-                message.attachments.forEach { attachment ->
+                if (message.deleted) {
+                    Text(
+                        stringResource(R.string.chat_message_deleted),
+                        style = TextStyle(fontSize = 15.sp, fontStyle = FontStyle.Italic),
+                        color = ink.copy(alpha = 0.7f),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp).testTag("deleted-${message.id}"),
+                    )
+                }
+                if (!message.deleted) message.attachments.forEach { attachment ->
                     if (attachment.inline) {
                         InlinePicture(attachment, onView)
                     } else {
                         FileCard(attachment, ink, opening = state.opening == attachment.id) { actions.open(attachment) }
                     }
                 }
-                message.gifs.forEach { gif -> GifPicture(gif, onView) }
-                if (text.isNotEmpty() || message.card != null) {
+                if (!message.deleted) message.gifs.forEach { gif -> GifPicture(gif, onView) }
+                if (!message.deleted && (text.isNotEmpty() || message.card != null)) {
                     Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
-                        if (text.isNotEmpty()) Text(text, style = TextStyle(fontSize = 16.sp, lineHeight = 21.sp), color = ink)
+                        if (text.isNotEmpty()) Text(editedText(text, message.editedAt != null, ink, stringResource(R.string.chat_edited)), style = TextStyle(fontSize = 16.sp, lineHeight = 21.sp))
                         message.card?.let { CardBody(it, ink) }
                     }
                 }
             }
-            if (message.reactions.isNotEmpty()) {
-                ReactionChips(message, item.mine) { emoji -> actions.toggleReaction(message.id, emoji) }
+            if (!message.deleted && message.reactions.isNotEmpty()) {
+                ReactionChips(message, item.mine, onNames = onNames) { emoji -> actions.toggleReaction(message.id, emoji) }
             }
             if (item.showTime && item.time != null) {
                 Text(
@@ -450,7 +516,7 @@ internal fun sizeText(bytes: Long): String = when {
 /** The emoji on a message, each with its count: a tap adds the user's own or takes it off. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReactionChips(message: ChatMessage, mine: Boolean, onToggle: (String) -> Unit) {
+private fun ReactionChips(message: ChatMessage, mine: Boolean, onNames: (ChatReaction) -> Unit, onToggle: (String) -> Unit) {
     val colors = PlimailTheme.colors
     FlowRow(
         Modifier.widthIn(max = 300.dp).padding(top = 4.dp),
@@ -463,8 +529,9 @@ private fun ReactionChips(message: ChatMessage, mine: Boolean, onToggle: (String
                 Modifier.heightIn(min = 30.dp).clip(RoundedCornerShape(15.dp))
                     .background(if (r.me) colors.selected else colors.surface2)
                     .border(1.dp, if (r.me) colors.info else colors.line, RoundedCornerShape(15.dp))
-                    .selectable(selected = r.me, role = Role.Button) { onToggle(r.emoji) }
-                    .semantics { contentDescription = description }
+                    // A tap adds or takes off the user's own; a long press says who put it.
+                    .combinedClickable(role = Role.Button, onLongClick = { onNames(r) }) { onToggle(r.emoji) }
+                    .semantics { contentDescription = description; selected = r.me }
                     .padding(horizontal = 9.dp).testTag("reaction-${r.emoji}"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -481,7 +548,7 @@ internal val QUICK_EMOJI = listOf("👍", "❤️", "😂", "😮", "😢", "�
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReactionSheet(message: ChatMessage, onPick: (String) -> Unit, onMore: () -> Unit, onDismiss: () -> Unit) {
+private fun ReactionSheet(message: ChatMessage, onPick: (String) -> Unit, onMore: () -> Unit, onEdit: (() -> Unit)?, onDelete: (() -> Unit)?, onDismiss: () -> Unit) {
     val colors = PlimailTheme.colors
     val clipboard = LocalClipboardManager.current
     ModalBottomSheet(
@@ -517,8 +584,59 @@ private fun ReactionSheet(message: ChatMessage, onPick: (String) -> Unit, onMore
                     Text(stringResource(R.string.chat_copy), style = TextStyle(fontSize = 15.sp), color = colors.ink)
                 }
             }
+            if (onEdit != null) SheetAction(Symbols.Edit, stringResource(R.string.chat_edit), "editMessage", onEdit)
+            if (onDelete != null) SheetAction(Symbols.Delete, stringResource(R.string.chat_delete), "deleteMessage", onDelete, destructive = true)
         }
     }
+}
+
+@Composable
+private fun SheetAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tag: String, onClick: () -> Unit, destructive: Boolean = false) {
+    val colors = PlimailTheme.colors
+    val tint = if (destructive) colors.warningInk else colors.ink
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = Size.touch).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 20.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = if (destructive) tint else colors.ink2, modifier = Modifier.size(20.dp))
+        Text(label, style = TextStyle(fontSize = 15.sp), color = tint)
+    }
+}
+
+/** The text of a bubble, with « (modifié) » small after it once its author changed it. */
+private fun editedText(text: String, edited: Boolean, ink: androidx.compose.ui.graphics.Color, label: String) = buildAnnotatedString {
+    withStyle(SpanStyle(color = ink)) { append(text) }
+    if (edited) withStyle(SpanStyle(color = ink.copy(alpha = 0.6f), fontSize = 12.sp)) { append(" ($label)") }
+}
+
+/** Who put an emoji: « Claire, Julien et 3 autres », the server sending the first ten. */
+@Composable
+private fun ReactorsDialog(reaction: ChatReaction, onDismiss: () -> Unit) {
+    val colors = PlimailTheme.colors
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(reaction.emoji, style = TextStyle(fontSize = 28.sp)) },
+        text = { Text(reactorsText(reaction), color = colors.ink, modifier = Modifier.testTag("reactors")) },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.chat_close)) } },
+    )
+}
+
+@Composable
+private fun reactorsText(reaction: ChatReaction): String {
+    val names = reaction.users.map { it.name }
+    val more = (reaction.count - names.size).coerceAtLeast(0)
+    return when {
+        names.isEmpty() -> pluralStringResource(R.plurals.chat_reactors_count, reaction.count, reaction.count)
+        more == 0 -> reactorNames(names, stringResource(R.string.chat_and))
+        else -> reactorNames(names, null) + " " + pluralStringResource(R.plurals.chat_reactors_more, more, more)
+    }
+}
+
+/** « Claire », « Claire et Julien », « Claire, Julien et Omar ». */
+internal fun reactorNames(names: List<String>, and: String?): String = when {
+    names.size <= 1 || and == null -> names.joinToString(", ")
+    else -> names.dropLast(1).joinToString(", ") + " $and " + names.last()
 }
 
 /** The rest of the emoji: a grid of the common ones, enough to react without a picker library. */
@@ -674,14 +792,15 @@ private fun Composer(state: ChatThreadUiState, actions: ChatThreadActions) {
     }
     Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
         RowDivider()
-        if (state.attachments.isNotEmpty()) PendingStrip(state.attachments, actions)
+        if (state.editing != null) EditBanner(actions)
+        if (state.attachments.isNotEmpty() && state.editing == null) PendingStrip(state.attachments, actions)
         Row(
             Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             val attachLabel = stringResource(R.string.chat_attach)
-            Box {
+            if (state.editing == null) Box {
                 Box(
                     Modifier.size(Size.touch).clip(CircleShape).clickable(role = Role.Button, onClickLabel = attachLabel) { attach = true }
                         .semantics { contentDescription = attachLabel }.testTag("attachButton"),
@@ -700,7 +819,7 @@ private fun Composer(state: ChatThreadUiState, actions: ChatThreadActions) {
                     ),
                 )
             }
-            if (state.features.gifs) {
+            if (state.features.gifs && state.editing == null) {
                 val gifLabel = stringResource(R.string.chat_gif)
                 Box(
                     Modifier.size(Size.touch).clip(CircleShape).clickable(role = Role.Button, onClick = actions::openGifs)
@@ -729,7 +848,7 @@ private fun Composer(state: ChatThreadUiState, actions: ChatThreadActions) {
                     modifier = Modifier.fillMaxWidth().testTag("chatInput").semantics { contentDescription = hint },
                 )
             }
-            val send = stringResource(R.string.chat_send)
+            val send = stringResource(if (state.editing != null) R.string.chat_edit_save else R.string.chat_send)
             val enabled = state.canSend
             Box(
                 Modifier.size(Size.touch).clip(CircleShape).background(if (enabled) colors.primary else colors.surface2)
@@ -740,10 +859,29 @@ private fun Composer(state: ChatThreadUiState, actions: ChatThreadActions) {
                 if (state.sending) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = colors.ink2)
                 } else {
-                    Icon(Symbols.ArrowUpward, contentDescription = null, tint = if (enabled) colors.onPrimary else colors.ink3, modifier = Modifier.size(22.dp))
+                    Icon(if (state.editing != null) Symbols.Check else Symbols.ArrowUpward, contentDescription = null, tint = if (enabled) colors.onPrimary else colors.ink3, modifier = Modifier.size(22.dp))
                 }
             }
         }
+    }
+}
+
+/** « Modifier le message »: the composer holds the text of one of the user's messages, a cross gives it back its draft. */
+@Composable
+private fun EditBanner(actions: ChatThreadActions) {
+    val colors = PlimailTheme.colors
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp).testTag("editBanner"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Symbols.Edit, contentDescription = null, tint = colors.info, modifier = Modifier.size(18.dp))
+        Text(stringResource(R.string.chat_edit_banner), style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium), color = colors.ink, modifier = Modifier.weight(1f))
+        val cancel = stringResource(R.string.chat_edit_cancel)
+        Box(
+            Modifier.size(Size.touch).clickable(role = Role.Button, onClick = actions::cancelEdit).semantics { contentDescription = cancel }.testTag("editCancel"),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Symbols.Close, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(20.dp)) }
     }
 }
 

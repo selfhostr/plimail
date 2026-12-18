@@ -5,8 +5,6 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,8 +22,6 @@ data class ChatListUiState(
     val org: ChatOrg? = null,
     /** The user is in no organisation: the screen says how to get into one. */
     val noOrg: Boolean = false,
-    /** An organisation admin: the only one who may create a group. */
-    val isAdmin: Boolean = false,
     val rows: List<ConversationRow> = emptyList(),
     /** Unread messages over every conversation, as the server counts them (the tab's badge). */
     val unreadTotal: Int = 0,
@@ -41,7 +37,7 @@ data class ChatListUiState(
 
 /**
  * The list of conversations. The server sends each one's last message and the unread total, so one read of
- * `chat.conversations` fills the list; who is on and who has a photo come alongside. The user's own profile is
+ * `chat.conversations` fills the list, the peers of the direct messages bringing their photo and status. The user's own profile is
  * [MyProfileViewModel]'s.
  */
 @HiltViewModel
@@ -69,21 +65,18 @@ internal class ChatListViewModel @Inject constructor(
             try {
                 val seat = repository.me()
                 if (seat.org == null) {
-                    _state.update { it.copy(loading = false, refreshing = false, noOrg = true, org = null, isAdmin = false, rows = emptyList(), error = null) }
+                    _state.update { it.copy(loading = false, refreshing = false, noOrg = true, org = null, rows = emptyList(), error = null) }
                     return@launch
                 }
-                val (conversations, directory) = coroutineScope {
-                    val c = async { repository.conversations() }
-                    val d = async { repository.directory() }
-                    c.await() to d.await()
-                }
+                // The direct messages carry their peer's photo and status: one read fills the list.
+                val conversations = repository.conversations()
+                val directory = ChatDirectory.of(conversations.mapNotNull { it.peer })
                 _state.update {
                     it.copy(
                         loading = false,
                         refreshing = false,
                         noOrg = false,
                         org = seat.org,
-                        isAdmin = seat.isAdmin,
                         unreadTotal = seat.unreadTotal,
                         error = null,
                         rows = conversations.map { c -> ConversationRow(c, previewFor(c, seat.userId)) },
@@ -95,7 +88,7 @@ internal class ChatListViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 if (e.isChatGone()) {
-                    _state.update { it.copy(loading = false, refreshing = false, noOrg = true, org = null, isAdmin = false, rows = emptyList(), error = null) }
+                    _state.update { it.copy(loading = false, refreshing = false, noOrg = true, org = null, rows = emptyList(), error = null) }
                 } else {
                     // Rows already shown stay: a failed tick of the poll must not blank the list.
                     _state.update {

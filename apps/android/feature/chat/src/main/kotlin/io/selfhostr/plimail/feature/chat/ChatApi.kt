@@ -23,8 +23,7 @@ import retrofit2.http.Url
 import javax.inject.Singleton
 
 /**
- * The routes of the team chat the phone uses (specs/api/chat.md, chat-presence.md, chat-profile.md): no webhooks, no
- * team editing, and no search yet. Written by hand, the generated client not having them.
+ * The routes of the team chat the phone uses (specs/api/chat.md, chat-presence.md, chat-profile.md): no webhooks and no search yet. Written by hand, the generated client not having them.
  */
 internal interface ChatApi {
     @GET("api/chat/me")
@@ -52,9 +51,32 @@ internal interface ChatApi {
     @POST("api/chat/conversations/{id}/read")
     suspend fun markRead(@Path("id") id: String, @Body body: ReadBody): Response<OkBody>
 
-    /** Organisation admin only: `403 chat_admin_required` for a member. */
+    /** Any member of the organisation; the caller becomes the team's creator. */
     @POST("api/chat/teams")
     suspend fun createTeam(@Body body: CreateTeamBody): Response<TeamResponse>
+
+    /** The author only, never a webhook's message (`403 chat_not_author`, `chat_message_webhook`); a deleted one is `409 chat_message_deleted`. */
+    @PATCH("api/chat/conversations/{id}/messages/{messageId}")
+    suspend fun editMessage(@Path("id") id: String, @Path("messageId") messageId: String, @Body body: EditBody): Response<MessageResponse>
+
+    /** The same rules of who: the message stays, as a deleted one. */
+    @DELETE("api/chat/conversations/{id}/messages/{messageId}")
+    suspend fun deleteMessage(@Path("id") id: String, @Path("messageId") messageId: String): Response<MessageResponse>
+
+    /** The team's creator or an organisation admin: `403 chat_team_manager_required` otherwise. A team is its conversation: same id. */
+    @PATCH("api/chat/teams/{id}")
+    suspend fun updateTeam(@Path("id") id: String, @Body body: UpdateTeamBody): Response<TeamResponse>
+
+    @DELETE("api/chat/teams/{id}")
+    suspend fun deleteTeam(@Path("id") id: String): Response<OkBody>
+
+    /** The members of one conversation, with their photo and status (v2.1). */
+    @GET("api/chat/conversations/{id}/members")
+    suspend fun conversationMembers(@Path("id") id: String): Response<MembersResponse>
+
+    /** [body] holds `customStatus` (an object, or null to clear) and/or `jobTitle` (a string, or null); a key left out is not changed. */
+    @PATCH("api/chat/profile")
+    suspend fun updateProfile(@Body body: JsonObject): Response<ProfileResponse>
 
     /** The raw file, its type in `Content-Type`, its name in [filename] (`encodeURIComponent`). */
     @POST("api/chat/conversations/{id}/attachments")
@@ -93,9 +115,6 @@ internal interface ChatApi {
         @Query("offset") offset: Int? = null,
         @Query("limit") limit: Int? = null,
     ): Response<GifsPage>
-
-    @GET("api/chat/presence")
-    suspend fun presence(): Response<PresenceResponse>
 
     @GET("api/chat/presence/settings")
     suspend fun presenceSettings(): Response<ChatPresenceSettings>

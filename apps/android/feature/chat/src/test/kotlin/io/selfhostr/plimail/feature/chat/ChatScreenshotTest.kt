@@ -83,7 +83,6 @@ class ChatScreenshotTest {
     private val list = ChatListUiState(
         loading = false,
         org = ChatOrg("o1", "Atelier Lac"),
-        isAdmin = true,
         unreadTotal = 4,
         presence = mapOf(LEA to ChatStatus.Online, OMAR to ChatStatus.Dnd),
         photos = mapOf(LEA to "/api/chat/photos/$LEA?v=1"),
@@ -192,23 +191,20 @@ class ChatScreenshotTest {
     }
 
     @Test
-    fun `the compose button of a member goes straight to a person, an admin's offers the group`() {
+    fun `the compose button offers a person or a group to every member`() {
         var newMessage = 0
         var newGroup = 0
         val actions = object : ChatListActions {
             override fun newMessage() { newMessage++ }
             override fun newGroup() { newGroup++ }
         }
-        var admin by mutableStateOf(false)
-        compose.setContent { PlimailTheme { ChatListScreen(list.copy(isAdmin = admin), actions) } }
+        compose.setContent { PlimailTheme { ChatListScreen(list, actions) } }
         compose.onNodeWithTag("newChatButton").performClick()
-        assertEquals(1, newMessage)
-        admin = true
-        compose.waitForIdle()
-        compose.onNodeWithTag("newChatButton").performClick()
+        compose.onNodeWithText("Nouveau message").assertIsDisplayed()
         compose.onNodeWithText("Nouveau groupe").assertIsDisplayed()
         compose.onNodeWithText("Nouveau groupe").performClick()
         assertEquals(1, newGroup)
+        assertEquals(0, newMessage)
         // The title says the same as the Agenda's, without the organisation under it.
         compose.onNodeWithText("Messagerie").assertIsDisplayed()
         compose.onNodeWithText("Atelier Lac").assertDoesNotExist()

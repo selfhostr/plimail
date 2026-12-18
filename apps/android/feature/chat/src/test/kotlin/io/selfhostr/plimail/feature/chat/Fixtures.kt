@@ -6,8 +6,8 @@ const val OMAR = "33333333-3333-4333-8333-333333333333"
 const val TEAM = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 const val DM = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 
-fun member(id: String, name: String?, username: String, role: String = "member", online: Boolean = false) =
-    """{"id":"$id","username":"$username","displayName":${name?.let { "\"$it\"" } ?: "null"},"role":"$role","online":$online}"""
+fun member(id: String, name: String?, username: String, role: String = "member", online: Boolean = false, extra: String = "") =
+    """{"id":"$id","username":"$username","displayName":${name?.let { "\"$it\"" } ?: "null"},$extra"role":"$role","online":$online}"""
 
 fun conversation(
     id: String,
@@ -40,9 +40,12 @@ fun message(
     attachments: List<String> = emptyList(),
     reactions: String = "[]",
     gifs: String = "[]",
+    editedAt: String? = null,
+    deletedAt: String? = null,
 ) = """{"id":"$id","seq":"$seq","conversationId":"$conversation","authorId":${author?.let { "\"$it\"" } ?: "null"},"authorName":"$name",
   "webhookId":null,"webhook":false,"text":"$text","card":${card ?: "null"},"mentions":[],"createdAt":"$at",
-  "attachments":[${attachments.joinToString(",")}],"reactions":$reactions,"gifs":$gifs}"""
+  "attachments":[${attachments.joinToString(",")}],"reactions":$reactions,"gifs":$gifs,
+  "editedAt":${editedAt?.let { "\"$it\"" } ?: "null"},"deletedAt":${deletedAt?.let { "\"$it\"" } ?: "null"}}"""
 
 fun page(vararg messages: String, hasMore: Boolean = false) = """{"messages":[${messages.joinToString(",")}],"hasMore":$hasMore}"""
 

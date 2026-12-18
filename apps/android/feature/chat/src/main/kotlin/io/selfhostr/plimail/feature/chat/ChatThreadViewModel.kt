@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import io.selfhostr.plimail.core.ui.ChatFocus
 import java.io.File
 import javax.inject.Inject
 
@@ -64,19 +65,35 @@ data class ChatThreadUiState(
     val gif: GifUiState? = null,
     val photos: Map<String, String> = emptyMap(),
     val presence: Map<String, ChatStatus> = emptyMap(),
+    /** The members of the conversation by id, for the job title and custom status of the other person. */
+    val people: Map<String, ChatMember> = emptyMap(),
+    /** The message being edited: the composer holds its text and sending saves it. */
+    val editing: String? = null,
     /** The attachment being downloaded to be opened. */
     val opening: String? = null,
     val toOpen: DownloadedFile? = null,
+    /** False while a conversation opened from a notification has not said whether it is a group. */
+    val kindResolved: Boolean = true,
     /** The load failed and nothing is shown. */
     val error: ChatError? = null,
     /** A send, or an older page, failed: a line over the composer, the draft kept. */
     val notice: ChatError? = null,
 ) {
     val hasText: Boolean get() = draft.isNotBlank()
+    val peer: ChatMember? get() = peerId?.let { people[it] }
     val canSend: Boolean
-        get() = (hasText || attachments.isNotEmpty()) && !sending && draft.trim().length <= TEXT_MAX &&
-            attachments.none { it.uploading || it.failed } && notice != ChatError.DirectClosed
+        get() = if (editing != null) {
+            // A message with files may lose its text; any other keeps one.
+            (hasText || messages.firstOrNull { it.id == editing }?.attachments?.isNotEmpty() == true) && !sending && draft.trim().length <= TEXT_MAX
+        } else {
+            (hasText || attachments.isNotEmpty()) && !sending && draft.trim().length <= TEXT_MAX &&
+                attachments.none { it.uploading || it.failed } && notice != ChatError.DirectClosed
+        }
     val tooLong: Boolean get() = draft.trim().length > TEXT_MAX
+
+    /** Whether the user may edit or delete [message]: their own, not a webhook's, not already deleted. */
+    fun canChange(message: ChatMessage): Boolean =
+        !message.deleted && !message.webhook && message.authorId != null && message.authorId == myId
     val empty: Boolean get() = !loading && error == null && messages.isEmpty()
 
     companion object {
@@ -89,7 +106,9 @@ data class ChatThreadUiState(
  * One conversation. The newest page is read on opening and again at each tick of the poll (the app has no chat
  * socket yet), merged by message id, so a reaction put by someone else arrives with the next tick; older pages are
  * read when the list is scrolled to its top. Everything shown is marked read up to the newest message's `seq`.
- * Files upload as they are picked and go with the message; a picked GIF is sent as a message of its link.
+ * Files upload as they are picked and go with the message; a picked GIF is sent as a message of its link. The user's own
+ * messages can be edited (the composer takes the text) and deleted; both are answered by the message as the server holds
+ * it. A push for this conversation, swallowed because it is open, asks for a reload at once ([ChatFocus]).
  */
 @HiltViewModel
 internal class ChatThreadViewModel @Inject constructor(
@@ -101,8 +120,9 @@ internal class ChatThreadViewModel @Inject constructor(
     // The fields of [ChatThreadDestination], read by name so the JVM tests need no navigation runtime.
     private val id: String = checkNotNull(handle["id"])
     private val kind: String = handle["kind"] ?: ""
+    internal val conversationId: String get() = id
 
-    private val _state = MutableStateFlow(ChatThreadUiState(title = handle["name"] ?: "", direct = kind == KIND_DIRECT))
+    private val _state = MutableStateFlow(ChatThreadUiState(title = handle["name"] ?: "", direct = kind == KIND_DIRECT, kindResolved = kind.isNotEmpty()))
     val state: StateFlow<ChatThreadUiState> = _state.asStateFlow()
     private var load: Job? = null
     private var older: Job? = null
@@ -112,6 +132,13 @@ internal class ChatThreadViewModel @Inject constructor(
     private var resolved = false
     private var nextKey = 1L
     private val uploads = HashMap<Long, Job>()
+    private var draftBeforeEdit = ""
+
+    init {
+        viewModelScope.launch { ChatFocus.refresh.collect { if (it == id) sync() } }
+        // The group's page, closed after a rename, leaves the new name for the title.
+        viewModelScope.launch { handle.getStateFlow<String?>(RENAMED_KEY, null).collect { name -> if (name != null) _state.update { it.copy(title = name) } } }
+    }
 
     fun sync() = reload(refreshing = false)
 
@@ -144,12 +171,17 @@ internal class ChatThreadViewModel @Inject constructor(
                     )
                 }
                 markRead()
-                // Who is on and who has a photo changes slowly: read again every few ticks, and on a pull.
+                // Who is on, who has a photo and what each shows change slowly: one read of the members every few ticks, and on a pull.
                 if (ticks++ % DIRECTORY_EVERY == 0 || refreshing) {
-                    val directory = repository.directory()
-                    _state.update { it.copy(photos = directory.photos, presence = directory.presence) }
+                    val directory = repository.directory(id)
+                    _state.update { s ->
+                        // A direct message's other person is the member who is not the user.
+                        val peer = if (s.direct && s.peerId == null) directory.people.keys.firstOrNull { it != myId } else s.peerId
+                        s.copy(photos = directory.photos, presence = directory.presence, people = directory.people, peerId = peer)
+                    }
                 }
-                if (!resolved && (kind != KIND_TEAM)) resolveConversation()
+                // Only a conversation opened from a notification does not know its kind.
+                if (!resolved && kind.isEmpty()) resolveConversation()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -161,13 +193,22 @@ internal class ChatThreadViewModel @Inject constructor(
     }
 
     /**
-     * A direct message's other person (for the bar's photo and dot), and the kind of a conversation opened from a
-     * notification, which carries its name only.
+     * The kind of a conversation opened from a notification (which carries its name only), and with it a direct
+     * message's other person (for the bar's photo and dot).
      */
     private suspend fun resolveConversation() {
         val c = runCatching { repository.conversations() }.getOrNull()?.firstOrNull { it.id == id } ?: return
         resolved = true
-        _state.update { it.copy(direct = !c.isTeam, peerId = c.peer?.id, title = if (it.title.isBlank()) c.name else it.title) }
+        val peer = c.peer
+        _state.update {
+            it.copy(
+                direct = !c.isTeam,
+                kindResolved = true,
+                peerId = peer?.id,
+                title = if (it.title.isBlank()) c.name else it.title,
+                people = if (peer != null) it.people + (peer.id to peer) else it.people,
+            )
+        }
     }
 
     /** Older messages, when the list reached its top. */
@@ -194,6 +235,7 @@ internal class ChatThreadViewModel @Inject constructor(
     fun send() {
         val s = _state.value
         if (!s.canSend) return
+        if (s.editing != null) return saveEdit(s.editing, s.draft.trim())
         val text = s.draft.trim()
         val ids = s.attachments.mapNotNull { it.uploaded?.id }
         val sentKeys = s.attachments.map { it.key }.toSet()
@@ -216,6 +258,71 @@ internal class ChatThreadViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 _state.update { it.copy(sending = false, notice = e.toChatError(ChatError.Send)) }
+            }
+        }
+    }
+
+    // --- Editing and deleting ---
+
+    /** Puts the text of the user's own message in the composer; sending then saves it instead of posting. */
+    fun startEdit(messageId: String) {
+        val s = _state.value
+        val message = s.messages.firstOrNull { it.id == messageId } ?: return
+        if (!s.canChange(message) || s.editing == messageId) return
+        if (s.editing == null) draftBeforeEdit = s.draft
+        _state.update { it.copy(editing = messageId, draft = message.text, notice = null) }
+    }
+
+    /** Gives the composer back its draft. */
+    fun cancelEdit() {
+        if (_state.value.editing == null) return
+        _state.update { it.copy(editing = null, draft = draftBeforeEdit, notice = null) }
+        draftBeforeEdit = ""
+    }
+
+    private fun saveEdit(messageId: String, text: String) {
+        _state.update { it.copy(sending = true, notice = null) }
+        viewModelScope.launch {
+            try {
+                val saved = repository.edit(id, messageId, text)
+                _state.update {
+                    it.copy(messages = mergeMessages(it.messages, listOf(saved)), editing = null, draft = draftBeforeEdit, sending = false)
+                }
+                draftBeforeEdit = ""
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val error = e.toChatError(ChatError.Edit)
+                _state.update {
+                    // Deleted meanwhile: nothing left to edit, the composer goes back to its draft.
+                    if (error == ChatError.MessageDeleted || error == ChatError.NotAuthor || error == ChatError.Gone) {
+                        it.copy(editing = null, draft = draftBeforeEdit, sending = false, notice = error)
+                    } else {
+                        it.copy(sending = false, notice = error)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Deletes the user's own message: it stays in the thread as « Message supprimé ». */
+    fun deleteMessage(messageId: String) {
+        val message = _state.value.messages.firstOrNull { it.id == messageId } ?: return
+        if (!_state.value.canChange(message)) return
+        viewModelScope.launch {
+            try {
+                val deleted = repository.delete(id, messageId)
+                _state.update {
+                    it.copy(
+                        messages = mergeMessages(it.messages, listOf(deleted)),
+                        editing = if (it.editing == messageId) null else it.editing,
+                        draft = if (it.editing == messageId) draftBeforeEdit else it.draft,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(notice = e.toChatError(ChatError.Delete)) }
             }
         }
     }

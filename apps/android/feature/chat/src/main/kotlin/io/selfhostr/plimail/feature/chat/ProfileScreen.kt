@@ -8,6 +8,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -29,6 +33,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -68,6 +78,12 @@ import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.Space
 import io.selfhostr.plimail.core.designsystem.Symbols
 import io.selfhostr.plimail.core.designsystem.ThemedMenu
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** What the Profil screen asks of its owner. */
 internal interface ProfileActions {
@@ -76,6 +92,8 @@ internal interface ProfileActions {
     fun dismissNameError() {}
     fun setStatus(status: ChatStatus?) {}
     fun setCalendarDnd(on: Boolean) {}
+    fun saveExtras(status: ChatCustomStatus?, jobTitle: String?) {}
+    fun dismissExtrasError() {}
     fun setPhoto(uri: String) {}
     fun removePhoto() {}
     fun dismissProfileError() {}
@@ -136,6 +154,8 @@ internal fun ProfileRoute(
                 override fun dismissNameError() = viewModel.dismissNameError()
                 override fun setStatus(status: ChatStatus?) = viewModel.setStatus(status)
                 override fun setCalendarDnd(on: Boolean) = viewModel.setCalendarDnd(on)
+                override fun saveExtras(status: ChatCustomStatus?, jobTitle: String?) = viewModel.saveExtras(status, jobTitle)
+                override fun dismissExtrasError() = viewModel.dismissExtrasError()
                 override fun setPhoto(uri: String) = viewModel.setPhoto(uri)
                 override fun removePhoto() = viewModel.removePhoto()
                 override fun dismissProfileError() = viewModel.dismissProfileError()
@@ -219,6 +239,7 @@ private fun ProfileCard(state: MyProfileState, actions: ProfileActions) {
         ProfileExtraLines(state.extras)
         mine.error?.let { ChatNotice(stringResource(it.message)) }
         if (state.chatOn) {
+            ExtrasEditor(state, actions)
             Column(Modifier.fillMaxWidth().padding(top = Space.s4)) {
                 SheetTitle(stringResource(R.string.chat_status_title))
                 Column(Modifier.selectableGroup()) {
@@ -259,19 +280,237 @@ private fun ProfileCard(state: MyProfileState, actions: ProfileActions) {
     }
 }
 
-/** The custom status and the job title, once the server sends them: nothing is drawn while both are null. */
+/** The job title and the custom status that has not ended, under the name: nothing is drawn while there is none. */
 @Composable
 private fun ProfileExtraLines(extras: ProfileExtras) {
     val colors = PlimailTheme.colors
     extras.jobTitle?.let { Text(it, style = TextStyle(fontSize = 14.sp), color = colors.ink2, modifier = Modifier.padding(top = Space.s2).testTag("profileJob")) }
-    extras.customStatus?.let {
+    extras.customStatus.activeAt(Instant.now())?.line()?.takeIf { it.isNotEmpty() }?.let {
         Text(
-            listOfNotNull(it.emoji, it.text).joinToString(" "),
+            it,
             style = TextStyle(fontSize = 14.sp),
             color = colors.ink,
-            modifier = Modifier.padding(top = Space.s2).testTag("profileCustomStatus"),
+            modifier = Modifier.padding(top = Space.s2, start = Space.s8, end = Space.s8).testTag("profileCustomStatus"),
+            textAlign = TextAlign.Center,
         )
     }
+}
+
+/** Where the status stands in the editor: the choice of its end. [Keep] leaves the end the status already has. */
+private enum class EndChoice { Keep, Never, OneHour, Today, ThisWeek, Date }
+
+private val SUGGESTED_EMOJI = listOf("🌴", "🏠", "🤒", "🍽️", "📅", "🎧", "🚗", "✈️", "☕", "💻", "📵")
+
+/** The first emoji (grapheme) of [text], for the one-emoji field. */
+internal fun firstGrapheme(text: String): String {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return ""
+    val it = java.text.BreakIterator.getCharacterInstance()
+    it.setText(trimmed)
+    return trimmed.substring(0, it.next().coerceAtLeast(0))
+}
+
+/**
+ * « Statut personnalisé » and « Fonction »: an emoji, a line (100 characters at most), when the status ends, and the job
+ * title (60), saved together. The server's own refusals are told in words under the buttons.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun ExtrasEditor(state: MyProfileState, actions: ProfileActions) {
+    val colors = PlimailTheme.colors
+    val current = state.extras.customStatus.activeAt(Instant.now())
+    val job0 = state.extras.jobTitle.orEmpty()
+    var emoji by remember(current, job0) { mutableStateOf(current?.emoji.orEmpty()) }
+    var text by remember(current, job0) { mutableStateOf(current?.text.orEmpty()) }
+    var job by remember(current, job0) { mutableStateOf(job0) }
+    var end by remember(current, job0) { mutableStateOf(if (current?.expiresAt != null) EndChoice.Keep else EndChoice.Never) }
+    var date by remember { mutableStateOf<LocalDate?>(null) }
+    var picking by remember { mutableStateOf(false) }
+    val zone = remember { ZoneId.systemDefault() }
+    val dateFormat = remember { DateTimeFormatter.ofPattern("d MMM", Locale.FRENCH) }
+    val busy = state.extrasBusy
+    val hasStatus = emoji.isNotBlank() || text.isNotBlank()
+    val changed = emoji.trim() != current?.emoji.orEmpty() || text.trim() != current?.text.orEmpty() || job.trim() != job0 ||
+        (hasStatus && end != EndChoice.Keep && !(end == EndChoice.Never && current?.expiresAt == null))
+    val keptEnd = current?.expiresAt?.let(::parseInstant)
+
+    Column(Modifier.fillMaxWidth().padding(top = Space.s4).testTag("extrasEditor")) {
+        SheetTitle(stringResource(R.string.profile_custom_status))
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Space.s8),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.s4),
+        ) {
+            val shape = RoundedCornerShape(14.dp)
+            val emojiHint = stringResource(R.string.profile_status_emoji)
+            Box(
+                Modifier.size(Size.touch).clip(shape).background(colors.surface2).border(1.dp, colors.lineStrong, shape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (emoji.isEmpty()) Icon(Symbols.Mood, contentDescription = null, tint = colors.ink3, modifier = Modifier.size(22.dp))
+                BasicTextField(
+                    value = emoji,
+                    onValueChange = { emoji = firstGrapheme(it) },
+                    enabled = !busy,
+                    singleLine = true,
+                    textStyle = TextStyle(fontSize = 22.sp, textAlign = TextAlign.Center, color = colors.ink),
+                    cursorBrush = SolidColor(colors.ink),
+                    modifier = Modifier.fillMaxSize().wrapContentHeight(Alignment.CenterVertically).testTag("statusEmoji").semantics { contentDescription = emojiHint },
+                )
+            }
+            val textHint = stringResource(R.string.profile_status_text)
+            Box(
+                Modifier.weight(1f).heightIn(min = Size.touch).clip(shape).background(colors.surface2).border(1.dp, colors.lineStrong, shape).padding(horizontal = Space.s8),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (text.isEmpty()) Text(textHint, style = TextStyle(fontSize = 16.sp), color = colors.ink3, maxLines = 1)
+                BasicTextField(
+                    value = text,
+                    onValueChange = { text = it.replace('\n', ' ').take(STATUS_TEXT_MAX) },
+                    enabled = !busy,
+                    singleLine = true,
+                    textStyle = TextStyle(fontSize = 16.sp, color = colors.ink),
+                    cursorBrush = SolidColor(colors.ink),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    modifier = Modifier.fillMaxWidth().testTag("statusText").semantics { contentDescription = textHint },
+                )
+            }
+        }
+        if (text.length >= STATUS_TEXT_MAX - 20) {
+            Text(
+                stringResource(R.string.profile_status_count, text.length, STATUS_TEXT_MAX),
+                style = TextStyle(fontSize = 12.sp),
+                color = colors.ink2,
+                modifier = Modifier.padding(horizontal = Space.s8, vertical = 2.dp).testTag("statusCount"),
+            )
+        }
+        androidx.compose.foundation.lazy.LazyRow(
+            Modifier.fillMaxWidth().padding(top = Space.s2),
+            contentPadding = PaddingValues(horizontal = Space.s6),
+        ) {
+            items(SUGGESTED_EMOJI, key = { it }) { e ->
+                Box(
+                    Modifier.size(Size.touch).clip(CircleShape).clickable(enabled = !busy, role = Role.Button) { emoji = e }.semantics { contentDescription = e }
+                        .testTag("suggest-$e"),
+                    contentAlignment = Alignment.Center,
+                ) { Text(e, style = TextStyle(fontSize = 22.sp)) }
+            }
+        }
+        SheetTitle(stringResource(R.string.profile_status_end))
+        FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = Space.s8),
+            horizontalArrangement = Arrangement.spacedBy(Space.s3),
+            verticalArrangement = Arrangement.spacedBy(Space.s3),
+        ) {
+            val choices = buildList {
+                if (keptEnd != null) add(EndChoice.Keep)
+                addAll(listOf(EndChoice.Never, EndChoice.OneHour, EndChoice.Today, EndChoice.ThisWeek, EndChoice.Date))
+            }
+            choices.forEach { choice ->
+                val label = when (choice) {
+                    EndChoice.Keep -> stringResource(R.string.profile_end_keep, keptEnd?.atZone(zone)?.format(DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.FRENCH)).orEmpty())
+                    EndChoice.Never -> stringResource(R.string.profile_end_never)
+                    EndChoice.OneHour -> stringResource(R.string.profile_end_hour)
+                    EndChoice.Today -> stringResource(R.string.profile_end_today)
+                    EndChoice.ThisWeek -> stringResource(R.string.profile_end_week)
+                    EndChoice.Date -> date?.takeIf { end == EndChoice.Date }?.let { stringResource(R.string.profile_end_on, it.format(dateFormat)) } ?: stringResource(R.string.profile_end_date)
+                }
+                val selected = end == choice
+                Box(
+                    Modifier.heightIn(min = 36.dp).clip(CircleShape).background(if (selected) colors.selected else colors.surface2)
+                        .border(1.dp, if (selected) colors.info else colors.line, CircleShape)
+                        .selectable(selected = selected, enabled = !busy, role = Role.RadioButton) {
+                            if (choice == EndChoice.Date) picking = true else end = choice
+                        }
+                        .padding(horizontal = Space.s6).testTag("end-${choice.name}"),
+                    contentAlignment = Alignment.Center,
+                ) { Text(label, style = TextStyle(fontSize = 14.sp, fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal), color = colors.ink) }
+            }
+        }
+        SheetTitle(stringResource(R.string.profile_job))
+        val jobHint = stringResource(R.string.profile_job_hint)
+        Box(
+            Modifier.fillMaxWidth().padding(horizontal = Space.s8).heightIn(min = Size.touch).clip(RoundedCornerShape(14.dp)).background(colors.surface2)
+                .border(1.dp, colors.lineStrong, RoundedCornerShape(14.dp)).padding(horizontal = Space.s8),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (job.isEmpty()) Text(jobHint, style = TextStyle(fontSize = 16.sp), color = colors.ink3, maxLines = 1)
+            BasicTextField(
+                value = job,
+                onValueChange = { job = it.replace('\n', ' ').take(JOB_TITLE_MAX) },
+                enabled = !busy,
+                singleLine = true,
+                textStyle = TextStyle(fontSize = 16.sp, color = colors.ink),
+                cursorBrush = SolidColor(colors.ink),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                modifier = Modifier.fillMaxWidth().testTag("jobField").semantics { contentDescription = jobHint },
+            )
+        }
+        state.extrasError?.let { ChatNotice(stringResource(it.message), Modifier.testTag("extrasError")) }
+        Row(Modifier.fillMaxWidth().padding(horizontal = Space.s8, vertical = Space.s4), horizontalArrangement = Arrangement.spacedBy(Space.s4), verticalAlignment = Alignment.CenterVertically) {
+            val save = stringResource(R.string.profile_extras_save)
+            Box(
+                Modifier.weight(1f).heightIn(min = Size.touch).clip(CircleShape).background(if (changed && !busy) colors.primary else colors.surface2)
+                    .clickable(enabled = changed && !busy, role = Role.Button) {
+                        val expires = when (end) {
+                            EndChoice.Keep -> current?.expiresAt
+                            else -> expiryAt(end.toExpiry(), Instant.now(), zone, date)?.toString()
+                        }
+                        actions.saveExtras(if (hasStatus) ChatCustomStatus(emoji.trim().ifEmpty { null }, text.trim(), expires) else null, job.trim().ifEmpty { null })
+                    }
+                    .semantics { contentDescription = save }.testTag("extrasSave"),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = colors.ink2)
+                else Text(save, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium), color = if (changed) colors.onPrimary else colors.ink3)
+            }
+            if (current != null) {
+                val clear = stringResource(R.string.profile_status_clear)
+                Box(
+                    Modifier.heightIn(min = Size.touch).clip(CircleShape).clickable(enabled = !busy, role = Role.Button) {
+                        actions.saveExtras(null, job.trim().ifEmpty { null })
+                    }.padding(horizontal = Space.s8).testTag("extrasClear"),
+                    contentAlignment = Alignment.Center,
+                ) { Text(clear, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium), color = colors.warningInk) }
+            }
+        }
+    }
+    if (picking) {
+        val now = remember { Instant.now() }
+        val today = now.atZone(zone).toLocalDate()
+        val last = lastExpiryDay(now, zone)
+        val picker = rememberDatePickerState(
+            initialSelectedDateMillis = (date ?: today.plusDays(1)).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean {
+                    val day = Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate()
+                    return !day.isBefore(today) && !day.isAfter(last)
+                }
+            },
+        )
+        DatePickerDialog(
+            onDismissRequest = { picking = false },
+            confirmButton = {
+                TextButton(
+                    enabled = picker.selectedDateMillis != null,
+                    onClick = {
+                        picker.selectedDateMillis?.let { date = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate(); end = EndChoice.Date }
+                        picking = false
+                    },
+                    modifier = Modifier.testTag("datePickOk"),
+                ) { Text(stringResource(R.string.profile_date_ok)) }
+            },
+            dismissButton = { TextButton(onClick = { picking = false }) { Text(stringResource(R.string.chat_cancel)) } },
+        ) { DatePicker(state = picker) }
+    }
+}
+
+private fun EndChoice.toExpiry(): StatusExpiry = when (this) {
+    EndChoice.Keep, EndChoice.Never -> StatusExpiry.Never
+    EndChoice.OneHour -> StatusExpiry.OneHour
+    EndChoice.Today -> StatusExpiry.Today
+    EndChoice.ThisWeek -> StatusExpiry.ThisWeek
+    EndChoice.Date -> StatusExpiry.Date
 }
 
 /** The large photo: a tap offers to change it or, when there is one, remove it. The chat holds it, so no chat, no tap. */

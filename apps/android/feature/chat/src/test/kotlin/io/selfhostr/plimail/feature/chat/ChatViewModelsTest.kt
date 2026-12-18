@@ -88,38 +88,34 @@ class ChatListViewModelTest {
     }
 
     @Test
-    fun `only an organisation admin is offered the group`() = runTest {
+    fun `who is on and who has a photo come with the peers of the list, in one read and without presence or profiles`() = runTest {
         routes.on("GET /api/chat/me", 200, ME_IN_ORG)
-        routes.on("GET /api/chat/conversations", 200, conversations())
-        val member = listVm()
-        member.sync()
-        assertFalse(member.state.until { !it.loading }.isAdmin)
-
-        routes.reset("GET /api/chat/me")
-        routes.on("GET /api/chat/me", 200, ME_ADMIN)
-        val admin = listVm()
-        admin.sync()
-        assertTrue(admin.state.until { !it.loading }.isAdmin)
-    }
-
-    @Test
-    fun `who is on and who has a photo come with the list, a server without them is not an error`() = runTest {
-        routes.on("GET /api/chat/me", 200, ME_IN_ORG)
-        routes.on("GET /api/chat/conversations", 200, conversations(conversation(DM, "direct", "Léa", peer = member(LEA, "Léa", "lea"))))
-        routes.on("GET /api/chat/presence", 200, """{"presence":[{"userId":"$LEA","status":"dnd","source":"calendar"},{"userId":"$OMAR","status":"bogus","source":"auto"}]}""")
-        routes.on("GET /api/chat/profiles", 200, """{"profiles":[{"userId":"$LEA","photoUrl":"/api/chat/photos/$LEA?v=1"},{"userId":"$OMAR","photoUrl":null}]}""")
+        val lea = member(LEA, "Léa", "lea", extra = """"photoUrl":"/api/chat/photos/$LEA?v=1","status":"dnd","jobTitle":"Cheffe de projet",""")
+        val omar = member(OMAR, "Omar", "omar", extra = """"photoUrl":null,"status":"bogus",""")
+        routes.on(
+            "GET /api/chat/conversations",
+            200,
+            conversations(conversation(DM, "direct", "Léa", peer = lea), conversation("cccccccc-cccc-4ccc-8ccc-cccccccccccc", "direct", "Omar", peer = omar)),
+        )
         val vm = listVm()
         vm.sync()
         val s = vm.state.until { it.presence.isNotEmpty() }
         assertEquals(mapOf(LEA to ChatStatus.Dnd), s.presence)
         assertEquals(mapOf(LEA to "/api/chat/photos/$LEA?v=1"), s.photos)
+        assertEquals("Cheffe de projet", s.rows.first().conversation.peer!!.jobTitle)
+        assertTrue(routes.calls("GET /api/chat/presence").isEmpty())
+        assertTrue(routes.calls("GET /api/chat/profiles").isEmpty())
+        assertTrue(routes.calls("GET /api/chat/members").isEmpty())
+    }
 
-        routes.reset("GET /api/chat/presence")
-        routes.on("GET /api/chat/presence", 404, """{"error":"Not found","code":"chat_not_found"}""")
-        routes.reset("GET /api/chat/profiles")
-        routes.on("GET /api/chat/profiles", 404, """{"error":"Not found"}""")
+    @Test
+    fun `a server that sends no photo or status is not an error`() = runTest {
+        routes.on("GET /api/chat/me", 200, ME_IN_ORG)
+        routes.on("GET /api/chat/conversations", 200, conversations(conversation(DM, "direct", "Léa", peer = member(LEA, "Léa", "lea"))))
+        val vm = listVm()
         vm.sync()
-        val after = vm.state.until { it.presence.isEmpty() && !it.loading }
+        val after = vm.state.until { !it.loading }
+        assertTrue(after.presence.isEmpty())
         assertTrue(after.photos.isEmpty())
         assertEquals(1, after.rows.size)
         assertNull(after.error)
@@ -613,7 +609,7 @@ class NewGroupViewModelTest {
     }
 
     @Test
-    fun `a name already used and a member who is not an admin are told apart`() = runTest {
+    fun `a name already used and an answer of an admin-only route are told apart`() = runTest {
         val vm = vm()
         val s = vm.state.until { !it.loading }
         vm.onName("support")

@@ -42,8 +42,7 @@ data class NewGroupUiState(
 
 /**
  * « Nouveau groupe »: a name and several people of the organisation, picked from a searchable list and shown as chips.
- * The server lets only an organisation admin create a team (`403 chat_admin_required`), so the list screen offers
- * this only to one; the answer is still handled here. The group's conversation is the team itself.
+ * Every member of the organisation may create a group and becomes its creator. The group's conversation is the team itself.
  */
 @HiltViewModel
 internal class NewGroupViewModel @Inject constructor(private val repository: ChatRepository, val media: ChatMedia) : ViewModel() {
@@ -64,9 +63,11 @@ internal class NewGroupViewModel @Inject constructor(private val repository: Cha
             try {
                 val me = repository.myId()
                 val members = repository.members().filter { it.id != me }
-                _state.update { it.copy(people = members.sortedBy { m -> m.label.fold() }, loading = false, error = null) }
-                val directory = repository.directory()
-                _state.update { it.copy(photos = directory.photos, presence = directory.presence) }
+                // `chat.members` carries each person's photo and status: no other read.
+                val directory = ChatDirectory.of(members)
+                _state.update {
+                    it.copy(people = members.sortedBy { m -> m.label.fold() }, photos = directory.photos, presence = directory.presence, loading = false, error = null)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

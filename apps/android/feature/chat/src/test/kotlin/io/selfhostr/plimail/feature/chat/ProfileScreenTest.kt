@@ -73,7 +73,7 @@ class ProfileScreenTest {
         mine = MyChat(userId = ME, chosen = ChatStatus.Away, effective = ChatStatus.Away, calendarDnd = true, photo = "/api/chat/photos/$ME?v=3"),
     )
 
-    private val list = ChatListUiState(loading = false, org = ChatOrg("o1", "Atelier Lac"), isAdmin = true, unreadTotal = 4)
+    private val list = ChatListUiState(loading = false, org = ChatOrg("o1", "Atelier Lac"), unreadTotal = 4)
 
     private fun entry(state: MyProfileState, onOpen: () -> Unit = {}) =
         ProfileEntry("Mon profil", onOpen) { size -> MyAvatar(state, size) }
@@ -197,7 +197,7 @@ class ProfileScreenTest {
         compose.setContent { PlimailTheme { ProfileScreen(state, "0.1.20", object : ProfileActions {}) } }
         compose.onAllNodesWithTagCount("profileJob", 0)
         compose.onAllNodesWithTagCount("profileCustomStatus", 0)
-        state = me.copy(extras = ProfileExtras(CustomStatus("🌴", "En vacances"), "Directrice technique"))
+        state = me.copy(extras = ProfileExtras(ChatCustomStatus("🌴", "En vacances"), "Directrice technique"))
         compose.waitForIdle()
         compose.onNodeWithTag("profileJob").assertIsDisplayed()
         compose.onNodeWithTag("profileCustomStatus").assertIsDisplayed()

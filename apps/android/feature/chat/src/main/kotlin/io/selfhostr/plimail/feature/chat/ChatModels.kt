@@ -32,9 +32,17 @@ data class ChatMember(
     val displayName: String? = null,
     val role: String = "member",
     val online: Boolean = false,
+    /** v2.1: the chat photo (a path of the server) and what the member shows; null from an older server. */
+    val photoUrl: String? = null,
+    val status: String? = null,
+    /** Chat profile: the member's own status line and job title, null when they set none. */
+    val customStatus: ChatCustomStatus? = null,
+    val jobTitle: String? = null,
 ) {
     /** What the person is called on screen: the display name, else the username. */
     val label: String get() = displayName?.trim()?.takeIf { it.isNotEmpty() } ?: username
+
+    val presence: ChatStatus? get() = ChatStatus.of(status)
 }
 
 @Serializable
@@ -49,6 +57,8 @@ data class ChatConversation(
     val lastMessageAt: String? = null,
     val lastReadSeq: String = "0",
     val lastMessage: ChatLastMessage? = null,
+    /** A team's creator (null for a direct message): with an organisation admin, the only one who manages it. */
+    val createdBy: String? = null,
 ) {
     val isTeam: Boolean get() = kind == KIND_TEAM
 }
@@ -87,7 +97,12 @@ data class ChatMessage(
     val attachments: List<ChatAttachment> = emptyList(),
     val reactions: List<ChatReaction> = emptyList(),
     val gifs: List<ChatGifLink> = emptyList(),
+    /** v2.1: when the author last changed the text, and when they deleted the message (null for neither). */
+    val editedAt: String? = null,
+    val deletedAt: String? = null,
 ) {
+    val deleted: Boolean get() = deletedAt != null
+
     /** [seq] as a number (at most 18 digits, so a Long), for ordering. */
     val order: Long get() = seq.toLongOrNull() ?: 0L
 }
@@ -110,7 +125,11 @@ data class ChatAttachment(
 
 /** One emoji on a message: how many members put it, and whether the user is one of them. */
 @Serializable
-data class ChatReaction(val emoji: String, val count: Int, val me: Boolean = false)
+data class ChatReaction(val emoji: String, val count: Int, val me: Boolean = false, val users: List<ChatReactor> = emptyList())
+
+/** A member who put an emoji: the first ten of [ChatReaction.count] come with the message (v2.1). */
+@Serializable
+data class ChatReactor(val userId: String, val name: String)
 
 /** A GIF link of a known host found in the text, to show animated from [src], the server's proxy. */
 @Serializable
@@ -132,7 +151,7 @@ data class ChatGif(
 data class GifsPage(val gifs: List<ChatGif> = emptyList(), val nextOffset: Int? = null)
 
 @Serializable
-data class ChatTeam(val id: String, val name: String, val memberIds: List<String> = emptyList())
+data class ChatTeam(val id: String, val name: String, val memberIds: List<String> = emptyList(), val createdBy: String? = null)
 
 /** The status a member shows: `online`, `away`, `dnd` or `offline`. */
 enum class ChatStatus(val wire: String) {
@@ -157,7 +176,16 @@ data class ChatPresenceSettings(val status: String? = null, val calendarDnd: Boo
 
 /** What the chat shows of a member besides the name: [photoUrl] is a path of the server, null for none. */
 @Serializable
-data class ChatProfile(val userId: String, val photoUrl: String? = null)
+data class ChatProfile(
+    val userId: String,
+    val photoUrl: String? = null,
+    val customStatus: ChatCustomStatus? = null,
+    val jobTitle: String? = null,
+)
+
+/** A status of a member's own words: a one-emoji [emoji] and a [text] (empty for the emoji alone), until [expiresAt] (ISO 8601, null: until changed). */
+@Serializable
+data class ChatCustomStatus(val emoji: String? = null, val text: String = "", val expiresAt: String? = null)
 
 @Serializable
 internal data class ReactionsResponse(val reactions: List<ChatReaction>)
@@ -170,9 +198,6 @@ internal data class TeamResponse(val team: ChatTeam)
 
 @Serializable
 internal data class CreateTeamBody(val name: String, val memberIds: List<String>)
-
-@Serializable
-internal data class PresenceResponse(val presence: List<ChatPresence> = emptyList())
 
 @Serializable
 internal data class ProfilesResponse(val profiles: List<ChatProfile> = emptyList())
@@ -191,6 +216,12 @@ internal data class ConversationResponse(val conversation: ChatConversation)
 
 @Serializable
 data class MessagesPage(val messages: List<ChatMessage>, val hasMore: Boolean = false)
+
+@Serializable
+internal data class EditBody(val text: String)
+
+@Serializable
+internal data class UpdateTeamBody(val name: String? = null, val memberIds: List<String>? = null)
 
 @Serializable
 internal data class MessageResponse(val message: ChatMessage)

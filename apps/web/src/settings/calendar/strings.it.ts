@@ -8,6 +8,11 @@ export const c: Shape<typeof fr> = {
   readOnly: 'Sola lettura',
   subscriptionFailed: (error: string) =>
     `Iscrizione in sola lettura. Ultimo aggiornamento non riuscito: ${error}`,
+  reminders: 'Promemoria',
+  remindersOf: (name: string) => `Promemoria di ${name}`,
+  accountReminders: (account: string) => `Promemoria dell'account ${account}`,
+  accountRemindersHint: 'Disattiva o riattiva i promemoria di tutti i calendari di questo account.',
+  accountRemindersOff: 'I promemoria sono disattivati per questo account',
   ignored: 'Ignorato',
   menu: (name: string) => name,
   rename: 'Modifica',

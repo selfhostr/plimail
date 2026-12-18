@@ -38,6 +38,57 @@ describe('settings calendar', () => {
     );
   });
 
+  it('switches the reminders of one calendar off and on', async () => {
+    const user = userEvent.setup();
+    await renderApp('/settings/calendar');
+    const sw = await screen.findByRole('switch', { name: 'Rappels de Travail' });
+    expect(sw).toHaveProperty('checked', true);
+    await user.click(sw);
+    await waitFor(() =>
+      expect(calendarMock.patches).toEqual([{ id: expect.any(String), patch: { reminders: false } }]),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: 'Rappels de Travail' })).toHaveProperty('checked', false),
+    );
+    // The other calendars are not touched, and the visibility switch is a separate one.
+    expect(screen.getByRole('switch', { name: 'Rappels de Perso' })).toHaveProperty('checked', true);
+    expect(screen.getByRole('switch', { name: 'Afficher Travail' })).toHaveProperty('checked', true);
+    await user.click(screen.getByRole('switch', { name: 'Rappels de Travail' }));
+    await waitFor(() => expect(calendarMock.patches[1]?.patch).toEqual({ reminders: true }));
+  });
+
+  it('switches the reminders of a whole account, and shows its calendars as off', async () => {
+    const user = userEvent.setup();
+    await renderApp('/settings/calendar');
+    await user.click(await screen.findByRole('switch', { name: 'Rappels du compte Radicale' }));
+    await waitFor(() =>
+      expect(calendarMock.accountPatches).toEqual([{ id: expect.any(String), reminders: false }]),
+    );
+    await waitFor(() => expect(screen.queryByRole('switch', { name: 'Rappels de Travail' })).toBeNull());
+    expect(screen.getAllByText('Rappels coupés pour ce compte')).toHaveLength(2);
+    // The other account keeps its own switches.
+    expect(screen.getByRole('switch', { name: 'Rappels de Famille' })).toHaveProperty('checked', true);
+    await user.click(screen.getByRole('switch', { name: 'Rappels du compte Radicale' }));
+    expect(await screen.findByRole('switch', { name: 'Rappels de Travail' })).toHaveProperty('checked', true);
+  });
+
+  it('has no reminders switch on a calendar that is not from a CalDAV account', async () => {
+    calendarMock.calendars.push({
+      ...(calendarMock.calendars[2] as (typeof calendarMock.calendars)[number]),
+      id: '00000000-0000-4000-8000-000000005999',
+      accountId: '00000000-0000-4000-8000-000000004999',
+      accountName: 'Feed',
+      name: 'Holidays',
+      serverName: 'Holidays',
+      reminders: undefined,
+      accountReminders: undefined,
+    });
+    await renderApp('/settings/calendar');
+    await screen.findByRole('list', { name: 'Agendas de Feed' });
+    expect(screen.queryByRole('switch', { name: 'Rappels de Holidays' })).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'Rappels du compte Feed' })).toBeNull();
+  });
+
   it('renames a calendar', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/calendar');

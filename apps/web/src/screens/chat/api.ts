@@ -43,6 +43,8 @@ export { meKey, useChatEnabled, useChatMe, useChatUnread } from './me.ts';
 export type ChatMe = CallResult<RouteById<'chat.me'>>;
 export type MessagesPage = CallResult<RouteById<'chat.messages'>>;
 
+type ChatCustomStatusInput = { text?: string; emoji?: string | null; expiresAt?: string | null };
+
 export const PAGE_SIZE = 50;
 
 export const conversationsKey = ['chat.conversations'] as const;
@@ -442,6 +444,26 @@ function usePhotoChanged() {
     void qc.invalidateQueries({ queryKey: ['chat.conversationMembers'] });
     void qc.invalidateQueries({ queryKey: conversationsKey });
   };
+}
+
+/** Everything the profile dialog can save: the status and job title of the chat, and the name shown everywhere. */
+export function useSaveProfile() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (v: {
+      chat?: { customStatus?: ChatCustomStatusInput | null; jobTitle?: string | null };
+      displayName?: string | null;
+    }) => {
+      if (v.chat && (v.chat.customStatus !== undefined || v.chat.jobTitle !== undefined))
+        await api.call(route('chat.updateProfile'), { body: v.chat });
+      if (v.displayName !== undefined)
+        await api.call(route('auth.updateProfile'), { body: { displayName: v.displayName } });
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['auth.me'] });
+      void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('chat.') });
+    },
+  });
 }
 
 export type PhotoError = 'too_large' | 'type' | 'rate' | 'busy' | 'other';

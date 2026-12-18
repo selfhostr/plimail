@@ -454,13 +454,14 @@ describe('bottom bar', () => {
     }
   });
 
-  it('opens the account settings from « Modifier le profil »', async () => {
+  it('opens the profile dialog from « Modifier le profil »', async () => {
     const user = userEvent.setup();
-    const { router } = await renderApp('/mail');
+    await renderApp('/mail');
     await chatProfileReady();
     await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
     await user.click(await screen.findByRole('menuitem', { name: 'Modifier le profil' }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/settings/accounts'));
+    const dialog = await screen.findByRole('dialog', { name: 'Modifier le profil' });
+    expect(within(dialog).getByText('Statut personnalisé')).toBeTruthy();
   });
 
   it('has no status block at the foot of the Discussions column', async () => {

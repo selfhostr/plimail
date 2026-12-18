@@ -239,7 +239,12 @@ export default defineFixtures({
     }),
     w({ name: 'empty name', body: { name: '#', memberIds: [] }, invalidInput: true, expectStatus: 400 }),
     w({ name: 'a user outside the org', body: { name: 'x', memberIds: [NO_ID] }, expectStatus: 404 }),
-    w({ name: 'not an org admin', client: asMember, body: { name: 'x', memberIds: [] }, expectStatus: 403 }),
+    // Open to every member: the member is in the team they create and is its creator.
+    w({
+      name: 'by a member',
+      client: asMember,
+      body: (ctx) => ({ name: `member-${ctx.runId}`, memberIds: [] }),
+    }),
   ],
   'chat.updateTeam': [
     w({
@@ -262,7 +267,7 @@ export default defineFixtures({
     malformed({}),
     unknown({}),
     w({
-      name: 'not an org admin',
+      name: 'neither its creator nor an org admin',
       client: asMember,
       params: (ctx) => ({ id: teamId(ctx) }),
       body: {},
@@ -274,7 +279,7 @@ export default defineFixtures({
     malformed(),
     unknown(),
     w({
-      name: 'not an org admin',
+      name: 'neither its creator nor an org admin',
       client: asMember,
       params: (ctx) => ({ id: teamId(ctx) }),
       expectStatus: 403,

@@ -307,4 +307,28 @@ describe('createWsManager', () => {
     vi.advanceTimersByTime(1000);
     expect(FakeSocket.all).toHaveLength(1);
   });
+
+  it('sends a client frame only on a socket the server accepted', () => {
+    const { manager, onEvent } = setup();
+    const frame = { type: 'activity', visible: true, conversationId: null } as const;
+    expect(manager.send(frame)).toBe(false);
+    manager.start();
+    expect(manager.send(frame)).toBe(false);
+    last().open();
+    // Open is not enough: the server checks the session after the upgrade.
+    expect(manager.send(frame)).toBe(false);
+    expect(last().sent).toEqual([]);
+    last().receive({ type: 'connected' });
+    // The event reaches the page after the socket is ready, so the page can answer it at once.
+    expect(onEvent).toHaveBeenCalledWith({ type: 'connected' });
+    expect(manager.send(frame)).toBe(true);
+    expect(last().sent).toEqual([JSON.stringify(frame)]);
+    last().drop();
+    expect(manager.send(frame)).toBe(false);
+    vi.advanceTimersByTime(1000);
+    last().open();
+    expect(manager.send(frame)).toBe(false);
+    last().receive({ type: 'connected' });
+    expect(manager.send(frame)).toBe(true);
+  });
 });

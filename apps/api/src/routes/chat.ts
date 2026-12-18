@@ -7,6 +7,8 @@ import {
   type ChatConversation,
   type ChatMember,
   type ChatMessage,
+  type ChatRole,
+  type ChatTeam,
   chatRoutes,
   type WsServerEvent,
 } from '@plimail/contract';
@@ -71,6 +73,12 @@ type Ctx = Context<AppEnv>;
 export const notFound = (c: Ctx) => c.json({ error: 'Not found', code: CHAT_NOT_FOUND }, 404);
 const adminRequired = (c: Ctx) =>
   c.json({ error: 'Organisation admin required', code: CHAT_ADMIN_REQUIRED }, 403);
+export const CHAT_TEAM_MANAGER_REQUIRED = 'chat_team_manager_required';
+const managerRequired = (c: Ctx) =>
+  c.json({ error: 'Team creator or organisation admin required', code: CHAT_TEAM_MANAGER_REQUIRED }, 403);
+/** A team is managed (renamed, its members changed, deleted) by its creator and the organisation admins. */
+const mayManage = (c: Ctx, role: ChatRole, team: ChatTeam) =>
+  role === 'admin' || (team.createdBy ?? '').toLowerCase() === c.get('userId').toLowerCase();
 
 /** Sends one event to each user; a failure to send never fails the request. */
 export function tell(deps: AppDeps, userIds: Iterable<string>, event: WsServerEvent): void {
@@ -220,8 +228,10 @@ export function registerChatRoutes(api: Api): void {
   api.route(createTeamRoute, async (c, { body }) => {
     const seat = await seatOf(c);
     if (!seat) return notFound(c);
-    if (seat.role !== 'admin') return adminRequired(c);
     const ids = body.memberIds.map((i) => i.toLowerCase());
+    // A member who is not an admin is always in the team they create (an admin may set one up for others).
+    const self = c.get('userId').toLowerCase();
+    if (seat.role !== 'admin' && !ids.includes(self)) ids.push(self);
     if (!(await allInOrg(seat.orgId, ids))) return notFound(c);
     try {
       const team = await createTeam(db, seat.orgId, c.get('userId'), body.name, ids);
@@ -239,9 +249,9 @@ export function registerChatRoutes(api: Api): void {
   api.route(updateTeamRoute, async (c, { params, body }) => {
     const seat = await seatOf(c);
     if (!seat) return notFound(c);
-    if (seat.role !== 'admin') return adminRequired(c);
     const before = await teamOf(db, seat.orgId, params.id);
     if (!before) return notFound(c);
+    if (!mayManage(c, seat.role, before)) return managerRequired(c);
     const ids = body.memberIds?.map((i) => i.toLowerCase());
     if (ids && !(await allInOrg(seat.orgId, ids))) return notFound(c);
     try {
@@ -259,9 +269,10 @@ export function registerChatRoutes(api: Api): void {
   api.route(deleteTeamRoute, async (c, { params }) => {
     const seat = await seatOf(c);
     if (!seat) return notFound(c);
-    if (seat.role !== 'admin') return adminRequired(c);
     const team = await teamOf(db, seat.orgId, params.id);
-    if (!team || !(await deleteTeam(db, seat.orgId, team.id))) return notFound(c);
+    if (!team) return notFound(c);
+    if (!mayManage(c, seat.role, team)) return managerRequired(c);
+    if (!(await deleteTeam(db, seat.orgId, team.id))) return notFound(c);
     tellConversations(deps, team.memberIds);
     return c.json({ ok: true as const }, 200);
   });

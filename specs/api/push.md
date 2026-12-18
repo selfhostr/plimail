@@ -138,7 +138,7 @@ service shows a push it cannot read as « Nouveau message », and the Android ap
 
 To an install that declared the feature `chat` at registration (`features` of `push.registerDevice`, as for
 `calendar_reminder`), when a team chat message arrives in one of the user's conversations, under the rules of
-[chat.md#push-notifications](chat.md#push-notifications) (not the author, no open socket, not in
+[chat.md#push-notifications](chat.md#push-notifications) (not the author, not while they can see it, not in
 do-not-disturb, quiet hours let mentions through, one per conversation every 10 s). Same encryption, relay and
 delivery rules as new mail, TTL 1 hour, urgency high. The decrypted JSON:
 
@@ -164,6 +164,37 @@ delivery rules as new mail, TTL 1 hour, urgency high. The decrypted JSON:
 - `excerpt` (as `ChatLastMessage.excerpt`, at most 400 JSON bytes) only when the install registered with
   `previews: true`; without it the app shows the author and the conversation alone.
 - An install that did not declare `chat` never gets it.
+
+### In a browser
+
+The same message also goes, under the same rules and the same 10 s window, to every browser subscription of the
+user (`auth.pushSubscribe`, `push_subscriptions`), so a closed tab still hears of it. Web Push (VAPID, RFC 8291)
+straight to the browser's push service, TTL 1 hour, urgency high; an expired subscription (404, 410) is removed.
+The payload has the shape of the new mail push (`packages/push/src/payload.ts`), with `kind` set, and the same
+privacy: the names and the text, which the service worker hides when the user chose to hide the content.
+
+```json
+{
+  "kind": "chat_message",
+  "title": "support",
+  "body": "Ann Example: @bob can you look at the disk alert?",
+  "icon": "/icon-512.png",
+  "badge": "/badge-96.png",
+  "url": "/chat?c=6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f",
+  "key": "chat:6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f",
+  "conversationId": "6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f",
+  "chatMessageId": "7a1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f",
+  "mention": true
+}
+```
+
+- `title`: the team's name, or the author's name for a direct message (at most 120 JSON bytes).
+- `body`: `<author>: <excerpt>` in a team, the excerpt alone in a direct message (author at most 120 and excerpt
+  at most 400 JSON bytes); the author alone when the message has no text (a file, a GIF).
+- `url`: the conversation in the app; `key`: the notification's tag, so a newer message of the conversation
+  replaces the previous notification. `mention`: the message mentions the user.
+- No `messageId`: an older service worker reads it as a mail and would offer Mark as read and Archive. Such a
+  worker shows `title` and `body` and opens `url`.
 
 ## Post-quantum layer
 

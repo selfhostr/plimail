@@ -8,8 +8,9 @@ All `Source:` paths are relative to the old repository.
 
 ## Overview
 
-- The socket **only pushes**. After the handshake the client sends nothing but `{"type":"ping"}`; the
-  server answers `{"type":"pong"}` and ignores everything else.
+- The socket **mostly pushes**. After the handshake the client sends only `{"type":"ping"}`, which the
+  server answers with `{"type":"pong"}`, and `{"type":"activity", ...}` ([Activity](#activity)), which it
+  records without answering; it ignores everything else.
 - Every frame is one JSON object with a string `type`. There is no envelope, no sequence number, no
   acknowledgement and no replay: an event sent while a tab is disconnected is lost, and the client
   catches up over REST when it reconnects (see [Reconnection](#reconnection)).
@@ -36,7 +37,7 @@ listener, so broadcasts reach sockets on both.
 
 **Frame limits.** `maxPayload` 16 KiB and `maxFragments` 1: a client frame larger than 16 KiB, or a
 message split over several frames, closes the connection instead of being buffered. The client only
-ever sends a ping.
+ever sends a ping or an activity.
 
 **Origin check** (before the session lookup):
 
@@ -91,6 +92,30 @@ Client to server: `{"type":"ping"}`. Server answers `{"type":"pong"}` on the sam
   is entirely client-driven, see [Heartbeat](#heartbeat).
 
 Source: `backend/src/services/websocket.js:105-110`.
+
+## Activity
+
+Client to server, any client (web tab, native app): `{"type":"activity","visible":boolean,"conversationId"?:string|null}`
+(`WsActivity`). No answer. It tells the server what the user does with this socket's page, so a chat push
+([chat.md#push-notifications](api/chat.md#push-notifications)) is held back only while the user can see the
+message, not merely while a socket is open somewhere (a background tab, another computer).
+
+- `visible`: the page is shown (`document.visibilityState === "visible"`, the app in the foreground).
+- `conversationId`: the chat conversation open on screen, `null` or absent when none (another page of the app,
+  a conversation list). At most 64 characters.
+- When the client sends it: on open (right after `connected`, also after each reconnection), when the page
+  becomes visible or hidden, when the conversation on screen changes, and at most every 30 s while the user
+  interacts with a visible page (keys, pointer, touch, scroll). A visible page nobody touches sends nothing more:
+  after `WS_ACTIVITY_WINDOW_MS` (2 min) its user counts as away.
+- The server keeps, per socket and in memory only (no database write), whether it is visible, its conversation
+  and when the last `activity` with `visible: true` came. `visible: false` clears the socket's state. The state
+  goes with the socket: a closed tab holds nothing back. A socket that never sent `activity` counts as hidden
+  (an older client never holds a push back).
+- What it holds back, over all the user's sockets on this process: every chat push while one socket is visible
+  with an activity less than 2 min old (`WS_ACTIVITY_WINDOW_MS`); the pushes of one conversation while a visible
+  socket has it open, with an activity less than 10 min old (`WS_FOREGROUND_WINDOW_MS`: the conversation on
+  screen shows the message, but a desk left with it open still reaches the phone).
+- A frame that does not match `WsActivity` (missing `visible`, a longer id) is ignored like any other.
 
 ## Heartbeat
 
@@ -616,7 +641,7 @@ reader's own sockets (`seq` the new read mark), `reaction` to every member of th
 of `messageId` was put or taken off (`reactions` the message's `ChatReaction[]`, `me` that of the recipient),
 `conversations` to whoever's list of conversations or
 organisation changed (no payload: read `chat.me` and `chat.conversations` again), `profile` to every member of
-the organisation when the name or chat photo of member `userId` changes ([api/chat-profile.md](api/chat-profile.md#websocket)), `presence` to every member of
+the organisation when the name, chat photo, custom status or job title of member `userId` changes ([api/chat-profile.md](api/chat-profile.md#websocket)), `presence` to every member of
 the organisation when what a member shows changes ([api/chat-presence.md](api/chat-presence.md#websocket)), `edit` and
 `delete` to every member of the conversation when the author edits or deletes `message` (`messageId` and `seq`
 its own on `delete`). The socket stays push-only:

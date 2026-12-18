@@ -30,8 +30,31 @@ export const WsCloseReason = {
 
 export const WsPing = z.object({ type: z.literal('ping') });
 
-/** The only message a client sends. Anything else is ignored by the server. */
-export const WsClientMessage = WsPing;
+/**
+ * A chat push is held back while the user was active on a visible page this recently (specs/ws.md#activity,
+ * specs/api/chat.md#push-notifications). A client keeps it fresh by sending `activity` at most every 30 s while
+ * the user interacts with a visible page.
+ */
+export const WS_ACTIVITY_WINDOW_MS = 120_000;
+/** The conversation a visible page shows holds back its pushes this long after the last activity. */
+export const WS_FOREGROUND_WINDOW_MS = 600_000;
+
+/**
+ * What the user does with this socket's page or app (specs/ws.md#activity): sent when the page or app becomes
+ * visible or hidden, when the conversation on screen changes, and at most every 30 s while the user interacts
+ * (keys, pointer, touch, scroll) with a visible page. `visible`: the page is shown (`document.visibilityState`,
+ * the app in the foreground). `conversationId`: the chat conversation open on screen, null or absent when none.
+ * No answer. A socket that never sent one counts as hidden.
+ */
+export const WsActivity = z.object({
+  type: z.literal('activity'),
+  visible: z.boolean(),
+  conversationId: z.string().max(64).nullable().optional(),
+});
+export type WsActivity = z.infer<typeof WsActivity>;
+
+/** What a client sends. Anything else is ignored by the server. */
+export const WsClientMessage = z.discriminatedUnion('type', [WsPing, WsActivity]);
 export type WsClientMessage = z.infer<typeof WsClientMessage>;
 
 // Server to client

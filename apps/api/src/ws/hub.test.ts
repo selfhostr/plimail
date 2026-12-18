@@ -237,6 +237,83 @@ describe('WsHub presence (team chat)', () => {
   });
 });
 
+describe('WsHub activity (chat pushes, specs/ws.md#activity)', () => {
+  const CONV = 'c1';
+  /** Sends frames, then a ping, and waits for its pong: the frames before it were handled. */
+  async function tell(o: Opened, ...frames: unknown[]): Promise<void> {
+    for (const f of frames) o.ws.send(JSON.stringify(f));
+    const pongs = o.frames.filter((f) => (f as { type: string }).type === 'pong').length;
+    o.ws.send(JSON.stringify({ type: 'ping' }));
+    await until(() => o.frames.filter((f) => (f as { type: string }).type === 'pong').length > pongs);
+  }
+
+  it('an open socket alone, hidden or from an older client, holds nothing back', async () => {
+    const { url, deps } = await start();
+    const o = await connected(url, await loginCookie(deps, { userId: 'a' }));
+    expect(deps.hub.chatAttention('a', CONV)).toBeNull();
+    await tell(o, { type: 'activity', visible: false, conversationId: CONV });
+    expect(deps.hub.chatAttention('a', CONV)).toBeNull();
+    expect(deps.hub.chatAttention('nobody', CONV)).toBeNull();
+    o.ws.close();
+  });
+
+  it('active on a visible page for 2 minutes, then away; no answer to an activity', async () => {
+    const { url, deps } = await start();
+    const o = await connected(url, await loginCookie(deps, { userId: 'a' }));
+    await tell(o, { type: 'activity', visible: true });
+    expect(o.frames.map((f) => (f as { type: string }).type)).toEqual(['connected', 'pong']);
+    const t = Date.now();
+    expect(deps.hub.chatAttention('a', CONV, t)).toBe('active');
+    expect(deps.hub.chatAttention('a', CONV, t + 119_000)).toBe('active');
+    expect(deps.hub.chatAttention('a', CONV, t + 121_000)).toBeNull();
+    expect(deps.hub.chatAttention('b', CONV, t)).toBeNull();
+    await tell(o, { type: 'activity', visible: false });
+    expect(deps.hub.chatAttention('a', CONV)).toBeNull();
+    o.ws.close();
+  });
+
+  it('the conversation open on a visible page holds its own pushes back 10 minutes, not the others', async () => {
+    const { url, deps } = await start();
+    const o = await connected(url, await loginCookie(deps, { userId: 'a' }));
+    await tell(o, { type: 'activity', visible: true, conversationId: CONV });
+    const t = Date.now();
+    expect(deps.hub.chatAttention('a', CONV, t + 300_000)).toBe('foreground');
+    expect(deps.hub.chatAttention('a', 'c2', t + 300_000)).toBeNull();
+    expect(deps.hub.chatAttention('a', CONV, t + 601_000)).toBeNull();
+    // the conversation closed (another page): back to the plain activity rule
+    await tell(o, { type: 'activity', visible: true, conversationId: null });
+    expect(deps.hub.chatAttention('a', CONV, Date.now() + 300_000)).toBeNull();
+    o.ws.close();
+  });
+
+  it('over all sockets: a background tab does not silence, a visible one does, until it closes', async () => {
+    const { url, deps } = await start();
+    const hidden = await connected(url, await loginCookie(deps, { userId: 'a' }, 's1'));
+    const shown = await connected(url, await loginCookie(deps, { userId: 'a' }, 's2'));
+    await tell(hidden, { type: 'activity', visible: false });
+    expect(deps.hub.chatAttention('a', CONV)).toBeNull();
+    await tell(shown, { type: 'activity', visible: true, conversationId: 'c2' });
+    expect(deps.hub.chatAttention('a', CONV)).toBe('active');
+    shown.ws.close();
+    await until(() => deps.hub.count('a') === 1);
+    expect(deps.hub.chatAttention('a', CONV)).toBeNull();
+    hidden.ws.close();
+  });
+
+  it('ignores an activity that does not match the contract', async () => {
+    const { url, deps } = await start();
+    const o = await connected(url, await loginCookie(deps, { userId: 'a' }));
+    await tell(
+      o,
+      { type: 'activity' },
+      { type: 'activity', visible: 'yes' },
+      { type: 'activity', visible: true, conversationId: 'x'.repeat(65) },
+    );
+    expect(deps.hub.chatAttention('a', CONV)).toBeNull();
+    o.ws.close();
+  });
+});
+
 describe('WsHub server-initiated close', () => {
   it('closes the sockets of one session on logout or lock', async () => {
     const { url, deps } = await start();

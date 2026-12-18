@@ -9,9 +9,11 @@ import { Button, cx, EmptyState, IconButton, IconSettings } from '@plimail/ui';
 import { Navigate, useNavigate, useSearch } from '@tanstack/react-router';
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Heading } from 'react-aria-components';
+import { setActiveConversation } from '../../app/activeConversation.ts';
 import { formatDate } from '../../i18n/core.ts';
 import { useLanguage } from '../../i18n/react.ts';
 import { GifLinks, MessageAttachments } from './Attachments.tsx';
+import { AuthorName, MemberLines, profileText } from './AuthorCard.tsx';
 import { Avatar } from './Avatar.tsx';
 import {
   flatten,
@@ -25,7 +27,6 @@ import {
   useMembers,
   useMessages,
   useReact,
-  useTeams,
 } from './api.ts';
 import s from './Chat.module.css';
 import { ChatSearch } from './ChatSearch.tsx';
@@ -33,6 +34,7 @@ import { Composer } from './Composer.tsx';
 import { ChatModal, ConfirmDialog, TeamDialog } from './Dialogs.tsx';
 import { IconEdit, IconHash, IconPeople, IconReply } from './icons.tsx';
 import { dayOf, groupMessages, plainText, quoteOf, splitMentions } from './model.ts';
+import { PushBanner } from './PushBanner.tsx';
 import { MessageMenu, ReactionChips, ReactionPicker } from './Reactions.tsx';
 import { tc } from './strings.ts';
 import { Webhooks } from './Webhooks.tsx';
@@ -105,6 +107,11 @@ function Conversation({
   target: string | undefined;
 }) {
   const id = conversation.id;
+  // The server holds this conversation's pushes back while it is open on a visible page (specs/ws.md#activity).
+  useEffect(() => {
+    setActiveConversation(id);
+    return () => setActiveConversation(null);
+  }, [id]);
   // A search result opens the page centred on its message (`around`); it stays until the user goes back to the
   // latest messages (the address loses `m` once the message is in view).
   const [held, setHeld] = useState(target);
@@ -112,7 +119,6 @@ function Conversation({
   const history = useMessages(id, around);
   const members = useConversationMembers(id).data?.members ?? [];
   const orgMembers = useMembers().data?.members ?? [];
-  const teams = useTeams(isAdmin && conversation.kind === 'team');
   const markRead = useMarkRead();
   const react = useReact(id);
   const deleteMessage = useDeleteMessage(id);
@@ -197,12 +203,20 @@ function Conversation({
     react.mutate({ messageId, emoji, add }, { onError: () => setReactError(true) });
   };
 
-  const team = teams.data?.teams.find((x) => x.id === id);
+  // The creator of a team and the organisation admins manage it (rename, members, delete); any member may
+  // open its webhooks. A team is its conversation, so its members are the conversation's: `chat.teams` (admin
+  // only) is not needed. Not offered before the members are read, or the dialog would start from an empty list.
+  const manager = isAdmin || (conversation.createdBy ?? null) === selfId;
+  const team =
+    conversation.kind === 'team' && manager && members.length > 0
+      ? { id, name: conversation.name, memberIds: members.map((m) => m.id) }
+      : undefined;
   const title = conversation.kind === 'team' ? `#${conversation.name}` : conversation.name;
 
   return (
     <div className={s.page}>
       <section className={s.centre} aria-label={title}>
+        <PushBanner />
         <header className={s.head}>
           <span className={s.headIcon}>
             {conversation.kind === 'team' ? (
@@ -221,7 +235,11 @@ function Conversation({
             <span className={s.headSub}>{tc.membersCount(members.length)}</span>
           )}
           {conversation.kind === 'direct' && conversation.peer && (
-            <span className={s.headSub}>{tc.statuses[statusOfMember(conversation.peer)]}</span>
+            <span className={s.headSub}>
+              {[tc.statuses[statusOfMember(conversation.peer)], profileText(conversation.peer)]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
           )}
           <span className={s.headTools}>
             <ChatSearch />
@@ -304,7 +322,7 @@ function Conversation({
                     <Avatar name={g.authorName} userId={g.messages[0]?.authorId ?? undefined} />
                     <div className={s.groupBody}>
                       <div className={s.groupHead}>
-                        <span className={s.author}>{g.authorName}</span>
+                        <AuthorName name={g.authorName} userId={g.messages[0]?.authorId ?? undefined} />
                         {g.webhook && <span className={s.hookBadge}>{tc.webhookBadge}</span>}
                         <time className={s.time} dateTime={g.messages[0]?.createdAt}>
                           {timeOf(g.messages[0]?.createdAt ?? '')}
@@ -373,9 +391,12 @@ function Conversation({
             {members.map((m) => (
               <li key={m.id} className={s.memberRow}>
                 <Avatar name={m.displayName ?? m.username} userId={m.id} online={m.online} small />
-                <span className={s.memberName}>
-                  {m.displayName ?? m.username}
-                  {m.id === selfId ? ` (${tc.you})` : ''}
+                <span className={s.memberText}>
+                  <span className={s.memberName}>
+                    {m.displayName ?? m.username}
+                    {m.id === selfId ? ` (${tc.you})` : ''}
+                  </span>
+                  <MemberLines member={m} />
                 </span>
                 <span className={s.pickUser}>@{m.username}</span>
               </li>

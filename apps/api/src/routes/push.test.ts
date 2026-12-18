@@ -525,8 +525,8 @@ describe('push.registerDevice features', () => {
         log: { warn: () => {}, error: () => {} },
         retry: { delays: [], sleep: async () => {} },
       },
-      log: { warn: () => {}, error: () => {} },
-      online: () => false,
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+      attention: () => null,
       rules: async () => ({ quietHours: null }),
       env: {},
     });
@@ -549,5 +549,57 @@ describe('push.registerDevice features', () => {
       type: 'chat_message',
       conversationName: 'support',
     });
+  });
+
+  it('a chat message reaches the browsers of the members only, and drops an expired one', async () => {
+    const w = await world();
+    const sub = (userId: string, name: string) =>
+      q(
+        "INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES ($1, $2, 'k', 'a') RETURNING id",
+        [userId, `https://push.example/${name}`],
+      );
+    await sub(w.ann, 'ann-live');
+    await sub(w.ann, 'ann-gone');
+    // bob is in another organisation: not a member of the conversation, never pushed
+    await sub(w.bob, 'bob');
+    const sent: Array<{ endpoint: string; body: Row }> = [];
+    const pusher = createChatPusher({
+      web: {
+        store: new PushStore(t.db),
+        send: async (target, body) => {
+          if (target.endpoint.endsWith('/ann-gone'))
+            throw Object.assign(new Error('gone'), { statusCode: 410 });
+          sent.push({ endpoint: target.endpoint, body: JSON.parse(String(body)) });
+        },
+      },
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+      attention: () => null,
+      rules: async () => ({ quietHours: null }),
+      env: {},
+    });
+    const outcome = await pusher.notify(
+      {
+        conversationId: 'd0000000-0000-4000-8000-000000000004',
+        kind: 'team',
+        teamName: 'support',
+        messageId: 'e0000000-0000-4000-8000-000000000005',
+        authorId: null,
+        authorName: 'CI',
+        excerpt: 'build ok',
+        mentions: [],
+      },
+      [w.ann],
+    );
+    expect(outcome.get(w.ann)).toBe('sent');
+    expect(sent.map((s) => s.endpoint)).toEqual(['https://push.example/ann-live']);
+    expect(sent[0]?.body).toMatchObject({ kind: 'chat_message', title: 'support', body: 'CI: build ok' });
+    const left = await q(
+      'SELECT user_id, endpoint FROM push_subscriptions WHERE user_id = ANY($1) ORDER BY endpoint',
+      [[w.ann, w.bob]],
+    );
+    expect(left.map((r) => r.endpoint)).toEqual([
+      'https://push.example/ann-live',
+      'https://push.example/bob',
+    ]);
   });
 });

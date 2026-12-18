@@ -61,7 +61,7 @@ describe('settings notifications, this browser', () => {
   it('explains how to unblock when the permission is denied', async () => {
     fakeEnv({ permission: 'denied' });
     await renderApp('/settings/notifications');
-    expect(await screen.findByText('Refusées')).toBeTruthy();
+    expect(await screen.findByText('Bloquées par le navigateur')).toBeTruthy();
     expect(screen.getByText(/Autorisez-les dans les réglages du site/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Activer' })).toBeNull();
   });
@@ -76,7 +76,7 @@ describe('settings notifications, this browser', () => {
     const state = fakeEnv();
     const user = userEvent.setup();
     await renderApp('/settings/notifications');
-    expect(await screen.findByText('Pas encore demandées')).toBeTruthy();
+    expect(await screen.findByText('Non activées')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Activer' }));
     expect(await screen.findByText('Activées')).toBeTruthy();
     expect(state.keys).toEqual(['BHVhcGlkLXRlc3Qta2V5']);

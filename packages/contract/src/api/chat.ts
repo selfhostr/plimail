@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { BinaryBody, CodedErrorBody, ErrorBody, OkBody, queryInt } from '../common.ts';
 import { defineRoutes } from '../route.ts';
 import { ChatPresenceStatus } from './chat-presence.ts';
+import { ChatCustomStatus } from './chat-profile.ts';
 
 const SPEC = 'specs/api/chat.md';
 
@@ -56,6 +57,10 @@ export const ChatMember = z.object({
   photoUrl: z.string().nullable().optional(),
   /** What the member shows now (chat-presence.md), as chat.presence says it. Since v2.1, like `photoUrl`. */
   status: ChatPresenceStatus.optional(),
+  /** The member's current custom status (specs/api/chat-profile.md); null: none or expired. Always sent. */
+  customStatus: ChatCustomStatus.nullable().optional(),
+  /** The member's job title; null: none. Always sent. */
+  jobTitle: z.string().nullable().optional(),
 });
 export type ChatMember = z.infer<typeof ChatMember>;
 
@@ -85,6 +90,8 @@ export const ChatConversation = z.object({
   lastMessageAt: IsoInstant.nullable(),
   lastReadSeq: z.string(),
   lastMessage: ChatLastMessage.nullable(),
+  /** A team's creator (null: a direct conversation, or the creator was deleted). Always sent. */
+  createdBy: z.string().nullable().optional(),
 });
 export type ChatConversation = z.infer<typeof ChatConversation>;
 
@@ -185,7 +192,13 @@ export const ChatFeatures = z.object({
 });
 export type ChatFeatures = z.infer<typeof ChatFeatures>;
 
-export const ChatTeam = z.object({ id: z.string(), name: z.string(), memberIds: z.array(z.string()) });
+export const ChatTeam = z.object({
+  id: z.string(),
+  name: z.string(),
+  memberIds: z.array(z.string()),
+  /** Who created the team (null: that user was deleted). With the org admins, the only one who may manage it. */
+  createdBy: z.string().nullable().optional(),
+});
 export type ChatTeam = z.infer<typeof ChatTeam>;
 
 export const ChatWebhook = z.object({
@@ -368,7 +381,6 @@ export const chatRoutes = defineRoutes([
       201: z.object({ team: ChatTeam }),
       400: ErrorBody,
       401: ErrorBody,
-      403: CodedErrorBody,
       404: NotFound,
       409: CodedErrorBody,
     },

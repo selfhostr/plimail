@@ -4,7 +4,10 @@ import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import {
   type EngineEvent,
+  WS_ACTIVITY_WINDOW_MS,
+  WS_FOREGROUND_WINDOW_MS,
   WS_MAX_CLIENT_FRAME_BYTES,
+  WsActivity,
   WsCloseCode,
   WsCloseReason,
   type WsServerEvent,
@@ -101,7 +104,18 @@ export function upgradeBearer(req: IncomingMessage): { present: boolean; token: 
 type Refusal = typeof WsCloseReason.unauthorized | typeof WsCloseReason.locked;
 
 /** `deviceId`: the socket of a native app, authenticated by a device token (`sessionId` is then `device:<id>`). */
-type Client = { ws: WebSocket; userId: string; sessionId: string; deviceId?: string; seenAt: number };
+type Client = {
+  ws: WebSocket;
+  userId: string;
+  sessionId: string;
+  deviceId?: string;
+  seenAt: number;
+  /** The last `activity` with `visible: true` (specs/ws.md#activity); absent while hidden or never told. */
+  activity?: { at: number; conversationId: string | null };
+};
+
+/** Why a user can see a chat message now: active on a visible page, or the conversation open on one. */
+export type ChatAttention = 'active' | 'foreground';
 
 /**
  * A socket that sent nothing for this long is taken for dead when its user is at the cap (the client pings
@@ -122,7 +136,7 @@ export class WsHub {
   constructor(opts: WsHubOptions) {
     this.opts = opts;
     this.allowedOrigin = parseOrigin(opts.appUrl);
-    // The client only ever sends a ping, in one frame; anything bigger or fragmented closes the socket.
+    // The client only ever sends a ping or an activity, in one frame; anything bigger or fragmented closes the socket.
     this.wss = new WebSocketServer({
       noServer: true,
       maxPayload: WS_MAX_CLIENT_FRAME_BYTES,
@@ -248,6 +262,24 @@ export class WsHub {
   isOnline(userId: string): boolean {
     for (const c of this.clients) if (c.userId === userId && c.ws.readyState === c.ws.OPEN) return true;
     return false;
+  }
+
+  /**
+   * Whether the user can see a new message of `conversationId` now, over all their open sockets on this process
+   * (specs/ws.md#activity): `active` when a visible socket had an activity within WS_ACTIVITY_WINDOW_MS,
+   * `foreground` when a visible socket has the conversation open with an activity within WS_FOREGROUND_WINDOW_MS,
+   * null otherwise (no socket, only hidden ones, or clients that never sent `activity`).
+   */
+  chatAttention(userId: string, conversationId: string, now = Date.now()): ChatAttention | null {
+    let foreground = false;
+    for (const c of this.clients) {
+      const a = c.activity;
+      if (c.userId !== userId || !a || c.ws.readyState !== c.ws.OPEN) continue;
+      const age = now - a.at;
+      if (age < WS_ACTIVITY_WINDOW_MS) return 'active';
+      if (a.conversationId === conversationId && age < WS_FOREGROUND_WINDOW_MS) foreground = true;
+    }
+    return foreground ? 'foreground' : null;
   }
 
   /** The users holding an open socket on this process (the chat's presence job). */
@@ -401,6 +433,14 @@ export class WsHub {
       try {
         const msg = JSON.parse(raw.toString()) as { type?: unknown } | null;
         if (msg?.type === 'ping') ws.send(JSON.stringify({ type: 'pong' }));
+        else if (msg?.type === 'activity') {
+          // In memory, per socket: no answer and no database write (specs/ws.md#activity).
+          const parsed = WsActivity.safeParse(msg);
+          if (!parsed.success) return;
+          if (parsed.data.visible) {
+            client.activity = { at: client.seenAt, conversationId: parsed.data.conversationId ?? null };
+          } else delete client.activity;
+        }
       } catch {
         // anything that is not JSON is ignored
       }

@@ -131,11 +131,10 @@ describe('chat: teams, messages, unread, mentions', () => {
     expect(
       (await w.call(a.admin, 'POST', '/api/chat/teams', { name: 'Support', memberIds: [] })).status,
     ).toBe(409);
-    // A member is not an org admin.
-    const refused = await w.call(m1, 'POST', '/api/chat/teams', { name: 'x', memberIds: [] });
+    // Listing every team stays for org admins.
+    const refused = await w.call(m1, 'GET', '/api/chat/teams');
     expect(refused.status).toBe(403);
     expect((await jsonOf(refused)).code).toBe('chat_admin_required');
-    expect((await w.call(m1, 'GET', '/api/chat/teams')).status).toBe(403);
 
     w.sent.length = 0;
     const m2Username = (await q('SELECT username FROM users WHERE id = $1', [m2]))[0]?.username as string;
@@ -644,5 +643,77 @@ describe('chat: review fixes', () => {
     expect(errors).toHaveBeenCalled();
     expect(JSON.stringify(errors.mock.calls)).toContain('/api/chat/hooks/[redacted]');
     expect(JSON.stringify(errors.mock.calls)).not.toContain(token);
+  });
+});
+
+describe('chat: teams any member creates', () => {
+  it('a member creates a team (joining it), and only they or an admin rename, re-member or delete it', async () => {
+    const w = await world();
+    const a = await w.org('Open', 3);
+    const [m1, m2, m3] = a.members as [string, string, string];
+    w.sent.length = 0;
+    const created = await w.call(m1, 'POST', '/api/chat/teams', { name: 'projet', memberIds: [m2] });
+    expect(created.status).toBe(201);
+    const { team } = await jsonOf(created);
+    expect(team).toEqual({ id: team.id, name: 'projet', memberIds: [m1, m2].sort(), createdBy: m1 });
+    expect(new Set(w.sent.map(([to]) => to))).toEqual(new Set([m1, m2]));
+    const [conv] = (await w.ok(m2, 'GET', '/api/chat/conversations')).conversations;
+    expect(conv).toMatchObject({ id: team.id, kind: 'team', createdBy: m1 });
+
+    // Another member, in the team or not, may not manage it.
+    for (const who of [m2, m3]) {
+      for (const [method, body] of [
+        ['PATCH', { name: 'renamed' }],
+        ['PATCH', { memberIds: [who] }],
+        ['DELETE', undefined],
+      ] as const) {
+        const res = await w.call(who, method, `/api/chat/teams/${team.id}`, body);
+        expect(res.status).toBe(403);
+        expect(await jsonOf(res)).toEqual({
+          error: 'Team creator or organisation admin required',
+          code: 'chat_team_manager_required',
+        });
+      }
+    }
+    expect((await w.ok(a.admin, 'GET', '/api/chat/teams')).teams).toEqual([team]);
+
+    // The creator renames it and changes its members.
+    const { team: renamed } = await w.ok(m1, 'PATCH', `/api/chat/teams/${team.id}`, {
+      name: 'projet-x',
+      memberIds: [m1, m3],
+    });
+    expect(renamed).toMatchObject({ name: 'projet-x', memberIds: [m1, m3].sort(), createdBy: m1 });
+    // An admin does too, and stays able to after the creator is out of it.
+    await w.ok(a.admin, 'PATCH', `/api/chat/teams/${team.id}`, { memberIds: [m3] });
+    expect(await w.ok(m1, 'DELETE', `/api/chat/teams/${team.id}`)).toEqual({ ok: true });
+    const { team: other } = await w.ok(m2, 'POST', '/api/chat/teams', { name: 'autre', memberIds: [] });
+    expect(other.memberIds).toEqual([m2]);
+    expect(await w.ok(a.admin, 'DELETE', `/api/chat/teams/${other.id}`)).toEqual({ ok: true });
+    expect((await w.ok(a.admin, 'GET', '/api/chat/teams')).teams).toEqual([]);
+  });
+
+  it('an admin may create a team without being in it; another org sees and manages nothing', async () => {
+    const w = await world();
+    const a = await w.org('OpenA', 1);
+    const b = await w.org('OpenB', 1);
+    const [a1] = a.members as [string];
+    const [b1] = b.members as [string];
+    const { team } = await w.ok(a.admin, 'POST', '/api/chat/teams', { name: 'ops', memberIds: [a1] });
+    expect(team.memberIds).toEqual([a1]);
+    expect(team.createdBy).toBe(a.admin);
+    const { team: mine } = await w.ok(a1, 'POST', '/api/chat/teams', { name: 'mine', memberIds: [] });
+    // A member of another org: the team does not exist for them, even its creator's id in it is unknown.
+    for (const who of [b1, b.admin]) {
+      for (const [method, body] of [
+        ['PATCH', { name: 'x' }],
+        ['DELETE', undefined],
+      ] as const) {
+        expect((await w.call(who, method, `/api/chat/teams/${mine.id}`, body)).status).toBe(404);
+      }
+    }
+    expect((await w.call(b1, 'POST', '/api/chat/teams', { name: 'mix', memberIds: [a1] })).status).toBe(404);
+    // The direct conversations carry no creator.
+    const { conversation } = await w.ok(a1, 'POST', '/api/chat/directs', { userId: a.admin });
+    expect(conversation.createdBy).toBeNull();
   });
 });

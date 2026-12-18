@@ -9,6 +9,7 @@ import { closeForEvent } from '../pwa/closeRead.ts';
 import { notifyReminder } from '../screens/calendar/reminderNotify.ts';
 import { isOwnFlagEcho } from '../screens/mail/ownFlags.ts';
 import { soundForEvent } from '../sounds/useSound.ts';
+import { createActivityReporter } from './activity.ts';
 import { createEventBatcher } from './eventBatch.ts';
 import { setPushUp } from './push.ts';
 import { syncStoreFor } from './sync.ts';
@@ -35,9 +36,12 @@ export function useLiveUpdates(enabled: boolean, userId?: string) {
       undefined,
       isOwnFlagEcho,
     );
+    // The server holds a chat push back only while it knows the user looks at the message (specs/ws.md#activity).
+    let activity: ReturnType<typeof createActivityReporter> | null = null;
     const manager: WsManager = createWsManager({
       url: wsUrl(window.location, userId),
       onEvent: (event) => {
+        if (event.type === 'connected') activity?.connected();
         if (event.type === 'calendar_reminder') void notifyReminder(event, (url) => open.current(url));
         closeForEvent(event);
         soundForEvent(queryClient, event);
@@ -56,12 +60,14 @@ export function useLiveUpdates(enabled: boolean, userId?: string) {
     const revive = () => {
       if (document.visibilityState === 'visible') manager.revive();
     };
+    activity = createActivityReporter({ send: (message) => manager.send(message) });
     manager.start();
     document.addEventListener('visibilitychange', revive);
     window.addEventListener('online', revive);
     return () => {
       document.removeEventListener('visibilitychange', revive);
       window.removeEventListener('online', revive);
+      activity?.stop();
       manager.stop();
       batcher.stop();
       setPushUp(false);

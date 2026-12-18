@@ -292,6 +292,28 @@ describe('WsClientMessage', () => {
     expect(WsClientMessage.parse(JSON.parse('{"type":"ping"}'))).toEqual({ type: 'ping' });
   });
 
+  it('accepts the activity of a page, with or without a conversation on screen', () => {
+    expect(WsClientMessage.parse({ type: 'activity', visible: true, conversationId: 'c1' })).toEqual({
+      type: 'activity',
+      visible: true,
+      conversationId: 'c1',
+    });
+    expect(WsClientMessage.parse({ type: 'activity', visible: false })).toEqual({
+      type: 'activity',
+      visible: false,
+    });
+    expect(WsClientMessage.safeParse({ type: 'activity', visible: true, conversationId: null }).success).toBe(
+      true,
+    );
+  });
+
+  it('rejects an activity without visible or with a too long conversation id', () => {
+    expect(WsClientMessage.safeParse({ type: 'activity' }).success).toBe(false);
+    expect(
+      WsClientMessage.safeParse({ type: 'activity', visible: true, conversationId: 'x'.repeat(65) }).success,
+    ).toBe(false);
+  });
+
   it('rejects anything else, which the server ignores', () => {
     expect(WsClientMessage.safeParse({ type: 'subscribe' }).success).toBe(false);
   });

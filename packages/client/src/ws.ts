@@ -3,7 +3,7 @@
 // The server's `connected` frame, not the socket's open, is what counts as connected: the server checks the
 // session after the upgrade, may still refuse it (1008), and only sends events from that frame on.
 // No DOM import: the WebSocket constructor and the timers are injected, so the same code runs in React Native.
-import { WsServerEvent } from '@plimail/contract';
+import { type WsClientMessage, WsServerEvent } from '@plimail/contract';
 
 export const PING_INTERVAL_MS = 25_000;
 export const BACKOFF_MIN_MS = 1_000;
@@ -58,6 +58,11 @@ export type WsManager = {
    * still alive (a ping that must be answered within 8 s).
    */
   revive(): void;
+  /**
+   * Sends a client frame (an activity signal) and says whether it left: only on a socket the server accepted
+   * (its `connected` frame came), never on one that is still opening or already lost.
+   */
+  send(message: WsClientMessage): boolean;
   /** Close for good (logout). */
   stop(): void;
   readonly status: WsStatus;
@@ -93,6 +98,8 @@ export function createWsManager(options: WsManagerOptions): WsManager {
   let everOpened = false;
   /** A socket was lost or refused since the last `connected`: what it would have carried must be refetched. */
   let behind = false;
+  /** The current socket got the server's `connected` frame: the session is accepted and frames may go out. */
+  let accepted = false;
   let lastFrameAt = 0;
   let pingTimer: unknown = null;
   let retryTimer: unknown = null;
@@ -117,6 +124,7 @@ export function createWsManager(options: WsManagerOptions): WsManager {
   function replace(ws: WebSocketLike) {
     if (socket !== ws) return;
     socket = null;
+    accepted = false;
     clearTimers();
     ws.close(4000, 'no answer');
     behind = true;
@@ -139,6 +147,7 @@ export function createWsManager(options: WsManagerOptions): WsManager {
     if (parsed.data.type === 'connected') {
       // Only an accepted session ends the backoff: a server that opens then refuses is retried slower each time.
       attempt = 0;
+      accepted = true;
       const catchUp = behind;
       behind = false;
       options.onEvent(parsed.data);
@@ -195,6 +204,7 @@ export function createWsManager(options: WsManagerOptions): WsManager {
     ws.onclose = (ev) => {
       if (socket !== ws) return;
       socket = null;
+      accepted = false;
       clearTimers();
       if (status === 'stopped') return;
       if (WS_STOP_CODES.includes(ev.code)) {
@@ -226,11 +236,18 @@ export function createWsManager(options: WsManagerOptions): WsManager {
       attempt = 0;
       connect();
     },
+    send(message) {
+      const ws = socket;
+      if (!ws || !accepted || ws.readyState !== OPEN) return false;
+      ws.send(JSON.stringify(message));
+      return true;
+    },
     stop() {
       setStatus('stopped');
       clearTimers();
       const ws = socket;
       socket = null;
+      accepted = false;
       ws?.close(1000, 'logout');
     },
     get status() {

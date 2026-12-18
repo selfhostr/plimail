@@ -29,6 +29,8 @@ export const CalendarAccount = z.object({
   lastError: z.string().nullable(),
   calendarCount: z.number().int(),
   eventCount: z.number().int(),
+  /** False when the reminders of all its calendars are switched off. */
+  reminders: z.boolean(),
 });
 
 export const MailAccountForCalendar = z.object({
@@ -80,6 +82,13 @@ export const Calendar = z.object({
   color: z.string(),
   visible: z.boolean(),
   readOnly: z.boolean(),
+  /**
+   * The calendar's own reminders switch (push, WebSocket, the page's toast); they ring only when
+   * `accountReminders` is on too. Absent on a subscribed or shared calendar: it has no reminders to switch.
+   */
+  reminders: z.boolean().optional(),
+  /** Whether the reminders of the whole CalDAV account of this calendar are on (`calendar.updateAccount`). */
+  accountReminders: z.boolean().optional(),
   /** Only on a calendar subscribed to by URL: always `readOnly`, its own account (`accountId` is its id). */
   subscription: CalendarSubscription.optional(),
   /**
@@ -411,6 +420,8 @@ export const calendarRoutes = defineRoutes([
       name: z.string().optional(),
       intervalMin: z.number().optional(),
       password: z.string().optional(),
+      /** Turns the reminders of every calendar of the account off or on (a calendar's own switch is kept). */
+      reminders: z.boolean().optional(),
     }),
     responses: { 200: CalendarAccount, 401: ErrorBody, 404: NotFound },
     spec: `${SPEC}#calendarupdateaccount`,
@@ -458,6 +469,8 @@ export const calendarRoutes = defineRoutes([
       color: z.string().optional(),
       displayName: z.string().max(200).nullable().optional(),
       ignored: z.boolean().optional(),
+      /** Turns the reminders of this calendar off or on. */
+      reminders: z.boolean().optional(),
     }),
     responses: { 200: Calendar, 400: ErrorBody, 401: ErrorBody, 404: NotFound },
     spec: `${SPEC}#calendarupdatecalendar`,

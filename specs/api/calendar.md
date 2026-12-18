@@ -307,10 +307,12 @@ Side effects as `calendar.addAccount`. Source: `routes/calendar.js` 180-215.
 `PATCH /api/calendar/accounts/:id`. Auth: session. This is also how the **CalDAV password is changed**.
 
 Body (all optional): `name` (non-empty string, trimmed, max 100; anything else ignored), `intervalMin` (clamped
-5..1440), `password` (non-empty string; stored encrypted; anything else ignored). Unknown fields ignored. The
+5..1440), `password` (non-empty string; stored encrypted; anything else ignored), `reminders` (boolean, `false`
+turns off the reminders of every calendar of the account, `true` brings them back; a calendar's own switch is
+kept; row in `caldav_account_reminder_mutes`, migration `0080`). Unknown fields ignored. The
 server URL and username cannot be changed.
 
-Response 200: account object (fresh counts). 404 `Not found`.
+Response 200: account object (fresh counts, `reminders`). 404 `Not found`.
 Side effects: none beyond the update; no sync is triggered (the next tick or a manual sync uses the new
 password). The new password is not tested against the server. Source: `routes/calendar.js` 217-230.
 
@@ -372,7 +374,13 @@ calendar has that field). They are not in the change feed of `sync.changes` yet.
 
 Body (all optional): `visible` (boolean, non-boolean ignored), `color` (`#RRGGBB`, else 400 `Invalid color`),
 `displayName` (string max 200 or null; CR/LF turned into spaces, trimmed; empty string or null clears it),
-`ignored` (boolean, else 400 `Invalid value`). Name too long or not a string: 400 `Invalid name`.
+`ignored` (boolean, else 400 `Invalid value`), `reminders` (boolean, else 400 `Invalid value`: `false` switches the
+calendar's reminders off, `true` back on; a row in `calendar_reminder_mutes`, migration `0080`; nothing happens to
+a subscribed calendar). Name too long or not a string: 400 `Invalid name`.
+
+The calendar object of a calendar of the user's own CalDAV accounts carries `reminders` (its own switch) and
+`accountReminders` (the switch of its account); both are absent on a subscribed or shared calendar. A reminder
+rings only when both are on.
 
 Response 200: the calendar object. 404 `Not found`.
 Side effects: `ignored: true` on a calendar that was not ignored deletes its local events (the server is
@@ -596,7 +604,9 @@ Not a route: a background task of the API (`apps/api/src/push/reminderPush.ts`) 
 How:
 
 - At start, then every `REMINDER_PUSH_TICK_MS` (60 s) half a second after each whole minute (a reminder is due on a
-  whole minute, so it goes out within a second of it), it reads the events of visible, non-ignored calendars of every user: those
+  whole minute, so it goes out within a second of it), it reads the events of visible, non-ignored calendars of every user, leaving out the calendars and accounts
+  whose reminders the user switched off (`calendar.updateCalendar`, `calendar.updateAccount`; `calendar.dueReminders`
+  leaves them out too): those
   with a VALARM within its reach, and every event starting in the next 2 days (the widest default, a day, plus a
   day for an all-day event), and computes the reminders due in `[now - 10 min, now)` with the expansion of
   `calendar.dueReminders` (recurrences, overrides, absolute triggers, `ACKNOWLEDGED`, the default reminder,
@@ -608,6 +618,13 @@ How:
   `calendar_reminder_pushes (user_id, key, due_at, sent_at)` (migration `0073`) with `INSERT ... ON CONFLICT DO
   NOTHING`, and only the process whose insert took it sends. A crash between claim and send loses that reminder
   (at most once, never twice). Claims older than 2 days are deleted.
+- One notification per appointment: a reminder also claims keys that do not depend on the calendar, in the same
+  table and in the same way, and is dropped when another event of the user already holds one of them. The keys
+  end with the reminder's minute: `u|<hash of the iCal UID>|<recurrence id>` (the same event copied or shared
+  between calendars keeps its UID) and `t|<hash of the title>|<occurrence start>` (the same appointment entered
+  twice). The title is normalized: Unicode NFKC, trimmed, lower case, runs of spaces reduced to one; an empty title
+  is never merged. Two appointments with different titles at the same time, or one title at two start times or
+  with two reminders, are different.
 - Catch-up is bounded: a reminder due up to 10 minutes ago is sent after a restart or a stall, older ones never, so
   a restart does not ring a burst of old reminders.
 - Quiet hours (`quietHours`) do not apply: they silence new mail, and a reminder is a time the user asked to be

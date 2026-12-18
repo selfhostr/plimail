@@ -12793,6 +12793,9 @@
                   },
                   "password": {
                     "type": "string"
+                  },
+                  "reminders": {
+                    "type": "boolean"
                   }
                 }
               }
@@ -13192,6 +13195,9 @@
                     "maxLength": 200
                   },
                   "ignored": {
+                    "type": "boolean"
+                  },
+                  "reminders": {
                     "type": "boolean"
                   }
                 }
@@ -39395,6 +39401,12 @@
           "readOnly": {
             "type": "boolean"
           },
+          "reminders": {
+            "type": "boolean"
+          },
+          "accountReminders": {
+            "type": "boolean"
+          },
           "subscription": {
             "$ref": "#/components/schemas/CalendarSubscription"
           },
@@ -39459,6 +39471,9 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "reminders": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -39470,7 +39485,8 @@
           "lastSyncAt",
           "lastError",
           "calendarCount",
-          "eventCount"
+          "eventCount",
+          "reminders"
         ]
       },
       "CalendarSubscription": {

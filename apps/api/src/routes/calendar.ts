@@ -31,6 +31,7 @@ import type { Context } from 'hono';
 import { sql } from 'kysely';
 import { davRoute } from '../addressBooks/davSlots.ts';
 import { InvitationService } from '../calendar/invitations.ts';
+import { remindersOnSql, setAccountReminders, setCalendarReminders } from '../calendar/reminderMutes.ts';
 import { defaultReach, reminderSettings } from '../calendar/reminderSettings.ts';
 import { calendarRuntime } from '../calendar/runtime.ts';
 import { acceptedCalendarIds, isPrivateEvent, sharedWithUser } from '../calendar/shares.ts';
@@ -348,6 +349,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
           .where('user_id', '=', userId)
           .execute();
       }
+      if (body.reminders !== undefined) await setAccountReminders(db, userId, params.id, body.reminders);
       return c.json(publicAccount((await loadAccount(db, userId, params.id)) as never), 200);
     },
     { onInvalid: idFirst('id') },
@@ -432,7 +434,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
     async (c, { params, body }) => {
       const userId = c.get('userId');
       if (!UUID_RE.test(params.id)) return notFound(c);
-      const { visible, color, displayName, ignored } = body;
+      const { visible, color, displayName, ignored, reminders } = body;
       if (color !== undefined && !COLOR_RE.test(color)) return bad(c, 'Invalid color');
       const name =
         displayName === undefined || displayName === null
@@ -445,6 +447,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
         .where('user_id', '=', userId)
         .executeTakeFirst();
       if (!before) {
+        // A subscribed feed has no reminders to switch: its events are never read by the pusher.
         const sub = await updateSubscription(db, userId, params.id, {
           visible,
           color,
@@ -478,6 +481,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
           .where('user_id', '=', userId)
           .execute();
       }
+      if (reminders !== undefined) await setCalendarReminders(db, userId, params.id, reminders);
       // Ignoring drops the calendar's events; taking it back fetches them again.
       if (ignored === true && !before.ignored) {
         await db.deleteFrom('calendar_events').where('calendar_id', '=', params.id).execute();
@@ -496,6 +500,7 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
             displayName: 'Invalid name',
             ignored: 'Invalid value',
             visible: 'Invalid value',
+            reminders: 'Invalid value',
           },
           'Invalid request',
         ),
@@ -676,6 +681,8 @@ export const registerCalendarRoutes: RouteModule = (api: Api) => {
         .where('e.user_id', '=', userId)
         .where('c.visible', '=', true)
         .where('c.ignored', '=', false)
+        // Calendars (and accounts) whose reminders the user switched off ring nowhere, the page's toast included.
+        .where(sql<boolean>`(${remindersOnSql})`)
         .where((eb) => {
           const alarms = eb.and([
             eb('e.ical', 'ilike', '%BEGIN:VALARM%'),

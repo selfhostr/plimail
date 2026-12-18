@@ -137,6 +137,7 @@ describe('calendar contract', () => {
         lastError: null,
         calendarCount: 3,
         eventCount: 120,
+        reminders: true,
       }).success,
     ).toBe(true);
     expect(
@@ -151,8 +152,19 @@ describe('calendar contract', () => {
         color: '#6366f1',
         visible: true,
         readOnly: false,
+        reminders: false,
+        accountReminders: true,
       }).success,
     ).toBe(true);
+  });
+
+  it('takes a reminders switch on a calendar and on an account, and nothing else for it', () => {
+    type WithBody = { body?: { safeParse(v: unknown): { success: boolean } } };
+    for (const id of ['calendar.updateCalendar', 'calendar.updateAccount']) {
+      const body = (calendarRoutes.find((r) => r.id === id) as WithBody | undefined)?.body;
+      expect(body?.safeParse({ reminders: false }).success).toBe(true);
+      expect(body?.safeParse({ reminders: 'no' }).success).toBe(false);
+    }
   });
 
   it('accepts a pending invitation with conflicts', () => {

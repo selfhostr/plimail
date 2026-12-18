@@ -56,7 +56,7 @@ import io.selfhostr.plimail.feature.maillist.data.FolderKind
 import io.selfhostr.plimail.feature.maillist.data.Mailbox
 
 @Composable
-fun MailboxesRoute(onDone: () -> Unit, onSettings: () -> Unit = {}, viewModel: MailboxesViewModel = hiltViewModel()) {
+fun MailboxesRoute(onDone: () -> Unit, viewModel: MailboxesViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val actions = object : MailboxesActions {
         override fun done() = onDone()
@@ -74,7 +74,6 @@ fun MailboxesRoute(onDone: () -> Unit, onSettings: () -> Unit = {}, viewModel: M
         }
         override fun toggleHidden(accountId: String) = viewModel.toggleHidden(accountId)
         override fun retry() = viewModel.refresh()
-        override fun settings() = onSettings()
         override fun askMarkAllRead(accountId: String, folder: FolderItem) = viewModel.askMarkAllRead(accountId, folder)
         override fun confirmMarkAllRead() = viewModel.confirmMarkAllRead()
         override fun dismissMarkAllRead() = viewModel.dismissMarkAllRead()
@@ -95,7 +94,7 @@ fun MailboxesRoute(onDone: () -> Unit, onSettings: () -> Unit = {}, viewModel: M
 /**
  * Boîtes (iOS `MailboxesSheet`, full screen): the cross and the title, « Toutes les boîtes », then every account (its
  * colour dot and its address, large) with its folders and their unread count, the folders left out of the sync under
- * « Dossiers masqués », a red dot only when the account's sync failed, the labels, and Réglages pinned at the bottom.
+ * « Dossiers masqués », a red dot only when the account's sync failed and the labels.
  * The « + » of an account makes a folder at its top; a long press on a folder offers « Tout marquer comme lu… »,
  * « Nouveau sous-dossier » and, for the user's own folders only, « Renommer », « Déplacer vers… » and
  * « Supprimer le dossier… ».
@@ -158,19 +157,8 @@ fun MailboxesScreen(state: MailboxesUiState, actions: MailboxesActions) {
                 }
             }
         }
-        // Réglages is pinned under the list, behind a line.
+        // The notice of a folder action is pinned under the list, behind a line. Réglages is on the Profil screen.
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
-            RowDivider()
-            Row(
-                Modifier.fillMaxWidth().height(56.dp).clickable(role = Role.Button, onClick = actions::settings).padding(horizontal = 20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
-                    Icon(Symbols.Settings, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(22.dp))
-                }
-                Text(stringResource(R.string.mailboxes_settings), style = TextStyle(fontSize = 15.sp), color = colors.ink)
-            }
             state.notice?.let { notice ->
                 RowDivider()
                 val failed = notice is MailboxesNotice.MarkReadFailed || notice is MailboxesNotice.FolderFailed

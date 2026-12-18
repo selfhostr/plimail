@@ -1,0 +1,210 @@
+package io.selfhostr.plimail.feature.chat
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import com.github.takahirom.roborazzi.captureRoboImage
+import io.selfhostr.plimail.api.endpoints.AuthApi
+import io.selfhostr.plimail.core.designsystem.LocalProfileEntry
+import io.selfhostr.plimail.core.designsystem.PlimailTheme
+import io.selfhostr.plimail.core.designsystem.ProfileEntry
+import io.selfhostr.plimail.core.testing.MockServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * The Profil screen and the avatar button that opens it from the header of Messagerie: shots, light and dark, then
+ * what a tap does, with a real NavHost from the button to Profil and from Profil to Réglages.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+class ProfileScreenTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val mock = MockServer(token = "plmd_t")
+
+    @After
+    fun close() = mock.close()
+
+    private fun shot(name: String, content: @Composable () -> Unit) {
+        var dark by mutableStateOf(false)
+        compose.setContent {
+            PlimailTheme(dark = dark) { CompositionLocalProvider(LocalChatMedia provides ChatScreenshotTest.FakeMedia) { content() } }
+        }
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/profile_${name}_light.png")
+        dark = true
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/profile_${name}_dark.png")
+    }
+
+    private val me = MyProfileState(
+        loaded = true,
+        username = "noe",
+        displayName = "Noé Lauper",
+        chatOn = true,
+        mine = MyChat(userId = ME, chosen = ChatStatus.Away, effective = ChatStatus.Away, calendarDnd = true, photo = "/api/chat/photos/$ME?v=3"),
+    )
+
+    private val list = ChatListUiState(loading = false, org = ChatOrg("o1", "Atelier Lac"), isAdmin = true, unreadTotal = 4)
+
+    private fun entry(state: MyProfileState, onOpen: () -> Unit = {}) =
+        ProfileEntry("Mon profil", onOpen) { size -> MyAvatar(state, size) }
+
+    @Test
+    fun profileScreen() = shot("screen") { ProfileScreen(me, "0.1.20", object : ProfileActions {}) }
+
+    @Test
+    fun profileScreenWithoutPhoto() = shot("screen_no_photo") {
+        ProfileScreen(me.copy(mine = me.mine.copy(photo = null, chosen = null, effective = ChatStatus.Online)), "0.1.20", object : ProfileActions {})
+    }
+
+    @Test
+    fun profileScreenWithoutChat() = shot("screen_no_chat") {
+        ProfileScreen(me.copy(chatOn = false, mine = MyChat(), displayName = null), "0.1.20", object : ProfileActions {})
+    }
+
+    @Test
+    fun chatHeader() = shot("header_chat") {
+        CompositionLocalProvider(LocalProfileEntry provides entry(me)) { ChatListScreen(list, object : ChatListActions {}) }
+    }
+
+    @Test
+    fun chatHeaderWithoutPhotoShowsTheInitial() = shot("header_chat_initial") {
+        CompositionLocalProvider(LocalProfileEntry provides entry(me.copy(mine = me.mine.copy(photo = null)))) {
+            ChatListScreen(list, object : ChatListActions {})
+        }
+    }
+
+    @Test
+    fun theAvatarIsInTheHeaderOfMessagerieWithAFullTouchTarget() {
+        var opened = 0
+        compose.setContent { PlimailTheme { CompositionLocalProvider(LocalProfileEntry provides entry(me) { opened++ }) { ChatListScreen(list, object : ChatListActions {}) } } }
+        compose.onNodeWithTag("profileButton").assertIsDisplayed().assertHasClickAction().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test
+    fun withoutAnEntryTheHeaderHasNoButton() {
+        compose.setContent { PlimailTheme { ChatListScreen(list, object : ChatListActions {}) } }
+        compose.onAllNodesWithTagCount("profileButton", 0)
+    }
+
+    private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onAllNodesWithTagCount(tag: String, count: Int) {
+        assertEquals(count, onAllNodes(androidx.compose.ui.test.hasTestTag(tag)).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun rowsOpenSettingsAndContacts() {
+        val calls = mutableListOf<String>()
+        compose.setContent {
+            PlimailTheme {
+                ProfileScreen(me, "0.1.20", object : ProfileActions {
+                    override fun openSettings() { calls += "settings" }
+                    override fun openContacts() { calls += "contacts" }
+                    override fun back() { calls += "back" }
+                })
+            }
+        }
+        compose.onNodeWithTag("profileSettings").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithTag("profileContacts").performScrollTo().performClick()
+        compose.onNodeWithTag("profileBack").performClick()
+        assertEquals(listOf("settings", "contacts", "back"), calls)
+        compose.onNodeWithTag("profileVersion").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun theNameIsEditedInPlaceAndSaved() {
+        val saved = mutableListOf<String>()
+        compose.setContent { PlimailTheme { ProfileScreen(me, "0.1.20", object : ProfileActions { override fun saveName(name: String) { saved += name } }) } }
+        compose.onNodeWithTag("profileName").performClick()
+        compose.onNodeWithTag("profileNameField").performTextReplacement("Noé Bis")
+        compose.onNodeWithTag("profileNameSave").performClick()
+        assertEquals(listOf("Noé Bis"), saved)
+    }
+
+    @Test
+    fun theStatusAndTheDoNotDisturbSwitchAreInTheCard() {
+        val calls = mutableListOf<String>()
+        compose.setContent {
+            PlimailTheme {
+                ProfileScreen(me, "0.1.20", object : ProfileActions {
+                    override fun setStatus(status: ChatStatus?) { calls += "status:${status?.wire}" }
+                    override fun setCalendarDnd(on: Boolean) { calls += "dnd:$on" }
+                })
+            }
+        }
+        compose.onNodeWithTag("status-row-dnd").performScrollTo().performClick()
+        compose.onNodeWithTag("status-row-auto").performScrollTo().performClick()
+        compose.onNodeWithTag("calendarDnd").performScrollTo().performClick()
+        assertEquals(listOf("status:dnd", "status:null", "dnd:false"), calls)
+    }
+
+    @Test
+    fun theCustomStatusAndTheJobTitleAppearOnlyOnceTheServerSendsThem() {
+        var state by mutableStateOf(me)
+        compose.setContent { PlimailTheme { ProfileScreen(state, "0.1.20", object : ProfileActions {}) } }
+        compose.onAllNodesWithTagCount("profileJob", 0)
+        compose.onAllNodesWithTagCount("profileCustomStatus", 0)
+        state = me.copy(extras = ProfileExtras(CustomStatus("🌴", "En vacances"), "Directrice technique"))
+        compose.waitForIdle()
+        compose.onNodeWithTag("profileJob").assertIsDisplayed()
+        compose.onNodeWithTag("profileCustomStatus").assertIsDisplayed()
+    }
+
+    @Test
+    fun theAvatarOpensProfilAndProfilOpensReglages() {
+        val routes = Routes(mock.server)
+        routes.on("GET /api/chat/me", 200, ME_IN_ORG)
+        routes.on("GET /api/auth/me", 200, """{"user":{"id":"$ME","username":"noe","displayName":"Noé","avatar":null,"isAdmin":false,"totpEnabled":false,"hasPassword":true,"hasLockPin":false,"lockPinLength":null,"locked":false}}""")
+        routes.on("GET /api/chat/presence/settings", 200, """{"status":null,"calendarDnd":true,"effective":{"userId":"$ME","status":"online","source":"auto"}}""")
+        val vm = MyProfileViewModel(ChatRepository(mock.api<ChatApi>()), mock.api<AuthApi>(), FakeFiles(), NoMedia)
+        var path: String? = null
+        compose.setContent {
+            PlimailTheme {
+                val nav = rememberNavController()
+                CompositionLocalProvider(LocalProfileEntry provides ProfileEntry("Mon profil", { nav.navigate("profile") }) { size -> MyProfileAvatar(vm, size) }) {
+                    NavHost(nav, startDestination = "tab") {
+                        composable("tab") { ChatListScreen(list, object : ChatListActions {}) }
+                        composable("profile") {
+                            ProfileRoute(vm, "0.1.20", onBack = { nav.popBackStack() }, onOpenSettings = { nav.navigate("settings") }, onOpenContacts = { path = "contacts" })
+                        }
+                        composable("settings") { androidx.compose.material3.Text("Écran Réglages", Modifier.testTag("settingsScreen")) }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("profileButton").performClick()
+        compose.onNodeWithTag("profileScreen").assertIsDisplayed()
+        compose.onNodeWithTag("profileSettings").performScrollTo().performClick()
+        compose.onNodeWithTag("settingsScreen").assertIsDisplayed()
+        assertNull(path)
+    }
+}
+

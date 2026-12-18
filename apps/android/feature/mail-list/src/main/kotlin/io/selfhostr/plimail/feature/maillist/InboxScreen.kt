@@ -80,7 +80,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.core.designsystem.FloatingButton
 import io.selfhostr.plimail.core.designsystem.LabelPickerSheet
+import io.selfhostr.plimail.core.designsystem.LocalProfileEntry
 import io.selfhostr.plimail.core.designsystem.LocalShellChrome
+import io.selfhostr.plimail.core.designsystem.ProfileButton
 import io.selfhostr.plimail.core.designsystem.holdsToastAbove
 import io.selfhostr.plimail.core.designsystem.MainTab
 import io.selfhostr.plimail.core.designsystem.MainTabBar
@@ -224,7 +226,13 @@ private fun Header(state: InboxUiState, actions: InboxActions, onContacts: () ->
             SelectionHeader(state, actions)
         } else {
             // One capsule, as in Gmail: the menu, then the search. The name of what is shown goes below, small.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // The user's own button, as on Agenda and Messagerie; the capsule takes the rest of the row.
+            val hasProfile = LocalProfileEntry.current != null
+            ProfileButton(Modifier.padding(start = 4.dp, top = 4.dp))
             SearchCapsule(
+                modifier = Modifier.weight(1f),
+                startPadding = if (hasProfile) 0.dp else 16.dp,
                 prompt = stringResource(R.string.mail_search_prompt),
                 text = "",
                 onTextChange = {},
@@ -243,6 +251,7 @@ private fun Header(state: InboxUiState, actions: InboxActions, onContacts: () ->
                     ) { Icon(Symbols.Group, contentDescription = null, tint = colors.ink, modifier = Modifier.size(24.dp)) }
                 },
             )
+            }
             Text(
                 titleText(state.title),
                 style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),

@@ -50,7 +50,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.selfhostr.plimail.core.designsystem.LocalProfileEntry
 import io.selfhostr.plimail.core.designsystem.LocalShellChrome
+import io.selfhostr.plimail.core.designsystem.ProfileButton
 import io.selfhostr.plimail.core.designsystem.MenuAction
 import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.ThemedMenu
@@ -73,11 +75,6 @@ internal interface ChatListActions {
     fun newGroup() {}
     fun refresh() {}
     fun retry() {}
-    fun setStatus(status: ChatStatus?) {}
-    fun setCalendarDnd(on: Boolean) {}
-    fun setPhoto(uri: String) {}
-    fun removePhoto() {}
-    fun dismissProfileError() {}
 }
 
 @Composable
@@ -102,11 +99,6 @@ internal fun ChatListRoute(
             override fun newGroup() = onNewGroup()
             override fun refresh() = viewModel.refresh()
             override fun retry() = viewModel.retry()
-            override fun setStatus(status: ChatStatus?) = viewModel.setStatus(status)
-            override fun setCalendarDnd(on: Boolean) = viewModel.setCalendarDnd(on)
-            override fun setPhoto(uri: String) = viewModel.setPhoto(uri)
-            override fun removePhoto() = viewModel.removePhoto()
-            override fun dismissProfileError() = viewModel.dismissProfileError()
         },
         onTab,
     )
@@ -115,7 +107,7 @@ internal fun ChatListRoute(
 
 /**
  * Messagerie (iOS `ChatListView`): the teams, then the direct messages, each row with its last message, its time
- * and its unread count. The title, the profile and the compose button sit on the row of the Agenda's title; pull
+ * and its unread count. The profile button, the title and the compose button sit on the row of the Agenda's title; pull
  * down: reload. Without an organisation the
  * screen says so and offers nothing to write.
  */
@@ -253,16 +245,17 @@ private fun ConversationRowView(
 
 /**
  * The row of the title, the Agenda's own (22 sp semibold, the 16 dp margin, 48 dp touch targets and 20 dp icons): the
- * user's avatar, which opens their chat profile, and the compose button, which writes to a person or, for an
+ * user's profile button (shared by the three tabs), and the compose button, which writes to a person or, for an
  * organisation admin, creates a group.
  */
 @Composable
 private fun ListHeader(state: ChatListUiState, actions: ChatListActions) {
     val colors = PlimailTheme.colors
     var menu by remember { mutableStateOf(false) }
-    var profile by remember { mutableStateOf(false) }
     Column(Modifier.statusBarsPadding().background(colors.canvas).padding(top = Space.s2, bottom = Space.s4)) {
-        Row(Modifier.padding(start = Space.s8, end = Space.s2), verticalAlignment = Alignment.CenterVertically) {
+        val hasProfile = LocalProfileEntry.current != null
+        Row(Modifier.padding(start = if (hasProfile) Space.s2 else Space.s8, end = Space.s2), verticalAlignment = Alignment.CenterVertically) {
+            ProfileButton()
             Text(
                 stringResource(R.string.chat_title),
                 modifier = Modifier.weight(1f).heightIn(min = Size.touch).wrapContentHeight(Alignment.CenterVertically).semantics { heading() },
@@ -272,20 +265,6 @@ private fun ListHeader(state: ChatListUiState, actions: ChatListActions) {
                 overflow = TextOverflow.Ellipsis,
             )
             if (!state.noOrg) {
-                val mine = stringResource(R.string.chat_profile_button)
-                Box(
-                    Modifier.size(Size.touch).clickable(role = Role.Button, onClickLabel = mine) { profile = true }
-                        .semantics { contentDescription = mine }.testTag("profileButton"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    ChatAvatar(
-                        "",
-                        size = 30,
-                        glyph = Symbols.Person,
-                        photoPath = state.mine.photo,
-                        status = state.mine.effective,
-                    )
-                }
                 val compose = stringResource(R.string.chat_compose)
                 Box(contentAlignment = Alignment.Center) {
                     Box(
@@ -308,5 +287,4 @@ private fun ListHeader(state: ChatListUiState, actions: ChatListActions) {
             }
         }
     }
-    if (profile) ProfileSheet(state.mine, actions) { profile = false }
 }

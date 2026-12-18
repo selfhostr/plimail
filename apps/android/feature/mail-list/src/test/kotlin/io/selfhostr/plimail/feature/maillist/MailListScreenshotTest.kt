@@ -1,5 +1,23 @@
 package io.selfhostr.plimail.feature.maillist
 
+import org.junit.Assert.assertEquals
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import io.selfhostr.plimail.core.designsystem.LocalProfileEntry
+import io.selfhostr.plimail.core.designsystem.ProfileEntry
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -102,6 +120,37 @@ class MailListScreenshotTest {
     )
 
     private val inbox = InboxUiState(accounts = accounts, rows = rows, endReached = true, title = InboxTitle.Unified)
+
+
+    /** The app's avatar button, drawn without the chat: a round initial on the greys of the contacts list. */
+    private fun profileEntry(onOpen: () -> Unit = {}) = ProfileEntry("Mon profil", onOpen) { size ->
+        Box(Modifier.size(size.dp).clip(CircleShape).background(PlimailTheme.colors.selected), contentAlignment = Alignment.Center) {
+            Text("N", style = TextStyle(fontSize = (size * 0.38f).sp, fontWeight = FontWeight.SemiBold), color = PlimailTheme.colors.ink)
+        }
+    }
+
+    @Test
+    fun inboxHeaderHasTheProfileButton() {
+        shot("inbox_profile") { CompositionLocalProvider(LocalProfileEntry provides profileEntry()) { InboxScreen(inbox, object : InboxActions {}) } }
+    }
+
+    @Test
+    fun theProfileButtonOpensProfilAndInboxHasNoReglagesEntry() {
+        var opened = 0
+        compose.setContent {
+            PlimailTheme { CompositionLocalProvider(LocalProfileEntry provides profileEntry { opened++ }) { InboxScreen(inbox, object : InboxActions {}) } }
+        }
+        compose.onNodeWithTag("profileButton").assertIsDisplayed().assertHasClickAction().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+        assertEquals(1, opened)
+        assertEquals(0, compose.onAllNodesWithText("Réglages").fetchSemanticsNodes().size)
+    }
+
+    /** Réglages moved to Profil: the Boîtes page no longer has a row for it. */
+    @Test
+    fun mailboxesHaveNoReglagesRow() {
+        compose.setContent { PlimailTheme { MailboxesScreen(mailboxesState(), object : MailboxesActions {}) } }
+        assertEquals(0, compose.onAllNodesWithText("Réglages").fetchSemanticsNodes().size)
+    }
 
     @Test
     fun inbox() = shot("inbox") { InboxScreen(inbox, object : InboxActions {}) }

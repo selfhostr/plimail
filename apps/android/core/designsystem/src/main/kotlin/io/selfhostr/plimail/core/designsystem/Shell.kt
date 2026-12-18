@@ -84,6 +84,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
@@ -384,6 +385,7 @@ fun SearchCapsule(
     modifier: Modifier = Modifier,
     menuLabel: String = "Boîtes et dossiers",
     hasMenu: Boolean = true,
+    startPadding: Dp = 16.dp,
     focusRequester: FocusRequester = remember { FocusRequester() },
     onSubmit: () -> Unit = {},
     trailing: (@Composable () -> Unit)? = null,
@@ -391,7 +393,7 @@ fun SearchCapsule(
     val colors = PlimailTheme.colors
     Row(
         modifier
-            .padding(start = 16.dp, end = 16.dp, top = 4.dp)
+            .padding(start = startPadding, end = 16.dp, top = 4.dp)
             .fillMaxWidth()
             .height(48.dp)
             .clip(RoundedCornerShape(24.dp))

@@ -24,6 +24,7 @@ import io.selfhostr.plimail.feature.compose.ComposeMode
 import io.selfhostr.plimail.feature.compose.composeGraph
 import io.selfhostr.plimail.feature.compose.navigateToCompose
 import io.selfhostr.plimail.core.designsystem.LocalAssistantAvailable
+import io.selfhostr.plimail.core.designsystem.LocalProfileEntry
 import io.selfhostr.plimail.core.designsystem.LocalShellChrome
 import io.selfhostr.plimail.core.designsystem.ShellChrome
 import io.selfhostr.plimail.core.designsystem.LocalTasksTab
@@ -35,7 +36,11 @@ import io.selfhostr.plimail.feature.agenda.AgendaDestination
 import io.selfhostr.plimail.feature.agenda.agendaGraph
 import io.selfhostr.plimail.feature.chat.ChatGraph
 import io.selfhostr.plimail.feature.chat.ChatThreadDestination
+import io.selfhostr.plimail.feature.chat.MyProfileViewModel
+import io.selfhostr.plimail.feature.chat.ProfileDestination
 import io.selfhostr.plimail.feature.chat.chatGraph
+import io.selfhostr.plimail.feature.chat.profileGraph
+import io.selfhostr.plimail.feature.chat.rememberProfileEntry
 import io.selfhostr.plimail.feature.contacts.ContactsGraph
 import io.selfhostr.plimail.feature.contacts.contactsGraph
 import io.selfhostr.plimail.feature.login.LoginGraph
@@ -62,6 +67,7 @@ fun PlimailNavHost(
     app: AppViewModel = hiltViewModel(),
     tasksTab: TasksTabViewModel = hiltViewModel(),
     badges: ShellBadgesViewModel = hiltViewModel(),
+    profile: MyProfileViewModel = hiltViewModel(),
 ) {
     val auth by app.auth.collectAsStateWithLifecycle()
     val navController = rememberNavController()
@@ -106,6 +112,14 @@ fun PlimailNavHost(
         if (signedIn) badges.refresh()
         onPauseOrDispose {}
     }
+    // The user's own profile (name, photo, status), shared by the avatar of every tab's header and the Profil screen;
+    // read again at each return to the app, and forgotten at a sign-out.
+    LaunchedEffect(signedIn) { if (!signedIn) profile.reset() }
+    LifecycleResumeEffect(signedIn) {
+        if (signedIn) profile.refresh()
+        onPauseOrDispose {}
+    }
+    val profileEntry = rememberProfileEntry(profile) { navController.navigate(ProfileDestination) { launchSingleTop = true } }
     val onTab: (MainTab) -> Unit = { tab ->
         chrome.scrolledDown = false
         val target: Any? = when (tab) {
@@ -159,6 +173,7 @@ fun PlimailNavHost(
     CompositionLocalProvider(
         LocalShellChrome provides chrome,
         LocalTimeFormat provides timeFormat,
+        LocalProfileEntry provides profileEntry.takeIf { signedIn },
         LocalAssistantAvailable provides assistantReady, LocalTasksTab provides (tasksOn && signedIn)) {
         NavHost(
             navController = navController,
@@ -182,13 +197,19 @@ fun PlimailNavHost(
                 onOpenMessage = { navController.navigateToRead(it.id, it.threadId, it.unified) },
                 onCompose = { navController.navigateToCompose() },
                 onTab = onTab,
-                // As on iOS, Réglages is pushed over Boîtes: back returns there.
-                onSettings = { navController.navigate(SettingsGraph) { launchSingleTop = true } },
             )
             agendaGraph(onTab = onTab)
             tasksGraph(onBack = { navController.popBackStack() })
             contactsGraph(navController, onTab = onTab)
             chatGraph(navController, onTab = onTab)
+            // Réglages and Contacts open from Profil, which the avatar of every tab leads to.
+            profileGraph(
+                navController,
+                viewModel = profile,
+                versionName = BuildConfig.VERSION_NAME,
+                onOpenSettings = { navController.navigate(SettingsGraph) { launchSingleTop = true } },
+                onOpenContacts = { onTab(MainTab.Contacts) },
+            )
             settingsGraph(
                 navController,
                 onScanQr = { navController.navigate(QrScanDestination) },

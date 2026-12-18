@@ -72,3 +72,23 @@ fun NavGraphBuilder.chatGraph(navController: NavController, onTab: (MainTab) -> 
         }
     }
 }
+
+/** Profil: the user's photo, name and status, then Réglages and Contacts. Opened from the avatar of any tab's header. */
+@Serializable
+data object ProfileDestination
+
+/**
+ * The Profil screen, pushed over whatever tab it was opened from. [viewModel] is the app's one [MyProfileViewModel],
+ * which the header buttons read too; Réglages and Contacts are the app's screens ([versionName]: the app's).
+ */
+fun NavGraphBuilder.profileGraph(
+    navController: NavController,
+    viewModel: MyProfileViewModel,
+    versionName: String,
+    onOpenSettings: () -> Unit,
+    onOpenContacts: () -> Unit,
+) {
+    composable<ProfileDestination> {
+        ProfileRoute(viewModel, versionName, onBack = { navController.popBackStack() }, onOpenSettings = onOpenSettings, onOpenContacts = onOpenContacts)
+    }
+}

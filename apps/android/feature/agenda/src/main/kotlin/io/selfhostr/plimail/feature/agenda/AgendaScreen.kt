@@ -95,7 +95,9 @@ import io.selfhostr.plimail.core.designsystem.FootNote
 import io.selfhostr.plimail.core.designsystem.MainTab
 import io.selfhostr.plimail.core.designsystem.MainTabBar
 import io.selfhostr.plimail.core.designsystem.FloatingButton
+import io.selfhostr.plimail.core.designsystem.LocalProfileEntry
 import io.selfhostr.plimail.core.designsystem.LocalShellChrome
+import io.selfhostr.plimail.core.designsystem.ProfileButton
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Space
 import io.selfhostr.plimail.core.designsystem.MenuAction
@@ -403,7 +405,10 @@ private fun Header(state: AgendaUiState, actions: AgendaActions) {
         modifier = Modifier.padding(top = Space.s2, bottom = Space.s4),
         verticalArrangement = Arrangement.spacedBy(Space.s4),
     ) {
-        Row(Modifier.padding(start = Space.s8, end = Space.s2), verticalAlignment = Alignment.CenterVertically) {
+        // The user's own button leads the row of the title, which then starts right after it.
+        val hasProfile = LocalProfileEntry.current != null
+        Row(Modifier.padding(start = if (hasProfile) Space.s2 else Space.s8, end = Space.s2), verticalAlignment = Alignment.CenterVertically) {
+            ProfileButton()
             Text(
                 title,
                 modifier = Modifier.weight(1f).heightIn(min = Size.touch).wrapContentHeight(Alignment.CenterVertically).semantics { heading() },

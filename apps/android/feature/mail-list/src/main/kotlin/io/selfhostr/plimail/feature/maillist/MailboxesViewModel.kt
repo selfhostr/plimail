@@ -119,7 +119,6 @@ interface MailboxesActions {
 
     fun toggleHidden(accountId: String) {}
     fun retry() {}
-    fun settings() {}
     fun askMarkAllRead(accountId: String, folder: FolderItem) {}
     fun confirmMarkAllRead() {}
     fun dismissMarkAllRead() {}

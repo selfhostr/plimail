@@ -99,7 +99,6 @@
     <string name="mailboxes_title">Boîtes</string>
     <string name="mailboxes_close">Fermer</string>
     <string name="mailboxes_labels">Étiquettes</string>
-    <string name="mailboxes_settings">Réglages</string>
     <string name="mailboxes_error">Erreur de connexion</string>
     <string name="mailboxes_hidden">Dossiers masqués (%1$d)</string>
     <string name="mailboxes_hide_hidden">Masquer les dossiers masqués</string>

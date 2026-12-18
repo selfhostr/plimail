@@ -40,7 +40,7 @@ class ChatScreenshotTest {
     val compose = createComposeRule()
 
     /** Pictures drawn on the spot: a gradient by path, the word GIF on those of a GIF, so a shot shows where each one sits. */
-    private object FakeMedia : ChatMedia {
+    internal object FakeMedia : ChatMedia {
         private fun drawn(seed: String, w: Int, h: Int, label: String?): ChatPicture {
             val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
@@ -87,7 +87,6 @@ class ChatScreenshotTest {
         unreadTotal = 4,
         presence = mapOf(LEA to ChatStatus.Online, OMAR to ChatStatus.Dnd),
         photos = mapOf(LEA to "/api/chat/photos/$LEA?v=1"),
-        mine = MyChat(userId = ME, effective = ChatStatus.Online, photo = null),
         rows = listOf(
             ConversationRow(conv("t1", "team", "général", unread = 3), "Omar : On déjeune à midi ?"),
             ConversationRow(conv("t2", "team", "support"), "Léa : Ticket 4521 clos"),
@@ -190,13 +189,6 @@ class ChatScreenshotTest {
             ),
             object : NewGroupActions {},
         )
-    }
-
-    @Test
-    fun profile() = shot("profile") {
-        androidx.compose.material3.Surface(color = io.selfhostr.plimail.core.designsystem.PlimailTheme.colors.surfaceRaised) {
-            ProfilePanel(MyChat(userId = ME, chosen = ChatStatus.Away, effective = ChatStatus.Away, calendarDnd = true, photo = "/api/chat/photos/$ME?v=3"), object : ChatListActions {})
-        }
     }
 
     @Test

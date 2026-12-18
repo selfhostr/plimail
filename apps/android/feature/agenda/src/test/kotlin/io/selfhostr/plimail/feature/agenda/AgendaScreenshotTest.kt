@@ -1,5 +1,22 @@
 package io.selfhostr.plimail.feature.agenda
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertIsDisplayed
+import io.selfhostr.plimail.core.designsystem.LocalProfileEntry
+import io.selfhostr.plimail.core.designsystem.ProfileEntry
+import androidx.compose.foundation.background
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -80,6 +97,27 @@ class AgendaScreenshotTest {
 
     @Test
     fun noCalendarsIsScrollable() = screen("no_calendars", base.copy(calendars = emptyList(), events = emptyList()))
+
+
+    /** The app's avatar button, drawn without the chat: a round initial on the greys of the contacts list. */
+    private fun profileEntry(onOpen: () -> Unit = {}) = ProfileEntry("Mon profil", onOpen) { size ->
+        Box(Modifier.size(size.dp).clip(CircleShape).background(PlimailTheme.colors.selected), contentAlignment = Alignment.Center) {
+            Text("N", style = TextStyle(fontSize = (size * 0.38f).sp, fontWeight = FontWeight.SemiBold), color = PlimailTheme.colors.ink)
+        }
+    }
+
+    @Test
+    fun headerHasTheProfileButton() {
+        shot("profile_header") { CompositionLocalProvider(LocalProfileEntry provides profileEntry()) { AgendaScreen(withBell, actions) } }
+    }
+
+    @Test
+    fun theProfileButtonLeadsTheTitleRowAndOpensProfil() {
+        var opened = 0
+        compose.setContent { PlimailTheme { CompositionLocalProvider(LocalProfileEntry provides profileEntry { opened++ }) { AgendaScreen(withBell, actions) } } }
+        compose.onNodeWithTag("profileButton").assertIsDisplayed().assertHasClickAction().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+        assertEquals(1, opened)
+    }
 
     @Test
     fun headerButtonsAreReachable() {

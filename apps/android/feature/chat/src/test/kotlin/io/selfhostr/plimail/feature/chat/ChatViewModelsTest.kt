@@ -23,9 +23,8 @@ class ChatListViewModelTest {
     private val mock = MockServer(token = "plmd_t")
     private val routes = Routes(mock.server)
     private val repository = ChatRepository(mock.api<ChatApi>())
-    private val files = FakeFiles()
 
-    private fun listVm() = ChatListViewModel(repository, strings, files, NoMedia)
+    private fun listVm() = ChatListViewModel(repository, strings, NoMedia)
 
     @AfterEach
     fun close() = mock.close()
@@ -124,94 +123,6 @@ class ChatListViewModelTest {
         assertTrue(after.photos.isEmpty())
         assertEquals(1, after.rows.size)
         assertNull(after.error)
-    }
-
-    private fun settings(status: String?, calendarDnd: Boolean, effective: String) =
-        """{"status":${status?.let { "\"$it\"" } ?: "null"},"calendarDnd":$calendarDnd,"effective":{"userId":"$ME","status":"$effective","source":"manual"}}"""
-
-    @Test
-    fun `my status and the calendar switch are read, then changed with only what changed in the body`() = runTest {
-        routes.on("GET /api/chat/me", 200, ME_IN_ORG)
-        routes.on("GET /api/chat/conversations", 200, conversations())
-        routes.on("GET /api/chat/presence/settings", 200, settings(null, true, "online"))
-        routes.on("PATCH /api/chat/presence/settings", 200, settings("dnd", true, "dnd"))
-        val vm = listVm()
-        vm.sync()
-        val s = vm.state.until { it.mine.userId == ME }
-        assertNull(s.mine.chosen)
-        assertEquals(ChatStatus.Online, s.mine.effective)
-        assertTrue(s.mine.calendarDnd)
-
-        vm.setStatus(ChatStatus.Dnd)
-        val changed = vm.state.until { !it.mine.busy && it.mine.chosen == ChatStatus.Dnd }
-        assertEquals(ChatStatus.Dnd, changed.mine.effective)
-        assertEquals("""{"status":"dnd"}""", routes.calls("PATCH /api/chat/presence/settings").single().body.readUtf8())
-
-        routes.reset("PATCH /api/chat/presence/settings")
-        routes.on("PATCH /api/chat/presence/settings", 200, settings(null, true, "online"))
-        vm.setStatus(null)
-        vm.state.until { !it.mine.busy && it.mine.chosen == null }
-        // Automatique is `null` on the wire, which is not the same as leaving the key out.
-        assertEquals("""{"status":null}""", routes.calls("PATCH /api/chat/presence/settings").last().body.readUtf8())
-
-        routes.reset("PATCH /api/chat/presence/settings")
-        routes.on("PATCH /api/chat/presence/settings", 200, settings(null, false, "online"))
-        vm.setCalendarDnd(false)
-        val off = vm.state.until { !it.mine.busy && !it.mine.calendarDnd }
-        assertFalse(off.mine.calendarDnd)
-        assertEquals("""{"calendarDnd":false}""", routes.calls("PATCH /api/chat/presence/settings").last().body.readUtf8())
-    }
-
-    @Test
-    fun `a status that could not be saved goes back and says so`() = runTest {
-        routes.on("GET /api/chat/me", 200, ME_IN_ORG)
-        routes.on("GET /api/chat/conversations", 200, conversations())
-        routes.on("GET /api/chat/presence/settings", 200, settings("away", true, "away"))
-        routes.on("PATCH /api/chat/presence/settings", 500, """{"error":"boom"}""")
-        val vm = listVm()
-        vm.sync()
-        vm.state.until { it.mine.chosen == ChatStatus.Away }
-        vm.setStatus(ChatStatus.Offline)
-        val s = vm.state.until { !it.mine.busy && it.mine.error != null }
-        assertEquals(ChatStatus.Away, s.mine.chosen)
-        assertEquals(ChatError.Profile, s.mine.error)
-    }
-
-    @Test
-    fun `the profile photo is sent as a JPEG, shown in the chat, and can be removed`() = runTest {
-        routes.on("GET /api/chat/me", 200, ME_IN_ORG)
-        routes.on("GET /api/chat/conversations", 200, conversations())
-        routes.on("PUT /api/chat/profile/photo", 200, """{"profile":{"userId":"$ME","photoUrl":"/api/chat/photos/$ME?v=7"}}""")
-        routes.on("DELETE /api/chat/profile/photo", 200, """{"ok":true}""")
-        val vm = listVm()
-        vm.sync()
-        vm.state.until { it.mine.userId == ME }
-        vm.setPhoto("content://photo/1")
-        val s = vm.state.until { !it.mine.busy && it.mine.photo != null }
-        assertEquals("/api/chat/photos/$ME?v=7", s.mine.photo)
-        assertEquals(listOf("content://photo/1"), files.photoCalls)
-        val put = routes.calls("PUT /api/chat/profile/photo").single()
-        assertEquals("image/jpeg", put.getHeader("Content-Type"))
-        assertEquals(listOf<Byte>(1, 2, 3), put.body.readByteArray().toList())
-
-        vm.removePhoto()
-        val gone = vm.state.until { !it.mine.busy && it.mine.photo == null }
-        assertTrue(gone.photos.isEmpty())
-        assertEquals(1, routes.calls("DELETE /api/chat/profile/photo").size)
-    }
-
-    @Test
-    fun `a photo the server refuses says so and keeps the old one`() = runTest {
-        routes.on("GET /api/chat/me", 200, ME_IN_ORG)
-        routes.on("GET /api/chat/conversations", 200, conversations())
-        routes.on("PUT /api/chat/profile/photo", 413, """{"error":"The photo may be at most 5 MB","maxBytes":5242880}""")
-        val vm = listVm()
-        vm.sync()
-        vm.state.until { it.mine.userId == ME }
-        vm.setPhoto("content://photo/2")
-        val s = vm.state.until { !it.mine.busy && it.mine.error != null }
-        assertEquals(ChatError.TooLarge, s.mine.error)
-        assertNull(s.mine.photo)
     }
 
     @Test

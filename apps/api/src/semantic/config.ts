@@ -13,8 +13,8 @@ export type SemanticConfig = {
   batch: number;
   /** Pause between two rounds. */
   paceMs: number;
-  /** Threads of the WASM runtime. */
-  threads: number;
+  /** Threads of the WASM runtime: always 1, the indexer must stay a light background task. */
+  threads: 1;
   /** Tokens of a message text (longer is cut). */
   maxTokens: number;
   /** Most vectors one search scores. */
@@ -44,7 +44,7 @@ export function semanticConfig(env: Record<string, string | undefined>): Semanti
     model: SEMANTIC_MODEL,
     batch: whole(env.PLIMAIL_SEMANTIC_BATCH, 1, 32, 4),
     paceMs: whole(env.PLIMAIL_SEMANTIC_PACE_MS, 0, 60_000, 250),
-    threads: whole(env.PLIMAIL_SEMANTIC_THREADS, 1, 8, 1),
+    threads: 1,
     maxTokens: whole(env.PLIMAIL_SEMANTIC_MAX_TOKENS, 64, 512, 256),
     scanCap: whole(env.PLIMAIL_SEMANTIC_SCAN_CAP, 1000, 1_000_000, 100_000),
     minScore: env.PLIMAIL_SEMANTIC_MIN_SCORE?.trim() && score > 0 && score < 1 ? score : 0.83,

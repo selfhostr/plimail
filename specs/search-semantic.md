@@ -47,6 +47,11 @@ stopped; changing the model name re-embeds (rows of another model are ignored, t
 every 10 minutes: `semantic index: filled/total`. `PLIMAIL_SEMANTIC=0` turns everything off (no worker, no
 model load, search is full-text only).
 
+Low priority: the model runs on exactly 1 thread (not configurable), one mail at a time with a pause
+(`PLIMAIL_SEMANTIC_PACE_MS`) between two. The worker waits while the user acted in the last 8 s (the body
+indexer's signal) or a sync of the account runs, and starts an account only once its body indexing is `done`
+(an account whose body indexer is off or poll-only is embedded at once, from subject and snippet).
+
 ## Storage
 
 Plimail's Postgres is `postgres:16` (docker-compose.example.yml, lab, CI), which has NO pgvector, and the

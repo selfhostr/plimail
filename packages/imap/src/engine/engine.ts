@@ -56,6 +56,7 @@ import {
 } from '../actions/index.ts';
 import { type ActionLogger, fetchIdentities, groupBy, hasCapability, KeyedMutex } from '../actions/types.ts';
 import {
+  BODY_INDEX_QUIET_MS,
   BodyIndexer,
   type BodyIndexProgress,
   type BodyIndexTuning,
@@ -1639,6 +1640,19 @@ export class ImapMailEngine implements MailEngine {
    */
   bodyIndexProgress(accountId: string): BodyIndexProgress | undefined {
     return this.bodyIndexer?.progress(accountId);
+  }
+
+  /**
+   * Whether background work that is not the mail's own (the semantic indexer) should wait: the user acted in
+   * the last BODY_INDEX_QUIET_MS (all accounts) or a sync or reindex of `accountId` runs. Same signals as the
+   * body indexer's gate.
+   */
+  backgroundBusy(accountId: string): boolean {
+    return (
+      Date.now() - this.bodies.lastUserActivity() < BODY_INDEX_QUIET_MS ||
+      (this.syncing.get(accountId) ?? 0) > 0 ||
+      this.reindexes.has(accountId)
+    );
   }
 
   private kickSnippets(accountId: string): void {

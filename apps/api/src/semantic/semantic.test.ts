@@ -293,6 +293,56 @@ describe('indexer', () => {
     expect(fake.calls.every((c) => c.kind === 'passage')).toBe(true);
   });
 
+  it('computes nothing for an account until its body indexing is done, except where the body indexer is off', async () => {
+    t = await createTestDb();
+    const w = await world();
+    const poll = await world('poll');
+    await mail(w, 'Facture', 'facture', 1);
+    await mail(poll, 'Devis', null, 1);
+    let done = false;
+    const fake = new FakeEmbedder();
+    const s = service(fake, {
+      bodyIndexDone: () => done,
+      bodyIndexOff: (id) => id === poll.accountId,
+    });
+    expect(await s.runBatch()).toBe(1);
+    expect(fake.calls.map((c) => c.text.split('\n')[0])).toEqual(['Devis']);
+    expect(await s.runBatch()).toBe(0);
+    expect(s.progress(w.accountId)?.state).toBe('paused');
+    done = true;
+    expect(await s.runBatch()).toBe(1);
+    expect(fake.calls).toHaveLength(2);
+  });
+
+  it('waits while the user is active or a sync runs', async () => {
+    t = await createTestDb();
+    const w = await world();
+    await mail(w, 'Facture', 'facture', 1);
+    let busy = true;
+    const fake = new FakeEmbedder();
+    const s = service(fake, { busy: () => busy });
+    expect(await s.runBatch()).toBe(0);
+    expect(fake.calls).toHaveLength(0);
+    expect(await stored()).toBe(0);
+    busy = false;
+    expect(await s.runBatch()).toBe(1);
+  });
+
+  it('pauses between two mails of a round, and runs the model on one thread whatever the environment says', async () => {
+    t = await createTestDb();
+    const w = await world();
+    for (let i = 0; i < 3; i++) await mail(w, `Facture ${i}`, 'facture', i + 1);
+    const sleeps: number[] = [];
+    const s = service(
+      new FakeEmbedder(),
+      { sleep: async (ms) => void sleeps.push(ms) },
+      cfg({ batch: 3, paceMs: 250 }),
+    );
+    expect(await s.runBatch()).toBe(3);
+    expect(sleeps).toEqual([250, 250]);
+    expect(semanticConfig({ PLIMAIL_SEMANTIC_THREADS: '4' }).threads).toBe(1);
+  });
+
   it('counts per account for the health detail, and drops the vectors of another model', async () => {
     t = await createTestDb();
     const w = await world();

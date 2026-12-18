@@ -384,6 +384,10 @@ const semantic = createSemantic({
   db,
   log,
   env: process.env,
+  // finished body indexing is the signal to start an account; the user's activity and a running sync pause it
+  bodyIndexDone: (accountId) =>
+    (engine as Pick<EngineExtras, 'bodyIndexProgress'>).bodyIndexProgress?.(accountId)?.state === 'done',
+  busy: (accountId) => (engine as Pick<EngineExtras, 'backgroundBusy'>).backgroundBusy?.(accountId) === true,
   // no body indexer at all, or a poll-only account it leaves out: embed from the subject and the snippet
   bodyIndexOff: (accountId) =>
     ['0', 'false', 'off', 'no'].includes(bodyIndexEnv ?? '') ||

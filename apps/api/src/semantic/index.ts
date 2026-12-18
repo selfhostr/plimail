@@ -13,6 +13,8 @@ export function createSemantic(o: {
   env: Record<string, string | undefined>;
   /** True for an account whose bodies the body indexer will not fill: its messages are embedded from the snippet. */
   bodyIndexOff: (accountId: string) => boolean;
+  bodyIndexDone: (accountId: string) => boolean;
+  busy: (accountId: string) => boolean;
 }): SemanticService {
   const cfg = semanticConfig(o.env);
   return new SemanticService({
@@ -22,5 +24,7 @@ export function createSemantic(o: {
     // each service has its own model; the file check and the runtime start happen at the first use
     load: async () => new OnnxEmbedder(cfg),
     bodyIndexOff: o.bodyIndexOff,
+    bodyIndexDone: o.bodyIndexDone,
+    busy: o.busy,
   });
 }

@@ -17,6 +17,8 @@ export type EmbedderLoader = () => Promise<Embedder>;
 /** Wait after a failure to load the model or to embed, and between two looks at an empty queue. */
 export const RETRY_MS = 5 * 60 * 1000;
 export const IDLE_POLL_MS = 2 * 60 * 1000;
+/** How often a paused indexer looks again. */
+export const PAUSE_POLL_MS = 10 * 1000;
 export const LOG_EVERY_MS = 10 * 60 * 1000;
 /** A hit scoring this much under the best one is left out. */
 export const RELATIVE_MARGIN = 0.06;
@@ -55,8 +57,12 @@ export type SemanticDeps = {
   cfg: SemanticConfig;
   /** Absent: no way to get a model, the feature reports `unavailable`. */
   load?: EmbedderLoader;
-  /** Accounts whose body indexer is off: their messages are embedded from subject and snippet. */
+  /** Accounts whose body indexer is off (or poll-only): their messages are embedded from subject and snippet. */
   bodyIndexOff?: (accountId: string) => boolean;
+  /** Whether the account's body indexing is finished: no vector is computed for it before. Default: yes. */
+  bodyIndexDone?: (accountId: string) => boolean;
+  /** The user acted a moment ago, or a sync of the account runs: the indexer waits. Default: no. */
+  busy?: (accountId: string) => boolean;
   now?: () => number;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 };
@@ -221,7 +227,10 @@ export class SemanticService {
         await sleep(RETRY_MS, signal);
         continue;
       }
-      await sleep(done === 0 ? IDLE_POLL_MS : this.deps.cfg.paceMs, signal);
+      await sleep(
+        done > 0 ? this.deps.cfg.paceMs : this.state === 'paused' ? PAUSE_POLL_MS : IDLE_POLL_MS,
+        signal,
+      );
     }
   }
 
@@ -243,7 +252,15 @@ export class SemanticService {
       return 0;
     }
     await this.refreshCounts();
-    const rows = await this.candidates(cfg.batch);
+    // Low priority: not while the user acts or a sync runs, and not for an account whose bodies are still
+    // being indexed (its messages would be embedded from their snippet, then never again).
+    this.waiting = new Set(this.accountIds.filter((id) => !this.isReady(id)));
+    const ready = this.accountIds.filter((id) => !this.waiting.has(id));
+    if (ready.length === 0) {
+      this.state = this.accountIds.length > 0 ? 'paused' : 'idle';
+      return 0;
+    }
+    const rows = await this.candidates(cfg.batch, ready);
     if (rows.length === 0) {
       this.cursor = null;
       this.state = 'idle';
@@ -252,7 +269,14 @@ export class SemanticService {
     this.state = 'running';
     const last = rows[rows.length - 1]!;
     this.cursor = { date: last.date === null ? null : new Date(last.date).toISOString(), id: last.id };
-    const vectors = await model.embed(rows.map(passageText), 'passage');
+    const sleep = this.deps.sleep ?? abortableSleep;
+    const vectors: Float32Array[] = [];
+    for (const [i, r] of rows.entries()) {
+      // one mail at a time with a pause between two: the model never runs in a tight loop
+      if (i > 0 && cfg.paceMs > 0)
+        await sleep(cfg.paceMs, this.abort?.signal ?? new AbortController().signal);
+      vectors.push(...(await model.embed([passageText(r)], 'passage')));
+    }
     const values = rows.map(
       (r, i) =>
         sql`(${r.id}, ${r.account_id}, ${cfg.model}, ${vectors[i]!.length}, ${encodeVector(vectors[i]!)})`,
@@ -276,8 +300,16 @@ export class SemanticService {
   }
 
   private bodyOffAccounts: string[] = [];
+  private accountIds: string[] = [];
+  private waiting = new Set<string>();
 
-  private async candidates(limit: number): Promise<Candidate[]> {
+  private isReady(id: string): boolean {
+    const { bodyIndexDone, busy, bodyIndexOff } = this.deps;
+    if (busy?.(id)) return false;
+    return bodyIndexOff?.(id) === true || (bodyIndexDone?.(id) ?? true);
+  }
+
+  private async candidates(limit: number, accounts: string[]): Promise<Candidate[]> {
     const { db, cfg } = this.deps;
     const after = this.cursor
       ? this.cursor.date === null
@@ -290,6 +322,7 @@ export class SemanticService {
         CASE WHEN m.body_text IS NULL THEN left(m.body_html, ${BODY_CHARS * 4}) END AS html
       FROM messages m JOIN email_accounts a ON a.id = m.account_id
       WHERE a.enabled = true AND m.is_deleted = false AND ${this.eligible()}
+        AND m.account_id = ANY(${accounts}::uuid[])
         AND NOT EXISTS (SELECT 1 FROM message_embeddings e WHERE e.message_id = m.id AND e.model = ${cfg.model})
         ${after}
       ORDER BY m.date DESC NULLS LAST, m.id LIMIT ${limit}`.execute(db);
@@ -302,6 +335,7 @@ export class SemanticService {
     if (!force && now - this.countsAt < COUNTS_EVERY_MS && this.counts.size > 0) return;
     this.countsAt = now;
     const accounts = await db.selectFrom('email_accounts').select('id').where('enabled', '=', true).execute();
+    this.accountIds = accounts.map((a) => String(a.id));
     this.bodyOffAccounts = this.deps.bodyIndexOff
       ? accounts.map((a) => String(a.id)).filter(this.deps.bodyIndexOff)
       : [];
@@ -335,7 +369,11 @@ export class SemanticService {
     const c = this.counts.get(accountId) ?? { filled: 0, total: 0 };
     if (this.failure) return { state: 'unavailable', ...c };
     const state: SemanticState =
-      c.filled >= c.total ? 'done' : this.state === 'paused' ? 'paused' : 'running';
+      c.filled >= c.total && !this.waiting.has(accountId)
+        ? 'done'
+        : this.state === 'paused' || this.waiting.has(accountId)
+          ? 'paused'
+          : 'running';
     return { state, ...c };
   }
 

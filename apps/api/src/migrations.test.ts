@@ -688,6 +688,7 @@ describe('applying to a database in each state', () => {
       'chat_org_members',
       'chat_orgs',
       'chat_presence_settings',
+      'chat_profile_details',
       'chat_profile_photos',
       'chat_reactions',
       'chat_webhooks',
@@ -1252,5 +1253,33 @@ describe('0078_chat_v21', () => {
     expect((await q('SELECT count(*)::int AS n FROM chat_message_edits')).rows[0]?.n).toBe(1);
     await q('DELETE FROM chat_messages WHERE id = $1', [msg]);
     expect((await q('SELECT count(*)::int AS n FROM chat_message_edits')).rows[0]?.n).toBe(0);
+  });
+});
+
+describe('0079_chat_profile_custom', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('keeps the profile details of an organisation member only, and drops them when they leave', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const ann = (await q("INSERT INTO users (username) VALUES ('ann') RETURNING id")).rows[0]?.id;
+    const bob = (await q("INSERT INTO users (username) VALUES ('bob') RETURNING id")).rows[0]?.id;
+    const org = (await q("INSERT INTO chat_orgs (name) VALUES ('A') RETURNING id")).rows[0]?.id;
+    await q('INSERT INTO chat_org_members (org_id, user_id) VALUES ($1, $2)', [org, ann]);
+    const details = (user: unknown, title: string | null = 'Manager') =>
+      q(
+        "INSERT INTO chat_profile_details (user_id, status_text, status_emoji, job_title) VALUES ($1, 'Away', '🏖️', $2)",
+        [user, title],
+      );
+    await expect(details(bob)).rejects.toThrow();
+    await expect(details(ann, '')).rejects.toThrow();
+    await expect(details(ann, 'x'.repeat(1001))).rejects.toThrow();
+    await details(ann);
+    await expect(details(ann)).rejects.toThrow();
+    await applyMigrations(t.db);
+    expect((await q('SELECT count(*)::int AS n FROM chat_profile_details')).rows[0]?.n).toBe(1);
+    await q('DELETE FROM chat_org_members WHERE user_id = $1', [ann]);
+    expect((await q('SELECT count(*)::int AS n FROM chat_profile_details')).rows[0]?.n).toBe(0);
   });
 });

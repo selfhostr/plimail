@@ -499,6 +499,8 @@ final class AppModel {
             return nil
         case is CancellationError:
             return nil
+        case let refusal as ChatAPIError:
+            return refusal.text
         default:
             return String(localized: "Le serveur a refusé la demande.")
         }

@@ -14,13 +14,25 @@ final class ChatLinkCenter {
 
 // MARK: Reactions
 
-/// What a long press on a message offers: six common emoji, "+" for a grid of more, and to copy the text. The server
-/// has no editing or deleting of a message (specs/api/chat.md), so there is none here.
+/// What a long press on a message offers: six common emoji, "+" for a grid of more, to copy the text and, on one's own
+/// message, to edit or delete it (v2.1: the author only, never a webhook's message).
 struct ChatMessageActions: View {
     let message: ChatMessage
+    /// The user wrote it: it can be edited and deleted.
+    var isMine = false
     let react: (String) -> Void
+    var edit: () -> Void = {}
+    var delete: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @State private var more = false
+    @State private var confirmingDelete = false
+
+    /// The sheet's height: the emoji row, then a row for each thing the message can do.
+    static func height(for message: ChatMessage, isMine: Bool) -> CGFloat {
+        var rows = message.text.isEmpty ? 0 : 1
+        if isMine { rows += (message.text.isEmpty && message.attachments.isEmpty ? 0 : 1) + 1 }
+        return 154 + CGFloat(rows) * 54
+    }
 
     static let common = ["👍", "❤️", "😂", "😮", "😢", "🎉"]
 
@@ -91,9 +103,68 @@ struct ChatMessageActions: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("chatCopyText")
                 }
+                if isMine, confirmingDelete {
+                    RowDivider()
+                    VStack(spacing: 0) {
+                        Text("Supprimer ce message pour tout le monde ?")
+                            .plimailFont(15).foregroundStyle(Color.ink2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 20).padding(.top, 12)
+                        HStack(spacing: 12) {
+                            Button { confirmingDelete = false } label: {
+                                Text("Annuler").plimailFont(16, weight: .medium).foregroundStyle(Color.ink)
+                                    .frame(maxWidth: .infinity, minHeight: 46)
+                                    .background(Color.surface2, in: RoundedRectangle(cornerRadius: 12))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("chatDeleteCancel")
+                            Button {
+                                delete()
+                                dismiss()
+                            } label: {
+                                Text("Supprimer").plimailFont(16, weight: .semibold).foregroundStyle(Color.canvas)
+                                    .frame(maxWidth: .infinity, minHeight: 46)
+                                    .background(Color.warningInk, in: RoundedRectangle(cornerRadius: 12))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("chatDeleteConfirm")
+                        }
+                        .padding(.horizontal, 20).padding(.vertical, 12)
+                    }
+                } else if isMine {
+                    if !message.text.isEmpty || !message.attachments.isEmpty {
+                        RowDivider()
+                        actionRow("Modifier", symbol: "pencil", identifier: "chatEditMessage") {
+                            edit()
+                            dismiss()
+                        }
+                    }
+                    RowDivider()
+                    actionRow("Supprimer", symbol: "trash", identifier: "chatDeleteMessage", destructive: true) {
+                        withAnimation { confirmingDelete = true }
+                    }
+                }
             }
         }
         .background(Color.canvas.ignoresSafeArea())
+    }
+
+    private func actionRow(
+        _ title: LocalizedStringKey, symbol: String, identifier: String, destructive: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).plimailFont(17).foregroundStyle(destructive ? Color.warningInk : Color.ink2).frame(width: 24)
+                Text(title).plimailFont(16).foregroundStyle(destructive ? Color.warningInk : Color.ink)
+                Spacer()
+            }
+            .padding(.horizontal, 20)
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
     }
 
     private func mine(_ emoji: String) -> Bool { message.reactions.first { $0.emoji == emoji }?.me == true }
@@ -202,8 +273,8 @@ struct ChatGifSheet: View {
 
 // MARK: New group
 
-/// A group: a name and people of the organisation chosen with a search, shown as chips. Only an organisation admin
-/// can create one (the server answers `chat_admin_required` to anyone else), so the button is for them alone.
+/// A group: a name and people of the organisation chosen with a search, shown as chips. Any member may create one (and
+/// manages it afterwards, as an organisation admin does); the creator is always in it.
 struct ChatNewGroupSheet: View {
     let created: (ChatConversation) -> Void
     @Environment(MailStore.self) private var store
@@ -347,14 +418,198 @@ struct ChatNewGroupSheet: View {
         do {
             created(try await chat.createGroup(name: title, members: chosen))
         } catch {
-            if case PlimailError.rejected(let code, _) = error, code == "status409" {
-                store.show(String(localized: "Un groupe porte déjà ce nom."), isError: true)
-            } else if case PlimailError.rejected(let code, _) = error, code == "status403" {
-                store.show(String(localized: "Seul un administrateur de l'organisation peut créer un groupe."), isError: true)
-            } else if let message = model.failure(error) {
-                store.show(message, isError: true)
-            }
+            // `ChatAPIError` says why in French (`chat_team_exists`...); `model.failure` reads it.
+            if let message = model.failure(error) { store.show(message, isError: true) }
         }
+    }
+}
+
+// MARK: Managing a group
+
+/// A group's name and people, for its creator or an organisation admin (the server refuses anyone else with
+/// `chat_team_manager_required`): rename it, add or remove people, delete it with its messages.
+struct ChatGroupSheet: View {
+    let conversation: ChatConversation
+    let deleted: () -> Void
+    @Environment(MailStore.self) private var store
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var query = ""
+    @State private var chosen: Set<String> = []
+    @State private var original: Set<String> = []
+    @State private var loaded = false
+    @State private var saving = false
+    @State private var confirmingDelete = false
+    @State private var failure: String?
+
+    private var chat: ChatStore { store.chat }
+    private var title: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var changed: Bool { title != conversation.name || chosen != original }
+    private var canSave: Bool { loaded && !title.isEmpty && changed && !saving }
+
+    var body: some View {
+        let people = chat.others.filter {
+            query.isEmpty || $0.name.localizedStandardContains(query) || $0.username.localizedStandardContains(query)
+        }
+        VStack(spacing: 0) {
+            HStack {
+                Button("Annuler") { dismiss() }
+                    .plimailFont(15)
+                    .foregroundStyle(Color.info)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("chatGroupManageCancel")
+                Spacer()
+                Text("Le groupe").plimailFont(18, weight: .semibold).foregroundStyle(Color.ink)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button {
+                    Task { await save() }
+                } label: {
+                    if saving { ProgressView().tint(Color.ink2) } else { Text("Enregistrer").plimailFont(15, weight: .semibold) }
+                }
+                .foregroundStyle(canSave ? Color.info : Color.ink3)
+                .frame(minHeight: 44)
+                .disabled(!canSave)
+                .accessibilityIdentifier("chatGroupSave")
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            TextField("", text: $name, prompt: Text("Nom du groupe").foregroundStyle(Color.ink2))
+                .plimailFont(16)
+                .foregroundStyle(Color.ink)
+                .submitLabel(.done)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .background(Color.surface2, in: RoundedRectangle(cornerRadius: 12))
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .accessibilityIdentifier("chatGroupRename")
+            if let failure { ErrorText(message: failure).padding(.horizontal, 16).padding(.top, 6) }
+            SearchField(text: $query, prompt: String(localized: "Rechercher une personne"), identifier: "chatGroupManageSearch")
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+            List {
+                ForEach(people) { person in
+                    let on = chosen.contains(person.id)
+                    Button {
+                        if on { chosen.remove(person.id) } else { chosen.insert(person.id) }
+                    } label: {
+                        HStack(spacing: 12) {
+                            ChatPerson(initial: person.initial, userId: person.id, fallbackOnline: person.online)
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(person.name).plimailFont(16).foregroundStyle(Color.ink).lineLimit(1)
+                                if let title = chat.jobTitle(of: person.id) ?? (person.name != person.username ? person.username : nil) {
+                                    Text(title).plimailFont(13).foregroundStyle(Color.ink2).lineLimit(1)
+                                }
+                            }
+                            Spacer()
+                            Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                                .plimailFont(22)
+                                .foregroundStyle(on ? Color.ink : Color.ink3)
+                        }
+                        .padding(.horizontal, 20)
+                        .frame(minHeight: 60)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                    .accessibilityIdentifier("manage-\(person.username)")
+                    .listRowStyle()
+                }
+                Button { confirmingDelete = true } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "trash").plimailFont(17).foregroundStyle(Color.warningInk).frame(width: 24)
+                        Text("Supprimer le groupe").plimailFont(16).foregroundStyle(Color.warningInk)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 20)
+                    .frame(minHeight: 56)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("chatGroupDelete")
+                .listRowStyle()
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .overlay { if !loaded { ProgressView().tint(Color.ink2) } }
+        }
+        .background(Color.canvas.ignoresSafeArea())
+        .presentationDetents([.large])
+        .themedConfirmation(
+            String(localized: "Supprimer ce groupe ?"), isPresented: $confirmingDelete,
+            message: String(localized: "Tous ses messages sont supprimés pour tout le monde.")
+        ) {
+            [
+                MenuAction(
+                    title: String(localized: "Supprimer le groupe"), symbol: "trash", role: .destructive,
+                    identifier: "chatGroupDeleteConfirm"
+                ) { Task { await remove() } }
+            ]
+        }
+        .task {
+            name = conversation.name
+            await chat.loadMembers()
+            if let list = try? await chat.conversationMembers(conversation.id) {
+                chosen = Set(list.map(\.id)).subtracting([chat.userId].compactMap { $0 })
+            }
+            original = chosen
+            loaded = true
+        }
+    }
+
+    /// The people sent: everybody chosen, and the user (who sees the group, so is in it).
+    private func memberIds() -> [String] {
+        var ids = chosen
+        if let me = chat.userId { ids.insert(me) }
+        return ids.sorted()
+    }
+
+    private func save() async {
+        saving = true
+        defer { saving = false }
+        do {
+            try await chat.updateGroup(
+                conversation.id, name: title != conversation.name ? title : nil,
+                memberIds: chosen != original ? memberIds() : nil)
+            dismiss()
+        } catch {
+            failure = model.failure(error)
+        }
+    }
+
+    private func remove() async {
+        do {
+            try await chat.deleteGroup(conversation.id)
+            dismiss()
+            deleted()
+        } catch {
+            failure = model.failure(error)
+        }
+    }
+}
+
+// MARK: Who reacted
+
+/// The names behind a reaction chip (a long press on it): « Claire, Julien et 3 autres ».
+struct ChatReactionNames: View {
+    let reaction: ChatReaction
+    let me: String?
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Text(reaction.emoji).font(.system(size: 44))
+            Text(reaction.names(me: me))
+                .plimailFont(16)
+                .foregroundStyle(Color.ink)
+                .multilineTextAlignment(.center)
+                .accessibilityIdentifier("reactionNames")
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.canvas.ignoresSafeArea())
     }
 }
 

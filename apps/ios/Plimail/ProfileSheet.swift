@@ -35,13 +35,13 @@ enum ProfileIdentity {
     }
 }
 
-/// What the profile card can hold beyond the photo, the name and the status. The server adds a custom status (emoji,
-/// text, expiry) and a job title soon; until their contract exists `available` is empty and nothing shows. To add one:
-/// list it in `available` and draw it in `ProfileCard.field(_:)`.
+/// What the profile card holds beyond the photo and the name: a custom status (emoji, text, expiry) and a job title,
+/// both shown in the chat next to the name (specs/api/chat-profile.md#chatupdateprofile). To add one: list it in
+/// `available` and draw it in `ProfileCard.field(_:)`.
 enum ProfileField: Hashable {
     case customStatus, jobTitle
 
-    static let available: [ProfileField] = []
+    static let available: [ProfileField] = [.customStatus, .jobTitle]
 }
 
 /// The profile sheet opened by the avatar: the card (photo, name, status), then Réglages, Contacts and the version.
@@ -114,6 +114,9 @@ struct ProfileCard: View {
     @State private var name = ""
     @State private var editingName = false
     @FocusState private var nameFocused: Bool
+    @State private var title = ""
+    @State private var editingStatus = false
+    @FocusState private var titleFocused: Bool
 
     private var chat: ChatStore { store.chat }
     private var userId: String? { chat.userId }
@@ -156,7 +159,7 @@ struct ProfileCard: View {
                     .accessibilityLabel(String(localized: "Photo de profil"))
                     .accessibilityIdentifier("chatPhotoButton")
                     nameField
-                    ForEach(ProfileField.available, id: \.self) { field($0) }
+                    if inOrganisation { ForEach(ProfileField.available, id: \.self) { field($0) } }
                 }
                 .padding(.vertical, 18)
                 .padding(.horizontal, 14)
@@ -209,7 +212,16 @@ struct ProfileCard: View {
             if let failure { ErrorText(message: failure) }
         }
         .task { if inOrganisation { await chat.loadMyPresence() } }
-        .onAppear { name = store.user.displayName ?? "" }
+        .onAppear {
+            name = store.user.displayName ?? ""
+            title = chat.jobTitle(of: userId) ?? ""
+        }
+        .onChange(of: chat.jobTitle(of: userId)) { _, next in
+            if !titleFocused { title = next ?? "" }
+        }
+        .sheet(isPresented: $editingStatus) {
+            CustomStatusSheet().environment(store)
+        }
         .photosPicker(isPresented: $picking, selection: $item, matching: .images)
         .themedConfirmation(String(localized: "Photo de profil"), isPresented: $choosing) {
             var actions = [
@@ -251,11 +263,74 @@ struct ProfileCard: View {
             .accessibilityIdentifier("profileNameField")
     }
 
-    /// Where `ProfileField.available` draws its fields; none is available yet.
+    /// Where `ProfileField.available` draws its fields.
     @ViewBuilder private func field(_ field: ProfileField) -> some View {
         switch field {
-        case .customStatus: EmptyView()
-        case .jobTitle: EmptyView()
+        case .customStatus: statusField
+        case .jobTitle: titleField
+        }
+    }
+
+    /// The custom status as a line under the name: the emoji and the text (and when it ends), or an invitation to set one.
+    private var statusField: some View {
+        let status = chat.customStatus(of: userId)
+        return Button { editingStatus = true } label: {
+            HStack(spacing: 10) {
+                Text(status?.emoji ?? "💬").font(.system(size: 18)).opacity(status == nil ? 0.45 : 1)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(status.map { $0.text.isEmpty ? String(localized: "Statut") : $0.text } ?? String(localized: "Ajouter un statut"))
+                        .plimailFont(15)
+                        .foregroundStyle(status == nil ? Color.ink3 : Color.ink)
+                        .lineLimit(1)
+                    if let end = status?.expiresAt {
+                        Text("Jusqu'au \(end.formatted(.dateTime.day().month(.abbreviated).hour().minute()))")
+                            .plimailFont(12).foregroundStyle(Color.ink2)
+                    }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").plimailFont(12, weight: .semibold).foregroundStyle(Color.ink3)
+            }
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .background(Color.surface2, in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(String(localized: "Statut personnalisé"))
+        .accessibilityValue(status?.line ?? "")
+        .accessibilityIdentifier("profileCustomStatus")
+    }
+
+    /// The job title, saved when the keyboard goes (at most 60 characters).
+    private var titleField: some View {
+        TextField("", text: $title, prompt: Text("Fonction").foregroundStyle(Color.ink3))
+            .plimailFont(15)
+            .foregroundStyle(Color.ink)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 48)
+            .background(Color.surface2, in: RoundedRectangle(cornerRadius: 12))
+            .submitLabel(.done)
+            .focused($titleFocused)
+            .onChange(of: title) { _, next in
+                if next.count > ChatProfile.jobTitleLimit { title = String(next.prefix(ChatProfile.jobTitleLimit)) }
+            }
+            .onSubmit { Task { await saveTitle() } }
+            .onChange(of: titleFocused) { _, focused in
+                if !focused { Task { await saveTitle() } }
+            }
+            .accessibilityLabel(String(localized: "Fonction"))
+            .accessibilityIdentifier("profileJobTitle")
+    }
+
+    private func saveTitle() async {
+        let trimmed = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard trimmed != (chat.jobTitle(of: userId) ?? "") else { return }
+        do {
+            try await chat.updateProfile(jobTitle: .some(trimmed.isEmpty ? nil : trimmed))
+            title = chat.jobTitle(of: userId) ?? ""
+            failure = nil
+        } catch {
+            failure = model.failure(error)
         }
     }
 
@@ -327,6 +402,199 @@ struct ProfileCard: View {
         do {
             try await chat.removePhoto()
             failure = nil
+        } catch {
+            failure = model.failure(error)
+        }
+    }
+}
+
+// MARK: Custom status
+
+/// The custom status: an emoji, a text of at most 100 characters and when it ends (never, in an hour, today, this week,
+/// or at the close of a day). It shows next to the user's name in the chat and goes away by itself once it has ended.
+struct CustomStatusSheet: View {
+    @Environment(MailStore.self) private var store
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var emoji = ""
+    @State private var text = ""
+    @State private var expiry = Expiry.never
+    @State private var day = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+    @State private var saving = false
+    @State private var failure: String?
+    @State private var seeded = false
+
+    enum Expiry: String, CaseIterable, Identifiable {
+        case never, hour, today, week, date
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .never: String(localized: "Ne pas effacer")
+            case .hour: String(localized: "1 heure")
+            case .today: String(localized: "Aujourd'hui")
+            case .week: String(localized: "Cette semaine")
+            case .date: String(localized: "Date…")
+            }
+        }
+    }
+
+    private static let suggestions = ["💬", "🏖️", "🤒", "🍽️", "🚗", "🏠", "📞", "🎧"]
+
+    private var chat: ChatStore { store.chat }
+    private var hasStatus: Bool { chat.customStatus(of: chat.userId) != nil }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button("Annuler") { dismiss() }
+                    .plimailFont(15).foregroundStyle(Color.info).frame(minHeight: 44)
+                    .accessibilityIdentifier("customStatusCancel")
+                Spacer()
+                Text("Statut").plimailFont(18, weight: .semibold).foregroundStyle(Color.ink)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button {
+                    Task { await save() }
+                } label: {
+                    if saving { ProgressView().tint(Color.ink2) } else { Text("Enregistrer").plimailFont(15, weight: .semibold) }
+                }
+                .foregroundStyle(saving ? Color.ink3 : Color.info)
+                .frame(minHeight: 44)
+                .disabled(saving)
+                .accessibilityIdentifier("customStatusSave")
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 10) {
+                        TextField("", text: $emoji, prompt: Text("🙂").foregroundStyle(Color.ink3))
+                            .font(.system(size: 24))
+                            .multilineTextAlignment(.center)
+                            .frame(width: 56, height: 48)
+                            .background(Color.surface2, in: RoundedRectangle(cornerRadius: 12))
+                            .onChange(of: emoji) { _, next in
+                                // One emoji: the last one typed replaces the one before.
+                                if next.count > 1, let last = next.last { emoji = String(last) }
+                            }
+                            .accessibilityLabel(String(localized: "Emoji"))
+                            .accessibilityIdentifier("customStatusEmoji")
+                        TextField("", text: $text, prompt: Text("Que faites-vous ?").foregroundStyle(Color.ink3))
+                            .plimailFont(16)
+                            .foregroundStyle(Color.ink)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 48)
+                            .background(Color.surface2, in: RoundedRectangle(cornerRadius: 12))
+                            .onChange(of: text) { _, next in
+                                if next.count > ChatCustomStatus.textLimit { text = String(next.prefix(ChatCustomStatus.textLimit)) }
+                            }
+                            .accessibilityIdentifier("customStatusText")
+                    }
+                    ChatFlow(spacing: 8) {
+                        ForEach(Self.suggestions, id: \.self) { suggestion in
+                            Button { emoji = suggestion } label: {
+                                Text(suggestion).font(.system(size: 22))
+                                    .frame(width: 44, height: 44)
+                                    .background(emoji == suggestion ? Color.selected : Color.clear, in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(suggestion)
+                            .accessibilityIdentifier("statusEmoji-\(suggestion)")
+                        }
+                    }
+                    SectionLabel(text: String(localized: "Effacer après"), top: 4)
+                    Card {
+                        ForEach(Expiry.allCases) { option in
+                            Button { expiry = option } label: {
+                                HStack {
+                                    Text(option.title).plimailFont(16).foregroundStyle(Color.ink)
+                                    Spacer()
+                                    if expiry == option { Image(systemName: "checkmark").plimailFont(15, weight: .semibold).foregroundStyle(Color.ink) }
+                                }
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 48)
+                                .contentShape(Rectangle())
+                                .overlay(alignment: .bottom) { RowDivider() }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(expiry == option ? .isSelected : [])
+                            .accessibilityIdentifier("expiry-\(option.rawValue)")
+                        }
+                    }
+                    if expiry == .date {
+                        DatePicker("", selection: $day, in: Date()..., displayedComponents: .date)
+                            .datePickerStyle(.graphical)
+                            .labelsHidden()
+                            .tint(Color.ink)
+                            .accessibilityIdentifier("customStatusDate")
+                    }
+                    if let failure { ErrorText(message: failure) }
+                    if hasStatus {
+                        Button { Task { await clear() } } label: {
+                            Text("Effacer le statut").plimailFont(16).foregroundStyle(Color.warningInk)
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .background(Color.surface2, in: RoundedRectangle(cornerRadius: 12))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(saving)
+                        .accessibilityIdentifier("customStatusClear")
+                    }
+                }
+                .padding(16)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .background(Color.canvas.ignoresSafeArea())
+        .presentationDetents([.large])
+        .onAppear(perform: seed)
+    }
+
+    private func seed() {
+        guard !seeded else { return }
+        seeded = true
+        guard let status = chat.customStatus(of: chat.userId) else { return }
+        emoji = status.emoji ?? ""
+        text = status.text
+        if let end = status.expiresAt {
+            expiry = .date
+            day = end
+        }
+    }
+
+    private var chosenExpiry: ChatStatusExpiry {
+        switch expiry {
+        case .never: .never
+        case .hour: .oneHour
+        case .today: .today
+        case .week: .thisWeek
+        case .date: .date(day)
+        }
+    }
+
+    private func save() async {
+        let cleaned = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !cleaned.isEmpty || !emoji.isEmpty else {
+            failure = ChatAPIError(status: 400, code: "chat_status_empty").text
+            return
+        }
+        saving = true
+        defer { saving = false }
+        do {
+            let status = ChatCustomStatus(text: cleaned, emoji: emoji.isEmpty ? nil : emoji, expiresAt: chosenExpiry.end())
+            try await chat.updateProfile(customStatus: .some(status))
+            dismiss()
+        } catch {
+            failure = model.failure(error)
+        }
+    }
+
+    private func clear() async {
+        saving = true
+        defer { saving = false }
+        do {
+            try await chat.updateProfile(customStatus: .some(nil))
+            dismiss()
         } catch {
             failure = model.failure(error)
         }

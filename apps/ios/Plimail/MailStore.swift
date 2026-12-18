@@ -61,9 +61,14 @@ final class MailStore {
         self.user = user
         self.sample = sample
         chat = ChatStore(client: client, sample: sample != nil)
+        chat.activity = activity
         cache = sample == nil ? MailCache(root: MailCache.root, serverURL: client.serverURL, userId: user.id) : nil
         if let sample { accounts = sample.accounts }
     }
+
+    /// What the user does with the app (in front or not, which conversation is open), told to the server over the live
+    /// socket so that it does not push what the user is looking at.
+    let activity = LiveActivity()
 
     /// The team chat of the user's organisation (the Messagerie tab).
     let chat: ChatStore
@@ -255,7 +260,7 @@ final class MailStore {
     func followServer() async {
         guard sample == nil else { return }
         var opened = false
-        for await event in client.liveEvents() {
+        for await event in client.liveEvents(activity: activity) {
             switch event {
             case .connected:
                 if opened {

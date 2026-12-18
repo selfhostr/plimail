@@ -141,14 +141,15 @@ final class ChatUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["chatThreadTitle"].label, "Projet lac", "the new group's thread opens")
     }
 
+    /// Any member creates a group (the menu offers it to a plain member too); the server then lets its creator manage it.
     @MainActor
-    func testOnlyAdminsCreateGroups() throws {
+    func testAMemberCreatesAGroupToo() throws {
         XCTAssertTrue(MockServerControl.setChatRole("member"))
         let app = launchSignedIn()
         tapWhenReady(app.buttons["tab-chat"])
         tapWhenReady(app.buttons["newDirectButton"])
-        XCTAssertTrue(app.buttons["person-marc"].waitForExistence(timeout: 20), "a member goes straight to the people")
-        XCTAssertFalse(app.buttons["newGroupAction"].exists)
+        XCTAssertTrue(app.buttons["newGroupAction"].waitForExistence(timeout: 20), "a member may create a group")
+        XCTAssertTrue(app.buttons["newDirectAction"].exists)
     }
 
     @MainActor

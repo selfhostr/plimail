@@ -81,7 +81,7 @@ struct ChatView: View {
         .padding(.bottom, 8)
     }
 
-    /// An organisation admin chooses between a message and a group; anyone else goes straight to the people.
+    /// Every member chooses between a message and a group (any member may create one, and manages its own groups).
     @ViewBuilder private var composeButton: some View {
         if chat.canCreateGroups {
             ThemedMenu(actions: {
@@ -203,6 +203,7 @@ private struct ChatRowView: View {
     let conversation: ChatConversation
     let me: String?
     @Environment(\.timeFormat) private var timeFormat
+    @Environment(MailStore.self) private var store
 
     var body: some View {
         HStack(spacing: 12) {
@@ -213,6 +214,12 @@ private struct ChatRowView: View {
                         .plimailFont(16, weight: conversation.unread > 0 ? .semibold : .regular)
                         .foregroundStyle(Color.ink)
                         .lineLimit(1)
+                    // A person's custom status, in the list as it is in their direct message's header.
+                    if conversation.kind == .direct, let status = store.chat.customStatus(of: conversation.peer?.id) {
+                        Text(status.emoji ?? "💬").font(.system(size: 14))
+                            .accessibilityLabel(status.line)
+                            .accessibilityIdentifier("rowStatus-\(conversation.name)")
+                    }
                     Spacer(minLength: 0)
                     if let at = conversation.lastMessageAt {
                         Text(at.listLabel(timeFormat))
@@ -280,6 +287,10 @@ struct ChatThreadView: View {
     @State private var progress: Double?
     @State private var loadingOlder = false
     @State private var actions: ChatMessage?
+    @State private var editing: ChatMessage?
+    @State private var managing = false
+    @State private var reactionNames: ChatReaction?
+    @Environment(\.dismiss) private var leave
     @State private var viewing: ViewedImage?
     @State private var openedFile: OpenedFile?
     @State private var pickingGif = false
@@ -303,6 +314,17 @@ struct ChatThreadView: View {
     private var chat: ChatStore { store.chat }
     private var conversation: ChatConversation? { chat.conversation(conversationId) }
     private var messages: [ChatMessage] { chat.threads[conversationId] ?? [] }
+
+    /// Under a direct message's name: what the person shows, their job and their custom status, on one line.
+    private var headerLine: String? {
+        guard let peer = conversation?.peer else { return nil }
+        let status = chat.status(of: peer.id, fallbackOnline: peer.online)
+        let parts = [
+            status == .offline ? nil : PresenceDot.title(status), chat.jobTitle(of: peer.id),
+            chat.customStatus(of: peer.id)?.line,
+        ].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
 
     var body: some View {
         let rows = ChatThread.rows(messages, me: chat.userId)
@@ -328,7 +350,8 @@ struct ChatThreadView: View {
                             openImage: { viewing = ViewedImage(path: $0, title: $1) },
                             openFile: { attachment in Task { await open(attachment) } },
                             react: { emoji in Task { await react(emoji, on: row.message) } },
-                            showActions: { actions = row.message }
+                            showActions: { if !row.message.isDeleted { actions = row.message } },
+                            showNames: { reactionNames = $0 }
                         )
                         .id(row.id)
                     }
@@ -357,12 +380,20 @@ struct ChatThreadView: View {
                 VStack(spacing: 0) {
                     Text(conversation?.name ?? "").plimailFont(16, weight: .semibold).foregroundStyle(Color.ink).lineLimit(1)
                         .accessibilityIdentifier("chatThreadTitle")
-                    if let peer = conversation?.peer {
-                        let status = chat.status(of: peer.id, fallbackOnline: peer.online)
-                        if status != .offline {
-                            Text(PresenceDot.title(status)).plimailFont(11).foregroundStyle(Color.ink2)
-                        }
+                    if let line = headerLine {
+                        Text(line).plimailFont(11).foregroundStyle(Color.ink2).lineLimit(1)
+                            .accessibilityIdentifier("chatThreadSubtitle")
                     }
+                }
+            }
+            if let conversation, chat.canManage(conversation) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { managing = true } label: {
+                        Image(systemName: "person.2").plimailFont(18).foregroundStyle(Color.ink)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(String(localized: "Gérer le groupe"))
+                    .accessibilityIdentifier("chatManageGroup")
                 }
             }
         }
@@ -373,9 +404,28 @@ struct ChatThreadView: View {
         }
         .onDisappear { if chat.openId == conversationId { chat.openId = nil } }
         .sheet(item: $actions) { message in
-            ChatMessageActions(message: message) { emoji in Task { await react(emoji, on: message) } }
-                .presentationDetents([.height(210), .large])
+            let mine = isMine(message)
+            ChatMessageActions(
+                message: message, isMine: mine, react: { emoji in Task { await react(emoji, on: message) } },
+                edit: { startEditing(message) }, delete: { Task { await remove(message) } }
+            )
+            .presentationDetents([.height(ChatMessageActions.height(for: message, isMine: mine)), .large])
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $reactionNames) { reaction in
+            ChatReactionNames(reaction: reaction, me: chat.userId)
+                .presentationDetents([.height(190), .medium])
                 .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $managing) {
+            if let conversation {
+                ChatGroupSheet(conversation: conversation) {}
+                    .environment(store)
+            }
+        }
+        // The group was deleted (here or by someone who may): there is nothing left to show.
+        .onChange(of: conversation == nil) { _, gone in
+            if gone, chat.phase == .ready { leave() }
         }
         .sheet(isPresented: $pickingGif) {
             ChatGifSheet { gif in
@@ -414,19 +464,71 @@ struct ChatThreadView: View {
 
     private var canSend: Bool {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let editing {
+            // An empty text is allowed only on a message that carries files; the same text changes nothing.
+            return (!text.isEmpty || !editing.attachments.isEmpty) && text != editing.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                && !sending && text.utf16.count <= 4000
+        }
         return (!text.isEmpty || !files.isEmpty) && !sending && text.utf16.count <= 4000
+    }
+
+    private func isMine(_ message: ChatMessage) -> Bool {
+        !message.webhook && !message.isDeleted && message.authorId != nil && message.authorId == chat.userId
+    }
+
+    private func startEditing(_ message: ChatMessage) {
+        editing = message
+        files = []
+        draft = message.text
+        // The sheet is still leaving: the keyboard comes once the thread is back.
+        Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            focused = true
+        }
+    }
+
+    private func stopEditing() {
+        editing = nil
+        draft = ""
+    }
+
+    private func remove(_ message: ChatMessage) async {
+        do {
+            try await chat.delete(message)
+        } catch {
+            fail(error)
+        }
     }
 
     private var composer: some View {
         VStack(spacing: 0) {
+            if let editing {
+                HStack(spacing: 8) {
+                    Image(systemName: "pencil").plimailFont(14).foregroundStyle(Color.ink2)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Modifier le message").plimailFont(13, weight: .semibold).foregroundStyle(Color.ink)
+                        Text(editing.text).plimailFont(12).foregroundStyle(Color.ink2).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    Button { stopEditing() } label: {
+                        Image(systemName: "xmark").plimailFont(14, weight: .semibold).foregroundStyle(Color.ink2)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(String(localized: "Annuler la modification"))
+                    .accessibilityIdentifier("chatEditCancel")
+                }
+                .padding(.leading, 16)
+                .padding(.trailing, 4)
+                .accessibilityIdentifier("chatEditBanner")
+            }
             if !files.isEmpty { draftStrip }
             if let progress {
                 ProgressView(value: progress).tint(Color.info).padding(.horizontal, 12)
                     .accessibilityIdentifier("chatUploadProgress")
             }
             HStack(alignment: .bottom, spacing: 6) {
-                attachMenu
-                if chat.features.gifs {
+                if editing == nil { attachMenu }
+                if chat.features.gifs, editing == nil {
                     Button { pickingGif = true } label: {
                         Text("GIF")
                             .font(.system(size: 12, weight: .bold))
@@ -449,6 +551,7 @@ struct ChatThreadView: View {
                     .padding(.vertical, 10)
                     .background(Color.surface2, in: RoundedRectangle(cornerRadius: 22))
                     .accessibilityLabel("Message")
+                    .onChange(of: draft) { store.activity.interact() }
                     .accessibilityIdentifier("chatField")
                 Button {
                     Task { await send() }
@@ -615,6 +718,18 @@ struct ChatThreadView: View {
 
     private func send() async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let editing {
+            sending = true
+            defer { sending = false }
+            do {
+                try await chat.edit(editing, to: text)
+                stopEditing()
+            } catch {
+                // The text stays in the field: nothing typed is lost on a refusal.
+                fail(error)
+            }
+            return
+        }
         guard !text.isEmpty || !files.isEmpty else { return }
         sending = true
         progress = files.isEmpty ? nil : 0
@@ -711,6 +826,7 @@ private struct BubbleRow: View {
     let openFile: (ChatAttachment) -> Void
     let react: (String) -> Void
     let showActions: () -> Void
+    let showNames: (ChatReaction) -> Void
     @Environment(\.timeFormat) private var timeFormat
 
     private var message: ChatMessage { row.message }
@@ -724,6 +840,7 @@ private struct BubbleRow: View {
                     .padding(.horizontal, 6)
             }
             VStack(alignment: row.isMine ? .trailing : .leading, spacing: 4) {
+                if message.isDeleted { deletedBubble }
                 ForEach(message.attachments) { attachment in
                     if attachment.isImage { imageTile(attachment) } else { fileCard(attachment) }
                 }
@@ -749,7 +866,19 @@ private struct BubbleRow: View {
         .accessibilityElement(children: .contain)
     }
 
-    private var hasBubble: Bool { message.card != nil || !message.shownText.isEmpty }
+    private var hasBubble: Bool { !message.isDeleted && (message.card != nil || !message.shownText.isEmpty) }
+
+    /// « Message supprimé »: the message keeps its place, with neither text nor files.
+    private var deletedBubble: some View {
+        Text("Message supprimé")
+            .plimailFont(15)
+            .italic()
+            .foregroundStyle(Color.ink3)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.line, lineWidth: 1))
+            .accessibilityIdentifier("chatDeleted")
+    }
 
     private func size(of attachment: ChatAttachment) -> CGSize {
         let width: CGFloat = 240
@@ -831,6 +960,14 @@ private struct BubbleRow: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                // Who put it: a long press on the chip (a tap adds or removes the user's own).
+                .simultaneousGesture(
+                    LongPressGesture(minimumDuration: 0.4).onEnded { _ in
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        showNames(reaction)
+                    }
+                )
+                .accessibilityAction(named: Text("Voir qui a réagi")) { showNames(reaction) }
                 .accessibilityLabel("\(reaction.emoji) \(reaction.count)")
                 .accessibilityValue(reaction.me ? String(localized: "Vous avez réagi") : "")
                 .accessibilityIdentifier("reaction-\(reaction.emoji)")
@@ -849,6 +986,11 @@ private struct BubbleRow: View {
                 }
             }
             if !message.shownText.isEmpty { Text(message.shownText).plimailFont(16) }
+            if message.isEdited {
+                Text("(modifié)").plimailFont(11)
+                    .foregroundStyle(row.isMine ? Color.onPrimary.opacity(0.7) : Color.ink3)
+                    .accessibilityIdentifier("chatEdited")
+            }
         }
         .foregroundStyle(row.isMine ? Color.onPrimary : Color.ink)
         .padding(.horizontal, 14)
@@ -940,9 +1082,14 @@ struct ChatNewDirectSheet: View {
                         HStack(spacing: 12) {
                             ChatPerson(initial: person.initial, userId: person.id, fallbackOnline: person.online)
                             VStack(alignment: .leading, spacing: 0) {
-                                Text(person.name).plimailFont(16).foregroundStyle(Color.ink).lineLimit(1)
-                                if person.name != person.username {
-                                    Text(person.username).plimailFont(13).foregroundStyle(Color.ink2).lineLimit(1)
+                                HStack(spacing: 6) {
+                                    Text(person.name).plimailFont(16).foregroundStyle(Color.ink).lineLimit(1)
+                                    if let status = chat.customStatus(of: person.id) {
+                                        Text(status.emoji ?? "💬").font(.system(size: 14))
+                                    }
+                                }
+                                if let line = chat.jobTitle(of: person.id) ?? (person.name != person.username ? person.username : nil) {
+                                    Text(line).plimailFont(13).foregroundStyle(Color.ink2).lineLimit(1)
                                 }
                             }
                             Spacer()

@@ -496,6 +496,18 @@ final class SignInFlowUITests: XCTestCase {
             if field.waitForKeyboardFocus() { break }
         }
         field.typeText(text)
+        // A slow simulator drops keystrokes (the 2FA field once held "12" for "123456", with "Vérifier" off for good):
+        // what was typed is checked, and the missing part is typed again.
+        for _ in 0..<3 {
+            let typed = field.value as? String ?? ""
+            if typed == text || field.elementType == .secureTextField { return }
+            if text.hasPrefix(typed), !typed.isEmpty {
+                field.typeText(String(text.dropFirst(typed.count)))
+            } else {
+                field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: typed.count))
+                field.typeText(text)
+            }
+        }
     }
 
     /// Taps `element` until `target` shows: once more when the first tap was lost (it can land while the keyboard

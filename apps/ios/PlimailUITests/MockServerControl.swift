@@ -32,6 +32,33 @@ enum MockServerControl {
     /// Turns the server's GIF search on or off.
     static func setChatGifs(_ on: Bool) -> Bool { call("chat?gifs=\(on ? "on" : "off")") }
 
+    /// Gives Camille a custom status that ends in about 6 seconds (the app hides it itself at its end).
+    static func giveCamilleAShortStatus() -> Bool { call("chat?status=camille:soon") }
+
+    /// What the app told the mock's WebSocket (`activity` frames): the open sockets and every frame, oldest first.
+    static func wsActivity() -> (sockets: Int, frames: [[String: Any]])? {
+        guard let json = get("ws-activity") else { return nil }
+        return (json["sockets"] as? Int ?? 0, json["activity"] as? [[String: Any]] ?? [])
+    }
+
+    /// The custom status and the job title the mock holds for the user.
+    static func chatProfile() -> (status: [String: Any]?, jobTitle: String?)? {
+        guard let json = get("chat") else { return nil }
+        return (json["customStatus"] as? [String: Any], json["jobTitle"] as? String)
+    }
+
+    private static func get(_ path: String) -> [String: Any]? {
+        guard let url = URL(string: "\(url)/__mock/\(path)") else { return nil }
+        let done = DispatchSemaphore(value: 0)
+        let box = Box()
+        URLSession.shared.dataTask(with: url) { data, _, _ in
+            box.json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            done.signal()
+        }.resume()
+        guard done.wait(timeout: .now() + 10) == .success else { return nil }
+        return box.json
+    }
+
     /// The status the user chose, nil for automatic.
     static func chatPresenceStatus() -> String? {
         guard let url = URL(string: "\(url)/__mock/chat") else { return nil }

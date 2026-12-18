@@ -31,6 +31,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
+        // A message of the conversation that is open on screen is already there: no banner (the server holds its push
+        // back too once the app has said what is open, but a frame may be in flight).
+        if let conversation = ChatMessageNotification.conversationId(userInfo: notification.request.content.userInfo),
+            OpenConversation.shared.id == conversation
+        {
+            return []
+        }
         // A reminder rings in the app too: the agenda may not be on screen.
         if ReminderNotification.link(userInfo: notification.request.content.userInfo) != nil {
             return [.banner, .list, .sound]

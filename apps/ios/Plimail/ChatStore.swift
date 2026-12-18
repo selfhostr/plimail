@@ -45,14 +45,23 @@ final class ChatStore {
     private(set) var threads: [String: [ChatMessage]] = [:]
     private(set) var hasOlder: [String: Bool] = [:]
     private(set) var members: [ChatMember] = []
-    /// What each member shows (`chat.presence`), by user id; a member not in it shows what `online` says.
+    /// What a member shows now, from a live `presence` frame (by user id): it is newer than the status that `members` and
+    /// the conversations' peers came with, until they are read again.
     private(set) var presence: [String: ChatPresence] = [:]
-    /// The chat photos (`chat.profiles`), by user id: a path on the server, in the chat only.
-    private(set) var profiles: [String: ChatProfile] = [:]
     /// The user's own presence settings, once read (Réglages › Messagerie).
     private(set) var myPresence: ChatPresenceSettings?
-    /// The conversation whose thread is on screen: its new messages are read at once.
-    var openId: String?
+    /// The conversation whose thread is on screen: its new messages are read at once. The server is told (it holds that
+    /// conversation's push back while the app is in front) and so is the notification delegate (`OpenConversation`).
+    var openId: String? {
+        didSet {
+            guard openId != oldValue else { return }
+            OpenConversation.shared.id = openId
+            activity?.set(conversationId: .some(openId))
+        }
+    }
+
+    /// What the user does with the app, for the server (set by `MailStore`, which owns the socket).
+    @ObservationIgnored var activity: LiveActivity?
 
     private let client: PlimailClient?
     private let isSample: Bool
@@ -70,8 +79,14 @@ final class ChatStore {
 
     var features: ChatFeatures { me?.features ?? ChatFeatures() }
 
-    /// An organisation admin may create groups; the server refuses anyone else.
-    var canCreateGroups: Bool { me?.isAdmin == true }
+    /// Any member of an organisation may create a group (and manages the ones they made).
+    var canCreateGroups: Bool { me?.org != nil }
+
+    /// Whether the user may rename a group, change its people or delete it: its creator, or an organisation admin.
+    func canManage(_ conversation: ChatConversation) -> Bool {
+        guard let me else { return false }
+        return conversation.canBeManaged(by: me.userId, isAdmin: me.isAdmin)
+    }
 
     var userId: String? { me?.userId }
 
@@ -94,9 +109,8 @@ final class ChatStore {
             let list = try await client.chatConversations()
             conversations = Self.sorted(list)
             phase = .ready
-            async let presence: Void = loadPresence()
-            async let profiles: Void = loadProfiles()
-            _ = await (presence, profiles)
+            // The members carry the photo, the status and the job title: one read, not `profiles` and `presence` too.
+            await loadMembers()
         } catch is CancellationError {
             return
         } catch {
@@ -122,26 +136,53 @@ final class ChatStore {
         if let me = try? await client.chatMe() { self.me = me }
     }
 
-    /// The presence of the organisation's members. Best effort: a failure keeps the `online` dot.
-    func loadPresence() async {
-        guard let client, !isSample else { return }
-        if let list = try? await client.chatPresence() { presence = Dictionary(list.map { ($0.userId, $0) }, uniquingKeysWith: { $1 }) }
+    /// What the chat knows of a person: the member list's entry, else the peer of a direct message.
+    func person(_ userId: String?) -> ChatMember? {
+        guard let userId else { return nil }
+        return members.first { $0.id == userId } ?? conversations.first { $0.peer?.id == userId }?.peer
     }
 
-    func loadProfiles() async {
-        guard let client, !isSample else { return }
-        if let list = try? await client.chatProfiles() { profiles = Dictionary(list.map { ($0.userId, $0) }, uniquingKeysWith: { $1 }) }
-    }
-
-    /// The status a member shows: the server's effective one, else online or offline as `chat.members` says.
+    /// The status a member shows: a live frame, else the one `chat.members` or the peer carries, else online or offline
+    /// as `online` says.
     func status(of userId: String?, fallbackOnline: Bool = false) -> ChatPresenceStatus {
         guard let userId else { return .offline }
         if let known = presence[userId] { return known.status }
+        if let status = person(userId)?.status { return status }
         return fallbackOnline ? .online : .offline
     }
 
     /// The path of a member's chat photo, nil without one.
-    func photoPath(of userId: String?) -> String? { userId.flatMap { profiles[$0]?.photoUrl } }
+    func photoPath(of userId: String?) -> String? { person(userId)?.photoUrl }
+
+    /// A member's custom status; nil without one or once it has ended. The server says nothing when one ends, so the
+    /// client hides it itself: `clock` moves at each end (`scheduleExpiry`), which redraws what shows a status.
+    func customStatus(of userId: String?, at now: Date = Date()) -> ChatCustomStatus? {
+        _ = clock
+        return person(userId)?.customStatus?.shown(at: now)
+    }
+
+    /// Moves when a custom status ends, so that the rows and headers showing it draw again without it.
+    private(set) var clock = Date()
+    @ObservationIgnored private var expiryTask: Task<Void, Never>?
+
+    /// Wakes at the next end of a custom status among the members and the peers.
+    private func scheduleExpiry() {
+        expiryTask?.cancel()
+        let now = Date()
+        let ends = (members + conversations.compactMap(\.peer)).compactMap { $0.customStatus?.expiresAt }.filter { $0 > now }
+        guard let next = ends.min() else { return }
+        expiryTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0.2, next.timeIntervalSinceNow) + 0.1))
+            guard !Task.isCancelled, let self else { return }
+            self.clock = Date()
+            self.scheduleExpiry()
+        }
+    }
+
+    func jobTitle(of userId: String?) -> String? {
+        guard let title = person(userId)?.jobTitle, !title.isEmpty else { return nil }
+        return title
+    }
 
     func loadMyPresence() async {
         guard let client, !isSample else { return }
@@ -159,18 +200,60 @@ final class ChatStore {
     func setPhoto(_ data: Data, contentType: String) async throws {
         guard let client else { return }
         let profile = try await client.chatUploadPhoto(data, contentType: contentType)
-        profiles[profile.userId] = profile
+        apply(profile)
     }
 
     func removePhoto() async throws {
         guard let client, let id = userId else { return }
         try await client.chatDeletePhoto()
-        profiles[id] = ChatProfile(userId: id, photoUrl: nil)
+        update(member: id) { $0.photoUrl = nil }
     }
 
+    /// Sets the user's own custom status and/or job title (`.some(nil)` clears one, `nil` leaves it).
+    func updateProfile(customStatus: ChatCustomStatus?? = nil, jobTitle: String?? = nil) async throws {
+        if isSample, let id = userId {
+            update(member: id) {
+                if let customStatus { $0.customStatus = customStatus }
+                if let jobTitle { $0.jobTitle = jobTitle }
+            }
+            return
+        }
+        guard let client else { return }
+        apply(try await client.chatUpdateProfile(customStatus: customStatus, jobTitle: jobTitle))
+    }
+
+    /// What the server says of the user's profile, in the member list (and so in the headers and rows).
+    private func apply(_ profile: ChatProfile) {
+        update(member: profile.userId) {
+            $0.photoUrl = profile.photoUrl
+            $0.customStatus = profile.customStatus
+            $0.jobTitle = profile.jobTitle
+        }
+    }
+
+    private func update(member id: String, _ change: (inout ChatMember) -> Void) {
+        if let index = members.firstIndex(where: { $0.id == id }) { change(&members[index]) }
+        for index in conversations.indices where conversations[index].peer?.id == id { change(&conversations[index].peer!) }
+        scheduleExpiry()
+    }
+
+    /// The organisation's members, with their photo, status, custom status and job title. Best effort: a failure keeps
+    /// what is shown. The live `presence` frames since the last read are older than this answer.
     func loadMembers() async {
         guard let client, !isSample else { return }
-        if let list = try? await client.chatMembers() { members = list }
+        if let list = try? await client.chatMembers() {
+            members = list
+            presence = [:]
+            scheduleExpiry()
+        }
+    }
+
+    /// The people of one conversation, for a group's management sheet.
+    func conversationMembers(_ id: String) async throws -> [ChatMember] {
+        guard let client, !isSample else {
+            return members.filter { $0.id != me?.userId } + members.filter { $0.id == me?.userId }
+        }
+        return try await client.chatConversationMembers(conversationId: id)
     }
 
     /// The people a direct message can go to: the organisation's members but the user.
@@ -186,7 +269,7 @@ final class ChatStore {
             let known = threads[id] != nil
             threads[id] = ChatThread.merged(threads[id] ?? [], with: page.messages)
             if !known { hasOlder[id] = page.hasMore }
-            if let last = page.messages.last { noteLast(last) }
+            if let last = page.messages.last(where: { !$0.isDeleted }) { noteLast(last) }
             markRead(id)
         } catch {
             if threads[id] == nil { threads[id] = [] }
@@ -282,12 +365,79 @@ final class ChatStore {
         threads[id]?[index].reactions = reactions
     }
 
-    /// A group of `members` named `name` (organisation admins only); returns its conversation.
+    /// Changes the text of the user's own message; the thread shows it with « (modifié) » once the server has said so.
+    func edit(_ message: ChatMessage, to text: String) async throws {
+        if isSample {
+            var changed = message
+            changed.text = text
+            changed.editedAt = Date()
+            replace(changed)
+            return
+        }
+        guard let client else { return }
+        replace(try await client.chatEditMessage(conversationId: message.conversationId, messageId: message.id, text: text))
+    }
+
+    /// Deletes the user's own message: it stays in its place as « Message supprimé ».
+    func delete(_ message: ChatMessage) async throws {
+        if isSample {
+            var gone = message
+            gone.text = ""
+            gone.attachments = []
+            gone.reactions = []
+            gone.gifs = []
+            gone.card = nil
+            gone.deletedAt = Date()
+            replace(gone)
+            return
+        }
+        guard let client else { return }
+        let gone = try await client.chatDeleteMessage(conversationId: message.conversationId, messageId: message.id)
+        replace(gone)
+        await refresh()
+    }
+
+    /// Puts a message the server changed (an edit, a delete) in its place in its thread and, when it is the one the list
+    /// previews, in the list.
+    private func replace(_ message: ChatMessage) {
+        let id = message.conversationId
+        if let index = threads[id]?.firstIndex(where: { $0.id == message.id }) { threads[id]?[index] = message }
+        guard !message.isDeleted, let index = conversations.firstIndex(where: { $0.id == id }),
+            conversations[index].lastMessage?.seq == message.seq
+        else { return }
+        conversations[index].lastMessage = ChatLastMessage(message)
+    }
+
+    /// Renames a group and/or replaces its people (its creator or an organisation admin); the list is read again.
+    func updateGroup(_ id: String, name: String?, memberIds: [String]?) async throws {
+        guard let client, !isSample else {
+            if let name, let index = conversations.firstIndex(where: { $0.id == id }) { conversations[index].name = name }
+            return
+        }
+        _ = try await client.chatUpdateTeam(id: id, name: name, memberIds: memberIds)
+        await refresh()
+    }
+
+    /// Deletes a group with its messages (its creator or an organisation admin).
+    func deleteGroup(_ id: String) async throws {
+        if let client, !isSample { try await client.chatDeleteTeam(id: id) }
+        conversations.removeAll { $0.id == id }
+        threads[id] = nil
+        hasOlder[id] = nil
+    }
+
+    /// A group of `members` named `name`; returns its conversation. Its creator may manage it.
     func createGroup(name: String, members: [ChatMember]) async throws -> ChatConversation {
         guard let client else {
-            return ChatConversation(id: "team-\(name)", kind: .team, name: name)
+            let own = ChatConversation(id: "team-\(name)", kind: .team, name: name, createdBy: me?.userId)
+            conversations = Self.sorted(conversations + [own])
+            return own
         }
-        let team = try await client.chatCreateTeam(name: name, memberIds: members.map(\.id))
+        // The creator is in the group they make (the server adds a member who is not an admin; an admin's own group would
+        // otherwise be one they cannot see).
+        var ids = members.map(\.id)
+        if let me = userId, !ids.contains(me) { ids.append(me) }
+        let team = try await client.chatCreateTeam(name: name, memberIds: ids)
         await refresh()
         if let found = conversation(team.id) ?? conversations.first(where: { $0.name.caseInsensitiveCompare(team.name) == .orderedSame }) {
             return found
@@ -349,10 +499,14 @@ final class ChatStore {
                 myPresence = mine
             }
         case .profile:
-            Task {
-                await loadProfiles()
-                await loadMembers()
-            }
+            // The photo, the name, the status or the title of a member: the members and the peers carry them.
+            Task { await refresh() }
+        case .edit(let message):
+            replace(message)
+        case .delete(let message):
+            replace(message)
+            // The previews, the unread counts and the badge may change.
+            if !isSample { Task { await refresh() } }
         }
     }
 
@@ -404,6 +558,19 @@ final class ChatStore {
         conversations[1].lastMessage = ChatLastMessage(first)
         members = [camille]
         phase = .ready
+    }
+}
+
+/// The conversation open on screen, readable from any thread: the notification delegate (`willPresent`) runs off the main
+/// thread and must not show a banner for the conversation the user is looking at.
+final class OpenConversation: @unchecked Sendable {
+    static let shared = OpenConversation()
+    private let lock = NSLock()
+    private var current: String?
+
+    var id: String? {
+        get { lock.withLock { current } }
+        set { lock.withLock { current = newValue } }
     }
 }
 

@@ -135,6 +135,8 @@ function loadChat() {
     attachments: [],
     reactions: [],
     gifs: [],
+    editedAt: null,
+    deletedAt: null,
     ...extra,
   });
   const photo = mockPhoto();
@@ -152,13 +154,21 @@ function loadChat() {
     files,
     expose,
     photos: { [people[1].id]: { version: 1, data: mockAvatar() } },
+    // The custom status and the job title of each member (specs/api/chat-profile.md): `{ customStatus, jobTitle }`.
+    details: {
+      [people[1].id]: { customStatus: { text: 'En réunion', emoji: '📞', expiresAt: null }, jobTitle: 'Responsable' },
+    },
+    // What the WebSocket received (`GET /__mock/ws-activity`): the open sockets and every `activity` frame, in order.
+    ws: { sockets: 0, activity: [] },
     gifSearch: true,
     // `{ status, calendarDnd }` of the user, and the status the others show.
     presenceSettings: { status: null, calendarDnd: true },
     presence: { [people[0].id]: 'online', [people[1].id]: 'online', [people[2].id]: 'away', [people[3].id]: 'offline' },
     conversations: [
-      { id: general, kind: 'team', name: 'general', peer: null, lastReadSeq: '1' },
-      { id: direct, kind: 'direct', name: 'Camille Roy', peer: people[1], lastReadSeq: '0' },
+      // `memberIds` and `createdBy` are the mock's own: the contract sends `createdBy` (the team's creator, null for a
+      // direct message) and keeps the members apart (`chat.conversationMembers`).
+      { id: general, kind: 'team', name: 'general', peer: null, lastReadSeq: '1', createdBy: people[1].id, memberIds: people.map((p) => p.id) },
+      { id: direct, kind: 'direct', name: 'Camille Roy', peer: people[1].id, lastReadSeq: '0', createdBy: null, memberIds: [people[0].id, people[1].id] },
     ],
     messages: [
       msg(1, general, 0, 'Bienvenue dans le salon.', 600),
@@ -166,7 +176,10 @@ function loadChat() {
       msg(3, general, 1, 'Salle B, apportez le budget.', 29),
       msg(4, general, 1, 'Voici le plan de la salle.', 20, {
         attachments: [expose(files[0])],
-        reactions: [{ emoji: '👍', count: 2, me: false }, { emoji: '🎉', count: 1, me: true }],
+        reactions: [
+          { emoji: '👍', count: 2, me: false, users: [{ userId: people[1].id, name: 'Camille Roy' }, { userId: people[2].id, name: 'marc' }] },
+          { emoji: '🎉', count: 1, me: true, users: [{ userId: people[0].id, name: 'Alex Martin' }] },
+        ],
       }),
       msg(5, general, 2, '', 15, {
         attachments: [expose(files[1])],
@@ -181,6 +194,19 @@ const chatPresenceOf = (p) => {
   const status = mine ? (chat.presenceSettings.status === 'offline' ? 'offline' : chat.presenceSettings.status ?? 'online') : chat.presence[p.id] ?? 'offline';
   return { userId: p.id, status, source: mine && chat.presenceSettings.status ? 'manual' : 'auto' };
 };
+// The status a member shows, and what the chat shows of them besides: the custom status once it has not ended.
+const chatDetailsOf = (p) => {
+  const d = chat.details[p.id] ?? {};
+  const cs = d.customStatus && (!d.customStatus.expiresAt || Date.parse(d.customStatus.expiresAt) > Date.now()) ? d.customStatus : null;
+  return { customStatus: cs, jobTitle: d.jobTitle ?? null };
+};
+const chatPhotoUrl = (p) => (chat.photos[p.id] ? `/api/chat/photos/${p.id}?v=${chat.photos[p.id].version}` : null);
+// A `ChatMember` (specs/api/chat.md, since v2.1 with the photo and the status, and the custom status and job title).
+const chatMember = (p) => {
+  const status = chatPresenceOf(p).status;
+  const { customStatus, jobTitle } = chatDetailsOf(p);
+  return { id: p.id, username: p.username, displayName: p.displayName, role: p.role, online: status !== 'offline', photoUrl: chatPhotoUrl(p), status, customStatus, jobTitle };
+};
 const excerptOf = (m) => {
   const line = m.text.split(/\s+/).filter(Boolean).join(' ');
   if (line && m.gifs.some((g) => g.url === line)) return 'GIF';
@@ -191,11 +217,13 @@ const excerptOf = (m) => {
   return `📎 ${first.filename}${m.attachments.length > 1 ? ` (+${m.attachments.length - 1})` : ''}`;
 };
 const chatConversation = (c) => {
-  const mine = chat.messages.filter((m) => m.conversationId === c.id);
+  const { memberIds, ...shown } = c;
+  const mine = chat.messages.filter((m) => m.conversationId === c.id && !m.deletedAt);
   const unread = mine.filter((m) => Number(m.seq) > Number(c.lastReadSeq) && m.authorId !== chat.people[0].id).length;
   const last = mine.at(-1);
+  const peer = c.peer ? chatMember(chat.people.find((p) => p.id === c.peer)) : null;
   return {
-    ...c, unread, mentioned: false, lastMessageAt: last?.createdAt ?? null,
+    ...shown, peer, unread, mentioned: false, lastMessageAt: last?.createdAt ?? null,
     lastMessage: last ? { seq: last.seq, authorId: last.authorId, authorName: last.authorName, excerpt: excerptOf(last), createdAt: last.createdAt } : null,
   };
 };
@@ -203,7 +231,8 @@ const chatConversation = (c) => {
 const chatReactions = (m) => m.reactions;
 // Teams first, by name; then the direct messages, the most recent first (specs/api/chat.md#chatconversations).
 const chatConversationList = () => {
-  const all = chat.conversations.map(chatConversation);
+  // The conversations the caller is a member of (an admin who made a team without being in it does not see it).
+  const all = chat.conversations.filter((c) => c.memberIds.includes(chat.people[0].id)).map(chatConversation);
   const teams = all.filter((c) => c.kind === 'team').sort((a, b) => a.name.localeCompare(b.name));
   const directs = all.filter((c) => c.kind === 'direct').sort((a, b) => (b.lastMessageAt ?? '').localeCompare(a.lastMessageAt ?? ''));
   return [...teams, ...directs];
@@ -211,8 +240,14 @@ const chatConversationList = () => {
 const chatUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const chatEmoji = /^(?=.*(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3))(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[#*0-9]|\u200d|\ufe0f|\u20e3|[\u{e0020}-\u{e007f}])+$/u;
 const chatGifHost = /^https:\/\/(media[0-4]?\.giphy\.com|i\.giphy\.com|media\.tenor\.com|c\.tenor\.com)\/\S+\.(gif|webp)$/;
-const chatMembers = () => chat.people.map((p) => ({ ...p, online: chatPresenceOf(p).status !== 'offline' }));
-const chatUnreadTotal = () => chat.conversations.reduce((sum, c) => sum + chatConversation(c).unread, 0);
+const chatMembers = () => chat.people.map(chatMember);
+const chatUnreadTotal = () => chat.conversations.filter((c) => c.memberIds.includes(chat.people[0].id)).reduce((sum, c) => sum + chatConversation(c).unread, 0);
+const graphemes = (text) => [...new Intl.Segmenter('fr', { granularity: 'grapheme' }).segment(text)].length;
+// What the server does to a text before it counts it: white space is one space, control and invisible format
+// characters (bidi overrides, zero-width spaces) go.
+const chatClean = (text) => text.replace(/[\p{Cc}\p{Cf}]/gu, (c) => (/\s/.test(c) ? ' ' : '')).replace(/\s+/g, ' ').trim();
+const chatProfileOf = (p) => ({ userId: p.id, photoUrl: chatPhotoUrl(p), ...chatDetailsOf(p) });
+const chatEditable = (m, me) => (m.webhook ? 'chat_message_webhook' : m.authorId !== me.id ? 'chat_not_author' : null);
 
 function load() {
   loadChat();
@@ -452,7 +487,7 @@ const issueToken = () => {
 const s256 = (verifier) => createHash('sha256').update(verifier).digest('base64url');
 const later = (seconds) => new Date(Date.now() + seconds * 1000).toISOString();
 
-createServer(async (req, res) => {
+const mockServer = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const session = /(?:^|;\s*)connect\.sid=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
   const route = `${req.method} ${url.pathname}`;
@@ -461,8 +496,15 @@ createServer(async (req, res) => {
     if (url.searchParams.get('org') === 'none') chat.org = null;
     if (url.searchParams.get('role')) chat.role = url.searchParams.get('role');
     if (url.searchParams.get('gifs')) chat.gifSearch = url.searchParams.get('gifs') === 'on';
-    return send(res, 200, { org: chat.org, presenceStatus: chat.presenceSettings.status });
+    // `?status=camille:soon` gives Camille a custom status that ends in 6 seconds (the app hides it itself then).
+    if (url.searchParams.get('status') === 'camille:soon')
+      chat.details[chat.people[1].id] = { ...chat.details[chat.people[1].id], customStatus: { text: 'Au téléphone', emoji: '☎️', expiresAt: new Date(Date.now() + 6000).toISOString() } };
+    const mine = chat.details[chat.people[0].id] ?? {};
+    return send(res, 200, { org: chat.org, presenceStatus: chat.presenceSettings.status, customStatus: mine.customStatus ?? null, jobTitle: mine.jobTitle ?? null });
   }
+  // What the app told the WebSocket: `{ sockets, last, count, activity }` (every `activity` frame, oldest first).
+  if (route === 'GET /__mock/ws-activity')
+    return send(res, 200, { sockets: chat.ws.sockets, last: chat.ws.activity.at(-1) ?? null, count: chat.ws.activity.length, activity: chat.ws.activity });
   if (route === 'GET /__mock/offline' || route === 'GET /__mock/online') {
     offline = route.endsWith('offline');
     return send(res, 200, { offline });
@@ -886,6 +928,7 @@ createServer(async (req, res) => {
       return send(res, 200, {
         org: chat.org, role: chat.org ? chat.role : null, userId: me.id,
         features: { gifs: chat.gifSearch, maxAttachmentBytes: 26214400 },
+        calendarDnd: chat.presenceSettings.calendarDnd,
         unreadTotal: chat.org ? chatUnreadTotal() : 0,
       });
     const closed = () => send(res, 404, { error: 'Not found', code: 'chat_not_found' });
@@ -899,26 +942,61 @@ createServer(async (req, res) => {
       if (userId === me.id) return send(res, 400, { error: 'Cannot open a conversation with yourself' });
       const person = chat.people.find((p) => p.id === userId);
       if (!person) return closed();
-      let c = chat.conversations.find((x) => x.peer?.id === userId);
+      let c = chat.conversations.find((x) => x.peer === userId);
       if (!c) {
-        c = { id: `b1000000-0000-4000-8000-${String(100 + chat.conversations.length).padStart(12, '0')}`, kind: 'direct', name: person.displayName ?? person.username, peer: person, lastReadSeq: '0' };
+        c = { id: `b1000000-0000-4000-8000-${String(100 + chat.conversations.length).padStart(12, '0')}`, kind: 'direct', name: person.displayName ?? person.username, peer: person.id, lastReadSeq: '0', createdBy: null, memberIds: [me.id, person.id] };
         chat.conversations.push(c);
       }
       return send(res, 200, { conversation: chatConversation(c) });
     }
-    if (route === 'POST /api/chat/teams') {
+    // Teams: open to every member of the organisation to create; its creator or an organisation admin changes or deletes
+    // it (specs/api/chat.md#chatcreateteam, chat_team_manager_required). Listing every team is for admins.
+    const teamName = (input) => String(input.name ?? '').trim().replace(/^#+/, '').trim();
+    const teamIds = (input) => Array.isArray(input.memberIds) && input.memberIds.length <= 500 && input.memberIds.every((id) => typeof id === 'string' && chatUuid.test(id));
+    const teamOf = (c) => ({ id: c.id, name: c.name, memberIds: c.memberIds, createdBy: c.createdBy });
+    const manager = (c) => chat.role === 'admin' || c.createdBy === me.id;
+    if (route === 'GET /api/chat/teams') {
       if (chat.role !== 'admin') return send(res, 403, { error: 'Organisation admin required', code: 'chat_admin_required' });
+      return send(res, 200, { teams: chat.conversations.filter((c) => c.kind === 'team').map(teamOf) });
+    }
+    if (route === 'POST /api/chat/teams') {
       const input = await readJson(req);
-      const name = String(input.name ?? '').trim().replace(/^#+/, '').trim();
+      const name = teamName(input);
       if (!name || name.length > 80) return send(res, 400, { error: 'Invalid body: name' });
-      if (!Array.isArray(input.memberIds) || input.memberIds.length > 500 || input.memberIds.some((id) => typeof id !== 'string' || !chatUuid.test(id)))
-        return send(res, 400, { error: 'Invalid body: memberIds' });
+      if (!teamIds(input)) return send(res, 400, { error: 'Invalid body: memberIds' });
       if (chat.conversations.some((c) => c.kind === 'team' && c.name.toLowerCase() === name.toLowerCase()))
         return send(res, 409, { error: 'A team with this name already exists', code: 'chat_team_exists' });
       if (input.memberIds.some((id) => !chat.people.some((p) => p.id === id))) return closed();
-      const team = { id: `b1000000-0000-4000-8000-${String(100 + chat.conversations.length).padStart(12, '0')}`, name, memberIds: input.memberIds };
-      chat.conversations.push({ id: team.id, kind: 'team', name, peer: null, lastReadSeq: '0' });
-      return send(res, 201, { team });
+      // A member who is not an admin is always in the team they create.
+      const memberIds = [...new Set(chat.role === 'admin' ? input.memberIds : [me.id, ...input.memberIds])];
+      const c = { id: `b1000000-0000-4000-8000-${String(100 + chat.conversations.length).padStart(12, '0')}`, kind: 'team', name, peer: null, lastReadSeq: '0', createdBy: me.id, memberIds };
+      chat.conversations.push(c);
+      return send(res, 201, { team: teamOf(c) });
+    }
+    const team = /^(PATCH|DELETE) \/api\/chat\/teams\/([^/]+)$/.exec(route);
+    if (team) {
+      const c = chat.conversations.find((x) => x.id === team[2] && x.kind === 'team');
+      if (!c) return closed();
+      if (!manager(c)) return send(res, 403, { error: 'Team creator or organisation admin required', code: 'chat_team_manager_required' });
+      if (team[1] === 'DELETE') {
+        chat.conversations = chat.conversations.filter((x) => x !== c);
+        chat.messages = chat.messages.filter((m) => m.conversationId !== c.id);
+        return send(res, 200, { ok: true });
+      }
+      const input = await readJson(req);
+      if ('name' in input) {
+        const name = teamName(input);
+        if (!name || name.length > 80) return send(res, 400, { error: 'Invalid body: name' });
+        if (chat.conversations.some((x) => x !== c && x.kind === 'team' && x.name.toLowerCase() === name.toLowerCase()))
+          return send(res, 409, { error: 'A team with this name already exists', code: 'chat_team_exists' });
+        c.name = name;
+      }
+      if ('memberIds' in input) {
+        if (!teamIds(input)) return send(res, 400, { error: 'Invalid body: memberIds' });
+        if (input.memberIds.some((id) => !chat.people.some((p) => p.id === id))) return closed();
+        c.memberIds = [...new Set(input.memberIds)];
+      }
+      return send(res, 200, { team: teamOf(c) });
     }
     if (route === 'GET /api/chat/presence') return send(res, 200, { presence: chat.people.map(chatPresenceOf) });
     const settings = () => ({ status: chat.presenceSettings.status, calendarDnd: chat.presenceSettings.calendarDnd, effective: chatPresenceOf(me) });
@@ -933,10 +1011,46 @@ createServer(async (req, res) => {
       if ('calendarDnd' in input) chat.presenceSettings.calendarDnd = input.calendarDnd === true;
       return send(res, 200, settings());
     }
-    if (route === 'GET /api/chat/profiles')
-      return send(res, 200, {
-        profiles: chat.people.map((p) => ({ userId: p.id, photoUrl: chat.photos[p.id] ? `/api/chat/photos/${p.id}?v=${chat.photos[p.id].version}` : null })),
-      });
+    if (route === 'GET /api/chat/profiles') return send(res, 200, { profiles: chat.people.map(chatProfileOf) });
+    if (route === 'PATCH /api/chat/profile') {
+      const input = await readJson(req);
+      const cs = input.customStatus;
+      // The schema's own 400s (no code): nothing to update, raw strings past 1000 (64 for the emoji), a bad date.
+      if (cs === undefined && input.jobTitle === undefined) return send(res, 400, { error: 'Invalid body: Nothing to update' });
+      const isoWithOffset = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+      if (cs !== undefined && cs !== null) {
+        if (typeof cs !== 'object' || Array.isArray(cs)) return send(res, 400, { error: 'Invalid body: customStatus' });
+        if (cs.text !== undefined && (typeof cs.text !== 'string' || cs.text.length > 1000)) return send(res, 400, { error: 'Invalid body: customStatus.text' });
+        if (cs.emoji !== undefined && cs.emoji !== null && (typeof cs.emoji !== 'string' || cs.emoji.length > 64)) return send(res, 400, { error: 'Invalid body: customStatus.emoji' });
+        if (cs.expiresAt !== undefined && cs.expiresAt !== null && (typeof cs.expiresAt !== 'string' || !isoWithOffset.test(cs.expiresAt) || Number.isNaN(Date.parse(cs.expiresAt))))
+          return send(res, 400, { error: 'Invalid body: customStatus.expiresAt' });
+      }
+      if (input.jobTitle !== undefined && input.jobTitle !== null && (typeof input.jobTitle !== 'string' || input.jobTitle.length > 1000)) return send(res, 400, { error: 'Invalid body: jobTitle' });
+      const coded = (code, error) => send(res, 400, { error, code });
+      const details = { ...(chat.details[me.id] ?? {}) };
+      if (cs === null) details.customStatus = null;
+      else if (cs !== undefined) {
+        const text = chatClean(cs.text ?? '');
+        const emoji = (cs.emoji ?? '').trim();
+        if (graphemes(text) > 100) return coded('chat_status_too_long', 'The status is too long');
+        if (emoji && (graphemes(emoji) !== 1 || !chatEmoji.test(emoji))) return coded('chat_status_emoji_invalid', 'The emoji is not valid');
+        if (!text && !emoji) return coded('chat_status_empty', 'A status needs a text or an emoji');
+        if (cs.expiresAt) {
+          const end = Date.parse(cs.expiresAt);
+          if (end <= Date.now()) return coded('chat_status_expired', 'The end of the status is past');
+          if (end > Date.now() + 365 * day) return coded('chat_status_expiry_too_far', 'The end of the status is too far');
+        }
+        details.customStatus = { text, emoji: emoji || null, expiresAt: cs.expiresAt ? new Date(Date.parse(cs.expiresAt)).toISOString() : null };
+      }
+      if (input.jobTitle === null) details.jobTitle = null;
+      else if (input.jobTitle !== undefined) {
+        const title = chatClean(input.jobTitle);
+        if (graphemes(title) > 60) return coded('chat_job_title_too_long', 'The job title is too long');
+        details.jobTitle = title || null;
+      }
+      chat.details[me.id] = details;
+      return send(res, 200, { profile: chatProfileOf(me) });
+    }
     const photo = /^GET \/api\/chat\/photos\/([0-9a-f-]{36})$/.exec(route);
     if (photo) {
       const found = chat.photos[photo[1]];
@@ -958,7 +1072,7 @@ createServer(async (req, res) => {
       if (!data.length) return send(res, 400, { error: 'The photo is empty' });
       const version = (chat.photos[me.id]?.version ?? 0) + 1;
       chat.photos[me.id] = { version, data };
-      return send(res, 200, { profile: { userId: me.id, photoUrl: `/api/chat/photos/${me.id}?v=${version}` } });
+      return send(res, 200, { profile: chatProfileOf(me) });
     }
     if (route === 'DELETE /api/chat/profile/photo') {
       delete chat.photos[me.id];
@@ -1019,6 +1133,12 @@ createServer(async (req, res) => {
       });
       return res.end(f.data);
     }
+    const members = /^GET \/api\/chat\/conversations\/([^/]+)\/members$/.exec(route);
+    if (members) {
+      const c = chat.conversations.find((x) => x.id === members[1] && x.memberIds.includes(me.id));
+      if (!c) return closed();
+      return send(res, 200, { members: chat.people.filter((p) => c.memberIds.includes(p.id)).map(chatMember) });
+    }
     const reaction = /^(PUT|DELETE) \/api\/chat\/conversations\/([^/]+)\/messages\/([^/]+)\/reactions\/(.+)$/.exec(route);
     if (reaction) {
       const m = chat.messages.find((x) => x.id === reaction[3] && x.conversationId === reaction[2]);
@@ -1029,11 +1149,13 @@ createServer(async (req, res) => {
       const found = m.reactions.find((r) => r.emoji === emoji);
       if (reaction[1] === 'PUT') {
         if (!found && m.reactions.length >= 50) return send(res, 409, { error: 'Too many reactions', code: 'chat_reaction_limit' });
-        if (!found) m.reactions.push({ emoji, count: 1, me: true });
-        else if (!found.me) { found.count += 1; found.me = true; }
+        const self = { userId: me.id, name: me.displayName ?? me.username };
+        if (!found) m.reactions.push({ emoji, count: 1, me: true, users: [self] });
+        else if (!found.me) { found.count += 1; found.me = true; found.users = [...(found.users ?? []), self].slice(0, 10); }
       } else if (found?.me) {
         found.count -= 1;
         found.me = false;
+        found.users = (found.users ?? []).filter((u) => u.userId !== me.id);
         if (found.count <= 0) m.reactions = m.reactions.filter((r) => r !== found);
       }
       return send(res, 200, { reactions: chatReactions(m) });
@@ -1070,18 +1192,61 @@ createServer(async (req, res) => {
           id: `d1000000-0000-4000-8000-${String(chat.seq).padStart(12, '0')}`, seq: String(chat.seq), conversationId: c.id,
           authorId: me.id, authorName: 'Alex Martin', webhookId: null, webhook: false, text: trimmed, card: null,
           mentions: [], createdAt: new Date().toISOString(), attachments: sent.map(chat.expose), reactions: [], gifs,
+          editedAt: null, deletedAt: null,
         };
         chat.messages.push(message);
         c.lastReadSeq = message.seq;
         return send(res, 201, { message });
       }
       const before = url.searchParams.get('before');
+      const after = url.searchParams.get('after');
+      const around = url.searchParams.get('around');
       const limitText = url.searchParams.get('limit');
-      if ((before !== null && !/^\d{1,18}$/.test(before)) || (limitText !== null && (!/^\d{1,3}$/.test(limitText) || Number(limitText) < 1 || Number(limitText) > 100)))
+      const digits = (v) => v === null || /^\d{1,18}$/.test(v);
+      if (!digits(before) || !digits(after) || !digits(around) || [before, after, around].filter((v) => v !== null).length > 1
+        || (limitText !== null && (!/^\d{1,3}$/.test(limitText) || Number(limitText) < 1 || Number(limitText) > 100)))
         return send(res, 400, { error: 'Invalid query' });
       const limit = Number(limitText ?? 50);
-      const all = chat.messages.filter((m) => m.conversationId === c.id && (before === null || Number(m.seq) < Number(before)));
-      return send(res, 200, { messages: all.slice(-limit), hasMore: all.length > limit });
+      // Deleted messages are in the pages, as deleted.
+      const all = chat.messages.filter((m) => m.conversationId === c.id).sort((x, y) => Number(x.seq) - Number(y.seq));
+      let start, end;
+      if (around !== null) {
+        // The message at `seq` (when it is of this conversation) with ceil(limit / 2) up to it and floor(limit / 2) after.
+        const upto = all.filter((m) => Number(m.seq) <= Number(around)).length;
+        start = Math.max(0, upto - Math.ceil(limit / 2));
+        end = Math.min(all.length, upto + Math.floor(limit / 2));
+      } else if (after !== null) {
+        start = all.filter((m) => Number(m.seq) <= Number(after)).length;
+        end = Math.min(all.length, start + limit);
+      } else {
+        end = all.filter((m) => before === null || Number(m.seq) < Number(before)).length;
+        start = Math.max(0, end - limit);
+      }
+      return send(res, 200, { messages: all.slice(start, end), hasMore: start > 0, hasBefore: start > 0, hasAfter: end < all.length });
+    }
+    // Editing and deleting one's own message (specs/api/chat.md#chateditmessage): the author only, never a webhook's.
+    const own = /^(PATCH|DELETE) \/api\/chat\/conversations\/([^/]+)\/messages\/([^/]+)$/.exec(route);
+    if (own) {
+      const c = chat.conversations.find((x) => x.id === own[2] && x.memberIds.includes(me.id));
+      const m = c && chat.messages.find((x) => x.id === own[3] && x.conversationId === c.id);
+      if (!m) return closed();
+      const refused = chatEditable(m, me);
+      if (refused) return send(res, 403, { error: 'Not allowed', code: refused });
+      if (own[1] === 'DELETE') {
+        if (!m.deletedAt) {
+          const now = new Date().toISOString();
+          Object.assign(m, { text: '', attachments: [], reactions: [], mentions: [], gifs: [], card: null, deletedAt: now });
+        }
+        return send(res, 200, { message: m });
+      }
+      const input = await readJson(req);
+      if (typeof input.text !== 'string') return send(res, 400, { error: 'Invalid body: text' });
+      if (m.deletedAt) return send(res, 409, { error: 'The message was deleted', code: 'chat_message_deleted' });
+      const text = input.text.replace(/^\s*\n/, '').trimEnd();
+      if (text.length > 4000) return send(res, 400, { error: 'Invalid body: text: Too big' });
+      if (!text.trim() && !m.attachments.length) return send(res, 400, { error: 'The message is empty', code: 'chat_message_empty' });
+      if (text !== m.text) Object.assign(m, { text, editedAt: new Date().toISOString() });
+      return send(res, 200, { message: m });
     }
     return send(res, 404, { error: 'Not found' });
   }
@@ -1132,4 +1297,63 @@ createServer(async (req, res) => {
     return res.end(testdata(file));
   }
   send(res, 404, { error: 'Not found' });
-}).listen(Number(process.env.PORT ?? 8787), () => console.log('mock API ready'));
+});
+
+// ---- The WebSocket `/ws` (specs/ws.md): `connected` on open, `pong` for a ping, and the client's `activity` frames kept
+// for `GET /__mock/ws-activity`. A minimal RFC 6455 server (text frames from the client, no fragments); it never
+// pushes an event.
+const wsText = (text) => {
+  const payload = Buffer.from(text);
+  const head = payload.length < 126 ? Buffer.from([0x81, payload.length]) : Buffer.from([0x81, 126, payload.length >> 8, payload.length & 0xff]);
+  return Buffer.concat([head, payload]);
+};
+mockServer.on('upgrade', (req, socket) => {
+  const url = new URL(req.url, 'http://localhost');
+  const authorized = /(?:^|;\s*)connect\.sid=/.test(req.headers.cookie ?? '') || /^Bearer plmd_/.test(req.headers.authorization ?? '');
+  const key = req.headers['sec-websocket-key'];
+  if (offline || url.pathname !== '/ws' || !key) return socket.destroy();
+  if (!authorized) {
+    socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+    return;
+  }
+  const accept = createHash('sha1').update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
+  socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+  chat.ws.sockets += 1;
+  socket.write(wsText('{"type":"connected"}'));
+  let buffer = Buffer.alloc(0);
+  socket.on('data', (chunk) => {
+    buffer = Buffer.concat([buffer, chunk]);
+    for (;;) {
+      if (buffer.length < 2) return;
+      const opcode = buffer[0] & 0x0f;
+      let length = buffer[1] & 0x7f;
+      let offset = 2;
+      if (length === 126) { if (buffer.length < 4) return; length = buffer.readUInt16BE(2); offset = 4; }
+      else if (length === 127) { if (buffer.length < 10) return; length = Number(buffer.readBigUInt64BE(2)); offset = 10; }
+      const masked = (buffer[1] & 0x80) !== 0;
+      if (buffer.length < offset + (masked ? 4 : 0) + length) return;
+      const mask = masked ? buffer.subarray(offset, offset + 4) : null;
+      const body = Buffer.from(buffer.subarray(offset + (masked ? 4 : 0), offset + (masked ? 4 : 0) + length));
+      if (mask) for (let i = 0; i < body.length; i++) body[i] ^= mask[i % 4];
+      buffer = buffer.subarray(offset + (masked ? 4 : 0) + length);
+      if (opcode === 8) return socket.end(Buffer.from([0x88, 0]));
+      if (opcode === 9) { socket.write(Buffer.concat([Buffer.from([0x8a, body.length]), body])); continue; }
+      if (opcode !== 1) continue;
+      let frame;
+      try { frame = JSON.parse(body.toString('utf8')); } catch { continue; }
+      if (frame?.type === 'ping') socket.write(wsText('{"type":"pong"}'));
+      // `WsActivity`: visible (boolean), conversationId (string up to 64 characters, null or absent); anything else is ignored.
+      else if (frame?.type === 'activity' && typeof frame.visible === 'boolean'
+        && (frame.conversationId === undefined || frame.conversationId === null || (typeof frame.conversationId === 'string' && frame.conversationId.length <= 64)))
+        chat.ws.activity.push({ visible: frame.visible, conversationId: frame.conversationId ?? null, at: new Date().toISOString() });
+    }
+  });
+  let counted = true;
+  const gone = () => {
+    if (counted) chat.ws.sockets = Math.max(0, chat.ws.sockets - 1);
+    counted = false;
+  };
+  socket.on('close', gone);
+  socket.on('error', gone);
+});
+mockServer.listen(Number(process.env.PORT ?? 8787), () => console.log('mock API ready'));

@@ -54,6 +54,9 @@ struct MainView: View {
             guard scenePhase == .active else { return }
             await store.followServer()
         }
+        // The server is told whether the app is in front and what the user touches (specs/ws.md#activity).
+        .onChange(of: scenePhase, initial: true) { _, phase in store.activity.set(visible: phase == .active) }
+        .background { ActivityTouches(activity: store.activity).frame(width: 0, height: 0) }
         .onChange(of: tab) { _, next in
             UserDefaults.standard.set(next.rawValue, forKey: "startTab")
             visited.insert(next)
@@ -197,4 +200,52 @@ struct MainView: View {
         user: sample.user, sample: sample
     )
     .previewEnvironment()
+}
+
+/// Tells `LiveActivity` that the user touches the screen, without taking a touch from anyone: a recognizer on the window
+/// that never recognizes anything and does not hold the touches back.
+private struct ActivityTouches: UIViewRepresentable {
+    let activity: LiveActivity
+
+    func makeUIView(context: Context) -> Probe { Probe(activity: activity) }
+    func updateUIView(_ view: Probe, context: Context) {}
+
+    final class Probe: UIView {
+        let activity: LiveActivity
+        private var watcher: Watcher?
+
+        init(activity: LiveActivity) {
+            self.activity = activity
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+        }
+
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+        override func didMoveToWindow() {
+            if let watcher { watcher.view?.removeGestureRecognizer(watcher) }
+            watcher = nil
+            guard let window else { return }
+            let next = Watcher(activity: activity)
+            window.addGestureRecognizer(next)
+            watcher = next
+        }
+    }
+
+    private final class Watcher: UIGestureRecognizer {
+        let activity: LiveActivity
+
+        init(activity: LiveActivity) {
+            self.activity = activity
+            super.init(target: nil, action: nil)
+            cancelsTouchesInView = false
+            delaysTouchesBegan = false
+            delaysTouchesEnded = false
+        }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { activity.interact() }
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) { activity.interact() }
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
+    }
 }

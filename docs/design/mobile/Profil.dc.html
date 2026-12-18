@@ -17,8 +17,9 @@
     <h1 style="margin: 0 0 0 4px; font-size: 22px; font-weight: 600">Profil</h1>
   </div>
   <div style="padding: 8px 16px; display: flex; flex-direction: column; gap: 12px">
-    <!-- The card: photo (a tap changes or removes it), display name (editable), then the status below. A custom status
-         (emoji, text, expiry) and a job title will get their own lines here once the server has them. -->
+    <!-- The card: photo (a tap changes or removes it), display name (editable), the custom status (a tap opens its sheet:
+         emoji, text of 100 characters at most, "Effacer après" Ne pas effacer / 1 heure / Aujourd'hui / Cette semaine /
+         Date…) and the job title (60 characters at most), then the status below. Both show in the chat only. -->
     <div style="border-radius: 14px; background: #0b0d10; border: 1px solid #16191e; padding: 18px 14px; display: flex; flex-direction: column; align-items: center; gap: 12px">
       <div style="position: relative; width: 96px; height: 96px">
         <div style="width: 96px; height: 96px; border-radius: 48px; background: #1b1f25; font-size: 40px; font-weight: 600; display: flex; align-items: center; justify-content: center" aria-hidden="true">A</div>
@@ -26,6 +27,12 @@
         <span style="position: absolute; left: -4px; bottom: -4px; width: 28px; height: 28px; box-sizing: border-box; border-radius: 14px; background: #eceef1; border: 2px solid #0b0d10; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="#07080a" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path></svg></span>
       </div>
       <span style="min-height: 44px; display: flex; align-items: center; font-size: 20px; font-weight: 600">Alex Martin</span>
+      <div style="align-self: stretch; min-height: 48px; box-sizing: border-box; padding: 0 14px; border-radius: 12px; background: #111419; display: flex; align-items: center; gap: 10px" aria-label="Statut personnalisé">
+        <span style="font-size: 18px">🏖️</span>
+        <span style="flex: 1; display: flex; flex-direction: column"><span style="font-size: 15px">En vacances</span><span style="font-size: 12px; color: #8a919c">Jusqu'au 3 janv., 23:59</span></span>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#5d6470" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="m9 5 7 7-7 7"></path></svg>
+      </div>
+      <div style="align-self: stretch; min-height: 48px; box-sizing: border-box; padding: 0 14px; border-radius: 12px; background: #111419; display: flex; align-items: center; font-size: 15px">Gérant</div>
     </div>
     <span style="padding: 0 6px; font-size: 13px; color: #8a919c">La photo ne s'affiche que dans la messagerie, pour les membres de votre organisation.</span>
     <span style="padding: 4px 6px 0; font-size: 13px; font-weight: 500; color: #8a919c">Statut</span>

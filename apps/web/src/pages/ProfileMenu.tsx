@@ -3,10 +3,9 @@
 
 import { IconContacts, IconSettings } from '@plimail/ui';
 import { useNavigate } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import {
   Button,
-  Dialog,
   DialogTrigger,
   Menu,
   MenuItem,
@@ -50,6 +49,7 @@ export function ProfileMenu({
   panel?: (close: () => void) => ReactNode;
   panelClass?: string | undefined;
 }) {
+  const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   const signOut = useSignOut();
   const go = (to: string) => void navigate({ to } as never);
@@ -80,10 +80,12 @@ export function ProfileMenu({
   );
   if (panel)
     return (
-      <DialogTrigger>
+      <DialogTrigger isOpen={open} onOpenChange={setOpen}>
         {trigger}
+        {/* The popover is itself the dialog (named by the button), so that what it holds, its dismiss buttons
+            included, is inside one landmark for the screen readers. */}
         <Popover placement="top start" className={panelClass}>
-          <Dialog aria-label={ps.menu.label}>{({ close }) => panel(close)}</Dialog>
+          {panel(() => setOpen(false))}
         </Popover>
       </DialogTrigger>
     );

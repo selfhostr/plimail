@@ -148,7 +148,7 @@ async function openProfile() {
   await renderApp(`/chat?c=${SUPPORT}`);
   await chatProfileReady();
   await user.click(await screen.findByRole('button', { name: PROFILE }));
-  await user.click(await screen.findByRole('menuitem', { name: 'Modifier le profil' }));
+  await user.click(await screen.findByRole('button', { name: 'Définir un statut personnalisé' }));
   const dialog = await screen.findByRole('dialog', { name: 'Modifier le profil' });
   return { user, dialog };
 }
@@ -232,7 +232,7 @@ describe('the profile dialog', () => {
     expect(new Date(sent.expiresAt).getHours()).toBe(23);
     // Back in the dialog, the status can be cleared altogether.
     await user.click(await screen.findByRole('button', { name: PROFILE }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Modifier le profil' }));
+    await user.click(await screen.findByRole('button', { name: /Télétravail/ }));
     const again = await screen.findByRole('dialog', { name: 'Modifier le profil' });
     expect((within(again).getByLabelText('Texte du statut') as HTMLInputElement).value).toBe('Télétravail');
     await user.click(within(again).getByRole('button', { name: 'Effacer le statut' }));
@@ -340,9 +340,9 @@ describe('what the chat shows of a profile', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Modifier le profil' })).toBeNull());
     await user.click(await screen.findByRole('button', { name: PROFILE }));
-    const menu = await screen.findByRole('menu');
+    const menu = await screen.findByRole('dialog', { name: /Profil et réglages/ });
     await waitFor(() => expect(within(menu).getByText('Gérant')).toBeTruthy());
-    expect(within(menu).getByText('☕ Pause')).toBeTruthy();
+    expect(within(menu).getByRole('button', { name: '☕ Pause' })).toBeTruthy();
   });
 });
 

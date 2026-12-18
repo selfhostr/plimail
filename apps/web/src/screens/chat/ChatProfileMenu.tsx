@@ -28,8 +28,8 @@ import {
 } from './api.ts';
 import s from './Chat.module.css';
 import { PhotoDialog } from './PhotoDialog.tsx';
-import m from './ProfileMenuPanel.module.css';
 import { ProfileDialog } from './ProfileDialog.tsx';
+import m from './ProfileMenuPanel.module.css';
 import { useChatPush } from './PushBanner.tsx';
 import { activeStatus, graphemes } from './profile.ts';
 import { tc } from './strings.ts';
@@ -256,7 +256,7 @@ function Panel({
             type="button"
             className={m.who}
             data-nav=""
-            aria-label={tc.profile.editIdentity}
+            aria-label={`${displayName ?? name}, ${self?.jobTitle || tc.profile.addJob}. ${tc.profile.editIdentity}`}
             onClick={startEdit}
           >
             <span className={m.whoText}>
@@ -289,10 +289,11 @@ function Panel({
       >
         <IconSmile />
         <span className={m.grow}>
-          {custom ? `${custom.emoji ? `${custom.emoji} ` : ''}${custom.text}`.trim() : tc.profile.customStatus}
+          {custom
+            ? `${custom.emoji ? `${custom.emoji} ` : ''}${custom.text}`.trim()
+            : tc.profile.customStatus}
         </span>
       </button>
-      {/* biome-ignore lint/a11y/useSemanticElements: a menu of the app bar, not a list */}
       <div role="menu" aria-label={ps.menu.label} className={m.menu}>
         <button
           type="button"
@@ -341,7 +342,22 @@ function Panel({
                     {st === 'auto' && chosen === null ? ` · ${tc.statuses[effective]}` : ''}
                   </span>
                   <span className={m.check} aria-hidden="true">
-                    {on ? '✓' : ''}
+                    {on && (
+                      <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.4"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                        focusable="false"
+                      >
+                        <path d="m5 12 5 5 9-10" />
+                      </svg>
+                    )}
                   </span>
                 </button>
               );
@@ -361,7 +377,7 @@ function Panel({
             </button>
           </div>
         )}
-        <div className={m.separator} role="separator" />
+        <hr className={m.separator} />
         <button type="button" role="menuitem" className={m.row} data-nav="" onClick={() => go('/settings')}>
           <IconSettings />
           {ps.menu.settings}
@@ -388,7 +404,7 @@ function Panel({
             {tc.push.menu}
           </button>
         )}
-        <div className={m.separator} role="separator" />
+        <hr className={m.separator} />
         <button
           type="button"
           role="menuitem"
@@ -472,7 +488,11 @@ export default function ChatProfileMenu(props: {
         />
       )}
       {photoDialog && (
-        <PhotoDialog name={props.name} current={self?.photoUrl || null} onClose={() => setPhotoDialog(false)} />
+        <PhotoDialog
+          name={props.name}
+          current={self?.photoUrl || null}
+          onClose={() => setPhotoDialog(false)}
+        />
       )}
     </>
   );

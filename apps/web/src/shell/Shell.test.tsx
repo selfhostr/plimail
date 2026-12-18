@@ -7,7 +7,7 @@ import { api } from '../app/api.ts';
 import * as fx from '../mocks/fixtures.ts';
 import { resetPreferences } from '../mocks/handlers.ts';
 import { server } from '../mocks/server.ts';
-import { chatProfileReady, noChat } from '../test/chatProfile.ts';
+import { chatProfileReady, expandStatus, noChat } from '../test/chatProfile.ts';
 import { renderApp } from '../test/renderApp.tsx';
 import { appOf } from './Shell.tsx';
 
@@ -420,8 +420,10 @@ describe('bottom bar', () => {
       expect(within(profile).getByRole('img', { name: shown, hidden: true })).toBeTruthy();
       await user.click(profile);
       const menu = await screen.findByRole('menu');
-      expect(within(menu).getByRole('menuitem', { name: 'Ajouter une photo' })).toBeTruthy();
-      expect(within(menu).getByRole('menuitem', { name: 'Modifier le profil' })).toBeTruthy();
+      const dialog = screen.getByRole('dialog', { name: /Profil et réglages/ });
+      expect(within(dialog).getByRole('button', { name: 'Modifier la photo' })).toBeTruthy();
+      expect(within(dialog).getByRole('button', { name: 'Définir un statut personnalisé' })).toBeTruthy();
+      await expandStatus(user);
       expect(
         within(menu)
           .getAllByRole('menuitemradio')
@@ -444,22 +446,22 @@ describe('bottom bar', () => {
       else await user.keyboard('{Escape}');
       await waitFor(() =>
         expect(
-          within(screen.getByRole('button', { name: /^Noé ?Profil et réglages$/ })).getByRole('img', {
-            name: 'Absent',
-            hidden: true,
-          }),
+          within(screen.getByRole('button', { name: /^Noé ?Profil et réglages$/, hidden: true })).getByRole(
+            'img',
+            { name: 'Absent', hidden: true },
+          ),
         ).toBeTruthy(),
       );
       unmount();
     }
   });
 
-  it('opens the profile dialog from « Modifier le profil »', async () => {
+  it('opens the profile dialog from « Définir un statut personnalisé »', async () => {
     const user = userEvent.setup();
     await renderApp('/mail');
     await chatProfileReady();
     await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Modifier le profil' }));
+    await user.click(await screen.findByRole('button', { name: 'Définir un statut personnalisé' }));
     const dialog = await screen.findByRole('dialog', { name: 'Modifier le profil' });
     expect(within(dialog).getByText('Statut personnalisé')).toBeTruthy();
   });

@@ -14,7 +14,7 @@ export const ta: Shape<typeof fr> = {
     intro:
       'Beschreiben Sie in eigenen Worten die E-Mail, die Sie suchen: Die KI durchsucht Ihr Postfach und listet auf, was sie findet.',
     notice: (provider: string) =>
-      `Die KI-Suche sendet Ihre Anfrage, die Kopfzeilen und kurze Auszüge der gefundenen E-Mails an ${provider}. Nie den ganzen Text einer E-Mail.`,
+      `Die KI-Suche sendet Ihre Anfrage, die Kopfzeilen und kurze Auszüge der gefundenen E-Mails an ${provider}. Reichen die Auszüge nicht, kann sie auch den Text von höchstens 3 E-Mails lesen.`,
     noticeLocal: (provider: string) =>
       `Die KI-Suche sendet Ihre Anfrage, die Kopfzeilen und kurze Auszüge der gefundenen E-Mails an das Modell dieses Servers (${provider}): Nichts verlässt den Server.`,
     placeholder: 'Z. B. die Swisscom-Rechnung vom November',

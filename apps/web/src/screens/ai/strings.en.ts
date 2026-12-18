@@ -14,7 +14,7 @@ export const ta: Shape<typeof fr> = {
     intro:
       'Describe the email you are looking for in your own words: the AI runs searches in your mailbox and lists what it finds.',
     notice: (provider: string) =>
-      `AI search sends your request, the headers and short snippets of the emails found to ${provider}. Never the whole text of an email.`,
+      `AI search sends your request, the headers and short snippets of the emails found to ${provider}. When snippets are not enough, it may also read the text of up to 3 emails.`,
     noticeLocal: (provider: string) =>
       `AI search sends your request, the headers and short snippets of the emails found to this server's model (${provider}): nothing leaves the server.`,
     placeholder: 'E.g. the Swisscom invoice from November',

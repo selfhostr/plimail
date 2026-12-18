@@ -30,4 +30,26 @@ describe('streamChat', () => {
     expect(texts).toEqual(['Votre vol part le 20 décembre à 7 h 05 (mail de Swiss du 2 décembre).']);
     expect(answer).toEqual({ text: 'Votre vol part le 20 décembre à 7 h 05 (mail de Swiss du 2 décembre).' });
   });
+
+  it('takes the found event of the Assistant: the messages its text cites, with their ref', async () => {
+    const m = {
+      ref: 'm1',
+      id: 'x',
+      accountId: 'a',
+      folder: 'INBOX',
+      subject: 'Vol',
+      fromName: 'Swiss',
+      fromEmail: null,
+      date: null,
+      snippet: null,
+      isRead: true,
+      hasAttachments: false,
+    };
+    const answer = await streamChat(ask, {
+      fetch: sse(
+        `event: delta\ndata: {"text":"Part le 20 [m1]."}\n\nevent: found\ndata: ${JSON.stringify({ messages: [m] })}\n\nevent: done\ndata: {}\n\n`,
+      ),
+    });
+    expect(answer).toEqual({ text: 'Part le 20 [m1].', found: [m] });
+  });
 });

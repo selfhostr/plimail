@@ -14,7 +14,7 @@ export const ta = defineStrings('screens.ai.strings.ta', {
     intro:
       "Décrivez avec vos mots le mail que vous cherchez : l'IA lance des recherches dans votre boîte et vous liste ce qu'elle trouve.",
     notice: (provider: string) =>
-      `La recherche IA envoie votre demande, les en-têtes et de courts extraits des mails trouvés à ${provider}. Jamais le texte entier d'un mail.`,
+      `La recherche IA envoie votre demande, les en-têtes et de courts extraits des mails trouvés à ${provider}. Si les extraits ne suffisent pas, elle peut aussi lire le texte de 3 mails au plus.`,
     noticeLocal: (provider: string) =>
       `La recherche IA envoie votre demande, les en-têtes et de courts extraits des mails trouvés au modèle de ce serveur (${provider}) : rien ne quitte le serveur.`,
     placeholder: 'Ex. : la facture Swisscom de novembre',

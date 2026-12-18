@@ -2,6 +2,7 @@
 // `ai.chat`. Off unless the instance offers an account (its own, or providers for a user's own) and the user
 // turns it on; until then nothing leaves the server. No key and no mail text is logged or sent back.
 import {
+  AI_ASSISTANT_MAX_READS,
   AI_ASSISTANT_MAX_ROUNDS,
   AI_ASSISTANT_READ_MAX_CHARS,
   AI_SEARCH_MAX_SEARCHES,
@@ -557,8 +558,8 @@ export function registerAiRoutes(api: Api): void {
     { onInvalid: invalidRequest },
   );
 
-  /** Model calls of one search message at most: the searches, `show_results`, then the answer. */
-  const SEARCH_ROUNDS = AI_SEARCH_MAX_SEARCHES + 2;
+  /** Model calls of one search message at most: the searches, the reads, `show_results`, then the answer. */
+  const SEARCH_ROUNDS = AI_SEARCH_MAX_SEARCHES + AI_ASSISTANT_MAX_READS + 2;
 
   /**
    * A provider (or a model) that does not take tools refuses the request itself: the Assistant of Courrier then
@@ -583,8 +584,8 @@ export function registerAiRoutes(api: Api): void {
       session: SearchSession;
       rounds: number;
       action: 'search' | 'chat';
-      /** Search mode: the `found` event before `done`. */
-      found: boolean;
+      /** Search mode: the `found` event (the list) before `done`; the Assistant: the messages its text cites. */
+      found: 'list' | 'cited';
       fallback?: () => Promise<Response>;
     },
   ): Promise<Response> {
@@ -635,8 +636,13 @@ export function registerAiRoutes(api: Api): void {
           }
           const text = res.text.trim();
           if (text) await stream.writeSSE({ event: 'delta', data: JSON.stringify({ text }) });
-          if (o.found) {
+          if (o.found === 'list') {
             await stream.writeSSE({ event: 'found', data: JSON.stringify({ messages: session.found() }) });
+          } else {
+            const cited = session.citedBy(text);
+            if (cited.length) {
+              await stream.writeSSE({ event: 'found', data: JSON.stringify({ messages: cited }) });
+            }
           }
           await stream.writeSSE({ event: 'done', data: '{}' });
         } catch (err) {
@@ -748,10 +754,15 @@ export function registerAiRoutes(api: Api): void {
           run,
           chat: buildChatConversation({ messages: body.messages, draft: null, search: services.now() }),
           tools: SEARCH_TOOLS,
-          session: new SearchSession({ db: deps.db, log: deps.log, userId }),
+          session: new SearchSession({
+            db: deps.db,
+            log: deps.log,
+            userId,
+            read: (id) => readMessage(userId, id),
+          }),
           rounds: SEARCH_ROUNDS,
           action: 'search',
-          found: true,
+          found: 'list',
         });
       }
       // Read again on every message, from the user's own rows: a message of someone else is a 404.
@@ -785,7 +796,7 @@ export function registerAiRoutes(api: Api): void {
         }),
         rounds: AI_ASSISTANT_MAX_ROUNDS,
         action: 'chat',
-        found: false,
+        found: 'cited',
         fallback: () => streamedChat(c, target, services, run, plain),
       });
     },

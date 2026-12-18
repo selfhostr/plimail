@@ -14,7 +14,7 @@ export const ta: Shape<typeof fr> = {
     intro:
       "Descrivi con parole tue l'e-mail che cerchi: l'IA fa delle ricerche nella tua casella e ti elenca ciò che trova.",
     notice: (provider: string) =>
-      `La ricerca IA invia la tua richiesta, le intestazioni e brevi estratti delle e-mail trovate a ${provider}. Mai il testo intero di un'e-mail.`,
+      `La ricerca IA invia la tua richiesta, le intestazioni e brevi estratti delle e-mail trovate a ${provider}. Se gli estratti non bastano, può leggere anche il testo di al massimo 3 e-mail.`,
     noticeLocal: (provider: string) =>
       `La ricerca IA invia la tua richiesta, le intestazioni e brevi estratti delle e-mail trovate al modello di questo server (${provider}): nulla lascia il server.`,
     placeholder: 'Es.: la fattura Swisscom di novembre',

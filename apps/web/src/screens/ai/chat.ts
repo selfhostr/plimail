@@ -8,9 +8,12 @@
 //                           then `event: done` `data: {}`; or `event: error` `data: {"error": "...", "code": AiErrorCode, "retryAfter"?: n}`.
 //                           Search mode (`context.search`): `event: search` `data: {"query"}` for each search the
 //                           model runs, and one `event: found` `data: {"messages": AiFoundMessage[]}` before `done`.
+//                           The Assistant of Courrier sends `found` too, when its text cites messages as `[m1]`:
+//                           the messages cited, each with its `ref`.
 //   Errors before the first byte are JSON `{ error, code }` with the same codes and statuses as `ai.run`.
 import { NetworkError } from '@plimail/client';
 import { type AiFoundMessage, AiErrorCode as Codes, SseDelta, SseFound, SseSearch } from '@plimail/contract';
+import { spellCitations } from './citations.ts';
 import { AiRunError, codeOf, errorOf, retryAfterOf, sseParser } from './run.ts';
 
 export const CHAT_PATH = '/api/ai/chat';
@@ -22,6 +25,8 @@ export type ChatMessage = {
   searches?: string[];
   /** Search mode: the messages found, from the server's rows. */
   found?: AiFoundMessage[];
+  /** The Assistant of Courrier: the messages its text cites as `[m1]`, from the server's rows. */
+  cited?: AiFoundMessage[];
 };
 
 export type ChatContext = {
@@ -48,6 +53,9 @@ const MAX_CONTENT = 20_000;
  * (subject, sender, date), so that "only the ones of 2025" can search again from there.
  */
 export function wireMessage(m: ChatMessage): { role: ChatMessage['role']; content: string } {
+  // The refs are those of one request: sent again they would name nothing, so they go as what they stood for.
+  if (m.cited?.length)
+    return { role: m.role, content: spellCitations(m.content, m.cited).slice(0, MAX_CONTENT) };
   if (!m.found?.length) return { role: m.role, content: m.content };
   const list = m.found
     .map((f) => [f.date?.slice(0, 10), f.fromName || f.fromEmail, f.subject].filter(Boolean).join(' · '))

@@ -10,6 +10,7 @@ import { locale } from '../../i18n/core.ts';
 import { folderHref } from '../../shell/MailNav.tsx';
 import s from './Ai.module.css';
 import { aiBlocker } from './AiMenu.tsx';
+import { citationPieces, plainCitations } from './citations.ts';
 import { History } from './History.tsx';
 import { IconHistory, IconSend, IconSparkle, IconStop } from './icons.tsx';
 import { useAiSettings } from './queries.ts';
@@ -184,7 +185,9 @@ export function ChatPanel({
                     </ul>
                   ) : null}
                   {m.content ? (
-                    <p className={s.bubble}>{m.content}</p>
+                    <p className={s.bubble}>
+                      {m.role === 'assistant' ? <CitedText content={m.content} cited={m.cited} /> : m.content}
+                    </p>
                   ) : writing ? (
                     <p role="status" className={s.chatHint}>
                       {m.searches?.length ? ta.search.searching : c.thinking}
@@ -198,7 +201,7 @@ export function ChatPanel({
                           <UiButton
                             key={a.id}
                             onPress={() => {
-                              a.run(m.content);
+                              a.run(plainCitations(m.content));
                               setApplied({ index: i, how: a.id });
                             }}
                           >
@@ -208,7 +211,7 @@ export function ChatPanel({
                         <UiButton
                           onPress={() => {
                             void navigator.clipboard
-                              ?.writeText(m.content)
+                              ?.writeText(plainCitations(m.content))
                               .then(() => setApplied({ index: i, how: 'copied' }));
                           }}
                         >
@@ -291,6 +294,33 @@ function shortDate(iso: string | null): string {
     dateFormats.set(sameYear, f);
   }
   return f.format(date);
+}
+
+/** An answer with its `[m1]` marks as links to the messages cited; a mark the server did not give is dropped. */
+export function CitedText({
+  content,
+  cited,
+}: {
+  content: string;
+  cited: readonly AiFoundMessage[] | undefined;
+}) {
+  return citationPieces(content, cited).map((p, i) =>
+    'text' in p ? (
+      // biome-ignore lint/suspicious/noArrayIndexKey: pieces of one text, in order.
+      <span key={i}>{p.text}</span>
+    ) : (
+      <Link
+        // biome-ignore lint/suspicious/noArrayIndexKey: the same message may be cited twice.
+        key={i}
+        className={s.cite}
+        href={`${folderHref(p.cite.accountId, p.cite.folder)}?${new URLSearchParams({ m: p.cite.id })}`}
+      >
+        <span className={s.citeFrom}>{p.cite.fromName || p.cite.fromEmail || ta.search.noSender}</span>
+        <span className={s.citeSubject}>{p.cite.subject?.trim() || ta.dock.noSubject}</span>
+        <span className={s.citeDate}>{shortDate(p.cite.date)}</span>
+      </Link>
+    ),
+  );
 }
 
 /** The messages search mode found: each opens in its folder, as from the list. */

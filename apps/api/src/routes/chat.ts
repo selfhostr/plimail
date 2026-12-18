@@ -2,8 +2,16 @@
 // from the database first (`seatOf`) and passes it to every query of chat/store.ts; a conversation is reached
 // only through the caller's membership (`conversationOf`). What is not the caller's answers the same 404 as
 // what does not exist. Nothing here touches the mail engine: a chat error stays a chat error.
-import { type ChatCard, type ChatMessage, chatRoutes, type WsServerEvent } from '@plimail/contract';
+import {
+  type ChatCard,
+  type ChatConversation,
+  type ChatMember,
+  type ChatMessage,
+  chatRoutes,
+  type WsServerEvent,
+} from '@plimail/contract';
 import type { Context } from 'hono';
+import { sql } from 'kysely';
 import { clientIp, tooMany } from '../auth/http.ts';
 import { rateLimitAddress } from '../auth/limits.ts';
 import { UnknownAttachmentError } from '../chat/files.ts';
@@ -16,8 +24,10 @@ import {
   conversationUsernames,
   createTeam,
   createWebhook,
+  deleteMessage,
   deleteTeam,
   directIsOpen,
+  editMessage,
   excerptOf,
   findMentions,
   insertMessage,
@@ -27,7 +37,9 @@ import {
   listOrgMembers,
   listTeams,
   listWebhooks,
+  MessageChangeError,
   markRead,
+  messageOf,
   type OrgSeat,
   openDirect,
   orgMemberIds,
@@ -114,6 +126,27 @@ export function registerChatRoutes(api: Api): void {
   // `ChatMember.online`: connected and not appearing offline (specs/api/chat-presence.md).
   const presence = presenceTracker({ db: () => deps.db, hub: deps.hub, log: deps.log });
   const online = (userId: string) => presence.visible(userId);
+  /** `status` of each member (and `online` from the same reading), the connected ones loaded first. */
+  async function withStatus(list: ChatMember[]): Promise<ChatMember[]> {
+    const shown = new Map(
+      (await presence.presenceOf(list.map((m) => m.id))).map((p) => [p.userId, p.status]),
+    );
+    return list.map((m) => {
+      const status = shown.get(m.id) ?? 'offline';
+      return { ...m, status, online: status !== 'offline' };
+    });
+  }
+  async function peersWithStatus(list: ChatConversation[]): Promise<ChatConversation[]> {
+    const peers = await withStatus(list.flatMap((c) => (c.peer ? [c.peer] : [])));
+    const byId = new Map(peers.map((p) => [p.id, p]));
+    return list.map((c) => (c.peer ? { ...c, peer: byId.get(c.peer.id) ?? c.peer } : c));
+  }
+  /** The caller's `calendarDnd` (chat-presence.md), on when never set. */
+  async function calendarDndOf(userId: string): Promise<boolean> {
+    const { rows } = await sql<{ calendar_dnd: boolean }>`
+      SELECT calendar_dnd FROM chat_presence_settings WHERE user_id = ${userId}::uuid`.execute(db);
+    return rows[0]?.calendar_dnd ?? true;
+  }
   const byId = Object.fromEntries(chatRoutes.map((r) => [r.id, r])) as {
     [R in (typeof chatRoutes)[number] as R['id']]: R;
   };
@@ -154,6 +187,7 @@ export function registerChatRoutes(api: Api): void {
         userId: c.get('userId'),
         features: { gifs, maxAttachmentBytes: maxFileBytes(deps) },
         unreadTotal: seat ? await unreadTotal(db, seat.orgId, c.get('userId')) : 0,
+        calendarDnd: await calendarDndOf(c.get('userId')),
       },
       200,
     );
@@ -162,13 +196,14 @@ export function registerChatRoutes(api: Api): void {
   api.route(members, async (c) => {
     const seat = await seatOf(c);
     if (!seat) return notFound(c);
-    return c.json({ members: await listOrgMembers(db, seat.orgId, online) }, 200);
+    return c.json({ members: await withStatus(await listOrgMembers(db, seat.orgId, online)) }, 200);
   });
 
   api.route(conversations, async (c) => {
     const seat = await seatOf(c);
     if (!seat) return notFound(c);
-    return c.json({ conversations: await listConversations(db, seat.orgId, c.get('userId'), online) }, 200);
+    const list = await listConversations(db, seat.orgId, c.get('userId'), online);
+    return c.json({ conversations: await peersWithStatus(list) }, 200);
   });
 
   api.route(teams, async (c) => {
@@ -241,7 +276,7 @@ export function registerChatRoutes(api: Api): void {
     }
     if (!(await allInOrg(seat.orgId, [other]))) return notFound(c);
     const id = await openDirect(db, seat.orgId, userId, other);
-    const [conversation] = await listConversations(db, seat.orgId, userId, online, id);
+    const [conversation] = await peersWithStatus(await listConversations(db, seat.orgId, userId, online, id));
     if (!conversation) return notFound(c);
     tellConversations(deps, [userId, other]);
     return c.json({ conversation }, 200);
@@ -250,7 +285,8 @@ export function registerChatRoutes(api: Api): void {
   api.route(conversationMembers, async (c, { params }) => {
     const found = await inConversation(c, params.id);
     if (!found) return notFound(c);
-    return c.json({ members: await listConversationMembers(db, found.seat.orgId, params.id, online) }, 200);
+    const list = await listConversationMembers(db, found.seat.orgId, params.id, online);
+    return c.json({ members: await withStatus(list) }, 200);
   });
 
   api.route(messages, async (c, { params, query }) => {
@@ -258,10 +294,83 @@ export function registerChatRoutes(api: Api): void {
     if (!found) return notFound(c);
     const limit =
       query.limit === undefined ? MESSAGES_DEFAULT : Math.min(Math.max(Number(query.limit), 1), MESSAGES_MAX);
-    return c.json(
-      await listMessages(db, found.seat.orgId, params.id, query.before, limit, c.get('userId')),
-      200,
-    );
+    const anchor = { before: query.before, after: query.after, around: query.around };
+    return c.json(await listMessages(db, found.seat.orgId, params.id, anchor, limit, c.get('userId')), 200);
+  });
+
+  const changeRefused = (c: Ctx, err: MessageChangeError) => {
+    if (err.code === 'chat_message_empty') return c.json({ error: 'Message is empty', code: err.code }, 400);
+    if (err.code === 'chat_message_deleted') {
+      return c.json({ error: 'This message was deleted', code: err.code }, 409);
+    }
+    const error =
+      err.code === 'chat_message_webhook' ? 'A webhook message cannot be changed' : 'Not your message';
+    return c.json({ error, code: err.code }, 403);
+  };
+
+  /** Tells every member of the conversation the changed message, each with their own reactions. */
+  async function tellChange(
+    orgId: string,
+    conversationId: string,
+    messageId: string,
+    kind: 'edit' | 'delete',
+  ) {
+    for (const userId of await conversationMemberIds(db, orgId, conversationId)) {
+      const message = await messageOf(db, orgId, conversationId, messageId, userId);
+      if (!message) return;
+      tell(
+        deps,
+        [userId],
+        kind === 'edit'
+          ? { type: 'chat', kind, conversationId, message }
+          : { type: 'chat', kind, conversationId, messageId, seq: message.seq, message },
+      );
+    }
+  }
+
+  api.route(byId['chat.editMessage'], async (c, { params, body }) => {
+    const found = await inConversation(c, params.id);
+    if (!found) return notFound(c);
+    const { orgId } = found.seat;
+    const userId = c.get('userId');
+    const people = await conversationUsernames(db, orgId, params.id);
+    let result: { changed: boolean } | null;
+    try {
+      result = await editMessage(
+        db,
+        orgId,
+        params.id,
+        params.messageId,
+        userId,
+        body.text,
+        findMentions(body.text, people),
+      );
+    } catch (err) {
+      if (err instanceof MessageChangeError) return changeRefused(c, err);
+      throw err;
+    }
+    if (!result) return notFound(c);
+    if (result.changed) await tellChange(orgId, params.id, params.messageId, 'edit');
+    const message = await messageOf(db, orgId, params.id, params.messageId, userId);
+    return message ? c.json({ message }, 200) : notFound(c);
+  });
+
+  api.route(byId['chat.deleteMessage'], async (c, { params }) => {
+    const found = await inConversation(c, params.id);
+    if (!found) return notFound(c);
+    const { orgId } = found.seat;
+    const userId = c.get('userId');
+    let result: { changed: boolean } | null;
+    try {
+      result = await deleteMessage(db, orgId, params.id, params.messageId, userId);
+    } catch (err) {
+      if (err instanceof MessageChangeError) return changeRefused(c, err);
+      throw err;
+    }
+    if (!result) return notFound(c);
+    if (result.changed) await tellChange(orgId, params.id, params.messageId, 'delete');
+    const message = await messageOf(db, orgId, params.id, params.messageId, userId);
+    return message ? c.json({ message }, 200) : notFound(c);
   });
 
   api.route(send, async (c, { params, body }) => {

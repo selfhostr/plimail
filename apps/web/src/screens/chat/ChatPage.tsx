@@ -1,10 +1,13 @@
 // The Discussions screen: the open conversation in the centre (messages by person and day, older pages read on
 // the way up, the composer at the bottom) and its members and webhooks on the right. The list of conversations
 // is in the left column (ChatNav.tsx). Only for a user in an organisation; anyone else goes to the mail.
+
+import { ApiError } from '@plimail/client';
 import type { ChatCard as Card, ChatConversation, ChatMessage } from '@plimail/contract';
+import { CHAT_TEXT_MAX } from '@plimail/contract';
 import { Button, cx, EmptyState, IconButton, IconSettings } from '@plimail/ui';
 import { Navigate, useNavigate, useSearch } from '@tanstack/react-router';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Heading } from 'react-aria-components';
 import { formatDate } from '../../i18n/core.ts';
 import { useLanguage } from '../../i18n/react.ts';
@@ -12,22 +15,23 @@ import { GifLinks, MessageAttachments } from './Attachments.tsx';
 import { Avatar } from './Avatar.tsx';
 import {
   flatten,
-  statusOf,
+  statusOfMember,
   useChatMe,
   useConversationMembers,
   useConversations,
+  useDeleteMessage,
+  useEditMessage,
   useMarkRead,
   useMembers,
   useMessages,
-  usePresence,
   useReact,
   useTeams,
 } from './api.ts';
 import s from './Chat.module.css';
 import { ChatSearch } from './ChatSearch.tsx';
 import { Composer } from './Composer.tsx';
-import { ChatModal, TeamDialog } from './Dialogs.tsx';
-import { IconHash, IconPeople, IconReply } from './icons.tsx';
+import { ChatModal, ConfirmDialog, TeamDialog } from './Dialogs.tsx';
+import { IconEdit, IconHash, IconPeople, IconReply } from './icons.tsx';
 import { dayOf, groupMessages, plainText, quoteOf, splitMentions } from './model.ts';
 import { MessageMenu, ReactionChips, ReactionPicker } from './Reactions.tsx';
 import { tc } from './strings.ts';
@@ -101,13 +105,19 @@ function Conversation({
   target: string | undefined;
 }) {
   const id = conversation.id;
-  const history = useMessages(id);
+  // A search result opens the page centred on its message (`around`); it stays until the user goes back to the
+  // latest messages (the address loses `m` once the message is in view).
+  const [held, setHeld] = useState(target);
+  const around = target ?? held;
+  const history = useMessages(id, around);
   const members = useConversationMembers(id).data?.members ?? [];
   const orgMembers = useMembers().data?.members ?? [];
   const teams = useTeams(isAdmin && conversation.kind === 'team');
   const markRead = useMarkRead();
   const react = useReact(id);
-  const presence = usePresence().data?.presence;
+  const deleteMessage = useDeleteMessage(id);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<ChatMessage | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const [reactError, setReactError] = useState(false);
@@ -128,11 +138,12 @@ function Conversation({
   // The read mark follows the last message shown, once per message.
   const marked = useRef<string | null>(null);
   useEffect(() => {
-    if (!last || marked.current === last.seq) return;
+    // Not on a view of older messages: the newest one shown is not the newest of the conversation.
+    if (!last || marked.current === last.seq || history.hasPreviousPage) return;
     if (BigInt(last.seq) <= BigInt(conversation.lastReadSeq) && conversation.unread === 0) return;
     marked.current = last.seq;
     markRead.mutate({ id, seq: last.seq });
-  }, [last, id, conversation.lastReadSeq, conversation.unread, markRead]);
+  }, [last, id, conversation.lastReadSeq, conversation.unread, markRead, history.hasPreviousPage]);
 
   // At the bottom, a new message keeps the view at the bottom; an older page keeps the messages in place.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the messages change, reads the DOM only
@@ -147,6 +158,10 @@ function Conversation({
     }
   }, [messages]);
 
+  const loadNewer = () => {
+    if (history.hasPreviousPage && !history.isFetchingPreviousPage) void history.fetchPreviousPage();
+  };
+
   const loadOlder = () => {
     const el = scroller.current;
     if (!history.hasNextPage || history.isFetchingNextPage || !el) return;
@@ -154,15 +169,15 @@ function Conversation({
     void history.fetchNextPage();
   };
 
-  // A search result: read older pages until the message is in the list, then bring it to the middle and flash it.
+  // A search result: the page centred on the message is read (`around`), then the message is brought to the
+  // middle and flashed. A message that is not in it (another conversation, gone) is said so.
   const found = target ? messages.find((m) => m.seq === target) : undefined;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `loadOlder` only reads refs and the query state below
   useEffect(() => {
-    if (!target || !history.isSuccess || found) return;
-    if (history.hasNextPage) {
-      if (!history.isFetchingNextPage) loadOlder();
-    } else setMissing(true);
-  }, [target, found, history.isSuccess, history.hasNextPage, history.isFetchingNextPage]);
+    if (target) setHeld(target);
+  }, [target]);
+  useEffect(() => {
+    if (target && history.isSuccess && !history.isFetching && !found) setMissing(true);
+  }, [target, found, history.isSuccess, history.isFetching]);
   useEffect(() => {
     if (!target || !found) return;
     stick.current = false;
@@ -206,9 +221,7 @@ function Conversation({
             <span className={s.headSub}>{tc.membersCount(members.length)}</span>
           )}
           {conversation.kind === 'direct' && conversation.peer && (
-            <span className={s.headSub}>
-              {tc.statuses[statusOf(presence, conversation.peer.id, conversation.peer.online) ?? 'offline']}
-            </span>
+            <span className={s.headSub}>{tc.statuses[statusOfMember(conversation.peer)]}</span>
           )}
           <span className={s.headTools}>
             <ChatSearch />
@@ -234,6 +247,7 @@ function Conversation({
             const el = e.currentTarget;
             stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
             if (el.scrollTop < 120) loadOlder();
+            if (el.scrollHeight - el.scrollTop - el.clientHeight < 120) loadNewer();
           }}
         >
           {missing && !found && (
@@ -302,8 +316,14 @@ function Conversation({
                           message={m}
                           usernames={usernames}
                           self={self}
+                          selfId={selfId}
+                          conversationId={id}
                           showTime={i > 0}
                           flash={flash === m.seq}
+                          editing={editingId === m.id}
+                          onEdit={() => setEditingId(m.id)}
+                          onEditDone={() => setEditingId(null)}
+                          onDelete={() => setDeleting(m)}
                           onReact={toggleReaction}
                           onReply={(m) => setReply({ key: Date.now(), text: quoteOf(m.authorName, m.text) })}
                         />
@@ -320,6 +340,19 @@ function Conversation({
             {tc.reactionFailed}
           </p>
         )}
+        {around && (
+          <div className={s.olderBar} role="status">
+            <span>{tc.viewingOlder}</span>
+            <Button
+              onPress={() => {
+                setHeld(undefined);
+                stick.current = true;
+              }}
+            >
+              {tc.backToLatest}
+            </Button>
+          </div>
+        )}
         <Composer
           conversationId={id}
           name={title}
@@ -327,6 +360,7 @@ function Conversation({
           reply={reply}
           onSent={() => {
             stick.current = true;
+            setHeld(undefined);
           }}
         />
       </section>
@@ -372,6 +406,15 @@ function Conversation({
           </div>
         </ChatModal>
       )}
+      {deleting && (
+        <ConfirmDialog
+          title={tc.deleteMessageTitle}
+          text={tc.deleteMessageText}
+          action={tc.delete}
+          onConfirm={() => deleteMessage.mutateAsync(deleting.id)}
+          onClose={() => setDeleting(null)}
+        />
+      )}
       {editing && team && (
         <TeamDialog
           team={team}
@@ -389,21 +432,48 @@ function MessageView({
   message,
   usernames,
   self,
+  selfId,
+  conversationId,
   showTime,
   flash,
+  editing,
+  onEdit,
+  onEditDone,
+  onDelete,
   onReact,
   onReply,
 }: {
   message: ChatMessage;
   usernames: readonly string[];
   self: string | undefined;
+  selfId: string;
+  conversationId: string;
   /** The follow-up messages of a group carry their time in the gutter, visible on hover. */
   showTime: boolean;
   /** Brought into view by a search result: marked for a moment. */
   flash: boolean;
+  /** The text is being edited in place. */
+  editing: boolean;
+  onEdit: () => void;
+  onEditDone: () => void;
+  onDelete: () => void;
   onReact: (messageId: string, emoji: string, add: boolean) => void;
   onReply: (message: ChatMessage) => void;
 }) {
+  const time = showTime && (
+    <time className={s.hoverTime} dateTime={message.createdAt}>
+      {timeOf(message.createdAt)}
+    </time>
+  );
+  // A deleted message keeps its place, without text, files, reactions or tools.
+  if (message.deletedAt) {
+    return (
+      <div className={s.message} data-seq={message.seq}>
+        {time}
+        <p className={s.deletedText}>{tc.deleted}</p>
+      </div>
+    );
+  }
   // The GIF links of the text are shown as pictures below it: the text keeps what is left.
   const shown = message.webhook
     ? message.text
@@ -412,8 +482,20 @@ function MessageView({
         message.gifs.map((g) => g.url),
       );
   const parts = message.webhook ? [{ text: message.text }] : splitMentions(shown, usernames, self);
+  const editedMark = message.editedAt ? (
+    <span
+      className={s.edited}
+      title={tc.editedTitle(
+        formatDate(message.editedAt, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }),
+      )}
+    >
+      {tc.edited}
+    </span>
+  ) : null;
   const text =
-    shown === '' ? null : (
+    shown === '' ? (
+      editedMark && <p className={s.text}>{editedMark}</p>
+    ) : (
       <p className={s.text}>
         {parts.map((p, i) =>
           p.mention ? (
@@ -426,18 +508,15 @@ function MessageView({
             <span key={i}>{p.text}</span>
           ),
         )}
+        {editedMark}
       </p>
     );
-  const time = showTime && (
-    <time className={s.hoverTime} dateTime={message.createdAt}>
-      {timeOf(message.createdAt)}
-    </time>
-  );
+  // Only the author edits or deletes, and never a webhook's message.
+  const own = !message.webhook && message.authorId === selfId;
   const mine = (emoji: string) => message.reactions.some((r) => r.emoji === emoji && r.me);
   return (
     <div className={cx(s.message, flash && s.flash)} data-seq={message.seq}>
       {time}
-      {/* Edit and delete are not offered: the chat API has no route to change or remove a message. */}
       <span className={s.messageTools} role="toolbar" aria-label={tc.messageActions}>
         <ReactionPicker onPick={(emoji) => onReact(message.id, emoji, !mine(emoji))} />
         <button
@@ -448,15 +527,125 @@ function MessageView({
         >
           <IconReply />
         </button>
-        <MessageMenu text={shown} />
+        {own && (
+          <button type="button" className={s.toolButton} aria-label={tc.edit} onClick={onEdit}>
+            <IconEdit />
+          </button>
+        )}
+        <MessageMenu text={shown} onEdit={own ? onEdit : undefined} onDelete={own ? onDelete : undefined} />
       </span>
-      {message.card ? <WebhookCard card={message.card}>{text}</WebhookCard> : text}
+      {editing ? (
+        <MessageEditor message={message} conversationId={conversationId} onDone={onEditDone} />
+      ) : message.card ? (
+        <WebhookCard card={message.card}>{text}</WebhookCard>
+      ) : (
+        text
+      )}
       <MessageAttachments attachments={message.attachments} />
       <GifLinks gifs={message.gifs} />
       <ReactionChips
         reactions={message.reactions}
+        selfId={selfId}
         onToggle={(emoji, add) => onReact(message.id, emoji, add)}
       />
+    </div>
+  );
+}
+
+/**
+ * The text of one's own message, edited where it stands: Enter saves, Shift+Enter goes to a new line, Escape (or
+ * Cancel) leaves it as it was. An unchanged text is not sent. The server refuses an empty text on a message
+ * without files, and an edit of a message deleted meanwhile.
+ */
+function MessageEditor({
+  message,
+  conversationId,
+  onDone,
+}: {
+  message: ChatMessage;
+  conversationId: string;
+  onDone: () => void;
+}) {
+  const edit = useEditMessage(conversationId);
+  const [text, setText] = useState(message.text);
+  const [error, setError] = useState<string | null>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const hintId = useId();
+
+  // Focus at the end of the text, and grow with it.
+  useEffect(() => {
+    const el = field.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the text changes, reads the DOM only
+  useLayoutEffect(() => {
+    const el = field.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [text]);
+
+  const save = () => {
+    if (edit.isPending) return;
+    const next = text.replace(/^\s*\n/, '').trimEnd();
+    if (next === message.text) return onDone();
+    if (next === '' && message.attachments.length === 0) return setError(tc.editEmpty);
+    if (next.length > CHAT_TEXT_MAX) return setError(tc.tooLong(CHAT_TEXT_MAX));
+    setError(null);
+    edit.mutate(
+      { messageId: message.id, text: next },
+      {
+        onSuccess: onDone,
+        onError: (err) =>
+          setError(
+            err instanceof ApiError && err.code === 'chat_message_deleted' ? tc.editGone : tc.editFailed,
+          ),
+      },
+    );
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      onDone();
+    } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      save();
+    }
+  };
+
+  return (
+    <div className={s.editor}>
+      <textarea
+        ref={field}
+        className={s.editorField}
+        rows={1}
+        value={text}
+        aria-label={tc.editField}
+        aria-describedby={hintId}
+        aria-invalid={error ? true : undefined}
+        onChange={(e) => {
+          setText(e.target.value);
+          setError(null);
+        }}
+        onKeyDown={onKeyDown}
+      />
+      {error && (
+        <p className={s.error} role="alert">
+          {error}
+        </p>
+      )}
+      <div className={s.editorBar}>
+        <span id={hintId} className={s.editorHint}>
+          {tc.editHint}
+        </span>
+        <Button onPress={onDone}>{tc.cancel}</Button>
+        <Button variant="primary" isDisabled={edit.isPending} onPress={save}>
+          {tc.save}
+        </Button>
+      </div>
     </div>
   );
 }

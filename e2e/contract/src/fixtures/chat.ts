@@ -65,6 +65,15 @@ const REACTIONS = [
 ];
 const lastMessage = (ctx: Ctx) => stored<string>(ctx, 'chat:message');
 
+/** A message of the admin of its own, for the edit and the delete (the run's last message keeps its reactions). */
+async function ownMessage(ctx: Ctx): Promise<string> {
+  const res = await ctx.http.post(`/api/chat/conversations/${teamId(ctx)}/messages`, {
+    text: 'Mine to change',
+  });
+  if (res.status !== 201) throw new Error(`own message answered ${res.status}`);
+  return (res.body as { message: { id: string } }).message.id;
+}
+
 const w = <T extends FixtureCase>(c: T): T => ({ phase: 'write', legacySkip: NEW, ...c });
 const notAdmin = (params?: (ctx: Ctx) => Record<string, string>, body?: object): FixtureCase =>
   w({
@@ -304,6 +313,15 @@ export default defineFixtures({
   ],
   'chat.messages': [
     w({ name: 'ok', params: (ctx) => ({ id: teamId(ctx) }), query: { limit: '20' } }),
+    // chat.messages runs before chat.send (contract order): `around` only positions the page.
+    w({ name: 'around a seq', params: (ctx) => ({ id: teamId(ctx) }), query: { around: '1', limit: '10' } }),
+    w({
+      name: 'before and around',
+      params: (ctx) => ({ id: teamId(ctx) }),
+      query: { before: '5', around: '5' },
+      invalidInput: true,
+      expectStatus: 400,
+    }),
     w({
       name: 'bad before',
       params: (ctx) => ({ id: teamId(ctx) }),
@@ -312,6 +330,65 @@ export default defineFixtures({
       expectStatus: 400,
     }),
     unknown(),
+  ],
+  'chat.editMessage': [
+    w({
+      name: 'ok',
+      before: async (ctx) => {
+        ctx.store.set('chat:own', await ownMessage(ctx));
+      },
+      params: (ctx) => ({ id: teamId(ctx), messageId: stored<string>(ctx, 'chat:own') }),
+      body: { text: 'Edited by the contract run' },
+    }),
+    w({
+      name: 'empty text without files',
+      params: (ctx) => ({ id: teamId(ctx), messageId: stored<string>(ctx, 'chat:own') }),
+      body: { text: '' },
+      expectStatus: 400,
+    }),
+    w({
+      name: 'not the author',
+      client: asMember,
+      params: (ctx) => ({ id: teamId(ctx), messageId: stored<string>(ctx, 'chat:own') }),
+      body: { text: 'x' },
+      expectStatus: 403,
+    }),
+    w({
+      name: 'unknown message',
+      params: (ctx) => ({ id: teamId(ctx), messageId: NO_ID }),
+      body: { text: 'x' },
+      expectStatus: 404,
+    }),
+    w({
+      name: 'a deleted message',
+      before: async (ctx) => {
+        const id = await ownMessage(ctx);
+        const res = await ctx.http.request('DELETE', `/api/chat/conversations/${teamId(ctx)}/messages/${id}`);
+        if (res.status !== 200) throw new Error(`delete answered ${res.status}`);
+        ctx.store.set('chat:deleted', id);
+      },
+      params: (ctx) => ({ id: teamId(ctx), messageId: stored<string>(ctx, 'chat:deleted') }),
+      body: { text: 'x' },
+      expectStatus: 409,
+    }),
+  ],
+  'chat.deleteMessage': [
+    malformed(undefined, { messageId: NO_ID }),
+    w({
+      name: 'ok',
+      params: async (ctx) => ({ id: teamId(ctx), messageId: await ownMessage(ctx) }),
+    }),
+    w({
+      name: 'not the author',
+      client: asMember,
+      params: (ctx) => ({ id: teamId(ctx), messageId: stored<string>(ctx, 'chat:own') }),
+      expectStatus: 403,
+    }),
+    w({
+      name: 'unknown message',
+      params: (ctx) => ({ id: teamId(ctx), messageId: NO_ID }),
+      expectStatus: 404,
+    }),
   ],
   'chat.markRead': [
     w({

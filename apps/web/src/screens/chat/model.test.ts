@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   filesOf,
   fitsLimit,
+  formatWho,
   groupMessages,
   initials,
   insertAt,
@@ -10,6 +11,7 @@ import {
   mentionAt,
   plainText,
   quoteOf,
+  reactionWho,
   snippet,
   splitMentions,
 } from './model.ts';
@@ -136,5 +138,46 @@ describe('insertAt and quoteOf', () => {
   it('quotes the first non-empty line of a message, cut when it is long', () => {
     expect(quoteOf('Théo', '\nPause café ?\nà 15 h')).toBe('> Théo: Pause café ?\n\n');
     expect(quoteOf('Théo', 'x'.repeat(200))).toBe(`> Théo: ${'x'.repeat(120)}…\n\n`);
+  });
+});
+
+describe('who reacted', () => {
+  const users = (...names: string[]) => names.map((name) => ({ userId: `u-${name}`, name }));
+  const labels = { you: 'vous', others: (n: number) => `${n} autre${n > 1 ? 's' : ''}` };
+
+  it('names the others, then the caller, as « vous »', () => {
+    const who = reactionWho(
+      { emoji: '👍', count: 3, me: true, users: users('Claire', 'Julien', 'me') },
+      'u-me',
+    );
+    expect(who).toEqual({ names: ['Claire', 'Julien'], me: true, others: 0 });
+    expect(formatWho(who as NonNullable<typeof who>, labels, 'fr')).toBe('Claire, Julien et vous');
+  });
+
+  it('counts the members the server did not name', () => {
+    // 12 reacted, the caller among them but beyond the first ten named.
+    const named = users('A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J');
+    const who = reactionWho({ emoji: '👍', count: 12, me: true, users: named }, 'u-me');
+    expect(who?.others).toBe(1);
+    expect(formatWho(who as NonNullable<typeof who>, labels, 'fr')).toBe(
+      'A, B, C, D, E, F, G, H, I, J, vous et 1 autre',
+    );
+    const nobody = reactionWho({ emoji: '👍', count: 13, me: false, users: named }, 'u-me');
+    expect(nobody?.others).toBe(3);
+  });
+
+  it('starts with a capital when the caller is alone', () => {
+    const who = reactionWho({ emoji: '🎉', count: 1, me: true, users: users('me') }, 'u-me');
+    expect(formatWho(who as NonNullable<typeof who>, labels, 'fr')).toBe('Vous');
+  });
+
+  it('follows the language of the list', () => {
+    const who = reactionWho({ emoji: '👍', count: 2, me: false, users: users('Claire', 'Julien') }, 'u-me');
+    expect(formatWho(who as NonNullable<typeof who>, labels, 'en')).toBe('Claire and Julien');
+    expect(formatWho(who as NonNullable<typeof who>, labels, 'de')).toBe('Claire und Julien');
+  });
+
+  it('gives nothing when the server named nobody (an older one)', () => {
+    expect(reactionWho({ emoji: '👍', count: 2, me: false }, 'u-me')).toBeNull();
   });
 });

@@ -1,7 +1,13 @@
 import { WsServerEvent, type WsServerEventType } from '@plimail/contract';
 import { QueryClient, QueryObserver } from '@tanstack/query-core';
 import { describe, expect, it, vi } from 'vitest';
-import { appendChatMessage, applyEvent, patchFlags } from './cache.ts';
+import {
+  appendChatMessage,
+  applyEvent,
+  patchFlags,
+  replaceChatMessage,
+  setChatMemberStatus,
+} from './cache.ts';
 import { createWsManager, type WebSocketLike } from './ws.ts';
 
 const A = '11111111-1111-4111-8111-111111111111';
@@ -674,12 +680,15 @@ describe('chat reaction, presence and profile', () => {
     expect(qc.getQueryState(['chat.messages', { id: 'c1' }])?.isInvalidated).toBe(false);
   });
 
-  it('puts a member’s presence in the list, replacing the old one', async () => {
+  it('writes what a member shows in the member lists and the peers, without reading anything again', async () => {
     const qc = new QueryClient();
-    qc.setQueryData(['chat.presence'], {
-      presence: [
-        { userId: 'u1', status: 'online', source: 'auto' },
-        { userId: 'u2', status: 'online', source: 'auto' },
+    const member = (id: string, status: string) => ({ id, status, online: status !== 'offline' });
+    qc.setQueryData(['chat.members'], { members: [member('u1', 'online'), member('u2', 'online')] });
+    qc.setQueryData(['chat.conversationMembers', { id: 'c1' }], { members: [member('u2', 'online')] });
+    qc.setQueryData(['chat.conversations'], {
+      conversations: [
+        { id: 'c1', peer: member('u2', 'online') },
+        { id: 'c2', peer: null },
       ],
     });
     await applyEvent(
@@ -687,22 +696,163 @@ describe('chat reaction, presence and profile', () => {
       WsServerEvent.parse({
         type: 'chat',
         kind: 'presence',
-        presence: { userId: 'u2', status: 'dnd', source: 'calendar' },
+        presence: { userId: 'u2', status: 'offline', source: 'manual' },
       }),
     );
-    const data = qc.getQueryData<{ presence: { userId: string; status: string }[] }>(['chat.presence']);
-    expect(data?.presence.find((p) => p.userId === 'u2')?.status).toBe('dnd');
-    expect(data?.presence).toHaveLength(2);
+    const members = qc.getQueryData<{ members: { id: string; status: string; online: boolean }[] }>([
+      'chat.members',
+    ]);
+    expect(members?.members.map((m) => [m.id, m.status, m.online])).toEqual([
+      ['u1', 'online', true],
+      ['u2', 'offline', false],
+    ]);
+    const inConversation = qc.getQueryData<typeof members>(['chat.conversationMembers', { id: 'c1' }]);
+    expect(inConversation?.members[0]?.status).toBe('offline');
+    const list = qc.getQueryData<{ conversations: { peer: { status: string } | null }[] }>([
+      'chat.conversations',
+    ]);
+    expect(list?.conversations.map((x) => x.peer?.status ?? null)).toEqual(['offline', null]);
+    expect(qc.getQueryState(['chat.members'])?.isInvalidated).toBe(false);
+  });
+
+  it('reads chat.me again for the member it is about only', async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(['chat.me'], { userId: 'u1', calendarDnd: true });
+    const presence = (userId: string) =>
+      WsServerEvent.parse({
+        type: 'chat',
+        kind: 'presence',
+        presence: { userId, status: 'dnd', source: 'calendar' },
+      });
+    await applyEvent(qc, presence('u2'));
+    expect(qc.getQueryState(['chat.me'])?.isInvalidated).toBe(false);
+    await applyEvent(qc, presence('u1'));
+    expect(qc.getQueryState(['chat.me'])?.isInvalidated).toBe(true);
+  });
+
+  it('leaves other data alone when a status is written', () => {
+    expect(setChatMemberStatus(undefined, 'u1', 'away')).toBeUndefined();
+    expect(setChatMemberStatus({ other: 1 }, 'u1', 'away')).toEqual({ other: 1 });
   });
 
   it('reads the photos and the names again on a profile change, and nothing else', async () => {
     const qc = new QueryClient();
-    qc.setQueryData(['chat.profiles'], { profiles: [] });
+    qc.setQueryData(['chat.conversationMembers', { id: 'c1' }], { members: [] });
     qc.setQueryData(['chat.members'], { members: [] });
-    qc.setQueryData(['chat.presence'], { presence: [] });
+    qc.setQueryData(['chat.messages', { id: 'c1' }], { pages: [] });
     await applyEvent(qc, WsServerEvent.parse({ type: 'chat', kind: 'profile', userId: 'u2' }));
-    expect(qc.getQueryState(['chat.profiles'])?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(['chat.conversationMembers', { id: 'c1' }])?.isInvalidated).toBe(true);
     expect(qc.getQueryState(['chat.members'])?.isInvalidated).toBe(true);
-    expect(qc.getQueryState(['chat.presence'])?.isInvalidated).toBe(false);
+    expect(qc.getQueryState(['chat.messages', { id: 'c1' }])?.isInvalidated).toBe(false);
+  });
+});
+
+describe('chat edit and delete', () => {
+  const stored = (text: string, extra = {}) => ({
+    id: 'm1',
+    seq: '1',
+    conversationId: 'c1',
+    authorId: 'u2',
+    authorName: 'Théo',
+    webhookId: null,
+    webhook: false,
+    text,
+    card: null,
+    mentions: [],
+    createdAt: '2026-12-17T10:00:00.000Z',
+    attachments: [],
+    reactions: [],
+    gifs: [],
+    ...extra,
+  });
+  const history = () => ({
+    pages: [{ messages: [stored('avant'), { ...stored('autre'), id: 'm2', seq: '2' }], hasMore: false }],
+    pageParams: [''],
+  });
+  const texts = (qc: QueryClient, key: unknown[]) =>
+    qc.getQueryData<ReturnType<typeof history>>(key)?.pages.flatMap((p) => p.messages.map((m) => m.text));
+
+  it('replaces the edited message in every cached history of the conversation, and reads the list again', async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(['chat.conversations'], { conversations: [] });
+    qc.setQueryData(['chat.messages', { id: 'c1' }], history());
+    qc.setQueryData(['chat.messages', { id: 'c1', around: '1' }], history());
+    qc.setQueryData(['chat.messages', { id: 'c2' }], history());
+    await applyEvent(
+      qc,
+      WsServerEvent.parse({
+        type: 'chat',
+        kind: 'edit',
+        conversationId: 'c1',
+        message: stored('après', { editedAt: '2026-12-17T10:05:00.000Z' }),
+      }),
+    );
+    expect(texts(qc, ['chat.messages', { id: 'c1' }])).toEqual(['après', 'autre']);
+    expect(texts(qc, ['chat.messages', { id: 'c1', around: '1' }])).toEqual(['après', 'autre']);
+    expect(texts(qc, ['chat.messages', { id: 'c2' }])).toEqual(['avant', 'autre']);
+    expect(qc.getQueryState(['chat.conversations'])?.isInvalidated).toBe(true);
+  });
+
+  it('puts the deleted message in its place and reads the counters again', async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(['chat.conversations'], { conversations: [] });
+    qc.setQueryData(['chat.me'], { unreadTotal: 1 });
+    qc.setQueryData(['chat.messages', { id: 'c1' }], history());
+    await applyEvent(
+      qc,
+      WsServerEvent.parse({
+        type: 'chat',
+        kind: 'delete',
+        conversationId: 'c1',
+        messageId: 'm1',
+        seq: '1',
+        message: stored('', { deletedAt: '2026-12-17T10:06:00.000Z' }),
+      }),
+    );
+    const data = qc.getQueryData<ReturnType<typeof history>>(['chat.messages', { id: 'c1' }]);
+    expect(
+      data?.pages[0]?.messages.map((m) => [m.id, m.text, (m as { deletedAt?: string }).deletedAt ?? null]),
+    ).toEqual([
+      ['m1', '', '2026-12-17T10:06:00.000Z'],
+      ['m2', 'autre', null],
+    ]);
+    expect(qc.getQueryState(['chat.conversations'])?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(['chat.me'])?.isInvalidated).toBe(true);
+  });
+
+  it('leaves a history that is not cached, or a message that is not in it, alone', () => {
+    expect(replaceChatMessage(undefined, { id: 'm1' })).toBeUndefined();
+    const h = history();
+    expect(texts(new QueryClient(), [])).toBeUndefined();
+    expect((replaceChatMessage(h, { id: 'zz' }) as typeof h).pages[0]?.messages.map((m) => m.text)).toEqual([
+      'avant',
+      'autre',
+    ]);
+  });
+
+  it('does not add a new message to a view of older messages (newer ones follow the last it shows)', async () => {
+    const view = { pages: [{ messages: [{ id: 'm1' }], hasMore: false, hasAfter: true }], pageParams: [{}] };
+    expect(appendChatMessage(view, { id: 'm9' })).toBe(view);
+    const qc = new QueryClient();
+    qc.setQueryData(['chat.messages', { id: 'c1', around: '1' }], view);
+    qc.setQueryData(['chat.messages', { id: 'c1' }], {
+      pages: [{ messages: [{ id: 'm8' }], hasMore: false }],
+      pageParams: [''],
+    });
+    await applyEvent(
+      qc,
+      WsServerEvent.parse({
+        type: 'chat',
+        kind: 'message',
+        conversationId: 'c1',
+        message: stored('neuf', { id: 'm9', seq: '9' }),
+      }),
+    );
+    expect(
+      qc.getQueryData<typeof view>(['chat.messages', { id: 'c1', around: '1' }])?.pages[0]?.messages,
+    ).toHaveLength(1);
+    expect(
+      qc.getQueryData<typeof view>(['chat.messages', { id: 'c1' }])?.pages[0]?.messages.map((m) => m.id),
+    ).toEqual(['m8', 'm9']);
   });
 });

@@ -1304,6 +1304,10 @@ const EXEMPT: Record<string, string> = {
   'chat.messages': 'not a member of the conversation: 404 (chat.test.ts, chat: security)',
   'chat.send': 'not a member of the conversation: 404, nothing stored (chat.test.ts, chat: security)',
   'chat.markRead': 'not a member of the conversation: 404 (chat.test.ts, chat: security)',
+  'chat.editMessage':
+    'not a member, another org, or a message of another conversation: 404; not the author: 403; nothing changed (chatV21.test.ts)',
+  'chat.deleteMessage':
+    'not a member, another org, or a message of another conversation: 404; not the author: 403; nothing changed (chatV21.test.ts)',
   'chat.webhooks': 'not a member of the team: 404 (chat.test.ts, chat: security)',
   'chat.createWebhook': 'not a member of the team: 404, nothing stored (chat.test.ts, chat: security)',
   'chat.revokeWebhook': 'not a member of the team: 404, the webhook is kept (chat.test.ts, chat: security)',

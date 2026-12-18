@@ -15,7 +15,6 @@ import {
 import s from './Chat.module.css';
 import { DirectDialog, TeamDialog } from './Dialogs.tsx';
 import { IconHash } from './icons.tsx';
-import { SelfMenu } from './SelfMenu.tsx';
 import { tc } from './strings.ts';
 
 const nameOf = (m: Pick<ChatMember, 'displayName' | 'username'>) => m.displayName ?? m.username;
@@ -149,7 +148,6 @@ export function ChatNav() {
           </div>
         )}
       </nav>
-      <SelfMenu />
       {newTeam && (
         <TeamDialog
           members={members}

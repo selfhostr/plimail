@@ -123,3 +123,11 @@ export const IconMore = () => (
     <circle cx="19" cy="12" r="1" />
   </Svg>
 );
+
+/** Edit: a pencil. */
+export const IconEdit = () => (
+  <Svg>
+    <path d="M4 20h4L19 9l-4-4L4 16z" />
+    <path d="m13.5 6.5 4 4" />
+  </Svg>
+);

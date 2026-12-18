@@ -683,6 +683,7 @@ describe('applying to a database in each state', () => {
       'chat_attachments',
       'chat_conversation_members',
       'chat_conversations',
+      'chat_message_edits',
       'chat_messages',
       'chat_org_members',
       'chat_orgs',
@@ -1212,5 +1213,44 @@ describe('0077_chat_v2', () => {
     expect((await q('SELECT count(*)::int AS n FROM chat_attachments')).rows[0]?.n).toBe(1);
     await q('DELETE FROM chat_orgs WHERE id = $1', [a]);
     expect((await q('SELECT count(*)::int AS n FROM chat_attachments')).rows[0]?.n).toBe(0);
+  });
+});
+
+describe('0078_chat_v21', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('keeps the edit dates of a message in its org and lets them go with the message', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const ann = (await q("INSERT INTO users (username) VALUES ('ann') RETURNING id")).rows[0]?.id;
+    const [a, b] = [
+      (await q("INSERT INTO chat_orgs (name) VALUES ('A') RETURNING id")).rows[0]?.id,
+      (await q("INSERT INTO chat_orgs (name) VALUES ('B') RETURNING id")).rows[0]?.id,
+    ];
+    const team = (
+      await q("INSERT INTO chat_conversations (org_id, kind, name) VALUES ($1, 'team', 't') RETURNING id", [
+        a,
+      ])
+    ).rows[0]?.id;
+    const msg = (
+      await q(
+        "INSERT INTO chat_messages (org_id, conversation_id, author_id, author_name, body) VALUES ($1, $2, $3, 'ann', 'x') RETURNING id",
+        [a, team, ann],
+      )
+    ).rows[0]?.id;
+    const mark = (org: unknown, edited: string | null, deleted: string | null) =>
+      q(
+        'INSERT INTO chat_message_edits (message_id, org_id, conversation_id, edited_at, deleted_at) VALUES ($1, $2, $3, $4, $5)',
+        [msg, org, team, edited, deleted],
+      );
+    await expect(mark(b, 'now', null)).rejects.toThrow();
+    await expect(mark(a, null, null)).rejects.toThrow();
+    await mark(a, 'now', null);
+    await expect(mark(a, null, 'now')).rejects.toThrow();
+    await applyMigrations(t.db);
+    expect((await q('SELECT count(*)::int AS n FROM chat_message_edits')).rows[0]?.n).toBe(1);
+    await q('DELETE FROM chat_messages WHERE id = $1', [msg]);
+    expect((await q('SELECT count(*)::int AS n FROM chat_message_edits')).rows[0]?.n).toBe(0);
   });
 });

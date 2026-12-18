@@ -153,8 +153,11 @@ export function registerChatV2Routes(api: Api): void {
     const found = await inConversation(c, id);
     if (!found) return null;
     const message = await messageOf(db, found.seat.orgId, id, messageId, c.get('userId'));
-    return message ? found : null;
+    return message ? { ...found, deleted: message.deletedAt != null } : null;
   }
+
+  const deletedMessage = (c: Ctx) =>
+    c.json({ error: 'This message was deleted', code: 'chat_message_deleted' }, 409);
 
   /** Tells every member the message's reactions, each with their own `me`. */
   async function tellReactions(orgId: string, conversationId: string, messageId: string) {
@@ -168,6 +171,7 @@ export function registerChatV2Routes(api: Api): void {
   api.route(byId['chat.addReaction'], async (c, { params }) => {
     const found = await reactionTarget(c, params.id, params.messageId);
     if (!found) return notFound(c);
+    if (found.deleted) return deletedMessage(c);
     const userId = c.get('userId');
     let changed: boolean;
     try {

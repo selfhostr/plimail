@@ -1046,6 +1046,25 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    // specs/api/chat.md#chateditmessage (v2.1): when a chat message was edited or deleted by its author. A new
+    // table beside chat_messages (0074, already in production) instead of columns on it: the new text and the
+    // emptied text of a deleted message go in chat_messages' own body, the dates here, one row per message ever
+    // edited or deleted, gone with its message. Same org and conversation as the message, held by the composite
+    // foreign key like every chat table. The old backend ignores it.
+    name: '0078_chat_v21',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS chat_message_edits (
+        message_id       UUID PRIMARY KEY REFERENCES chat_messages(id) ON DELETE CASCADE,
+        org_id           UUID NOT NULL,
+        conversation_id  UUID NOT NULL,
+        edited_at        TIMESTAMPTZ,
+        deleted_at       TIMESTAMPTZ,
+        CHECK (edited_at IS NOT NULL OR deleted_at IS NOT NULL),
+        FOREIGN KEY (conversation_id, org_id) REFERENCES chat_conversations(id, org_id) ON DELETE CASCADE
+      )`,
+    ],
+  },
 ];
 
 /**

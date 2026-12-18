@@ -1117,6 +1117,25 @@ const APP_MIGRATIONS: Migration[] = [
       'CREATE INDEX IF NOT EXISTS idx_body_index_skips_account ON body_index_skips (account_id)',
     ],
   },
+  {
+    // Search by meaning (specs/search-semantic.md): one vector per message, computed on the instance. `vec` is
+    // a 4-byte float32 scale followed by `dims` int8 values (388 bytes for the 384 dimensions of
+    // multilingual-e5-small), read and scored by the API, so it needs no pgvector (the stock postgres:16 has
+    // none). `model` names what computed it: another model's rows are ignored, then purged. A row goes with its
+    // message or its account. New table only: no column on `messages`, which the old backend owns.
+    name: '0082_message_embeddings',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS message_embeddings (
+        message_id  UUID PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+        account_id  UUID NOT NULL REFERENCES email_accounts(id) ON DELETE CASCADE,
+        model       TEXT NOT NULL,
+        dims        SMALLINT NOT NULL,
+        vec         BYTEA NOT NULL,
+        embedded_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )`,
+      'CREATE INDEX IF NOT EXISTS idx_message_embeddings_account ON message_embeddings (account_id, model)',
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

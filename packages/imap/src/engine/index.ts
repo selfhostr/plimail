@@ -1,5 +1,11 @@
 import type { Config, Database, EventBus, Logger } from '@plimail/core';
-import { BODY_INDEX_MAX_BYTES, BODY_INDEX_PACE_MS, type BodyIndexTuning } from '../body/indexer.ts';
+import {
+  BODY_INDEX_MAX_BYTES,
+  BODY_INDEX_PACE_MS,
+  BODY_INDEX_PER_POLL_BODIES,
+  BODY_INDEX_PER_POLL_MS,
+  type BodyIndexTuning,
+} from '../body/indexer.ts';
 import { defaultTimings, type Timings } from '../conn/constants.ts';
 import { parseIdleProbeSeconds } from '../conn/idleProbe.ts';
 import {
@@ -102,20 +108,24 @@ export function imapReadOnly(env: Record<string, string | undefined>): boolean {
 /**
  * The background body indexer's settings from the environment, or nothing when PLIMAIL_BODY_INDEX turns it
  * off (0, false, no, off). PLIMAIL_BODY_INDEX_PACE_MS (milliseconds between two bodies of an account, at
- * least 200) and PLIMAIL_BODY_INDEX_MAX_BYTES (text parts plus inline images, at least 64 KiB); a value that
- * is not a whole number keeps the default.
+ * least 200) and PLIMAIL_BODY_INDEX_MAX_BYTES (text parts plus inline images, at least 64 KiB). A poll-only
+ * account fills its bodies during its polls: PLIMAIL_BODY_INDEX_POLL_BODIES (bodies per poll, 0 turns that
+ * off) and PLIMAIL_BODY_INDEX_POLL_MS (milliseconds per poll, 1000 to 30000: the poll has 60 s in all). A
+ * value that is not a whole number keeps the default.
  */
 export function bodyIndexOption(env: Record<string, string | undefined>): { bodyIndex?: BodyIndexTuning } {
   const off = env.PLIMAIL_BODY_INDEX?.trim().toLowerCase();
   if (off === '0' || off === 'false' || off === 'no' || off === 'off') return {};
-  const whole = (v: string | undefined, min: number, fallback: number) => {
+  const whole = (v: string | undefined, min: number, fallback: number, max = Number.MAX_SAFE_INTEGER) => {
     const n = v === undefined || v.trim() === '' ? Number.NaN : Number(v);
-    return Number.isSafeInteger(n) ? Math.max(min, n) : fallback;
+    return Number.isSafeInteger(n) ? Math.min(max, Math.max(min, n)) : fallback;
   };
   return {
     bodyIndex: {
       paceMs: whole(env.PLIMAIL_BODY_INDEX_PACE_MS, 200, BODY_INDEX_PACE_MS),
       maxBytes: whole(env.PLIMAIL_BODY_INDEX_MAX_BYTES, 64 * 1024, BODY_INDEX_MAX_BYTES),
+      pollBodies: whole(env.PLIMAIL_BODY_INDEX_POLL_BODIES, 0, BODY_INDEX_PER_POLL_BODIES, 100),
+      pollMs: whole(env.PLIMAIL_BODY_INDEX_POLL_MS, 1000, BODY_INDEX_PER_POLL_MS, 30_000),
     },
   };
 }

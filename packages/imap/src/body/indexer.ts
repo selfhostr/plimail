@@ -13,6 +13,9 @@
 // - Before fetching, reads the BODYSTRUCTURE of the batch (one FETCH per folder) and leaves out a message
 //   whose text parts and inline images add up to more than `maxBytes`. Attachments are never downloaded:
 //   the body path reads the text parts and the inline images the HTML references only.
+// - A poll-only account (rule 20) has no connection of its own between its polls, and a pooled lease would be
+//   one login per body: it gets no queue. Its bodies are filled during each poll instead, on the poll's own
+//   connection, once the poll's sync work is done, at most `pollBodies` bodies or `pollMs` per poll (`runOn`).
 // - Resumes after a restart from the data: a row without a stored body is still to do. Rows it chose to
 //   leave out (too big, gone, empty, failing) go to `body_index_skips` (migration 0081), so it never loops.
 
@@ -40,6 +43,10 @@ export const BODY_INDEX_SWEEP_MS = 15 * 60_000;
 export const BODY_INDEX_PAUSE_MS = 5 * 60_000;
 /** One info line per account this often while it runs. */
 export const BODY_INDEX_LOG_MS = 10 * 60_000;
+/** A poll-only account: at most this many bodies per poll (PLIMAIL_BODY_INDEX_POLL_BODIES). */
+export const BODY_INDEX_PER_POLL_BODIES = 10;
+/** A poll-only account: at most this long per poll (PLIMAIL_BODY_INDEX_POLL_MS). */
+export const BODY_INDEX_PER_POLL_MS = 15_000;
 /** A message that failed this many times (in this process) is left out for good. */
 export const BODY_INDEX_MAX_ATTEMPTS = 3;
 export const BODY_INDEX_MAX_CONSECUTIVE_ERRORS = 3;
@@ -60,11 +67,19 @@ export type BodyIndexSkipReason = 'too_big' | 'gone' | 'empty' | 'failed';
 export type BodyIndexTuning = {
   paceMs?: number;
   maxBytes?: number;
+  pollBodies?: number;
+  pollMs?: number;
 };
 
 export type BodyIndexerDeps = {
   db: Database;
-  bodies: Pick<BodyService, 'fetchBody' | 'lastUserActivity'>;
+  bodies: {
+    fetchBody: (
+      ref: BodyRef,
+      opts: { background?: boolean; using?: WithClient },
+    ) => ReturnType<BodyService['fetchBody']>;
+    lastUserActivity: BodyService['lastUserActivity'];
+  };
   /** The background connection path of the account (for the BODYSTRUCTURE reads). */
   withClient: WithClient;
   log: Pick<Logger, 'info' | 'warn' | 'debug'>;
@@ -78,7 +93,12 @@ export type BodyIndexerDeps = {
   isRefusal?: (err: unknown) => boolean;
   // Test seams; default to the SQL and IMAP below.
   list?: (accountId: string, limit: number, tried: ReadonlySet<string>) => Promise<BodyRef[]>;
-  measure?: (accountId: string, folder: string, uids: number[]) => Promise<Map<number, number>>;
+  measure?: (
+    accountId: string,
+    folder: string,
+    uids: number[],
+    using?: WithClient,
+  ) => Promise<Map<number, number>>;
   counts?: (accountId: string) => Promise<BodyIndexCounts>;
   skip?: (ref: BodyRef, reason: BodyIndexSkipReason) => Promise<void>;
   quietMs?: number;
@@ -196,19 +216,45 @@ type Run = {
   fetched: number;
 };
 
+/** A poll-only account: what its passes during the polls did. */
+type PollRun = {
+  state: BodyIndexState;
+  counts: BodyIndexCounts;
+  fetched: number;
+  /** The pass running now, if any. */
+  pass: AbortController | null;
+  lastLog: number;
+};
+
+/**
+ * What one poll's pass may spend. `alive`: whether the poll's connection still works; a failure once it does
+ * not is the connection's, not the message's, and ends the pass without counting against the message.
+ */
+export type PollBudget = { maxBodies?: number; maxMs?: number; alive?: () => boolean };
+
 /** The per-account queues. `start` is idempotent; `progress` reads what the queue last counted. */
 export class BodyIndexer {
   private readonly deps: BodyIndexerDeps;
   private readonly runs = new Map<string, Run>();
+  private readonly polls = new Map<string, PollRun>();
   /** Failures per message id, across the sweeps of this process. */
   private readonly attempts = new Map<string, number>();
   readonly paceMs: number;
   readonly maxBytes: number;
+  readonly pollBodies: number;
+  readonly pollMs: number;
 
   constructor(deps: BodyIndexerDeps) {
     this.deps = deps;
     this.paceMs = Math.max(0, deps.tuning?.paceMs ?? BODY_INDEX_PACE_MS);
     this.maxBytes = Math.max(0, deps.tuning?.maxBytes ?? BODY_INDEX_MAX_BYTES);
+    this.pollBodies = Math.max(0, deps.tuning?.pollBodies ?? BODY_INDEX_PER_POLL_BODIES);
+    this.pollMs = Math.max(0, deps.tuning?.pollMs ?? BODY_INDEX_PER_POLL_MS);
+  }
+
+  /** The account has a queue of its own (a persistent account). */
+  queued(accountId: string): boolean {
+    return this.runs.has(accountId);
   }
 
   start(accountId: string): void {
@@ -228,7 +274,12 @@ export class BodyIndexer {
       });
   }
 
-  async stop(accountId: string): Promise<void> {
+  /** Ends the account's queue and its poll passes; `queueOnly` keeps what the polls did (it goes poll-only). */
+  async stop(accountId: string, queueOnly = false): Promise<void> {
+    if (!queueOnly) {
+      this.polls.get(accountId)?.pass?.abort();
+      this.polls.delete(accountId);
+    }
     const run = this.runs.get(accountId);
     if (!run) return;
     run.abort.abort();
@@ -236,13 +287,190 @@ export class BodyIndexer {
   }
 
   async stopAll(): Promise<void> {
-    await Promise.all([...this.runs.keys()].map((id) => this.stop(id)));
+    await Promise.all([...new Set([...this.runs.keys(), ...this.polls.keys()])].map((id) => this.stop(id)));
   }
 
-  /** Undefined when the account has no queue (not started, poll-only, stopped). */
+  /** Undefined when the account has neither a queue nor a poll pass yet (not started, stopped). */
   progress(accountId: string): BodyIndexProgress | undefined {
-    const run = this.runs.get(accountId);
+    const run = this.runs.get(accountId) ?? this.polls.get(accountId);
     return run ? { state: run.state, ...run.counts } : undefined;
+  }
+
+  /**
+   * One pass for a poll-only account, during its poll, on the poll's own connection `using`, once the poll's
+   * sync work is done: newest first, at most `maxBodies` bodies stored and `maxMs` spent (a fetch still
+   * running then is left to the poll's connection, which closes after the poll). Same caps, skips and resume
+   * as the queue; no pace and no quiet gate: the connection is the poll's, nobody else uses it. Ends at the
+   * first refusal or connection failure. Nothing when the account has a queue. Returns the bodies stored.
+   */
+  async runOn(accountId: string, using: WithClient, budget: PollBudget = {}): Promise<number> {
+    if (this.runs.has(accountId)) return 0;
+    const { deps } = this;
+    const now = deps.now ?? Date.now;
+    const maxBodies = budget.maxBodies ?? this.pollBodies;
+    const deadline = now() + (budget.maxMs ?? this.pollMs);
+    if (maxBodies <= 0 || deadline <= now()) return 0;
+    let poll = this.polls.get(accountId);
+    if (poll?.pass) return 0;
+    if (!poll) {
+      poll = {
+        state: 'running',
+        counts: { filled: 0, total: 0, skipped: 0 },
+        fetched: 0,
+        pass: null,
+        lastLog: 0,
+      };
+      this.polls.set(accountId, poll);
+    }
+    const pass = new AbortController();
+    poll.pass = pass;
+    const own = poll;
+    const live = () => !pass.signal.aborted && this.polls.get(accountId) === own;
+    const refusal = deps.isRefusal ?? isProviderRefusal;
+    const list = deps.list ?? ((a, n, t) => bodyIndexCandidates(deps.db, a, n, t));
+    const measure = deps.measure ?? ((a, f, u, w) => measureOver(w ?? deps.withClient)(a, f, u));
+    const skip = deps.skip ?? ((ref, reason) => skipBodyIndex(deps.db, ref, reason));
+    const counts = async () => {
+      try {
+        own.counts = await (deps.counts ?? ((id) => bodyIndexCounts(deps.db, id)))(accountId);
+      } catch (err) {
+        deps.log.debug({ err, accountId }, 'body index: counts not read');
+      }
+    };
+    const leaveOut = async (ref: BodyRef, reason: BodyIndexSkipReason) => {
+      this.attempts.delete(ref.id);
+      await skip(ref, reason).catch((err) =>
+        deps.log.warn({ err, accountId, reason }, 'body index: skip not recorded'),
+      );
+    };
+    /** Counts the failure against the messages; true when the pass should end. */
+    const failed = async (err: unknown, refs: BodyRef[]): Promise<boolean> => {
+      if (refusal(err)) {
+        deps.log.warn(
+          { accountId, err },
+          'body index on the poll: the provider is refusing, until the next poll',
+        );
+        return true;
+      }
+      for (const ref of refs) {
+        const n = (this.attempts.get(ref.id) ?? 0) + 1;
+        this.attempts.set(ref.id, n);
+        if (n >= BODY_INDEX_MAX_ATTEMPTS) await leaveOut(ref, 'failed');
+      }
+      return ++errors >= BODY_INDEX_MAX_CONSECUTIVE_ERRORS;
+    };
+    /** `p`, or null once the pass's time is up. */
+    const inTime = async <T>(p: Promise<T>): Promise<{ value: T } | null> => {
+      const left = deadline - now();
+      if (left <= 0) {
+        p.catch(() => {});
+        return null;
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        return await Promise.race([
+          p.then((value) => ({ value })),
+          new Promise<null>((resolve) => {
+            timer = setTimeout(() => resolve(null), left);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+        p.catch(() => {});
+      }
+    };
+
+    let stored = 0;
+    let errors = 0;
+    const tried = new Set<string>();
+    try {
+      if (own.lastLog === 0) {
+        await counts();
+        deps.log.info({ accountId, ...own.counts }, 'body index started on the polls of the account');
+        own.lastLog = now();
+      }
+      bodies: while (live() && stored < maxBodies && now() < deadline) {
+        const batch = await list(accountId, Math.min(BODY_INDEX_BATCH, maxBodies - stored), tried);
+        if (batch.length === 0) {
+          own.state = 'done';
+          break;
+        }
+        own.state = 'running';
+        const byFolder = new Map<string, BodyRef[]>();
+        for (const ref of batch) {
+          tried.add(ref.id);
+          const refs = byFolder.get(ref.folder);
+          if (refs) refs.push(ref);
+          else byFolder.set(ref.folder, [ref]);
+        }
+        for (const [folder, refs] of byFolder) {
+          if (!live()) break bodies;
+          let sizes: Map<number, number>;
+          try {
+            const got = await inTime(
+              measure(
+                accountId,
+                folder,
+                refs.map((r) => Number(r.uid)),
+                using,
+              ),
+            );
+            if (!got) break bodies;
+            sizes = got.value;
+            errors = 0;
+          } catch (err) {
+            deps.log.debug({ err, accountId, folder }, 'body index: structures not read');
+            if (budget.alive?.() === false) break bodies;
+            if (await failed(err, refs)) break bodies;
+            continue;
+          }
+          for (const ref of refs) {
+            if (!live() || stored >= maxBodies) break bodies;
+            const bytes = sizes.get(Number(ref.uid));
+            if (bytes === undefined) {
+              await leaveOut(ref, 'gone');
+              continue;
+            }
+            if (bytes > this.maxBytes) {
+              await leaveOut(ref, 'too_big');
+              continue;
+            }
+            try {
+              const got = await inTime(deps.bodies.fetchBody(ref, { background: true, using }));
+              if (!got) break bodies;
+              const body = got.value;
+              errors = 0;
+              this.attempts.delete(ref.id);
+              if (body.html === null && body.text === null && body.attachments.length === 0) {
+                await leaveOut(ref, 'empty');
+              } else {
+                stored++;
+                own.fetched++;
+                own.counts = { ...own.counts, filled: own.counts.filled + 1 };
+              }
+            } catch (err) {
+              deps.log.debug(
+                { err, accountId, folder: ref.folder, uid: ref.uid },
+                'body index: fetch failed',
+              );
+              if (budget.alive?.() === false) break bodies;
+              if (await failed(err, [ref])) break bodies;
+            }
+          }
+        }
+      }
+      if (stored > 0 || own.state === 'done') await counts();
+      if (now() - own.lastLog >= (deps.logMs ?? BODY_INDEX_LOG_MS)) {
+        deps.log.info(
+          { accountId, state: own.state, ...own.counts, fetched: own.fetched },
+          'body index progress',
+        );
+        own.lastLog = now();
+      }
+      return stored;
+    } finally {
+      if (own.pass === pass) own.pass = null;
+    }
   }
 
   private async refresh(accountId: string, run: Run): Promise<void> {

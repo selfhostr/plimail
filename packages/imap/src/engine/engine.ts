@@ -177,6 +177,13 @@ export const OBSERVED_FOLDERS_PER_ACTION = 3;
  * its database writes before it closes the connections; the caller closes its pool right after.
  */
 export const SHUTDOWN_SETTLE_MS = 3_000;
+/**
+ * The body index pass of a poll-only account ends this long after its poll started at the latest, so the
+ * poll stays well inside its wall clock (`pollTickTimeoutMs`, 60 s); with less than POLL_INDEX_MIN_MS left
+ * it does not start.
+ */
+export const POLL_INDEX_UNTIL_MS = 40_000;
+export const POLL_INDEX_MIN_MS = 1_000;
 /** How many appended or found UIDs the engine remembers the UIDVALIDITY of, for removeDraft. */
 const ISSUED_UIDS_LIMIT = 1000;
 
@@ -1412,6 +1419,7 @@ export class ImapMailEngine implements MailEngine {
   }
 
   private async runTick({ accountId, client, reason, mode }: Parameters<TickHandler>[0]): Promise<void> {
+    const tickStart = Date.now();
     const own = this.readOnly ? readOnlyClient(client) : client;
     const deps =
       mode === 'poll-only'
@@ -1436,6 +1444,33 @@ export class ImapMailEngine implements MailEngine {
     // and the folders it finds changed are synced right below, on the same connection.
     if (mode === 'poll-only') await this.scheduler.runOn(accountId, own);
     await this.drain(accountId, deps);
+    // a persistent account (again, after a time poll-only) gets its body index queue back
+    if (reason === 'initial' && mode === 'persistent') this.startBodyIndex(accountId);
+    if (mode === 'poll-only') await this.indexBodiesOnPoll(accountId, client, own, tickStart);
+  }
+
+  /**
+   * A poll-only account's bodies are filled on its poll's own connection, last in the poll, after its sync
+   * work (rule 20: no other login for it), within the indexer's per-poll budget and well inside the poll's
+   * wall clock. A queue left from when the account was persistent is stopped: it would lease pooled sessions.
+   */
+  private async indexBodiesOnPoll(
+    accountId: string,
+    client: ImapFlow,
+    own: ImapFlow,
+    tickStart: number,
+  ): Promise<void> {
+    const indexer = this.bodyIndexer;
+    if (!indexer || this.closing || !this.started.has(accountId) || !client.usable) return;
+    if (indexer.queued(accountId)) await indexer.stop(accountId, true);
+    const left = POLL_INDEX_UNTIL_MS - (Date.now() - tickStart);
+    const maxMs = Math.min(indexer.pollMs, left);
+    if (maxMs < POLL_INDEX_MIN_MS) return;
+    try {
+      await indexer.runOn(accountId, async (_id, fn) => fn(own), { maxMs, alive: () => client.usable });
+    } catch (err) {
+      this.log.warn({ err, accountId }, 'body index on the poll failed');
+    }
   }
 
   private pollOnly(accountId: string): boolean {
@@ -1641,15 +1676,13 @@ export class ImapMailEngine implements MailEngine {
   }
 
   /**
-   * The background body indexer of the account, when the engine has one. A poll-only account is left out:
-   * each fetch there would be a login of its own, past the account's connection budget.
+   * The background body indexer's queue of the account, when the engine has one. A poll-only account gets
+   * none: each fetch there would be a login of its own, past its connection budget; its polls fill it.
    */
   private startBodyIndex(accountId: string): void {
     if (this.closing || !this.bodyIndexer || !this.started.has(accountId)) return;
-    if (this.pollOnly(accountId)) {
-      this.log.info({ accountId }, 'body index skipped: the account is poll-only');
-      return;
-    }
+    // a poll-only account's bodies are filled during its polls (indexBodiesOnPoll)
+    if (this.pollOnly(accountId)) return;
     this.bodyIndexer.start(accountId);
   }
 

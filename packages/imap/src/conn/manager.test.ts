@@ -371,6 +371,29 @@ describe('ConnectionManager', () => {
     await m.shutdown();
   });
 
+  it('recycleStale cuts the pooled session a hung sync holds, so the sync ends and the account reconnects', async () => {
+    let hang = false;
+    const { m, created } = setup({
+      tick: async ({ accountId }) => {
+        if (hang) await m.withClient(accountId, async (c) => asFake(c).hang());
+      },
+    });
+    await m.start('a1');
+    hang = true;
+    const hung = m.syncNow('a1');
+    await vi.advanceTimersByTimeAsync(0);
+    hang = false;
+    expect(created).toHaveLength(2);
+    expect(m.recycleStale('a1', persistent(created)[0] as object, 3_000)).toBe(true);
+    expect(created.every((c) => c.closed)).toBe(true);
+    await hung;
+    // the cut counts as a refusal (30 s): the interval tick at 75 s is the first one past it
+    await vi.advanceTimersByTimeAsync(75_000);
+    expect(persistent(created)).toHaveLength(2);
+    expect(m.health('a1').connected).toBe(true);
+    await m.shutdown();
+  });
+
   it('a connection closed by the server is reconnected by the health check', async () => {
     const { m, created, ofType } = setup();
     await m.start('a1');

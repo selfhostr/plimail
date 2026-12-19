@@ -443,15 +443,16 @@ export class ConnectionManager {
   }
 
   /**
-   * SPEC rule 37: the persistent connection `connection` missed mail. Closes it and the pool (a session in
-   * use when its command ends), then ticks
-   * after `tickAfterMs`, which reconnects. False when `connection` is no longer the account's current one.
+   * SPEC rule 37: the persistent connection `connection` missed mail. Closes it and the pool, then ticks
+   * after `tickAfterMs`, which reconnects. A session in use finishes its command, unless a sync runs: the
+   * probe recycles under a sync only when it hangs, and its sessions are cut so that it ends now. Left to the
+   * stall timeout, it would hold back every tick, and so the reconnect, for that much longer. False when `connection` is no longer the account's current one.
    */
   recycleStale(accountId: string, connection: object, tickAfterMs: number): boolean {
     const a = this.accounts.get(accountId);
     if (a?.mode !== 'persistent' || !a.client || a.client !== connection) return false;
     this.dropPersistent(a, a.client, 'staleness probe found missed mail');
-    a.pool.evict();
+    a.pool.evict('IMAP pool evicted', { now: a.syncing });
     const gen = a.generation;
     setTimeout(() => {
       if (gen === a.generation) void this.runTick(a, 'manual');

@@ -400,8 +400,7 @@ export const t = defineStrings('shell', {
     sent: 'Envoyé',
     seeOthers: (n: number) => (n === 1 ? 'Voir 1 autre' : `Voir les ${n} autres`),
     inGroup: (subject: string) => `dans la conversation ${subject}`,
-    pickGroup: (subject: string, n: number) =>
-      `Sélectionner les ${n} mails de la conversation ${subject}`,
+    pickGroup: (subject: string, n: number) => `Sélectionner les ${n} mails de la conversation ${subject}`,
     groupPartial: (subject: string) =>
       `La conversation ${subject} a trop de mails pour être sélectionnée d'un geste : agissez sur chaque mail`,
     meInList: 'moi',

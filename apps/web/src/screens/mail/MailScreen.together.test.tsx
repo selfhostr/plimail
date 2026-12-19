@@ -4,7 +4,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { id, preferences } from '../../mocks/fixtures.ts';
+import { accounts, id, preferences } from '../../mocks/fixtures.ts';
 import { resetPreferences } from '../../mocks/handlers.ts';
 import * as mail from '../../mocks/mailFixtures.ts';
 import { server } from '../../mocks/server.ts';
@@ -106,9 +106,7 @@ describe('a conversation kept together', () => {
 
   it('opens a conversation in the pane: all its mails in the list order, the open one expanded where it is', async () => {
     const { router } = await renderApp(`/mail?m=${opener}`);
-    expect(
-      await within(reading()).findByText('Conversation de 3 mails entre vous et Mathieu'),
-    ).toBeTruthy();
+    expect(await within(reading()).findByText('Conversation de 3 mails entre vous et Mathieu')).toBeTruthy();
     expect(within(reading()).getByRole('button', { name: 'Transférer les 3 mails' })).toBeTruthy();
     // The two other mails are folded lines above the open one, newest first: opening another does not reorder them.
     const lines = await within(reading()).findAllByRole('button', { expanded: false });
@@ -120,7 +118,11 @@ describe('a conversation kept together', () => {
     await waitFor(() => expect(router.state.location.search).toMatchObject({ m: newest }));
     await waitFor(() => expect(reading().querySelector(`#mail-${newest} [data-sender-row]`)).toBeTruthy());
     const after = [...reading().querySelectorAll('[id^="mail-"]')].map((e) => e.id);
-    expect(after.filter((i) => !i.endsWith('-older'))).toEqual([`mail-${newest}`, `mail-${sent}`, `mail-${opener}`]);
+    expect(after.filter((i) => !i.endsWith('-older'))).toEqual([
+      `mail-${newest}`,
+      `mail-${sent}`,
+      `mail-${opener}`,
+    ]);
   });
 
   it('archives ONE mail of the conversation: that id only, never the thread, and the other two stay', async () => {
@@ -140,9 +142,11 @@ describe('a conversation kept together', () => {
 
   it('archives one mail from its own line in the pane: the archived mail stays readable there, under its folder', async () => {
     await renderApp(`/mail?m=${opener}`);
+    // The list has to have answered: the pane shows the conversation together only once it knows the open mail's group.
+    await within(reading()).findByText('Conversation de 3 mails entre vous et Mathieu');
     const line = await within(reading()).findByRole('button', { name: /J'ai relu la PR/ });
     const wrap = line.parentElement as HTMLElement;
-    await userEvent.hover(line);
+    fireEvent.focusIn(line);
     await userEvent.click(within(wrap).getByRole('button', { name: 'Archiver ce mail' }));
     await waitFor(() => expect(rowIds()).not.toContain(newest));
     // Still in the pane, with where it is now.
@@ -179,12 +183,21 @@ describe('a conversation kept together', () => {
       types: [] as string[],
     };
     fireEvent.dragStart(r, { dataTransfer: dt });
+    // The dragged mail is selected first, alone: its conversation is not.
+    await waitFor(() => expect(r.hasAttribute('data-checked')).toBe(true));
+    expect(list().querySelectorAll('[data-checked]')).toHaveLength(1);
     const target = archive.parentElement as HTMLElement;
     fireEvent.dragOver(target, { dataTransfer: dt });
     fireEvent.drop(target, { dataTransfer: dt });
     fireEvent.dragEnd(r, { dataTransfer: dt });
+    // The first account's Archives takes a mail of the second: a move across accounts, for this mail's id alone.
+    expect(await screen.findByText('Mail déplacé vers Perso › Archives.')).toBeTruthy();
     send();
-    await waitFor(() => expect(bodies['POST /api/mail/messages/bulk-move']).toEqual([{ ids: [opener], folder: 'Archive' }]));
+    await waitFor(() =>
+      expect(bodies['POST /api/mail/messages/bulk-move-to-account']).toEqual([
+        { ids: [opener], accountId: accounts[0]?.id, folder: 'Archive' },
+      ]),
+    );
     expect(rowIds()).toContain(newest);
     expect(rowIds()).not.toContain(opener);
   });
@@ -193,14 +206,23 @@ describe('a conversation kept together', () => {
     const user = userEvent.setup({ advanceTimers: () => {} });
     await renderApp('/mail');
     await row(newest);
-    await user.click(await within(list()).findByRole('button', { name: /^Sélectionner les 2 mails de la conversation shadow run G3/ }));
-    await waitFor(() => expect((list().querySelector(`[data-row="${newest}"]`) as HTMLElement).hasAttribute('data-checked')).toBe(true));
+    await user.click(
+      await within(list()).findByRole('button', {
+        name: /^Sélectionner les 2 mails de la conversation shadow run G3/,
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        (list().querySelector(`[data-row="${newest}"]`) as HTMLElement).hasAttribute('data-checked'),
+      ).toBe(true),
+    );
     expect(list().querySelector(`[data-row="${opener}"]`)?.hasAttribute('data-checked')).toBe(true);
     expect(list().querySelector(`[data-row="${sent}"]`)?.hasAttribute('data-checked')).toBe(false);
     await user.click(await within(list()).findByRole('button', { name: 'Archiver la sélection' }));
     send();
     await waitFor(() => expect(bodies['POST /api/mail/messages/bulk-archive']).toBeDefined());
-    const ids = (bodies['POST /api/mail/messages/bulk-archive']?.[0] as { ids: string[] }).ids.sort();
+    const body = bodies['POST /api/mail/messages/bulk-archive']?.[0] as { ids: string[] } | undefined;
+    const ids = [...(body?.ids ?? [])].sort();
     expect(ids).toEqual([newest, opener].sort());
     expect(ids).not.toContain(sent);
     expect(mail.findMail(sent)?.folder).toBe('Sent');
@@ -210,7 +232,7 @@ describe('a conversation kept together', () => {
     const user = userEvent.setup({ advanceTimers: () => {} });
     await renderApp('/mail');
     await row(newest);
-    await user.click(within(rowOf(await row(newest))).getByRole('button', { name: /^Sélectionner/ }), );
+    await user.click(within(rowOf(await row(newest))).getByRole('button', { name: /^Sélectionner/ }));
     await user.keyboard('{Shift>}');
     await user.click(within(rowOf(await row(opener))).getByRole('button', { name: /^Sélectionner/ }));
     await user.keyboard('{/Shift}');
@@ -219,7 +241,7 @@ describe('a conversation kept together', () => {
 });
 
 describe('with the setting off', () => {
-  it('is today\'s flat list: one row per mail of the folder by date, no frame, no conversations asked for', async () => {
+  it("is today's flat list: one row per mail of the folder by date, no frame, no conversations asked for", async () => {
     setting(false);
     await renderApp('/mail');
     await row(newest);
@@ -245,7 +267,9 @@ describe('with the setting off', () => {
 describe('the lists that stay flat', () => {
   it('asks no conversations in a search', async () => {
     await renderApp('/mail?q=shadow');
-    await waitFor(() => expect(calls.some((c) => c.includes('/api/mail/search') || c.includes('search'))).toBe(true));
+    await waitFor(() =>
+      expect(calls.some((c) => c.includes('/api/mail/search') || c.includes('search'))).toBe(true),
+    );
     expect(asked.every((q) => !q.has('conversations'))).toBe(true);
   });
 });

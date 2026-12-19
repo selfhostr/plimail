@@ -9,7 +9,14 @@ const now = new Date(2026, 10, 30, 12, 0);
 let n = 0;
 function mail(
   thread: string,
-  over: { role?: 'folder' | 'sent'; read?: boolean; hours?: number; count?: number; more?: boolean; id?: string } = {},
+  over: {
+    role?: 'folder' | 'sent';
+    read?: boolean;
+    hours?: number;
+    count?: number;
+    more?: boolean;
+    id?: string;
+  } = {},
 ): Row {
   n++;
   const id = over.id ?? `m${n}`;
@@ -55,7 +62,7 @@ function mail(
       role: over.role ?? 'folder',
       more: over.more ?? false,
     },
-  } as Row;
+  } as unknown as Row;
 }
 
 const kinds = (items: Item[]) =>
@@ -133,7 +140,9 @@ describe('buildItems with conversations kept together', () => {
 
   describe('a long conversation', () => {
     const long = (unreadAt: number[] = []) =>
-      Array.from({ length: 12 }, (_, i) => mail('L', { id: `l${i}`, hours: i, read: !unreadAt.includes(i), count: 12 }));
+      Array.from({ length: 12 }, (_, i) =>
+        mail('L', { id: `l${i}`, hours: i, read: !unreadAt.includes(i), count: 12 }),
+      );
 
     it(`shows the ${GROUP_SHOWN} newest rows and a « Voir les N autres » row, which opens the rest in the list`, () => {
       const items = buildItems(long(), { now });

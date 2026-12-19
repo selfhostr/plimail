@@ -609,7 +609,8 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
     setUnreadAtOpen(new Set(thread.data.messages.filter((m) => !m.is_read).map((m) => m.id)));
   }
   const [chosen, setChosen] = useState<ReadonlyMap<string, boolean>>(() => new Map());
-  const isOpen = (id: string) => chosen.get(id) ?? (flat || together ? false : (unreadAtOpen?.has(id) ?? false));
+  const isOpen = (id: string) =>
+    chosen.get(id) ?? (flat || together ? false : (unreadAtOpen?.has(id) ?? false));
   const choose = (m: ThreadMsg, open: boolean) => {
     if ((flat || together) && open && props.onSelect?.(m)) return;
     setChosen((map) => new Map(map).set(m.id, open));
@@ -808,7 +809,11 @@ function ThreadMessage(
     </button>
   );
   if (!together) return line;
-  return <FoldedWithActions line={line}>{() => <Toolbar {...props} detail={m} ai={null} compact />}</FoldedWithActions>;
+  return (
+    <FoldedWithActions line={line}>
+      {() => <Toolbar {...props} detail={m} ai={null} compact />}
+    </FoldedWithActions>
+  );
 }
 
 /**
@@ -820,7 +825,12 @@ function FoldedWithActions({ line, children }: { line: ReactNode; children: () =
   const [armed, setArmed] = useState(false);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: only arms the buttons inside, which are the controls
-    <div className={s.foldedWrap} onPointerEnter={() => setArmed(true)} onFocus={() => setArmed(true)}>
+    <div
+      className={s.foldedWrap}
+      onPointerEnter={() => setArmed(true)}
+      onMouseEnter={() => setArmed(true)}
+      onFocus={() => setArmed(true)}
+    >
       {line}
       <span className={s.foldedActions}>{armed ? children() : null}</span>
     </div>
@@ -844,7 +854,10 @@ function MailFoot(props: Props & { m: Shown }) {
       <Button icon={<IconReply />} onPress={() => openCompose({ mode: 'reply', messageId: m.id })}>
         {t.thread.replyOne}
       </Button>
-      <Button icon={<MenuIcon name="forward" />} onPress={() => openCompose({ mode: 'forward', messageId: m.id })}>
+      <Button
+        icon={<MenuIcon name="forward" />}
+        onPress={() => openCompose({ mode: 'forward', messageId: m.id })}
+      >
         {t.thread.forwardOne}
       </Button>
       <Button icon={<IconArchive />} onPress={() => onArchive(entryOfDetail(m))}>
@@ -886,13 +899,7 @@ function OpenedMessage(props: Props & { m: ThreadMsg; onFold: () => void; togeth
       primary={false}
       count={1}
       onFold={props.onFold}
-      toolbar={
-        props.together ? (
-          <Toolbar {...props} detail={m} ai={null} />
-        ) : (
-          <ReplyMenu messageId={m.id} />
-        )
-      }
+      toolbar={props.together ? <Toolbar {...props} detail={m} ai={null} /> : <ReplyMenu messageId={m.id} />}
     />
   );
 }

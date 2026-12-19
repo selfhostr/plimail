@@ -257,7 +257,8 @@ export function MailScreen({
 
   // The thread of the open message, from its list row: the reading pane shows the whole conversation.
   const openThreadId = (() => {
-    for (const it of items) if (it.kind === 'row' && it.entry.id === paneId) return it.group?.threadId ?? it.threadId;
+    for (const it of items)
+      if (it.kind === 'row' && it.entry.id === paneId) return it.group?.threadId ?? it.threadId;
     return null;
   })();
   const inGroup = (() => {
@@ -453,7 +454,12 @@ export function MailScreen({
 
   /** The square of a conversation's header: its mails of the folder, by id, are picked together or put back. */
   const pickGroup = (group: GroupInfo) =>
-    setSelection((sel) => toggleMany(sel, group.entries.map((e) => e.id)));
+    setSelection((sel) =>
+      toggleMany(
+        sel,
+        group.entries.map((e) => e.id),
+      ),
+    );
 
   useDropHandler((folder) => {
     if (dragging) move(dragging, folder);

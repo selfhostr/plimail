@@ -382,22 +382,14 @@ const ItemView = memo(function ItemView({ item, shared, ...state }: ViewProps) {
 /** The conversation a row of a group belongs to, for the row's spoken name. */
 function conversationTitle(row: Row): string | null {
   const c = 'conversation' in row ? row.conversation : undefined;
-  return c ? (c.subject?.trim() || row.subject?.trim() || t.messages.noSubject) : null;
+  return c ? c.subject?.trim() || row.subject?.trim() || t.messages.noSubject : null;
 }
 
 /**
  * A conversation's header: its bubble, subject and size, and a square that picks its mails of the folder. The mails
  * of the frame below it are rows of their own; only this header stands for the whole conversation.
  */
-function GroupHead({
-  group,
-  checked,
-  on,
-}: {
-  group: GroupInfo;
-  checked: boolean;
-  on: Handlers;
-}) {
+function GroupHead({ group, checked, on }: { group: GroupInfo; checked: boolean; on: Handlers }) {
   const title = group.subject || t.messages.noSubject;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: dragging is a mouse shortcut; the square and the menus reach the same actions
@@ -539,7 +531,11 @@ function MessageRow(
   const showAddress = usePreferences().data?.showSenderAddress !== false;
   // A conversation names its people, not one sender: no address beside them.
   const address =
-    showAddress && !conversation && !group?.sent && props.email && props.email.toLowerCase() !== from.toLowerCase()
+    showAddress &&
+    !conversation &&
+    !group?.sent &&
+    props.email &&
+    props.email.toLowerCase() !== from.toLowerCase()
       ? props.email
       : null;
   const label = [

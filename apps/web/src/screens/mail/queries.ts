@@ -115,7 +115,10 @@ export function useMessageList(scope: Scope, enabled = true, together = false) {
     enabled: enabled && !prefs.isPending,
     getNextPageParam: (last, pages) => {
       // A conversation list pages by conversation (`groups`), its rows being the mails of those.
-      const loaded = pages.reduce((n, p) => n + ('groups' in p && p.groups !== undefined ? p.groups : p.messages.length), 0);
+      const loaded = pages.reduce(
+        (n, p) => n + ('groups' in p && p.groups !== undefined ? p.groups : p.messages.length),
+        0,
+      );
       return last.messages.length > 0 && loaded < last.total ? loaded : undefined;
     },
   });

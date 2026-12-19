@@ -58,7 +58,7 @@ describe('selection', () => {
 });
 
 describe('toggleMany', () => {
-  it('picks a conversation\'s mails together, and puts them all back when every one is picked', () => {
+  it("picks a conversation's mails together, and puts them all back when every one is picked", () => {
     const picked = toggleMany(emptySelection, ['a', 'b', 'c']);
     expect([...picked.ids]).toEqual(['a', 'b', 'c']);
     expect(picked.anchor).toBe('a');

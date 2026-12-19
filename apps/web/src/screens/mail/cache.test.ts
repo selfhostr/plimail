@@ -103,7 +103,11 @@ describe('removeMessage that refiles', () => {
     const msgs = () => qc.getQueryData<ThreadResult>(threadKey)?.messages ?? [];
     expect(msgs().find((m) => m.id === older)?.folder).toBe('Archive');
     // The other mails of the conversation are untouched.
-    expect(msgs().filter((m) => m.id !== older).every((m) => m.folder !== 'Archive')).toBe(true);
+    expect(
+      msgs()
+        .filter((m) => m.id !== older)
+        .every((m) => m.folder !== 'Archive'),
+    ).toBe(true);
     expect(msgs()).toHaveLength(3);
     undo();
     expect(msgs().find((m) => m.id === older)?.folder).toBe('INBOX');

@@ -87,7 +87,11 @@ export function buildItems(rows: Row[], opts: BuildOptions): Item[] {
     const conv = conversationOf(row);
     if (conv) {
       const run: Row[] = [row];
-      for (let next = unique[i + 1]; next && conversationOf(next)?.thread_id === conv.thread_id; next = unique[i + 1]) {
+      for (
+        let next = unique[i + 1];
+        next && conversationOf(next)?.thread_id === conv.thread_id;
+        next = unique[i + 1]
+      ) {
         run.push(next);
         i++;
       }

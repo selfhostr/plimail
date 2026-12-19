@@ -552,6 +552,75 @@ describe('ConnectionManager', () => {
     await m.shutdown();
   });
 
+  it('a start applies the whole per-host plan at once: no stale plan after its own connect', async () => {
+    // Boot: the clients reconnect and start their accounts in any order. A start used to apply the plan to
+    // the accounts after its own only once its connect had ended, from the plan of its start: starts that
+    // ran meanwhile had changed it, so 'd' went persistent -> poll-only -> persistent and the host ended
+    // with three persistent connections over a cap of two.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const { m, ticks } = setup({
+      maxPersistentPerHost: 2,
+      accounts: {
+        a: creds({ createdAt: '2020-01-01' }),
+        b: creds({ createdAt: '2021-01-01' }),
+        c: creds({ createdAt: '2022-01-01' }),
+        d: creds({ createdAt: '2023-01-01' }),
+      },
+      tick: async (ctx) => {
+        ticks.push(ctx);
+        if (ctx.accountId === 'c' && ctx.reason === 'initial') await gate;
+      },
+    });
+    const modes: string[] = [];
+    m.on((e) => {
+      if (e.accountId === 'd' && e.type === 'disconnected') modes.push(e.reason);
+    });
+    await m.start('d');
+    const slow = m.start('c');
+    await vi.advanceTimersByTimeAsync(0);
+    await m.start('b');
+    await m.start('a');
+    await vi.advanceTimersByTimeAsync(0);
+    release();
+    await slow;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(['a', 'b', 'c', 'd'].map((id) => m.health(id).mode)).toEqual([
+      'persistent',
+      'persistent',
+      'poll-only',
+      'poll-only',
+    ]);
+    expect(modes).toEqual(['switching to poll-only']);
+    await m.shutdown();
+  });
+
+  it('a switch back to persistent connects at once: plan switches are no reconnect attempts', async () => {
+    // 'new' holds the slot until 'old' starts, gets it back when 'old' stops, and so on. Each switch used to
+    // count as a reconnect attempt, so the third persistent connect within 30 s was refused by the ladder
+    // and the account stayed unconnected until the health check, 90 s later.
+    const { m } = setup({
+      maxPersistentPerHost: 1,
+      // the first persistent connect of 'new' is still logging in when 'old' takes its slot
+      plan: ['hang'],
+      accounts: { old: creds({ createdAt: '2020-01-01' }), new: creds({ createdAt: '2024-01-01' }) },
+    });
+    void m.start('new');
+    await vi.advanceTimersByTimeAsync(0);
+    for (let round = 0; round < 3; round++) {
+      await m.start('old');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(m.health('new').mode).toBe('poll-only');
+      await m.stop('old');
+      await vi.advanceTimersByTimeAsync(0);
+      // not held off by the abandoned connect of the first round, nor by the ladder
+      expect(m.health('new')).toMatchObject({ mode: 'persistent', connected: true });
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    expect(m.health('new').problem).toBeNull();
+    await m.shutdown();
+  });
+
   it('a poll-only account logs in once when it starts, then once per interval', async () => {
     const { m, ticks } = setup({
       maxPersistentPerHost: 1,

@@ -531,9 +531,7 @@ async function conversationRows(
   if (threads.length === 0) return [];
   const keys = threads.map((t) => String(t.thread_id));
   const context =
-    !o.unreadOnly && !o.category
-      ? sql`OR (${IN_SENT} AND NOT ${IS_DRAFT} AND ${NOT_PLACEHOLDER})`
-      : sql``;
+    !o.unreadOnly && !o.category ? sql`OR (${IN_SENT} AND NOT ${IS_DRAFT} AND ${NOT_PLACEHOLDER})` : sql``;
   const { rows } = await sql<Record<string, unknown>>`
     SELECT y.* FROM (
       SELECT x.*, row_number() OVER (PARTITION BY x.thread_key ORDER BY x.date DESC NULLS LAST, x.id) AS rn,

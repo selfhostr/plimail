@@ -100,7 +100,12 @@ const base: ListOptions = {
   starredFirst: false,
 };
 
-type Mail = { id: string; date: Date | string; is_read: boolean; conversation: { thread_id: string; role: string; count: number; more: boolean; subject: string | null } };
+type Mail = {
+  id: string;
+  date: Date | string;
+  is_read: boolean;
+  conversation: { thread_id: string; role: string; count: number; more: boolean; subject: string | null };
+};
 const list = async (o: Partial<ListOptions> = {}) => {
   const r = await listMessages(t.db, { ...base, ...o });
   return { ...r, messages: r.messages as unknown as Mail[], groups: 'groups' in r ? r.groups : -1 };

@@ -372,7 +372,9 @@ describe('keepConversationsTogether', () => {
     expect(normalizePreferencesPatch({ keepConversationsTogether: false })).toEqual({
       set: { keepConversationsTogether: false },
     });
-    expect(Preferences.safeParse(effectivePreferences({ keepConversationsTogether: false })).data).toMatchObject({
+    expect(
+      Preferences.safeParse(effectivePreferences({ keepConversationsTogether: false })).data,
+    ).toMatchObject({
       keepConversationsTogether: false,
     });
     expect(effectivePreferences({}).keepConversationsTogether).toBeUndefined();

@@ -133,8 +133,14 @@ test('a short note shows its transcription whole and no Summarize button', async
   await page.waitForTimeout(2500);
   await page.getByRole('button', { name: 'Arrêter l’enregistrement' }).click();
   await page.getByRole('button', { name: 'Envoyer la note vocale' }).click();
-  const note = page.getByRole('region', { name: '#général' }).getByRole('group', { name: /^Note vocale de/ }).last().locator('xpath=..');
-  await expect(note.getByText('Salut, je suis en route, j’arrive dans dix minutes.')).toBeVisible({ timeout: 8000 });
+  const note = page
+    .getByRole('region', { name: '#général' })
+    .getByRole('group', { name: /^Note vocale de/ })
+    .last()
+    .locator('xpath=..');
+  await expect(note.getByText('Salut, je suis en route, j’arrive dans dix minutes.')).toBeVisible({
+    timeout: 8000,
+  });
   await expect(note.getByRole('button', { name: 'Résumer' })).toHaveCount(0);
   await expect(note.getByRole('button', { name: 'Afficher tout' })).toHaveCount(0);
 });
@@ -146,7 +152,11 @@ test('without a transcription service the note is sent with a discreet mention',
   await page.waitForTimeout(1500);
   await page.getByRole('button', { name: 'Arrêter l’enregistrement' }).click();
   await page.getByRole('button', { name: 'Envoyer la note vocale' }).click();
-  const note = page.getByRole('region', { name: '#général' }).getByRole('group', { name: /^Note vocale de/ }).last().locator('xpath=..');
+  const note = page
+    .getByRole('region', { name: '#général' })
+    .getByRole('group', { name: /^Note vocale de/ })
+    .last()
+    .locator('xpath=..');
   await expect(note.getByText('Pas de transcription')).toBeVisible();
   await expect(note.getByRole('button', { name: 'Lire' })).toBeVisible();
 });

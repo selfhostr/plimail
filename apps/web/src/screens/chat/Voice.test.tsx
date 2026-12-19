@@ -218,7 +218,9 @@ describe('the voice note bubble', () => {
     const url = vi.fn(() => 'blob:note');
     Object.assign(URL, { createObjectURL: url, revokeObjectURL: vi.fn() });
     const paused = new WeakMap<HTMLMediaElement, boolean>();
-    vi.spyOn(HTMLMediaElement.prototype, 'paused', 'get').mockImplementation(function (this: HTMLMediaElement) {
+    vi.spyOn(HTMLMediaElement.prototype, 'paused', 'get').mockImplementation(function (
+      this: HTMLMediaElement,
+    ) {
       return paused.get(this) ?? true;
     });
     const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (

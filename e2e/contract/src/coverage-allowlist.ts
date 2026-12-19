@@ -21,7 +21,8 @@ const justified: readonly Exemption[] = [
   {
     route: 'chat.summarizeVoice',
     want: 403,
-    reason: 'ai_disabled needs a transcribed note first (see success): apps/api routes/chatVoice.test.ts covers it',
+    reason:
+      'ai_disabled needs a transcribed note first (see success): apps/api routes/chatVoice.test.ts covers it',
   },
   {
     route: 'chat.uploadAttachment',

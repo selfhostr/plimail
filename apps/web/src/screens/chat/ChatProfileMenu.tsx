@@ -437,7 +437,10 @@ function Panel({
   );
 }
 
-export default function ChatProfileMenu({ inChat = false, ...props }: {
+export default function ChatProfileMenu({
+  inChat = false,
+  ...props
+}: {
   name: string;
   label: string;
   className?: string | undefined;

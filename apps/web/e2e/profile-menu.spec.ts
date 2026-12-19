@@ -69,7 +69,8 @@ for (const theme of ['dark', 'light'] as const) {
         clip: { x: 0, y: 230, width: 420, height: 670 },
       });
     });
-  });}
+  });
+}
 
 // The Messagerie is the one page with the photo: the pencil opens « Changer » and « Retirer ».
 test('the pencil on the photo, on the Messagerie only', async ({ page }) => {

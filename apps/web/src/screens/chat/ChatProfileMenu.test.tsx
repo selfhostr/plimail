@@ -3,6 +3,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { setMyChatPhoto } from '../../mocks/chat.ts';
 import { server } from '../../mocks/server.ts';
 import { chatProfileReady, expandStatus } from '../../test/chatProfile.ts';
 import { renderApp } from '../../test/renderApp.tsx';
@@ -33,6 +34,7 @@ afterEach(() => server.events.removeAllListeners());
 describe('the chat photo outside the Messagerie', () => {
   for (const path of ['/mail', '/calendar']) {
     it(`wears the initials in the bar and the menu on ${path}, with no pencil nor photo actions`, async () => {
+      setMyChatPhoto();
       const { dialog, trigger } = await open(path);
       expect(trigger.querySelector('img')).toBeNull();
       expect(dialog.querySelector('img')).toBeNull();
@@ -43,8 +45,9 @@ describe('the chat photo outside the Messagerie', () => {
   }
 
   it('shows the photo in the bar and the menu on the Messagerie', async () => {
+    setMyChatPhoto();
     const { dialog, trigger } = await open('/chat');
-    expect(trigger.querySelector('img')).toBeTruthy();
+    await waitFor(() => expect(trigger.querySelector('img')).toBeTruthy());
     expect(dialog.querySelector('img')).toBeTruthy();
   });
 });

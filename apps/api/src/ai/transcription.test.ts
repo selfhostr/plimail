@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { aiConfigFromEnv } from './config.ts';
 import { sealAiKey } from './key.ts';
-import { defaultModelFor, resolveTranscription } from './transcription.ts';
+import { defaultModelFor, resolveTranscription, type TranscriptionState } from './transcription.ts';
 
 const quiet = { error: () => {} };
 const KEY = '0'.repeat(64);
-const none = { stored: { baseUrl: null, model: null }, apiKey: null };
+const none: TranscriptionState = { stored: { baseUrl: null, model: null }, apiKey: null };
 const OR = 'https://openrouter.ai/api/v1';
 const sealed = (baseUrl: string) =>
   sealAiKey({ userId: 'instance', provider: 'openai-compatible', baseUrl }, 'sk-test', KEY);

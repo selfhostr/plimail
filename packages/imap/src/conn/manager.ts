@@ -864,8 +864,11 @@ export class ConnectionManager {
 
   /** The health check found no persistent connection: re-read the account and connect it again. */
   private async reconnect(a: Account): Promise<void> {
+    const gen = a.generation;
     const creds = await this.credentials(a.id).catch(() => a.creds);
     if (!creds) return this.stop(a.id);
+    // stopped, switched to poll-only or connected meanwhile: a connect now would be one connection too many
+    if (gen !== a.generation || a.connecting || a.client) return;
     this.setCreds(a, creds);
     await this.enter(a, 'persistent');
   }
@@ -890,12 +893,15 @@ export class ConnectionManager {
         if (this.cooldowns.liveUntil(a.id) || a.connecting) return;
         try {
           const creds = await this.credentials(a.id);
+          // Stopped or switched to poll-only meanwhile: openPersistent would take the new generation for its
+          // own and leave a persistent connection nobody owns, or one above the host's cap.
+          if (gen !== a.generation || a.connecting) return;
           if (!creds) {
             stopAfter = true;
             return;
           }
           this.setCreds(a, creds);
-          client = await this.openPersistent(a);
+          client = a.client ?? (await this.openPersistent(a));
         } catch (err) {
           this.connectFailed(a, err);
           return;

@@ -50,6 +50,8 @@ export const BODY_INDEX_PER_POLL_MS = 15_000;
 /** A message that failed this many times (in this process) is left out for good. */
 export const BODY_INDEX_MAX_ATTEMPTS = 3;
 export const BODY_INDEX_MAX_CONSECUTIVE_ERRORS = 3;
+/** A body that outlived BODY_INDEX_MAX_ATTEMPTS poll passes is left to the other bodies for this long. */
+export const BODY_INDEX_SET_ASIDE_MS = 24 * 60 * 60_000;
 
 export type BodyIndexState = 'running' | 'paused' | 'backoff' | 'done' | 'off';
 
@@ -239,6 +241,11 @@ export class BodyIndexer {
   private readonly polls = new Map<string, PollRun>();
   /** Failures per message id, across the sweeps of this process. */
   private readonly attempts = new Map<string, number>();
+  /** Poll passes a body outlived, per message id, and until when it is set aside for that. */
+  private readonly overruns = new Map<string, number>();
+  private readonly setAside = new Map<string, number>();
+  /** Queues stopped without waiting (`queueOnly`) whose last fetch still runs: a full stop waits for them. */
+  private readonly leaving = new Map<string, Set<Promise<void>>>();
   readonly paceMs: number;
   readonly maxBytes: number;
   readonly pollBodies: number;
@@ -278,7 +285,8 @@ export class BodyIndexer {
    * Ends the account's queue and its poll passes; `queueOnly` keeps what the polls did (it goes poll-only).
    * `queueOnly` does not wait for the queue's fetch under way: the first poll would spend its budget on it.
    * The queue is aborted and forgotten at once (the poll passes may run), and the fetch ends on its pooled
-   * session, which the switch to poll-only closes once released; the aborted loop stops right after it.
+   * session, which the switch to poll-only closes once released; the aborted loop stops right after it. A
+   * full stop still waits for such a fetch: nothing of the account runs once it resolves.
    */
   async stop(accountId: string, queueOnly = false): Promise<void> {
     if (!queueOnly) {
@@ -286,14 +294,24 @@ export class BodyIndexer {
       this.polls.delete(accountId);
     }
     const run = this.runs.get(accountId);
+    run?.abort.abort();
+    if (!queueOnly) {
+      await Promise.all([run?.done, ...(this.leaving.get(accountId) ?? [])]);
+      return;
+    }
     if (!run) return;
-    run.abort.abort();
-    if (!queueOnly) return run.done;
     this.runs.delete(accountId);
+    const left = this.leaving.get(accountId) ?? new Set();
+    this.leaving.set(accountId, left.add(run.done));
+    void run.done.finally(() => {
+      left.delete(run.done);
+      if (left.size === 0 && this.leaving.get(accountId) === left) this.leaving.delete(accountId);
+    });
   }
 
   async stopAll(): Promise<void> {
-    await Promise.all([...new Set([...this.runs.keys(), ...this.polls.keys()])].map((id) => this.stop(id)));
+    const ids = new Set([...this.runs.keys(), ...this.polls.keys(), ...this.leaving.keys()]);
+    await Promise.all([...ids].map((id) => this.stop(id)));
   }
 
   /** Undefined when the account has neither a queue nor a poll pass yet (not started, stopped). */
@@ -314,8 +332,7 @@ export class BodyIndexer {
     const { deps } = this;
     const now = deps.now ?? Date.now;
     const maxBodies = budget.maxBodies ?? this.pollBodies;
-    const maxMs = budget.maxMs ?? this.pollMs;
-    const deadline = now() + maxMs;
+    const deadline = now() + (budget.maxMs ?? this.pollMs);
     if (maxBodies <= 0 || deadline <= now()) return 0;
     let poll = this.polls.get(accountId);
     if (poll?.pass) return 0;
@@ -391,6 +408,11 @@ export class BodyIndexer {
     let errors = 0;
     let fetches = 0;
     const tried = new Set<string>();
+    for (const [id, until] of this.setAside) {
+      if (until > now()) tried.add(id);
+      else this.setAside.delete(id);
+    }
+    const aside = tried.size > 0;
     try {
       if (own.lastLog === 0) {
         await counts();
@@ -444,24 +466,20 @@ export class BodyIndexer {
               continue;
             }
             try {
-              const alone = fetches++ === 0 && maxMs >= this.pollMs;
+              // the first fetch of the pass, with at least half a full budget left to it
+              const alone = fetches++ === 0 && deadline - now() >= this.pollMs / 2;
               const got = await inTime(deps.bodies.fetchBody(ref, { background: true, using }));
               if (!got) {
-                // A body that outlives a whole pass would come first again at every poll and hold the
-                // account's index there for good: one that had the full budget to itself (the first fetch
-                // of a full pass) counts as a failure, and is left out after BODY_INDEX_MAX_ATTEMPTS.
-                if (alone) {
-                  deps.log.debug(
-                    { accountId, folder: ref.folder, uid: ref.uid },
-                    'body index: fetch outlived the poll budget',
-                  );
-                  await failed(new Error('body fetch outlived the poll budget'), [ref]);
-                }
+                // A body that outlives its pass would come first again at every poll and hold the account's
+                // index there for good: after BODY_INDEX_MAX_ATTEMPTS of them the others go first. Set aside
+                // in memory, never recorded as left out: a slow server outlives a pass just as well.
+                if (alone) this.overran(accountId, ref, now());
                 break bodies;
               }
               const body = got.value;
               errors = 0;
               this.attempts.delete(ref.id);
+              this.overruns.delete(ref.id);
               if (body.html === null && body.text === null && body.attachments.length === 0) {
                 await leaveOut(ref, 'empty');
               } else {
@@ -481,6 +499,9 @@ export class BodyIndexer {
         }
       }
       if (stored > 0 || own.state === 'done') await counts();
+      // a body set aside is still to do
+      const { filled, skipped, total } = own.counts;
+      if (aside && own.state === 'done' && filled + skipped < total) own.state = 'running';
       if (now() - own.lastLog >= (deps.logMs ?? BODY_INDEX_LOG_MS)) {
         deps.log.info(
           { accountId, state: own.state, ...own.counts, fetched: own.fetched },
@@ -492,6 +513,21 @@ export class BodyIndexer {
     } finally {
       if (own.pass === pass) own.pass = null;
     }
+  }
+
+  /** The body had a pass to itself and was not fetched at its end. */
+  private overran(accountId: string, ref: BodyRef, now: number): void {
+    const n = (this.overruns.get(ref.id) ?? 0) + 1;
+    if (n < BODY_INDEX_MAX_ATTEMPTS) {
+      this.overruns.set(ref.id, n);
+      return;
+    }
+    this.overruns.delete(ref.id);
+    this.setAside.set(ref.id, now + BODY_INDEX_SET_ASIDE_MS);
+    this.deps.log.warn(
+      { accountId, folder: ref.folder, uid: ref.uid, passes: n },
+      'body index: a body outlives every poll pass, set aside for a day',
+    );
   }
 
   private async refresh(accountId: string, run: Run): Promise<void> {

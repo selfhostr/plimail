@@ -274,7 +274,12 @@ export class BodyIndexer {
       });
   }
 
-  /** Ends the account's queue and its poll passes; `queueOnly` keeps what the polls did (it goes poll-only). */
+  /**
+   * Ends the account's queue and its poll passes; `queueOnly` keeps what the polls did (it goes poll-only).
+   * `queueOnly` does not wait for the queue's fetch under way: the first poll would spend its budget on it.
+   * The queue is aborted and forgotten at once (the poll passes may run), and the fetch ends on its pooled
+   * session, which the switch to poll-only closes once released; the aborted loop stops right after it.
+   */
   async stop(accountId: string, queueOnly = false): Promise<void> {
     if (!queueOnly) {
       this.polls.get(accountId)?.pass?.abort();
@@ -283,7 +288,8 @@ export class BodyIndexer {
     const run = this.runs.get(accountId);
     if (!run) return;
     run.abort.abort();
-    await run.done;
+    if (!queueOnly) return run.done;
+    this.runs.delete(accountId);
   }
 
   async stopAll(): Promise<void> {
@@ -308,7 +314,8 @@ export class BodyIndexer {
     const { deps } = this;
     const now = deps.now ?? Date.now;
     const maxBodies = budget.maxBodies ?? this.pollBodies;
-    const deadline = now() + (budget.maxMs ?? this.pollMs);
+    const maxMs = budget.maxMs ?? this.pollMs;
+    const deadline = now() + maxMs;
     if (maxBodies <= 0 || deadline <= now()) return 0;
     let poll = this.polls.get(accountId);
     if (poll?.pass) return 0;
@@ -382,6 +389,7 @@ export class BodyIndexer {
 
     let stored = 0;
     let errors = 0;
+    let fetches = 0;
     const tried = new Set<string>();
     try {
       if (own.lastLog === 0) {
@@ -436,8 +444,21 @@ export class BodyIndexer {
               continue;
             }
             try {
+              const alone = fetches++ === 0 && maxMs >= this.pollMs;
               const got = await inTime(deps.bodies.fetchBody(ref, { background: true, using }));
-              if (!got) break bodies;
+              if (!got) {
+                // A body that outlives a whole pass would come first again at every poll and hold the
+                // account's index there for good: one that had the full budget to itself (the first fetch
+                // of a full pass) counts as a failure, and is left out after BODY_INDEX_MAX_ATTEMPTS.
+                if (alone) {
+                  deps.log.debug(
+                    { accountId, folder: ref.folder, uid: ref.uid },
+                    'body index: fetch outlived the poll budget',
+                  );
+                  await failed(new Error('body fetch outlived the poll budget'), [ref]);
+                }
+                break bodies;
+              }
               const body = got.value;
               errors = 0;
               this.attempts.delete(ref.id);

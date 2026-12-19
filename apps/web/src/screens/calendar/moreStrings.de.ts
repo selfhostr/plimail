@@ -18,6 +18,8 @@ export const tc: Shape<typeof fc> = {
   },
   before: (time: string) => `Vor ${time}`,
   after: (time: string) => `Nach ${time}`,
+  edgeUnfold: 'Ganzen Tag auf dieser Seite anzeigen',
+  edgeFold: 'Einklappen',
   wholeDay: 'ganztägig',
   toAnswer: 'Antwort ausstehend',
   dayLoad: (day: string, n: number) => `${day}, ${n === 0 ? 'frei' : n === 1 ? '1 Termin' : `${n} Termine`}`,

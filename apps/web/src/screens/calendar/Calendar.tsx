@@ -89,7 +89,7 @@ const VIEWS: { view: View; label: string }[] = [
 ];
 
 function periodTitle(view: View, anchor: Date, first: Date): string {
-  if (view === 'day') return dayLong(anchor);
+  if (view === 'day') return dayLong(anchor).replace(/^./, (c) => c.toLocaleUpperCase());
   if (view === 'month') return monthTitle(anchor);
   if (view === 'list') return tc.listFrom(dayMonth(anchor));
   return weekTitle(first);

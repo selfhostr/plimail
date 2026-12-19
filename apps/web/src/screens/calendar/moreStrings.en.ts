@@ -18,6 +18,8 @@ export const tc: Shape<typeof fc> = {
   },
   before: (time: string) => `Before ${time}`,
   after: (time: string) => `After ${time}`,
+  edgeUnfold: 'Show the whole day on this side',
+  edgeFold: 'Fold back',
   wholeDay: 'all day',
   toAnswer: 'reply needed',
   dayLoad: (day: string, n: number) => `${day}, ${n === 0 ? 'free' : n === 1 ? '1 event' : `${n} events`}`,

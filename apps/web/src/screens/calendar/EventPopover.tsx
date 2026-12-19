@@ -40,6 +40,8 @@ type Props = {
   origin?: number;
   /** Marks of the card the stylesheet draws, as `data-` attributes (past, ask, shared…). */
   flags?: Record<string, true | undefined>;
+  /** The pointer of a drag is over the strip of hours before or after the grid: the grid opens that side. */
+  onEdge?: (edge: 'before' | 'after') => void;
 };
 
 /** The columns of the grid the event is in (the day heads carry `data-col`), as they are now; none outside one. */
@@ -87,6 +89,7 @@ export function EventPopover({
   dayDrag,
   origin = 0,
   flags,
+  onEdge,
 }: Props) {
   const { zone, move, moveDays, claimOpen } = useActions();
   const o = segment.occurrence;
@@ -189,6 +192,13 @@ export function EventPopover({
     if (!d) return;
     if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < DRAG_THRESHOLD) return;
     d.moved = true;
+    if (onEdge) {
+      for (const strip of document.querySelectorAll<HTMLElement>('[data-strip]')) {
+        const r = strip.getBoundingClientRect();
+        if (e.clientY >= r.top && e.clientY <= r.bottom && r.height > 0)
+          onEdge(strip.dataset.strip === 'before' ? 'before' : 'after');
+      }
+    }
     setPreview(previewOf(d, e));
   };
 

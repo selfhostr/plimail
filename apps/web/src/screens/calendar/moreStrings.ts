@@ -17,6 +17,8 @@ export const tc = defineStrings('screens.calendar.moreStrings.tc', {
   },
   before: (time: string) => `Avant ${time}`,
   after: (time: string) => `Après ${time}`,
+  edgeUnfold: 'Afficher toute la journée de ce côté',
+  edgeFold: 'Replier',
   wholeDay: 'journée',
   toAnswer: 'à répondre',
   dayLoad: (day: string, n: number) =>

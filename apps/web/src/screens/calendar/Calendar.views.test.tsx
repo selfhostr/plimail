@@ -6,8 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fx from '../../mocks/fixtures.ts';
 import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
+import { resetEdges } from './edges.ts';
 
 beforeEach(() => {
+  resetEdges();
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-12-01T14:20:00+01:00')); // Tuesday of the mockup's week
 });
@@ -47,7 +49,10 @@ describe('week view, as in the mockup', () => {
     const strip = document.querySelector<HTMLElement>('[data-strip="after"]');
     expect(strip?.textContent).toContain('Après 18:00');
     expect(within(strip as HTMLElement).getByRole('button', { name: /18:00 Sport/ })).toBeTruthy();
-    expect(document.querySelector('[data-strip="before"]')).toBeNull();
+    // The edge before is there too, empty.
+    expect(
+      within(document.querySelector('[data-strip="before"]') as HTMLElement).getAllByRole('button'),
+    ).toHaveLength(1);
   });
 
   it('gathers the events before the working hours in a strip above the grid', async () => {
@@ -151,7 +156,10 @@ describe('day view, as in the mockup', () => {
     await renderApp('/calendar?week=2026-12-04&view=day');
     const sport = await screen.findByRole('button', { name: /Sport/ });
     expect(sport.closest('[data-day]')?.getAttribute('data-day')).toBe('2026-12-04');
-    expect(document.querySelector('[data-strip]')).toBeNull();
+    // 18:30 widens the day: nothing waits in the strip after it.
+    expect(
+      within(document.querySelector('[data-strip="after"]') as HTMLElement).getAllByRole('button'),
+    ).toHaveLength(1);
   });
 
   it('puts an all-day event above the hours', async () => {

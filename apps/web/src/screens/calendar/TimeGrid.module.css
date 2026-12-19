@@ -140,7 +140,7 @@
 .strip {
   display: grid;
   align-items: start;
-  min-height: 46px;
+  min-height: 28px;
   background: var(--c-surface);
 }
 
@@ -153,11 +153,43 @@
 }
 
 .stripLabel {
-  padding: var(--space-4) var(--space-4) 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  align-self: stretch;
+  padding: 0 var(--space-4) 0 0;
+  border: 0;
+  background: transparent;
   color: var(--c-ink-2);
-  font-size: var(--fs-xs);
+  font: var(--fw-regular) var(--fs-xs) var(--font-ui);
   line-height: 14px;
   text-align: right;
+  cursor: pointer;
+}
+
+.stripLabel::after {
+  width: 5px;
+  height: 5px;
+  flex-shrink: 0;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  content: "";
+  transform: rotate(45deg) translate(-1px, -1px);
+}
+
+.strip[data-strip="after"] .stripLabel[aria-expanded="true"]::after,
+.strip[data-strip="before"] .stripLabel[aria-expanded="false"]::after {
+  transform: rotate(-135deg) translate(-1px, -1px);
+}
+
+.stripLabel:hover {
+  color: var(--c-ink);
+}
+
+.stripLabel:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
 }
 
 .stripCell {

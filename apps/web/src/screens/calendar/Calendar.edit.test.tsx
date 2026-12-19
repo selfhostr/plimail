@@ -70,7 +70,7 @@ describe('agenda, day and month views', () => {
   it('shows one day, and steps by days', async () => {
     const user = userEvent.setup();
     const { router } = await renderApp('/calendar?week=2026-12-02&view=day');
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('mercredi 2 décembre 2026');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Mercredi 2 décembre 2026');
     expect(await screen.findByRole('button', { name: /Bascule G4/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Dentiste/ })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Jour suivant' }));

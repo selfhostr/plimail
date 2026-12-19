@@ -19,6 +19,8 @@ export const tc: Shape<typeof fc> = {
   },
   before: (time: string) => `Prima delle ${time}`,
   after: (time: string) => `Dopo le ${time}`,
+  edgeUnfold: 'Mostra tutta la giornata da questo lato',
+  edgeFold: 'Ripiega',
   wholeDay: 'tutto il giorno',
   toAnswer: 'da rispondere',
   dayLoad: (day: string, n: number) => `${day}, ${n === 0 ? 'libero' : n === 1 ? '1 evento' : `${n} eventi`}`,

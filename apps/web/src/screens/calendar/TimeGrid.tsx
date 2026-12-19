@@ -7,6 +7,7 @@ import { allDayBars, columnWidths, dayHours, isWeekend, nextUp, weekHours } from
 import { cardVars } from './color.ts';
 import { DRAG_THRESHOLD, slotFromGesture } from './drag.ts';
 import { EventPopover } from './EventPopover.tsx';
+import { type Edge, useEdges } from './edges.ts';
 import { allDaySpan, daySegmentsIn } from './layout.ts';
 import { tc } from './moreStrings.ts';
 import s from './TimeGrid.module.css';
@@ -71,11 +72,16 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
   const byCalendar = new Map(calendars.map((c) => [c.id, c]));
 
   const first = days[0] as Date;
-  const hours = single ? dayHours(workingHours, events, first, zone) : weekHours(workingHours);
+  const base = single ? dayHours(workingHours, events, first, zone) : weekHours(workingHours);
+  // The edges of the working hours: each can be opened to the whole day, and stays so in the session.
+  const edges = useEdges();
+  const hasEdge = { before: base.from > 0, after: base.to < 1440 };
+  const hours = {
+    from: edges.open.before && hasEdge.before ? 0 : base.from,
+    to: edges.open.after && hasEdge.after ? 1440 : base.to,
+  };
   const { from, to } = hours;
   const perDay = days.map((day) => ({ day, ...daySegmentsIn(events, day, zone, hours) }));
-  const before = perDay.some((p) => p.before.length > 0);
-  const after = perDay.some((p) => p.after.length > 0);
   const bars = allDayBars(events, days);
   const next = single && todayIndex >= 0 ? nextUp(events, now, zone) : null;
   const hourMarks = Array.from({ length: Math.ceil((to - from) / 60) }, (_, i) => from / 60 + i);
@@ -90,9 +96,15 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
 
   const strip = (which: 'before' | 'after') => (
     <div className={s.strip} style={cols} data-strip={which}>
-      <span className={s.stripLabel}>
-        {which === 'before' ? tc.before(clockLabel(from)) : tc.after(clockLabel(to))}
-      </span>
+      <button
+        type="button"
+        className={s.stripLabel}
+        aria-expanded={edges.open[which]}
+        title={edges.open[which] ? tc.edgeFold : tc.edgeUnfold}
+        onClick={() => edges.set(which, !edges.open[which])}
+      >
+        {which === 'before' ? tc.before(clockLabel(base.from)) : tc.after(clockLabel(base.to))}
+      </button>
       {perDay.map((p) => (
         <div key={p.day.getTime()} className={s.stripCell}>
           {p[which].map((seg) => {
@@ -170,7 +182,7 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
         </div>
       )}
 
-      {before && strip('before')}
+      {hasEdge.before && strip('before')}
 
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region has to be reachable by keyboard */}
       <section ref={scroller} className={s.scroller} tabIndex={0} aria-label={t.agenda.grid}>
@@ -285,6 +297,7 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
                       style={style}
                       draggable
                       origin={from}
+                      onEdge={(edge) => edges.set(edge, true)}
                       flags={{ card: true, ...state, ...(seg.lanes > 1 ? { shared: true as const } : {}) }}
                     >
                       <span className={s.eventMain}>
@@ -319,7 +332,7 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
         </div>
       </section>
 
-      {after && strip('after')}
+      {hasEdge.after && strip('after')}
     </div>
   );
 }

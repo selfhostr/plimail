@@ -226,10 +226,13 @@ export class ConnectionManager {
       a = this.newAccount(accountId, creds);
       this.accounts.set(accountId, a);
     }
-    let result = true;
+    // The whole plan is applied at once, before this account's connect is awaited: applying the rest of it
+    // after that connect (seconds later) used a stale plan once other starts had changed it meanwhile, which
+    // flipped accounts persistent -> poll-only -> persistent at boot and left the host over its cap.
+    let result: Promise<boolean> = Promise.resolve(true);
     for (const [other, mode] of this.plan(a.host)) {
       // idempotent: a live account in the right mode is left alone
-      if (other === a) result = a.mode === mode && this.live(a) ? true : await this.enter(a, mode);
+      if (other === a) result = a.mode === mode && this.live(a) ? result : this.enter(a, mode);
       else if (other.mode !== mode) void this.enter(other, mode);
     }
     return result;
@@ -710,6 +713,15 @@ export class ConnectionManager {
   }
 
   private async enter(a: Account, mode: Mode): Promise<boolean> {
+    // A switch the per-host plan asks for is no reconnect failure: the persistent connect or session it
+    // abandons gives its attempt back, so switching back does not wait for the ladder's next step (or is
+    // refused by it and stays unconnected until the health check). That attempt was admitted, so the wait
+    // before it had passed already: none is left. A session that was failing keeps its ladder (no session
+    // and no connect under way: nothing is abandoned).
+    if (a.mode === 'persistent' && mode !== 'persistent' && (a.client || a.connecting)) {
+      a.reconnectAttempts = Math.max(0, a.reconnectAttempts - 1);
+      a.retryAt = 0;
+    }
     this.disconnect(a, mode === a.mode ? 'reconnect' : `switching to ${mode}`);
     a.mode = mode;
     if (mode === 'persistent') return this.connectPersistent(a);
@@ -724,6 +736,8 @@ export class ConnectionManager {
    */
   private disconnect(a: Account, reason: string, now = false): void {
     a.generation++;
+    // a connect of the old generation still under way gives up on its own: it must not hold off the next one
+    a.connecting = false;
     for (const t of [a.tickTimer, a.flagsTimer, a.expungeTimer]) if (t) clearTimeout(t);
     a.tickTimer = a.flagsTimer = a.expungeTimer = null;
     a.throttleSkips = 0;
@@ -806,7 +820,7 @@ export class ConnectionManager {
       a.sessionIdleMisses = 0;
       return client;
     } finally {
-      a.connecting = false;
+      if (gen === a.generation) a.connecting = false;
     }
   }
 

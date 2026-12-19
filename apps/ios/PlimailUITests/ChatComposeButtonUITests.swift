@@ -38,6 +38,17 @@ final class ChatComposeButtonUITests: XCTestCase {
         add(attachment)
     }
 
+    /// Whether the screen pixel at `point` (in points) is dark.
+    @MainActor
+    private func isDark(_ app: XCUIApplication, at point: CGPoint) -> Bool {
+        guard let image = app.screenshot().image.cgImage else { return false }
+        let scale = CGFloat(image.width) / app.frame.width
+        guard let crop = image.cropping(to: CGRect(x: point.x * scale, y: point.y * scale, width: 1, height: 1)),
+            let data = crop.dataProvider?.data, let bytes = CFDataGetBytePtr(data)
+        else { return false }
+        return (Int(bytes[0]) + Int(bytes[1]) + Int(bytes[2])) / 3 < 80
+    }
+
     @MainActor
     func testTheFloatingButtonIsThereShrinksAndCreates() throws {
         XCTAssertTrue(MockServerControl.addManyChatSalons())
@@ -54,12 +65,23 @@ final class ChatComposeButtonUITests: XCTestCase {
         screenshot("compose-messagerie")
 
         let list = app.collectionViews.firstMatch
-        for _ in 0..<3 where button.frame.width > 70 { list.swipeUp() }
-        XCTAssertLessThan(button.frame.width, 70, "it shrinks to the symbol when the list scrolls down")
-        XCTAssertEqual(button.label, "Nouveau message", "VoiceOver still reads it")
+        for _ in 0..<3 { list.swipeUp() }
+        // The accessibility frame keeps the full width (the label is clipped, not removed): the pixels tell. The left end
+        // of the expanded button is dark; once it shrinks to its 56 pt symbol that spot is the list again.
+        func leftEndIsDark() -> Bool {
+            // Along the top edge, inside the corner radius: every point dark means the button is there (text under it is not
+            // dark all along).
+            (0..<8).allSatisfy { isDark(app, at: CGPoint(x: button.frame.minX + 24 + CGFloat($0) * 6, y: button.frame.minY + 5)) }
+        }
+        let end = Date().addingTimeInterval(4)
+        while Date() < end, leftEndIsDark() { usleep(200_000) }
         screenshot("compose-messagerie-reduit")
-        for _ in 0..<6 where button.frame.width < 120 { list.swipeDown() }
-        XCTAssertGreaterThan(button.frame.width, 120, "and the label is back at the top")
+        XCTAssertFalse(leftEndIsDark(), "it shrinks to the symbol when the list scrolls down")
+        XCTAssertEqual(button.label, "Nouveau message", "VoiceOver still reads it")
+        for _ in 0..<6 { list.swipeDown() }
+        let back = Date().addingTimeInterval(4)
+        while Date() < back, !leftEndIsDark() { usleep(200_000) }
+        XCTAssertTrue(leftEndIsDark(), "and the label is back at the top")
 
         tapWhenReady(button)
         XCTAssertTrue(app.buttons["newDirectAction"].waitForExistence(timeout: 10), "a message")

@@ -33,6 +33,7 @@ export function Avatar({
   small,
   plain,
   fill,
+  noPhoto,
 }: {
   name: string;
   userId?: string | undefined;
@@ -42,9 +43,11 @@ export function Avatar({
   plain?: boolean;
   /** Fills its parent (the app bar sizes it). */
   fill?: boolean;
+  /** The initials even when the member has a photo: the chat photo is shown in the chat only. */
+  noPhoto?: boolean;
 }) {
   const member = useMember(userId);
-  const photo = member?.photoUrl || null;
+  const photo = noPhoto ? null : member?.photoUrl || null;
   const shown = member ? statusOfMember(member) : online === undefined ? null : online ? 'online' : 'offline';
   const status = plain ? null : shown;
   const [failed, setFailed] = useState<string | null>(null);

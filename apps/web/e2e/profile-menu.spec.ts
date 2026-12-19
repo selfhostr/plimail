@@ -39,7 +39,7 @@ for (const theme of ['dark', 'light'] as const) {
       await page.evaluate(() => document.fonts.ready);
     });
 
-    test('closed, open, the status unfolded, the pencil on the photo', async ({ page }) => {
+    test('closed, open, the status unfolded, the name edited', async ({ page }) => {
       const bar = page.getByRole('button', { name: PROFILE });
       await page.screenshot({
         path: join(outDir, `${theme}-closed.png`),
@@ -48,18 +48,14 @@ for (const theme of ['dark', 'light'] as const) {
       await bar.click();
       const menu = page.getByRole('dialog', { name: /Profil et réglages/ });
       await expect(menu).toBeVisible();
-      await expect(menu.getByRole('button', { name: 'Modifier la photo' })).toBeVisible();
+      // Outside the Messagerie the head wears the initials: no pencil, no photo actions.
+      await expect(menu.getByRole('button', { name: 'Modifier la photo' })).toHaveCount(0);
       await page.mouse.move(0, 0);
       await page.screenshot({
         path: join(outDir, `${theme}-open.png`),
         clip: { x: 0, y: 380, width: 420, height: 520 },
       });
       expect(await violations(page)).toEqual([]);
-      await menu.getByRole('button', { name: 'Modifier la photo' }).hover();
-      await page.screenshot({
-        path: join(outDir, `${theme}-photo-hover.png`),
-        clip: { x: 0, y: 380, width: 420, height: 520 },
-      });
       await menu.getByRole('menuitem', { expanded: false }).click();
       await page.mouse.move(0, 0);
       await page.screenshot({
@@ -67,17 +63,25 @@ for (const theme of ['dark', 'light'] as const) {
         clip: { x: 0, y: 230, width: 420, height: 670 },
       });
       expect(await violations(page)).toEqual([]);
-      await menu.getByRole('button', { name: 'Modifier la photo' }).click();
-      await page.mouse.move(0, 0);
-      await page.screenshot({
-        path: join(outDir, `${theme}-photo-actions.png`),
-        clip: { x: 0, y: 230, width: 420, height: 670 },
-      });
       await menu.getByRole('button', { name: /Modifier le nom et la fonction/ }).click();
       await page.screenshot({
         path: join(outDir, `${theme}-edit.png`),
         clip: { x: 0, y: 230, width: 420, height: 670 },
       });
     });
+  });}
+
+// The Messagerie is the one page with the photo: the pencil opens « Changer » and « Retirer ».
+test('the pencil on the photo, on the Messagerie only', async ({ page }) => {
+  mkdirSync(outDir, { recursive: true });
+  await page.goto('/chat');
+  await page.getByRole('button', { name: PROFILE }).click();
+  const menu = page.getByRole('dialog', { name: /Profil et réglages/ });
+  await expect(menu.getByRole('button', { name: 'Modifier la photo' })).toBeVisible();
+  await menu.getByRole('button', { name: 'Modifier la photo' }).click();
+  await page.mouse.move(0, 0);
+  await page.screenshot({
+    path: join(outDir, 'chat-photo-actions.png'),
+    clip: { x: 0, y: 230, width: 420, height: 670 },
   });
-}
+});

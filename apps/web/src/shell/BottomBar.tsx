@@ -45,7 +45,7 @@ export function BottomBar({ app }: { app: AppId }) {
             is loaded apart from the shell, the plain menu stands in until it is. */}
         {chatOn ? (
           <Suspense fallback={<ProfileMenu {...profile} />}>
-            <ChatProfileMenu {...profile} />
+            <ChatProfileMenu {...profile} inChat={app === 'chat'} />
           </Suspense>
         ) : (
           <ProfileMenu {...profile} />

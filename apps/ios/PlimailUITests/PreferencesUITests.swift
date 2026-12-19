@@ -172,9 +172,11 @@ final class PreferencesUITests: XCTestCase {
         XCTAssertTrue(row.exists, "the row is a cell")
         // A swipe can be lost while the list settles: the gesture is tried again (the button is what is asserted, not the try).
         let archive = app.buttons["Archiver"]
+        // The last rows of the list sit under the floating Nouveau message button, which takes a swipe that starts on it:
+        // the gesture starts at the right edge, past the button.
         for _ in 0..<4 where !archive.exists {
-            row.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).press(
-                forDuration: 0.1, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)),
+            row.coordinate(withNormalizedOffset: CGVector(dx: 0.985, dy: 0.5)).press(
+                forDuration: 0.1, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)),
                 withVelocity: .slow, thenHoldForDuration: 0.5)
             _ = archive.waitForExistence(timeout: 3)
         }

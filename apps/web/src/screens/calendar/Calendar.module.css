@@ -217,3 +217,21 @@
   min-height: 0;
   flex-direction: column;
 }
+
+/* The day: a column as wide as the list, the week's bars above the hours. The bars sit over the grid's columns,
+   after the hour labels (64 px). */
+.dayPage {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  max-width: 1048px;
+  min-height: 0;
+  margin: 0 auto;
+  box-sizing: border-box;
+  padding: var(--space-8) var(--space-12) var(--space-12);
+}
+
+.dayStrip {
+  margin: 0 0 var(--space-10) 64px;
+}

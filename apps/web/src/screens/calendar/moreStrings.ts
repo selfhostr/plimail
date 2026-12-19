@@ -5,6 +5,24 @@ export const tc = defineStrings('screens.calendar.moreStrings.tc', {
   listEmpty: 'Aucun événement à venir.',
   listLabel: 'Prochains événements',
   listMore: 'Voir plus loin',
+  listFrom: (day: string) => `À partir du ${day}`,
+  freeDay: 'Jour libre',
+  freeDays: (n: number) => `${n} jours libres`,
+  weekFree: (n: number) => (n === 0 ? 'Aucun jour libre' : n === 1 ? '1 jour libre' : `${n} jours libres`),
+  tomorrow: 'demain',
+  soon: (minutes: number) => {
+    if (minutes < 60) return `Dans ${minutes} min`;
+    const m = minutes % 60;
+    return `Dans ${Math.floor(minutes / 60)} h${m ? ` ${String(m).padStart(2, '0')}` : ''}`;
+  },
+  before: (time: string) => `Avant ${time}`,
+  after: (time: string) => `Après ${time}`,
+  edgeUnfold: 'Afficher toute la journée de ce côté',
+  edgeFold: 'Replier',
+  wholeDay: 'journée',
+  toAnswer: 'à répondre',
+  dayLoad: (day: string, n: number) =>
+    `${day}, ${n === 0 ? 'libre' : n === 1 ? '1 événement' : `${n} événements`}`,
   print: 'Imprimer',
   originalTime: (when: string, zone: string) => `Heure d'origine : ${when} (${zone})`,
   shortcuts: 'Raccourcis : t aujourd’hui, j suivant, k précédent, d jour, w semaine, m mois, l liste',

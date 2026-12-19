@@ -155,3 +155,34 @@ export function hourLabel(hour: number): string {
     ...timeOptions(),
   }).format(Date.UTC(2000, 0, 1, hour));
 }
+
+/** "16 décembre": the day and its month, without the weekday or the year. */
+export function dayMonth(day: Date): string {
+  return new Intl.DateTimeFormat(locale(), { ...utc, day: 'numeric', month: 'long' }).format(day);
+}
+
+/** "14 – 20 déc.", "28 déc. – 3 janv.": a month shared by both ends is written once. */
+export function rangeShort(first: Date, last: Date): string {
+  const f = new Intl.DateTimeFormat(locale(), { ...utc, day: 'numeric', month: 'short' });
+  return f.formatRange(first, last).replaceAll('\u2009', ' ');
+}
+
+/** "lun. 14": the short weekday and the day number, under a bar of the week. */
+export function weekdayDay(day: Date): string {
+  return `${weekdayShort(day)} ${dayNumber(day)}`;
+}
+
+/** "Mercredi 16": the day of the list, the weekday capitalised by the stylesheet. */
+export function dayTitle(day: Date): string {
+  return new Intl.DateTimeFormat(locale(), { ...utc, weekday: 'long', day: 'numeric' }).format(day);
+}
+
+/** "08:00" for a minute of the day, in the user's clock (12 or 24 hours), whatever the date. */
+export function clockLabel(minutes: number): string {
+  return new Intl.DateTimeFormat(locale(), {
+    timeZone: 'UTC',
+    hour: '2-digit',
+    minute: '2-digit',
+    ...timeOptions(),
+  }).format(Date.UTC(2000, 0, 1, 0, minutes));
+}

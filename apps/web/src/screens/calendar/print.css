@@ -102,6 +102,14 @@
     print-color-adjust: exact;
   }
 
+  /* The solid cards of the week, the day and the list: on paper a card is its colour washed out, with black text
+     and an edge in the colour, not a block of ink. */
+  body[data-agenda-print] [data-card] {
+    border: 1px solid var(--cal, var(--card));
+    background: color-mix(in srgb, var(--cal, var(--card)) 22%, var(--c-canvas));
+    color: var(--c-ink);
+  }
+
   /* The events keep their calendar's colour as a tint and a left bar; their text is black. */
   body[data-agenda-print] button {
     break-inside: avoid;

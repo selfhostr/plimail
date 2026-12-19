@@ -6,6 +6,24 @@ export const tc: Shape<typeof fc> = {
   listEmpty: 'Nessun evento in programma.',
   listLabel: 'Prossimi eventi',
   listMore: 'Mostra più avanti',
+  listFrom: (day: string) => `Dal ${day}`,
+  freeDay: 'Giorno libero',
+  freeDays: (n: number) => `${n} giorni liberi`,
+  weekFree: (n: number) =>
+    n === 0 ? 'Nessun giorno libero' : n === 1 ? '1 giorno libero' : `${n} giorni liberi`,
+  tomorrow: 'domani',
+  soon: (minutes: number) => {
+    if (minutes < 60) return `Tra ${minutes} min`;
+    const m = minutes % 60;
+    return `Tra ${Math.floor(minutes / 60)} h${m ? ` ${String(m).padStart(2, '0')}` : ''}`;
+  },
+  before: (time: string) => `Prima delle ${time}`,
+  after: (time: string) => `Dopo le ${time}`,
+  edgeUnfold: 'Mostra tutta la giornata da questo lato',
+  edgeFold: 'Ripiega',
+  wholeDay: 'tutto il giorno',
+  toAnswer: 'da rispondere',
+  dayLoad: (day: string, n: number) => `${day}, ${n === 0 ? 'libero' : n === 1 ? '1 evento' : `${n} eventi`}`,
   print: 'Stampa',
   originalTime: (when: string, zone: string) => `Orario originale: ${when} (${zone})`,
   shortcuts: 'Scorciatoie: t oggi, j successivo, k precedente, d giorno, w settimana, m mese, l elenco',

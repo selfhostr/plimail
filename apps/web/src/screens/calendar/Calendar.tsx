@@ -14,7 +14,9 @@ import { LoadError } from '../../status/StateViews.tsx';
 import { t } from '../../strings.ts';
 import p from '../mail/Popover.module.css';
 import { type Actions, ActionsContext, type Answer } from './actions.ts';
+import { dayCount } from './agendaViews.ts';
 import s from './Calendar.module.css';
+import { DayBars } from './DayBars.tsx';
 import {
   calendarBody,
   createBody,
@@ -56,11 +58,12 @@ import { ScopeDialog } from './ScopeDialog.tsx';
 import { SearchResults } from './SearchPanel.tsx';
 import { shiftBody } from './shift.ts';
 import { NOW_LINE, TimeGrid } from './TimeGrid.tsx';
-import { anchorOf, searchFor, stepAnchor, useAgendaSearch, type View, viewDays } from './week.ts';
+import { anchorOf, fetchDays, searchFor, stepAnchor, useAgendaSearch, type View, viewDays } from './week.ts';
 import {
   addDays,
   browserZone,
   dayLong,
+  dayMonth,
   monthTitle,
   parseIsoDay,
   startOfMonth,
@@ -86,9 +89,9 @@ const VIEWS: { view: View; label: string }[] = [
 ];
 
 function periodTitle(view: View, anchor: Date, first: Date): string {
-  if (view === 'day') return dayLong(anchor);
+  if (view === 'day') return dayLong(anchor).replace(/^./, (c) => c.toLocaleUpperCase());
   if (view === 'month') return monthTitle(anchor);
-  if (view === 'list') return tc.listLabel;
+  if (view === 'list') return tc.listFrom(dayMonth(anchor));
   return weekTitle(first);
 }
 
@@ -117,7 +120,8 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
   const anchor = anchorOf(params.week, now, zone);
   const { first, count } = viewDays(view, anchor, firstDay);
   const navigate = useNavigate();
-  const events = useRangeEvents(first, count, zone);
+  const fetched = fetchDays(view, anchor, firstDay);
+  const events = useRangeEvents(fetched.first, fetched.count, zone);
   const calendarsQuery = useCalendars();
   const calendars = calendarsQuery.data ?? [];
 
@@ -614,7 +618,16 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
           // Another view (day, week, month, list) fades in; moving along the same one does not.
           <div key={view} className={`${s.viewPane} motion-fade-in`}>
             {view === 'list' ? (
-              <ListView days={days} now={now} zone={zone} events={visible} calendars={calendars} />
+              <ListView
+                days={Array.from({ length: fetched.count }, (_, i) => addDays(fetched.first, i))}
+                anchor={anchor}
+                firstDay={firstDay}
+                now={now}
+                zone={zone}
+                events={visible}
+                calendars={calendars}
+                onGo={(d) => go('list', d)}
+              />
             ) : view === 'month' ? (
               <MonthGrid
                 days={days}
@@ -624,6 +637,30 @@ export function CalendarScreen({ zone = browserZone(), firstDay = 1 }: { zone?: 
                 calendars={calendars}
                 onOpenDay={(d) => go('day', d)}
               />
+            ) : view === 'day' ? (
+              <div className={s.dayPage}>
+                <div className={s.dayStrip}>
+                  <DayBars
+                    days={Array.from({ length: fetched.count }, (_, i) => addDays(fetched.first, i))}
+                    counts={Array.from({ length: fetched.count }, (_, i) =>
+                      dayCount(visible, addDays(fetched.first, i), zone),
+                    )}
+                    today={wall(now, zone).day}
+                    current={anchor}
+                    onPick={(d) => go('day', d)}
+                    variant="strip"
+                  />
+                </div>
+                <TimeGrid
+                  days={days}
+                  now={now}
+                  zone={zone}
+                  events={visible}
+                  calendars={calendars}
+                  ghost={ghost}
+                  workingHours={calendarPrefs.workingHours}
+                />
+              </div>
             ) : (
               <TimeGrid
                 days={days}

@@ -78,3 +78,48 @@ export function inkOn(hex: string): '#000000' | '#ffffff' {
   const light = 1.05 / (l + 0.05);
   return dark >= light ? '#000000' : '#ffffff';
 }
+
+function rgbOf(hex: string): [number, number, number] | null {
+  let h = hex.trim().replace(/^#/, '');
+  if (h.length === 3 || h.length === 4) h = [...h.slice(0, 3)].map((c) => c + c).join('');
+  if (h.length === 8) h = h.slice(0, 6);
+  if (!/^[0-9a-f]{6}$/i.test(h)) return null;
+  const n = Number.parseInt(h, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/** Contrast of white text on `hex` (WCAG); 21 when it is not a colour readable here. */
+export function whiteContrast(hex: string): number {
+  return 1.05 / (luminance(hex) + 0.05);
+}
+
+/**
+ * The colour of a solid card: the calendar's own colour, darkened (same hue) until white text on it reaches
+ * 4.5:1, as the phone does. A colour that already carries white well, or one that is not hex, is left alone.
+ */
+export function cardColor(hex: string): string {
+  const rgb = rgbOf(hex);
+  if (!rgb) return hex;
+  const at = (f: number) =>
+    `#${rgb
+      .map((c) =>
+        Math.round(c * f)
+          .toString(16)
+          .padStart(2, '0'),
+      )
+      .join('')}`;
+  for (let f = 1; f > 0.2; f -= 0.04) {
+    const candidate = at(f);
+    if (whiteContrast(candidate) >= 4.5) return candidate;
+  }
+  return at(0.2);
+}
+
+/** `--cal` of an occurrence and `--card`, the solid colour of its card in the week, day and list views. */
+export function cardVars(
+  occurrence: Pick<Occurrence, 'color'> | undefined,
+  calendar: Pick<Calendar, 'color'> | undefined,
+): CSSProperties {
+  const color = eventColor(occurrence, calendar);
+  return color ? ({ '--cal': color, '--card': cardColor(color) } as CSSProperties) : {};
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { moveSpan, resizeSpan, slotFromGesture, snap } from './drag.ts';
+import { columnAt, moveSpan, resizeSpan, slotFromGesture, snap } from './drag.ts';
 
 describe('snapping', () => {
   it('goes to the nearest quarter of an hour', () => {
@@ -37,5 +37,21 @@ describe('moving and resizing', () => {
     expect(resizeSpan({ start: 540, end: 600 }, 30)).toEqual({ start: 540, end: 630 });
     expect(resizeSpan({ start: 540, end: 600 }, -200)).toEqual({ start: 540, end: 555 });
     expect(resizeSpan({ start: 540, end: 600 }, 2000)).toEqual({ start: 540, end: 1440 });
+  });
+});
+
+describe('columnAt', () => {
+  const cols = [
+    { left: 0, right: 100 },
+    { left: 100, right: 200 },
+    { left: 200, right: 264 },
+  ];
+  it('finds the column under a point, clamping outside the grid', () => {
+    expect(columnAt(cols, 50)).toBe(0);
+    expect(columnAt(cols, 100)).toBe(1);
+    expect(columnAt(cols, 263)).toBe(2);
+    expect(columnAt(cols, -20)).toBe(0);
+    expect(columnAt(cols, 900)).toBe(2);
+    expect(columnAt([], 5)).toBe(-1);
   });
 });

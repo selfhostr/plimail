@@ -26,26 +26,27 @@ describe('agenda, week view', () => {
     );
     expect(
       screen.getAllByRole('button', {
-        name: /^(Point|Déjeuner|Maquettes|Bascule|Dentiste|Sport|Repas|Revue)/,
+        name: /^(?:\d\d:\d\d )?(Point|Déjeuner|Maquettes|Bascule|Dentiste|Sport|Repas|Revue)/,
       }),
     ).toHaveLength(8);
     const days = screen.getAllByText(/^[a-z]+ \d+ [a-zé]+ 2026$/).filter((e) => e.className === 'sr-only');
     expect(days.map((d) => d.parentElement?.textContent)).toEqual([
-      'lundi 30 novembre 2026lun.30',
-      'mardi 1 décembre 2026mar.1',
-      'mercredi 2 décembre 2026mer.2',
-      'jeudi 3 décembre 2026jeu.3',
-      'vendredi 4 décembre 2026ven.4',
-      'samedi 5 décembre 2026sam.5',
-      'dimanche 6 décembre 2026dim.6',
+      'lundi 30 novembre 202630lun.',
+      'mardi 1 décembre 20261mar.',
+      'mercredi 2 décembre 20262mer.',
+      'jeudi 3 décembre 20263jeu.',
+      'vendredi 4 décembre 20264ven.',
+      'samedi 5 décembre 20265sam.',
+      'dimanche 6 décembre 20266dim.',
     ]);
   });
 
   it('draws the current time on today only', async () => {
     await renderApp(week);
     const now = screen.getByRole('img', { name: 'Maintenant, 14:20' });
-    expect((now.firstElementChild as HTMLElement).style.marginLeft).toMatch(/^calc\(14\.28/);
-    expect(now.style.top).toBe('860px');
+    // On Tuesday's column only; 14:20 is 380 minutes below the 08:00 the grid starts at.
+    expect(now.closest('[data-day]')?.getAttribute('data-day')).toBe('2026-12-01');
+    expect(now.style.top).toBe('380px');
   });
 
   it('draws no current time on another week', async () => {
@@ -123,7 +124,7 @@ describe('agenda, week view', () => {
     expect(within(alert).getByRole('button', { name: 'Réessayer' })).toBeTruthy();
   });
 
-  it('shows an all-day event in its own row', async () => {
+  it('shows an all-day event in its own row, as one bar over its days', async () => {
     const [first] = fx.mockupWeekEvents();
     if (!first) throw new Error('no fixture');
     server.use(
@@ -136,7 +137,9 @@ describe('agenda, week view', () => {
       ),
     );
     await renderApp(week);
-    expect(await screen.findAllByRole('button', { name: 'Vacances' })).toHaveLength(2); // Wednesday and Thursday
+    const bar = await screen.findAllByRole('button', { name: 'Vacances' });
+    expect(bar).toHaveLength(1);
+    expect(bar[0]?.style.gridColumn).toBe('3 / span 2'); // Wednesday and Thursday
   });
 });
 

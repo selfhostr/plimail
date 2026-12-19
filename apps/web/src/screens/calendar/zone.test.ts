@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { formatDate, setTimeFormat } from '../../i18n/core.ts';
 import {
   addMonths,
+  clockLabel,
   hourLabel,
   instantAt,
   isoDay,
@@ -25,6 +26,8 @@ describe('clock setting', () => {
   it('prints times on 24 h or 12 h as chosen, everywhere a time shows', () => {
     setTimeFormat('24');
     expect(timeLabel(at, 'UTC')).toBe('13:05');
+    expect(clockLabel(8 * 60)).toBe('08:00');
+    expect(clockLabel(8 * 60 + 30)).toBe('08:30');
     expect(hourLabel(13)).toMatch(/13:00/);
     setTimeFormat('12');
     expect(timeLabel(at, 'UTC')).toMatch(/0?1:05\s?PM/i);

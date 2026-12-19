@@ -43,3 +43,14 @@ export function moveSpan(span: { start: number; end: number }, dy: number): { st
 export function resizeSpan(span: { start: number; end: number }, dy: number): { start: number; end: number } {
   return { start: span.start, end: clamp(snap(span.end + dy), span.start + SNAP, DAY_MINUTES) };
 }
+
+/** The column of `columns` (left to right) that `x` falls in; before the first, the first; past the last, the last. */
+export function columnAt(columns: { left: number; right: number }[], x: number): number {
+  if (columns.length === 0) return -1;
+  let found = 0;
+  for (const [i, c] of columns.entries()) {
+    if (x >= c.left) found = i;
+    if (x < c.right) break;
+  }
+  return found;
+}

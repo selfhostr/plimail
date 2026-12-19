@@ -6,6 +6,23 @@ export const tc: Shape<typeof fc> = {
   listEmpty: 'No upcoming events.',
   listLabel: 'Upcoming events',
   listMore: 'Show further ahead',
+  listFrom: (day: string) => `From ${day}`,
+  freeDay: 'Free day',
+  freeDays: (n: number) => `${n} free days`,
+  weekFree: (n: number) => (n === 0 ? 'No free day' : n === 1 ? '1 free day' : `${n} free days`),
+  tomorrow: 'tomorrow',
+  soon: (minutes: number) => {
+    if (minutes < 60) return `In ${minutes} min`;
+    const m = minutes % 60;
+    return `In ${Math.floor(minutes / 60)} h${m ? ` ${String(m).padStart(2, '0')}` : ''}`;
+  },
+  before: (time: string) => `Before ${time}`,
+  after: (time: string) => `After ${time}`,
+  edgeUnfold: 'Show the whole day on this side',
+  edgeFold: 'Fold back',
+  wholeDay: 'all day',
+  toAnswer: 'reply needed',
+  dayLoad: (day: string, n: number) => `${day}, ${n === 0 ? 'free' : n === 1 ? '1 event' : `${n} events`}`,
   print: 'Print',
   originalTime: (when: string, zone: string) => `Original time: ${when} (${zone})`,
   shortcuts: 'Shortcuts: t today, j next, k previous, d day, w week, m month, l list',

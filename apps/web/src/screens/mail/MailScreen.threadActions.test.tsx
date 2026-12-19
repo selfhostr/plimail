@@ -22,7 +22,9 @@ afterAll(() => {
 });
 beforeEach(() => {
   server.use(
-    http.get('*/api/auth/preferences', () => HttpResponse.json({ ...preferences, keepConversationsTogether: true })),
+    http.get('*/api/auth/preferences', () =>
+      HttpResponse.json({ ...preferences, keepConversationsTogether: true }),
+    ),
   );
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(2026, 10, 30, 12, 0));
@@ -76,9 +78,7 @@ describe('a conversation of three mails', () => {
 
   it('« Transférer les 3 mails » forwards every mail, oldest first', async () => {
     await openConversation();
-    await userEvent
-      .setup()
-      .click(within(reading()).getByRole('button', { name: 'Transférer les 3 mails' }));
+    await userEvent.setup().click(within(reading()).getByRole('button', { name: 'Transférer les 3 mails' }));
     expect(sessions().map((s) => [s.mode, s.messageId, s.thread])).toEqual([
       ['forwardThread', third, [first, second, third]],
     ]);

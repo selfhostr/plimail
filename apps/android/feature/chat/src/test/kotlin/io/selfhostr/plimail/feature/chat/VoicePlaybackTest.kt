@@ -117,6 +117,18 @@ class VoicePlaybackTest {
     }
 
     @Test
+    fun `a seek while the player prepares waits for it, then the note starts there`() = runTest {
+        val p = playback()
+        players.onCreate = { player -> player.whilePreparing = { p.seek("a", 5_000) { file } } }
+        p.toggle("a") { file }
+        runCurrent()
+        assertEquals(1, players.players.size)
+        assertFalse(players.players.single().seekedBeforePrepared)
+        assertEquals(5_000L, players.players.single().position)
+        assertTrue(players.players.single().playing)
+    }
+
+    @Test
     fun `a note played to its end is idle again and plays from the start`() = runTest {
         val p = playback()
         p.toggle("a") { file }

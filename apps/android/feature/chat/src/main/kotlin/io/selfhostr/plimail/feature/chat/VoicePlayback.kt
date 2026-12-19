@@ -79,6 +79,9 @@ internal class VoicePlayback(
     private var load: Job? = null
     private var ticker: Job? = null
 
+    /** Where the note being loaded starts: a seek during the load moves it, the player cannot seek before it is prepared. */
+    private var startAt = 0L
+
     /** Plays [key], or pauses it when it is the one playing, or resumes it when paused. [fromMs] is where a fresh start begins. */
     fun toggle(key: String, fromMs: Long = 0, loader: suspend () -> File) {
         val now = _state.value
@@ -97,7 +100,10 @@ internal class VoicePlayback(
     /** Moves the note to [ms]; a note not under way starts there. */
     fun seek(key: String, ms: Long, loader: suspend () -> File) {
         val now = _state.value
-        if (now.key == key && player != null) {
+        if (now.key == key && now.phase == PlayPhase.Loading) {
+            startAt = ms
+            _state.value = now.copy(positionMs = ms)
+        } else if (now.key == key && player != null) {
             player?.seekTo(ms)
             _state.value = now.copy(positionMs = ms)
         } else {
@@ -119,6 +125,7 @@ internal class VoicePlayback(
 
     private fun begin(key: String, fromMs: Long, loader: suspend () -> File) {
         release()
+        startAt = fromMs
         _state.value = _state.value.copy(key = key, phase = PlayPhase.Loading, positionMs = fromMs)
         load = scope.launch {
             try {
@@ -126,7 +133,7 @@ internal class VoicePlayback(
                 val created = factory.create()
                 player = created
                 withContext(io) { created.prepare(file, onDone = { onDone(key) }, onError = { fail(key) }) }
-                if (fromMs > 0) created.seekTo(fromMs)
+                if (startAt > 0) created.seekTo(startAt)
                 created.start(_state.value.speed)
                 _state.value = _state.value.copy(phase = PlayPhase.Playing)
                 startTicker(key)

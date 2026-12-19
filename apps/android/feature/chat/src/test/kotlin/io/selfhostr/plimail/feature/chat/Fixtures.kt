@@ -128,7 +128,16 @@ internal class FakeAudioPlayer : AudioPlayer {
     var done: () -> Unit = {}
     var error: () -> Unit = {}
 
+    /** A seek that came before [prepare] ended: a real MediaPlayer refuses it. */
+    var seekedBeforePrepared = false
+    var prepared = false
+
+    /** What happens on the main thread while the player prepares on the IO one. */
+    var whilePreparing: () -> Unit = {}
+
     override fun prepare(file: java.io.File, onDone: () -> Unit, onError: () -> Unit) {
+        whilePreparing()
+        prepared = true
         this.file = file
         done = onDone
         error = onError
@@ -144,6 +153,7 @@ internal class FakeAudioPlayer : AudioPlayer {
     }
 
     override fun seekTo(ms: Long) {
+        if (!prepared) seekedBeforePrepared = true
         position = ms
     }
 
@@ -161,8 +171,9 @@ internal class FakeAudioPlayer : AudioPlayer {
 
 internal class FakeAudioPlayers : AudioPlayerFactory {
     val players = mutableListOf<FakeAudioPlayer>()
+    var onCreate: (FakeAudioPlayer) -> Unit = {}
 
-    override fun create(): AudioPlayer = FakeAudioPlayer().also { players += it }
+    override fun create(): AudioPlayer = FakeAudioPlayer().also { players += it; onCreate(it) }
 }
 
 /** A player that nothing starts: for thread tests that do not listen. */

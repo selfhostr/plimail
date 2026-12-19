@@ -1158,6 +1158,7 @@ function MessageContent({
         id={m.id}
         theme={theme}
         remoteImages={images}
+        placeholder={<BodySkeleton />}
         onLinkHover={setHovered}
         onLinkOpen={(link) => (link.reasons.length > 0 ? setAskLink(link) : openLink(link))}
       />

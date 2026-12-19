@@ -94,14 +94,8 @@ export function listQuery(
 export function useMessageList(scope: Scope, enabled = true, together = false) {
   // The list waits for the preferences, so that it is not asked one way and then again the other.
   const prefs = usePreferences();
-  // With the conversations apart (off), a user whose app set « Regrouper les mails par conversation » keeps the compact
-  // row per conversation that the web showed before; the web no longer offers that setting itself.
-  const query = listQuery(
-    scope,
-    !together && (prefs.data?.groupByConversation ?? false),
-    orderOf(prefs.data?.listSort, scope),
-    together,
-  );
+  // Off is always the flat list, one row per mail, whatever the apps' « Regrouper par conversation » says.
+  const query = listQuery(scope, false, orderOf(prefs.data?.listSort, scope), together);
   return useInfiniteQuery({
     queryKey: [...keys.lists, query],
     queryFn: ({ pageParam, signal }) =>

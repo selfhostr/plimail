@@ -167,12 +167,4 @@ describe('one row per mail', () => {
     expect(mail.findMail(opener)?.folder).toBe('INBOX');
     expect(mail.findMail(sent)?.folder).toBe('Sent');
   });
-
-  it('keeps grouping a conversation as one row, whole-thread actions included, when the setting is on', async () => {
-    await renderApp('/mail'); // fixtures say groupByConversation: true
-    const row = await within(list()).findByRole('link', {
-      name: /^Mathieu, moi, Re: shadow run G3, Conversation de 3 mails/,
-    });
-    expect(row).toBeTruthy();
-  });
 });

@@ -152,6 +152,26 @@ describe('settings saving', () => {
     resetUndo();
   });
 
+  it('does not let « Garder les conversations ensemble » be switched before the preferences are known', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get('*/api/auth/preferences', async () => {
+        await gate;
+        return HttpResponse.json({ keepConversationsTogether: false });
+      }),
+    );
+    await openGeneral();
+    const toggle = screen.getByRole('switch', { name: 'Garder les conversations ensemble' });
+    expect(toggle).toHaveProperty('disabled', true);
+    release();
+    await waitFor(() => expect(toggle).toHaveProperty('disabled', false));
+    expect(toggle).toHaveProperty('checked', false);
+    expect(preferencePatches).toEqual([]);
+  });
+
   it('puts a setting back when the server refuses it', async () => {
     server.use(
       http.patch('*/api/auth/preferences', () => HttpResponse.json({ error: 'non' }, { status: 400 })),

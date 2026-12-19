@@ -487,7 +487,10 @@ export function conversationList(
   now: Date,
   query: Parameters<typeof threadedList>[1],
 ): { messages: In<typeof MessageListItem>[]; total: number; groups: number } {
-  const threads = threadedList(now, { ...query, offset: 0, limit: 100000 }).messages;
+  // Like the server: by the newest mail of the folder, so that a day heading comes once.
+  const threads = threadedList(now, { ...query, offset: 0, limit: 100000 }).messages.sort((a, b) =>
+    (b.date ?? '').localeCompare(a.date ?? ''),
+  );
   const page = threads.slice(query.offset ?? 0, (query.offset ?? 0) + (query.limit ?? 50));
   const own = accounts.find((a) => a.id === query.accountId);
   const folder = own ? (query.folder ?? 'INBOX') : 'INBOX';

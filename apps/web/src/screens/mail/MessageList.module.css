@@ -458,6 +458,33 @@
   border-radius: 4px;
 }
 
+/* The open or picked row of a frame: a rounded block inside the frame, not a square band across it. */
+.row[data-frame] {
+  isolation: isolate;
+}
+
+.row[data-frame][data-selected],
+.row[data-frame][data-checked] {
+  background: transparent;
+  box-shadow: none;
+}
+
+.row[data-frame][data-selected]::before,
+.row[data-frame][data-checked]::before {
+  content: "";
+  position: absolute;
+  inset: 2px var(--space-2);
+  z-index: -1;
+  border-radius: var(--radius-block);
+  background: var(--c-selected);
+  box-shadow: inset 0 0 0 1px var(--c-selected-line);
+}
+
+/* Inside the frame, not on its border. */
+.row[data-frame] .dot {
+  left: var(--space-4);
+}
+
 .row[data-frame="foot"],
 .groupFoot {
   border-bottom-width: 1px;

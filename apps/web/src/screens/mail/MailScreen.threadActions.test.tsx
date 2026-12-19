@@ -2,8 +2,10 @@
 // « Transférer la conversation », which carries every mail (mocks/conversationFixtures.ts, clientMails).
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { accounts, id } from '../../mocks/fixtures.ts';
+import { accounts, id, preferences } from '../../mocks/fixtures.ts';
+import { server } from '../../mocks/server.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { useCompose } from '../compose/store.ts';
 
@@ -19,6 +21,9 @@ afterAll(() => {
   if (clientHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', clientHeight);
 });
 beforeEach(() => {
+  server.use(
+    http.get('*/api/auth/preferences', () => HttpResponse.json({ ...preferences, keepConversationsTogether: true })),
+  );
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(2026, 10, 30, 12, 0));
   useCompose.setState({ sessions: [], toast: null });
@@ -37,7 +42,7 @@ async function openConversation() {
 }
 
 describe('a conversation of three mails', () => {
-  it('a folded mail has no actions; once opened it has its own Reply menu, acting on it alone', async () => {
+  it('a folded mail opens where it is, then has its own Reply menu, acting on it alone', async () => {
     await openConversation();
     const user = userEvent.setup();
     expect(document.getElementById(`mail-${second}`)?.tagName).toBe('BUTTON');
@@ -47,11 +52,12 @@ describe('a conversation of three mails', () => {
       expect(el?.tagName).toBe('DIV');
       return el as HTMLElement;
     });
-    await user.click(within(card).getByRole('button', { name: 'Répondre' }));
+    // The menu of the open mail, not the plain button of its foot.
+    await user.click(within(card).getAllByRole('button', { name: 'Répondre' })[0] as HTMLElement);
     await user.click(await screen.findByRole('menuitem', { name: 'Transférer' }));
     expect(sessions().map((s) => [s.mode, s.messageId])).toEqual([['forward', second]]);
 
-    await user.click(within(card).getByRole('button', { name: 'Répondre' }));
+    await user.click(within(card).getAllByRole('button', { name: 'Répondre' })[0] as HTMLElement);
     await user.click(await screen.findByRole('menuitem', { name: 'Répondre à tous' }));
     expect(sessions().map((s) => [s.mode, s.messageId])).toEqual([
       ['forward', second],
@@ -63,16 +69,16 @@ describe('a conversation of three mails', () => {
     await openConversation();
     const user = userEvent.setup();
     const card = document.getElementById(`mail-${third}`) as HTMLElement;
-    await user.click(within(card).getByRole('button', { name: 'Répondre' }));
+    await user.click(within(card).getAllByRole('button', { name: 'Répondre' })[0] as HTMLElement);
     await user.click(await screen.findByRole('menuitem', { name: 'Transférer' }));
     expect(sessions().map((s) => [s.mode, s.messageId])).toEqual([['forward', third]]);
   });
 
-  it('« Transférer la conversation » forwards every mail, oldest first', async () => {
+  it('« Transférer les 3 mails » forwards every mail, oldest first', async () => {
     await openConversation();
     await userEvent
       .setup()
-      .click(within(reading()).getByRole('button', { name: 'Transférer la conversation' }));
+      .click(within(reading()).getByRole('button', { name: 'Transférer les 3 mails' }));
     expect(sessions().map((s) => [s.mode, s.messageId, s.thread])).toEqual([
       ['forwardThread', third, [first, second, third]],
     ]);

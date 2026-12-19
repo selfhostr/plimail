@@ -99,7 +99,7 @@ describe('a conversation kept together', () => {
     expect(first.dataset.frame).toBe('mid');
     expect((await row(opener)).dataset.frame).toBe('foot');
     expect((await row(sent)).textContent).toContain('Envoyé');
-    expect((await row(sent)).textContent).toContain('Vous');
+    expect((await row(sent)).textContent).toContain('Moi');
     // One request for the page: the conversations come with it.
     expect(asked.every((q) => q.get('conversations') === 'true' && !q.has('threaded'))).toBe(true);
   });
@@ -129,6 +129,8 @@ describe('a conversation kept together', () => {
     await renderApp(`/mail?m=${newest}`);
     await userEvent.click(await within(reading()).findByRole('button', { name: 'Archiver' }));
     await waitFor(() => expect(rowIds()).not.toContain(newest));
+    // The list header counts the rows of its frame (the pane keeps the whole conversation: next test).
+    expect(list().querySelector('[data-frame="head"]')?.textContent).toContain('2 mails');
     // The other mails keep their rows, in the frame.
     expect(rowIds()).toContain(opener);
     expect(rowIds()).toContain(sent);

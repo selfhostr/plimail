@@ -793,9 +793,9 @@ function ThreadMessage(
         {initial(from)}
       </span>
       <span className={s.foldedFrom}>{from}</span>
+      {together ? <FolderTag m={m} listFolder={props.listFolder} /> : null}
       <span className={s.foldedSnippet}>{m.snippet ?? ''}</span>
       <span className={s.foldedEnd}>
-        {together ? <FolderTag m={m} listFolder={props.listFolder} /> : null}
         {m.has_attachments ? (
           <span className={s.foldedClip} role="img" aria-label={t.messages.attachments}>
             <IconAttachment size={14} />

@@ -1,17 +1,17 @@
-// Archive and delete of a conversation row in a real browser, on the MSW mailbox. The G3 conversation has three
-// mails: two in the inbox of the selfhostr account and the reply in Sent. The row's action names the thread and the
-// folder, the server moves both inbox mails, the reply stays in Sent, the undo bar takes everything back unsent, and
-// once sent the conversation does not come back in the inbox with its older mail.
+// A whole conversation acted on from its header, in a real browser on the MSW mailbox, with the conversations kept
+// together. The G3 conversation has three mails: two in the inbox of the selfhostr account and the reply in Sent. The
+// header's gesture names the two inbox mails by their own ids, never the thread; the reply is left alone; the undo bar
+// takes everything back unsent. A mail row, on the other hand, acts on that mail only (conversations-together.spec.ts).
 import { expect, type Page, test } from '@playwright/test';
 
 const NOW = new Date('2026-11-30T12:00:00+01:00');
 const SELFHOSTR = '00000000-0000-4000-8000-000000000102';
 const folderPath = (folder: string) => `/mail/${SELFHOSTR}/${folder}`;
-const G3 = /shadow run G3/;
+const ids = [7001, 7003].map((n) => `00000000-0000-4000-8000-00000000${n}`);
 
-function list(page: Page) {
-  return page.getByRole('region', { name: 'Liste des mails' });
-}
+const list = (page: Page) => page.getByRole('region', { name: 'Liste des mails' });
+const head = (page: Page) => list(page).locator('[data-frame="head"]', { hasText: 'shadow run G3' });
+const rowOf = (page: Page, id: string) => list(page).locator(`[data-row="${id}"]`);
 
 /** Another folder without a reload: the mock mailbox lives with the page. */
 async function go(page: Page, path: string) {
@@ -21,95 +21,77 @@ async function go(page: Page, path: string) {
   }, path);
 }
 
-const actions = [
-  { button: 'Archiver', toast: 'Mail archivé.', route: '/api/mail/threads/archive', folder: 'Archive' },
-  {
-    button: 'Supprimer',
-    toast: 'Mail mis à la corbeille.',
-    route: '/api/mail/threads/trash',
-    folder: 'Trash',
-  },
-] as const;
-
-for (const a of actions) {
-  test(`« ${a.button} » on a conversation of three mails takes its two inbox mails, and only those`, async ({
-    page,
-  }) => {
-    const posted: string[] = [];
-    page.on('request', (r) => {
-      if (r.method() === 'POST') posted.push(new URL(r.url()).pathname);
-    });
-    await page.clock.setFixedTime(NOW);
-    await page.goto(folderPath('INBOX'));
-    const row = list(page).getByRole('link', { name: /shadow run G3, Conversation de 3 mails/ });
-    await row.click();
-    const reading = page.getByRole('region', { name: 'Lecture' });
-    await expect(reading.getByRole('navigation', { name: 'Mails de cette conversation' })).toBeVisible();
-
-    // Taken back from the undo bar: the row is there again and nothing reached the server.
-    await reading.getByRole('button', { name: a.button, exact: true }).click();
-    await expect(page.getByText(a.toast)).toBeVisible();
-    await expect(list(page).getByRole('link', { name: G3 })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Annuler', exact: true }).click();
-    await expect(row).toBeVisible();
-    expect(posted.filter((p) => p.startsWith('/api/mail/threads/') || p.includes('bulk-'))).toEqual([]);
-
-    // Let go: one request for the conversation, by its thread and folder.
-    await row.click();
-    const sent = page.waitForRequest((r) => new URL(r.url()).pathname === a.route, { timeout: 20_000 });
-    await reading.getByRole('button', { name: a.button, exact: true }).click();
-    await page.mouse.move(700, 450);
-    expect((await sent).postDataJSON()).toEqual({
-      threads: [{ threadId: '<g3@selfhostr.test>', folder: 'INBOX', accountId: SELFHOSTR }],
-    });
-    await expect(list(page).getByRole('link', { name: G3 })).toHaveCount(0);
-
-    // Both inbox mails are in the destination, as one row.
-    await go(page, folderPath(a.folder));
-    await expect(list(page).getByRole('link', { name: G3 })).toHaveCount(1);
-
-    // The reply in Sent did not move, and the inbox does not show the conversation again.
-    await go(page, folderPath('Sent'));
-    await expect(list(page).getByRole('link', { name: G3 })).toHaveCount(1);
-    await go(page, folderPath('INBOX'));
-    await expect(list(page).getByRole('link').first()).toBeVisible();
-    await expect(list(page).getByRole('link', { name: G3 })).toHaveCount(0);
-    expect(posted.filter((p) => p.includes('bulk-'))).toEqual([]);
-  });
+/** « Garder les conversations ensemble » on, as a user does it, once the preferences are in. */
+async function together(page: Page) {
+  await page.clock.setFixedTime(NOW);
+  await page.goto('/settings/general');
+  await page.waitForLoadState('networkidle');
+  const keep = page.getByRole('switch', { name: 'Garder les conversations ensemble' });
+  await expect(keep).not.toBeChecked();
+  await keep.click();
+  await expect(keep).toBeChecked();
+  await page.waitForLoadState('networkidle');
+  await go(page, folderPath('INBOX'));
+  await expect(head(page)).toBeVisible();
 }
 
-test('dragging a conversation onto a folder moves all its inbox mails, and Annuler takes them back unsent', async ({
+const watch = (page: Page) => {
+  const posted: { path: string; body: unknown }[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST') posted.push({ path: new URL(r.url()).pathname, body: r.postDataJSON() });
+  });
+  return posted;
+};
+
+test('« Archiver la sélection » on the header of a conversation takes its inbox mails by id, and only those', async ({
   page,
 }) => {
-  const posted: string[] = [];
-  page.on('request', (r) => {
-    if (r.method() === 'POST') posted.push(new URL(r.url()).pathname);
-  });
-  await page.clock.setFixedTime(NOW);
-  await page.goto(folderPath('INBOX'));
-  const row = list(page).getByRole('link', { name: /shadow run G3, Conversation de 3 mails/ });
-  await expect(row).toBeVisible();
-  const target = page.locator(`nav a[href="${folderPath('Archive')}"]`);
+  const posted = watch(page);
+  await together(page);
+  await head(page).getByRole('button', { name: /^Sélectionner les 2 mails de la conversation/ }).click();
+  await list(page).getByRole('button', { name: 'Archiver la sélection' }).click();
+  for (const id of ids) await expect(rowOf(page, id)).toHaveCount(0);
 
-  await row.dragTo(target);
-  await expect(list(page).getByRole('link', { name: G3 })).toHaveCount(0);
+  // Taken back from the undo bar: the rows are there again and nothing reached the server.
   await page.getByRole('button', { name: 'Annuler', exact: true }).click();
-  await expect(row).toBeVisible();
-  expect(posted.filter((p) => p.startsWith('/api/mail/threads/') || p.includes('bulk-'))).toEqual([]);
+  for (const id of ids) await expect(rowOf(page, id)).toBeVisible();
+  expect(posted.filter((p) => p.path.includes('/threads/') || p.path.includes('bulk-'))).toEqual([]);
 
-  const sent = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/mail/threads/move', {
+  // Let go: one request, the ids of the two inbox mails, never the thread.
+  await head(page).getByRole('button', { name: /^Sélectionner les 2 mails de la conversation/ }).click();
+  const sent = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/mail/messages/bulk-archive', {
     timeout: 20_000,
   });
-  await row.dragTo(target);
+  await list(page).getByRole('button', { name: 'Archiver la sélection' }).click();
   await page.mouse.move(700, 450);
-  expect((await sent).postDataJSON()).toEqual({
-    threads: [{ threadId: '<g3@selfhostr.test>', folder: 'INBOX', accountId: SELFHOSTR }],
-    folder: 'Archive',
-  });
+  const body = (await sent).postDataJSON() as { ids: string[] };
+  expect([...body.ids].sort()).toEqual(ids);
+  expect(posted.some((p) => p.path.includes('/threads/'))).toBe(false);
 
-  await go(page, folderPath('Archive'));
-  await expect(list(page).getByRole('link', { name: G3 })).toHaveCount(1);
+  // The reply in Sent did not move.
   await go(page, folderPath('Sent'));
-  await expect(list(page).getByRole('link', { name: G3 })).toHaveCount(1);
-  expect(posted.filter((p) => p.includes('bulk-'))).toEqual([]);
+  await expect(rowOf(page, '00000000-0000-4000-8000-000000007002')).toBeVisible();
+});
+
+test('dragging the header of a conversation onto a folder moves its inbox mails by id, and Annuler takes them back unsent', async ({
+  page,
+}) => {
+  const posted = watch(page);
+  await together(page);
+  const target = page.locator(`nav a[href="${folderPath('Archive')}"]`);
+
+  await head(page).dragTo(target);
+  for (const id of ids) await expect(rowOf(page, id)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Annuler', exact: true }).click();
+  for (const id of ids) await expect(rowOf(page, id)).toBeVisible();
+  expect(posted.filter((p) => p.path.includes('/threads/') || p.path.includes('bulk-'))).toEqual([]);
+
+  const sent = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/mail/messages/bulk-move', {
+    timeout: 20_000,
+  });
+  await head(page).dragTo(target);
+  await page.mouse.move(700, 450);
+  const body = (await sent).postDataJSON() as { ids: string[]; folder: string };
+  expect({ ids: [...body.ids].sort(), folder: body.folder }).toEqual({ ids, folder: 'Archive' });
+  expect(posted.some((p) => p.path.includes('/threads/'))).toBe(false);
 });

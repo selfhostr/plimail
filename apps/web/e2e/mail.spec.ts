@@ -52,7 +52,7 @@ async function openThread(page: Page) {
   await page.goto(`/mail?m=${THREAD}`);
   const list = page.getByRole('region', { name: 'Liste des mails' });
   await expect(
-    list.getByRole('link', { name: /^Mathieu, moi, Re: shadow run G3, Conversation de 3 mails/ }),
+    list.getByRole('link', { name: /^Mathieu, Re: shadow run G3, 09:52/ }),
   ).toBeVisible();
   const body = page.frameLocator('iframe[title="Contenu du mail"]');
   await expect(body.getByText('On peut le lancer ce soir si tu valides de ton côté.')).toBeVisible();

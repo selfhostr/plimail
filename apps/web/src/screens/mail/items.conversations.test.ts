@@ -168,6 +168,45 @@ describe('buildItems with conversations kept together', () => {
     });
   });
 
+  it('mixes groups and single mails by the newest mail of the folder, each day heading once, a sent reply never leading', () => {
+    const single = (id: string, hours: number) => {
+      const { conversation: _c, ...plain } = mail(`S${id}`, { id, hours }) as Row & { conversation?: unknown };
+      return plain as Row;
+    };
+    // Server order: a conversation sits at its newest mail of the folder; its sent reply may be newer than that.
+    const rows = [
+      single('a', 0),
+      mail('G', { id: 's1', role: 'sent', hours: 1 }),
+      mail('G', { id: 'g1', hours: 2 }),
+      mail('G', { id: 'g2', hours: 3 }),
+      single('b', 4),
+      single('c', 40),
+      mail('H', { id: 'h1', hours: 41 }),
+      mail('H', { id: 's2', role: 'sent', hours: 42 }),
+      single('d', 60),
+    ];
+    const items = buildItems(rows, { now });
+    expect(kinds(items)).toEqual([
+      'day',
+      'a',
+      'group',
+      'sent:s1',
+      'g1',
+      'g2',
+      'b',
+      'day',
+      'c',
+      'group',
+      'h1',
+      'sent:s2',
+      'd',
+    ]);
+    expect(items.filter((it) => it.kind === 'day')).toHaveLength(2);
+    // The header counts the rows of its frame.
+    const heads = items.filter((it) => it.kind === 'group').map((it) => (it.kind === 'group' ? it.group.count : 0));
+    expect(heads).toEqual([3, 2]);
+  });
+
   it('leaves rows without a conversation exactly as today', () => {
     const { conversation: _c, ...plain } = mail('T', { id: 'p' }) as Row & { conversation?: unknown };
     const items = buildItems([plain as Row], { now });

@@ -396,7 +396,7 @@ export const t = defineStrings('shell', {
     conversation: (n: number) => `Conversation de ${n} mails`,
     // The conversations kept together in the list (a frame: header, then one row per mail).
     mails: (n: number) => `${n} mails`,
-    you: 'Vous',
+    you: 'Moi',
     sent: 'Envoyé',
     seeOthers: (n: number) => (n === 1 ? 'Voir 1 autre' : `Voir les ${n} autres`),
     inGroup: (subject: string) => `dans la conversation ${subject}`,

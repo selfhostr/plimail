@@ -614,6 +614,7 @@
 
 .folderTag {
   flex-shrink: 0;
+  margin-right: var(--space-4);
   padding: 0 var(--space-4);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-block);

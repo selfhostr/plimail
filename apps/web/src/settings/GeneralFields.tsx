@@ -99,6 +99,8 @@ const groups: Record<GroupId, (h: ReturnType<typeof useGeneral>) => ReactNode> =
           <Toggle
             {...aria}
             checked={h.general.together}
+            // A save before the preferences are known would overwrite the user's choice with the default.
+            disabled={h.query.data === undefined}
             onChange={(keepConversationsTogether) => h.patch.mutate({ keepConversationsTogether })}
           />
         )}

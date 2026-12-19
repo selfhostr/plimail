@@ -47,7 +47,7 @@ export const part2: Pick<
     attachmentsSuffix: 'con allegati',
     conversation: (n: number) => `Conversazione di ${n} messaggi`,
     mails: (n: number) => (n === 1 ? '1 messaggio' : `${n} messaggi`),
-    you: 'Tu',
+    you: 'Io',
     sent: 'Inviato',
     seeOthers: (n: number) => (n === 1 ? 'Mostra 1 altro' : `Mostra gli altri ${n}`),
     inGroup: (subject: string) => `nella conversazione ${subject}`,

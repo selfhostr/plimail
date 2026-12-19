@@ -5,11 +5,11 @@ test('a mail with files shows a paperclip on its row, one without shows none', a
   await page.goto('/mail');
   const list = page.getByRole('region', { name: 'Liste des mails' });
   const thread = list.getByRole('link', {
-    name: /^Mathieu, moi, Re: shadow run G3, Conversation de 3 mails, .*avec pièces jointes/,
+    name: /^Mathieu, Re: shadow run G3, 09:52, .*avec pièces jointes/,
   });
   await expect(thread).toBeVisible();
   const row = list.locator('[data-row]').filter({
-    has: page.getByRole('link', { name: /^Mathieu, moi, Re: shadow run G3/ }),
+    has: page.getByRole('link', { name: /^Mathieu, Re: shadow run G3/ }),
   });
   const clip = row.locator('[data-clip]');
   await expect(clip).toBeVisible();

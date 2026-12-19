@@ -84,10 +84,13 @@ export function Select<V extends string | number>({
 export function Toggle({
   checked,
   onChange,
+  disabled = false,
   ...aria
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
+  /** Not yet known (the setting is still loading): shown, but not clickable. */
+  disabled?: boolean;
   'aria-label': string;
   'aria-describedby'?: string | undefined;
 }) {
@@ -99,6 +102,7 @@ export function Toggle({
         role="switch"
         aria-checked={checked}
         checked={checked}
+        disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
       />
       <span />

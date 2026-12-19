@@ -51,6 +51,7 @@ export const conversationMails: Mail[] = [
     attachments: [{ part: '2', filename: 'plan-de-salle.pdf', type: 'application/pdf', size: 96 * 1024 }],
   }),
   mail(7972, me, [claire, marc], [-4, 11, 40], {
+    folder: 'Sent',
     subject: 'Re: Réservation de la salle polyvalente, 14 janvier',
     read: true,
     snippet: 'Oui, elle est libre de 18 h à 23 h. Je vous envoie le contrat.',

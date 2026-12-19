@@ -104,8 +104,11 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(list(page).locator(`[data-row="${MARC}"]`)).toHaveCount(0);
     for (const kept of [NEWEST, OLDEST])
       await expect(list(page).locator(`[data-row="${kept}"]`)).toHaveCount(1);
-    await expect(head).toContainText('4 mails');
-    await expect(reading(page).locator(`#mail-${MARC}`)).toContainText('Archives');
+    // The list header counts the rows of its frame, the pane the whole conversation.
+    await expect(head).toContainText('3 mails');
+    await expect(reading(page).getByText(/Conversation de 4 mails entre vous/)).toBeVisible();
+    // Where the archived mail is stays visible, hovered or not.
+    await expect(reading(page).locator(`#mail-${MARC}`).getByText('Archives')).toBeVisible();
     await page.screenshot({ path: join(outDir, `${theme}-3-after-archive.png`) });
     // Held for the undo bar, then sent: that mail's id, never a thread.
     await expect
@@ -141,16 +144,23 @@ for (const theme of ['dark', 'light'] as const) {
   });
 }
 
-test('the mails of G3 in the inbox: the sent reply is marked and left out of a group selection', async ({
-  page,
-}) => {
-  await prepare(page, 'dark');
-  await go(page, '/mail/' + SELFHOSTR + '/INBOX');
-  const sent = list(page).locator('[data-row][data-sent]');
-  await expect(sent).toContainText('Envoyé');
-  await list(page)
-    .getByRole('button', { name: /^Sélectionner les 2 mails de la conversation shadow run G3/ })
-    .click();
-  await expect(sent).not.toHaveAttribute('data-checked', '');
-  await expect(list(page).locator('[data-row][data-checked]')).toHaveCount(2);
-});
+for (const theme of ['dark', 'light'] as const) {
+  test(`groups and single mails mixed in the inbox: each day once, the sent reply marked, left out of a group selection (${theme})`, async ({
+    page,
+  }) => {
+    await prepare(page, theme);
+    await go(page, `/mail/${SELFHOSTR}/INBOX`);
+    const sent = list(page).locator('[data-row][data-sent]');
+    await expect(sent).toContainText('Envoyé');
+    await expect(sent).toContainText('Moi');
+    // One heading per day: a group and a single mail follow the date of their newest mail.
+    const days = await list(page).getByText(/^(Aujourd’hui|Aujourd'hui|Plus anciens)$/).allTextContents();
+    expect(new Set(days).size).toBe(days.length);
+    await page.screenshot({ path: join(outDir, `${theme}-6-mixed.png`) });
+    await list(page)
+      .getByRole('button', { name: /^Sélectionner les 2 mails de la conversation shadow run G3/ })
+      .click();
+    await expect(sent).not.toHaveAttribute('data-checked', '');
+    await expect(list(page).locator('[data-row][data-checked]')).toHaveCount(2);
+  });
+}

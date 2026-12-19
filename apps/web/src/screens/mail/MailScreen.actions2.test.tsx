@@ -72,7 +72,6 @@ describe('context menu', () => {
       /Bloquer l'expéditeur/,
       /Signaler comme indésirable/,
       /Imprimer$/,
-      /Imprimer toute la conversation/,
     ]) {
       expect(within(menu).getByRole('menuitem', { name })).toBeTruthy();
     }
@@ -279,17 +278,6 @@ describe('block and rule', () => {
       (within(form).getByRole('textbox', { name: `Valeur de la condition ${n}` }) as HTMLInputElement).value;
     expect([value(1), value(2)]).toEqual(['info@raiffeisen.ch', "Calendrier de l'Avent"]);
     expect(takeRuleSeed()).toBeNull();
-  });
-});
-
-describe('mute', () => {
-  it('mutes the thread and shows the mark', async () => {
-    await renderApp('/mail');
-    const user = userEvent.setup();
-    const menu = await contextMenuOn(bankRow);
-    await user.click(within(menu).getByRole('menuitem', { name: /Couper le son du fil/ }));
-    await waitFor(() => expect(calls.some((c) => /\/api\/mail\/threads\/.*\/mute$/.test(c))).toBe(true));
-    await waitFor(async () => expect((await link(bankRow)).getAttribute('aria-label')).toMatch(/Fil muet/));
   });
 });
 

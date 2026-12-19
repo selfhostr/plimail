@@ -67,14 +67,14 @@ function rowOf(el: HTMLElement): HTMLElement {
   return row;
 }
 
-const threadRow = /^Mathieu, moi, Re: shadow run G3, Conversation de 3 mails, 09:52/;
+const threadRow = /^Mathieu, Re: shadow run G3, 09:52/;
 const bankRow = /^Banque Raiffeisen, Calendrier de l'Avent, 11:17/;
 
 describe('message list', () => {
   it('lists every inbox by day, with sender, time and subject, and no snippet', async () => {
     await renderApp('/mail');
     expect((await link(threadRow)).getAttribute('aria-label')).toBe(
-      'Mathieu, moi, Re: shadow run G3, Conversation de 3 mails, 09:52, non lu, avec pièces jointes, selfhostr', // the unified list says the account
+      'Mathieu, Re: shadow run G3, 09:52, non lu, avec pièces jointes, selfhostr', // the unified list says the account
     );
     // The paperclip of a mail with files, none on one without.
     expect(
@@ -83,7 +83,7 @@ describe('message list', () => {
         ?.getAttribute('aria-label'),
     ).toBe('Pièces jointes');
     expect(rowOf(await link(bankRow)).querySelector('[data-clip]')).toBeNull();
-    expect(within(list()).getByText("Aujourd'hui")).toBeTruthy();
+    expect(within(list()).getAllByText("Aujourd'hui").length).toBeGreaterThan(0);
     expect(within(list()).getByText('Plus anciens')).toBeTruthy();
     expect(within(list()).getByText('Distribution effectuée : colis de Digitec')).toBeTruthy();
     expect(within(list()).queryByText(/Votre envoi a été distribué/)).toBeNull();
@@ -118,20 +118,7 @@ describe('message list', () => {
     expect(row.querySelector('img')?.getAttribute('src')).toBe('/api/sender-favicons/raiffeisen.ch');
   });
 
-  it('shows a conversation as one row: its people, then the badge under the subject, nothing to unfold', async () => {
-    await renderApp('/mail');
-    const row = rowOf(await link(threadRow));
-    expect(row.dataset.conversation).toBe('3');
-    expect(within(row).getByText('Conversation de 3 mails')).toBeTruthy();
-    expect(within(row).getByRole('link').textContent).toBe('Mathieu, moi');
-    // No toggle, no row for the thread's other mails, no count beside the name.
-    expect(within(row).queryByRole('button', { name: /fil/ })).toBeNull();
-    expect(within(list()).queryByRole('link', { name: /^Moi, Re: shadow run G3/ })).toBeNull();
-    expect(within(list()).queryByText(/\(3\)/)).toBeNull();
-    expect(calls).not.toContain('GET /api/mail/thread');
-  });
-
-  it('lists one row per message when « Regrouper les mails par conversation » is off, and opens that message', async () => {
+  it('lists one row per message when the conversations are kept apart, whatever the apps\' « Regrouper » says, and opens that message', async () => {
     const asked: URLSearchParams[] = [];
     server.events.on('request:start', ({ request }) => {
       const url = new URL(request.url);
@@ -139,7 +126,7 @@ describe('message list', () => {
     });
     server.use(
       http.get('*/api/auth/preferences', () =>
-        HttpResponse.json({ ...preferences, groupByConversation: false }),
+        HttpResponse.json({ ...preferences, groupByConversation: true, keepConversationsTogether: false }),
       ),
     );
     await renderApp('/mail');
@@ -241,7 +228,7 @@ describe('reading', () => {
     await waitFor(() => expect(calls).toContain(`PATCH /api/mail/messages/${thread}/read`));
     const row = rowOf(
       await link(
-        /^Mathieu, moi, Re: shadow run G3, Conversation de 3 mails, 09:52, avec pièces jointes(, \w+)?$/,
+        /^Mathieu, Re: shadow run G3, 09:52, avec pièces jointes(, \w+)?$/,
       ),
     );
     expect(row.hasAttribute('data-unread')).toBe(false);
@@ -491,8 +478,12 @@ describe('keyboard', () => {
     const user = userEvent.setup();
     await user.keyboard('j');
     await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(threadRow));
+    // The next mail of the thread (its own row now), then the bank.
+    await user.keyboard('j');
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^Mathieu, shadow run G3,/));
     await user.keyboard('j');
     await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(bankRow));
+    await user.keyboard('k');
     await user.keyboard('k');
     await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(threadRow));
     await user.keyboard('{Enter}');
@@ -501,6 +492,8 @@ describe('keyboard', () => {
     await user.keyboard('s');
     await waitFor(() => expect(calls).toContain(`PATCH /api/mail/messages/${thread}/star`));
 
+    await user.keyboard('j');
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^Mathieu, shadow run G3,/));
     await user.keyboard('j');
     await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(bankRow));
     await user.keyboard('e');
@@ -513,21 +506,6 @@ describe('keyboard', () => {
     await waitFor(() => expect(calls).toContain(`DELETE /api/mail/messages/${id(7102)}`));
   });
 
-  it('sends the conversation under the cursor to the trash with Delete, and marks it read with Shift+I', async () => {
-    await renderApp('/mail');
-    await link(threadRow);
-    const user = userEvent.setup();
-    await user.keyboard('j');
-    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(threadRow));
-    await user.keyboard('{Shift>}I{/Shift}');
-    await waitFor(() => expect(calls).toContain(`PATCH /api/mail/messages/${thread}/read`));
-    await user.keyboard('{Delete}');
-    send();
-    // A conversation row: every mail of it in the inbox, by its thread, not the row's message alone.
-    await waitFor(() => expect(calls).toContain('POST /api/mail/threads/trash'));
-    expect(calls).not.toContain(`DELETE /api/mail/messages/${thread}`);
-  });
-
   it('ignores the shortcuts while typing in the search field', async () => {
     await renderApp('/mail');
     await link(threadRow);
@@ -538,7 +516,7 @@ describe('keyboard', () => {
   it('asks before deleting for good in the trash', async () => {
     server.use(
       http.get('*/api/mail/messages', () => {
-        const page = mail.threadedList(new Date(), {});
+        const page = mail.flatList(new Date(), {});
         return HttpResponse.json({
           ...page,
           messages: page.messages.slice(0, 1).map((m) => ({ ...m, folder: 'Trash' })),

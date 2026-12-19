@@ -147,7 +147,8 @@ function pushGroup(items: Item[], run: Row[], heading: (row: Row) => void, opts:
     group: {
       threadId,
       subject: conv?.subject?.trim() || first.subject?.trim() || '',
-      count: Math.max(conv?.count ?? 0, run.length),
+      // The rows of the frame; a conversation cut at the server's cap says its whole size.
+      count: listed.some((r) => conversationOf(r)?.more === true) ? Math.max(conv?.count ?? 0, run.length) : run.length,
       unread,
       entries: listed.map(entryOf),
       partial: listed.some((r) => conversationOf(r)?.more === true),

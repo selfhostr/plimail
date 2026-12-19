@@ -177,7 +177,7 @@ class ChatThreadViewModelTest {
     private val picked = mutableMapOf<String, PickedFile>()
 
     private fun vm(kind: String = "team") =
-        ChatThreadViewModel(SavedStateHandle(mapOf("id" to TEAM, "name" to "support", "kind" to kind)), repository, FakeFiles(picked), NoMedia)
+        ChatThreadViewModel(SavedStateHandle(mapOf("id" to TEAM, "name" to "support", "kind" to kind)), repository, FakeFiles(picked), NoMedia, NoVoiceCapture, idlePlayback())
 
     private fun open(): ChatThreadViewModel {
         routes.on("GET /api/chat/me", 200, ME_IN_ORG)

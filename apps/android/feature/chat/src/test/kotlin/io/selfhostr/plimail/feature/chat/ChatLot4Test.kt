@@ -139,7 +139,7 @@ class ChatLot4ThreadTest {
     }
 
     private fun vm(kind: String = "team", id: String = TEAM, handle: Map<String, Any?> = emptyMap()) =
-        ChatThreadViewModel(SavedStateHandle(mapOf("id" to id, "name" to "support", "kind" to kind) + handle), repository, FakeFiles(), NoMedia)
+        ChatThreadViewModel(SavedStateHandle(mapOf("id" to id, "name" to "support", "kind" to kind) + handle), repository, FakeFiles(), NoMedia, NoVoiceCapture, idlePlayback())
 
     private fun open(): ChatThreadViewModel {
         routes.on("GET /api/chat/me", 200, ME_IN_ORG)
@@ -325,7 +325,7 @@ class ChatLot4ThreadTest {
     @Test
     fun `a group renamed from its page gives the thread its new title`() = runTest {
         val handle = SavedStateHandle(mapOf("id" to TEAM, "name" to "support", "kind" to "team"))
-        val vm = ChatThreadViewModel(handle, repository, FakeFiles(), NoMedia)
+        val vm = ChatThreadViewModel(handle, repository, FakeFiles(), NoMedia, NoVoiceCapture, idlePlayback())
         assertEquals("support", vm.state.value.title)
         handle[RENAMED_KEY] = "assistance"
         assertEquals("assistance", vm.state.until { it.title == "assistance" }.title)

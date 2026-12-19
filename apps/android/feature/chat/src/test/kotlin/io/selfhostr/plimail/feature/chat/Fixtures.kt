@@ -68,3 +68,114 @@ internal class FakeFiles(private val files: Map<String, PickedFile> = emptyMap()
 }
 
 internal fun pickedFile(name: String, mime: String, bytes: ByteArray) = PickedFile(name, mime, bytes.size.toLong()) { java.io.ByteArrayInputStream(bytes) }
+
+// --- Voice notes: the microphone and the player, faked ---
+
+/** No microphone: the thread's other tests never record. */
+internal object NoVoiceCapture : VoiceCaptureFactory {
+    override fun create(onLimit: (VoiceLimit) -> Unit): VoiceCapture = throw UnsupportedOperationException("no microphone")
+}
+
+/** A capture that writes [bytes] bytes and says what the microphone hears: [peaks] one per tick. */
+internal class FakeCapture(
+    override val file: java.io.File,
+    val onLimit: (VoiceLimit) -> Unit,
+    private val peaks: () -> Int,
+    private val failStart: Boolean = false,
+    private val stopOk: Boolean = true,
+) : VoiceCapture {
+    var bytes = 0L
+    var started = false
+    var stopped = false
+    var discarded = false
+
+    override fun start() {
+        if (failStart) throw java.io.IOException("microphone busy")
+        started = true
+        file.writeBytes(ByteArray(8) { it.toByte() })
+    }
+
+    override fun amplitude(): Int = peaks()
+
+    override fun size(): Long = bytes
+
+    override fun stop(): Boolean {
+        stopped = true
+        return stopOk
+    }
+
+    override fun discard() {
+        discarded = true
+        file.delete()
+    }
+}
+
+internal class FakeCaptureFactory(private val dir: java.io.File, var peaks: () -> Int = { 16384 }, var failStart: Boolean = false, var stopOk: Boolean = true, val clock: () -> Long = { 0L }) : VoiceCaptureFactory {
+    override fun now(): Long = clock()
+
+    val takes = mutableListOf<FakeCapture>()
+
+    override fun create(onLimit: (VoiceLimit) -> Unit): VoiceCapture =
+        FakeCapture(java.io.File(dir, "take-${takes.size}.m4a"), onLimit, { peaks() }, failStart, stopOk).also { takes += it }
+}
+
+internal class FakeAudioPlayer : AudioPlayer {
+    var file: java.io.File? = null
+    var playing = false
+    var released = false
+    var currentSpeed = 0f
+    var position = 0L
+    var done: () -> Unit = {}
+    var error: () -> Unit = {}
+
+    override fun prepare(file: java.io.File, onDone: () -> Unit, onError: () -> Unit) {
+        this.file = file
+        done = onDone
+        error = onError
+    }
+
+    override fun start(speed: Float) {
+        playing = true
+        this.currentSpeed = speed
+    }
+
+    override fun pause() {
+        playing = false
+    }
+
+    override fun seekTo(ms: Long) {
+        position = ms
+    }
+
+    override fun positionMs(): Long = position
+
+    override fun setSpeed(speed: Float) {
+        this.currentSpeed = speed
+    }
+
+    override fun release() {
+        released = true
+        playing = false
+    }
+}
+
+internal class FakeAudioPlayers : AudioPlayerFactory {
+    val players = mutableListOf<FakeAudioPlayer>()
+
+    override fun create(): AudioPlayer = FakeAudioPlayer().also { players += it }
+}
+
+/** A player that nothing starts: for thread tests that do not listen. */
+internal fun idlePlayback() = VoicePlayback(FakeAudioPlayers(), kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job()))
+
+fun voiceAttachment(
+    id: String,
+    status: String = "done",
+    text: String? = "Bonjour, je passe demain matin.",
+    words: Int = 6,
+    summary: String? = null,
+    durationMs: Long = 12_000,
+    waveform: String = "[10,40,80,40,10]",
+) = """{"id":"$id","filename":"note-vocale.m4a","contentType":"audio/mp4","size":48000,"width":null,"height":null,"inline":false,
+  "url":"/api/chat/conversations/$TEAM/attachments/$id",
+  "voice":{"durationMs":$durationMs,"waveform":$waveform,"transcript":{"status":"$status","text":${text?.let { "\"$it\"" } ?: "null"},"language":"fr","words":$words,"summary":${summary?.let { "\"$it\"" } ?: "null"}}}}"""

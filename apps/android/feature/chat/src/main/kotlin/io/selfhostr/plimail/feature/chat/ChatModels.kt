@@ -121,7 +121,33 @@ data class ChatAttachment(
     val height: Int? = null,
     val inline: Boolean = false,
     val url: String,
+    /** v2.2: set for a voice note, null for every other file and from an older server. */
+    val voice: ChatVoice? = null,
 )
+
+/** What makes a file a voice note (specs/api/chat-voice.md): its length, the bars of its player and its transcription. */
+@Serializable
+data class ChatVoice(
+    val durationMs: Long = 0,
+    val waveform: List<Int> = emptyList(),
+    val transcript: ChatVoiceTranscript = ChatVoiceTranscript(),
+)
+
+/**
+ * The transcription of a voice note. [status] is `pending`, `done`, `failed` or `unavailable`; it stays a string so a
+ * status a later server adds breaks nothing (see [TranscriptView]). [text] is set once `done`.
+ */
+@Serializable
+data class ChatVoiceTranscript(
+    val status: String = "pending",
+    val text: String? = null,
+    val language: String? = null,
+    val words: Int = 0,
+    val summary: String? = null,
+)
+
+@Serializable
+internal data class VoiceSummaryResponse(val summary: String, val transcript: ChatVoiceTranscript? = null)
 
 /** One emoji on a message: how many members put it, and whether the user is one of them. */
 @Serializable

@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import io.selfhostr.plimail.core.ui.ChatFocus
 import java.io.File
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import javax.inject.Inject
 
 /**
@@ -42,6 +43,9 @@ data class GifUiState(
     val error: ChatError? = null,
 )
 
+/** A summary being made ([loading]) or that did not come ([error]), under its voice note. */
+data class SummaryProgress(val loading: Boolean = false, val error: ChatError? = null)
+
 /** A file downloaded to the cache, for the app that opens it. */
 data class DownloadedFile(val file: File, val mime: String, val name: String)
 
@@ -62,6 +66,12 @@ data class ChatThreadUiState(
     val sending: Boolean = false,
     val attachments: List<PendingAttachment> = emptyList(),
     val features: ChatFeatures = ChatFeatures(),
+    /** The voice recorder of the composer: nothing, a take being made, or one to listen to, send or delete. */
+    val recorder: RecorderState = RecorderState.Idle,
+    /** The recorded note is going to the server. */
+    val voiceSending: Boolean = false,
+    /** The summary being asked, or that failed, by attachment id. */
+    val summaries: Map<String, SummaryProgress> = emptyMap(),
     val gif: GifUiState? = null,
     val photos: Map<String, String> = emptyMap(),
     val presence: Map<String, ChatStatus> = emptyMap(),
@@ -116,6 +126,8 @@ internal class ChatThreadViewModel @Inject constructor(
     private val repository: ChatRepository,
     private val files: ChatFiles,
     val media: ChatMedia,
+    captureFactory: VoiceCaptureFactory,
+    val playback: VoicePlayback,
 ) : ViewModel() {
     // The fields of [ChatThreadDestination], read by name so the JVM tests need no navigation runtime.
     private val id: String = checkNotNull(handle["id"])
@@ -133,8 +145,10 @@ internal class ChatThreadViewModel @Inject constructor(
     private var nextKey = 1L
     private val uploads = HashMap<Long, Job>()
     private var draftBeforeEdit = ""
+    private val recorder = VoiceRecorder(captureFactory, viewModelScope)
 
     init {
+        viewModelScope.launch { recorder.state.collect { r -> _state.update { it.copy(recorder = r) } } }
         viewModelScope.launch { ChatFocus.refresh.collect { if (it == id) sync() } }
         // The group's page, closed after a rename, leaves the new name for the title.
         viewModelScope.launch { handle.getStateFlow<String?>(RENAMED_KEY, null).collect { name -> if (name != null) _state.update { it.copy(title = name) } } }
@@ -407,6 +421,114 @@ internal class ChatThreadViewModel @Inject constructor(
 
     fun openHandled(failed: Boolean = false) = _state.update { it.copy(toOpen = null, notice = if (failed) ChatError.Open else it.notice) }
 
+    // --- Voice notes ---
+
+    /** The microphone button, once RECORD_AUDIO is granted: a note of the thread stops playing, the take begins. */
+    fun startRecording() {
+        playback.stop()
+        _state.update { it.copy(notice = null) }
+        recorder.start()
+    }
+
+    /** The stop button: the take is kept to listen to, send or delete. */
+    fun stopRecording() = recorder.stop()
+
+    /** The cross: the take is dropped, its file deleted. */
+    fun cancelRecording() {
+        if (_state.value.voiceSending) return
+        if (playback.state.value.key == PlaybackState.DRAFT) playback.stop()
+        recorder.cancel()
+    }
+
+    fun recordingPermissionRefused(blocked: Boolean) = recorder.permissionRefused(blocked)
+
+    fun dismissRecorderProblem() = recorder.dismissProblem()
+
+    /** Uploads the take as a voice note (with its length and waveform) and sends it as a message of its own; the draft stays. */
+    fun sendVoice() {
+        val take = _state.value.recorder as? RecorderState.Recorded ?: return
+        if (_state.value.voiceSending) return
+        if (playback.state.value.key == PlaybackState.DRAFT) playback.stop()
+        _state.update { it.copy(voiceSending = true, notice = null) }
+        viewModelScope.launch {
+            var uploaded: ChatAttachment? = null
+            try {
+                val body = UploadBody("audio/mp4".toMediaTypeOrNull(), take.file.length(), { take.file.inputStream() })
+                uploaded = repository.uploadVoice(id, VOICE_FILENAME, body, take.durationMs, take.waveform)
+                val message = repository.send(id, "", listOf(uploaded.id))
+                recorder.cancel()
+                _state.update { it.copy(messages = mergeMessages(it.messages, listOf(message)), voiceSending = false, loading = false) }
+                markRead()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The take stays, to send again; a file the server holds but no message uses is given back.
+                uploaded?.let { u -> runCatching { repository.deleteAttachment(id, u.id) } }
+                _state.update { it.copy(voiceSending = false, notice = e.toChatError(ChatError.VoiceSend)) }
+            }
+        }
+    }
+
+    /** Play or pause a note of the thread; another one playing stops. */
+    fun toggleVoice(attachment: ChatAttachment) = playback.toggle(attachment.id) { voiceFile(attachment) }
+
+    /** A tap or a drag on the waveform: [fraction] of the note's length. */
+    fun seekVoice(attachment: ChatAttachment, fraction: Float) {
+        val total = attachment.voice?.durationMs ?: return
+        playback.seek(attachment.id, (total * fraction.coerceIn(0f, 1f)).toLong()) { voiceFile(attachment) }
+    }
+
+    /** Listens to the take before sending it. */
+    fun toggleDraftVoice() {
+        val take = _state.value.recorder as? RecorderState.Recorded ?: return
+        playback.toggle(PlaybackState.DRAFT) { take.file }
+    }
+
+    fun seekDraftVoice(fraction: Float) {
+        val take = _state.value.recorder as? RecorderState.Recorded ?: return
+        playback.seek(PlaybackState.DRAFT, (take.durationMs * fraction.coerceIn(0f, 1f)).toLong()) { take.file }
+    }
+
+    fun cycleVoiceSpeed() = playback.cycleSpeed()
+
+    private suspend fun voiceFile(attachment: ChatAttachment): File = media.file(attachment.url, "voice-${attachment.id}.m4a")
+
+    /** « Résumer »: the summary is made once for everyone; the transcript the server answers replaces the one shown. */
+    fun summarize(messageId: String, attachmentId: String) {
+        if (_state.value.summaries[attachmentId]?.loading == true) return
+        _state.update { it.copy(summaries = it.summaries + (attachmentId to SummaryProgress(loading = true))) }
+        viewModelScope.launch {
+            try {
+                val answer = repository.summarizeVoice(id, attachmentId)
+                _state.update { s ->
+                    val current = s.messages.firstOrNull { it.id == messageId }?.attachments?.firstOrNull { it.id == attachmentId }?.voice?.transcript
+                    val transcript = (answer.transcript ?: current ?: ChatVoiceTranscript()).let { t ->
+                        if (t.summary.isNullOrBlank()) t.copy(summary = answer.summary) else t
+                    }
+                    s.copy(
+                        messages = s.messages.map { if (it.id == messageId) it.withTranscript(attachmentId, transcript) else it },
+                        summaries = s.summaries - attachmentId,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(summaries = it.summaries + (attachmentId to SummaryProgress(error = e.toChatError(ChatError.Summary)))) }
+            }
+        }
+    }
+
+    /** The screen leaves the front: the sound stops, and a take under way is kept to be listened to (the microphone is not given to an app in the background). */
+    fun leaveScreen() {
+        playback.stop()
+        if (_state.value.recorder is RecorderState.Recording) recorder.stop()
+    }
+
+    override fun onCleared() {
+        playback.stop()
+        recorder.cancel()
+    }
+
     // --- Reactions ---
 
     /** Puts the user's [emoji] on a message, or takes it off when it is there: shown at once, then what the server says. */
@@ -505,6 +627,7 @@ internal class ChatThreadViewModel @Inject constructor(
 
     internal companion object {
         const val POLL_MS = 6_000L
+        const val VOICE_FILENAME = "note-vocale.m4a"
         const val DIRECTORY_EVERY = 5
     }
 }

@@ -54,6 +54,16 @@ enum class ChatError(@StringRes val message: Int) {
     Gifs(R.string.chat_error_gifs),
     Profile(R.string.chat_error_profile),
     Photo(R.string.chat_error_photo),
+
+    /** The note could not be sent (`chat_voice_invalid`, `chat_voice_type`, or anything else). */
+    VoiceSend(R.string.voice_upload_failed),
+
+    /** `ai_disabled`, `ai_not_configured`: the assistant is off for this user. */
+    SummaryDisabled(R.string.voice_summary_disabled),
+
+    /** `ai_quota`. */
+    SummaryQuota(R.string.voice_summary_quota),
+    Summary(R.string.voice_summary_failed),
 }
 
 internal fun Throwable.toChatError(fallback: ChatError): ChatError {
@@ -61,6 +71,7 @@ internal fun Throwable.toChatError(fallback: ChatError): ChatError {
     if (this !is ApiException) return fallback
     return when {
         payload?.code == "chat_direct_closed" -> ChatError.DirectClosed
+        payload?.code == "chat_voice_invalid" || payload?.code == "chat_voice_type" -> ChatError.VoiceSend
         payload?.code == "chat_not_found" -> ChatError.Gone
         payload?.code == "chat_team_exists" -> ChatError.TeamExists
         payload?.code == "chat_admin_required" -> ChatError.NotAdmin
@@ -76,6 +87,8 @@ internal fun Throwable.toChatError(fallback: ChatError): ChatError {
         payload?.code == "chat_job_title_too_long" -> ChatError.JobTooLong
         // 413 also answers a full upload store (`chat_attachment_storage_full`): that is not a file over the limit.
         payload?.code == "chat_attachment_storage_full" -> fallback
+        payload?.code == "ai_disabled" || payload?.code == "ai_not_configured" -> ChatError.SummaryDisabled
+        payload?.code == "ai_quota" -> ChatError.SummaryQuota
         payload?.code == "chat_attachment_too_large" || status == 413 -> ChatError.TooLarge
         else -> fallback
     }

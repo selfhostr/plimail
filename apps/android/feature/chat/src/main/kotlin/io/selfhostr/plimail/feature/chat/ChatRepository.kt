@@ -91,6 +91,14 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi) {
     suspend fun upload(conversationId: String, filename: String, body: RequestBody): ChatAttachment =
         api.uploadAttachment(conversationId, headerName(filename), body).bodyOrThrow().attachment
 
+    /** Uploads a recorded note: [durationMs] and the [waveform] (see [waveformHeader]) mark the file as a voice note. */
+    suspend fun uploadVoice(conversationId: String, filename: String, body: RequestBody, durationMs: Long, waveform: List<Int>): ChatAttachment =
+        api.uploadAttachment(conversationId, headerName(filename), body, durationMs, waveformHeader(waveform)).bodyOrThrow().attachment
+
+    /** The summary of a note's transcription, with the transcript as the server now holds it. */
+    suspend fun summarizeVoice(conversationId: String, attachmentId: String): VoiceSummaryResponse =
+        api.summarizeVoice(conversationId, attachmentId).bodyOrThrow()
+
     suspend fun deleteAttachment(conversationId: String, attachmentId: String) {
         api.deleteAttachment(conversationId, attachmentId).bodyOrThrow()
     }

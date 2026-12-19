@@ -111,7 +111,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** What a conversation asks of its owner. */
-internal interface ChatThreadActions {
+internal interface ChatThreadActions : VoiceActions, RecorderActions {
     fun back() {}
     fun onDraft(value: String) {}
     fun send() {}
@@ -148,7 +148,9 @@ internal fun ChatThreadRoute(onBack: () -> Unit, onGroupInfo: (name: String) -> 
         val downloaded = state.toOpen ?: return@LaunchedEffect
         viewModel.openHandled(failed = !context.openChatFile(downloaded))
     }
-    CompositionLocalProvider(LocalChatMedia provides viewModel.media) {
+    // Leaving the screen (back, another app) stops the sound; a take under way is kept, the microphone not being the background's.
+    LifecycleResumeEffect(viewModel) { onPauseOrDispose { viewModel.leaveScreen() } }
+    CompositionLocalProvider(LocalChatMedia provides viewModel.media, LocalVoicePlayback provides viewModel.playback.state) {
         ChatThreadScreen(
             state,
             object : ChatThreadActions {
@@ -171,6 +173,18 @@ internal fun ChatThreadRoute(onBack: () -> Unit, onGroupInfo: (name: String) -> 
                 override fun cancelEdit() = viewModel.cancelEdit()
                 override fun deleteMessage(messageId: String) = viewModel.deleteMessage(messageId)
                 override fun openGroup() = onGroupInfo(state.title)
+                override fun startRecording() = viewModel.startRecording()
+                override fun stopRecording() = viewModel.stopRecording()
+                override fun cancelRecording() = viewModel.cancelRecording()
+                override fun recordingPermissionRefused(blocked: Boolean) = viewModel.recordingPermissionRefused(blocked)
+                override fun dismissRecorderProblem() = viewModel.dismissRecorderProblem()
+                override fun sendVoice() = viewModel.sendVoice()
+                override fun toggleDraftVoice() = viewModel.toggleDraftVoice()
+                override fun seekDraftVoice(fraction: Float) = viewModel.seekDraftVoice(fraction)
+                override fun toggleVoice(attachment: ChatAttachment) = viewModel.toggleVoice(attachment)
+                override fun seekVoice(attachment: ChatAttachment, fraction: Float) = viewModel.seekVoice(attachment, fraction)
+                override fun cycleVoiceSpeed() = viewModel.cycleVoiceSpeed()
+                override fun summarize(messageId: String, attachmentId: String) = viewModel.summarize(messageId, attachmentId)
             },
         )
     }
@@ -220,6 +234,7 @@ internal fun ChatThreadScreen(state: ChatThreadUiState, actions: ChatThreadActio
                 }
             }
             state.notice?.let { ChatNotice(stringResource(it.message)) }
+            RecorderNotice(state.recorder, actions)
             if (state.tooLong) ChatNotice(stringResource(R.string.chat_too_long))
             Composer(state, actions)
         }
@@ -425,7 +440,11 @@ private fun BubbleRow(item: ThreadItem.Bubble, state: ChatThreadUiState, actions
                     )
                 }
                 if (!message.deleted) message.attachments.forEach { attachment ->
-                    if (attachment.inline) {
+                    val voice = attachment.voice
+                    if (voice != null) {
+                        val author = if (item.mine) stringResource(R.string.chat_you) else message.authorName
+                        VoiceNote(message.id, attachment, voice, author, ink, state.summaries[attachment.id], actions)
+                    } else if (attachment.inline) {
                         InlinePicture(attachment, onView)
                     } else {
                         FileCard(attachment, ink, opening = state.opening == attachment.id) { actions.open(attachment) }
@@ -794,6 +813,10 @@ private fun Composer(state: ChatThreadUiState, actions: ChatThreadActions) {
         RowDivider()
         if (state.editing != null) EditBanner(actions)
         if (state.attachments.isNotEmpty() && state.editing == null) PendingStrip(state.attachments, actions)
+        if (state.recorder is RecorderState.Recording || state.recorder is RecorderState.Recorded) {
+            RecorderBar(state, actions)
+            return@Column
+        }
         Row(
             Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.Bottom,
@@ -847,6 +870,11 @@ private fun Composer(state: ChatThreadUiState, actions: ChatThreadActions) {
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier.fillMaxWidth().testTag("chatInput").semantics { contentDescription = hint },
                 )
+            }
+            // Nothing to send and not editing: the microphone takes the place of the send button.
+            if (state.editing == null && state.draft.isEmpty() && state.attachments.isEmpty() && !state.sending) {
+                MicButton(actions)
+                return@Row
             }
             val send = stringResource(if (state.editing != null) R.string.chat_edit_save else R.string.chat_send)
             val enabled = state.canSend

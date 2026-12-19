@@ -168,4 +168,44 @@
     <string name="profile_settings">Réglages</string>
     <string name="profile_contacts">Contacts</string>
     <string name="profile_version">Plimail %1$s</string>
+
+    <!-- Voice notes (specs/api/chat-voice.md): same wording as the web. -->
+    <string name="voice_record">Enregistrer une note vocale</string>
+    <string name="voice_recording">Enregistrement en cours</string>
+    <string name="voice_recording_time">Enregistrement, %1$s</string>
+    <string name="voice_stop">Arrêter l’enregistrement</string>
+    <string name="voice_cancel">Supprimer la note vocale</string>
+    <string name="voice_cancel_recording">Annuler l’enregistrement</string>
+    <string name="voice_send">Envoyer la note vocale</string>
+    <string name="voice_sending">Envoi de la note vocale</string>
+    <string name="voice_preview">Écouter avant d’envoyer</string>
+    <string name="voice_left">Il reste %1$s</string>
+    <string name="voice_limit_duration">Limite de 5 minutes atteinte : l’enregistrement s’est arrêté.</string>
+    <string name="voice_limit_size">Limite de taille atteinte (8 Mo) : l’enregistrement s’est arrêté.</string>
+    <string name="voice_permission_denied">Le micro est nécessaire pour enregistrer une note vocale. Autorisez-le, puis réessayez.</string>
+    <string name="voice_permission_blocked">Le micro est bloqué pour Plimail. Autorisez-le dans les réglages de l’application, puis réessayez.</string>
+    <string name="voice_open_settings">Réglages</string>
+    <string name="voice_unavailable">L’enregistrement n’a pas pu démarrer : le micro est peut-être utilisé par une autre application.</string>
+    <string name="voice_too_short">Enregistrement trop court : maintenez-le un peu plus longtemps.</string>
+    <string name="voice_upload_failed">La note vocale n’a pas pu être envoyée.</string>
+    <string name="voice_note">Note vocale</string>
+    <string name="voice_from">Note vocale de %1$s, %2$s</string>
+    <string name="voice_play">Lire</string>
+    <string name="voice_pause">Pause</string>
+    <string name="voice_position">Position dans la note vocale</string>
+    <string name="voice_position_value">%1$s sur %2$s</string>
+    <string name="voice_speed">Vitesse de lecture : %1$s</string>
+    <string name="voice_load_failed">Lecture impossible.</string>
+    <string name="voice_transcribing">Transcription…</string>
+    <string name="voice_show_all">Afficher tout</string>
+    <string name="voice_show_less">Réduire</string>
+    <string name="voice_none">Pas de transcription</string>
+    <string name="voice_failed">Transcription indisponible</string>
+    <string name="voice_silent">Aucune parole détectée</string>
+    <string name="voice_summarize">Résumer</string>
+    <string name="voice_summarizing">Résumé en cours…</string>
+    <string name="voice_summary">Résumé</string>
+    <string name="voice_summary_disabled">Activez l’assistant IA dans vos réglages pour résumer.</string>
+    <string name="voice_summary_quota">Limite de l’assistant atteinte, réessayez plus tard.</string>
+    <string name="voice_summary_failed">Le résumé n’a pas pu être fait.</string>
 </resources>

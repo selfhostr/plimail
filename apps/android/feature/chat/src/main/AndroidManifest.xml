@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Voice notes of the chat: asked at the first tap on the microphone, never before. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- A phone without a microphone still has the chat; only the button is of no use there. -->
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+</manifest>

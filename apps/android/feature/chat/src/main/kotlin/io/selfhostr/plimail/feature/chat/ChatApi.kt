@@ -84,7 +84,14 @@ internal interface ChatApi {
         @Path("id") id: String,
         @Header("X-Filename") filename: String,
         @Body file: RequestBody,
+        /** A voice note (chat-voice.md#upload): both headers, or neither; a null header is not sent. */
+        @Header("X-Voice-Duration-Ms") voiceDurationMs: Long? = null,
+        @Header("X-Voice-Waveform") voiceWaveform: String? = null,
     ): Response<AttachmentResponse>
+
+    /** Any member; the summary is made once and cached for everyone. */
+    @POST("api/chat/conversations/{id}/attachments/{attachmentId}/summary")
+    suspend fun summarizeVoice(@Path("id") id: String, @Path("attachmentId") attachmentId: String): Response<VoiceSummaryResponse>
 
     @DELETE("api/chat/conversations/{id}/attachments/{attachmentId}")
     suspend fun deleteAttachment(@Path("id") id: String, @Path("attachmentId") attachmentId: String): Response<OkBody>

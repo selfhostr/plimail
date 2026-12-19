@@ -3,7 +3,6 @@
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
     <string name="chat_title">Messagerie</string>
     <string name="chat_new">Nouveau message</string>
-    <string name="chat_compose">Écrire</string>
     <string name="chat_new_group">Nouveau groupe</string>
     <string name="chat_refresh">Actualiser</string>
     <string name="chat_retry">Réessayer</string>

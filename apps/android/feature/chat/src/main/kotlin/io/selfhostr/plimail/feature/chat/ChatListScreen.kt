@@ -53,6 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.core.designsystem.LocalProfileEntry
 import io.selfhostr.plimail.core.designsystem.LocalShellChrome
 import io.selfhostr.plimail.core.designsystem.ProfileButton
+import io.selfhostr.plimail.core.designsystem.FloatingButton
 import io.selfhostr.plimail.core.designsystem.MenuAction
 import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.ThemedMenu
@@ -118,7 +119,7 @@ internal fun ChatListScreen(state: ChatListUiState, actions: ChatListActions, on
     val colors = PlimailTheme.colors
     Surface(Modifier.fillMaxSize(), color = colors.canvas) {
         Column(Modifier.fillMaxSize()) {
-            ListHeader(state, actions)
+            ListHeader()
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 val refreshLabel = stringResource(R.string.chat_refresh)
                 PullToRefreshBox(
@@ -143,6 +144,7 @@ internal fun ChatListScreen(state: ChatListUiState, actions: ChatListActions, on
                         else -> ConversationList(state, actions)
                     }
                 }
+                if (!state.noOrg) NewChatButton(actions, Modifier.align(Alignment.BottomEnd).padding(Space.s8))
             }
             MainTabBar(selected = MainTab.Chat, onSelect = onTab)
         }
@@ -153,7 +155,7 @@ internal fun ChatListScreen(state: ChatListUiState, actions: ChatListActions, on
 private fun ConversationList(state: ChatListUiState, actions: ChatListActions) {
     val listState = rememberLazyListState()
     val today = LocalDate.now()
-    LazyColumn(Modifier.fillMaxSize().reportsScroll(listState), state = listState, contentPadding = PaddingValues(bottom = 16.dp)) {
+    LazyColumn(Modifier.fillMaxSize().reportsScroll(listState), state = listState, contentPadding = PaddingValues(bottom = FLOATING_CLEARANCE)) {
         val teams = state.teams
         val directs = state.directs
         if (teams.isNotEmpty()) {
@@ -257,12 +259,12 @@ private fun ConversationRowView(
 
 /**
  * The row of the title, the Agenda's own (22 sp semibold, the 16 dp margin, 48 dp touch targets and 20 dp icons): the
- * user's profile button (shared by the three tabs), and the compose button, which writes to a person or creates a group.
+ * user's profile button (shared by the three tabs). Like Courrier and Agenda, the header has no creation button: it is the
+ * floating one, [NewChatButton].
  */
 @Composable
-private fun ListHeader(state: ChatListUiState, actions: ChatListActions) {
+private fun ListHeader() {
     val colors = PlimailTheme.colors
-    var menu by remember { mutableStateOf(false) }
     Column(Modifier.statusBarsPadding().background(colors.canvas).padding(top = Space.s2, bottom = Space.s4)) {
         val hasProfile = LocalProfileEntry.current != null
         Row(Modifier.padding(start = if (hasProfile) Space.s2 else Space.s8, end = Space.s2), verticalAlignment = Alignment.CenterVertically) {
@@ -275,27 +277,32 @@ private fun ListHeader(state: ChatListUiState, actions: ChatListActions) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (!state.noOrg) {
-                val compose = stringResource(R.string.chat_compose)
-                Box(contentAlignment = Alignment.Center) {
-                    Box(
-                        Modifier.size(Size.touch)
-                            .clickable(role = Role.Button, onClickLabel = compose) { menu = true }
-                            .semantics { contentDescription = compose }.testTag("newChatButton"),
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Symbols.EditSquare, contentDescription = null, tint = colors.ink, modifier = Modifier.size(20.dp)) }
-                    ThemedMenu(
-                        expanded = menu,
-                        onDismiss = { menu = false },
-                        sections = listOf(
-                            listOf(
-                                MenuAction(stringResource(R.string.chat_new), Symbols.Person, onClick = actions::newMessage),
-                                MenuAction(stringResource(R.string.chat_new_group), Symbols.Group, onClick = actions::newGroup),
-                            ),
-                        ),
-                    )
-                }
-            }
         }
+    }
+}
+
+/** The floating button's 56 dp and its two 16 dp margins: the last row of the list rests above them. */
+private val FLOATING_CLEARANCE = 88.dp
+
+/**
+ * « Nouveau message », the shared floating button of Courrier and Agenda at the same place, size and fold; it opens the
+ * menu that writes to a person or creates a group.
+ */
+@Composable
+private fun NewChatButton(actions: ChatListActions, modifier: Modifier) {
+    var menu by remember { mutableStateOf(false) }
+    val label = stringResource(R.string.chat_new)
+    Box(modifier) {
+        FloatingButton(Symbols.Add, title = label, label = label, onClick = { menu = true }, modifier = Modifier.testTag("newChatButton"))
+        ThemedMenu(
+            expanded = menu,
+            onDismiss = { menu = false },
+            sections = listOf(
+                listOf(
+                    MenuAction(stringResource(R.string.chat_new), Symbols.Person, onClick = actions::newMessage),
+                    MenuAction(stringResource(R.string.chat_new_group), Symbols.Group, onClick = actions::newGroup),
+                ),
+            ),
+        )
     }
 }

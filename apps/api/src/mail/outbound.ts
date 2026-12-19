@@ -32,7 +32,7 @@ export type TransportRequest = {
   address: ResolvedAddress;
   method: OutboundMethod;
   headers: Record<string, string>;
-  body?: string;
+  body?: string | Uint8Array;
   signal: AbortSignal;
   /** The TLS certificate is not verified (`lenient` requests only). */
   insecureTls?: boolean;
@@ -69,7 +69,7 @@ export const MAX_REDIRECTS = 5;
 export type GuardedRequest = {
   method: OutboundMethod;
   headers?: Record<string, string>;
-  body?: string;
+  body?: string | Uint8Array;
   /** The answer (status line and headers) must arrive within this time. */
   headersTimeoutMs: number;
   /** The whole exchange, body included, must end within this time. */

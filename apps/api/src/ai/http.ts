@@ -10,7 +10,8 @@ import { guardedFetch, type Outbound, OutboundError } from '../mail/outbound.ts'
 export type AiHttpRequest = {
   url: string;
   headers: Record<string, string>;
-  body: string;
+  /** A JSON text, or the bytes of a multipart form (speech-to-text). */
+  body: string | Uint8Array;
   /** The operator's own address: no outbound guard. */
   trusted: boolean;
   /** The client went away. */
@@ -95,7 +96,7 @@ export function createAiHttp(opts: AiHttpOptions): AiHttp {
       res = await doFetch(req.url, {
         method: 'POST',
         headers: req.headers,
-        body: req.body,
+        body: req.body as string | Uint8Array<ArrayBuffer>,
         redirect: 'manual',
         signal: deadline,
       });

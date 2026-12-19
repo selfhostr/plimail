@@ -13,6 +13,7 @@ import categories from './categories.ts';
 import chat from './chat.ts';
 import chatPresence from './chat-presence.ts';
 import chatProfile from './chat-profile.ts';
+import chatVoice from './chat-voice.ts';
 import contactGroups from './contact-groups.ts';
 import contacts from './contacts.ts';
 import dav from './dav.ts';
@@ -51,6 +52,7 @@ const domainFiles: readonly DomainFixtures[] = [
   chat,
   chatProfile,
   chatPresence,
+  chatVoice,
   contactGroups,
   contacts,
   dav,

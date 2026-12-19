@@ -7,6 +7,7 @@ import {
   patchFlags,
   replaceChatMessage,
   setChatMemberStatus,
+  setVoiceTranscript,
 } from './cache.ts';
 import { createWsManager, type WebSocketLike } from './ws.ts';
 
@@ -854,5 +855,76 @@ describe('chat edit and delete', () => {
     expect(
       qc.getQueryData<typeof view>(['chat.messages', { id: 'c1' }])?.pages[0]?.messages.map((m) => m.id),
     ).toEqual(['m8', 'm9']);
+  });
+});
+
+describe('chat voice notes', () => {
+  const note = (status: string, text: string | null) => ({
+    status,
+    text,
+    language: null,
+    words: text ? text.split(' ').length : 0,
+    summary: null,
+  });
+  const message = (id: string) => ({
+    id,
+    attachments: [
+      { id: 'a1', voice: { durationMs: 1000, waveform: [1], transcript: note('pending', null) } },
+      { id: 'a2', voice: null },
+    ],
+  });
+  const event = (transcript = note('done', 'bonjour à tous')) =>
+    WsServerEvent.parse({
+      type: 'chat',
+      kind: 'voice',
+      conversationId: 'c1',
+      messageId: 'm1',
+      attachmentId: 'a1',
+      transcript,
+    });
+  const status = (data: unknown, i = 0) =>
+    (data as { pages: { messages: ReturnType<typeof message>[] }[] }).pages[0]?.messages[i]?.attachments[0]
+      ?.voice?.transcript;
+
+  it('writes the transcription into the cached histories and searches of the note, and refetches nothing', async () => {
+    const qc = new QueryClient();
+    const history = {
+      pages: [{ messages: [message('m1'), message('m2')], hasMore: false }],
+      pageParams: [''],
+    };
+    qc.setQueryData(['chat.messages', { id: 'c1' }], history);
+    qc.setQueryData(['chat.messages', { id: 'c1', around: '1' }], history);
+    qc.setQueryData(['chat.messages', { id: 'c2' }], history);
+    qc.setQueryData(['chat.search', { q: 'bonjour' }], { messages: [message('m1')], hasMore: false });
+    qc.setQueryData(['chat.conversations'], { conversations: [] });
+    qc.setQueryData(['chat.me'], { unreadTotal: 0 });
+    await applyEvent(qc, event());
+    expect(status(qc.getQueryData(['chat.messages', { id: 'c1' }]))).toMatchObject({
+      status: 'done',
+      text: 'bonjour à tous',
+    });
+    expect(status(qc.getQueryData(['chat.messages', { id: 'c1', around: '1' }]))).toMatchObject({
+      status: 'done',
+    });
+    // Another message, and another conversation: untouched.
+    expect(status(qc.getQueryData(['chat.messages', { id: 'c1' }]), 1)).toMatchObject({ status: 'pending' });
+    expect(status(qc.getQueryData(['chat.messages', { id: 'c2' }]))).toMatchObject({ status: 'pending' });
+    const found = qc.getQueryData<{ messages: ReturnType<typeof message>[] }>([
+      'chat.search',
+      { q: 'bonjour' },
+    ]);
+    expect(found?.messages[0]?.attachments[0]?.voice?.transcript).toMatchObject({ status: 'done' });
+    expect(qc.getQueryState(['chat.conversations'])?.isInvalidated).toBe(false);
+    expect(qc.getQueryState(['chat.me'])?.isInvalidated).toBe(false);
+    expect(qc.getQueryState(['chat.messages', { id: 'c1' }])?.isInvalidated).toBe(false);
+  });
+
+  it('leaves an uncached history, an unknown note and an ordinary file alone', () => {
+    expect(setVoiceTranscript(undefined, 'm1', 'a1', note('done', 'x'))).toBeUndefined();
+    const h = { pages: [{ messages: [message('m1')] }] };
+    expect(setVoiceTranscript(h, 'zz', 'a1', note('done', 'x'))).toEqual(h);
+    expect(status(setVoiceTranscript(h, 'm1', 'zz', note('done', 'x')))).toMatchObject({ status: 'pending' });
+    const out = setVoiceTranscript(h, 'm1', 'a2', note('done', 'x')) as typeof h;
+    expect(out.pages[0]?.messages[0]?.attachments[1]?.voice).toBeNull();
   });
 });

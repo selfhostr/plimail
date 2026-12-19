@@ -1,10 +1,10 @@
 // chat.* v2 (specs/api/chat.md): files, reactions, search and GIFs of the team chat. Same model as routes/chat.ts:
 // the caller's org is read on each request, a conversation is reached only through the caller's membership, and
 // what is not theirs answers the same 404 as what does not exist. Nothing here touches the mail engine.
-import { CHAT_SEARCH_PAGE_MAX, chatRoutes } from '@plimail/contract';
+import { CHAT_SEARCH_PAGE_MAX, CHAT_VOICE_MAX_BYTES, chatRoutes } from '@plimail/contract';
 import type { Context } from 'hono';
 import { tooMany } from '../auth/http.ts';
-import { deletePendingFile, readFile, storeFile, UPLOADS_PER_MINUTE } from '../chat/files.ts';
+import { deletePendingFile, readFile, storeFile, UPLOADS_PER_MINUTE, VoiceTypeError } from '../chat/files.ts';
 import { effectiveGiphyKey } from '../chat/gifKey.ts';
 import {
   fetchGif,
@@ -27,6 +27,7 @@ import {
   SEARCH_DEFAULT,
   searchMessages,
 } from '../chat/store.ts';
+import { parseVoiceHeaders } from '../chat/voice.ts';
 import type { AppEnv } from '../env.ts';
 import { contentDisposition, servedAttachmentType } from '../mail/body.ts';
 import { systemOutbound } from '../mail/outbound.ts';
@@ -86,20 +87,45 @@ export function registerChatV2Routes(api: Api): void {
       const filename = uploadName(c.req.header('x-filename'));
       if (!filename) return c.json({ error: 'Invalid attachment filename' }, 400);
       const max = maxFileBytes(deps);
+      // A voice note (specs/api/chat-voice.md#upload): its headers first, then the size, then the bytes' type.
+      const voiceHeader = c.req.header('x-voice-duration-ms');
+      const voice =
+        voiceHeader === undefined
+          ? undefined
+          : (parseVoiceHeaders(voiceHeader, c.req.header('x-voice-waveform')) ?? null);
+      if (voice === null) {
+        return c.json({ error: 'Invalid voice note', code: 'chat_voice_invalid' }, 400);
+      }
+      const limit = voice ? Math.min(max, CHAT_VOICE_MAX_BYTES) : max;
       const data = Buffer.from(await c.req.arrayBuffer());
       if (!data.length) return c.json({ error: 'The file is empty' }, 415);
-      if (data.length > max) {
-        return c.json({ error: 'File too large', code: 'chat_attachment_too_large', maxBytes: max }, 413);
+      if (data.length > limit) {
+        return c.json(
+          {
+            error: 'File too large',
+            code: voice ? 'chat_voice_too_large' : 'chat_attachment_too_large',
+            maxBytes: limit,
+          },
+          413,
+        );
       }
-      const stored = await storeFile(
-        db,
-        found.seat.orgId,
-        params.id,
-        userId,
-        { filename, declaredType: uploadType(c.req.header('content-type')), data },
-        max,
-        new Date(),
-      );
+      let stored: Awaited<ReturnType<typeof storeFile>>;
+      try {
+        stored = await storeFile(
+          db,
+          found.seat.orgId,
+          params.id,
+          userId,
+          { filename, declaredType: uploadType(c.req.header('content-type')), data, voice },
+          max,
+          new Date(),
+        );
+      } catch (err) {
+        if (err instanceof VoiceTypeError) {
+          return c.json({ error: 'Not a supported audio file', code: 'chat_voice_type' }, 415);
+        }
+        throw err;
+      }
       if (stored === 'full') {
         return c.json(
           { error: 'Too many files waiting to be sent', code: 'chat_attachment_storage_full', maxBytes: max },

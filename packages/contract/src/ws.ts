@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { ChatMessage, ChatReaction } from './api/chat.ts';
 import { ChatPresence } from './api/chat-presence.ts';
+import { ChatVoiceTranscript } from './api/chat-voice.ts';
 
 /** Largest client frame the server accepts; a larger one, or a fragmented one, closes the socket. */
 export const WS_MAX_CLIENT_FRAME_BYTES = 16 * 1024;
@@ -187,10 +188,21 @@ export const WsQrPairing = event('qr_pairing', {
  * member of the organisation changed (`profile`, `userId` that member), the presence a member of the
  * organisation shows changed (`presence`), a message was edited (`edit`: `message` the edited message, its
  * `reactions` as the recipient sees them) or deleted by its author (`delete`: `message` the deleted message,
- * `messageId` and `seq` its own).
+ * `messageId` and `seq` its own), the transcription or summary of a voice note changed (`voice`: `messageId`,
+ * `attachmentId`, `transcript`; specs/api/chat-voice.md).
  */
 export const WsChat = event('chat', {
-  kind: z.enum(['message', 'read', 'conversations', 'reaction', 'profile', 'presence', 'edit', 'delete']),
+  kind: z.enum([
+    'message',
+    'read',
+    'conversations',
+    'reaction',
+    'profile',
+    'presence',
+    'edit',
+    'delete',
+    'voice',
+  ]),
   conversationId: z.string().optional(),
   message: ChatMessage.optional(),
   seq: z.string().optional(),
@@ -198,6 +210,8 @@ export const WsChat = event('chat', {
   reactions: z.array(ChatReaction).optional(),
   userId: z.string().optional(),
   presence: ChatPresence.optional(),
+  attachmentId: z.string().optional(),
+  transcript: ChatVoiceTranscript.optional(),
 });
 
 /**

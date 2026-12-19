@@ -9,6 +9,7 @@ import { formatSize } from '../compose/draft.ts';
 import s from './Chat.module.css';
 import { IconFile } from './icons.tsx';
 import { tc } from './strings.ts';
+import { VoiceNote } from './VoiceNote.tsx';
 
 /** The longest side a picture is shown at in the thread, in CSS pixels; the file itself is untouched. */
 const THUMB_MAX = 320;
@@ -70,11 +71,20 @@ export function FileCard({ attachment }: { attachment: ChatAttachment }) {
   );
 }
 
-export function MessageAttachments({ attachments }: { attachments: readonly ChatAttachment[] }) {
+export function MessageAttachments({
+  attachments,
+  conversationId,
+  author,
+}: {
+  attachments: readonly ChatAttachment[];
+  conversationId: string;
+  author: string;
+}) {
   const [open, setOpen] = useState<ChatAttachment | null>(null);
   if (attachments.length === 0) return null;
   const pictures = attachments.filter((a) => a.inline);
-  const files = attachments.filter((a) => !a.inline);
+  const voices = attachments.filter((a) => a.voice);
+  const files = attachments.filter((a) => !a.inline && !a.voice);
   return (
     <div className={s.attachments}>
       {pictures.length > 0 && (
@@ -91,6 +101,17 @@ export function MessageAttachments({ attachments }: { attachments: readonly Chat
             </button>
           ))}
         </div>
+      )}
+      {voices.map((a) =>
+        a.voice ? (
+          <VoiceNote
+            key={a.id}
+            attachment={a}
+            voice={a.voice}
+            conversationId={conversationId}
+            author={author}
+          />
+        ) : null,
       )}
       {files.map((a) => (
         <FileCard key={a.id} attachment={a} />

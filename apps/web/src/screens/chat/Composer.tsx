@@ -20,9 +20,11 @@ import { UploadFailure, uploadAttachment, useChatFeatures, useDeleteAttachment, 
 import s from './Chat.module.css';
 import { EmojiButton } from './EmojiPicker.tsx';
 import { GifButton } from './GifPicker.tsx';
-import { IconFile, IconPaperclip, IconSend, IconSparkle } from './icons.tsx';
+import { IconFile, IconMic, IconPaperclip, IconSend, IconSparkle } from './icons.tsx';
 import { filesOf, fitsLimit, insertAt, insertMention, mentionAt } from './model.ts';
 import { tc } from './strings.ts';
+import { VoiceRecorder } from './VoiceRecorder.tsx';
+import { canRecord } from './voice.ts';
 
 /** Drafts kept per conversation while the page lives: a switch to another one and back keeps what was typed. */
 const drafts = new Map<string, string>();
@@ -57,6 +59,7 @@ export function Composer(props: {
   const nextCaret = useRef<number | null>(null);
   const [pending, setPending] = useState<Pending[]>([]);
   const [dragging, setDragging] = useState(false);
+  const [recording, setRecording] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const features = useChatFeatures();
   const drop = useDeleteAttachment(props.conversationId);
@@ -331,130 +334,150 @@ export function Composer(props: {
           </div>
         </section>
       )}
-      <div className={s.composer}>
-        {pending.length > 0 && (
-          <ul className={s.pendingList}>
-            {pending.map((p) => (
-              <li key={p.key} className={cx(s.pendingItem, p.status === 'error' && s.pendingError)}>
-                <span className={s.pendingThumb}>
-                  {p.attachment?.inline ? (
-                    <img src={p.attachment.url} alt="" className={s.pendingImage} />
-                  ) : (
-                    <IconFile />
-                  )}
-                </span>
-                <span className={s.pendingText}>
-                  <span className={s.pendingName}>{p.name}</span>
-                  {p.status === 'uploading' && (
-                    <progress
-                      className={s.progress}
-                      max={100}
-                      value={Math.round(p.progress * 100)}
-                      aria-label={tc.uploadProgress(p.name, Math.round(p.progress * 100))}
-                    />
-                  )}
-                  {p.status === 'done' && p.attachment && (
-                    <span className={s.pendingMeta}>{formatSize(p.attachment.size)}</span>
-                  )}
-                  {p.status === 'error' && (
-                    <span className={s.pendingMeta} role="alert">
-                      {p.error}
-                    </span>
-                  )}
-                </span>
-                <button
-                  type="button"
-                  className={s.pendingRemove}
-                  aria-label={tc.removeFile(p.name)}
-                  onClick={() => removePending(p)}
-                >
-                  <IconClose size="sm" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <textarea
-          ref={field}
-          className={s.composerField}
-          rows={1}
-          value={text}
-          aria-label={tc.composer(props.name)}
-          placeholder={tc.composer(props.name)}
-          aria-describedby={hintId}
-          aria-autocomplete="list"
-          aria-controls={open ? listId : undefined}
-          aria-activedescendant={
-            open && suggestions[active] ? `${listId}-${suggestions[active].id}` : undefined
-          }
-          onChange={(e) => {
-            setText(e.target.value);
-            setCaret(e.target.selectionStart);
-            setActive(0);
-          }}
-          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-          onKeyDown={onKeyDown}
-          onPaste={onPaste}
-        />
-        <div className={s.toolbar}>
-          <button
-            type="button"
-            className={s.toolButton}
-            aria-label={tc.attach}
-            onClick={() => picker.current?.click()}
-          >
-            <IconPaperclip />
-          </button>
-          <input
-            ref={picker}
-            type="file"
-            multiple
-            hidden
-            aria-label={tc.attachInput}
-            onChange={(e) => {
-              addFiles(filesOf(e.target.files));
-              e.target.value = '';
-            }}
+      {recording ? (
+        <div className={s.composer}>
+          <VoiceRecorder
+            conversationId={props.conversationId}
+            onSent={props.onSent}
+            onClose={() => setRecording(false)}
           />
-          <EmojiButton onPick={putEmoji} />
-          {features.gifs && (
-            <GifButton
-              onPick={(gif) =>
-                send.mutate(
-                  { text: gif.url },
-                  { onSuccess: () => props.onSent(), onError: () => setError(tc.sendFailed) },
-                )
-              }
-            />
+        </div>
+      ) : (
+        <div className={s.composer}>
+          {pending.length > 0 && (
+            <ul className={s.pendingList}>
+              {pending.map((p) => (
+                <li key={p.key} className={cx(s.pendingItem, p.status === 'error' && s.pendingError)}>
+                  <span className={s.pendingThumb}>
+                    {p.attachment?.inline ? (
+                      <img src={p.attachment.url} alt="" className={s.pendingImage} />
+                    ) : (
+                      <IconFile />
+                    )}
+                  </span>
+                  <span className={s.pendingText}>
+                    <span className={s.pendingName}>{p.name}</span>
+                    {p.status === 'uploading' && (
+                      <progress
+                        className={s.progress}
+                        max={100}
+                        value={Math.round(p.progress * 100)}
+                        aria-label={tc.uploadProgress(p.name, Math.round(p.progress * 100))}
+                      />
+                    )}
+                    {p.status === 'done' && p.attachment && (
+                      <span className={s.pendingMeta}>{formatSize(p.attachment.size)}</span>
+                    )}
+                    {p.status === 'error' && (
+                      <span className={s.pendingMeta} role="alert">
+                        {p.error}
+                      </span>
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    className={s.pendingRemove}
+                    aria-label={tc.removeFile(p.name)}
+                    onClick={() => removePending(p)}
+                  >
+                    <IconClose size="sm" />
+                  </button>
+                </li>
+              ))}
+            </ul>
           )}
-          {aiOn && (
-            <>
-              <span className={s.toolSeparator} aria-hidden="true" />
+          <textarea
+            ref={field}
+            className={s.composerField}
+            rows={1}
+            value={text}
+            aria-label={tc.composer(props.name)}
+            placeholder={tc.composer(props.name)}
+            aria-describedby={hintId}
+            aria-autocomplete="list"
+            aria-controls={open ? listId : undefined}
+            aria-activedescendant={
+              open && suggestions[active] ? `${listId}-${suggestions[active].id}` : undefined
+            }
+            onChange={(e) => {
+              setText(e.target.value);
+              setCaret(e.target.selectionStart);
+              setActive(0);
+            }}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+            onKeyDown={onKeyDown}
+            onPaste={onPaste}
+          />
+          <div className={s.toolbar}>
+            <button
+              type="button"
+              className={s.toolButton}
+              aria-label={tc.attach}
+              onClick={() => picker.current?.click()}
+            >
+              <IconPaperclip />
+            </button>
+            <input
+              ref={picker}
+              type="file"
+              multiple
+              hidden
+              aria-label={tc.attachInput}
+              onChange={(e) => {
+                addFiles(filesOf(e.target.files));
+                e.target.value = '';
+              }}
+            />
+            <EmojiButton onPick={putEmoji} />
+            {canRecord() && (
               <button
                 type="button"
-                className={s.correctButton}
-                disabled={text.trim() === '' || correct.state.status === 'running'}
-                onClick={() => void correct.run({ action: 'fix', text })}
+                className={s.toolButton}
+                aria-label={tc.voice.record}
+                onClick={() => setRecording(true)}
               >
-                <IconSparkle />
-                {tc.correct}
+                <IconMic />
               </button>
-            </>
-          )}
-          <span id={hintId} className={s.enterHint}>
-            {tc.enterToSend}
-          </span>
-          <button
-            type="button"
-            className={s.sendButton}
-            aria-label={tc.send}
-            disabled={!canSend}
-            onClick={submit}
-          >
-            <IconSend />
-          </button>
+            )}
+            {features.gifs && (
+              <GifButton
+                onPick={(gif) =>
+                  send.mutate(
+                    { text: gif.url },
+                    { onSuccess: () => props.onSent(), onError: () => setError(tc.sendFailed) },
+                  )
+                }
+              />
+            )}
+            {aiOn && (
+              <>
+                <span className={s.toolSeparator} aria-hidden="true" />
+                <button
+                  type="button"
+                  className={s.correctButton}
+                  disabled={text.trim() === '' || correct.state.status === 'running'}
+                  onClick={() => void correct.run({ action: 'fix', text })}
+                >
+                  <IconSparkle />
+                  {tc.correct}
+                </button>
+              </>
+            )}
+            <span id={hintId} className={s.enterHint}>
+              {tc.enterToSend}
+            </span>
+            <button
+              type="button"
+              className={s.sendButton}
+              aria-label={tc.send}
+              disabled={!canSend}
+              onClick={submit}
+            >
+              <IconSend />
+            </button>
+          </div>
         </div>
-      </div>
+      )}
       {error && (
         <p className={cx(s.composerHint, s.error)} role="alert">
           {error}

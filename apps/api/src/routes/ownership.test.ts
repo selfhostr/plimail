@@ -1314,6 +1314,8 @@ const EXEMPT: Record<string, string> = {
     'not a member of the conversation: 404, nothing stored (chatV2.test.ts, chat v2: files)',
   'chat.deleteAttachment':
     'not a member, or not the uploader of the unsent file: 404, the file is kept (chatV2.test.ts, chat v2: files)',
+  'chat.summarizeVoice':
+    'not a member of the conversation, another org, or not a voice note: 404 (chatVoice.test.ts, membership)',
   'chat.getAttachment':
     'not a member, another org, or an unsent file of someone else: 404 (chatV2.test.ts, chat v2: files)',
   'chat.addReaction':

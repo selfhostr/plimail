@@ -55,6 +55,7 @@ import {
   WebhookLimitError,
   webhookByToken,
 } from '../chat/store.ts';
+import { queueVoiceNotes, transcriptionNow } from '../chat/voiceJobs.ts';
 import { CHAT_ATTACHMENT_MAX_BYTES_DEFAULT } from '../config.ts';
 import type { AppDeps, AppEnv } from '../env.ts';
 import type { Api } from '../route.ts';
@@ -119,7 +120,9 @@ function pushMessage(
         authorName: message.authorName,
         excerpt: excerptOf(message.text, {
           count: message.attachments.length,
-          first: message.attachments[0] ?? null,
+          first: message.attachments[0]
+            ? { ...message.attachments[0], voiceMs: message.attachments[0].voice?.durationMs ?? null }
+            : null,
         }),
         mentions: message.mentions,
       },
@@ -193,7 +196,11 @@ export function registerChatRoutes(api: Api): void {
         org: seat ? { id: seat.orgId, name: seat.orgName } : null,
         role: seat?.role ?? null,
         userId: c.get('userId'),
-        features: { gifs, maxAttachmentBytes: maxFileBytes(deps) },
+        features: {
+          gifs,
+          maxAttachmentBytes: maxFileBytes(deps),
+          voiceTranscription: seat ? (await transcriptionNow(deps)) !== null : false,
+        },
         unreadTotal: seat ? await unreadTotal(db, seat.orgId, c.get('userId')) : 0,
         calendarDnd: await calendarDndOf(c.get('userId')),
       },
@@ -419,6 +426,8 @@ export function registerChatRoutes(api: Api): void {
       throw err;
     }
     const memberIds = people.map((p) => p.id);
+    // Voice notes: their first transcription status (and the queued jobs) before anyone is told of the message.
+    message = await queueVoiceNotes(deps, (ids, event) => tell(deps, ids, event), orgId, message);
     tell(deps, memberIds, { type: 'chat', kind: 'message', conversationId: params.id, message });
     pushMessage(deps, found.conversation, message, memberIds);
     return c.json({ message }, 201);

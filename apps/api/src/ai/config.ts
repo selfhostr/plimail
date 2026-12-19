@@ -41,6 +41,11 @@ export type AiConfig = {
    * admin picks the instance's account from (ai/instance.ts), listed or not in `AI_PROVIDERS`.
    */
   catalog: AiProviderConfig[];
+  /**
+   * The operator's speech-to-text service for chat voice notes (`AI_TRANSCRIPTION_URL`, `AI_TRANSCRIPTION_MODEL`),
+   * a fallback to what an admin saves (specs/api/chat-voice.md#the-transcription-service). Both null: none.
+   */
+  transcription: { baseUrl: string | null; model: string | null };
   /** One provider call, from the request to the last byte of the answer. */
   timeoutMs: number;
   /** Runs per user per hour (the instance's own quota, `429 ai_quota` past it). */
@@ -148,7 +153,12 @@ export function aiConfigFromEnv(env: Record<string, string | undefined>): AiConf
   // A URL for a provider that is not listed is still checked: a typo should not wait for the day it is listed.
   const catalog = catalogFromEnv(env);
 
+  const transcriptionUrl = trimmed(env.AI_TRANSCRIPTION_URL);
   return {
+    transcription: {
+      baseUrl: transcriptionUrl ? operatorUrl('AI_TRANSCRIPTION_URL', transcriptionUrl) : null,
+      model: trimmed(env.AI_TRANSCRIPTION_MODEL).slice(0, 200) || null,
+    },
     providers: ids.map((id) => catalog.find((p) => p.id === id) as AiProviderConfig),
     catalog,
     timeoutMs:
@@ -167,6 +177,7 @@ export function aiConfigFromEnv(env: Record<string, string | undefined>): AiConf
 
 /** The assistant off: what tests and an empty environment get. */
 export const AI_OFF: AiConfig = {
+  transcription: { baseUrl: null, model: null },
   providers: [],
   catalog: catalogFromEnv({}),
   timeoutMs: AI_DEFAULT_TIMEOUT_SECONDS * 1000,

@@ -15,7 +15,10 @@ import { tc } from './strings.ts';
 const DEBOUNCE_MS = 300;
 
 function excerptOf(m: ChatMessage): string {
-  return m.text.trim() !== '' ? m.text : m.attachments.map((a) => a.filename).join(', ');
+  if (m.text.trim() !== '') return m.text;
+  // A voice note is found by what was said: show that.
+  const said = m.attachments.find((a) => a.voice?.transcript.text)?.voice?.transcript.text;
+  return said ? `🎤 ${said}` : m.attachments.map((a) => a.filename).join(', ');
 }
 
 export function ChatSearch() {

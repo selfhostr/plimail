@@ -562,7 +562,11 @@ function MessageView({
       ) : (
         text
       )}
-      <MessageAttachments attachments={message.attachments} />
+      <MessageAttachments
+        attachments={message.attachments}
+        conversationId={conversationId}
+        author={message.authorName}
+      />
       <GifLinks gifs={message.gifs} />
       <ReactionChips
         reactions={message.reactions}

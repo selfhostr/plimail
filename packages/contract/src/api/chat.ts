@@ -5,6 +5,7 @@ import { BinaryBody, CodedErrorBody, ErrorBody, OkBody, queryInt } from '../comm
 import { defineRoutes } from '../route.ts';
 import { ChatPresenceStatus } from './chat-presence.ts';
 import { ChatCustomStatus } from './chat-profile.ts';
+import { ChatVoice } from './chat-voice.ts';
 
 const SPEC = 'specs/api/chat.md';
 
@@ -121,6 +122,8 @@ export const ChatAttachment = z.object({
   height: z.number().int().positive().nullable(),
   inline: z.boolean(),
   url: z.string(),
+  /** Set for a voice note (specs/api/chat-voice.md), null for any other file. Since v2.2; optional for older servers. */
+  voice: ChatVoice.nullable().optional(),
 });
 export type ChatAttachment = z.infer<typeof ChatAttachment>;
 
@@ -189,6 +192,8 @@ export type ChatGif = z.infer<typeof ChatGif>;
 export const ChatFeatures = z.object({
   gifs: z.boolean(),
   maxAttachmentBytes: z.number().int().positive(),
+  /** Voice notes get a transcription (a speech-to-text service is set up). Since v2.2. */
+  voiceTranscription: z.boolean().optional(),
 });
 export type ChatFeatures = z.infer<typeof ChatFeatures>;
 
@@ -292,6 +297,19 @@ export const ChatEmoji = z
   );
 
 const UploadHeaders = z.object({
+  'X-Voice-Duration-Ms': z
+    .string()
+    .regex(/^\d{1,6}$/)
+    .optional()
+    .meta({
+      description:
+        'Marks the file as a voice note (specs/api/chat-voice.md): its length in whole milliseconds, 1 to 300000.',
+    }),
+  'X-Voice-Waveform': z
+    .string()
+    .regex(/^\d{1,3}(,\d{1,3}){0,63}$/)
+    .optional()
+    .meta({ description: 'A voice note: 1 to 64 comma-separated integers from 0 to 100.' }),
   'X-Filename': z.string().meta({
     description:
       'The file name, `encodeURIComponent`-encoded (at most 200 characters decoded, no path separator or ' +
@@ -317,6 +335,8 @@ export const ChatWebhookPayload = z.object({
 export type ChatWebhookPayload = z.infer<typeof ChatWebhookPayload>;
 
 const NotFound = CodedErrorBody;
+/** An error whose `code` is set for the voice-note refusals (specs/api/chat-voice.md) and absent for the others. */
+const MaybeCodedErrorBody = ErrorBody.extend({ code: z.string().optional() });
 
 export const chatRoutes = defineRoutes([
   {
@@ -542,12 +562,12 @@ export const chatRoutes = defineRoutes([
     body: BinaryBody,
     responses: {
       201: z.object({ attachment: ChatAttachment }),
-      400: ErrorBody,
+      400: MaybeCodedErrorBody,
       401: ErrorBody,
       404: NotFound,
       409: CodedErrorBody,
       413: TooLargeBody,
-      415: ErrorBody,
+      415: MaybeCodedErrorBody,
       429: CodedErrorBody,
     },
     spec: `${SPEC}#chatuploadattachment`,

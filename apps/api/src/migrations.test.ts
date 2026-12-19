@@ -694,6 +694,7 @@ describe('applying to a database in each state', () => {
       'chat_profile_details',
       'chat_profile_photos',
       'chat_reactions',
+      'chat_voice_notes',
       'chat_webhooks',
       'device_token_history',
       'device_tokens',
@@ -1409,5 +1410,46 @@ describe('0082_message_embeddings', () => {
     expect((await q('SELECT count(*)::int AS n FROM message_embeddings')).rows[0]?.n).toBe(1);
     await q('DELETE FROM email_accounts WHERE id = $1', [account]);
     expect((await q('SELECT count(*)::int AS n FROM message_embeddings')).rows[0]?.n).toBe(0);
+  });
+});
+
+describe('0083_chat_voice_notes', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('holds one row per file, in the org of its conversation, and lets it go with the file', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const [a, b] = [
+      (await q("INSERT INTO chat_orgs (name) VALUES ('A') RETURNING id")).rows[0]?.id,
+      (await q("INSERT INTO chat_orgs (name) VALUES ('B') RETURNING id")).rows[0]?.id,
+    ];
+    const team = (
+      await q("INSERT INTO chat_conversations (org_id, kind, name) VALUES ($1, 'team', 't') RETURNING id", [
+        a,
+      ])
+    ).rows[0]?.id;
+    const file = (
+      await q(
+        `INSERT INTO chat_attachments (org_id, conversation_id, filename, content_type, size, data)
+         VALUES ($1, $2, 'v.webm', 'audio/webm', 1, '\\x41') RETURNING id`,
+        [a, team],
+      )
+    ).rows[0]?.id;
+    const note = (org: unknown, ms: number, wave: number[]) =>
+      q(
+        'INSERT INTO chat_voice_notes (attachment_id, org_id, conversation_id, duration_ms, waveform) VALUES ($1, $2, $3, $4, $5)',
+        [file, org, team, ms, wave],
+      );
+    await expect(note(b, 1000, [1])).rejects.toThrow();
+    await expect(note(a, 300_001, [1])).rejects.toThrow();
+    await expect(note(a, 0, [1])).rejects.toThrow();
+    await expect(note(a, 1000, [])).rejects.toThrow();
+    await note(a, 1000, [1, 50, 100]);
+    await expect(note(a, 1000, [1])).rejects.toThrow();
+    await applyMigrations(t.db);
+    expect((await q('SELECT status FROM chat_voice_notes')).rows[0]?.status).toBe('pending');
+    await q('DELETE FROM chat_attachments WHERE id = $1', [file]);
+    expect((await q('SELECT count(*)::int AS n FROM chat_voice_notes')).rows[0]?.n).toBe(0);
   });
 });

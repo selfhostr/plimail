@@ -105,9 +105,9 @@ export function VoiceNote({
 
   return (
     <div className={s.voice} data-playing={playing || undefined}>
+      {/* biome-ignore lint/a11y/useSemanticElements: a note with its player controls, not a form fieldset */}
       <div
         className={s.voiceBubble}
-        // biome-ignore lint/a11y/useSemanticElements: a note with its player controls, not a form fieldset
         role="group"
         aria-label={tc.voice.from(author, clock(voice.durationMs))}
         aria-describedby={textId}

@@ -47,7 +47,7 @@ function davServer(base: string, opts: ServerOpts = {}) {
     if (req.url.origin !== base) return null;
     const auth = req.headers.Authorization;
     if (!auth || !accepts(auth)) return { status: 401, headers: { 'www-authenticate': challenge } };
-    if (req.body?.includes('current-user-principal')) {
+    if (typeof req.body === 'string' && req.body.includes('current-user-principal')) {
       return { status: 207, body: principalXml(opts.principal ?? '/p/ann/') };
     }
     if (req.url.pathname === '/p/ann/') {

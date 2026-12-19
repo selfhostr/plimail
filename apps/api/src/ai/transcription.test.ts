@@ -6,7 +6,6 @@ import { defaultModelFor, resolveTranscription, type TranscriptionState } from '
 const quiet = { error: () => {} };
 const KEY = '0'.repeat(64);
 const none: TranscriptionState = { stored: { baseUrl: null, model: null }, apiKey: null };
-const OR = 'https://openrouter.ai/api/v1';
 const sealed = (baseUrl: string) =>
   sealAiKey({ userId: 'instance', provider: 'openai-compatible', baseUrl }, 'sk-test', KEY);
 const inst = { stored: null, apiKey: null };

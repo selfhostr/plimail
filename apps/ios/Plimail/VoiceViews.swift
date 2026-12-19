@@ -325,7 +325,7 @@ struct VoiceNoteView: View {
             .accessibilityValue(alternativeText)
             if transcriptionOn { transcriptView.frame(width: 280, alignment: .leading) }
         }
-        .accessibilityIdentifier("voiceNote-\(attachment.id)")
+        .padding(.bottom, 6)
     }
 
     /// What VoiceOver reads as the text of the note: the transcription when there is one.
@@ -430,6 +430,9 @@ private struct FoldedText: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .environment(\.locale, language.map { Locale(identifier: $0) } ?? .current)
+                // The label and the identifier belong to the text alone, not to the measuring views behind it.
+                .accessibilityLabel(String(localized: "Transcription : \(text)"))
+                .accessibilityIdentifier("voiceTranscript")
                 .background(
                     GeometryReader { Color.clear.preference(key: Heights.self, value: ["shown": $0.size.height]) }
                 )
@@ -444,8 +447,6 @@ private struct FoldedText: View {
                     full = heights["full"] ?? full
                     shown = heights["shown"] ?? shown
                 }
-                .accessibilityLabel(String(localized: "Transcription : \(text)"))
-                .accessibilityIdentifier("voiceTranscript")
             if open || full > shown + 1 {
                 Button { withAnimation(.easeInOut(duration: 0.15)) { open.toggle() } } label: {
                     Text(open ? "Réduire" : "Afficher tout").plimailFont(13, weight: .medium).foregroundStyle(Color.info)

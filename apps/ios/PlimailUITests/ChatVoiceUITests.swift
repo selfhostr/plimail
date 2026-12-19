@@ -51,6 +51,22 @@ final class ChatVoiceUITests: XCTestCase {
 
     private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement { app.descendants(matching: .any)[id] }
 
+    /// The transcription texts of the thread (their label is « Transcription : … »).
+    @MainActor
+    private func transcripts(_ app: XCUIApplication) -> [String] {
+        app.staticTexts.matching(identifier: "voiceTranscript").allElementsBoundByIndex.map { $0.label }
+    }
+
+    @MainActor
+    private func waitForTranscript(_ app: XCUIApplication, containing text: String, timeout: TimeInterval = 20) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if transcripts(app).contains(where: { $0.contains(text) }) { return true }
+            usleep(300_000)
+        }
+        return false
+    }
+
     /// Records two seconds with the fake recorder and lands on the take.
     @MainActor
     private func record(_ app: XCUIApplication, seconds: UInt32 = 2) {
@@ -63,6 +79,7 @@ final class ChatVoiceUITests: XCTestCase {
 
     @MainActor
     func testRecordListenAndSend() throws {
+        XCTAssertTrue(MockServerControl.setVoice("hold"))
         let app = launchSignedIn(extra: ["-appearance", "light"])
         openGeneral(app)
         XCTAssertTrue(app.buttons["chatMicButton"].exists, "the microphone takes the send button's place")
@@ -81,7 +98,9 @@ final class ChatVoiceUITests: XCTestCase {
         tapWhenReady(app.buttons["voiceSend"])
         XCTAssertTrue(app.staticTexts["voiceTranscribing"].waitForExistence(timeout: 15), "« Transcription… » under the sent note")
         screenshot("voice-pending-light")
-        XCTAssertTrue(app.staticTexts["Je confirme pour jeudi, à tout à l'heure."].waitForExistence(timeout: 20), "the voice frame brings the text")
+        XCTAssertTrue(MockServerControl.resolveVoice())
+        XCTAssertTrue(waitForTranscript(app, containing: "Je confirme pour jeudi"), "the voice frame brings the text")
+        XCTAssertFalse(app.staticTexts["voiceTranscribing"].exists)
         XCTAssertFalse(app.buttons["voiceSummarize"].exists, "a short note is not summarised")
         let uploads = MockServerControl.voiceUploads()
         XCTAssertEqual(uploads.count, 1)
@@ -193,7 +212,7 @@ final class ChatVoiceUITests: XCTestCase {
         XCTAssertTrue(app.buttons["voiceReviewPlay"].waitForExistence(timeout: 15), "the take is there after the interruption")
         XCTAssertTrue(app.staticTexts["voiceNotice"].exists, "and the user is told")
         tapWhenReady(app.buttons["voiceSend"])
-        XCTAssertTrue(app.staticTexts["Je confirme pour jeudi, à tout à l'heure."].waitForExistence(timeout: 20))
+        XCTAssertTrue(waitForTranscript(app, containing: "Je confirme pour jeudi"))
         XCTAssertEqual(MockServerControl.voiceUploads().count, 1)
     }
 
@@ -219,5 +238,50 @@ final class ChatVoiceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["La réunion est à 14 h."].waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["chatMicButton"].exists, "no microphone")
         XCTAssertTrue(app.buttons["chatSendButton"].exists, "the send button is as before")
+    }
+
+    /// The captures of the review, light and dark: the player, the folded text and its summary, the recorder, the take,
+    /// the pending transcription and the refused microphone.
+    @MainActor
+    func testCapturesInBothThemes() throws {
+        for theme in ["light", "dark"] {
+            XCTAssertTrue(MockServerControl.reset())
+            XCTAssertTrue(MockServerControl.seedVoiceNotes())
+            XCTAssertTrue(MockServerControl.setVoice("hold"))
+            var app = launchSignedIn(extra: ["-appearance", theme])
+            openGeneral(app)
+            XCTAssertTrue(app.buttons["voiceSummarize"].waitForExistence(timeout: 20))
+            screenshot("voice-transcript-\(theme)")
+            tapWhenReady(app.buttons["voiceSummarize"])
+            XCTAssertTrue(element(app, "voiceSummary").waitForExistence(timeout: 15))
+            screenshot("voice-summary-\(theme)")
+            tapWhenReady(app.buttons.matching(identifier: "voicePlay").element(boundBy: 0))
+            screenshot("voice-player-\(theme)")
+            app.terminate()
+
+            XCTAssertTrue(MockServerControl.reset())
+            XCTAssertTrue(MockServerControl.setVoice("hold"))
+            app = launchSignedIn(extra: ["-appearance", theme])
+            openGeneral(app)
+            tapWhenReady(app.buttons["chatMicButton"])
+            XCTAssertTrue(app.staticTexts["voiceTimer"].waitForExistence(timeout: 10))
+            sleep(3)
+            screenshot("voice-recording-\(theme)")
+            tapWhenReady(app.buttons["voiceStop"])
+            XCTAssertTrue(app.buttons["voiceReviewPlay"].waitForExistence(timeout: 10))
+            screenshot("voice-review-\(theme)")
+            tapWhenReady(app.buttons["voiceSend"])
+            XCTAssertTrue(app.staticTexts["voiceTranscribing"].waitForExistence(timeout: 15))
+            screenshot("voice-pending-\(theme)")
+            app.terminate()
+
+            XCTAssertTrue(MockServerControl.reset())
+            app = launchSignedIn(extra: ["-appearance", theme, "-voiceFakeDenied"])
+            openGeneral(app)
+            tapWhenReady(app.buttons["chatMicButton"])
+            XCTAssertTrue(app.staticTexts["voiceBlocked"].waitForExistence(timeout: 10))
+            screenshot("voice-denied-\(theme)")
+            app.terminate()
+        }
     }
 }

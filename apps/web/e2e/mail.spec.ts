@@ -51,9 +51,7 @@ async function openThread(page: Page) {
   await page.clock.setFixedTime(NOW);
   await page.goto(`/mail?m=${THREAD}`);
   const list = page.getByRole('region', { name: 'Liste des mails' });
-  await expect(
-    list.getByRole('link', { name: /^Mathieu, Re: shadow run G3, 09:52/ }),
-  ).toBeVisible();
+  await expect(list.getByRole('link', { name: /^Mathieu, Re: shadow run G3, 09:52/ })).toBeVisible();
   const body = page.frameLocator('iframe[title="Contenu du mail"]');
   await expect(body.getByText('On peut le lancer ce soir si tu valides de ton côté.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Noé Profil et réglages' })).toBeVisible();
@@ -169,8 +167,8 @@ test('the body frame is sandboxed without scripts, and forwards the list shortcu
     outer: el.clientHeight,
   }));
   expect(outer).toBeGreaterThanOrEqual(inner);
-  // j typed in the body moves the list cursor from the open conversation to the next row: a conversation is one row.
+  // j typed in the body moves the list cursor from the open mail to the next row (the thread's other mail, on its own row).
   await page.frameLocator('iframe[title="Contenu du mail"]').getByText('Salut,').click();
   await page.keyboard.press('j');
-  await expect(page.getByRole('link', { name: /^Banque Raiffeisen, Calendrier de l'Avent/ })).toBeFocused();
+  await expect(page.getByRole('link', { name: /^Mathieu, shadow run G3,/ })).toBeFocused();
 });

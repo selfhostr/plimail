@@ -792,8 +792,10 @@ function ThreadMessage(
       <span aria-hidden="true" className={s.foldedAvatar}>
         {initial(from)}
       </span>
-      <span className={s.foldedFrom}>{from}</span>
-      {together ? <FolderTag m={m} listFolder={props.listFolder} /> : null}
+      <span className={s.foldedWho}>
+        <span className={s.foldedFrom}>{from}</span>
+        {together ? <FolderTag m={m} listFolder={props.listFolder} /> : null}
+      </span>
       <span className={s.foldedSnippet}>{m.snippet ?? ''}</span>
       <span className={s.foldedEnd}>
         {m.has_attachments ? (

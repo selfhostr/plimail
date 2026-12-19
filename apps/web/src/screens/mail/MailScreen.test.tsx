@@ -84,7 +84,7 @@ describe('message list', () => {
     ).toBe('Pièces jointes');
     expect(rowOf(await link(bankRow)).querySelector('[data-clip]')).toBeNull();
     expect(within(list()).getAllByText("Aujourd'hui").length).toBeGreaterThan(0);
-    expect(within(list()).getByText('Plus anciens')).toBeTruthy();
+    expect(within(list()).getAllByText('Plus anciens').length).toBeGreaterThan(0);
     expect(within(list()).getByText('Distribution effectuée : colis de Digitec')).toBeTruthy();
     expect(within(list()).queryByText(/Votre envoi a été distribué/)).toBeNull();
     expect(rowOf(await link(bankRow)).hasAttribute('data-unread')).toBe(true);
@@ -118,7 +118,7 @@ describe('message list', () => {
     expect(row.querySelector('img')?.getAttribute('src')).toBe('/api/sender-favicons/raiffeisen.ch');
   });
 
-  it('lists one row per message when the conversations are kept apart, whatever the apps\' « Regrouper » says, and opens that message', async () => {
+  it("lists one row per message when the conversations are kept apart, whatever the apps' « Regrouper » says, and opens that message", async () => {
     const asked: URLSearchParams[] = [];
     server.events.on('request:start', ({ request }) => {
       const url = new URL(request.url);
@@ -226,11 +226,7 @@ describe('reading', () => {
     expect(frame.getAttribute('src')).toBe(`/api/mail/messages/${thread}/render?theme=dark`);
 
     await waitFor(() => expect(calls).toContain(`PATCH /api/mail/messages/${thread}/read`));
-    const row = rowOf(
-      await link(
-        /^Mathieu, Re: shadow run G3, 09:52, avec pièces jointes(, \w+)?$/,
-      ),
-    );
+    const row = rowOf(await link(/^Mathieu, Re: shadow run G3, 09:52, avec pièces jointes(, \w+)?$/));
     expect(row.hasAttribute('data-unread')).toBe(false);
     expect(row.hasAttribute('data-selected')).toBe(true);
     expect(within(row).getByRole('link').getAttribute('aria-current')).toBe('true');
@@ -480,7 +476,9 @@ describe('keyboard', () => {
     await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(threadRow));
     // The next mail of the thread (its own row now), then the bank.
     await user.keyboard('j');
-    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^Mathieu, shadow run G3,/));
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^Mathieu, shadow run G3,/),
+    );
     await user.keyboard('j');
     await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(bankRow));
     await user.keyboard('k');
@@ -493,7 +491,9 @@ describe('keyboard', () => {
     await waitFor(() => expect(calls).toContain(`PATCH /api/mail/messages/${thread}/star`));
 
     await user.keyboard('j');
-    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^Mathieu, shadow run G3,/));
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^Mathieu, shadow run G3,/),
+    );
     await user.keyboard('j');
     await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toMatch(bankRow));
     await user.keyboard('e');

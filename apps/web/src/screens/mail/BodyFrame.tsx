@@ -2,7 +2,7 @@
 // rendering"). No scripts, no forms; `allow-same-origin` only lets this side measure the height, open links
 // in a new tab and forward the list's shortcut keys.
 import { buildPath, buildQuery, route } from '@plimail/client';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { t } from '../../strings.ts';
 import { openMailto } from '../compose/mailto.ts';
 import s from './ReadingPane.module.css';
@@ -82,6 +82,7 @@ export function BodyFrame({
   theme,
   remoteImages = false,
   onReady,
+  placeholder,
   onLinkHover,
   onLinkOpen = openLink,
 }: {
@@ -90,6 +91,8 @@ export function BodyFrame({
   remoteImages?: boolean;
   /** The body has loaded and been measured (the print sheet waits for it). */
   onReady?: () => void;
+  /** Shown until the body has been measured: the frame is a second request and has no height before it. */
+  placeholder?: ReactNode;
   /** The link under the pointer or the focus, null when it leaves: its real domain is shown. */
   onLinkHover?: (link: LinkInfo | null) => void;
   /** A web or mail link was clicked; the default opens it in a new tab, cut from this page. */
@@ -97,6 +100,7 @@ export function BodyFrame({
 }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(0);
+  const [measured, setMeasured] = useState(false);
   // Clicks reach the body only once its listeners are on (a slow image can hold `load` back for seconds).
   const [armed, setArmed] = useState(false);
   const armedDoc = useRef<Document | null>(null);
@@ -118,6 +122,7 @@ export function BodyFrame({
       if (!root) return;
       const h = Math.max(root.getBoundingClientRect().height, doc.body?.scrollHeight ?? 0);
       setHeight(Math.ceil(h));
+      setMeasured(true);
     };
     measureRef.current = measure;
 
@@ -232,15 +237,18 @@ export function BodyFrame({
   };
 
   return (
-    <iframe
-      ref={ref}
-      className={s.frame}
-      title={t.messages.bodyFrame}
-      src={renderUrl(id, theme, remoteImages)}
-      sandbox={SANDBOX}
-      referrerPolicy="no-referrer"
-      style={armed ? { height } : { height, pointerEvents: 'none' }}
-      onLoad={onLoad}
-    />
+    <>
+      {measured ? null : placeholder}
+      <iframe
+        ref={ref}
+        className={s.frame}
+        title={t.messages.bodyFrame}
+        src={renderUrl(id, theme, remoteImages)}
+        sandbox={SANDBOX}
+        referrerPolicy="no-referrer"
+        style={armed ? { height } : { height, pointerEvents: 'none' }}
+        onLoad={onLoad}
+      />
+    </>
   );
 }

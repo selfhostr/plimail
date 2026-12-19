@@ -1042,6 +1042,9 @@ export class ConnectionManager {
       a.staleWarned = false;
       a.pollFailures = 0;
       this.cooldowns.clearLive(a.id);
+      // A poll that worked ends the persistent ladder an account may have failed on before it was moved to
+      // polling: that flag would otherwise keep clearError from ever clearing the failure.
+      this.resetReconnects(a, false);
       this.clearError(a);
     } catch (err) {
       if (gen !== a.generation) return;

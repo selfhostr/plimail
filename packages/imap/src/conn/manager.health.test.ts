@@ -202,6 +202,45 @@ describe('ConnectionManager health invariants', () => {
     await m.shutdown();
   });
 
+  it('an account that failed to reconnect and was then moved to polling clears once its polls succeed', async () => {
+    const control = { refuse: true };
+    const events: ConnEvent[] = [];
+    const log = {
+      error: () => {},
+      warn: () => {},
+      info: () => {},
+      debug: () => {},
+      child: () => log,
+    } as unknown as Logger;
+    const m = new ConnectionManager({
+      credentials: async () => creds,
+      createClient: (o) =>
+        new FakeImap(
+          o,
+          control.refuse ? new Error('connect ECONNREFUSED 93.184.216.10:993') : 'ok',
+        ) as unknown as ImapFlow,
+      lookup: async () => [{ address: '93.184.216.10', family: 4 }],
+      tick: async () => {},
+      maxPersistentPerHost: 1,
+      logger: log,
+    });
+    m.on((e) => events.push(e));
+    // 'z' holds the only persistent slot and cannot connect: the ladder ends in "keeps failing"
+    await m.start('z');
+    await vi.advanceTimersByTimeAsync(21 * MIN);
+    expect(m.health('z')).toMatchObject({ state: 'failed' });
+    expect(m.health('z').problem).toMatch(/reconnects keep failing/);
+
+    // an older account of the host takes the slot: 'z' now polls, and its polls work
+    control.refuse = false;
+    await m.start('a');
+    await vi.advanceTimersByTimeAsync(2 * MIN);
+    expect(m.health('z')).toMatchObject({ state: 'polling', lastError: null, problem: null });
+    const cleared = events.filter((e) => e.type === 'account_connected' && e.accountId === 'z');
+    expect(cleared.length).toBeGreaterThan(0);
+    await m.shutdown();
+  });
+
   it('an IDLE-capable connection that stops idling is reported polling once the check has seen it', async () => {
     const t = setup();
     await t.m.start('a1');

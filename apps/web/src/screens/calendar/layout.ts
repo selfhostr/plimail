@@ -24,9 +24,11 @@ export function allDaySpan(o: Occurrence): { first: Date; last: Date } {
   return { first, last: last.getTime() < first.getTime() ? first : last };
 }
 
-/** The timed occurrences of one day, cut at midnight and spread over lanes when they overlap. */
-export function daySegments(occurrences: Occurrence[], day: Date, zone: string): Segment[] {
-  const raw: { occurrence: Occurrence; start: number; end: number }[] = [];
+type Raw = { occurrence: Occurrence; start: number; end: number };
+
+/** The timed occurrences of one day, cut at midnight (no lanes yet). */
+function rawSegments(occurrences: Occurrence[], day: Date, zone: string): Raw[] {
+  const raw: Raw[] = [];
   for (const o of occurrences) {
     if (o.allDay) continue;
     const s = wall(new Date(o.start), zone);
@@ -41,8 +43,12 @@ export function daySegments(occurrences: Occurrence[], day: Date, zone: string):
     if (end <= start && !startsToday) continue;
     raw.push({ occurrence: o, start, end: Math.max(end, start + 15) });
   }
-  raw.sort((a, b) => a.start - b.start || b.end - a.end);
+  return raw;
+}
 
+/** Spreads segments that overlap over side-by-side lanes. */
+function layLanes(raw: Raw[]): Segment[] {
+  raw.sort((a, b) => a.start - b.start || b.end - a.end);
   const out: Segment[] = [];
   let group: Segment[] = [];
   let groupEnd = -1;
@@ -63,6 +69,35 @@ export function daySegments(occurrences: Occurrence[], day: Date, zone: string):
   }
   close();
   return out;
+}
+
+/** The timed occurrences of one day, cut at midnight and spread over lanes when they overlap. */
+export function daySegments(occurrences: Occurrence[], day: Date, zone: string): Segment[] {
+  return layLanes(rawSegments(occurrences, day, zone));
+}
+
+/** The minutes of the day a grid shows, `from` included, `to` excluded. */
+export type Hours = { from: number; to: number };
+
+/**
+ * One day's timed occurrences against the hours on show: those that touch them (the ones that cross an edge
+ * keep their real minutes and are cut by the grid), spread over lanes among themselves, and the ones that lie
+ * wholly before or after, for the strips above and below the grid.
+ */
+export function daySegmentsIn(
+  occurrences: Occurrence[],
+  day: Date,
+  zone: string,
+  hours: Hours,
+): { inside: Segment[]; before: Segment[]; after: Segment[] } {
+  const raw = rawSegments(occurrences, day, zone);
+  const before = raw.filter((r) => r.end <= hours.from);
+  const after = raw.filter((r) => r.start >= hours.to && r.end > hours.from);
+  const rest = raw.filter((r) => !before.includes(r) && !after.includes(r));
+  const alone = (list: Raw[]): Segment[] => list.map((r) => ({ ...r, lane: 0, lanes: 1 }));
+  before.sort((a, b) => a.start - b.start);
+  after.sort((a, b) => a.start - b.start);
+  return { inside: layLanes(rest), before: alone(before), after: alone(after) };
 }
 
 /** The range to ask the API for: `days` whole days from `first` at 00:00, in `zone`. */

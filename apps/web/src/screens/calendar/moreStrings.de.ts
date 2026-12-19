@@ -6,6 +6,21 @@ export const tc: Shape<typeof fc> = {
   listEmpty: 'Keine anstehenden Termine.',
   listLabel: 'Anstehende Termine',
   listMore: 'Weiter in die Zukunft anzeigen',
+  listFrom: (day: string) => `Ab ${day}`,
+  freeDay: 'Freier Tag',
+  freeDays: (n: number) => `${n} freie Tage`,
+  weekFree: (n: number) => (n === 0 ? 'Kein freier Tag' : n === 1 ? '1 freier Tag' : `${n} freie Tage`),
+  tomorrow: 'morgen',
+  soon: (minutes: number) => {
+    if (minutes < 60) return `In ${minutes} Min.`;
+    const m = minutes % 60;
+    return `In ${Math.floor(minutes / 60)} Std.${m ? ` ${String(m).padStart(2, '0')}` : ''}`;
+  },
+  before: (time: string) => `Vor ${time}`,
+  after: (time: string) => `Nach ${time}`,
+  wholeDay: 'ganztägig',
+  toAnswer: 'Antwort ausstehend',
+  dayLoad: (day: string, n: number) => `${day}, ${n === 0 ? 'frei' : n === 1 ? '1 Termin' : `${n} Termine`}`,
   print: 'Drucken',
   originalTime: (when: string, zone: string) => `Ursprüngliche Zeit: ${when} (${zone})`,
   shortcuts: 'Tastenkürzel: t heute, j nächster, k vorheriger, d Tag, w Woche, m Monat, l Liste',

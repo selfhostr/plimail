@@ -1,4 +1,5 @@
 import { useRouterState } from '@tanstack/react-router';
+import { weeksFrom } from './agendaViews.ts';
 import { addDays, addMonths, isoDay, parseIsoDay, startOfMonth, startOfWeek, wall } from './zone.ts';
 
 /**
@@ -79,4 +80,14 @@ export function stepAnchor(view: View, anchor: Date, n: number): Date {
   if (view === 'list') return addDays(anchor, LIST_DAYS * n);
   if (view === 'week') return addDays(anchor, 7 * n);
   return addMonths(startOfMonth(anchor), n);
+}
+
+/**
+ * The days to read from the server for a view. The day view reads its whole week (the bars above it count each
+ * day's load), the list the whole weeks from the one that holds the anchor (each week has its own bars).
+ */
+export function fetchDays(view: View, anchor: Date, firstDay = 1): { first: Date; count: number } {
+  if (view === 'day') return { first: startOfWeek(anchor, firstDay), count: 7 };
+  if (view === 'list') return weeksFrom(anchor, LIST_DAYS, firstDay);
+  return viewDays(view, anchor, firstDay);
 }

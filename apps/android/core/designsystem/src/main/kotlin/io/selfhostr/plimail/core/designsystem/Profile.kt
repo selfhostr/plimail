@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -31,15 +32,21 @@ class ProfileEntry(
 /** Null (previews, a screen outside the app) draws no button. */
 val LocalProfileEntry = staticCompositionLocalOf<ProfileEntry?> { null }
 
-/** The 48 dp touch target of the header's profile button, its avatar 30 dp wide. */
+/** Whether the avatar being drawn may show the user's chat photo: only the Messagerie tab says so, every other place draws the initial. */
+val LocalChatPhoto = staticCompositionLocalOf { false }
+
+/**
+ * The 48 dp touch target of the header's profile button, its avatar 30 dp wide. The chat photo shows only when
+ * [chatPhoto] is set, which only the Messagerie tab does.
+ */
 @Composable
-fun ProfileButton(modifier: Modifier = Modifier) {
+fun ProfileButton(modifier: Modifier = Modifier, chatPhoto: Boolean = false) {
     val entry = LocalProfileEntry.current ?: return
     Box(
         modifier.size(Size.touch).clickable(role = Role.Button, onClickLabel = entry.label, onClick = entry.onOpen)
             .semantics { contentDescription = entry.label }.testTag("profileButton"),
         contentAlignment = Alignment.Center,
-    ) { entry.avatar(PROFILE_AVATAR) }
+    ) { CompositionLocalProvider(LocalChatPhoto provides chatPhoto) { entry.avatar(PROFILE_AVATAR) } }
 }
 
 private const val PROFILE_AVATAR = 30

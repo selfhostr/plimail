@@ -119,7 +119,11 @@ fun PlimailNavHost(
         if (signedIn) profile.refresh()
         onPauseOrDispose {}
     }
-    val profileEntry = rememberProfileEntry(profile) { navController.navigate(ProfileDestination) { launchSingleTop = true } }
+    val profileEntry = rememberProfileEntry(profile) {
+        // The sheet follows the tab it opens from: the chat photo shows (and can change) only from Messagerie.
+        val fromChat = navController.currentDestination?.hierarchy?.any { it.hasRoute(ChatGraph::class) } == true
+        navController.navigate(ProfileDestination(chatPhoto = fromChat)) { launchSingleTop = true }
+    }
     val onTab: (MainTab) -> Unit = { tab ->
         chrome.scrolledDown = false
         val target: Any? = when (tab) {

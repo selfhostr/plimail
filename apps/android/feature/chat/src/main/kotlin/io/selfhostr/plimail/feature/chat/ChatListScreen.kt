@@ -266,7 +266,7 @@ private fun ListHeader(state: ChatListUiState, actions: ChatListActions) {
     Column(Modifier.statusBarsPadding().background(colors.canvas).padding(top = Space.s2, bottom = Space.s4)) {
         val hasProfile = LocalProfileEntry.current != null
         Row(Modifier.padding(start = if (hasProfile) Space.s2 else Space.s8, end = Space.s2), verticalAlignment = Alignment.CenterVertically) {
-            ProfileButton()
+            ProfileButton(chatPhoto = true)
             Text(
                 stringResource(R.string.chat_title),
                 modifier = Modifier.weight(1f).heightIn(min = Size.touch).wrapContentHeight(Alignment.CenterVertically).semantics { heading() },

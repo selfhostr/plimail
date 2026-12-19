@@ -73,6 +73,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.core.designsystem.MenuAction
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
+import io.selfhostr.plimail.core.designsystem.LocalChatPhoto
 import io.selfhostr.plimail.core.designsystem.ProfileEntry
 import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.Space
@@ -120,13 +121,14 @@ fun rememberProfileEntry(viewModel: MyProfileViewModel, onOpen: () -> Unit): Pro
 }
 
 @Composable
-internal fun MyAvatar(state: MyProfileState, size: Int) {
+internal fun MyAvatar(state: MyProfileState, size: Int, photo: Boolean = LocalChatPhoto.current) {
     ChatAvatar(
         state.initial,
         size = size,
         // Until the name is known there is no initial to show.
         glyph = if (state.name.isEmpty()) Symbols.Person else null,
-        photoPath = state.mine.photo,
+        // The chat's photo stays in the chat: another tab draws the initial.
+        photoPath = state.mine.photo.takeIf { photo },
         status = if (state.chatOn) state.mine.effective else null,
     )
 }
@@ -138,6 +140,7 @@ internal fun ProfileRoute(
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenContacts: () -> Unit,
+    chatPhoto: Boolean = true,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LifecycleResumeEffect(Unit) {
@@ -162,6 +165,7 @@ internal fun ProfileRoute(
                 override fun openSettings() = onOpenSettings()
                 override fun openContacts() = onOpenContacts()
             },
+            chatPhoto,
         )
     }
 }
@@ -171,7 +175,7 @@ internal fun ProfileRoute(
  * the user has a chat, their status; under it Réglages, Contacts and the version of the app.
  */
 @Composable
-internal fun ProfileScreen(state: MyProfileState, versionName: String, actions: ProfileActions) {
+internal fun ProfileScreen(state: MyProfileState, versionName: String, actions: ProfileActions, chatPhoto: Boolean = true) {
     val colors = PlimailTheme.colors
     Column(Modifier.fillMaxSize().background(colors.canvas).statusBarsPadding().testTag("profileScreen")) {
         Row(Modifier.padding(start = Space.s2, end = Space.s2, top = Space.s2, bottom = Space.s4), verticalAlignment = Alignment.CenterVertically) {
@@ -190,7 +194,7 @@ internal fun ProfileScreen(state: MyProfileState, versionName: String, actions: 
             )
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = Space.s8)) {
-            ProfileCard(state, actions)
+            ProfileCard(state, actions, chatPhoto)
             Column(Modifier.padding(horizontal = Space.s8).padding(top = Space.s8).clip(RoundedCornerShape(20.dp)).background(colors.surfaceRaised)) {
                 LinkRow(Symbols.Settings, stringResource(R.string.profile_settings), "profileSettings", actions::openSettings)
                 RowDivider(Modifier.padding(start = 56.dp))
@@ -226,14 +230,14 @@ private fun LinkRow(icon: ImageVector, label: String, tag: String, onClick: () -
  * [ProfileExtraLines], then the status and the do-not-disturb switch of the chat.
  */
 @Composable
-private fun ProfileCard(state: MyProfileState, actions: ProfileActions) {
+private fun ProfileCard(state: MyProfileState, actions: ProfileActions, chatPhoto: Boolean) {
     val colors = PlimailTheme.colors
     val mine = state.mine
     Column(
         Modifier.padding(horizontal = Space.s8).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.surfaceRaised).padding(vertical = Space.s8),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        PhotoPicker(state, actions)
+        PhotoPicker(state, actions, chatPhoto)
         Box(Modifier.size(Space.s6))
         NameField(state, actions)
         ProfileExtraLines(state.extras)
@@ -515,20 +519,22 @@ private fun EndChoice.toExpiry(): StatusExpiry = when (this) {
 
 /** The large photo: a tap offers to change it or, when there is one, remove it. The chat holds it, so no chat, no tap. */
 @Composable
-private fun PhotoPicker(state: MyProfileState, actions: ProfileActions) {
+private fun PhotoPicker(state: MyProfileState, actions: ProfileActions, chatPhoto: Boolean) {
     val colors = PlimailTheme.colors
     val mine = state.mine
     var menu by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) actions.setPhoto(uri.toString()) }
     val pick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     val label = stringResource(R.string.profile_photo_edit)
-    val canEdit = state.chatOn && !mine.busy
+    // Opened from another tab than Messagerie: the initial, and no action on the photo.
+    val canChange = state.chatOn && chatPhoto
+    val canEdit = canChange && !mine.busy
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(contentAlignment = Alignment.Center) {
             Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
-                MyAvatar(state, 104)
+                MyAvatar(state, 104, photo = chatPhoto)
                 // The tap is a round layer over the avatar, so the clip does not cut the dot of the status.
-                if (state.chatOn) {
+                if (canChange) {
                     Box(
                         Modifier.matchParentSize().clip(CircleShape).clickable(enabled = canEdit, role = Role.Button, onClickLabel = label) { menu = true }
                             .semantics { contentDescription = label }.testTag("profilePhoto"),
@@ -547,7 +553,7 @@ private fun PhotoPicker(state: MyProfileState, actions: ProfileActions) {
                 ),
             )
         }
-        if (state.chatOn) {
+        if (canChange) {
             Box(
                 Modifier.heightIn(min = Size.touch).clickable(enabled = canEdit, role = Role.Button) { menu = true }.padding(horizontal = Space.s8),
                 contentAlignment = Alignment.Center,

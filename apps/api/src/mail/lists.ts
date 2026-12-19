@@ -518,8 +518,9 @@ const IN_SENT = sql`EXISTS (SELECT 1 FROM folders sf WHERE sf.account_id = m.acc
  * The mails of the page's threads, flat and in thread order, newest first inside a thread: the thread's mails
  * that pass `where` (role `folder`) and, as context, the user's own mails of its Sent folders (role `sent`),
  * which a group action never moves or deletes. One statement for the whole page, at most `CONVERSATION_MEMBER_CAP`
- * mails a thread. Copies of one email in one account count once, the listed copy first. Sent context is left out
- * when the list is filtered (unread, category): a filtered list says which mails match, not the whole exchange.
+ * mails a thread, the listed ones before the sent context: many sent replies never push a mail of the folder out.
+ * Copies of one email in one account count once, the listed copy first. Sent context is left out when the list is
+ * filtered (unread, category): a filtered list says which mails match, not the whole exchange.
  */
 async function conversationRows(
   db: Database,
@@ -534,7 +535,8 @@ async function conversationRows(
     !o.unreadOnly && !o.category ? sql`OR (${IN_SENT} AND NOT ${IS_DRAFT} AND ${NOT_PLACEHOLDER})` : sql``;
   const { rows } = await sql<Record<string, unknown>>`
     SELECT y.* FROM (
-      SELECT x.*, row_number() OVER (PARTITION BY x.thread_key ORDER BY x.date DESC NULLS LAST, x.id) AS rn,
+      SELECT x.*, row_number() OVER (PARTITION BY x.thread_key
+               ORDER BY x.listed DESC, x.date DESC NULLS LAST, x.id) AS rn,
              count(*) FILTER (WHERE x.listed) OVER (PARTITION BY x.thread_key)::int AS listed_n
       FROM (
         SELECT DISTINCT ON (m.account_id, m.thread_key, coalesce(m.message_id, m.id::text))
@@ -548,7 +550,7 @@ async function conversationRows(
       ) x
     ) y
     WHERE y.rn <= ${CONVERSATION_MEMBER_CAP}
-    ORDER BY y.thread_key, y.rn`.execute(db);
+    ORDER BY y.thread_key, y.date DESC NULLS LAST, y.id`.execute(db);
   const byThread = new Map<string, Record<string, unknown>[]>();
   for (const r of rows) {
     const list = byThread.get(String(r.thread_key)) ?? [];

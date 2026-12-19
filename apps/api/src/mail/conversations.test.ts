@@ -175,6 +175,19 @@ describe('conversation lists', () => {
     expect(of(r.messages, 'T1').some((m) => m.conversation.more)).toBe(false);
   });
 
+  it('never lets many sent replies push the mail of the folder out of its conversation', async () => {
+    const T = 'T8';
+    await mail({ thread: T, folder: 'Reports', min: 900 });
+    for (let i = 0; i < CONVERSATION_MEMBER_CAP + 5; i++)
+      await mail({ thread: T, folder: 'Sent', min: 899 - i });
+    const r = await list({ accountId: A1, folder: 'Reports' });
+    const t8 = of(r.messages, T);
+    expect(t8).toHaveLength(CONVERSATION_MEMBER_CAP);
+    expect(t8.filter((m) => m.conversation.role === 'folder')).toHaveLength(1);
+    // Still shown newest first, and nothing of the folder was cut.
+    expect(t8.at(-1)?.conversation).toMatchObject({ role: 'folder', more: false });
+  });
+
   it('lists the folder asked for, with the sent replies of its conversations', async () => {
     const r = await list({ accountId: A1, folder: 'Archive' });
     expect([...new Set(r.messages.map((m) => m.conversation.thread_id))].sort()).toEqual(['T1', 'T5']);

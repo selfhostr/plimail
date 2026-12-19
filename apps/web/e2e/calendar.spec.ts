@@ -1,48 +1,35 @@
-// The agenda (week view) against apps/web/e2e/mockups/Agenda.dc.html at 1440×900, with the mockup's week from fixtures.
-// What the app adds on purpose is masked out of both images (see MASK below); everything else, to 1 %.
+// The agenda's week view at 1440×900 with the mockup's week from fixtures: the hour grid, the strip of the
+// events after the working hours, the current-time line, and the cards inside the viewport.
 import { expect, test } from '@playwright/test';
-import { PNG } from 'pngjs';
-import { compare, maskOut, openMockup, type Rect } from './visual.ts';
 
-/** Largest share of differing pixels accepted between the app and the mockup. */
-const MAX_DIFF_RATIO = Number(process.env.CALENDAR_MAX_DIFF_RATIO ?? 0.01);
 const NOW = new Date('2026-12-01T14:20:00+01:00'); // Tuesday of the mockup's week, 14:20
 
-// Added after the mockup, on the user's request, and not drawn by it: the toolbar's Liste view, print and
-// search buttons, the colour and menu of each calendar in the left column, the events tinted with their
-// calendar's colour (the mockup draws them all grey), and the hours past 19:00 (the mockup stops there, the
-// app scrolls the whole day).
-const MASK: Rect[] = [
-  { x: 520, y: 0, width: 920, height: 56 },
-  { x: 0, y: 285, width: 261, height: 140 },
-  { x: 261, y: 800, width: 1179, height: 100 },
-];
-
-test('the week view matches the Agenda mockup', async ({ page }) => {
-  await openMockup(page, 'Agenda.dc.html');
-  const mockup = await page.screenshot();
-
+test('the week view lays the week out by hours', async ({ page }) => {
   await page.clock.setFixedTime(NOW);
   await page.goto('/calendar?week=2026-11-30');
   await page.evaluate(() => document.fonts.ready);
-  await expect(page.getByRole('button', { name: /Déjeuner Sophie/ })).toBeVisible();
+  const lunch = page.getByRole('button', { name: /Déjeuner Sophie/ });
+  await expect(lunch).toBeVisible();
   await expect(page.getByRole('img', { name: 'Maintenant, 14:20' })).toBeAttached();
-  const events = await page
-    .getByRole('region', { name: 'Semaine' })
-    .getByRole('button')
-    .evaluateAll((els) =>
-      els.map((el) => {
-        const r = el.getBoundingClientRect();
-        return { x: r.x, y: r.y, width: r.width, height: r.height };
-      }),
-    );
-  const app = await page.screenshot();
 
-  const masks = [...MASK, ...events];
-  const expected = PNG.sync.read(mockup);
-  const actual = PNG.sync.read(app);
-  maskOut(expected, masks);
-  maskOut(actual, masks);
-  const { ratio } = compare('calendar', PNG.sync.write(expected), PNG.sync.write(actual));
-  expect(ratio).toBeLessThanOrEqual(MAX_DIFF_RATIO);
+  const box = async (name: RegExp) =>
+    (await page.getByRole('button', { name }).first().boundingBox()) ?? null;
+  const review = await box(/Revue backend/);
+  const lunchBox = await lunch.boundingBox();
+  expect(review && lunchBox).toBeTruthy();
+  // Monday 09:00 and Tuesday 12:00: three hours apart, an hour a row of 60 px.
+  const monday = page.locator('[data-day="2026-11-30"]');
+  const tuesday = page.locator('[data-day="2026-12-01"]');
+  const [m, t] = [await monday.boundingBox(), await tuesday.boundingBox()];
+  expect(m && t).toBeTruthy();
+  expect((lunchBox?.y ?? 0) - (t?.y ?? 0)).toBeCloseTo(4 * 60 + 2, 0);
+  expect((review?.y ?? 0) - (m?.y ?? 0)).toBeCloseTo(60 + 2, 0);
+  // The weekend columns are narrower than a weekday's.
+  const sunday = await page.locator('[data-day="2026-12-06"]').boundingBox();
+  expect((sunday?.width ?? 0) / (t?.width ?? 1)).toBeCloseTo(0.64, 1);
+  // 18:00 on Friday is after the hours on show: a chip in the strip under the grid.
+  await expect(page.locator('[data-strip="after"]').getByRole('button', { name: /Sport/ })).toBeVisible();
+  const view = page.viewportSize();
+  const strip = await page.locator('[data-strip="after"]').boundingBox();
+  expect((strip?.y ?? 0) + (strip?.height ?? 0)).toBeLessThanOrEqual(view?.height ?? 900);
 });

@@ -23,6 +23,7 @@ const answers: [Parameters<typeof route>[0], unknown][] = [
   ['mail.getMessage', cx.message],
   ['mail.getBody', cx.messageBody],
   ['calendar.listEvents', { events: fx.mockupWeekEvents() }],
+  ['calendar.listEvents', { events: fx.mockupDecemberEvents() }],
   ['mail.listMessages', mail.threadedList(now, {})],
   ['mail.getThread', mail.thread(now, '<g3@selfhostr.test>')],
   ...[7001, 7002, 7003, 7101].flatMap((n): [Parameters<typeof route>[0], unknown][] => {

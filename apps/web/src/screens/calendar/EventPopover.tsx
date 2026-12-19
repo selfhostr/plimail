@@ -12,7 +12,7 @@ import type { Calendar } from '../../app/api.ts';
 import { t } from '../../strings.ts';
 import { useActions } from './actions.ts';
 import { usePointMenu } from './ContextMenu.tsx';
-import { DRAG_THRESHOLD, moveSpan, resizeSpan, snap } from './drag.ts';
+import { columnAt, DRAG_THRESHOLD, moveSpan, resizeSpan, snap } from './drag.ts';
 import { EventDetails } from './EventDetails.tsx';
 import { EventMenu } from './EventMenu.tsx';
 import s from './EventPopover.module.css';
@@ -36,9 +36,33 @@ type Props = {
    * the cells are in rows of seven, in the week's all-day strip in one row.
    */
   dayDrag?: { weekRows: boolean; isLast: boolean };
+  /** The minute of the day at the top of the grid the event is in (the grid may start later than midnight). */
+  origin?: number;
+  /** Marks of the card the stylesheet draws, as `data-` attributes (past, ask, shared…). */
+  flags?: Record<string, true | undefined>;
 };
 
-type DayDrag = { x: number; y: number; mode: 'move' | 'resize'; w: number; h: number; moved: boolean };
+/** The columns of the grid the event is in (the day heads carry `data-col`), as they are now; none outside one. */
+function gridColumns(from: HTMLElement | null): { left: number; right: number }[] {
+  const heads = from?.closest('[data-grid]')?.querySelectorAll('[data-col]');
+  const rects = [...(heads ?? [])].map((el) => el.getBoundingClientRect());
+  // A grid that has no layout (every head at the same place) tells nothing: the caller falls back.
+  return rects.length > 1 &&
+    rects.every((r, i) => r.width > 0 && r.left > (rects[i - 1]?.left ?? Number.NEGATIVE_INFINITY))
+    ? rects
+    : [];
+}
+
+type DayDrag = {
+  x: number;
+  y: number;
+  mode: 'move' | 'resize';
+  w: number;
+  h: number;
+  moved: boolean;
+  cols: { left: number; right: number }[];
+  from: number;
+};
 
 type Drag = {
   x: number;
@@ -46,9 +70,11 @@ type Drag = {
   mode: 'move' | 'resize';
   column: number;
   moved: boolean;
+  cols: { left: number; right: number }[];
+  from: number;
 };
 
-type Preview = { days: number; start: number; end: number; mode: 'move' | 'resize' };
+type Preview = { days: number; dx: number; start: number; end: number; mode: 'move' | 'resize' };
 
 /** An event of a grid that opens its details in a popover, and (in the day grid) follows the mouse. */
 export function EventPopover({
@@ -59,6 +85,8 @@ export function EventPopover({
   children,
   draggable = false,
   dayDrag,
+  origin = 0,
+  flags,
 }: Props) {
   const { zone, move, moveDays, claimOpen } = useActions();
   const o = segment.occurrence;
@@ -103,18 +131,27 @@ export function EventPopover({
 
   const previewOf = (d: Drag, e: PointerEvent): Preview => {
     const dy = e.clientY - d.y;
-    if (d.mode === 'resize') return { days: 0, ...resizeSpan(span, dy), mode: 'resize' };
-    const days = d.column > 0 ? Math.round((e.clientX - d.x) / d.column) : 0;
-    return { days, ...moveSpan(span, snap(dy)), mode: 'move' };
+    if (d.mode === 'resize') return { days: 0, dx: 0, ...resizeSpan(span, dy), mode: 'resize' };
+    // Over the real columns when the grid has them (the weekend is narrower), else in steps of the event's own.
+    const to = d.cols.length > 0 ? columnAt(d.cols, e.clientX) : d.from;
+    const days =
+      d.cols.length > 0 ? to - d.from : d.column > 0 ? Math.round((e.clientX - d.x) / d.column) : 0;
+    const dx = d.cols.length > 0 ? (d.cols[to]?.left ?? 0) - (d.cols[d.from]?.left ?? 0) : d.column * days;
+    return { days, dx, ...moveSpan(span, snap(dy)), mode: 'move' };
   };
 
   const dayOf = (d: DayDrag, e: PointerEvent) =>
-    daysOfDrag(e.clientX - d.x, e.clientY - d.y, d.w, d.h, dayDrag?.weekRows ?? false);
+    d.cols.length > 0
+      ? columnAt(d.cols, e.clientX) - d.from
+      : daysOfDrag(e.clientX - d.x, e.clientY - d.y, d.w, d.h, dayDrag?.weekRows ?? false);
 
   const onPointerDown = (e: PointerEvent<HTMLButtonElement>) => {
     if (canDayDrag && e.button === 0) {
       const cell = button.current?.parentElement?.getBoundingClientRect();
+      const cols = dayDrag?.weekRows ? [] : gridColumns(button.current);
       dayState.current = {
+        cols,
+        from: columnAt(cols, e.clientX),
         x: e.clientX,
         y: e.clientY,
         mode: (e.target as HTMLElement).dataset.resize === 'true' ? 'resize' : 'move',
@@ -127,7 +164,10 @@ export function EventPopover({
     }
     if (!canDrag || e.button !== 0) return;
     const resize = (e.target as HTMLElement).dataset.resize === 'true';
+    const cols = gridColumns(button.current);
     drag.current = {
+      cols,
+      from: columnAt(cols, e.clientX),
       x: e.clientX,
       y: e.clientY,
       mode: resize ? 'resize' : 'move',
@@ -201,8 +241,8 @@ export function EventPopover({
     shown.opacity = 0.85;
   }
   if (preview) {
-    const left = preview.mode === 'move' ? (drag.current?.column ?? 0) * preview.days : 0;
-    shown.top = preview.start + 2;
+    const left = preview.mode === 'move' ? preview.dx : 0;
+    shown.top = preview.start - origin + 2;
     shown.height = Math.max(preview.end - preview.start - 4, 18);
     shown.transform = left ? `translateX(${left}px)` : undefined;
   }
@@ -216,6 +256,7 @@ export function EventPopover({
         style={shown}
         title={originText(o, zone) ?? undefined}
         data-dragging={preview || dayPreview ? true : undefined}
+        {...Object.fromEntries(Object.entries(flags ?? {}).map(([k, v]) => [`data-${k}`, v]))}
         onClick={() => {
           if (!justDragged.current) setOpen(true);
         }}

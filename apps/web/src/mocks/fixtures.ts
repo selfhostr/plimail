@@ -246,6 +246,65 @@ export function mockupWeekEvents(): In<typeof Occurrence>[] {
   ];
 }
 
+/** The weeks of the week, day and list mockups (14 to 27 December 2026, Europe/Zurich). */
+export function mockupDecemberEvents(): In<typeof Occurrence>[] {
+  const zurich = (day: string, time: string) => new Date(`2026-${day}T${time}:00+01:00`);
+  const ev = (
+    n: number,
+    cal: number,
+    title: string,
+    day: string,
+    from: string,
+    to: string,
+    loc?: string,
+    ask = false,
+  ) => {
+    const o = occurrence(
+      100 + n,
+      cal,
+      title,
+      zurich(day, from),
+      (zurich(day, to).getTime() - zurich(day, from).getTime()) / 60_000,
+      loc ?? null,
+    );
+    return ask ? { ...o, myStatus: 'NEEDS-ACTION', organizerIsMe: false } : o;
+  };
+  const whole = (n: number, cal: number, title: string, first: string, last: string) => ({
+    ...occurrence(200 + n, cal, title, zurich(first, '00:00'), 60),
+    allDay: true,
+    start: `2026-${first}`,
+    end: `2026-${last}`,
+  });
+  return [
+    ev(1, 1, 'Point hebdo', '12-14', '09:00', '09:30', 'Visio'),
+    ev(2, 1, 'Appel fournisseur', '12-14', '11:00', '12:00', 'Visio'),
+    ev(3, 1, 'Comptabilité', '12-14', '14:00', '15:30'),
+    ev(4, 0, 'Dentiste', '12-15', '08:30', '09:15', 'Sierre'),
+    ev(5, 1, 'Atelier maquettes', '12-15', '10:00', '12:00', 'Salle 2'),
+    ev(6, 1, 'Facturation', '12-15', '14:00', '15:00'),
+    ev(7, 0, 'Cinéma', '12-15', '19:00', '21:00'),
+    ev(8, 1, 'Point produit', '12-16', '09:00', '09:30', 'Visio'),
+    ev(9, 1, 'Revue de la version', '12-16', '10:00', '11:00', 'Salle 2'),
+    ev(10, 0, 'Déjeuner avec Léa', '12-16', '12:00', '13:15', 'Café du Marché'),
+    ev(11, 1, 'Préparer la démo', '12-16', '14:30', '16:00'),
+    ev(12, 0, 'Sport', '12-16', '18:30', '19:30'),
+    ev(13, 1, 'Montage du stand', '12-17', '09:00', '10:00', 'Lausanne'),
+    ev(14, 1, 'Réunion client', '12-17', '14:00', '15:30', 'Salle 1', true),
+    ev(15, 0, 'Appel banque', '12-17', '14:30', '15:30'),
+    ev(16, 1, 'Démo client', '12-18', '10:00', '11:00', 'Visio'),
+    ev(17, 0, 'Train pour Sion', '12-18', '16:30', '17:30', 'Voie 4'),
+    ev(18, 2, 'Marché de Noël', '12-19', '15:00', '17:00', 'Sion'),
+    ev(19, 2, 'Repas de famille', '12-19', '19:30', '21:00'),
+    ev(20, 1, 'Point hebdo', '12-21', '09:00', '09:30', 'Visio'),
+    ev(21, 1, 'Bilan de l’année', '12-21', '13:30', '14:30', 'Salle 2'),
+    ev(22, 2, 'Courses de Noël', '12-22', '18:00', '19:00'),
+    ev(23, 2, 'Réveillon', '12-24', '19:00', '22:00', 'Sion'),
+    whole(1, 3, 'Salon à Lausanne', '12-17', '12-19'),
+    whole(2, 2, 'Anniversaire de Zoé', '12-19', '12-20'),
+    whole(3, 3, 'Noël', '12-25', '12-26'),
+  ];
+}
+
 /**
  * What `GET /api/auth/preferences` answers for the mockups: the dark theme (`selfhostr`), French, threads on,
  * and the effective values the API always adds (checked against the contract by fixtures.test.ts).

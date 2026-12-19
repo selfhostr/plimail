@@ -437,7 +437,9 @@ export const handlers = [
       .find((p) => p.type === 'hour')?.value;
     // The agenda asks for whole weeks from midnight, the sidebar for the next days from the current hour.
     if (Number(hour) !== 0) return HttpResponse.json({ events: fx.upcomingEvents(new Date()) });
-    const events = fx.mockupWeekEvents().filter((e) => new Date(e.start) < to && new Date(e.end) > from);
+    const events = [...fx.mockupWeekEvents(), ...fx.mockupDecemberEvents()].filter(
+      (e) => new Date(e.start) < to && new Date(e.end) > from,
+    );
     return HttpResponse.json({ events });
   }),
   http.get(`*${contractRoute('calendar.searchEvents').path}`, ({ request }) => {

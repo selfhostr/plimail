@@ -1,0 +1,78 @@
+.bars {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  align-items: end;
+  gap: var(--space-2);
+}
+
+.day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  min-width: 0;
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--c-ink-2);
+  font: var(--fw-medium) var(--fs-sm) var(--font-ui);
+  cursor: pointer;
+  outline: none;
+}
+
+.day:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+.day[data-current] {
+  color: var(--c-ink);
+  font-weight: var(--fw-bold);
+}
+
+.bars[data-variant="strip"] .day {
+  height: 62px;
+}
+
+.bars[data-variant="strip"] .day:hover {
+  background: var(--c-surface-2);
+}
+
+.bars[data-variant="strip"] .day[data-current] {
+  background: var(--c-surface-2);
+}
+
+.bars[data-variant="band"] .day {
+  padding: 0 var(--space-2);
+}
+
+.bar {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--c-ink) 28%, var(--c-canvas));
+}
+
+.bar[data-past] {
+  background: color-mix(in srgb, var(--c-ink) 13%, var(--c-canvas));
+}
+
+.day[data-current] .bar {
+  background: var(--c-primary);
+}
+
+.bar[data-free] {
+  border: 1.5px dashed var(--c-ink-3);
+  background: transparent;
+}
+
+.label {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;
+}

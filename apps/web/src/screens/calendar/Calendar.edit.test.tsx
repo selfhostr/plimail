@@ -78,7 +78,7 @@ describe('agenda, day and month views', () => {
     expect(await screen.findByRole('button', { name: /Dentiste/ })).toBeTruthy();
   });
 
-  it('asks for the whole day in the zone', async () => {
+  it('asks for the whole week of the day in the zone, for the bars above the hours', async () => {
     const seen: URLSearchParams[] = [];
     server.use(
       http.get(at('calendar.listEvents'), ({ request }) => {
@@ -87,9 +87,9 @@ describe('agenda, day and month views', () => {
       }),
     );
     await renderApp('/calendar?week=2026-12-02&view=day');
-    await waitFor(() => expect(seen.some((q) => q.get('from') === '2026-12-01T23:00:00.000Z')).toBe(true));
-    expect(seen.find((q) => q.get('from') === '2026-12-01T23:00:00.000Z')?.get('to')).toBe(
-      '2026-12-02T23:00:00.000Z',
+    await waitFor(() => expect(seen.some((q) => q.get('from') === '2026-11-29T23:00:00.000Z')).toBe(true));
+    expect(seen.find((q) => q.get('from') === '2026-11-29T23:00:00.000Z')?.get('to')).toBe(
+      '2026-12-06T23:00:00.000Z',
     );
   });
 
@@ -132,7 +132,7 @@ describe('agenda, creating an event', () => {
     await renderApp(week);
     await screen.findByRole('button', { name: /Dentiste/ });
     await user.pointer([
-      { keys: '[MouseLeft>]', target: dayColumn('2026-12-02'), coords: { clientY: 1025 } },
+      { keys: '[MouseLeft>]', target: dayColumn('2026-12-02'), coords: { clientY: 545 } },
       { keys: '[/MouseLeft]' },
     ]);
     const form = await screen.findByRole('dialog', { name: 'Nouvel événement' });
@@ -160,9 +160,9 @@ describe('agenda, creating an event', () => {
     await screen.findByRole('button', { name: /Dentiste/ });
     const column = dayColumn('2026-12-04');
     await user.pointer([
-      { keys: '[MouseLeft>]', target: column, coords: { clientY: 600 } },
-      { target: column, coords: { clientY: 720 } },
-      { keys: '[/MouseLeft]', target: column, coords: { clientY: 720 } },
+      { keys: '[MouseLeft>]', target: column, coords: { clientY: 120 } },
+      { target: column, coords: { clientY: 240 } },
+      { keys: '[/MouseLeft]', target: column, coords: { clientY: 240 } },
     ]);
     const form = await screen.findByRole('dialog', { name: 'Nouvel événement' });
     expect((within(form).getByLabelText('Heure de début') as HTMLInputElement).value).toBe('10:00');

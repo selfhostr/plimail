@@ -1,31 +1,43 @@
+.root {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
 .head {
   display: grid;
-  grid-template-columns: 56px repeat(var(--cols, 7), minmax(0, 1fr));
   border-bottom: 1px solid var(--c-line);
 }
 
 .dayHead {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-4) 0;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-4) var(--space-4) var(--space-4);
 }
 
 .dayName {
+  overflow: hidden;
   color: var(--c-ink-2);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-md);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .dayNumber {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: 32px;
+  min-width: 32px;
   height: 32px;
   border-radius: var(--radius-round);
   color: var(--c-ink);
-  font-size: var(--fs-lg);
+  font-size: var(--fs-xl);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--fw-semibold);
 }
 
@@ -36,57 +48,142 @@
 
 .allDay {
   display: grid;
-  grid-template-columns: 56px repeat(var(--cols, 7), minmax(0, 1fr));
+  padding: var(--space-2) 0;
   border-bottom: 1px solid var(--c-line);
 }
 
 .allDayLabel {
   padding: var(--space-2) var(--space-4) 0 0;
-  color: var(--c-ink-3);
+  color: var(--c-ink-2);
   font-size: var(--fs-xs);
+  line-height: 14px;
   text-align: right;
 }
 
-.allDayCell {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+.allDayArea {
+  display: grid;
+  grid-column: 2 / -1;
+  grid-auto-rows: 26px;
+  gap: var(--space-2) 0;
   min-width: 0;
-  padding: var(--space-2);
-  border-left: 1px solid var(--c-line);
 }
 
+/* The solid card of an event: its calendar's colour, darkened until white text reads on it (--card, set with
+   --cal by cardVars). Over: the colour washed into the page, the text in the theme's ink. An invitation not yet
+   answered: hatched in the colour, with a dashed edge. */
 .allDayEvent,
-.event {
+.event,
+.chip {
   box-sizing: border-box;
-  --cal: var(--c-ink-3);
-  border: 1px solid color-mix(in srgb, var(--cal) 45%, var(--c-surface));
-  border-radius: var(--radius-item);
-  background: color-mix(in srgb, var(--cal) 20%, var(--c-surface));
-  color: var(--c-ink);
+  --card: #5f646d;
+  border: 0;
+  background: var(--card);
+  color: #fff;
   font: var(--fw-regular) var(--fs-sm) var(--font-ui);
   text-align: left;
   cursor: pointer;
   outline: none;
 }
 
+.allDayEvent[data-past],
+.event[data-past],
+.chip[data-past] {
+  background: color-mix(in srgb, var(--cal, var(--card)) 16%, var(--c-canvas));
+  color: var(--c-ink);
+}
+
+.allDayEvent[data-ask],
+.event[data-ask],
+.chip[data-ask] {
+  border: 1.5px dashed var(--card);
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--cal, var(--card)) 16%, transparent) 0 6px,
+    var(--c-canvas) 6px 14px
+  );
+  color: var(--c-ink);
+}
+
 .allDayEvent {
-  padding: var(--space-2) var(--space-4);
+  position: relative;
+  min-width: 0;
+  margin: 0 var(--space-2);
+  padding: 0 var(--space-6);
   overflow: hidden;
+  border-radius: var(--radius-item);
   white-space: nowrap;
   text-overflow: ellipsis;
+  font-size: var(--fs-md);
   font-weight: var(--fw-semibold);
 }
 
-.allDayEvent[data-focus-visible],
-.event[data-focus-visible] {
+.allDayEvent[data-cut-start] {
+  margin-left: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.allDayEvent[data-cut-end] {
+  margin-right: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.allDayEvent:focus-visible,
+.event:focus-visible,
+.chip:focus-visible {
   outline: 2px solid var(--c-ink);
-  outline-offset: -2px;
+  outline-offset: 1px;
+}
+
+/* The events before or after the hours on show, one chip each, in the columns of their days. */
+.strip {
+  display: grid;
+  align-items: start;
+  min-height: 46px;
+  background: var(--c-surface);
+}
+
+.strip[data-strip="before"] {
+  border-bottom: 1px solid var(--c-line-strong);
+}
+
+.strip[data-strip="after"] {
+  border-top: 1px solid var(--c-line-strong);
+}
+
+.stripLabel {
+  padding: var(--space-4) var(--space-4) 0 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-xs);
+  line-height: 14px;
+  text-align: right;
+}
+
+.stripCell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2);
+}
+
+.chip {
+  height: 28px;
+  min-width: 0;
+  padding: 0 var(--space-4);
+  overflow: hidden;
+  border-radius: var(--radius-item);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .scroller {
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
+  padding-top: var(--space-6);
   overflow-y: auto;
   scrollbar-width: none;
 }
@@ -94,27 +191,42 @@
 .body {
   position: relative;
   display: grid;
-  grid-template-columns: 56px repeat(var(--cols, 7), minmax(0, 1fr));
 }
 
 .hours {
-  display: flex;
-  flex-direction: column;
+  position: relative;
 }
 
 .hour {
+  display: block;
   height: 60px;
   box-sizing: border-box;
-  padding: 0 var(--space-4) 0 0;
-  color: var(--c-ink-3);
+  padding: 0 var(--space-6) 0 0;
+  color: var(--c-ink-2);
   font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
   text-align: right;
   transform: translateY(-7px);
 }
 
+.nowPill {
+  position: absolute;
+  right: var(--space-2);
+  z-index: 2;
+  height: 20px;
+  box-sizing: border-box;
+  padding: 0 7px;
+  border-radius: 10px;
+  background: var(--c-warning);
+  color: var(--c-on-primary);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--fw-bold);
+  line-height: 20px;
+}
+
 .column {
   position: relative;
-  height: 1440px;
   border-left: 1px solid var(--c-line);
   background-image: repeating-linear-gradient(
     to bottom,
@@ -131,13 +243,13 @@
   position: absolute;
   right: 0;
   left: 0;
-  background: color-mix(in srgb, var(--c-ink) 5%, transparent);
+  background: color-mix(in srgb, var(--c-ink) 4%, transparent);
   pointer-events: none;
 }
 
 /* Saturday and Sunday: a stronger level of the same neutral, so a weekend reads at a glance. */
 .off[data-off="day"] {
-  background: color-mix(in srgb, var(--c-ink) 12%, transparent);
+  background: color-mix(in srgb, var(--c-ink) 8%, transparent);
 }
 
 .off[data-off="before"] {
@@ -151,51 +263,124 @@
 .event {
   position: absolute;
   display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-2) var(--space-4);
+  align-items: flex-start;
+  gap: var(--space-4);
+  padding: 6px var(--space-4);
   overflow: hidden;
+  border-radius: 9px;
+  container-type: size;
 }
 
-.eventTitle {
-  font-weight: var(--fw-semibold);
-}
-
-.eventTime {
-  color: var(--c-ink-soft);
-}
-
-.eventLocation {
+.eventMain {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--c-ink-soft);
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
 }
 
-.eventLocationText {
+.eventTitle,
+.eventTime,
+.eventPlace {
+  max-width: 100%;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
+.eventTitle {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  line-height: 17px;
+}
+
+.eventTime,
+.eventPlace {
+  display: none;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+}
+
+/* What fits: the title alone in a short card, the time from 40 px, the place from 56. */
+@container (min-height: 40px) {
+  .eventTime {
+    display: block;
+  }
+}
+
+@container (min-height: 56px) {
+  .eventPlace {
+    display: block;
+  }
+}
+
+.event[data-shared] .eventTitle {
+  white-space: normal;
+}
+
+/* The day: a card is a row, the title and its place on the left, the time on the right. */
+[data-single] .event {
+  align-items: center;
+  padding: 0 var(--space-8);
+  gap: var(--space-8);
+  border-radius: var(--radius-item);
+}
+
+[data-single] .eventTitle {
+  font-size: var(--fs-xl);
+  line-height: 20px;
+}
+
+[data-single] .eventTime {
+  display: none;
+}
+
+[data-single] .eventPlace {
+  font-size: var(--fs-md);
+  line-height: 17px;
+}
+
+@container (min-height: 40px) {
+  [data-single] .eventPlace {
+    display: block;
+  }
+}
+
+.eventRange {
+  flex-shrink: 0;
+  font-size: var(--fs-md);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+}
+
+.soon {
+  flex-shrink: 0;
+  padding: 3px 10px;
+  border-radius: 12px;
+  background: var(--c-surface-raised);
+  color: var(--c-ink);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
 .now {
   position: absolute;
   right: 0;
-  left: 56px;
+  left: 0;
+  z-index: 2;
   height: 0;
-  pointer-events: none;
-}
-
-.nowLine {
-  position: relative;
-  width: calc(100% / var(--cols, 7));
   border-top: 2px solid var(--c-warning);
+  pointer-events: none;
 }
 
 .nowDot {
   position: absolute;
   top: -6px;
-  left: -5px;
+  right: -1px;
   width: 10px;
   height: 10px;
   border-radius: var(--radius-round);
@@ -239,10 +424,6 @@
   left: 0;
   height: 8px;
   cursor: ns-resize;
-}
-
-.allDayEvent {
-  position: relative;
 }
 
 .resizeRight {

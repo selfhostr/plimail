@@ -40,7 +40,7 @@ for (const theme of ['dark', 'light'] as const) {
     // Targets of at least 32 px.
     for (const sel of [
       dialog.locator('label', { hasText: 'Clair' }),
-      dialog.getByRole('switch', { name: 'Regrouper en fils de discussion' }).locator('xpath=..'),
+      dialog.getByRole('switch', { name: 'Garder les conversations ensemble' }).locator('xpath=..'),
       dialog.getByRole('button', { name: 'Fermer les réglages' }),
     ]) {
       expect((await sel.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(22); // label 28, switch 22 drawn; the hit area is 32;
@@ -115,10 +115,11 @@ test('the search field filters the left column', async ({ page }) => {
   await expect(links.first()).toHaveText('Agenda et contacts');
 });
 
-test('fits a small window: at most 90% of the width and of the height', async ({ page }) => {
+test('fits a small window: 24 px of margin each side, at most 90% of the height', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 500 });
   await page.goto('/settings/general');
   const box = await page.getByRole('dialog', { name: 'Général' }).locator('xpath=..').boundingBox();
-  expect(box?.width).toBeLessThanOrEqual(720);
+  // e2478c4ff: a window narrower than 1100 px gives the settings all of it but a 24 px margin each side.
+  expect(box?.width).toBeLessThanOrEqual(800 - 48);
   expect(box?.height).toBeLessThanOrEqual(450);
 });

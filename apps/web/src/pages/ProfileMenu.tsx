@@ -3,7 +3,7 @@
 
 import { IconContacts, IconSettings } from '@plimail/ui';
 import { useNavigate } from '@tanstack/react-router';
-import { type ReactNode, useState } from 'react';
+import type { ReactNode } from 'react';
 import {
   Button,
   DialogTrigger,
@@ -37,6 +37,8 @@ export function ProfileMenu({
   avatar,
   panel,
   panelClass,
+  open,
+  onOpenChange: setOpen,
 }: {
   name: string;
   label: string;
@@ -48,8 +50,13 @@ export function ProfileMenu({
   /** The whole popover, in place of the plain menu: a user in an organisation has their profile in it (chat/ProfileMenuPanel.tsx). */
   panel?: (close: () => void) => ReactNode;
   panelClass?: string | undefined;
+  /**
+   * Whether the menu is open, kept by the caller when the menu is swapped for another while it is open (the
+   * plain menu stands in until the chat's loads: a click in between would otherwise lose its menu).
+   */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   const signOut = useSignOut();
   const go = (to: string) => void navigate({ to } as never);
@@ -90,7 +97,7 @@ export function ProfileMenu({
       </DialogTrigger>
     );
   return (
-    <MenuTrigger>
+    <MenuTrigger isOpen={open} onOpenChange={setOpen}>
       {trigger}
       <Popover placement="top start" className={p.popover}>
         <Menu

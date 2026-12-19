@@ -51,7 +51,13 @@ test('the reader, contacts and recipient chips draw round initials', async ({ pa
   await page.goto('/mail');
   await page.getByRole('link', { name: /^Banque Raiffeisen, Calendrier de l'Avent/ }).click();
   const reading = page.getByRole('region', { name: 'Lecture' });
-  const avatar = reading.locator('[class*="avatar"]').first();
+  await expect(reading.getByRole('heading', { name: "Calendrier de l'Avent", level: 2 })).toBeVisible();
+  // 4078ff08c: the open message draws no initial before the sender's name.
+  await expect(reading.locator('[class*="avatar"]')).toHaveCount(0);
+  // The mails of a conversation folded under it keep their round initial.
+  await page.getByRole('link', { name: /^Mathieu, Re: shadow run G3/ }).click();
+  const folded = reading.getByRole('region', { name: 'Autres mails de cette conversation' });
+  const avatar = folded.locator('[class*="foldedAvatar"]').first();
   await expect(avatar).toBeVisible();
   const r = await avatar.evaluate((el) => ({
     radius: getComputedStyle(el).borderTopLeftRadius,

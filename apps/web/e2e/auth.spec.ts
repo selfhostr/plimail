@@ -134,8 +134,9 @@ const screens: { name: string; session?: 'signedOut' | 'locked'; open: (page: Pa
     session: 'locked',
     open: async (page) => {
       await page.goto('/mail');
-      await expect(h1(page, 'Noé')).toBeVisible();
-      await expect(page.getByText('Session verrouillée')).toBeVisible();
+      // b13bfede2: the lock screen shows only its title and the PIN boxes, no longer the account name.
+      await expect(h1(page, 'Session verrouillée')).toBeVisible();
+      await expect(page.getByText('Noé')).toHaveCount(0);
     },
   },
 ];

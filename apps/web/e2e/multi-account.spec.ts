@@ -61,14 +61,20 @@ for (const theme of ['dark', 'light']) {
       await expect(list.getByRole('group', { name: 'Filtrer par compte' })).toHaveCount(0);
     });
 
-    test('reading says which account the mail came to', async ({ page }) => {
-      await open(page, '/mail', theme);
-      await page
-        .getByRole('region', { name: 'Liste des mails' })
-        .getByRole('link', { name: /^Mathieu, Re: shadow run G3, 09:52/ })
-        .click();
+    // a3ed5886c: the mailbox chip shows only when it tells something the recipient line does not.
+    test('reading says which account the mail came to, unless it went to that very address', async ({
+      page,
+    }) => {
       const pane = page.getByRole('region', { name: 'Lecture' });
+      // Sent to noe@selfhostr.test, the address of the selfhostr mailbox: the recipient line already says it.
+      await open(page, '/mail?m=00000000-0000-4000-8000-000000007001', theme);
+      await expect(pane.getByRole('heading', { name: 'Re: shadow run G3', level: 2 })).toBeVisible();
+      await expect(pane.locator('[data-account-tag]')).toHaveCount(0);
+      // A mail of the Perso mailbox that went to someone else: the chip names the mailbox.
+      await open(page, '/mail?m=00000000-0000-4000-8000-000000007802', theme);
+      await expect(pane.getByRole('heading', { name: 'Ma demande de carte', level: 2 })).toBeVisible();
       await expect(pane.locator('[data-account-tag]')).toBeVisible();
+      await expect(pane.locator('[data-account-tag]')).toHaveText('Perso');
       await capture(page, 'reading', theme);
       expect(await violations(page)).toEqual([]);
     });

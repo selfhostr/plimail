@@ -1,5 +1,5 @@
 import { cx, IconCalendar, IconMail, IconTasks, NavItem } from '@plimail/ui';
-import { Fragment, lazy, Suspense } from 'react';
+import { Fragment, lazy, Suspense, useState } from 'react';
 import { useMe } from '../app/api.ts';
 import { ProfileMenu } from '../pages/ProfileMenu.tsx';
 import { IconChat } from '../screens/chat/icons.tsx';
@@ -30,6 +30,9 @@ export function BottomBar({ app }: { app: AppId }) {
   const chatOn = useChatEnabled();
   const unread = useChatUnread();
   const user = me.data?.user;
+  // Kept here, above the swaps between the plain menu and the chat's: a click on the profile before the chat's
+  // menu has loaded opens the menu that stands in, and the one that follows must come up open too.
+  const [menuOpen, setMenuOpen] = useState(false);
   const name = user ? (user.displayName ?? user.username) : '';
   const profile = {
     name,
@@ -37,6 +40,8 @@ export function BottomBar({ app }: { app: AppId }) {
     className: cx(s.profile, (app === 'settings' || app === 'contacts') && s.active),
     avatarClass: s.avatar,
     nameClass: s.name,
+    open: menuOpen,
+    onOpenChange: setMenuOpen,
   };
   return (
     <div className={s.bar}>

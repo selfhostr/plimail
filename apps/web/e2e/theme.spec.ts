@@ -12,7 +12,6 @@ const screens = ['/mail', '/calendar', '/contacts', '/tasks', '/settings'];
 const appLink: Record<string, string> = {
   '/mail': 'Courrier',
   '/calendar': 'Agenda',
-  '/contacts': 'Contacts',
   '/tasks': 'Tâches',
 };
 
@@ -35,7 +34,8 @@ async function ready(page: Page) {
 
 /**
  * Picks `theme` in Réglages, as a user does (the server's preference wins over the cached one), then goes to
- * `path` through the app switcher: the mock server keeps the preference only while the page lives.
+ * `path` through the app switcher: the mock server keeps the preference only while the page lives. Contacts is
+ * not in the switcher since 60485a402: it opens from the profile menu.
  */
 async function openWithTheme(page: Page, path: string, theme: 'Clair' | 'Système') {
   await open(page, '/settings/general');
@@ -43,7 +43,10 @@ async function openWithTheme(page: Page, path: string, theme: 'Clair' | 'Systèm
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const link = appLink[path];
-  if (link)
+  if (path === '/contacts') {
+    await page.getByRole('button', { name: /^Noé ?Profil et réglages$/ }).click();
+    await page.getByRole('menuitem', { name: 'Contacts' }).click();
+  } else if (link)
     await page.getByRole('navigation', { name: 'Applications' }).getByRole('link', { name: link }).click();
   await ready(page);
 }

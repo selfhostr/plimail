@@ -113,10 +113,8 @@ final class ChatUITests: XCTestCase {
         XCTAssertEqual(title.frame.minX, agendaFrame.minX, accuracy: 1, "same left edge")
         XCTAssertEqual(title.frame.minY, agendaFrame.minY, accuracy: 1, "same vertical position")
         XCTAssertEqual(title.frame.height, agendaFrame.height, accuracy: 1, "same type size")
-        let compose = app.buttons["newDirectButton"]
-        XCTAssertTrue(compose.exists)
-        XCTAssertEqual(compose.frame.height, 44, accuracy: 1, "a 44 pt header button, as the Agenda's")
-        XCTAssertEqual(compose.frame.midY, title.frame.midY, accuracy: 2, "on the title's line")
+        XCTAssertTrue(app.buttons["newDirectButton"].exists, "the floating Nouveau message button, as Courrier's and the Agenda's")
+        XCTAssertFalse(app.buttons["newDirectButton"].frame.midY < title.frame.maxY, "and no creation button in the header")
         XCTAssertFalse(app.staticTexts["Lac"].exists, "the organisation's name is gone")
         screenshot("chat-h-liste")
     }

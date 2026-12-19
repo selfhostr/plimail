@@ -39,6 +39,8 @@
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Plimail lit les QR codes de connexion affichés par Plimail sur ordinateur.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Plimail utilise le micro pour enregistrer les notes vocales que vous envoyez dans la messagerie.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Plimail utilise Face ID pour se déverrouiller sans votre code PIN.</string>
 	<key>LSRequiresIPhoneOS</key>

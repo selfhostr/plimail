@@ -32,6 +32,21 @@ enum MockServerControl {
     /// Turns the server's GIF search on or off.
     static func setChatGifs(_ on: Bool) -> Bool { call("chat?gifs=\(on ? "on" : "off")") }
 
+    /// How the mock answers voice notes: `old` (a server before v2.2: no voice, no `voiceTranscription`), `off` (no
+    /// transcription service), `fail` (the provider fails), `aiquota` (a summary is refused), `hold` (stay pending), `on`.
+    static func setVoice(_ mode: String) -> Bool { call("chat?voice=\(mode)") }
+
+    /// Four notes of Camille in the salon: long and short transcriptions, a failed one, a pending one.
+    static func seedVoiceNotes() -> Bool { call("chat?seedVoice=1") }
+
+    /// Transcribes the notes still pending and tells the WebSocket.
+    static func resolveVoice() -> Bool { call("chat?resolve=1") }
+
+    /// What the mock received for voice notes: `durationMs`, `bytes`, the number of waveform `bars` and the sniffed `type`.
+    static func voiceUploads() -> [[String: Any]] {
+        get("chat")?["voiceUploads"] as? [[String: Any]] ?? []
+    }
+
     /// Gives Camille a custom status that ends in about 20 seconds (the app hides it itself at its end).
     static func giveCamilleAShortStatus() -> Bool { call("chat?status=camille:soon") }
 

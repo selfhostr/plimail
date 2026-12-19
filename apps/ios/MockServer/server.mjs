@@ -97,6 +97,26 @@ const mockGif = () => {
   const frames = [0, 1, 2, 3].map((k) => (x, y) => (Math.floor((x + k * 24) / 24) % 4 === 0 ? 4 : (k + Math.floor(y / 30)) % 4));
   return gif(160, 120, palette, frames, 10);
 };
+// ---- Voice notes (specs/api/chat-voice.md) ----
+// A short tone as a 16-bit mono WAV: what a seeded note plays (AVAudioPlayer reads it whatever the declared type).
+const mockVoice = (seconds = 3) => {
+  const rate = 8000, count = Math.round(rate * seconds), data = Buffer.alloc(count * 2);
+  for (let i = 0; i < count; i++) data.writeInt16LE(Math.round(6000 * Math.sin((2 * Math.PI * (300 + 40 * Math.sin(i / 2000)) * i) / rate)), i * 2);
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0); head.writeUInt32LE(36 + data.length, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22); head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate * 2, 28);
+  head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(data.length, 40);
+  return Buffer.concat([head, data]);
+};
+// The type of an uploaded voice note, read from its first bytes as the server does (WebM, MP4, Ogg, MP3); null otherwise.
+const voiceTypeOf = (d) =>
+  d.length > 11 && d.subarray(4, 8).toString('latin1') === 'ftyp' ? 'audio/mp4'
+  : d.length > 4 && d[0] === 0x1a && d[1] === 0x45 && d[2] === 0xdf && d[3] === 0xa3 ? 'audio/webm'
+  : d.length > 4 && d.subarray(0, 4).toString('latin1') === 'OggS' ? 'audio/ogg'
+  : d.length > 3 && (d.subarray(0, 3).toString('latin1') === 'ID3' || (d[0] === 0xff && (d[1] & 0xe0) === 0xe0)) ? 'audio/mpeg' : null;
+const SPEECH = 'Bonjour à tous, je voulais faire un point rapide sur la livraison de jeudi. Le transporteur a confirmé le créneau de la matinée, donc il faudra que quelqu\'un soit à l\'atelier dès huit heures pour ouvrir le portail. J\'ai aussi vérifié le stock de profilés : il en manque quarante mètres, je passe la commande ce soir pour une livraison vendredi.';
+const speechOf = (ms) => (ms >= 8000 ? SPEECH : 'Je confirme pour jeudi, à tout à l\'heure.');
+const wordsOf = (t) => t.split(/\s+/).filter(Boolean).length;
 
 // The team chat (specs/api/chat.md, chat-presence.md, chat-profile.md): the user `alex` (organisation admin, unless
 // `GET /__mock/chat?role=member`) is in the organisation "Lac" with Camille and Marc; `seq` counts the messages of the
@@ -145,12 +165,15 @@ function loadChat() {
     id: `f1000000-0000-4000-8000-${String(n).padStart(12, '0')}`, filename: name, contentType: type, size: data.length, ...chatSize(data, type), inline, data, conversationId, sent: true,
   });
   const files = [file(1, 'plan-salle-b.png', photo, 'image/png', general), file(2, 'bravo.gif', animation, 'image/gif', general)];
-  const expose = (f) => ({ id: f.id, filename: f.filename, contentType: f.contentType, size: f.size, width: f.width, height: f.height, inline: f.inline, url: `/api/chat/conversations/${f.conversationId}/attachments/${f.id}` });
+  // An older server (`/__mock/chat?voice=old`) knows no voice note: the file is an ordinary one.
+  const expose = (f) => ({ id: f.id, filename: f.filename, contentType: f.contentType, size: f.size, width: f.width, height: f.height, inline: f.inline, url: `/api/chat/conversations/${f.conversationId}/attachments/${f.id}`, ...(chat.voiceMode === 'old' ? {} : { voice: f.voice ?? null }) });
   chat = {
     org: { id: 'e1000000-0000-4000-8000-000000000001', name: 'Lac' },
     role: 'admin',
     people,
     seq: 7,
+    voiceMode: 'on',
+    voiceUploads: [],
     files,
     expose,
     photos: { [people[1].id]: { version: 1, data: mockAvatar() } },
@@ -213,6 +236,7 @@ const excerptOf = (m) => {
   if (line) return line.length > 140 ? `${line.slice(0, 139)}…` : line;
   const first = m.attachments[0];
   if (!first) return '';
+  if (first.voice) { const t = Math.round(first.voice.durationMs / 1000); return `🎤 ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}${m.attachments.length > 1 ? ` (+${m.attachments.length - 1})` : ''}`; }
   if (first.contentType === 'image/gif') return 'GIF';
   return `📎 ${first.filename}${m.attachments.length > 1 ? ` (+${m.attachments.length - 1})` : ''}`;
 };
@@ -247,6 +271,63 @@ const graphemes = (text) => [...new Intl.Segmenter('fr', { granularity: 'graphem
 // characters (bidi overrides, zero-width spaces) go.
 const chatClean = (text) => text.replace(/[\p{Cc}\p{Cf}]/gu, (c) => (/\s/.test(c) ? ' ' : '')).replace(/\s+/g, ' ').trim();
 const chatProfileOf = (p) => ({ userId: p.id, photoUrl: chatPhotoUrl(p), ...chatDetailsOf(p) });
+// The sockets that are open, to push `chat` frames to (`voice`: the transcription or the summary of a note changed).
+const liveSockets = new Set();
+const chatPush = (frame) => { for (const socket of liveSockets) socket.write(wsText(JSON.stringify(frame))); };
+const voiceFrame = (c, message, f) => ({ type: 'chat', kind: 'voice', conversationId: c.id, messageId: message.id, attachmentId: f.id, transcript: f.voice.transcript });
+// The transcription of a note just sent: `unavailable` at once without a service (`voice=off`), else `done` (or
+// `failed` with `voice=fail`) a second and a half later, announced on the WebSocket.
+function transcribeLater(c, message, f) {
+  const settle = (status) => {
+    const text = status === 'done' ? speechOf(f.voice.durationMs) : null;
+    f.voice.transcript = { status, text, language: text ? 'fr' : null, words: text ? wordsOf(text) : 0, summary: null };
+    chatPush(voiceFrame(c, message, f));
+  };
+  if (chat.voiceMode === 'off') { f.voice.transcript.status = 'unavailable'; return setTimeout(() => settle('unavailable'), 200); }
+  if (chat.voiceMode === 'hold') return;
+  setTimeout(() => settle(chat.voiceMode === 'fail' ? 'failed' : 'done'), 1500);
+}
+// `GET /__mock/chat?seedVoice=1`: notes of Camille in the salon, as the thread shows them by their transcription.
+function seedVoice() {
+  const general = chat.conversations[0];
+  const notes = [
+    { name: 'long', ms: 12000, status: 'done', text: speechOf(12000) },
+    { name: 'short', ms: 4000, status: 'done', text: speechOf(4000) },
+    { name: 'failed', ms: 6000, status: 'failed', text: null },
+    { name: 'pending', ms: 5000, status: 'pending', text: null },
+  ];
+  for (const note of notes) {
+    chat.seq += 1;
+    const n = chat.files.length + 1;
+    const data = mockVoice(3);
+    const f = {
+      id: `f1000000-0000-4000-8000-${String(n).padStart(12, '0')}`, filename: `Note ${note.name}.m4a`, contentType: 'audio/mp4', size: data.length,
+      width: null, height: null, inline: false, data, conversationId: general.id, sent: true,
+      voice: {
+        durationMs: note.ms, waveform: Array.from({ length: 48 }, (_, i) => Math.round(18 + 70 * Math.abs(Math.sin(i / 3 + note.ms)) * Math.abs(Math.cos(i / 7)))),
+        transcript: { status: note.status, text: note.text, language: note.text ? 'fr' : null, words: note.text ? wordsOf(note.text) : 0, summary: null },
+      },
+    };
+    chat.files.push(f);
+    const author = chat.people[1];
+    chat.messages.push({
+      id: `d1000000-0000-4000-8000-${String(chat.seq).padStart(12, '0')}`, seq: String(chat.seq), conversationId: general.id, authorId: author.id,
+      authorName: author.displayName, webhookId: null, webhook: false, text: '', card: null, mentions: [], createdAt: new Date(Date.now() - (10 - chat.seq % 10) * 1000).toISOString(),
+      attachments: [chat.expose(f)], reactions: [], gifs: [], editedAt: null, deletedAt: null,
+    });
+  }
+}
+// `GET /__mock/chat?resolve=1`: the notes still pending are transcribed, and the sockets are told.
+function resolveVoice() {
+  for (const m of chat.messages) for (const a of m.attachments) {
+    const f = chat.files.find((x) => x.id === a.id);
+    if (f?.voice?.transcript.status === 'pending') {
+      const text = speechOf(f.voice.durationMs);
+      f.voice.transcript = { status: 'done', text, language: 'fr', words: wordsOf(text), summary: null };
+      chatPush(voiceFrame(chat.conversations.find((c) => c.id === m.conversationId), m, f));
+    }
+  }
+}
 const chatEditable = (m, me) => (m.webhook ? 'chat_message_webhook' : m.authorId !== me.id ? 'chat_not_author' : null);
 
 function load() {
@@ -496,11 +577,15 @@ const mockServer = createServer(async (req, res) => {
     if (url.searchParams.get('org') === 'none') chat.org = null;
     if (url.searchParams.get('role')) chat.role = url.searchParams.get('role');
     if (url.searchParams.get('gifs')) chat.gifSearch = url.searchParams.get('gifs') === 'on';
+    // `voice=old` (a server before v2.2), `off` (no transcription service), `fail`, `aiquota`, `hold` (stays pending), `on`.
+    if (url.searchParams.get('voice')) chat.voiceMode = url.searchParams.get('voice');
+    if (url.searchParams.get('seedVoice')) seedVoice();
+    if (url.searchParams.get('resolve')) resolveVoice();
     // `?status=camille:soon` gives Camille a custom status that ends in 20 seconds (the app hides it itself then).
     if (url.searchParams.get('status') === 'camille:soon')
       chat.details[chat.people[1].id] = { ...chat.details[chat.people[1].id], customStatus: { text: 'Au téléphone', emoji: '☎️', expiresAt: new Date(Date.now() + 20000).toISOString() } };
     const mine = chat.details[chat.people[0].id] ?? {};
-    return send(res, 200, { org: chat.org, presenceStatus: chat.presenceSettings.status, customStatus: mine.customStatus ?? null, jobTitle: mine.jobTitle ?? null });
+    return send(res, 200, { voiceUploads: chat.voiceUploads, org: chat.org, presenceStatus: chat.presenceSettings.status, customStatus: mine.customStatus ?? null, jobTitle: mine.jobTitle ?? null });
   }
   // What the app told the WebSocket: `{ sockets, last, count, activity }` (every `activity` frame, oldest first).
   if (route === 'GET /__mock/ws-activity')
@@ -927,7 +1012,7 @@ const mockServer = createServer(async (req, res) => {
     if (route === 'GET /api/chat/me')
       return send(res, 200, {
         org: chat.org, role: chat.org ? chat.role : null, userId: me.id,
-        features: { gifs: chat.gifSearch, maxAttachmentBytes: 26214400 },
+        features: { gifs: chat.gifSearch, maxAttachmentBytes: 26214400, ...(chat.voiceMode === 'old' ? {} : { voiceTranscription: chat.voiceMode !== 'off' }) },
         calendarDnd: chat.presenceSettings.calendarDnd,
         unreadTotal: chat.org ? chatUnreadTotal() : 0,
       });
@@ -1099,6 +1184,22 @@ const mockServer = createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'image/gif' });
       return res.end(mockGif());
     }
+    // chat.summarizeVoice: computed once and kept for every member; the `voice` frame brings it to the others.
+    const summary = /^POST \/api\/chat\/conversations\/([^/]+)\/attachments\/([^/]+)\/summary$/.exec(route);
+    if (summary) {
+      const c = chat.conversations.find((x) => x.id === summary[1] && x.memberIds.includes(me.id));
+      const f = c && chat.files.find((x) => x.id === summary[2] && x.conversationId === c.id && x.sent && x.voice);
+      if (!f) return closed();
+      if (f.voice.transcript.summary) return send(res, 200, { summary: f.voice.transcript.summary, transcript: f.voice.transcript });
+      if (f.voice.transcript.status !== 'done') return send(res, 409, { error: 'No transcription', code: 'chat_voice_no_transcript' });
+      if (f.voice.transcript.words < 40) return send(res, 409, { error: 'Too short', code: 'chat_voice_too_short' });
+      if (chat.voiceMode === 'aiquota') return send(res, 429, { error: 'Quota', code: 'ai_quota' });
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      f.voice.transcript = { ...f.voice.transcript, summary: 'Livraison jeudi matin : quelqu\'un doit ouvrir l\'atelier dès 8 h. Il manque 40 m de profilés, commande passée ce soir pour vendredi.' };
+      const message = chat.messages.find((m) => m.attachments.some((a) => a.id === f.id));
+      if (message) chatPush(voiceFrame(c, message, f));
+      return send(res, 200, { summary: f.voice.transcript.summary, transcript: f.voice.transcript });
+    }
     const attachments = /^(POST|GET|DELETE) \/api\/chat\/conversations\/([^/]+)\/attachments(?:\/([^/]+))?$/.exec(route);
     if (attachments) {
       const c = chat.conversations.find((x) => x.id === attachments[2]);
@@ -1110,11 +1211,24 @@ const mockServer = createServer(async (req, res) => {
         let name = '';
         try { name = decodeURIComponent(String(req.headers['x-filename'] ?? '')); } catch { name = ''; }
         if (!name || name.length > 200 || /[\\/\u0000-\u001f\u007f]/.test(name)) return send(res, 400, { error: 'Invalid attachment filename' });
-        const type = chatTypeOf(data);
+        // A voice note (specs/api/chat-voice.md#upload): the headers, the size, then the type read from the bytes.
+        let voice = null;
+        if (chat.voiceMode !== 'old' && req.headers['x-voice-duration-ms'] !== undefined) {
+          const ms = String(req.headers['x-voice-duration-ms']);
+          const bars = String(req.headers['x-voice-waveform'] ?? '').split(',');
+          if (!/^\d{1,6}$/.test(ms) || Number(ms) < 1 || Number(ms) > 300000 || bars.length < 1 || bars.length > 64
+            || bars.some((b) => !/^\d{1,3}$/.test(b) || Number(b) > 100))
+            return send(res, 400, { error: 'Invalid voice headers', code: 'chat_voice_invalid' });
+          if (data.length > 8 * 1024 * 1024) return send(res, 413, { error: 'Voice note too large', code: 'chat_voice_too_large', maxBytes: 8 * 1024 * 1024 });
+          if (!voiceTypeOf(data)) return send(res, 415, { error: 'Unsupported audio type', code: 'chat_voice_type' });
+          voice = { durationMs: Number(ms), waveform: bars.map(Number), transcript: { status: 'pending', text: null, language: null, words: 0, summary: null } };
+          chat.voiceUploads.push({ durationMs: voice.durationMs, bytes: data.length, bars: bars.length, type: voiceTypeOf(data) });
+        }
+        const type = voice ? null : chatTypeOf(data);
         const n = chat.files.length + 1;
         const f = {
-          id: `f1000000-0000-4000-8000-${String(n).padStart(12, '0')}`, filename: name, contentType: type ?? (req.headers['content-type'] || 'application/octet-stream'),
-          size: data.length, ...(type ? chatSize(data, type) : { width: null, height: null }), inline: Boolean(type), data, conversationId: c.id, sent: false,
+          id: `f1000000-0000-4000-8000-${String(n).padStart(12, '0')}`, filename: name, contentType: voice ? voiceTypeOf(data) : type ?? (req.headers['content-type'] || 'application/octet-stream'),
+          size: data.length, ...(type ? chatSize(data, type) : { width: null, height: null }), inline: Boolean(type), data, conversationId: c.id, sent: false, voice,
         };
         chat.files.push(f);
         return send(res, 201, { attachment: chat.expose(f) });
@@ -1196,6 +1310,7 @@ const mockServer = createServer(async (req, res) => {
         };
         chat.messages.push(message);
         c.lastReadSeq = message.seq;
+        for (const f of sent) if (f.voice) transcribeLater(c, message, f);
         return send(res, 201, { message });
       }
       const before = url.searchParams.get('before');
@@ -1319,6 +1434,7 @@ mockServer.on('upgrade', (req, socket) => {
   const accept = createHash('sha1').update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
   socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
   chat.ws.sockets += 1;
+  liveSockets.add(socket);
   socket.write(wsText('{"type":"connected"}'));
   let buffer = Buffer.alloc(0);
   socket.on('data', (chunk) => {
@@ -1350,6 +1466,7 @@ mockServer.on('upgrade', (req, socket) => {
   });
   let counted = true;
   const gone = () => {
+    liveSockets.delete(socket);
     if (counted) chat.ws.sockets = Math.max(0, chat.ws.sockets - 1);
     counted = false;
   };

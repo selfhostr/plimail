@@ -290,6 +290,7 @@ struct ChatThreadView: View {
     @State private var managing = false
     @State private var reactionNames: ChatReaction?
     @Environment(\.dismiss) private var leave
+    @Environment(\.scenePhase) private var scenePhase
     @State private var viewing: ViewedImage?
     @State private var openedFile: OpenedFile?
     @State private var pickingGif = false
@@ -297,6 +298,8 @@ struct ChatThreadView: View {
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var pickingFile = false
     @State private var takingPhoto = false
+    /// The voice recorder, while one is open: it takes the place of the composer's field.
+    @State private var recorder: VoiceRecorderModel?
     @FocusState private var focused: Bool
 
     struct ViewedImage: Identifiable {
@@ -348,6 +351,8 @@ struct ChatThreadView: View {
                             row: row, showsName: conversation?.kind == .team,
                             openImage: { viewing = ViewedImage(path: $0, title: $1) },
                             openFile: { attachment in Task { await open(attachment) } },
+                            voiceTranscription: chat.features.voiceTranscription,
+                            summarize: { attachment in try await chat.summarize(attachment, of: row.message) },
                             react: { emoji in Task { await react(emoji, on: row.message) } },
                             showActions: { if !row.message.isDeleted { actions = row.message } },
                             showNames: { reactionNames = $0 }
@@ -401,7 +406,14 @@ struct ChatThreadView: View {
             chat.openId = conversationId
             await chat.loadThread(conversationId)
         }
-        .onDisappear { if chat.openId == conversationId { chat.openId = nil } }
+        .onDisappear {
+            if chat.openId == conversationId { chat.openId = nil }
+            VoicePlayback.shared.stop()
+            recorder?.cancel()
+            recorder = nil
+        }
+        // Leaving the screen finishes the file at once (an unfinished MP4 cannot be played): the user finds the take.
+        .onChange(of: scenePhase) { _, phase in if phase == .background { recorder?.appWentToBackground() } }
         .sheet(item: $actions) { message in
             let mine = isMine(message)
             ChatMessageActions(
@@ -471,6 +483,40 @@ struct ChatThreadView: View {
         return (!text.isEmpty || !files.isEmpty) && !sending && text.utf16.count <= 4000
     }
 
+    /// The microphone takes the send button's place while nothing is written, when the server knows voice notes (v2.2).
+    private var showsMic: Bool {
+        chat.features.voiceNotes && editing == nil && files.isEmpty
+            && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func openRecorder() {
+        VoicePlayback.shared.stop()
+        focused = false
+        let model = VoiceRecorderModel(engine: VoiceEngines.make())
+        recorder = model
+        Task { await model.begin() }
+    }
+
+    private func sendVoice(_ recording: VoiceRecorderModel) async {
+        guard let take = recording.take, recording.phase == .review else { return }
+        recording.sending(true)
+        recording.sendError = nil
+        do {
+            try await chat.sendVoice(take, in: conversationId)
+            VoicePlayback.shared.drop("draft")
+            try? FileManager.default.removeItem(at: take.url)
+            recorder = nil
+        } catch {
+            // The take stays: nothing recorded is lost on a failed send.
+            recording.sending(false)
+            if error as? ChatSendError == .voiceTooLarge {
+                recording.sendError = String(localized: "La note dépasse 8 Mio : elle ne peut pas être envoyée.")
+            } else {
+                recording.sendError = model.failure(error) ?? String(localized: "La note vocale n'a pas pu être envoyée.")
+            }
+        }
+    }
+
     private func isMine(_ message: ChatMessage) -> Bool {
         !message.webhook && !message.isDeleted && message.authorId != nil && message.authorId == chat.userId
     }
@@ -525,6 +571,9 @@ struct ChatThreadView: View {
                 ProgressView(value: progress).tint(Color.info).padding(.horizontal, 12)
                     .accessibilityIdentifier("chatUploadProgress")
             }
+            if let recorder {
+                VoiceComposerBar(model: recorder, send: { Task { await sendVoice(recorder) } }, close: { self.recorder = nil })
+            } else {
             HStack(alignment: .bottom, spacing: 6) {
                 if editing == nil { attachMenu }
                 if chat.features.gifs, editing == nil {
@@ -552,21 +601,34 @@ struct ChatThreadView: View {
                     .accessibilityLabel("Message")
                     .onChange(of: draft) { store.activity.interact() }
                     .accessibilityIdentifier("chatField")
-                Button {
-                    Task { await send() }
-                } label: {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(Color.onPrimary)
-                        .frame(width: 44, height: 44)
-                        .background(Color.primaryFill.opacity(canSend ? 1 : 0.35), in: Circle())
+                if showsMic {
+                    Button { openRecorder() } label: {
+                        Image(systemName: "mic")
+                            .font(.system(size: 19, weight: .medium))
+                            .foregroundStyle(Color.onPrimary)
+                            .frame(width: 44, height: 44)
+                            .background(Color.primaryFill, in: Circle())
+                    }
+                    .accessibilityLabel(String(localized: "Enregistrer une note vocale"))
+                    .accessibilityIdentifier("chatMicButton")
+                } else {
+                    Button {
+                        Task { await send() }
+                    } label: {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(Color.onPrimary)
+                            .frame(width: 44, height: 44)
+                            .background(Color.primaryFill.opacity(canSend ? 1 : 0.35), in: Circle())
+                    }
+                    .disabled(!canSend)
+                    .accessibilityLabel("Envoyer")
+                    .accessibilityIdentifier("chatSendButton")
                 }
-                .disabled(!canSend)
-                .accessibilityLabel("Envoyer")
-                .accessibilityIdentifier("chatSendButton")
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 8)
+            }
         }
         .background(Color.canvas)
         .overlay(alignment: .top) { RowDivider() }
@@ -823,6 +885,8 @@ private struct BubbleRow: View {
     let showsName: Bool
     let openImage: (String, String) -> Void
     let openFile: (ChatAttachment) -> Void
+    let voiceTranscription: Bool
+    let summarize: (ChatAttachment) async throws -> Void
     let react: (String) -> Void
     let showActions: () -> Void
     let showNames: (ChatReaction) -> Void
@@ -841,7 +905,17 @@ private struct BubbleRow: View {
             VStack(alignment: row.isMine ? .trailing : .leading, spacing: 4) {
                 if message.isDeleted { deletedBubble }
                 ForEach(message.attachments) { attachment in
-                    if attachment.isImage { imageTile(attachment) } else { fileCard(attachment) }
+                    if let voice = attachment.voice {
+                        VoiceNoteView(
+                            attachment: attachment, voice: voice, isMine: row.isMine, author: row.isMine ? String(localized: "vous") : message.authorName,
+                            transcriptionOn: voiceTranscription,
+                            load: { try await ChatMedia.shared.data(attachment.url) },
+                            summarize: { try await summarize(attachment) })
+                    } else if attachment.isImage {
+                        imageTile(attachment)
+                    } else {
+                        fileCard(attachment)
+                    }
                 }
                 ForEach(Array(message.gifs.enumerated()), id: \.offset) { _, gif in gifTile(gif) }
                 if hasBubble { bubble }

@@ -333,6 +333,55 @@ final class ChatStore {
         }
     }
 
+    /// Uploads a recorded voice note with its length and waveform, then sends it as a message of its own (no text).
+    /// A note uploaded but not sent (the send failed) is dropped, so nothing waits on the server for nothing.
+    func sendVoice(_ take: VoiceTake, in id: String, progress: (@Sendable (Double) -> Void)? = nil) async throws {
+        if take.bytes > VoiceNote.maxBytes || take.durationMs > VoiceNote.maxMs { throw ChatSendError.voiceTooLarge }
+        if isSample {
+            let voice = ChatVoice(
+                durationMs: take.durationMs, waveform: take.waveform, transcript: ChatVoiceTranscript(status: .unavailable))
+            let sent = ChatAttachment(
+                id: UUID().uuidString, filename: take.filename, contentType: take.contentType, size: take.bytes, url: take.url.absoluteString,
+                voice: voice)
+            let message = ChatMessage(
+                id: UUID().uuidString, seq: String((threads[id]?.last?.order ?? 0) + 1), conversationId: id,
+                authorId: me?.userId, authorName: "Moi", text: "", createdAt: Date(), attachments: [sent])
+            received(message)
+            return
+        }
+        guard let client else { return }
+        let data = try Data(contentsOf: take.url)
+        let uploaded = try await client.chatUpload(
+            conversationId: id, filename: take.filename, contentType: take.contentType, data: data,
+            voice: (take.durationMs, take.waveform), progress: progress)
+        do {
+            let message = try await client.chatSend(conversationId: id, text: "", attachmentIds: [uploaded.id])
+            progress?(1)
+            received(message)
+        } catch {
+            try? await client.chatDeleteAttachment(conversationId: id, attachmentId: uploaded.id)
+            throw error
+        }
+    }
+
+    /// Asks for the summary of a note (any member may); the thread shows it at once, and the `voice` frame brings it to
+    /// the others.
+    func summarize(_ attachment: ChatAttachment, of message: ChatMessage) async throws {
+        guard let client, !isSample else { return }
+        let result = try await client.chatSummarizeVoice(conversationId: message.conversationId, attachmentId: attachment.id)
+        var transcript = result.transcript
+        if transcript.summary == nil { transcript.summary = result.summary }
+        setTranscript(transcript, attachmentId: attachment.id, messageId: message.id, in: message.conversationId)
+    }
+
+    private func setTranscript(_ transcript: ChatVoiceTranscript, attachmentId: String, messageId: String, in id: String) {
+        guard let index = threads[id]?.firstIndex(where: { $0.id == messageId }),
+            let at = threads[id]?[index].attachments.firstIndex(where: { $0.id == attachmentId }),
+            threads[id]?[index].attachments[at].voice != nil
+        else { return }
+        threads[id]?[index].attachments[at].voice?.transcript = transcript
+    }
+
     /// Puts the user's `emoji` on a message, or takes it off when it is already there: the thread shows it at once and
     /// the server's answer (or a failure, which puts things back) settles it.
     func toggleReaction(_ emoji: String, on message: ChatMessage) async throws {
@@ -503,6 +552,8 @@ final class ChatStore {
             Task { await refresh() }
         case .edit(let message):
             replace(message)
+        case .voice(let id, let messageId, let attachmentId, let transcript):
+            setTranscript(transcript, attachmentId: attachmentId, messageId: messageId, in: id)
         case .delete(let message):
             replace(message)
             // The previews, the unread counts and the badge may change.
@@ -577,4 +628,6 @@ final class OpenConversation: @unchecked Sendable {
 /// Why a message could not go before anything was sent.
 enum ChatSendError: Error, Equatable {
     case tooLarge(String, Int)
+    /// A voice note over 8 Mio or 5 minutes.
+    case voiceTooLarge
 }

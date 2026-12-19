@@ -39,6 +39,8 @@ final class ChatMedia {
 
     /// The raw bytes, for a file that is opened rather than drawn.
     func data(_ path: String) async throws -> Data {
+        // A note recorded in the sample (offline) mode lives in a local file.
+        if path.hasPrefix("file:"), let url = URL(string: path) { return try Data(contentsOf: url) }
         guard let client else { throw URLError(.userAuthenticationRequired) }
         return try await client.chatFetch(path: path)
     }

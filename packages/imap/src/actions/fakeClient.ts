@@ -31,6 +31,11 @@ export type FakeOptions = {
   afterFlagsAdd?: (uids: number[]) => void;
   /** Each search, STORE and expunge yields this long first, so concurrent sessions interleave. */
   latencyMs?: number;
+  /**
+   * Shared by the sessions of one server: what each expunge removed. A session that did not expunge them keeps
+   * seeing them (with their flags) in its searches until it syncs its view (SELECT, NOOP), as Dovecot does.
+   */
+  expungeLog?: Array<{ folder: string; message: FakeMessage }>;
 };
 
 export function fakeClient(options: FakeOptions) {
@@ -40,6 +45,15 @@ export function fakeClient(options: FakeOptions) {
   const parse = (set: string) => set.split(',').map(Number);
   const record = (name: string, ...args: unknown[]) => calls.push({ name, args });
   const tick = () => new Promise<void>((resolve) => setTimeout(resolve, options.latencyMs ?? 0));
+  const log = options.expungeLog;
+  let synced = log?.length ?? 0;
+  const own = new Set<FakeMessage>();
+  /** What the session still sees of the messages other sessions expunged since its last sync. */
+  const ghosts = () =>
+    (log ?? [])
+      .slice(synced)
+      .filter((e) => e.folder === selected && !own.has(e.message))
+      .map((e) => e.message);
   const toFetch = (m: FakeMessage) => ({
     uid: m.uid,
     size: m.size ?? 100,
@@ -56,6 +70,7 @@ export function fakeClient(options: FakeOptions) {
     mailbox: false as false | { path: string; uidValidity: bigint; permanentFlags?: Set<string> },
     async getMailboxLock(path: string) {
       selected = path;
+      synced = log?.length ?? 0;
       const uv = options.uidValidity?.[path];
       const permanent = options.permanentFlags?.[path];
       client.mailbox =
@@ -82,7 +97,11 @@ export function fakeClient(options: FakeOptions) {
         const want = new Set(parse(query.uid));
         return list.filter((m) => want.has(m.uid)).map((m) => m.uid);
       }
-      if (query.deleted) return list.filter((m) => m.deleted).map((m) => m.uid);
+      if (query.deleted)
+        return [...list, ...ghosts()]
+          .filter((m) => m.deleted)
+          .map((m) => m.uid)
+          .sort((x, y) => x - y);
       if (query.since) return [];
       return list.map((m) => m.uid);
     },
@@ -112,10 +131,19 @@ export function fakeClient(options: FakeOptions) {
       const gone = new Set(parse(set));
       const list = folders[selected] ?? [];
       // plain EXPUNGE semantics without UIDPLUS: every \Deleted goes
-      folders[selected] = list.filter(
-        (m) => !(gone.has(m.uid) || (!client.capabilities.get('UIDPLUS') && m.deleted)),
-      );
+      const expunges = (m: FakeMessage) =>
+        gone.has(m.uid) || (!client.capabilities.get('UIDPLUS') && m.deleted);
+      for (const m of list.filter(expunges)) {
+        own.add(m);
+        log?.push({ folder: selected, message: { ...m } });
+      }
+      folders[selected] = list.filter((m) => !expunges(m));
       return true;
+    },
+    async noop() {
+      record('noop');
+      if (options.latencyMs) await tick();
+      synced = log?.length ?? 0;
     },
     async messageFlagsAdd(set: string, flags: string[]) {
       record('flagsAdd', set, flags);

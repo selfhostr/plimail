@@ -21,7 +21,8 @@ export const EXPUNGE_BLOCKED = 'expunge_blocked';
 /**
  * Permanently removes exactly `uids` from the open mailbox (the caller holds its mailbox lock). With UIDPLUS that
  * is `UID EXPUNGE`. Without it a plain EXPUNGE takes every `\Deleted` message of the folder, so it only runs when
- * no other message carries `\Deleted`, checked before and again after our own flags are set; otherwise nothing
+ * no other message carries `\Deleted`, checked (on a view synced by a NOOP) before and again after our own flags
+ * are set; otherwise nothing
  * is expunged and `expunge_blocked` is thrown. Other clients' flags are never touched. Anything unconfirmed
  * throws; the caller checks by UID SEARCH what really left.
  *
@@ -41,6 +42,11 @@ export async function guardedExpunge(
       }
       return;
     }
+    // Sync the session's view first: a server shows a session the messages another session expunged, flags
+    // included, until it syncs (Dovecot does), and such a message, gone already, is not a foreign one. Two
+    // deletes in one folder on two pooled sessions, serialised by the lock above, otherwise refused the
+    // second one for the first one's expunged \Deleted message.
+    await client.noop();
     const ours = new Set(uids);
     const foreign = async (): Promise<number[]> => {
       const flagged = await client.search({ deleted: true }, { uid: true });

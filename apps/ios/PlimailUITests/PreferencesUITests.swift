@@ -47,10 +47,10 @@ final class PreferencesUITests: XCTestCase {
 
     /// Scrolls until `element` can be touched (a list or a settings page longer than the screen).
     @MainActor
-    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication, checkingHittable: Bool = true) {
         // Hittable is not enough: at the bottom edge the tap lands on the tab bar or the compose button.
         let screen = app.windows.firstMatch.frame
-        for _ in 0..<8 where !(element.exists && (screen.height * 0.2)...(screen.height * 0.7) ~= element.frame.midY && element.isHittable) {
+        for _ in 0..<8 where !(element.exists && (screen.height * 0.2)...(screen.height * 0.7) ~= element.frame.midY && (!checkingHittable || element.isHittable)) {
             app.swipeUp()
         }
         XCTAssertTrue(element.waitForExistence(timeout: 15), "\(element) is on screen")
@@ -165,15 +165,19 @@ final class PreferencesUITests: XCTestCase {
         let app = launchSignedIn()
         let title = app.staticTexts["Budget du projet Lac"]
         sleep(2)  // the list is still settling after the sign-in
-        reveal(title, in: app)
+        // Hittability is not asked here: it throws while the list is still animating, and the frame band is enough.
+        reveal(title, in: app, checkingHittable: false)
         // The whole row, not its title: the cell that holds it.
         let row = app.cells.containing(.staticText, identifier: "Budget du projet Lac").firstMatch
         XCTAssertTrue(row.exists, "the row is a cell")
-        row.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).press(
-            forDuration: 0.1, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)),
-            withVelocity: .slow, thenHoldForDuration: 0.5)
+        // A swipe can be lost while the list settles: the gesture is tried again (the button is what is asserted, not the try).
         let archive = app.buttons["Archiver"]
-        if !archive.waitForExistence(timeout: 5) { print("HIERARCHY", app.debugDescription) }
+        for _ in 0..<4 where !archive.exists {
+            row.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).press(
+                forDuration: 0.1, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)),
+                withVelocity: .slow, thenHoldForDuration: 0.5)
+            _ = archive.waitForExistence(timeout: 3)
+        }
         XCTAssertTrue(archive.exists, "the swipe shows Archiver")
         screenshot("balayage-un-mail")
         archive.tap()

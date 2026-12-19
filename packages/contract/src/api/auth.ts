@@ -213,6 +213,12 @@ export const Preferences = z.object({
   /** New key, default `true`: the sender's address beside the display name, in the lists and when reading. `false`: the name alone, the address on hover. */
   showSenderAddress: z.boolean().optional(),
   /**
+   * New key, default `true` (absent reads as on), web only: « Garder les conversations ensemble ». The mail list shows the
+   * mails of a conversation together in one frame, one row each; `false`: one row per mail by date. Independent of
+   * `groupByConversation`, which the iOS and Android apps read.
+   */
+  keepConversationsTogether: z.boolean().optional(),
+  /**
    * New key: the reminder every event gets, in minutes before its start, on top of its own (specs/api/calendar.md#reminder-push):
    * one of EVENT_REMINDER_MINUTES, 0 off. The server answers 60 when the user never set it. An all-day event rings at
    * 9:00 on its day (1440: 9:00 the day before).

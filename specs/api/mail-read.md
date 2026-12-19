@@ -217,6 +217,9 @@ thread.
     of the same Message-ID is in another folder, and the Starred one when one is in All Mail. With
     `folder` (Snoozed included) the list stays that folder, as without `starredOnly`.
   - `threaded`: `"true"` groups by thread (ignored in the Snoozed view).
+  - `conversations`: new backend only, web. `"true"` answers **whole conversations as consecutive rows** instead
+    of one row per mail or per thread; see **Conversation lists**. Ignored with `label`, `starredOnly` and in the
+    Snoozed view, which stay flat.
   - `sort`: `date` (default), `from` or `subject`; anything else is 400.
   - `dir`: `desc` (default) or `asc`; anything else is 400.
   - `starredFirst`: `"true"` puts starred rows (threaded: threads with any starred row) first.
@@ -286,6 +289,22 @@ thread.
   - `others_starred`: some listed row of the thread other than this one is starred.
   - `has_attachments`: some listed row of the thread has attachments, not only the newest (the list
     shows a paperclip on the thread, as when one of its messages carries the file).
+- **Conversation lists** (`conversations=true`, a folder or the unified INBOX). The conversations are chosen,
+  ordered and paged exactly as the threaded list does (a page is `limit` whole conversations: `offset`, `cursor`
+  and `nextCursor` as threaded, `total` counts conversations), so a conversation is never split across pages or
+  repeated. The answer is `{ "messages": MessageListItem[], "total": number, "groups": number, "nextCursor"? }`:
+  `groups` is how many conversations this page holds, and `messages` are their mails, a conversation's mails
+  consecutive, conversations in the threaded order, **newest mail first** inside each. There is no `threaded` key.
+  Each mail adds `conversation`: `thread_id` (the thread key, as the threaded list), `count` (`message_count` of
+  the thread: every folder, drafts out), `subject` (the opener's), `role` and `more`.
+  - `role: "folder"`: the mail is one of the list (same folder or unified INBOX, same filters), one row, as in the
+    flat list; copies of one email in one account count once. `role: "sent"`: context only, the user's own mail in a
+    Sent folder of the account (special-use `\Sent`, the folder mapped to `sent`, or a stock top-level name) that
+    belongs to the thread and is not a draft. A conversation is listed at its newest `folder` mail; Sent mails
+    alone never list it. With `unreadOnly` or `category` there is no `sent` context.
+  - At most 40 mails per conversation, newest first; `more` is true when `folder` mails were cut. Everything is
+    read by one statement for the page, not one per conversation.
+  - A `sent` mail is never acted on by the list's group actions: they send the ids of `folder` mails only.
 - **Threads span accounts** (deliberate, INV-15). Rows are grouped by the thread key alone, not by
   (account, thread key), and `thread_id` is that bare key. In the unified INBOX, one email delivered to
   two connected accounts, or one conversation held in both, is **one** row: `account_id` and the

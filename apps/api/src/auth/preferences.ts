@@ -55,6 +55,7 @@ const BOOLEAN_KEYS = [
   'sidebarAccountColors',
   'showAllInboxes',
   'showSenderAddress',
+  'keepConversationsTogether',
   ...STRICT_BOOLEANS,
 ];
 

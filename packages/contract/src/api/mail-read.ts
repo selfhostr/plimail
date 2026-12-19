@@ -99,6 +99,20 @@ export const MessageListItem = MessageRowBase.extend({
   is_bulk: z.boolean().nullable(),
   reaction_emoji: z.string().nullable(),
   has_contact_photo: z.boolean(),
+  /** `conversations=true` lists only: the conversation this mail is shown in. */
+  conversation: z
+    .object({
+      thread_id: z.string(),
+      /** Mails of the conversation in every folder, drafts left out (as `message_count`). */
+      count: z.int().min(1),
+      /** The opener's subject. */
+      subject: z.string().nullable(),
+      /** `folder`: a mail of the listed folder. `sent`: the user's own reply, shown as context only. */
+      role: z.enum(['folder', 'sent']),
+      /** The conversation has more mails of the folder than the page carries. */
+      more: z.boolean(),
+    })
+    .optional(),
   /** Snoozed view only. */
   snooze_until: IsoDateTime.nullable().optional(),
   /** Snoozed view only. */
@@ -226,6 +240,11 @@ export const ListMessagesQuery = z.object({
   /** New backend only: `"true"` keeps starred (flagged) messages only, like `unreadOnly` keeps unread ones. */
   starredOnly: QueryFlag.optional(),
   threaded: QueryFlag.optional(),
+  /**
+   * `"true"`: whole conversations as consecutive rows, each carrying `conversation` (a folder's list, not the
+   * Snoozed, label and starred lists, which stay flat). Pages and `total` count conversations.
+   */
+  conversations: QueryFlag.optional(),
   sort: z.enum(['date', 'from', 'subject']).optional(),
   dir: z.enum(['asc', 'desc']).optional(),
   starredFirst: QueryFlag.optional(),
@@ -249,6 +268,8 @@ export const NextCursor = z.string().nullable().optional();
 export const FlatMessageList = z.object({
   messages: z.array(MessageListItem),
   total: z.int().min(0),
+  /** `conversations=true` lists only: how many conversations (threads) this page holds; `total` counts them too. */
+  groups: z.int().min(0).optional(),
   threaded: z.undefined().optional(),
   nextCursor: NextCursor,
 });

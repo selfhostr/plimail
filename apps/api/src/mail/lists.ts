@@ -55,6 +55,11 @@ export type ListOptions = {
    */
   allFolders?: boolean;
   threaded: boolean;
+  /**
+   * Whole conversations as consecutive rows (`conversation` on each): the threads of the page in thread order, each
+   * with its listed mails and the user's own sent replies. Paging and `total` count threads, as `threaded` does.
+   */
+  conversations?: boolean;
   sort: 'date' | 'from' | 'subject';
   dir: 'asc' | 'desc';
   starredFirst: boolean;
@@ -72,7 +77,8 @@ export type ListOptions = {
  */
 export type ListResult =
   | { messages: Record<string, unknown>[]; total: number; nextCursor?: string | null }
-  | { messages: Record<string, unknown>[]; total: number; threaded: true; nextCursor?: string | null };
+  | { messages: Record<string, unknown>[]; total: number; threaded: true; nextCursor?: string | null }
+  | { messages: Record<string, unknown>[]; total: number; groups: number; nextCursor?: string | null };
 
 /**
  * The sort keys of the last row of a page, in the list's order (`orderBy`): starred first (when asked),
@@ -284,6 +290,16 @@ export async function listMessages(db: Database, o: ListOptions): Promise<ListRe
   if (o.threaded && !snoozedView) {
     const { messages, total, nextCursor } = await threadedPage(db, o, ids, where, pageable);
     const tail = pageable ? { nextCursor } : {};
+    if (o.conversations) {
+      const flat = await conversationRows(db, o, ids, where, messages);
+      if (messages.length > 0 || (o.offset === 0 && !o.cursor))
+        return { messages: flat, total: total ?? 0, groups: messages.length, ...tail };
+      const counted = await sql<{ n: number }>`
+        SELECT count(DISTINCT m.thread_key)::int AS n FROM messages m WHERE ${where}`
+        .execute(db)
+        .catch(() => ({ rows: [{ n: 0 }] }));
+      return { messages: flat, total: counted.rows[0]?.n ?? 0, groups: 0, ...tail };
+    }
     if (messages.length > 0 || (o.offset === 0 && !o.cursor))
       return { messages, total: total ?? 0, threaded: true, ...tail };
     // Past the last page there is no row to carry the count: ask for it.
@@ -487,6 +503,79 @@ async function threadedPage(
         })
       : null;
   return { messages: kept.map(strip), total, nextCursor };
+}
+
+/** Mails of one conversation a page carries at most; `conversation.more` says that the listed ones were cut. */
+export const CONVERSATION_MEMBER_CAP = 40;
+
+/** A Sent folder of the account: its special-use, the folder mapped to `sent`, or a stock name at the top level. */
+const IN_SENT = sql`EXISTS (SELECT 1 FROM folders sf WHERE sf.account_id = m.account_id AND sf.path = m.folder
+  AND (sf.special_use = '\\Sent' OR sf.path = a.folder_mappings->>'sent'
+    OR (lower(sf.name) IN ('sent', 'sent items', 'sent mail', 'sent messages', 'envoyés', 'envoyes', 'éléments envoyés', 'gesendet')
+        AND sf.path = sf.name)))`;
+
+/**
+ * The mails of the page's threads, flat and in thread order, newest first inside a thread: the thread's mails
+ * that pass `where` (role `folder`) and, as context, the user's own mails of its Sent folders (role `sent`),
+ * which a group action never moves or deletes. One statement for the whole page, at most `CONVERSATION_MEMBER_CAP`
+ * mails a thread. Copies of one email in one account count once, the listed copy first. Sent context is left out
+ * when the list is filtered (unread, category): a filtered list says which mails match, not the whole exchange.
+ */
+async function conversationRows(
+  db: Database,
+  o: ListOptions,
+  ids: string[],
+  where: RawBuilder<unknown>,
+  threads: Record<string, unknown>[],
+): Promise<Record<string, unknown>[]> {
+  if (threads.length === 0) return [];
+  const keys = threads.map((t) => String(t.thread_id));
+  const context =
+    !o.unreadOnly && !o.category
+      ? sql`OR (${IN_SENT} AND NOT ${IS_DRAFT} AND ${NOT_PLACEHOLDER})`
+      : sql``;
+  const { rows } = await sql<Record<string, unknown>>`
+    SELECT y.* FROM (
+      SELECT x.*, row_number() OVER (PARTITION BY x.thread_key ORDER BY x.date DESC NULLS LAST, x.id) AS rn,
+             count(*) FILTER (WHERE x.listed) OVER (PARTITION BY x.thread_key)::int AS listed_n
+      FROM (
+        SELECT DISTINCT ON (m.account_id, m.thread_key, coalesce(m.message_id, m.id::text))
+               ${ROW_COLUMNS}, ${LIST_EXTRA}, ${CONTACT_PHOTO} AS has_contact_photo, m.thread_key,
+               coalesce((${where}), false) AS listed
+        FROM messages m JOIN email_accounts a ON a.id = m.account_id
+        WHERE m.thread_key = ANY(${keys}::text[]) AND m.account_id = ANY(${ids}::uuid[]) AND m.is_deleted = false
+          AND ((${where}) ${context})
+        ORDER BY m.account_id, m.thread_key, coalesce(m.message_id, m.id::text),
+                 (NOT coalesce((${where}), false)), (m.folder <> 'INBOX'), m.date ASC
+      ) x
+    ) y
+    WHERE y.rn <= ${CONVERSATION_MEMBER_CAP}
+    ORDER BY y.thread_key, y.rn`.execute(db);
+  const byThread = new Map<string, Record<string, unknown>[]>();
+  for (const r of rows) {
+    const list = byThread.get(String(r.thread_key)) ?? [];
+    list.push(r);
+    byThread.set(String(r.thread_key), list);
+  }
+  const out: Record<string, unknown>[] = [];
+  for (const t of threads) {
+    const members = byThread.get(String(t.thread_id)) ?? [];
+    const more = Number(members[0]?.listed_n ?? 0) > members.filter((m) => m.listed === true).length;
+    for (const m of members) {
+      const { thread_key: _k, rn: _r, listed, listed_n: _n, ...row } = m;
+      out.push({
+        ...row,
+        conversation: {
+          thread_id: t.thread_id,
+          count: t.message_count,
+          subject: t.subject ?? null,
+          role: listed === true ? 'folder' : 'sent',
+          more,
+        },
+      });
+    }
+  }
+  return out;
 }
 
 export type CategoryCountsResult = { counts: Record<string, number>; totals?: Record<string, number> };

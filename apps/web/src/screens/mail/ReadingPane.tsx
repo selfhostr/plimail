@@ -30,8 +30,10 @@ import { AccountTag, accountMarks } from '../../accounts/AccountDot.tsx';
 import { api, useAccounts, useFolders } from '../../app/api.ts';
 import {
   AttachmentBlock,
+  FindBar,
   InvitationCard,
   load,
+  OriginalDialog,
   PgpHost,
   ReadAssistantHost,
   ScanBadge,
@@ -61,7 +63,6 @@ import { useAutoRead } from './autoRead.ts';
 import { BodyFrame, type BodyTheme, openLink } from './BodyFrame.tsx';
 import type { Detail, ThreadMsg } from './cache.ts';
 import { ConfirmDialog } from './Dialogs.tsx';
-import { FindBar } from './FindBar.tsx';
 import {
   accountMarkAddsInfo,
   fileSize,
@@ -81,7 +82,6 @@ import { LabelChips } from './labels/LabelChips.tsx';
 import { useLabels } from './labels/labels.ts';
 import { MovePopover, type MoveTarget } from './MoveMenu.tsx';
 import { notify } from './Notices.tsx';
-import { OriginalDialog } from './Original.tsx';
 import pop from './Popover.module.css';
 import p from './Popover.module.css';
 import {
@@ -219,7 +219,11 @@ export function ReadingPane(props: Props) {
 
   return (
     <section ref={pane} className={s.pane} aria-label={t.messages.reading}>
-      {find && id ? <FindBar pane={pane.current} focusKey={find.key} onClose={() => setFind(null)} /> : null}
+      {find && id ? (
+        <Suspense fallback={null}>
+          <FindBar pane={pane.current} focusKey={find.key} onClose={() => setFind(null)} />
+        </Suspense>
+      ) : null}
       {!id ? (
         <div className={s.empty}>
           <EmptyState
@@ -532,7 +536,11 @@ function Toolbar({
         onOpenChange={(open) => setPopover(open ? 'move' : null)}
         onMove={(target) => onMove(entry, target)}
       />
-      <OriginalDialog id={detail.id} open={showOriginal} onClose={() => setShowOriginal(false)} />
+      {showOriginal ? (
+        <Suspense fallback={null}>
+          <OriginalDialog id={detail.id} open onClose={() => setShowOriginal(false)} />
+        </Suspense>
+      ) : null}
       <ConfirmDialog
         open={confirmUnsubscribe}
         title={t.unsubscribe.title}

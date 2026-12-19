@@ -75,6 +75,12 @@ export const IcsAttachmentButton = lazyRouteComponent(
   () => import('../screens/calendar/IcsAttachment.tsx'),
   'IcsAttachmentButton',
 );
+// Opened from a mail, never with the first screen: the Ctrl F bar and the raw headers.
+export const FindBar = lazyRouteComponent(() => import('../screens/mail/FindBar.tsx'), 'FindBar');
+export const OriginalDialog = lazyRouteComponent(
+  () => import('../screens/mail/Original.tsx'),
+  'OriginalDialog',
+);
 export const AddAccountFlow = lazyRouteComponent(
   () => import('../onboarding/AddAccountFlow.tsx'),
   'AddAccountFlow',
@@ -153,6 +159,8 @@ const all = [
   IcsAttachmentButton,
   AttachmentBlock,
   ScanBadge,
+  FindBar,
+  OriginalDialog,
   ReadAssistantHost,
   AssistantDock,
   PgpHost,

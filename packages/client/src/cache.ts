@@ -200,6 +200,20 @@ const effects: { [T in WsServerEventType]: (event: Event<T>, own: boolean) => Ef
           ),
       };
     }
+    // A voice note's transcription (or summary) changed: written in the histories and the cached searches, no refetch.
+    if (e.kind === 'voice' && e.conversationId && e.messageId && e.attachmentId && e.transcript) {
+      const { conversationId, messageId, attachmentId, transcript } = e;
+      return {
+        write: (cache) => {
+          cache.setQueriesData(histories(conversationId), (old: unknown) =>
+            setVoiceTranscript(old, messageId, attachmentId, transcript),
+          );
+          cache.setQueriesData({ queryKey: ['chat.search'] }, (old: unknown) =>
+            setVoiceTranscript(old, messageId, attachmentId, transcript),
+          );
+        },
+      };
+    }
     if (e.kind === 'presence' && e.presence) {
       const presence = e.presence;
       return {
@@ -357,6 +371,45 @@ export function replaceChatMessage(data: unknown, message: { id: string }): unkn
     messages: p.messages?.map((m) => (m.id === message.id ? message : m)),
   }));
   return { ...d, pages };
+}
+
+type VoiceMessage = { id: string; attachments?: { id: string; voice?: { transcript?: unknown } | null }[] };
+
+function withTranscript(m: VoiceMessage, messageId: string, attachmentId: string, transcript: unknown) {
+  if (m.id !== messageId) return m;
+  return {
+    ...m,
+    attachments: m.attachments?.map((a) =>
+      a.id === attachmentId && a.voice ? { ...a, voice: { ...a.voice, transcript } } : a,
+    ),
+  };
+}
+
+/**
+ * The cached messages (a history's pages, or a search's `messages`) with the transcription of one voice note
+ * replaced (a `voice` event). Not cached, or the note not there: left alone.
+ */
+export function setVoiceTranscript(
+  data: unknown,
+  messageId: string,
+  attachmentId: string,
+  transcript: unknown,
+): unknown {
+  if (data === null || typeof data !== 'object') return data;
+  const d = data as { pages?: unknown; messages?: unknown };
+  const patch = (list: unknown) =>
+    (list as VoiceMessage[]).map((m) => withTranscript(m, messageId, attachmentId, transcript));
+  if (Array.isArray(d.pages)) {
+    return {
+      ...d,
+      pages: (d.pages as { messages?: unknown }[]).map((p) => ({
+        ...p,
+        messages: Array.isArray(p.messages) ? patch(p.messages) : p.messages,
+      })),
+    };
+  }
+  if (Array.isArray(d.messages)) return { ...d, messages: patch(d.messages) };
+  return data;
 }
 
 /** The cached history of a conversation with the reactions of one message replaced (not cached: left alone). */

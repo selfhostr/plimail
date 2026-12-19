@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api } from '../app/api.ts';
 import { tc } from '../screens/chat/strings.ts';
-import { KeyRow } from '../settings/AiFields.tsx';
+import { KeyRow, TextRow } from '../settings/AiFields.tsx';
 import { Select } from '../settings/Controls.tsx';
 import {
   ConfirmDialog,
@@ -24,10 +24,12 @@ import {
   TextButton,
 } from '../settings/kit/Kit.tsx';
 import { k } from '../settings/kit/strings.ts';
+import { adx } from './extra.ts';
 import { isForbidden, useAdminUsers } from './queries.ts';
 
 const orgsKey = ['chatAdmin.listOrgs'] as const;
 const gifsKey = ['chatAdmin.getGifs'] as const;
+const transcriptionKey = ['chatAdmin.getTranscription'] as const;
 const membersKey = (id: string) => ['chatAdmin.listMembers', { id }] as const;
 
 function useOrgs() {
@@ -92,6 +94,75 @@ function GifKey() {
         />
       )}
       {save.isError && <ErrorText>{g.gifFailed}</ErrorText>}
+    </Group>
+  );
+}
+
+/**
+ * The speech-to-text service of the voice notes (specs/api/chat-voice.md#the-transcription-service): an address, a
+ * model and a key, saved when left. The server says which service is in force and whether notes are transcribed.
+ */
+function TranscriptionModel() {
+  const t = adx.transcription;
+  const qc = useQueryClient();
+  const state = useQuery({
+    queryKey: transcriptionKey,
+    queryFn: ({ signal }) => api.call(route('chatAdmin.getTranscription'), {}, { signal }),
+  });
+  const save = useMutation({
+    mutationFn: (body: { baseUrl?: string | null; model?: string | null; apiKey?: string | null }) =>
+      api.call(route('chatAdmin.updateTranscription'), { body }),
+    onSuccess: (data) => {
+      qc.setQueryData(transcriptionKey, data);
+      // The voice notes follow `chat.me` (`features.voiceTranscription`).
+      void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('chat.') });
+    },
+  });
+  const data = state.data;
+  const via = data?.via
+    ? { own: t.viaOwn, environment: t.viaEnvironment, instance: t.viaInstance }[data.via]
+    : t.viaNone;
+  return (
+    <Group title={t.title} hint={t.hint} wide>
+      {state.isPending ? (
+        <Loading />
+      ) : !data ? (
+        isForbidden(state.error) ? null : (
+          <ErrorText>{k.loadError}</ErrorText>
+        )
+      ) : (
+        <>
+          <Row label={data.ready ? t.ready : t.notReady} hint={via}>
+            {null}
+          </Row>
+          <TextRow
+            label={t.baseUrl}
+            info={t.baseUrlHint}
+            value={data.baseUrl ?? ''}
+            placeholder="https://"
+            onSave={(v) => save.mutate({ baseUrl: v || null })}
+          />
+          <TextRow
+            label={t.model}
+            info={t.modelHint}
+            value={data.model ?? ''}
+            placeholder={data.defaultModel}
+            onSave={(v) => save.mutate({ model: v || null })}
+          />
+          <KeyRow
+            label={t.key}
+            hint={t.keyHint}
+            hasKey={data.hasKey}
+            status={data.hasKey ? undefined : t.keyNone}
+            onSave={(key) => save.mutate({ apiKey: key })}
+          />
+        </>
+      )}
+      {save.isError && (
+        <ErrorText>
+          {save.error instanceof ApiError && save.error.code === 'invalid_base_url' ? t.invalidUrl : t.failed}
+        </ErrorText>
+      )}
     </Group>
   );
 }
@@ -323,6 +394,7 @@ export function ChatSection({ onForbidden }: { onForbidden: () => void }) {
       </Group>
       {current && <Members key={current.id} org={current} />}
       <GifKey />
+      <TranscriptionModel />
       {creating && <OrgDialog onClose={() => setCreating(false)} />}
       {renaming && <OrgDialog org={renaming} onClose={() => setRenaming(null)} />}
       <ConfirmDialog

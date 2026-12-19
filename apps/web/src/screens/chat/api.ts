@@ -16,6 +16,7 @@ import {
   type ChatMessage,
   type ChatPresence,
   type ChatPresenceStatus,
+  type ChatVoiceTranscript,
 } from '@plimail/contract';
 import {
   type QueryClient,
@@ -228,6 +229,7 @@ export function useChatFeatures() {
     gifs: features?.gifs ?? false,
     maxAttachmentBytes: features?.maxAttachmentBytes ?? 0,
     maxAttachments: CHAT_ATTACHMENTS_MAX,
+    voiceTranscription: features?.voiceTranscription ?? false,
   };
 }
 
@@ -271,6 +273,8 @@ export function uploadAttachment(
   file: File,
   onProgress: (fraction: number) => void,
   signal?: AbortSignal,
+  /** More request headers: the `X-Voice-*` ones of a voice note. */
+  extraHeaders: Record<string, string> = {},
 ): Promise<ChatAttachment> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -280,6 +284,7 @@ export function uploadAttachment(
     xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name));
     xhr.setRequestHeader('X-Requested-With', 'Plimail');
     xhr.setRequestHeader('Accept', 'application/json');
+    for (const [name, value] of Object.entries(extraHeaders)) xhr.setRequestHeader(name, value);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && e.total > 0) onProgress(e.loaded / e.total);
     };
@@ -520,4 +525,52 @@ export function useDeletePhoto() {
     mutationFn: () => api.call(route('chat.deletePhoto')),
     onSuccess: changed,
   });
+}
+
+/** Uploads a recorded voice note (specs/api/chat-voice.md#upload): the length and the waveform go in headers. */
+export function uploadVoice(
+  conversationId: string,
+  file: File,
+  voice: { durationMs: number; waveform: number[] },
+  signal?: AbortSignal,
+): Promise<ChatAttachment> {
+  return uploadAttachment(conversationId, file, () => {}, signal, {
+    'X-Voice-Duration-Ms': String(Math.max(1, Math.round(voice.durationMs))),
+    'X-Voice-Waveform': voice.waveform.join(','),
+  });
+}
+
+/** The summary of a voice note's transcription (chat.summarizeVoice): cached on the server for every member. */
+export function useSummarizeVoice(conversationId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (attachmentId: string) =>
+      api.call(route('chat.summarizeVoice'), { params: { id: conversationId, attachmentId } }),
+    onSuccess: ({ transcript }, attachmentId) =>
+      qc.setQueriesData({ queryKey: messagesKey(conversationId) }, (old: unknown) =>
+        withTranscript(old, attachmentId, transcript),
+      ),
+  });
+}
+
+/** The cached history with the transcription of one voice note replaced (not cached, not there: left alone). */
+function withTranscript(data: unknown, attachmentId: string, transcript: ChatVoiceTranscript): unknown {
+  const d = data as { pages?: MessagesPage[] } | undefined;
+  if (!d?.pages) return data;
+  return {
+    ...d,
+    pages: d.pages.map((p) => ({
+      ...p,
+      messages: p.messages.map((m) =>
+        m.attachments.some((a) => a.id === attachmentId)
+          ? {
+              ...m,
+              attachments: m.attachments.map((a) =>
+                a.id === attachmentId && a.voice ? { ...a, voice: { ...a.voice, transcript } } : a,
+              ),
+            }
+          : m,
+      ),
+    })),
+  };
 }

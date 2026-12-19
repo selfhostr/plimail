@@ -49,7 +49,8 @@ describe('Administration > Organisations: the Giphy key', () => {
     const field = screen.getByLabelText('Clé API Giphy') as HTMLInputElement;
     expect(field.type).toBe('password');
     await user.type(field, 'abcdefgh1234');
-    await user.click(screen.getByRole('button', { name: 'Enregistrer la clé' }));
+    // The block of the transcription model has a key row too, below the Giphy one.
+    await user.click(screen.getAllByRole('button', { name: 'Enregistrer la clé' })[0] as HTMLElement);
     expect(await screen.findByText('Configurée')).toBeTruthy();
     // The key is gone from the page: nothing to read back.
     expect(screen.queryByDisplayValue('abcdefgh1234')).toBeNull();
@@ -57,7 +58,8 @@ describe('Administration > Organisations: the Giphy key', () => {
     await user.click(screen.getByRole('button', { name: 'Remplacer' }));
     expect((screen.getByLabelText('Clé API Giphy') as HTMLInputElement).value).toBe('');
     await user.type(screen.getByLabelText('Clé API Giphy'), 'zzzzzzzz9999');
-    await user.click(screen.getByRole('button', { name: 'Enregistrer la clé' }));
+    // The block of the transcription model has a key row too, below the Giphy one.
+    await user.click(screen.getAllByRole('button', { name: 'Enregistrer la clé' })[0] as HTMLElement);
     await user.click(await screen.findByRole('button', { name: 'Supprimer la clé' }));
     expect(await screen.findByText('Non configurée')).toBeTruthy();
   });

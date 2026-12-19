@@ -86,6 +86,23 @@ const chatOff = () => {
   }
 };
 
+/** No speech-to-text service: voice notes are sent without a transcription (`plimail.mock.sttOff`, or `__mockNoStt` in tests). */
+const sttOff = () => {
+  const g = globalThis as { __mockNoStt?: boolean };
+  if (g.__mockNoStt) return true;
+  try {
+    return globalThis.localStorage?.getItem('plimail.mock.sttOff') === '1';
+  } catch {
+    return false;
+  }
+};
+
+/** What the fake speech-to-text says: a short note says one sentence, a long one (over 8 s) a paragraph. */
+export const SHORT_TRANSCRIPT = 'Salut, je suis en route, j’arrive dans dix minutes.';
+export const LONG_TRANSCRIPT =
+  'Bonjour à tous, je voulais faire un point rapide sur la livraison de jeudi. Le transporteur a confirmé le créneau de la matinée, donc il faudra que quelqu’un soit à l’atelier dès huit heures pour ouvrir le portail. J’ai aussi vérifié le stock de profilés : il en manque quarante mètres, je passe la commande ce soir pour une livraison vendredi. Dernière chose, pensez à signer le bon de réception avant midi, sinon la facture partira avec un retard d’une semaine.';
+const wordsIn = (t: string) => t.trim().split(/\s+/u).length;
+
 const gifsOff = () => {
   const g = globalThis as { __mockNoGifs?: boolean };
   if (g.__mockNoGifs) return true;
@@ -420,6 +437,11 @@ function render(m: ChatMessage): ChatMessage {
 }
 
 const excerptOf = (m: ChatMessage) => {
+  const note = m.attachments[0]?.voice;
+  if (note && m.text.trim() === '') {
+    const total = Math.max(1, Math.round(note.durationMs / 1000));
+    return `🎤 ${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+  }
   if (m.attachments.length > 0 && m.text.trim() === '') return `📎 ${m.attachments[0]?.filename}`;
   // A GIF link is said as `GIF` (specs/api/chat.md).
   return m.gifs.reduce((text, g) => text.replace(g.url, 'GIF'), m.text);
@@ -458,6 +480,34 @@ function summary(c: Conv): ChatConversation {
 const notFound = () => fail(404, 'Not found', { code: 'chat_not_found' });
 const mine = (id: string | readonly string[] | undefined) =>
   db().convs.find((c) => c.id === id && c.members.has(fx.me.id));
+
+/** After a send: the notes of the message are `unavailable` without a service, else transcribed a moment later. */
+function queueTranscripts(message: ChatMessage) {
+  for (const a of message.attachments) {
+    const voice = a.voice;
+    if (!voice) continue;
+    const push = () =>
+      broadcast?.(
+        JSON.stringify({
+          type: 'chat',
+          kind: 'voice',
+          conversationId: message.conversationId,
+          messageId: message.id,
+          attachmentId: a.id,
+          transcript: voice.transcript,
+        }),
+      );
+    if (sttOff()) {
+      voice.transcript = { status: 'unavailable', text: null, language: null, words: 0, summary: null };
+      continue;
+    }
+    setTimeout(() => {
+      const text = voice.durationMs > 8000 ? LONG_TRANSCRIPT : SHORT_TRANSCRIPT;
+      voice.transcript = { status: 'done', text, language: 'fr', words: wordsIn(text), summary: null };
+      push();
+    }, 1200);
+  }
+}
 
 function post(c: Conv, author: Person | null, text: string, attachmentIds: string[] = []): ChatMessage {
   const s = db();
@@ -598,7 +648,7 @@ export const chatHandlers = [
           org: null,
           role: null,
           userId: fx.me.id,
-          features: { gifs: false, maxAttachmentBytes: MAX_BYTES },
+          features: { gifs: false, maxAttachmentBytes: MAX_BYTES, voiceTranscription: false },
           unreadTotal: 0,
           calendarDnd: true,
         }
@@ -606,7 +656,7 @@ export const chatHandlers = [
           org: ORG,
           role: db().roles.get(fx.me.id) ?? 'member',
           userId: fx.me.id,
-          features: { gifs: !gifsOff(), maxAttachmentBytes: MAX_BYTES },
+          features: { gifs: !gifsOff(), maxAttachmentBytes: MAX_BYTES, voiceTranscription: !sttOff() },
           calendarDnd: db().mySettings.calendarDnd,
           unreadTotal: db()
             .convs.filter((c) => c.members.has(fx.me.id))
@@ -774,7 +824,36 @@ export const chatHandlers = [
       attachmentIds,
     );
     c.read.set(fx.me.id, BigInt(message.seq));
+    queueTranscripts(message);
     return HttpResponse.json({ message: render(message) }, { status: 201 });
+  }),
+  mockRoute(route('chat.summarizeVoice'), ({ params }) => {
+    const c = mine(params.id);
+    const m = db().messages.find(
+      (x) => x.conversationId === c?.id && x.attachments.some((a) => a.id === params.attachmentId),
+    );
+    const voice = m?.attachments.find((a) => a.id === params.attachmentId)?.voice;
+    if (!c || !m || !voice) return notFound();
+    const t = voice.transcript;
+    if (t.summary) return { summary: t.summary, transcript: t };
+    if (t.status !== 'done')
+      return fail(409, 'The transcription is not ready', { code: 'chat_voice_no_transcript' });
+    if (t.words < 40) return fail(409, 'Too short', { code: 'chat_voice_too_short' });
+    if (globalThis.localStorage?.getItem('plimail.mock.aiOff') === '1')
+      return fail(403, 'The assistant is turned off: nothing was sent', { code: 'ai_disabled' });
+    t.summary =
+      'Livraison jeudi matin : quelqu’un doit ouvrir l’atelier dès 8 h. Il manque 40 m de profilés, commande passée ce soir pour vendredi. Le bon de réception est à signer avant midi.';
+    broadcast?.(
+      JSON.stringify({
+        type: 'chat',
+        kind: 'voice',
+        conversationId: c.id,
+        messageId: m.id,
+        attachmentId: String(params.attachmentId),
+        transcript: t,
+      }),
+    );
+    return { summary: t.summary, transcript: t };
   }),
   mockRoute(route('chat.markRead'), async ({ request, params }) => {
     const c = mine(params.id);
@@ -799,6 +878,19 @@ export const chatHandlers = [
       return fail(413, 'File too large', { code: 'chat_attachment_too_large', maxBytes: MAX_BYTES });
     const type = request.headers.get('content-type') ?? 'application/octet-stream';
     const inline = /^image\/(png|jpeg|gif|webp)$/.test(type);
+    const duration = request.headers.get('x-voice-duration-ms');
+    const wave = request.headers.get('x-voice-waveform');
+    if (
+      duration !== null &&
+      !(
+        /^\d{1,6}$/.test(duration) &&
+        Number(duration) >= 1 &&
+        Number(duration) <= 300_000 &&
+        wave &&
+        /^\d{1,3}(,\d{1,3}){0,63}$/.test(wave)
+      )
+    )
+      return fail(400, 'Invalid voice note', { code: 'chat_voice_invalid' });
     seq += 1n;
     const id = fx.id(7900 + Number(seq));
     const attachment: ChatAttachment = {
@@ -810,6 +902,14 @@ export const chatHandlers = [
       height: inline ? 400 : null,
       inline,
       url: `/api/chat/conversations/${c.id}/attachments/${id}`,
+      voice:
+        duration !== null && wave
+          ? {
+              durationMs: Number(duration),
+              waveform: wave.split(',').map(Number),
+              transcript: { status: 'pending', text: null, language: null, words: 0, summary: null },
+            }
+          : null,
     };
     db().attachments.set(id, {
       attachment,
@@ -867,6 +967,7 @@ export const chatHandlers = [
           mineIds.has(m.conversationId) &&
           !m.deletedAt &&
           (m.text.toLowerCase().includes(needle) ||
+            m.attachments.some((a) => a.voice?.transcript.text?.toLowerCase().includes(needle)) ||
             m.attachments.some((a) => a.filename.toLowerCase().includes(needle))),
       )
       .reverse();

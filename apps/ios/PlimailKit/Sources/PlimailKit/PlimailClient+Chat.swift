@@ -128,13 +128,20 @@ extension PlimailClient {
     /// with a message (`chatSend`) or dropped (`chatDeleteAttachment`).
     public func chatUpload(
         conversationId: String, filename: String, contentType: String, data: Data,
-        progress: (@Sendable (Double) -> Void)? = nil
+        voice: (durationMs: Int, waveform: [Int])? = nil, progress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> ChatAttachment {
         struct Body: Decodable { var attachment: ChatAttachment }
         let encoded = Self.uploadName(filename)
             .addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(.init(charactersIn: "-_.!~*'()"))) ?? "file"
-        let raw = RawBody(data: data, contentType: contentType, headers: ["X-Filename": encoded], progress: progress)
-        let body = try await manageCall("POST", ["chat", "conversations", conversationId, "attachments"], raw: raw)
+        var headers = ["X-Filename": encoded]
+        // A voice note (specs/api/chat-voice.md#upload): its length and the bars of its player.
+        if let voice {
+            headers["X-Voice-Duration-Ms"] = String(min(VoiceNote.maxMs, max(1, voice.durationMs)))
+            headers["X-Voice-Waveform"] = VoiceNote.waveformHeader(voice.waveform)
+        }
+        let raw = RawBody(data: data, contentType: contentType, headers: headers, progress: progress)
+        let body = try await manageCall(
+            "POST", ["chat", "conversations", conversationId, "attachments"], raw: raw, coded: voice != nil)
         return try ChatCoding.decoder().decode(Body.self, from: body).attachment
     }
 

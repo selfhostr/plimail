@@ -46,14 +46,43 @@ public struct ChatMe: Codable, Equatable, Sendable {
     public var isAdmin: Bool { role == "admin" }
 }
 
-/// `features` of `chat.me`: GIF search (a provider key is set on the server) and the largest file, in bytes.
+/// `features` of `chat.me`: GIF search (a provider key is set on the server), the largest file, in bytes, and, since
+/// v2.2, whether voice notes are transcribed. `voiceNotes` is true when the server says anything about it: a server
+/// without voice notes (before v2.2) sends no `voiceTranscription`, and the app then offers no microphone.
 public struct ChatFeatures: Codable, Equatable, Sendable {
     public var gifs: Bool
     public var maxAttachmentBytes: Int
+    /// Voice notes get a transcription (`features.voiceTranscription`); false when absent.
+    public var voiceTranscription: Bool
+    /// The server knows voice notes (v2.2): it sent `voiceTranscription`, true or false.
+    public var voiceNotes: Bool
 
-    public init(gifs: Bool = false, maxAttachmentBytes: Int = 25 * 1024 * 1024) {
+    public init(
+        gifs: Bool = false, maxAttachmentBytes: Int = 25 * 1024 * 1024, voiceTranscription: Bool = false,
+        voiceNotes: Bool? = nil
+    ) {
         self.gifs = gifs
         self.maxAttachmentBytes = maxAttachmentBytes
+        self.voiceTranscription = voiceTranscription
+        self.voiceNotes = voiceNotes ?? voiceTranscription
+    }
+
+    private enum CodingKeys: String, CodingKey { case gifs, maxAttachmentBytes, voiceTranscription }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        gifs = try c.decodeIfPresent(Bool.self, forKey: .gifs) ?? false
+        maxAttachmentBytes = try c.decodeIfPresent(Int.self, forKey: .maxAttachmentBytes) ?? 25 * 1024 * 1024
+        let transcription = try c.decodeIfPresent(Bool.self, forKey: .voiceTranscription)
+        voiceTranscription = transcription ?? false
+        voiceNotes = transcription != nil
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(gifs, forKey: .gifs)
+        try c.encode(maxAttachmentBytes, forKey: .maxAttachmentBytes)
+        if voiceNotes { try c.encode(voiceTranscription, forKey: .voiceTranscription) }
     }
 }
 
@@ -198,7 +227,7 @@ public struct ChatLastMessage: Codable, Equatable, Sendable {
         let line = message.text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         var excerpt = line
         if excerpt.isEmpty, let file = message.attachments.first {
-            excerpt = file.isImage && file.contentType == "image/gif" ? "GIF" : "📎 " + file.filename
+            excerpt = file.voice.map { VoiceNote.excerpt($0.durationMs) } ?? (file.isImage && file.contentType == "image/gif" ? "GIF" : "📎 " + file.filename)
             if message.attachments.count > 1 { excerpt += " (+\(message.attachments.count - 1))" }
         } else if !message.gifs.isEmpty, message.gifs.contains(where: { $0.url == line }) {
             excerpt = "GIF"
@@ -232,10 +261,12 @@ public struct ChatAttachment: Codable, Equatable, Sendable, Identifiable {
     public var height: Int?
     public var inline: Bool
     public var url: String
+    /// Set for a voice note (v2.2), nil for any other file and from an older server.
+    public var voice: ChatVoice?
 
     public init(
         id: String, filename: String, contentType: String, size: Int, width: Int? = nil, height: Int? = nil,
-        inline: Bool = false, url: String
+        inline: Bool = false, url: String, voice: ChatVoice? = nil
     ) {
         self.id = id
         self.filename = filename
@@ -245,6 +276,23 @@ public struct ChatAttachment: Codable, Equatable, Sendable, Identifiable {
         self.height = height
         self.inline = inline
         self.url = url
+        self.voice = voice
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, filename, contentType, size, width, height, inline, url, voice }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        filename = try c.decode(String.self, forKey: .filename)
+        contentType = try c.decode(String.self, forKey: .contentType)
+        size = try c.decode(Int.self, forKey: .size)
+        width = try c.decodeIfPresent(Int.self, forKey: .width)
+        height = try c.decodeIfPresent(Int.self, forKey: .height)
+        inline = try c.decode(Bool.self, forKey: .inline)
+        url = try c.decode(String.self, forKey: .url)
+        // A note this app cannot read stays a file: the message must not fail as a whole.
+        voice = (try? c.decodeIfPresent(ChatVoice.self, forKey: .voice)) ?? nil
     }
 
     /// Drawn in the thread rather than offered as a file.
@@ -545,6 +593,8 @@ public enum ChatEvent: Equatable, Sendable {
     case edit(ChatMessage)
     /// The author deleted a message (v2.1): shown as deleted; the unread counts and the last messages may change.
     case delete(ChatMessage)
+    /// The transcription or the summary of a voice note changed (v2.2): replaces its `voice.transcript`.
+    case voice(conversationId: String, messageId: String, attachmentId: String, transcript: ChatVoiceTranscript)
 }
 
 enum ChatCoding {
@@ -653,6 +703,13 @@ extension ChatEvent {
                 let message = try? ChatCoding.decoder().decode(ChatMessage.self, from: data)
             else { return .conversationsChanged }
             return object["kind"] as? String == "edit" ? .edit(message) : .delete(message)
+        case "voice":
+            guard let conversation = object["conversationId"] as? String, let message = object["messageId"] as? String,
+                let attachment = object["attachmentId"] as? String, let raw = object["transcript"],
+                JSONSerialization.isValidJSONObject(raw), let data = try? JSONSerialization.data(withJSONObject: raw),
+                let transcript = try? JSONDecoder().decode(ChatVoiceTranscript.self, from: data)
+            else { return nil }
+            return .voice(conversationId: conversation, messageId: message, attachmentId: attachment, transcript: transcript)
         default: return nil
         }
     }
@@ -687,6 +744,15 @@ public struct ChatAPIError: Error, Equatable, Sendable {
         case "chat_message_webhook": "Ce message vient d'un webhook : il ne peut pas être modifié."
         case "chat_message_deleted": "Ce message a été supprimé."
         case "chat_message_empty": "Le message ne peut pas être vide."
+        case "chat_voice_invalid": "Cette note vocale n'a pas pu être lue par le serveur."
+        case "chat_voice_too_large": "La note vocale est trop volumineuse : 8 Mio au plus."
+        case "chat_voice_type": "Le serveur n'accepte pas ce format audio."
+        case "chat_voice_no_transcript": "La transcription n'est pas encore prête."
+        case "chat_voice_too_short": "La note est assez courte : la transcription suffit."
+        case "ai_disabled": "Activez l'assistant IA dans vos réglages pour résumer."
+        case "ai_not_configured": "L'assistant IA n'est pas configuré sur ce serveur."
+        case "ai_quota": "Limite de l'assistant atteinte, réessayez plus tard."
+        case "ai_provider_error", "ai_unreachable": "Le service d'IA ne répond pas. Réessayez plus tard."
         case "chat_not_found": "Introuvable : il a peut-être été supprimé."
         case "rate_limited": "Trop de demandes. Réessayez dans un instant."
         default:

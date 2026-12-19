@@ -54,23 +54,22 @@ test('in a thread, an opened mail shows its own files above its own body; a fold
   page,
 }) => {
   const pane = await openMail(page);
-  const others = pane.getByRole('region', { name: '2 mails plus anciens de la conversation' });
+  const others = pane.getByRole('region', { name: 'Autres mails de cette conversation' });
   // Folded: the paperclip, no block.
   const folded = others.getByRole('button', { name: /Voici la PR du shadow run pour G3/ });
   await expect(folded.getByRole('img', { name: 'Pièces jointes' })).toBeVisible();
   await expect(others.getByRole('region', { name: '1 pièce jointe' })).toHaveCount(0);
+  // It is a mail of this folder: a click selects it in the list, and it is the one read, with its own file.
   await folded.click();
-  const mine = others.getByRole('region', { name: '1 pièce jointe' });
+  const mine = pane.getByRole('region', { name: '1 pièce jointe' });
   await expect(mine).toBeVisible();
   await expect(mine.getByText('notes-pr.txt').first()).toBeVisible();
-  // Above the body of the opened mail, not after the whole thread.
-  const open = others.locator('[class*="card"]').first();
-  const body = await open.locator('iframe').first().boundingBox();
+  await expect(pane.getByRole('region', { name: '3 pièces jointes' })).toHaveCount(0);
+  // Above the body of that mail, not after the whole thread.
+  const body = await pane.locator('iframe[title="Contenu du mail"]').first().boundingBox();
   const files = await mine.boundingBox();
   expect((files?.y ?? 0) + (files?.height ?? 0)).toBeLessThanOrEqual((body?.y ?? 0) + 1);
-  // The first mail keeps its own three files, above the other mails of the thread.
-  const first = await pane.getByRole('region', { name: '3 pièces jointes' }).boundingBox();
-  expect(first?.y ?? 0).toBeLessThan((await others.boundingBox())?.y ?? 0);
+  expect(files?.y ?? 0).toBeLessThan((await others.boundingBox())?.y ?? 0);
   await page.screenshot({ path: test.info().outputPath('thread-attachments.png') });
 });
 

@@ -16,7 +16,7 @@ test('a sent row wears the first recipient’s favicon', async ({ page }) => {
 
 test('in a thread each message keeps its sender’s avatar', async ({ page }) => {
   await page.goto('/mail');
-  const link = page.getByRole('link', { name: /^Mathieu, moi, Re: shadow run G3/ });
+  const link = page.getByRole('link', { name: /^Mathieu, Re: shadow run G3/ });
   await link.click();
   const reading = page.getByRole('region', { name: 'Lecture' });
   // The message shown has the initial of its own sender, not the favicon or the recipient of the list row.

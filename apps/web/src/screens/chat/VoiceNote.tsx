@@ -107,6 +107,7 @@ export function VoiceNote({
     <div className={s.voice} data-playing={playing || undefined}>
       <div
         className={s.voiceBubble}
+        // biome-ignore lint/a11y/useSemanticElements: a note with its player controls, not a form fieldset
         role="group"
         aria-label={tc.voice.from(author, clock(voice.durationMs))}
         aria-describedby={textId}
@@ -136,8 +137,8 @@ export function VoiceNote({
           }}
         >
           {bars.map((h, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: the bars never reorder
             <span
+              // biome-ignore lint/suspicious/noArrayIndexKey: the bars never reorder
               key={i}
               className={cx(s.voiceBar, (i + 0.5) / bars.length <= progress && s.voiceBarPlayed)}
               style={{ height: `${Math.max(8, h)}%` }}

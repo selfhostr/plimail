@@ -48,7 +48,9 @@ test('« Archiver la sélection » on the header of a conversation takes its inb
 }) => {
   const posted = watch(page);
   await together(page);
-  await head(page).getByRole('button', { name: /^Sélectionner les 2 mails de la conversation/ }).click();
+  await head(page)
+    .getByRole('button', { name: /^Sélectionner les 2 mails de la conversation/ })
+    .click();
   await list(page).getByRole('button', { name: 'Archiver la sélection' }).click();
   for (const id of ids) await expect(rowOf(page, id)).toHaveCount(0);
 
@@ -58,7 +60,9 @@ test('« Archiver la sélection » on the header of a conversation takes its inb
   expect(posted.filter((p) => p.path.includes('/threads/') || p.path.includes('bulk-'))).toEqual([]);
 
   // Let go: one request, the ids of the two inbox mails, never the thread.
-  await head(page).getByRole('button', { name: /^Sélectionner les 2 mails de la conversation/ }).click();
+  await head(page)
+    .getByRole('button', { name: /^Sélectionner les 2 mails de la conversation/ })
+    .click();
   const sent = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/mail/messages/bulk-archive', {
     timeout: 20_000,
   });

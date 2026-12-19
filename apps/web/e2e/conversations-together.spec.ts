@@ -154,7 +154,9 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(sent).toContainText('Envoyé');
     await expect(sent).toContainText('Moi');
     // One heading per day: a group and a single mail follow the date of their newest mail.
-    const days = await list(page).getByText(/^(Aujourd’hui|Aujourd'hui|Plus anciens)$/).allTextContents();
+    const days = await list(page)
+      .getByText(/^(Aujourd’hui|Aujourd'hui|Plus anciens)$/)
+      .allTextContents();
     expect(new Set(days).size).toBe(days.length);
     await page.screenshot({ path: join(outDir, `${theme}-6-mixed.png`) });
     await list(page)

@@ -89,6 +89,22 @@ describe('guardedExpunge', () => {
     expect(order).toEqual(['a:start', 'b:start', 'a:done', 'b:done']);
   });
 
+  it("a session that has not seen another session's expunge yet is not blocked by it", async () => {
+    // Dovecot shows a session the messages another session expunged, flags included, until the session
+    // syncs its view: two deletes in one folder, run one after the other under the folder lock, saw the
+    // first one's expunged \Deleted message as foreign, and the second delete was refused.
+    const folders: Record<string, FakeMessage[]> = { INBOX: [{ uid: 5 }, { uid: 6 }, { uid: 7 }] };
+    const expungeLog: NonNullable<Parameters<typeof fakeClient>[0]['expungeLog']> = [];
+    const a = await selected(fakeClient({ capabilities: [], folders, expungeLog }));
+    const b = await selected(fakeClient({ capabilities: [], folders, expungeLog }));
+    await guardedExpunge(a.client, scope, [5]);
+    await guardedExpunge(b.client, scope, [6]);
+    expect(folders.INBOX).toEqual([{ uid: 7 }]);
+    // a foreign \Deleted message still blocks once the view is synced
+    folders.INBOX = [{ uid: 7 }, { uid: 8, deleted: true }];
+    await expect(guardedExpunge(b.client, scope, [7])).rejects.toMatchObject({ code: EXPUNGE_BLOCKED });
+  });
+
   it('does not serialise different folders of the account', async () => {
     const folders: Record<string, FakeMessage[]> = { INBOX: [{ uid: 5 }], Trash: [{ uid: 5 }] };
     const a = fakeClient({ capabilities: [], folders, latencyMs: 20 });

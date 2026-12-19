@@ -254,6 +254,8 @@ export const preferences = {
   theme: 'selfhostr',
   language: 'fr',
   groupByConversation: true,
+  // The legacy list tests read the compact conversation rows; the conversations-together tests turn this on.
+  keepConversationsTogether: false,
   blockRemoteImages: true,
   remoteImages: 'ask',
   remoteImagesKnown: true,

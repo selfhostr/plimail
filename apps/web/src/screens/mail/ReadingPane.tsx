@@ -27,7 +27,7 @@ import {
   TooltipTrigger,
 } from 'react-aria-components';
 import { AccountTag, accountMarks } from '../../accounts/AccountDot.tsx';
-import { api, useAccounts } from '../../app/api.ts';
+import { api, useAccounts, useFolders } from '../../app/api.ts';
 import {
   AttachmentBlock,
   InvitationCard,
@@ -42,6 +42,7 @@ import { ReactionList, ReactionPicker } from '../../reactions/Reactions.tsx';
 import { Marked } from '../../search/Highlight.tsx';
 import { type NotifyMenuKey, useNotifyMenu } from '../../settings/notifications/useNotifyMenu.ts';
 import { usePatchPreferences } from '../../settings/prefs.ts';
+import { folderLabel } from '../../shell/folders.ts';
 import { t } from '../../strings.ts';
 import { usePublishDockMail } from '../ai/dock.ts';
 import { textToParagraphs } from '../compose/mailto.ts';
@@ -73,7 +74,7 @@ import {
   threadTime,
 } from './format.ts';
 import { HandledMark, handledOf } from './HandledMark.tsx';
-import { IconContrast, IconMore, IconReply } from './icons.tsx';
+import { IconContrast, IconConversation, IconMore, IconReply } from './icons.tsx';
 import type { Entry } from './items.ts';
 import { useShortcuts } from './keyboard.ts';
 import { LabelChips } from './labels/LabelChips.tsx';
@@ -125,6 +126,13 @@ type Props = {
   snoozed: boolean;
   /** Messages in the open message's thread, from its list row. */
   threadCount: number;
+  /**
+   * The open mail is one of a conversation kept together in the list: the pane shows all its mails in the list's order,
+   * the open one expanded in place, and each mail acts on its own.
+   */
+  together?: boolean;
+  /** The folder the list shows: a mail of the conversation that is elsewhere (archived, sent) says where. */
+  listFolder?: string;
   ownAddresses: ReadonlySet<string>;
   now: Date;
   actions: MailActions;
@@ -275,7 +283,15 @@ function LoadingArticle() {
   );
 }
 
-type MenuKey = 'toggleRead' | 'snooze' | 'unsnooze' | 'move' | 'original' | 'unsubscribe' | NotifyMenuKey;
+type MenuKey =
+  | 'toggleRead'
+  | 'snooze'
+  | 'unsnooze'
+  | 'move'
+  | 'original'
+  | 'unsubscribe'
+  | 'delete'
+  | NotifyMenuKey;
 
 const MENU_KEYS: readonly string[] = [
   'toggleRead',
@@ -286,6 +302,7 @@ const MENU_KEYS: readonly string[] = [
   'unsubscribe',
   'notifyThread',
   'notifyVip',
+  'delete',
 ];
 const isMenuKey = (key: unknown): key is MenuKey => MENU_KEYS.includes(String(key));
 
@@ -353,7 +370,13 @@ function Toolbar({
   now,
   threadId,
   ownAddresses,
-}: Props & { detail: Detail; ai: ReactNode }) {
+  compact = false,
+}: Props & {
+  detail: Detail | ThreadMsg;
+  ai: ReactNode;
+  /** A mail of a conversation, folded: Répondre, Transférer and Archiver as buttons, the rest in the menu. */
+  compact?: boolean;
+}) {
   const entry = entryOfDetail(detail);
   const extra = useExtra();
   const labels = useLabels();
@@ -390,6 +413,9 @@ function Toolbar({
       case 'original':
         setShowOriginal(true);
         return;
+      case 'delete':
+        onDelete(entry);
+        return;
       case 'unsubscribe':
         setConfirmUnsubscribe(true);
         return;
@@ -402,10 +428,31 @@ function Toolbar({
 
   return (
     <>
-      <ReplyMenu messageId={detail.id} />
+      {compact ? (
+        <>
+          <IconButton
+            aria-label={t.thread.replyOne}
+            icon={<IconReply />}
+            onPress={() => openCompose({ mode: 'reply', messageId: detail.id })}
+          />
+          <IconButton
+            aria-label={t.thread.forwardOne}
+            icon={<MenuIcon name="forward" />}
+            onPress={() => openCompose({ mode: 'forward', messageId: detail.id })}
+          />
+        </>
+      ) : (
+        <ReplyMenu messageId={detail.id} />
+      )}
       {ai}
-      <IconButton aria-label={m.archive} icon={<IconArchive />} onPress={() => onArchive(entry)} />
-      <IconButton aria-label={m.delete} icon={<IconTrash />} onPress={() => onDelete(entry)} />
+      <IconButton
+        aria-label={compact ? t.thread.archiveOne : m.archive}
+        icon={<IconArchive />}
+        onPress={() => onArchive(entry)}
+      />
+      {compact ? null : (
+        <IconButton aria-label={m.delete} icon={<IconTrash />} onPress={() => onDelete(entry)} />
+      )}
       <span ref={anchor} className={s.anchor}>
         <MenuTrigger>
           <IconButton aria-label={m.more} icon={<IconMore />} />
@@ -438,6 +485,12 @@ function Toolbar({
               </MenuItem>
               {printItems(target)}
               <Separator className={p.separator} />
+              {compact ? (
+                <MenuItem id="delete" className={p.item}>
+                  <MenuIcon name="trash" />
+                  {m.delete}
+                </MenuItem>
+              ) : null}
               <MenuItem id="original" className={p.item}>
                 <MenuIcon name="original" />
                 {t.original.action}
@@ -531,10 +584,18 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
   // One row per mail: the list row has no thread, the message names its own. The open mail stays first and the
   // others sit folded under it as context; a click on one that is in the list selects it there.
   const flat = threadId === null;
+  // A conversation kept together in the list: every mail in the list's order, the open one expanded where it is, a click
+  // on another selecting it in the list; a mail that left the folder (archived, sent) opens where it stands.
+  const together = props.together === true && !flat;
   const thread = useThread(threadId ?? detail.thread_id ?? null, unified);
   const hidden = useHiddenIds();
+  // A mail archived or moved stays in the conversation, under its new folder; one deleted leaves the cache itself.
   const others = (thread.data?.messages ?? []).filter(
-    (m) => m.id !== detail.id && !hidden.has(m.id) && (unified || m.account_id === detail.account_id),
+    (m) =>
+      m.id !== detail.id &&
+      (together || !hidden.has(m.id)) &&
+      (unified || m.account_id === detail.account_id) &&
+      !(together && m.is_draft),
   );
   const all = byNewest<Shown>([detail, ...others]);
   const at = all.indexOf(detail);
@@ -548,9 +609,9 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
     setUnreadAtOpen(new Set(thread.data.messages.filter((m) => !m.is_read).map((m) => m.id)));
   }
   const [chosen, setChosen] = useState<ReadonlyMap<string, boolean>>(() => new Map());
-  const isOpen = (id: string) => chosen.get(id) ?? (flat ? false : (unreadAtOpen?.has(id) ?? false));
+  const isOpen = (id: string) => chosen.get(id) ?? (flat || together ? false : (unreadAtOpen?.has(id) ?? false));
   const choose = (m: ThreadMsg, open: boolean) => {
-    if (flat && open && props.onSelect?.(m)) return;
+    if ((flat || together) && open && props.onSelect?.(m)) return;
     setChosen((map) => new Map(map).set(m.id, open));
     if (open && !m.is_read) actions.setRead([entryOfDetail(m)], true);
   };
@@ -560,6 +621,7 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
       key={m.id}
       {...props}
       m={m}
+      together={together}
       open={isOpen(m.id)}
       onOpen={() => choose(m, true)}
       onFold={() => choose(m, false)}
@@ -567,6 +629,7 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
   );
   const timeline = all.length > 1;
   const newest = all[0] ?? detail;
+  const people = together ? conversationPeople(all, props.ownAddresses) : '';
   // A long conversation shows its farthest mail and the two nearest to the open one; the rest sits behind one row.
   const [expanded, setExpanded] = useState<{ newer: boolean; older: boolean }>({
     newer: false,
@@ -613,10 +676,16 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
               })
             }
           >
-            {t.thread.forward}
+            {together ? t.thread.forwardAll(all.length) : t.thread.forward}
           </Button>
         ) : null}
       </div>
+      {together && timeline ? (
+        <p className={s.between}>
+          <IconConversation />
+          {t.thread.between(all.length, people)}
+        </p>
+      ) : null}
       {detail.labels && detail.labels.length > 0 ? (
         <div className={s.labels}>
           <LabelChips ids={detail.labels} max={20} large />
@@ -644,6 +713,7 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
           ai={ai}
           toolbar={<Toolbar key={detail.id} {...props} detail={detail} ai={aiMenu} />}
         />
+        {together ? <MailFoot {...props} m={detail} /> : null}
       </Card>
       {older.length > 0 ? (
         <section aria-labelledby={`${anchorOf(detail.id)}-older`} className={s.older}>
@@ -688,19 +758,27 @@ function usePrefetchOnIntent(id: string) {
 
 /** Another mail of the conversation: one line until opened, then a card with its own files under its body. */
 function ThreadMessage(
-  props: Props & { m: ThreadMsg; open: boolean; onOpen: () => void; onFold: () => void },
+  props: Props & {
+    m: ThreadMsg;
+    open: boolean;
+    onOpen: () => void;
+    onFold: () => void;
+    /** The conversation is kept together in the list: each mail has its own buttons. */
+    together?: boolean;
+  },
 ) {
-  const { m, open, onOpen, ownAddresses, now } = props;
+  const { m, open, onOpen, ownAddresses, now, together } = props;
   const from = senderLabel({ name: m.from_name, email: m.from_email }, ownAddresses);
   const intent = usePrefetchOnIntent(m.id);
   if (open) {
     return (
       <Card id={anchorOf(m.id)}>
         <OpenedMessage {...props} />
+        {together ? <MailFoot {...props} m={m} /> : null}
       </Card>
     );
   }
-  return (
+  const line = (
     <button
       id={anchorOf(m.id)}
       type="button"
@@ -716,6 +794,7 @@ function ThreadMessage(
       <span className={s.foldedFrom}>{from}</span>
       <span className={s.foldedSnippet}>{m.snippet ?? ''}</span>
       <span className={s.foldedEnd}>
+        {together ? <FolderTag m={m} listFolder={props.listFolder} /> : null}
         {m.has_attachments ? (
           <span className={s.foldedClip} role="img" aria-label={t.messages.attachments}>
             <IconAttachment size={14} />
@@ -728,10 +807,76 @@ function ThreadMessage(
       </span>
     </button>
   );
+  if (!together) return line;
+  return <FoldedWithActions line={line}>{() => <Toolbar {...props} detail={m} ai={null} compact />}</FoldedWithActions>;
+}
+
+/**
+ * A folded mail's line with its own Répondre, Transférer and Archiver and the menu of the rest beside it: they act on this
+ * mail only. The buttons are built when the pointer or the focus first reaches the line, not for every line of a long
+ * conversation at once.
+ */
+function FoldedWithActions({ line, children }: { line: ReactNode; children: () => ReactNode }) {
+  const [armed, setArmed] = useState(false);
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: only arms the buttons inside, which are the controls
+    <div className={s.foldedWrap} onPointerEnter={() => setArmed(true)} onFocus={() => setArmed(true)}>
+      {line}
+      <span className={s.foldedActions}>{armed ? children() : null}</span>
+    </div>
+  );
+}
+
+/** Where a mail of the conversation is when it is not in the folder the list shows (archived, sent, in the bin). */
+function FolderTag({ m, listFolder }: { m: Shown; listFolder?: string | undefined }) {
+  const elsewhere = listFolder !== undefined && m.folder !== listFolder;
+  const folders = useFolders(m.account_id, elsewhere);
+  if (!elsewhere) return null;
+  const f = folders.data?.find((x) => x.path === m.folder);
+  return <span className={s.folderTag}>{f ? folderLabel(f) : m.folder}</span>;
+}
+
+/** « Répondre », « Transférer ce mail », « Archiver ce mail » under an open mail of a conversation: this mail only. */
+function MailFoot(props: Props & { m: Shown }) {
+  const { m, onArchive } = props;
+  return (
+    <div className={s.foot}>
+      <Button icon={<IconReply />} onPress={() => openCompose({ mode: 'reply', messageId: m.id })}>
+        {t.thread.replyOne}
+      </Button>
+      <Button icon={<MenuIcon name="forward" />} onPress={() => openCompose({ mode: 'forward', messageId: m.id })}>
+        {t.thread.forwardOne}
+      </Button>
+      <Button icon={<IconArchive />} onPress={() => onArchive(entryOfDetail(m))}>
+        {t.thread.archiveOne}
+      </Button>
+      <FolderTag m={m} listFolder={props.listFolder} />
+    </div>
+  );
+}
+
+/** « vous, Camille Rey et Paul Morand »: who wrote in the conversation, the user first. */
+function conversationPeople(all: Shown[], own: ReadonlySet<string>): string {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  let you = false;
+  for (const m of all) {
+    const email = (m.from_email ?? '').trim().toLowerCase();
+    if (email && own.has(email)) {
+      you = true;
+      continue;
+    }
+    const key = email || (m.from_name ?? '');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    names.push(senderLabel({ name: m.from_name, email: m.from_email }, own));
+  }
+  const list = you ? [t.thread.you, ...names] : names;
+  return list.length < 2 ? (list[0] ?? '') : `${list.slice(0, -1).join(', ')} et ${list.at(-1)}`;
 }
 
 /** An opened mail of the conversation. One that opened by itself (it was unread) is marked read as the setting says. */
-function OpenedMessage(props: Props & { m: ThreadMsg; onFold: () => void }) {
+function OpenedMessage(props: Props & { m: ThreadMsg; onFold: () => void; together?: boolean }) {
   const { m, actions } = props;
   useAutoRead(m, () => actions.setRead([entryOfDetail(m)], true));
   return (
@@ -741,7 +886,13 @@ function OpenedMessage(props: Props & { m: ThreadMsg; onFold: () => void }) {
       primary={false}
       count={1}
       onFold={props.onFold}
-      toolbar={<ReplyMenu messageId={m.id} />}
+      toolbar={
+        props.together ? (
+          <Toolbar {...props} detail={m} ai={null} />
+        ) : (
+          <ReplyMenu messageId={m.id} />
+        )
+      }
     />
   );
 }

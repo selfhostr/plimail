@@ -302,7 +302,7 @@ thread.
     Sent folder of the account (special-use `\Sent`, the folder mapped to `sent`, or a stock top-level name) that
     belongs to the thread and is not a draft. A conversation is listed at its newest `folder` mail; Sent mails
     alone never list it. With `unreadOnly` or `category` there is no `sent` context.
-  - At most 40 mails per conversation, newest first; `more` is true when `folder` mails were cut. Everything is
+  - At most 100 mails per conversation, newest first; `more` is true when `folder` mails were cut. Everything is
     read by one statement for the page, not one per conversation.
   - A `sent` mail is never acted on by the list's group actions: they send the ids of `folder` mails only.
 - **Threads span accounts** (deliberate, INV-15). Rows are grouped by the thread key alone, not by

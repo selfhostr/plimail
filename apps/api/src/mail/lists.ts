@@ -506,7 +506,7 @@ async function threadedPage(
 }
 
 /** Mails of one conversation a page carries at most; `conversation.more` says that the listed ones were cut. */
-export const CONVERSATION_MEMBER_CAP = 40;
+export const CONVERSATION_MEMBER_CAP = 100;
 
 /** A Sent folder of the account: its special-use, the folder mapped to `sent`, or a stock name at the top level. */
 const IN_SENT = sql`EXISTS (SELECT 1 FROM folders sf WHERE sf.account_id = m.account_id AND sf.path = m.folder

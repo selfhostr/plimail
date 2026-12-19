@@ -23,7 +23,7 @@ import { BulkBar } from './BulkBar.tsx';
 import type { ListPage, Row } from './cache.ts';
 import { ConfirmDialog } from './Dialogs.tsx';
 import { endDrag, setRowDragImage, startDrag, useDropHandler, useLabelDropHandler } from './dnd.ts';
-import { buildItems, type Entry, entries } from './items.ts';
+import { buildItems, type Entry, entries, type GroupInfo } from './items.ts';
 import { listTarget, typingIn, useShortcuts } from './keyboard.ts';
 import { ListResizer } from './ListResizer.tsx';
 import { LabelFormDialog } from './labels/LabelFormDialogLazy.tsx';
@@ -52,7 +52,16 @@ import {
 } from './queries.ts';
 import { entryOfDetail, ReadingPane } from './ReadingPane.tsx';
 import { SortMenu } from './SortMenu.tsx';
-import { emptySelection, extend, extendTo, only, prune, type Selection, toggle } from './selection.ts';
+import {
+  emptySelection,
+  extend,
+  extendTo,
+  only,
+  prune,
+  type Selection,
+  toggle,
+  toggleMany,
+} from './selection.ts';
 import { useHiddenIds, useUndoKeys } from './undo.ts';
 
 /** How long the cursor rests on a row, moved with the arrows, before its message opens. */
@@ -150,7 +159,18 @@ export function MailScreen({
 
   const searching = q.length > 0;
   const listScope = scope;
-  const folderList = useMessageList(cat ? { ...listScope, category: cat } : listScope, !searching);
+  // A draft opens in Écrire, where it goes on being written, instead of the reading pane.
+  const inDrafts = folder ? folderRole(folder) === 'drafts' : false;
+  // « Garder les conversations ensemble »: a folder's list shows each conversation as one frame of rows. Search, the
+  // Snoozed and label views and Brouillons keep the flat list. The folder's role is known first, so Brouillons is not
+  // asked twice.
+  const keepTogether = preferences?.keepConversationsTogether !== false;
+  const together = keepTogether && !searching && !scope.snoozed && !scope.label && !inDrafts;
+  const folderList = useMessageList(
+    cat ? { ...listScope, category: cat } : listScope,
+    !searching && (unified || !folders.isPending),
+    together,
+  );
   const found = useSearchResults(q, scope, acc, folder ? folderRole(folder) === 'trash' : false);
   const list = searching ? found : folderList;
   const pages: ListPage[] | undefined = list.data?.pages;
@@ -164,10 +184,18 @@ export function MailScreen({
     [pages, hidden, cat, searching],
   );
 
-  // A conversation is one row: its messages show in the reading pane, not under the row.
-  const items = useMemo(() => buildItems(rows, { now }), [rows, now]);
+  // A conversation kept together is a frame of rows; otherwise it is one row and its messages show in the pane.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const items = useMemo(() => buildItems(rows, { now, expanded, openId }), [rows, now, expanded, openId]);
   const order = useMemo(() => entries(items), [items]);
   const orderIds = useMemo(() => order.map((e) => e.id), [order]);
+  // Ranges and « select all » take the mails of the folder only: a sent reply shown for context is picked on purpose
+  // (its own click) or not at all, so a bulk archive never moves it by accident.
+  const selectableIds = useMemo(() => {
+    const context = new Set<string>();
+    for (const it of items) if (it.kind === 'row' && it.group?.sent) context.add(it.entry.id);
+    return orderIds.filter((id) => !context.has(id));
+  }, [items, orderIds]);
   /** The thread key of each conversation row, by row id. */
   const rowThreads = useMemo(() => {
     const out = new Map<string, string>();
@@ -198,7 +226,7 @@ export function MailScreen({
     if (selection !== rawSelection) setSelection(selection);
   }, [selection, rawSelection]);
   /** Every row listed: the ones not loaded yet are not part of it. */
-  const selectAll = () => setSelection({ ids: new Set(orderIds), anchor: orderIds[0] });
+  const selectAll = () => setSelection({ ids: new Set(selectableIds), anchor: selectableIds[0] });
   const selectAllNow = useEffectEvent(selectAll);
   // Ctrl or ⌘ A in the list selects its rows; in the message, the field or the page it keeps its own meaning.
   useEffect(() => {
@@ -229,9 +257,18 @@ export function MailScreen({
 
   // The thread of the open message, from its list row: the reading pane shows the whole conversation.
   const openThreadId = (() => {
-    for (const it of items) if (it.kind === 'row' && it.entry.id === paneId) return it.threadId;
+    for (const it of items) if (it.kind === 'row' && it.entry.id === paneId) return it.group?.threadId ?? it.threadId;
     return null;
   })();
+  const inGroup = (() => {
+    for (const it of items) if (it.kind === 'row' && it.entry.id === paneId) return !!it.group;
+    return false;
+  })();
+  const groups = useMemo(() => {
+    const out = new Map<string, GroupInfo>();
+    for (const it of items) if (it.kind === 'group') out.set(it.group.threadId, it.group);
+    return out;
+  }, [items]);
 
   // The open message and the search both live in the URL: opening or closing one keeps the other.
   const withQ = useMemo(
@@ -243,8 +280,6 @@ export function MailScreen({
     () => (id: string) => `${pathname}?${new URLSearchParams({ ...withQ, m: id })}`,
     [pathname, withQ],
   );
-  // A draft opens in Écrire, where it goes on being written, instead of the reading pane.
-  const inDrafts = folder ? folderRole(folder) === 'drafts' : false;
   const lastListKey = useRef<{ id: string; at: number } | undefined>(undefined);
   const openTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(openTimer.current), []);
@@ -314,7 +349,7 @@ export function MailScreen({
     clearTimeout(openTimer.current);
     lastListKey.current = { id: to.id, at: Date.now() };
     moveCursor(to);
-    setSelection((sel) => extendTo(sel, orderIds, here, to.id));
+    setSelection((sel) => extendTo(sel, selectableIds, here, to.id));
   };
 
   /** Before messages leave the list: the cursor goes to the next one left, the pane closes if it was open. */
@@ -413,8 +448,12 @@ export function MailScreen({
       const from = sel.anchor === undefined && openId ? { ...sel, anchor: openId } : sel;
       return mode === 'toggle'
         ? toggle(from, entry.id)
-        : extend(from, orderIds, entry.id, mode === 'rangeAdd');
+        : extend(from, selectableIds, entry.id, mode === 'rangeAdd');
     });
+
+  /** The square of a conversation's header: its mails of the folder, by id, are picked together or put back. */
+  const pickGroup = (group: GroupInfo) =>
+    setSelection((sel) => toggleMany(sel, group.entries.map((e) => e.id)));
 
   useDropHandler((folder) => {
     if (dragging) move(dragging, folder);
@@ -435,6 +474,20 @@ export function MailScreen({
       e,
       { ids: group.map((g) => g.id), accountIds: group.map((g) => g.accountId) },
       t.bulk.count(group.length),
+    );
+  };
+
+  /** The header is dragged: the conversation's mails of the folder, by id; the sent replies shown with them stay. */
+  const onDragGroup = (e: DragEvent, group: GroupInfo) => {
+    const picked = group.entries;
+    autoPicked.current = !picked.every((g) => selection.ids.has(g.id));
+    if (autoPicked.current) setSelection({ ids: new Set(picked.map((g) => g.id)), anchor: picked[0]?.id });
+    setRowDragImage(e, picked.length);
+    setDragging(picked);
+    startDrag(
+      e,
+      { ids: picked.map((g) => g.id), accountIds: picked.map((g) => g.accountId) },
+      t.bulk.count(picked.length),
     );
   };
 
@@ -532,7 +585,12 @@ export function MailScreen({
   });
 
   const threadCount = (() => {
-    for (const it of items) if (it.kind === 'row' && it.entry.id === paneId) return it.count;
+    for (const it of items) {
+      if (it.kind === 'row' && it.entry.id === paneId) {
+        if (it.group) return groups.get(it.group.threadId)?.count ?? 1;
+        return it.count;
+      }
+    }
     return 1;
   })();
 
@@ -615,6 +673,9 @@ export function MailScreen({
               checked={selection.ids}
               onPick={pick}
               onDragStart={onDragStart}
+              onPickGroup={pickGroup}
+              onDragGroup={onDragGroup}
+              onExpand={(threadId) => setExpanded((cur) => new Set(cur).add(threadId))}
               onDragEnd={() => {
                 if (autoPicked.current) setSelection(emptySelection);
                 autoPicked.current = false;
@@ -675,6 +736,8 @@ export function MailScreen({
             unified={unified}
             snoozed={!!scope.snoozed}
             threadCount={threadCount}
+            together={inGroup}
+            listFolder={scope.folder}
             ownAddresses={ownAddresses}
             now={now}
             actions={actions}

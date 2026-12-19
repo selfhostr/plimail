@@ -394,6 +394,16 @@ export const t = defineStrings('shell', {
     starredSuffix: 'suivi',
     attachmentsSuffix: 'avec pièces jointes',
     conversation: (n: number) => `Conversation de ${n} mails`,
+    // The conversations kept together in the list (a frame: header, then one row per mail).
+    mails: (n: number) => `${n} mails`,
+    you: 'Vous',
+    sent: 'Envoyé',
+    seeOthers: (n: number) => (n === 1 ? 'Voir 1 autre' : `Voir les ${n} autres`),
+    inGroup: (subject: string) => `dans la conversation ${subject}`,
+    pickGroup: (subject: string, n: number) =>
+      `Sélectionner les ${n} mails de la conversation ${subject}`,
+    groupPartial: (subject: string) =>
+      `La conversation ${subject} a trop de mails pour être sélectionnée d'un geste : agissez sur chaque mail`,
     meInList: 'moi',
     star: 'Suivre ce mail',
     favorite: 'Ajouter aux favoris',
@@ -621,6 +631,15 @@ export const t = defineStrings('shell', {
   thread: {
     hiddenOlder: (n: number) => (n === 1 ? '1 mail plus ancien' : `${n} mails plus anciens`),
     forward: 'Transférer la conversation',
+    forwardAll: (n: number) => `Transférer les ${n} mails`,
+    // « Conversation de 4 mails entre vous, Camille Rey et Paul Morand »
+    between: (n: number, people: string) => `Conversation de ${n} mails entre ${people}`,
+    you: 'vous',
+    replyOne: 'Répondre',
+    forwardOne: 'Transférer ce mail',
+    archiveOne: 'Archiver ce mail',
+    inFolder: (folder: string) => `Dans ${folder}`,
+    sent: 'Envoyé',
     hiddenNewer: (n: number) => (n === 1 ? '1 mail plus récent' : `${n} mails plus récents`),
     older: (n: number) =>
       n === 1 ? '1 mail plus ancien de la conversation' : `${n} mails plus anciens de la conversation`,
@@ -1098,7 +1117,9 @@ export const t = defineStrings('shell', {
     densityCompact: 'Compacte',
     densityNormal: 'Normale',
     densityAiry: 'Aérée',
-    threads: 'Regrouper les mails par conversation',
+    together: 'Garder les conversations ensemble',
+    togetherHint:
+      "Les mails d'une conversation restent réunis dans un cadre de la liste, chacun sur sa ligne. Désactivé : un mail par ligne, par date.",
     accountColors: 'Couleur des comptes',
     accountColorsHint: 'Un repère de couleur par compte dans les listes qui réunissent plusieurs boîtes.',
     sidebarColors: 'Afficher la couleur des comptes dans la barre latérale',

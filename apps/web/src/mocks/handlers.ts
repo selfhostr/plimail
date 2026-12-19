@@ -67,6 +67,8 @@ export const mailHandlers = [
       offset: Number(q.get('offset') ?? 0),
       limit: Number(q.get('limit') ?? 50),
     };
+    if (q.get('conversations') === 'true' && !perf.active())
+      return HttpResponse.json(mail.conversationList(new Date(), query));
     // Without `threaded=true` the server answers one row per message (the perf mailbox stays threaded).
     if (q.get('threaded') !== 'true' && !perf.active())
       return HttpResponse.json(mail.flatList(new Date(), query));

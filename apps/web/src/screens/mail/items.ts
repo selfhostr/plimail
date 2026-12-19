@@ -1,4 +1,5 @@
-// The flat list the virtualized message list draws: day headings and rows. A conversation is one row.
+// The flat list the virtualized message list draws: day headings and rows. A conversation is one row, or, when the
+// server listed whole conversations (`conversation` on each row), a framed group: a header and one row per mail.
 import { type Row, rowCount, rowUnread, type ThreadMsg } from './cache.ts';
 import { groupLabel } from './format.ts';
 
@@ -13,6 +14,22 @@ export type Entry = {
   labels?: readonly string[] | undefined;
 };
 
+/** Where an item sits in its group's frame: the header, a row, or the last item (a row, or « Voir les N autres »). */
+export type Frame = 'head' | 'mid' | 'foot';
+
+/** The mails of the list a conversation holds and that group gestures act on. */
+export type GroupInfo = {
+  threadId: string;
+  subject: string;
+  /** The conversation's mails in every folder. */
+  count: number;
+  unread: number;
+  /** The listed folder's mails, exact ids: what selecting or dragging the group takes, never the sent replies. */
+  entries: Entry[];
+  /** The conversation has more mails of the folder than the list carries: a group gesture would miss some. */
+  partial: boolean;
+};
+
 export type Item =
   | { kind: 'day'; key: string; label: string }
   | {
@@ -23,25 +40,61 @@ export type Item =
       unread: boolean;
       count: number;
       threadId: string | null;
-    };
+      /** In a framed group: its thread, whether the mail is the user's own sent reply, and its place in the frame. */
+      group?: { threadId: string; sent: boolean; frame: Frame };
+    }
+  | { kind: 'group'; key: string; group: GroupInfo }
+  | { kind: 'more'; key: string; threadId: string; hidden: number };
+
+/** Rows of a long conversation shown before « Voir les N autres »; unread and open mails show as well. */
+export const GROUP_SHOWN = 5;
 
 function threadIdOf(row: Row): string | null {
   return 'thread_id' in row && typeof row.thread_id === 'string' ? row.thread_id : null;
 }
 
-/** Rows in server order, a heading each time the day group changes. Rows repeated across pages are dropped. */
-export function buildItems(rows: Row[], opts: { now: Date }): Item[] {
+function conversationOf(row: Row) {
+  return 'conversation' in row ? row.conversation : undefined;
+}
+
+export type BuildOptions = {
+  now: Date;
+  /** Conversations whose long list is opened (« Voir les N autres » was pressed), by thread. */
+  expanded?: ReadonlySet<string>;
+  /** The mail open in the pane: it always shows, even in a long conversation. */
+  openId?: string | undefined;
+};
+
+/**
+ * Rows in server order, a heading each time the day group changes. Rows repeated across pages are dropped. The
+ * rows of one conversation (`conversation` on each, consecutive) become a group under the day of their newest mail of
+ * the folder; a conversation whose only mail left in the folder is a sent reply, or that is gone, shows nothing, and
+ * one with a single mail is a plain row.
+ */
+export function buildItems(rows: Row[], opts: BuildOptions): Item[] {
   const items: Item[] = [];
   const seen = new Set<string>();
-  let group: string | null = null;
-  for (const row of rows) {
-    if (seen.has(row.id)) continue;
-    seen.add(row.id);
+  const unique = rows.filter((row) => !seen.has(row.id) && seen.add(row.id));
+  let day: string | null = null;
+  const heading = (row: Row) => {
     const label = groupLabel(row.date, opts.now);
-    if (label !== group) {
-      group = label;
-      items.push({ kind: 'day', key: `day:${row.id}`, label });
+    if (label === day) return;
+    day = label;
+    items.push({ kind: 'day', key: `day:${row.id}`, label });
+  };
+  for (let i = 0; i < unique.length; i++) {
+    const row = unique[i] as Row;
+    const conv = conversationOf(row);
+    if (conv) {
+      const run: Row[] = [row];
+      for (let next = unique[i + 1]; next && conversationOf(next)?.thread_id === conv.thread_id; next = unique[i + 1]) {
+        run.push(next);
+        i++;
+      }
+      pushGroup(items, run, heading, opts);
+      continue;
     }
+    heading(row);
     const count = rowCount(row);
     items.push({
       kind: 'row',
@@ -54,6 +107,61 @@ export function buildItems(rows: Row[], opts: { now: Date }): Item[] {
     });
   }
   return items;
+}
+
+function pushGroup(items: Item[], run: Row[], heading: (row: Row) => void, opts: BuildOptions) {
+  const own = (r: Row) => conversationOf(r)?.role === 'sent';
+  const listed = run.filter((r) => !own(r));
+  const first = listed[0];
+  if (!first) return;
+  heading(first);
+  if (run.length === 1) {
+    items.push({
+      kind: 'row',
+      key: first.id,
+      row: first,
+      entry: entryOf(first),
+      unread: rowUnread(first),
+      count: 1,
+      threadId: null,
+    });
+    return;
+  }
+  const conv = conversationOf(first);
+  const threadId = conv?.thread_id ?? '';
+  const unread = listed.filter(rowUnread).length;
+  // Long conversations show their newest rows, the unread ones and the open one; the rest sits behind one row.
+  const keep = (r: Row, at: number) => at < GROUP_SHOWN || rowUnread(r) || r.id === opts.openId;
+  const open = opts.expanded?.has(threadId) ?? false;
+  const shown = open ? run : run.filter(keep);
+  // One hidden row would cost as much room as the row that hides it.
+  const all = run.length - shown.length <= 1 ? run : shown;
+  const hidden = run.length - all.length;
+  items.push({
+    kind: 'group',
+    key: `group:${threadId}`,
+    group: {
+      threadId,
+      subject: conv?.subject?.trim() || first.subject?.trim() || '',
+      count: Math.max(conv?.count ?? 0, run.length),
+      unread,
+      entries: listed.map(entryOf),
+      partial: listed.some((r) => conversationOf(r)?.more === true),
+    },
+  });
+  all.forEach((r, n) => {
+    items.push({
+      kind: 'row',
+      key: r.id,
+      row: r,
+      entry: entryOf(r),
+      unread: rowUnread(r),
+      count: 1,
+      threadId: null,
+      group: { threadId, sent: own(r), frame: n === all.length - 1 && hidden === 0 ? 'foot' : 'mid' },
+    });
+  });
+  if (hidden > 0) items.push({ kind: 'more', key: `more:${threadId}`, threadId, hidden });
 }
 
 function entryOf(m: Row | ThreadMsg): Entry {

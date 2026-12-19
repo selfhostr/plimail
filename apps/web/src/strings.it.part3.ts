@@ -158,7 +158,9 @@ export const part3: Pick<
     densityCompact: 'Compatta',
     densityNormal: 'Normale',
     densityAiry: 'Comoda',
-    threads: 'Raggruppa le mail per conversazione',
+    together: 'Mantieni insieme le conversazioni',
+    togetherHint:
+      'I messaggi di una conversazione restano insieme in un riquadro della lista, uno per riga. Disattivato: un messaggio per riga, per data.',
     accountColors: 'Colori degli account',
     accountColorsHint: 'Un indicatore colorato per ogni account negli elenchi che riuniscono più caselle.',
     sidebarColors: 'Mostra i colori degli account nella barra laterale',

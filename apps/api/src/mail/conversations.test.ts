@@ -77,8 +77,8 @@ beforeAll(async () => {
   // T5: a conversation of the Archive only.
   await mail({ thread: 'T5', folder: 'Archive', min: 600 });
   await mail({ thread: 'T5', folder: 'Archive', min: 610 });
-  // T6: long, 45 INBOX mails.
-  for (let i = 0; i < 45; i++) await mail({ thread: 'T6', min: 700 + i });
+  // T6: long, past the cap.
+  for (let i = 0; i < CONVERSATION_MEMBER_CAP + 5; i++) await mail({ thread: 'T6', min: 700 + i });
   // T7: held in both accounts.
   await mail({ thread: 'T7', min: 800 });
   await mail({ thread: 'T7', acc: A2, min: 790 });
@@ -126,10 +126,10 @@ describe('conversation lists', () => {
   it('puts a conversation at its newest listed mail: a sent reply never moves it, a sent mail alone never lists it', async () => {
     const r = await list({ accountId: A1 });
     const order = [...new Set(r.messages.map((m) => m.conversation.thread_id))];
-    // T1 newest INBOX mail is 100 min old, T3 350, T2 250, T6 700..: newest first = T1, T2, T3, T6.
-    expect(order).toEqual(['T1', 'T2', 'T3', 'T6']);
+    // T1 newest INBOX mail is 100 min old, T3 350, T2 250, T6 700.., T7 800: newest first.
+    expect(order).toEqual(['T1', 'T2', 'T3', 'T6', 'T7']);
     expect(order).not.toContain('T4');
-    expect(of(r.messages, 'T3').map((m) => m.conversation.role)).toEqual(['folder', 'sent']);
+    expect(of(r.messages, 'T3').map((m) => m.conversation.role)).toEqual(['sent', 'folder']);
     expect(of(r.messages, 'T2')).toHaveLength(1);
   });
 
@@ -173,7 +173,7 @@ describe('conversation lists', () => {
   it('lists the folder asked for, with the sent replies of its conversations', async () => {
     const r = await list({ accountId: A1, folder: 'Archive' });
     expect([...new Set(r.messages.map((m) => m.conversation.thread_id))].sort()).toEqual(['T1', 'T5']);
-    expect(of(r.messages, 'T1').map((m) => m.conversation.role)).toEqual(['folder', 'sent']);
+    expect(of(r.messages, 'T1').map((m) => m.conversation.role)).toEqual(['sent', 'folder']);
   });
 
   it('has no sent context in a filtered list', async () => {
@@ -185,7 +185,7 @@ describe('conversation lists', () => {
 
   it('gathers a conversation across the accounts of the unified INBOX', async () => {
     const r = await list();
-    expect(of(r.messages, 'T7').map((m) => m.conversation.role)).toEqual(['folder', 'folder', 'sent']);
+    expect(of(r.messages, 'T7').map((m) => m.conversation.role)).toEqual(['sent', 'folder', 'folder']);
   });
 
   it('an empty page past the end still has the total', async () => {

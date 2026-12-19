@@ -104,7 +104,8 @@ const undoDelays: readonly number[] = [0, 5, 10, 30];
 export type General = {
   theme: Theme;
   language: Language;
-  threads: boolean;
+  /** « Garder les conversations ensemble » (`keepConversationsTogether`), on unless the preference is false. */
+  together: boolean;
   accountColors: boolean;
   /** The account dots of the left column (`sidebarAccountColors`). */
   sidebarColors: boolean;
@@ -154,7 +155,7 @@ export function useGeneral() {
   const general: General = {
     theme: toTheme(p?.theme),
     language: toLanguage(p?.language) ?? currentLanguage(),
-    threads: p?.groupByConversation ?? false,
+    together: p?.keepConversationsTogether ?? true,
     accountColors: p?.showAccountColors ?? true,
     sidebarColors: p?.sidebarAccountColors ?? true,
     allInboxes: p?.showAllInboxes ?? true,

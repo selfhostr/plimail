@@ -553,3 +553,75 @@
     gap: var(--space-2) var(--space-4);
   }
 }
+
+/* The conversation kept together in the list: who is in it, a mail's own buttons, and where a mail is. */
+.between {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
+.between > svg {
+  flex-shrink: 0;
+  color: var(--c-info);
+}
+
+.foldedWrap {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+}
+
+.foldedWrap > .folded {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Over the end of the line, like the star of a list row: shown on hover and on focus, always reachable by Tab. */
+.foldedActions {
+  position: absolute;
+  right: var(--space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-left: var(--space-6);
+  background: var(--c-surface-2);
+  border-radius: var(--radius-block);
+  opacity: 0;
+}
+
+.foldedWrap:hover .foldedActions,
+.foldedWrap:focus-within .foldedActions {
+  opacity: 1;
+}
+
+.foldedWrap:hover .foldedEnd,
+.foldedWrap:focus-within .foldedEnd {
+  visibility: hidden;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  margin-top: var(--space-6);
+}
+
+.folderTag {
+  flex-shrink: 0;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-block);
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+.foot .folderTag {
+  margin-left: auto;
+}

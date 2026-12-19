@@ -25,7 +25,7 @@ import { Favicon } from './Favicon.tsx';
 import { avatarEmail, fullDate, participants, rowLabel, rowTime } from './format.ts';
 import { type Handled, HandledMark, handledLabel, handledOf } from './HandledMark.tsx';
 import { IconCheck, IconConversation } from './icons.tsx';
-import type { Entry, Item } from './items.ts';
+import type { Entry, GroupInfo, Item } from './items.ts';
 import { isListKey } from './keyboard.ts';
 import { LabelChips } from './labels/LabelChips.tsx';
 import { useLabelMap } from './labels/labels.ts';
@@ -63,6 +63,12 @@ export type ListProps = {
   onPick: (entry: Entry, mode: PickMode) => void;
   onDragStart: (e: DragEvent, entry: Entry) => void;
   onDragEnd: () => void;
+  /** The square of a conversation's header: its mails of the folder are picked, or put back. */
+  onPickGroup?: (group: GroupInfo) => void;
+  /** The conversation's header is dragged: its mails of the folder go, the sent replies stay. */
+  onDragGroup?: (e: DragEvent, group: GroupInfo) => void;
+  /** « Voir les N autres » of a long conversation. */
+  onExpand?: (threadId: string) => void;
   /** The pointer rests on a row, or presses it: its message can be fetched ahead of the click. */
   onPrefetch?: (id: string) => void;
   ownAddresses: ReadonlySet<string>;
@@ -73,7 +79,15 @@ export type ListProps = {
 
 /** Heights before measuring; rows are then measured as laid out, fractions included. A conversation has a third line. */
 const estimate = (item: Item | undefined) =>
-  item?.kind === 'day' ? 29 : item?.kind === 'row' && item.count > 1 ? 79 : 61;
+  item?.kind === 'day'
+    ? 29
+    : item?.kind === 'group'
+      ? 36
+      : item?.kind === 'more'
+        ? 36
+        : item?.kind === 'row' && item.count > 1
+          ? 79
+          : 61;
 
 export function MessageList(props: ListProps) {
   // The virtualizer is one mutable object: the compiler would memoize what it returns and freeze the list.
@@ -139,6 +153,10 @@ export function MessageList(props: ListProps) {
   );
   const view = (item: Item) => {
     const id = item.kind === 'row' ? item.entry.id : undefined;
+    if (item.kind === 'group') {
+      const all = item.group.entries.length > 0 && item.group.entries.every((e) => checked.has(e.id));
+      return <ItemView item={item} shared={shared} selected={false} checked={all} tabStop={false} />;
+    }
     return (
       <ItemView
         item={item}
@@ -242,7 +260,19 @@ export function MessageList(props: ListProps) {
 }
 
 type Handlers = Required<
-  Pick<ListProps, 'onOpen' | 'onCursor' | 'onStar' | 'onPick' | 'onDragStart' | 'onDragEnd' | 'onPrefetch'>
+  Pick<
+    ListProps,
+    | 'onOpen'
+    | 'onCursor'
+    | 'onStar'
+    | 'onPick'
+    | 'onDragStart'
+    | 'onDragEnd'
+    | 'onPrefetch'
+    | 'onPickGroup'
+    | 'onDragGroup'
+    | 'onExpand'
+  >
 > & {
   /** The pointer enters (an id) or leaves (null) a row. */
   onHover: (id: string | null) => void;
@@ -277,6 +307,9 @@ function useHandlers(props: ListProps): Handlers {
     onPick: (entry, mode) => latest.current.onPick(entry, mode),
     onDragStart: (e, entry) => latest.current.onDragStart(e, entry),
     onDragEnd: () => latest.current.onDragEnd(),
+    onPickGroup: (group) => latest.current.onPickGroup?.(group),
+    onDragGroup: (e, group) => latest.current.onDragGroup?.(e, group),
+    onExpand: (threadId) => latest.current.onExpand?.(threadId),
     onPrefetch: (id) => {
       clearTimeout(timer.current);
       latest.current.onPrefetch?.(id);
@@ -303,20 +336,34 @@ const ItemView = memo(function ItemView({ item, shared, ...state }: ViewProps) {
   switch (item.kind) {
     case 'day':
       return <p className={s.day}>{item.label}</p>;
+    case 'group':
+      return <GroupHead group={item.group} checked={state.checked} on={shared.on} />;
+    case 'more':
+      return (
+        <div className={s.groupFoot} data-frame="foot">
+          <button type="button" className={s.groupMore} onClick={() => shared.on.onExpand(item.threadId)}>
+            {t.messages.seeOthers(item.hidden)}
+          </button>
+        </div>
+      );
     case 'row':
       return (
         <MessageRow
           {...state}
           shared={shared}
+          group={item.group}
           entry={item.entry}
           target={targetOf(item.row, item.entry, rowThreadId(item.row))}
           from={
-            item.count > 1
-              ? rowParticipants(item.row, shared.ownAddresses)
-              : rowSender(item.row, shared.ownAddresses)
+            item.group?.sent
+              ? t.messages.you
+              : item.count > 1
+                ? rowParticipants(item.row, shared.ownAddresses)
+                : rowSender(item.row, shared.ownAddresses)
           }
           conversation={item.count > 1 ? item.count : null}
-          subject={rowSubject(item.row)}
+          subject={item.group ? item.row.snippet?.trim() || rowSubject(item.row) : rowSubject(item.row)}
+          subjectTitle={item.group ? (conversationTitle(item.row) ?? undefined) : undefined}
           date={item.row.date}
           time={
             'snooze_until' in item.row && item.row.snooze_until
@@ -331,6 +378,68 @@ const ItemView = memo(function ItemView({ item, shared, ...state }: ViewProps) {
       );
   }
 });
+
+/** The conversation a row of a group belongs to, for the row's spoken name. */
+function conversationTitle(row: Row): string | null {
+  const c = 'conversation' in row ? row.conversation : undefined;
+  return c ? (c.subject?.trim() || row.subject?.trim() || t.messages.noSubject) : null;
+}
+
+/**
+ * A conversation's header: its bubble, subject and size, and a square that picks its mails of the folder. The mails
+ * of the frame below it are rows of their own; only this header stands for the whole conversation.
+ */
+function GroupHead({
+  group,
+  checked,
+  on,
+}: {
+  group: GroupInfo;
+  checked: boolean;
+  on: Handlers;
+}) {
+  const title = group.subject || t.messages.noSubject;
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: dragging is a mouse shortcut; the square and the menus reach the same actions
+    <div
+      className={s.groupHead}
+      data-frame="head"
+      data-checked={checked || undefined}
+      draggable={!group.partial}
+      onDragStart={(e) => on.onDragGroup(e, group)}
+      onDragEnd={on.onDragEnd}
+    >
+      <span className={s.groupIcon} aria-hidden="true">
+        <IconConversation />
+      </span>
+      <span className={s.groupTitle}>
+        <Marked text={title} />
+      </span>
+      <span className={s.groupCount}>{t.messages.mails(group.count)}</span>
+      <button
+        type="button"
+        className={s.groupPick}
+        aria-label={
+          group.partial ? t.messages.groupPartial(title) : t.messages.pickGroup(title, group.entries.length)
+        }
+        aria-pressed={checked}
+        aria-disabled={group.partial || undefined}
+        title={group.partial ? t.messages.groupPartial(title) : undefined}
+        onClick={() => {
+          if (!group.partial) on.onPickGroup(group);
+        }}
+      >
+        {checked ? (
+          <span className={s.checkSquare}>
+            <IconCheck size="sm" />
+          </span>
+        ) : (
+          <span className={s.groupBox} aria-hidden="true" />
+        )}
+      </button>
+    </div>
+  );
+}
 
 /** A thread row shows its newest message: the reply's sender and subject when there is one. */
 function rowSender(row: Row, own: ReadonlySet<string>): string {
@@ -386,6 +495,8 @@ function isPlainClick(e: MouseEvent) {
 
 function MessageRow(
   props: Omit<ViewProps, 'item'> & {
+    /** A mail of a framed conversation: it keeps every gesture of a row of its own. */
+    group?: { threadId: string; sent: boolean; frame: 'head' | 'mid' | 'foot' } | undefined;
     entry: Entry;
     target: Target;
     /** The sender, or for a conversation its people. */
@@ -393,6 +504,8 @@ function MessageRow(
     /** How many mails the conversation holds; null for a mail on its own. */
     conversation: number | null;
     subject: string;
+    /** In a group: the conversation's subject, which the row's spoken name carries. */
+    subjectTitle?: string | undefined;
     date: string | null;
     time: string;
     email: string | null;
@@ -415,6 +528,7 @@ function MessageRow(
     handled,
     selected,
     checked,
+    group,
   } = props;
   const { on } = props.shared;
   const category = categoryOf(target.category);
@@ -425,13 +539,15 @@ function MessageRow(
   const showAddress = usePreferences().data?.showSenderAddress !== false;
   // A conversation names its people, not one sender: no address beside them.
   const address =
-    showAddress && !conversation && props.email && props.email.toLowerCase() !== from.toLowerCase()
+    showAddress && !conversation && !group?.sent && props.email && props.email.toLowerCase() !== from.toLowerCase()
       ? props.email
       : null;
   const label = [
     from,
     subject,
     conversation ? t.messages.conversation(conversation) : null,
+    group ? t.messages.inGroup(props.subjectTitle ?? '') : null,
+    group?.sent ? t.messages.sent : null,
     time,
     unread ? t.messages.unreadSuffix : null,
     entry.isStarred ? t.messages.starredSuffix : null,
@@ -456,6 +572,8 @@ function MessageRow(
       data-unread={unread || undefined}
       data-starred={entry.isStarred || undefined}
       data-conversation={conversation ?? undefined}
+      data-frame={group?.frame}
+      data-sent={group?.sent || undefined}
       draggable
       onContextMenu={(e) => {
         e.preventDefault();
@@ -522,6 +640,11 @@ function MessageRow(
             >
               <Marked text={from} />
             </a>
+            {group?.sent ? (
+              <span className={s.sentTag} aria-hidden="true">
+                {t.messages.sent}
+              </span>
+            ) : null}
             {/* Beside the link, not in it: the link's name is its label, and the row's overlay still takes the click. */}
             {address ? (
               <span className={s.address} data-sender-address>

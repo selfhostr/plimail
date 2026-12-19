@@ -158,7 +158,9 @@ export const part3: Pick<
     densityCompact: 'Compact',
     densityNormal: 'Normal',
     densityAiry: 'Comfortable',
-    threads: 'Group mails by conversation',
+    together: 'Keep conversations together',
+    togetherHint:
+      'The messages of a conversation stay together in one frame of the list, one row each. Off: one message per row, by date.',
     accountColors: 'Account colors',
     accountColorsHint: 'A color marker for each account in lists that combine several mailboxes.',
     sidebarColors: 'Show account colors in the sidebar',

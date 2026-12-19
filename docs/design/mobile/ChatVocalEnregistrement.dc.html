@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Messagerie : enregistrer une note vocale</title>
+<!-- Le composeur devient l'enregistreur : annuler (corbeille), point rouge, durée, niveau sonore en direct, arrêter. Les 30 dernières secondes avant la limite de 5 minutes sont décomptées (« Il reste 0:25 »). Un appel ou la sortie de l'app arrête l'enregistrement et garde ce qui a été enregistré. -->
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #07080a; color: #eceef1; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; position: relative; overflow: hidden">
+  <div style="padding: 52px 8px 8px; display: flex; align-items: center; border-bottom: 1px solid #16191e">
+    <a href="Chat.dc.html" aria-label="Retour" style="width: 44px; height: 44px; color: #eceef1; display: flex; align-items: center; justify-content: center">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"></path></svg>
+    </a>
+    <div style="flex: 1; display: flex; flex-direction: column; align-items: center"><span style="font-size: 16px; font-weight: 600">general</span></div>
+    <span style="width: 44px; height: 44px"></span>
+  </div>
+  <div style="flex: 1"></div>
+  <div style="padding: 8px 8px 30px; border-top: 1px solid #16191e; background: #07080a; display: flex; align-items: center; gap: 6px">
+    <button aria-label="Annuler la note vocale" style="width: 44px; height: 44px; border: 0; background: transparent; color: #8a919c; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"></path></svg></button>
+    <div style="flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 0 14px; border-radius: 22px; background: #1d2128; display: flex; align-items: center; gap: 10px">
+      <span style="width: 9px; height: 9px; border-radius: 5px; background: #ef4444"></span>
+      <span style="font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums">4:36</span>
+      <div style="flex: 1; height: 26px; display: flex; align-items: center; justify-content: space-between"><span style="width: 3px; height: 12%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 45%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 69%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 77%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 68%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 47%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 25%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 12%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 12%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 23%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 43%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 59%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 64%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 52%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 25%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 29%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 62%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 83%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 86%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 71%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 47%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 22%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 13%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 15%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 16%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 33%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 47%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 49%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 35%; border-radius: 2px; background: #b4bac4"></span><span style="width: 3px; height: 13%; border-radius: 2px; background: #b4bac4"></span></div>
+      <span style="font-size: 12px; color: #ff8a8a">Il reste 0:24</span>
+    </div>
+    <button aria-label="Arrêter l'enregistrement" style="width: 44px; height: 44px; border: 0; border-radius: 22px; background: #eceef1; color: #07080a; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"></rect></svg></button>
+  </div>
+</div>
+</x-dc>
+</body>
+</html>

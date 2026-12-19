@@ -221,16 +221,3 @@ final class ChatVoiceUITests: XCTestCase {
         XCTAssertTrue(app.buttons["chatSendButton"].exists, "the send button is as before")
     }
 }
-
-extension XCUIElement {
-    /// Waits until the label is `label` (a button that changes between « Lire » and « Pause »).
-    @MainActor
-    func waitForLabel(_ label: String, timeout: TimeInterval = 10) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if self.label == label { return true }
-            usleep(200_000)
-        }
-        return self.label == label
-    }
-}

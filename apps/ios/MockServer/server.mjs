@@ -166,7 +166,7 @@ function loadChat() {
   });
   const files = [file(1, 'plan-salle-b.png', photo, 'image/png', general), file(2, 'bravo.gif', animation, 'image/gif', general)];
   // An older server (`/__mock/chat?voice=old`) knows no voice note: the file is an ordinary one.
-  const expose = (f) => ({ id: f.id, filename: f.filename, contentType: f.contentType, size: f.size, width: f.width, height: f.height, inline: f.inline, url: `/api/chat/conversations/${f.conversationId}/attachments/${f.id}`, ...(chat.voiceMode === 'old' ? {} : { voice: f.voice ?? null }) });
+  const expose = (f) => ({ id: f.id, filename: f.filename, contentType: f.contentType, size: f.size, width: f.width, height: f.height, inline: f.inline, url: `/api/chat/conversations/${f.conversationId}/attachments/${f.id}`, ...(chat?.voiceMode === 'old' ? {} : { voice: f.voice ?? null }) });
   chat = {
     org: { id: 'e1000000-0000-4000-8000-000000000001', name: 'Lac' },
     role: 'admin',
@@ -312,7 +312,7 @@ function seedVoice() {
     const author = chat.people[1];
     chat.messages.push({
       id: `d1000000-0000-4000-8000-${String(chat.seq).padStart(12, '0')}`, seq: String(chat.seq), conversationId: general.id, authorId: author.id,
-      authorName: author.displayName, webhookId: null, webhook: false, text: '', card: null, mentions: [], createdAt: new Date(Date.now() - (10 - chat.seq % 10) * 1000).toISOString(),
+      authorName: author.displayName, webhookId: null, webhook: false, text: '', card: null, mentions: [], createdAt: new Date(Date.now() - 20000).toISOString(),
       attachments: [chat.expose(f)], reactions: [], gifs: [], editedAt: null, deletedAt: null,
     });
   }

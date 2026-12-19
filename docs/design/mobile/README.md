@@ -17,7 +17,10 @@ Ces écrans font foi pour les deux applications natives. iOS (SwiftUI) et Androi
 | Agenda.dc.html | Agenda : avatar (Profil) devant le titre, semaine en haut, événements du jour, réponse aux invitations |
 | Contacts.dc.html | Contacts : recherche, filtres « Contacts » et « Collectés », liste alphabétique. Plus un onglet : s'ouvre depuis l'icône à droite de la recherche de Courrier, avec une flèche retour et sans barre d'onglets |
 | Chat.dc.html | Messagerie (onglet) : en-tête de l'Agenda (titre 22 pt, sans nom d'organisation), salons puis messages directs, dernier message du serveur (📎, GIF), statuts et photos, non-lus |
-| ChatFil.dc.html | Une discussion : bulles groupées, images, GIF animés, fichiers, réactions, saisie avec trombone et GIF |
+| ChatFil.dc.html | Une discussion : bulles groupées, images, GIF animés, fichiers, réactions, saisie avec trombone, GIF et micro |
+| ChatVocal.dc.html | Notes vocales dans la discussion : lecteur (lecture/pause, forme d'onde, durée, vitesse 1×, 1,5×, 2×), transcription repliée à trois lignes (« Afficher tout »), « Résumer » à partir de 40 mots, « Transcription… », états discrets en cas d'échec ou sans service. Le micro prend la place d'« Envoyer » tant que rien n'est écrit. Pas d'appel audio ni vidéo |
+| ChatVocalEnregistrement.dc.html | Enregistrer une note vocale : annuler, durée, niveau sonore, arrêter, décompte des 30 dernières secondes (5 minutes au plus) |
+| ChatVocalEcoute.dc.html | Réécouter avant d'envoyer : jeter, lecture, envoyer ; message après une interruption (appel, sortie de l'app) |
 | ChatNouveau.dc.html | Nouveau message direct : choisir une personne (menu composer pour un administrateur) |
 | ChatGroupe.dc.html | Nouveau groupe (administrateur de l'organisation) : nom, puces, recherche |
 | ChatReactions.dc.html | Appui long sur un message : six emoji et « + », copier |

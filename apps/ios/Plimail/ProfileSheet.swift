@@ -2,20 +2,22 @@ import PhotosUI
 import PlimailKit
 import SwiftUI
 
-/// The round button at the left of every tab's title row (Courrier, Agenda, Messagerie): the user's chat photo, else
-/// their initial, with the status dot. It opens the profile sheet, from which Réglages and Contacts are reached.
+/// The round button at the left of every tab's title row (Courrier, Agenda, Messagerie): the initial, with the status
+/// dot; in Messagerie only, the user's chat photo. It opens the profile sheet, from which Réglages and Contacts are reached.
 struct ProfileAvatarButton: View {
     @Environment(MailStore.self) private var store
     @Environment(ShellChrome.self) private var chrome
     /// The tabs are kept alive under one another: only the one on screen answers to the identifier.
     @Environment(\.shellTabActive) private var tabActive
+    /// Only the Messagerie tab shows the chat photo; the others keep the initial.
+    var showsPhoto = false
 
     var body: some View {
         let chat = store.chat
         Button { chrome.showingProfile = true } label: {
             ChatPerson(
                 initial: ProfileIdentity.initial(store), userId: chat.userId, size: 32,
-                showsStatus: chat.me?.org != nil, fallbackOnline: true
+                showsStatus: chat.me?.org != nil, fallbackOnline: true, showsPhoto: showsPhoto
             )
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
@@ -47,12 +49,14 @@ enum ProfileField: Hashable {
 /// The profile sheet opened by the avatar: the card (photo, name, status), then Réglages, Contacts and the version.
 struct ProfileSheet: View {
     @Environment(\.dismiss) private var dismiss
+    /// Opened from the Messagerie tab: the photo shows and can be changed. From another tab it is the initial.
+    var fromChat = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    ProfileCard()
+                    ProfileCard(fromChat: fromChat)
                     Card {
                         NavigationLink { SettingsView() } label: {
                             SettingsRow(symbol: "gearshape", title: String(localized: "Réglages"), value: nil)
@@ -104,6 +108,7 @@ struct ProfileSheet: View {
 /// The photo (a tap changes or removes it), the display name, the status shown in the chat and the do-not-disturb
 /// during one's events. The photo and the status exist only for a member of an organisation (the chat's).
 struct ProfileCard: View {
+    var fromChat = false
     @Environment(AppModel.self) private var model
     @Environment(MailStore.self) private var store
     @State private var failure: String?
@@ -136,11 +141,11 @@ struct ProfileCard: View {
             Card {
                 VStack(spacing: 12) {
                     Button {
-                        if inOrganisation { choosing = true }
+                        if inOrganisation && fromChat { choosing = true }
                     } label: {
                         ZStack(alignment: .bottomLeading) {
-                            ChatPerson(initial: ProfileIdentity.initial(store), userId: userId, size: 96, showsStatus: inOrganisation, fallbackOnline: true)
-                            if inOrganisation {
+                            ChatPerson(initial: ProfileIdentity.initial(store), userId: userId, size: 96, showsStatus: inOrganisation, fallbackOnline: true, showsPhoto: fromChat)
+                            if inOrganisation && fromChat {
                                 Image(systemName: "camera.fill")
                                     .plimailFont(12, weight: .semibold)
                                     .foregroundStyle(Color.canvas)
@@ -155,9 +160,9 @@ struct ProfileCard: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(!inOrganisation)
-                    .accessibilityLabel(String(localized: "Photo de profil"))
-                    .accessibilityIdentifier("chatPhotoButton")
+                    .disabled(!inOrganisation || !fromChat)
+                    .accessibilityLabel(fromChat ? String(localized: "Photo de profil") : String(localized: "Avatar"))
+                    .accessibilityIdentifier(fromChat ? "chatPhotoButton" : "profileAvatar")
                     nameField
                     if inOrganisation { ForEach(ProfileField.available, id: \.self) { field($0) } }
                 }
@@ -166,7 +171,9 @@ struct ProfileCard: View {
                 .frame(maxWidth: .infinity)
             }
             if inOrganisation {
-                Footnote(text: String(localized: "La photo ne s'affiche que dans la messagerie, pour les membres de votre organisation."))
+                if fromChat {
+                    Footnote(text: String(localized: "La photo ne s'affiche que dans la messagerie, pour les membres de votre organisation."))
+                }
                 SectionLabel(text: String(localized: "Statut"), top: 4)
                 Card {
                     ForEach(Array(Self.choices.enumerated()), id: \.offset) { _, choice in

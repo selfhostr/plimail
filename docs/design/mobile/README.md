@@ -24,9 +24,11 @@ Ces écrans font foi pour les deux applications natives. iOS (SwiftUI) et Androi
 | ChatNouveau.dc.html | Nouveau message direct : choisir une personne (menu composer pour un administrateur) |
 | ChatGroupe.dc.html | Nouveau groupe (administrateur de l'organisation) : nom, puces, recherche |
 | ChatReactions.dc.html | Appui long sur un message : six emoji et « + », copier |
-| Profil.dc.html | Feuille Profil, ouverte par l'avatar en haut à gauche de chaque onglet (Courrier, Agenda, Messagerie) : photo (appui pour changer ou retirer), nom affiché, statut, ne pas déranger pendant les événements, puis Réglages, Contacts et la version. Place prévue pour un statut personnalisé et une fonction (pas encore affichés) |
+| Profil.dc.html | Feuille Profil, ouverte par l'avatar en haut à gauche de chaque onglet (Courrier, Agenda, Messagerie) : photo (seulement quand la feuille est ouverte depuis Messagerie : appui pour changer ou retirer ; depuis un autre onglet, l'initiale, sans action sur la photo), nom affiché, statut, ne pas déranger pendant les événements, puis Réglages, Contacts et la version. Place prévue pour un statut personnalisé et une fonction (pas encore affichés) |
 | ChatSansOrganisation.dc.html | Messagerie d'un utilisateur qui n'est dans aucune organisation |
 | Settings.dc.html | Réglages (ouverts depuis Profil, plus d'onglet) : utilisateur (bascule), comptes, signatures, notifications, apparence, regroupement des mails par conversation (désactivé par défaut), heures de travail de l'agenda, verrouillage, appareils, PGP |
+
+**Photo de profil :** la photo du chat n'apparaît que dans l'onglet Messagerie (en-tête, liste, conversations, membres, groupe). Courrier, Agenda, Tâches, Assistant, Réglages et Contacts gardent l'initiale.
 
 **Gestes communs :**
 - balayer un mail vers la droite : lu ou non lu ;

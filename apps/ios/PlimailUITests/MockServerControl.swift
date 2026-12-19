@@ -36,6 +36,9 @@ enum MockServerControl {
     /// transcription service), `fail` (the provider fails), `aiquota` (a summary is refused), `hold` (stay pending), `on`.
     static func setVoice(_ mode: String) -> Bool { call("chat?voice=\(mode)") }
 
+    /// Gives the user a chat photo.
+    static func giveMeAChatPhoto() -> Bool { call("chat?photo=me") }
+
     /// Four notes of Camille in the salon: long and short transcriptions, a failed one, a pending one.
     static func seedVoiceNotes() -> Bool { call("chat?seedVoice=1") }
 

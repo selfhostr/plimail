@@ -580,6 +580,8 @@ const mockServer = createServer(async (req, res) => {
     // `voice=old` (a server before v2.2), `off` (no transcription service), `fail`, `aiquota`, `hold` (stays pending), `on`.
     if (url.searchParams.get('voice')) chat.voiceMode = url.searchParams.get('voice');
     if (url.searchParams.get('seedVoice')) seedVoice();
+    // `photo=me`: the user has a chat photo (shown in the Messagerie tab only).
+    if (url.searchParams.get('photo') === 'me') chat.photos[chat.people[0].id] = { version: 1, data: mockAvatar() };
     if (url.searchParams.get('resolve')) resolveVoice();
     // `?status=camille:soon` gives Camille a custom status that ends in 20 seconds (the app hides it itself then).
     if (url.searchParams.get('status') === 'camille:soon')

@@ -118,18 +118,23 @@ struct ChatPerson: View {
     /// Draw the status dot (nothing for an offline member).
     var showsStatus = true
     var fallbackOnline = false
+    /// The chat photo shows only in the Messagerie tab (and the profile opened from it): everywhere else the member
+    /// is their initial, whatever photo they have set.
+    var showsPhoto = true
     @Environment(MailStore.self) private var store
 
     var body: some View {
         let chat = store.chat
         let status = chat.status(of: userId, fallbackOnline: fallbackOnline)
         ZStack {
-            if let path = chat.photoPath(of: userId) {
+            if showsPhoto, let path = chat.photoPath(of: userId) {
                 ChatImage(path: path)
                     .frame(width: size, height: size)
                     .clipShape(Circle())
+                    .accessibilityIdentifier("avatarPhoto")
             } else {
                 InitialAvatar(initial: initial, size: size)
+                    .accessibilityIdentifier("avatarInitial")
             }
         }
         .overlay(alignment: .bottomTrailing) {

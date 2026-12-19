@@ -65,7 +65,7 @@ struct MainView: View {
         .environment(store)
         .environment(\.timeFormat, store.preferences.timeFormat)
         .sheet(isPresented: $chrome.showingProfile) {
-            ProfileSheet()
+            ProfileSheet(fromChat: tab == .chat)
                 .environment(store)
                 .environment(chrome)
                 .environment(\.timeFormat, store.preferences.timeFormat)

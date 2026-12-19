@@ -70,7 +70,7 @@ struct ChatView: View {
     /// glyph sits 14 pt from the edge, a 44 pt line, the same paddings.
     private var header: some View {
         HStack(spacing: 4) {
-            ProfileAvatarButton().padding(.leading, -6)
+            ProfileAvatarButton(showsPhoto: true).padding(.leading, -6)
             TabHeaderTitle(text: String(localized: "Messagerie"), identifier: "chatTitle").padding(.leading, 2)
             Spacer(minLength: 8)
             if chat.phase == .ready { composeButton.padding(.trailing, -12) }

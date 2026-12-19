@@ -134,6 +134,24 @@ describe('one row per mail', () => {
     await waitFor(() => expect(router.state.location.search).toMatchObject({ m: opener }));
   });
 
+  it('fetches the body of a folded mail when the pointer rests on its line, and reads nothing', async () => {
+    unset();
+    await renderApp(`/mail?m=${newest}`);
+    await within(reading()).findByText('Autres mails de cette conversation');
+    // The Sent mail is not a row of the list: nothing but its line can ask for it.
+    await within(reading()).findAllByRole('button', { expanded: false });
+    const line = reading().querySelector<HTMLElement>(`#mail-${sent}`);
+    expect(line).toBeTruthy();
+    const bodyOf = (m: string) => `GET /api/mail/messages/${m}/body`;
+    await waitFor(() => expect(calls).toContain(bodyOf(newest)));
+    expect(calls).not.toContain(bodyOf(sent));
+    await userEvent.hover(line as HTMLElement);
+    await waitFor(() => expect(calls).toContain(bodyOf(sent)));
+    // Fetched, not opened: it is not marked read, and its line is still folded.
+    expect(calls.filter((c) => c.includes(sent) && /\/read$/.test(c))).toEqual([]);
+    expect(line?.getAttribute('aria-expanded')).toBe('false');
+  });
+
   it('archives exactly the selected mail of a 3-mail conversation and leaves the other two', async () => {
     unset();
     await renderApp(`/mail?m=${newest}`);

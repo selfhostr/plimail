@@ -85,6 +85,7 @@ import pop from './Popover.module.css';
 import p from './Popover.module.css';
 import {
   type MailActions,
+  prefetchMessage,
   remoteImagesMode,
   requireNetwork,
   SNOOZED,
@@ -658,12 +659,40 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
   );
 }
 
+/** How long the pointer rests on a folded line before its mail is fetched (as a list row does). */
+const FOLDED_PREFETCH_MS = 100;
+
+/**
+ * Handlers that fetch a mail's message and body when its folded line is about to be opened: the pointer rests on it, it
+ * takes focus, or the button goes down (the click follows). One line at a time, so a long conversation sends nothing
+ * until the reader aims at a line. Fetching reads nothing as read: only opening does.
+ */
+function usePrefetchOnIntent(id: string) {
+  const qc = useQueryClient();
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const now = () => {
+    clearTimeout(timer.current);
+    prefetchMessage(qc, id);
+  };
+  return {
+    onPointerEnter: () => {
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => prefetchMessage(qc, id), FOLDED_PREFETCH_MS);
+    },
+    onPointerLeave: () => clearTimeout(timer.current),
+    onFocus: now,
+    onPointerDown: now,
+  };
+}
+
 /** Another mail of the conversation: one line until opened, then a card with its own files under its body. */
 function ThreadMessage(
   props: Props & { m: ThreadMsg; open: boolean; onOpen: () => void; onFold: () => void },
 ) {
   const { m, open, onOpen, ownAddresses, now } = props;
   const from = senderLabel({ name: m.from_name, email: m.from_email }, ownAddresses);
+  const intent = usePrefetchOnIntent(m.id);
   if (open) {
     return (
       <Card id={anchorOf(m.id)}>
@@ -679,6 +708,7 @@ function ThreadMessage(
       aria-expanded={false}
       data-unread={!m.is_read || undefined}
       onClick={onOpen}
+      {...intent}
     >
       <span aria-hidden="true" className={s.foldedAvatar}>
         {initial(from)}

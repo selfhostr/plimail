@@ -407,7 +407,7 @@ describe('bottom bar', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/ \d{4}$/); // the week shown
   });
 
-  it('is the one place of the chat status and photo, on every page: the avatar shows the status, the menu sets it', async () => {
+  it('is the one place of the chat status on every page, the photo on the Messagerie only: the avatar shows the status, the menu sets it', async () => {
     const user = userEvent.setup();
     for (const [path, shown] of [
       ['/mail', 'En ligne'],
@@ -421,7 +421,8 @@ describe('bottom bar', () => {
       await user.click(profile);
       const menu = await screen.findByRole('menu');
       const dialog = screen.getByRole('dialog', { name: /Profil et réglages/ });
-      expect(within(dialog).getByRole('button', { name: 'Modifier la photo' })).toBeTruthy();
+      // The photo belongs to the Messagerie: here the head has the initials and no pencil.
+      expect(within(dialog).queryByRole('button', { name: 'Modifier la photo' })).toBeNull();
       expect(within(dialog).getByRole('button', { name: 'Définir un statut personnalisé' })).toBeTruthy();
       await expandStatus(user);
       expect(

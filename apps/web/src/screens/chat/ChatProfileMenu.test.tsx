@@ -3,15 +3,16 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { setMyChatPhoto } from '../../mocks/chat.ts';
 import { server } from '../../mocks/server.ts';
 import { chatProfileReady, expandStatus } from '../../test/chatProfile.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 const PROFILE = /^Noé ?Profil et réglages$/;
 
-async function open() {
+async function open(path = '/chat') {
   const user = userEvent.setup();
-  await renderApp('/mail');
+  await renderApp(path);
   await chatProfileReady();
   const trigger = await screen.findByRole('button', { name: PROFILE });
   await user.click(trigger);
@@ -29,6 +30,27 @@ function recordWrites() {
   return writes;
 }
 afterEach(() => server.events.removeAllListeners());
+
+describe('the chat photo outside the Messagerie', () => {
+  for (const path of ['/mail', '/calendar']) {
+    it(`wears the initials in the bar and the menu on ${path}, with no pencil nor photo actions`, async () => {
+      setMyChatPhoto();
+      const { dialog, trigger } = await open(path);
+      expect(trigger.querySelector('img')).toBeNull();
+      expect(dialog.querySelector('img')).toBeNull();
+      expect(within(dialog).queryByRole('button', { name: 'Modifier la photo' })).toBeNull();
+      expect(within(dialog).getByRole('button', { name: /Modifier le nom et la fonction/ })).toBeTruthy();
+      expect(dialog.querySelector('[data-status]')).toBeTruthy();
+    });
+  }
+
+  it('shows the photo in the bar and the menu on the Messagerie', async () => {
+    setMyChatPhoto();
+    const { dialog, trigger } = await open('/chat');
+    await waitFor(() => expect(trigger.querySelector('img')).toBeTruthy());
+    expect(dialog.querySelector('img')).toBeTruthy();
+  });
+});
 
 describe('the profile menu', () => {
   it('opens on the photo and the name, with the pages as menu entries and Escape closing it', async () => {

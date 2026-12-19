@@ -637,6 +637,11 @@ const managerRequired = () =>
 const mayManage = (c: Conv) => (db().roles.get(fx.me.id) ?? 'member') === 'admin' || c.createdBy === fx.me.id;
 
 /** Tests: the role of the caller in the organisation (admin by default). */
+/** The signed-in user has a chat photo (tests of where the photo shows). */
+export function setMyChatPhoto() {
+  db().photos.set(fx.me.id, 1);
+}
+
 export function setMyChatRole(role: ChatRole) {
   db().roles.set(fx.me.id, role);
 }

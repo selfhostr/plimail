@@ -110,6 +110,7 @@ function Panel({
   self,
   displayName,
   actions,
+  inChat,
 }: {
   close: () => void;
   name: string;
@@ -117,6 +118,7 @@ function Panel({
   self: ChatMember | undefined;
   displayName: string | null;
   actions: Actions;
+  inChat: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const who = useRef<HTMLButtonElement>(null);
@@ -141,7 +143,8 @@ function Panel({
     else if (!wasEditing) root.current?.querySelector<HTMLElement>('[data-nav]')?.focus();
   }, [wasEditing, editing]);
 
-  const photo = self?.photoUrl || null;
+  // The chat photo is the chat's: on every other page the head wears the initials and offers no photo actions.
+  const photo = inChat ? self?.photoUrl || null : null;
   const custom = activeStatus(self);
   const chosen = settings.data?.status ?? null;
   const effective = self ? statusOfMember(self) : (settings.data?.effective.status ?? 'online');
@@ -202,20 +205,26 @@ function Panel({
       }}
     >
       <div className={m.head}>
-        <button
-          type="button"
-          className={m.photo}
-          data-nav=""
-          aria-label={tc.profile.editPhoto}
-          aria-expanded={photoOpen}
-          aria-controls="profile-menu-photo"
-          onClick={() => setPhotoOpen(!photoOpen)}
-        >
-          <Avatar name={name} userId={userId} online fill />
-          <span className={m.pen} aria-hidden="true">
-            <Pencil size={18} />
+        {inChat ? (
+          <button
+            type="button"
+            className={m.photo}
+            data-nav=""
+            aria-label={tc.profile.editPhoto}
+            aria-expanded={photoOpen}
+            aria-controls="profile-menu-photo"
+            onClick={() => setPhotoOpen(!photoOpen)}
+          >
+            <Avatar name={name} userId={userId} online fill />
+            <span className={m.pen} aria-hidden="true">
+              <Pencil size={18} />
+            </span>
+          </button>
+        ) : (
+          <span className={m.photo} data-plain="">
+            <Avatar name={name} userId={userId} online fill noPhoto />
           </span>
-        </button>
+        )}
         {editing ? (
           <form className={m.edit} onSubmit={submit} noValidate>
             <label className={m.field}>
@@ -269,7 +278,7 @@ function Panel({
           </button>
         )}
       </div>
-      {photoOpen && (
+      {inChat && photoOpen && (
         <div className={m.photoActions} id="profile-menu-photo">
           <button type="button" className={m.row} data-nav="" onClick={actions.onPhoto}>
             {photoLabel}
@@ -428,12 +437,17 @@ function Panel({
   );
 }
 
-export default function ChatProfileMenu(props: {
+export default function ChatProfileMenu({
+  inChat = false,
+  ...props
+}: {
   name: string;
   label: string;
   className?: string | undefined;
   avatarClass?: string | undefined;
   nameClass?: string | undefined;
+  /** On the Messagerie page: only there does the chat photo show. */
+  inChat?: boolean | undefined;
 }) {
   const me = useChatMe().data;
   const self = useMember(me?.userId);
@@ -449,7 +463,7 @@ export default function ChatProfileMenu(props: {
     <>
       <ProfileMenu
         {...props}
-        avatar={<Avatar name={props.name} userId={me.userId} online fill />}
+        avatar={<Avatar name={props.name} userId={me.userId} online fill noPhoto={!inChat} />}
         panelClass={m.popover}
         panel={(close) => (
           <Panel
@@ -458,6 +472,7 @@ export default function ChatProfileMenu(props: {
             userId={me.userId}
             self={self}
             displayName={account?.displayName ?? null}
+            inChat={inChat}
             actions={{
               onPhoto: () => {
                 close();

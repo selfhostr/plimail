@@ -448,6 +448,8 @@ export default function ChatProfileMenu({
   nameClass?: string | undefined;
   /** On the Messagerie page: only there does the chat photo show. */
   inChat?: boolean | undefined;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
   const me = useChatMe().data;
   const self = useMember(me?.userId);

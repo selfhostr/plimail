@@ -84,12 +84,14 @@ test('Ctrl B folds, and the edge handle folds when dragged left and unfolds when
   await expect(page.locator('aside')).not.toHaveAttribute('data-compact', '');
 });
 
-test('the profile shows its name, cut short when the column is narrow, the initial alone when very narrow', async ({
-  page,
-}) => {
+// b993f20f6: with Discussions the bar holds five apps and the name has no room left, the initial stands alone
+// (BottomBar.module.css `[data-crowded]`), whatever the width of the column.
+test('the profile shows the initial alone: Discussions leaves the name no room', async ({ page }) => {
   await open(page, 'dark', false);
-  const name = page.locator('aside [class*="_name_"]').first();
-  await expect(name).toBeVisible();
+  const profile = page.locator('aside').getByRole('button', { name: /Profil et réglages/ });
+  await expect(profile).toBeVisible();
+  await expect(profile.locator('[class*="_avatar_"]').first()).toBeVisible();
+  await expect(page.locator('aside [class*="_name_"]').first()).toBeHidden();
   await page.screenshot({
     path: join(outDir, 'profile-260.png'),
     clip: { x: 0, y: 820, width: 300, height: 80 },
@@ -97,6 +99,8 @@ test('the profile shows its name, cut short when the column is narrow, the initi
   await page.evaluate(() => localStorage.setItem('plimail.sidebar.width', '200'));
   await page.reload();
   await expect(page.getByRole('region', { name: 'Liste des mails' })).toBeVisible();
+  await expect(profile.locator('[class*="_avatar_"]').first()).toBeVisible();
+  await expect(page.locator('aside [class*="_name_"]').first()).toBeHidden();
   await page.screenshot({
     path: join(outDir, 'profile-200.png'),
     clip: { x: 0, y: 820, width: 300, height: 80 },

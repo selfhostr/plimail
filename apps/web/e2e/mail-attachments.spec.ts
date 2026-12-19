@@ -1,4 +1,4 @@
-// The files of a mail at its foot (variant A of the mockup): a title line with the count, the analysis and
+// The files of a mail under its header (variant A of the mockup): a title line with the count, the analysis and
 // « Tout télécharger », tiles of 176 px that preview on a click and offer Télécharger and Ouvrir à part on hover,
 // and at the top of the mail only the paperclip with the count, which leads to them.
 import { createRequire } from 'node:module';
@@ -42,11 +42,11 @@ test('the files sit under the body, as tiles, and the paperclip at the top leads
   const pane = await openMail(page);
   const block = pane.getByRole('region', { name: '3 pièces jointes' });
   await expect(block).toBeVisible();
-  // Under the body, never above it.
+  // b83133357: under the header and above the body, the files are the first thing a reader looks for.
   const frame = await pane.locator('iframe[title="Contenu du mail"]').boundingBox();
   const box = await block.boundingBox();
-  expect(box?.y ?? 0).toBeGreaterThan((frame?.y ?? 0) + (frame?.height ?? 0) - 1);
-  // No list of files above the body any more: only the paperclip and the count.
+  expect((box?.y ?? Number.POSITIVE_INFINITY) + (box?.height ?? 0)).toBeLessThanOrEqual((frame?.y ?? 0) + 1);
+  // The header itself carries only the paperclip and the count.
   const jump = pane.getByRole('link', { name: '3 pièces jointes, aller aux fichiers' });
   await expect(jump).toHaveText('3');
   const tiles = block.getByRole('listitem');

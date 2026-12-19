@@ -30,6 +30,10 @@ const ALLOWED: Record<string, string[]> = {
   ],
   // The sheets of the attachment viewer: a document page is white in either theme, as on paper.
   'screens/mail/preview/Viewer.module.css': ['#fff', '#fff'],
+  // The grey of an event with no colour of its own, and the white text on a coloured card: the card carries its
+  // calendar's colour, not the theme's, so its text is white in either theme.
+  'screens/calendar/ListView.module.css': ['#5f646d', '#fff'],
+  'screens/calendar/TimeGrid.module.css': ['#5f646d', '#fff'],
   // The theme cards of the first-run flow draw each theme as it is, whatever the theme in use.
   'onboarding/Onboarding.module.css': [
     '#fcfcfc',

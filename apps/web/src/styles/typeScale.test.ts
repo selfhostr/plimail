@@ -31,6 +31,20 @@ const GLYPHS: Record<string, string[]> = {
   'screens/mail/actions/Extra.module.css': ['16pt', '10pt'],
 };
 
+/**
+ * Paddings and gaps the calendar's week, day and list views keep off the grid: the optical nudges of dense cards,
+ * chips and rows, validated on screen (a card is read at a glance, so a pixel more or less shows).
+ */
+const OFF_GRID: Record<string, string[]> = {
+  'screens/calendar/DayBars.module.css': ['gap: 5px'],
+  'screens/calendar/ListView.module.css': [
+    'padding: 7px var(--space-6) 7px var(--space-8)',
+    'padding: 5.5px 10.5px 5.5px 14.5px',
+    'padding: 0 7px',
+  ],
+  'screens/calendar/TimeGrid.module.css': ['padding: 0 7px', 'padding: 6px var(--space-4)', 'padding: 3px 10px'],
+};
+
 function stylesheets(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
     e.isDirectory() ? stylesheets(join(dir, e.name)) : e.name.endsWith('.css') ? [join(dir, e.name)] : [],
@@ -121,7 +135,13 @@ describe('the spacing grid', () => {
   });
 
   it('keeps every padding, margin and gap on 4 px', () => {
-    expect(files.flatMap(({ rel, css }) => offGrid(css).map((d) => `${rel}: ${d}`))).toEqual([]);
+    const found = files.flatMap(({ rel, css }) => {
+      const allowed = OFF_GRID[rel] ?? [];
+      return offGrid(css)
+        .filter((d) => !allowed.includes(d))
+        .map((d) => `${rel}: ${d}`);
+    });
+    expect(found).toEqual([]);
   });
 
   it('only names tokens that exist', () => {

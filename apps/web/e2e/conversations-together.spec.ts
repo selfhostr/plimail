@@ -52,7 +52,14 @@ async function prepare(page: Page, theme: 'dark' | 'light', together = true) {
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   }
   // The mockup's preferences keep the conversations apart: switching it on is what a user does.
-  if (together) await page.getByRole('switch', { name: 'Garder les conversations ensemble' }).click();
+  const keep = page.getByRole('switch', { name: 'Garder les conversations ensemble' });
+  await page.waitForLoadState('networkidle');
+  // The switch shows « on » until the preferences have arrived: clicking before would switch it off.
+  await expect(keep).not.toBeChecked();
+  if (together) {
+    await keep.click();
+    await expect(keep).toBeChecked();
+  }
   await page.waitForLoadState('networkidle');
 }
 
@@ -65,20 +72,24 @@ for (const theme of ['dark', 'light'] as const) {
     const frames = list(page).locator('[data-frame]');
     await expect(frames.first()).toBeVisible();
     // Header: subject and size; then the four mails of the conversation, newest first, each on its own row.
-    const head = list(page).locator('[data-frame="head"]', { hasText: 'Réservation de la salle polyvalente' });
+    const head = list(page).locator('[data-frame="head"]', {
+      hasText: 'Réservation de la salle polyvalente',
+    });
     await expect(head).toContainText('4 mails');
     await expect(reading(page).getByText(/Conversation de 4 mails entre vous/)).toBeVisible();
     await expect(reading(page).getByRole('button', { name: 'Transférer les 4 mails' })).toBeVisible();
-    await expect(list(page).locator(`[data-row="${NEWEST}"]`)).toHaveAttribute('data-selected', '');
+    await expect(list(page).locator(`[data-row="${NEWEST}"]`)).toHaveAttribute('data-selected', 'true');
     await page.screenshot({ path: join(outDir, `${theme}-1-open-newest.png`) });
     await axe(page);
 
     // Another mail of the frame: it expands where it stands, the order of the pane does not change.
     const order = () =>
-      reading(page).locator('[id^="mail-"]').evaluateAll((els) => els.map((e) => e.id).filter((i) => i.length > 5));
+      reading(page)
+        .locator('[id^="mail-"]')
+        .evaluateAll((els) => els.map((e) => e.id).filter((i) => !i.endsWith('-older')));
     const before = await order();
     await list(page).locator(`[data-row="${OLDEST}"] a`).click();
-    await expect(list(page).locator(`[data-row="${OLDEST}"]`)).toHaveAttribute('data-selected', '');
+    await expect(list(page).locator(`[data-row="${OLDEST}"]`)).toHaveAttribute('data-selected', 'true');
     await expect.poll(order).toEqual(before);
     await page.screenshot({ path: join(outDir, `${theme}-2-open-older.png`) });
 
@@ -91,12 +102,17 @@ for (const theme of ['dark', 'light'] as const) {
     await line.hover();
     await line.locator('..').getByRole('button', { name: 'Archiver ce mail' }).click();
     await expect(list(page).locator(`[data-row="${MARC}"]`)).toHaveCount(0);
-    for (const kept of [NEWEST, OLDEST]) await expect(list(page).locator(`[data-row="${kept}"]`)).toHaveCount(1);
+    for (const kept of [NEWEST, OLDEST])
+      await expect(list(page).locator(`[data-row="${kept}"]`)).toHaveCount(1);
     await expect(head).toContainText('4 mails');
     await expect(reading(page).locator(`#mail-${MARC}`)).toContainText('Archives');
     await page.screenshot({ path: join(outDir, `${theme}-3-after-archive.png`) });
     // Held for the undo bar, then sent: that mail's id, never a thread.
-    await expect.poll(() => posted.filter((p) => p.startsWith('/api/mail/messages/bulk-archive')).length, { timeout: 15_000 }).toBe(1);
+    await expect
+      .poll(() => posted.filter((p) => p.startsWith('/api/mail/messages/bulk-archive')).length, {
+        timeout: 15_000,
+      })
+      .toBe(1);
     expect(posted.find((p) => p.startsWith('/api/mail/messages/bulk-archive'))).toContain(MARC);
     expect(posted.filter((p) => /thread/i.test(p))).toEqual([]);
   });
@@ -125,12 +141,16 @@ for (const theme of ['dark', 'light'] as const) {
   });
 }
 
-test('the mails of G3 in the inbox: the sent reply is marked and left out of a group selection', async ({ page }) => {
+test('the mails of G3 in the inbox: the sent reply is marked and left out of a group selection', async ({
+  page,
+}) => {
   await prepare(page, 'dark');
   await go(page, '/mail/' + SELFHOSTR + '/INBOX');
   const sent = list(page).locator('[data-row][data-sent]');
   await expect(sent).toContainText('Envoyé');
-  await list(page).getByRole('button', { name: /^Sélectionner les 2 mails de la conversation shadow run G3/ }).click();
+  await list(page)
+    .getByRole('button', { name: /^Sélectionner les 2 mails de la conversation shadow run G3/ })
+    .click();
   await expect(sent).not.toHaveAttribute('data-checked', '');
   await expect(list(page).locator('[data-row][data-checked]')).toHaveCount(2);
 });

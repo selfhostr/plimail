@@ -160,12 +160,12 @@ longTimes.forEach((when, i) => {
   const mine = i % 3 === 1;
   const who = mine ? me : i % 2 === 0 ? claire : marc;
   conversationMails.push({
-    id: id(7991 + i),
+    id: id(7931 + i),
     rank: -1,
     account: selfhostr,
     folder: SAFETY_FOLDER,
     threadId: LONG_CONVERSATION,
-    messageId: `<${7991 + i}@vergers-coop.test>`,
+    messageId: `<${7931 + i}@vergers-coop.test>`,
     fromName: who.name,
     fromEmail: who.email,
     to: mine ? [claire, marc] : [me],

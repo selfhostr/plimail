@@ -26,7 +26,8 @@ export type MenuIconName =
   | 'download'
   | 'source'
   | 'bell'
-  | 'vip';
+  | 'vip'
+  | 'trash';
 
 const paths: Record<MenuIconName, ReactNode> = {
   label: (
@@ -125,6 +126,7 @@ const paths: Record<MenuIconName, ReactNode> = {
   download: <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />,
   source: <path d="m9 8-5 4 5 4M15 8l5 4-5 4M13.5 5.5l-3 13" />,
   bell: <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5h4" />,
+  trash: <path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v6M14 11v6" />,
   vip: <path d="m12 4 2.4 5 5.4.7-4 3.7 1 5.4-4.8-2.7-4.8 2.7 1-5.4-4-3.7 5.4-.7z" />,
 };
 

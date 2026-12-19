@@ -158,7 +158,9 @@ export const part3: Pick<
     densityCompact: 'Kompakt',
     densityNormal: 'Normal',
     densityAiry: 'Grosszügig',
-    threads: 'Mails nach Unterhaltung gruppieren',
+    together: 'Unterhaltungen zusammenhalten',
+    togetherHint:
+      'Die Nachrichten einer Unterhaltung bleiben in einem Rahmen der Liste beisammen, jede in ihrer Zeile. Aus: eine Nachricht pro Zeile, nach Datum.',
     accountColors: 'Farben der Konten',
     accountColorsHint: 'Eine Farbmarkierung pro Konto in Listen, die mehrere Postfächer zusammenführen.',
     sidebarColors: 'Kontofarben in der Seitenleiste anzeigen',

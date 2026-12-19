@@ -54,6 +54,26 @@ describe('body frame', () => {
     expect(FIT_CSS).not.toMatch(/(^|[{;])width:/);
   });
 
+  it('shows the body once it is parsed, without waiting for `load` (a slow image holds it back)', async () => {
+    // jsdom loads no frame: the address of the body's document is stood in by hand, blank until it "arrives".
+    let url = 'about:blank';
+    vi.spyOn(Document.prototype, 'URL', 'get').mockImplementation(() => url);
+    const { container } = render(<BodyFrame id="m1" theme="dark" />);
+    const frame = container.querySelector('iframe') as HTMLIFrameElement;
+    const doc = frame.contentDocument as Document;
+    doc.open();
+    doc.write('<!doctype html><html><body><p>Hello</p><img src="data:,"></body></html>');
+    doc.close();
+    // jsdom fires the frame's first `load` at once, with nothing laid out yet: the height is still 0.
+    await new Promise((done) => frame.addEventListener('load', done, { once: true }));
+    expect(frame.style.height).toBe('0px');
+    // The real frame's body arrives now (its address and height stood in by hand), and no new `load` follows:
+    // an image is still coming. The height is taken from the parsed document.
+    url = 'http://localhost/api/render';
+    Object.defineProperty(doc.body, 'scrollHeight', { configurable: true, value: 321 });
+    await waitFor(() => expect(frame.style.height).toBe('321px'));
+  });
+
   it('runs no script in the body', () => {
     expect(SANDBOX.split(' ')).not.toContain('allow-scripts');
   });

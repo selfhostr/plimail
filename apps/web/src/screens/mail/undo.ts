@@ -38,8 +38,12 @@ export function setUndoNotices(on: boolean) {
 
 let slot: Slot | null = null;
 let nextId = 1;
-/** Ids of messages whose removal is held: lists drop them even if a refetch brings them back. */
-let hidden: ReadonlySet<string> = new Set();
+/**
+ * Messages whose removal is held: lists drop them even if a refetch brings them back. The value is the folder an
+ * archived or moved one goes to, which an open conversation shows it under; none for one that is deleted.
+ */
+export type Hidden = ReadonlyMap<string, string | undefined>;
+let hidden: Hidden = new Map();
 const listeners = new Set<() => void>();
 
 const UNDO_SLOT = 'undo';
@@ -82,13 +86,13 @@ function subscribe(listener: () => void) {
   };
 }
 
-function setHidden(next: ReadonlySet<string>) {
+function setHidden(next: Hidden) {
   hidden = next;
   emit();
 }
 
 function unhide(ids: string[]) {
-  const next = new Set(hidden);
+  const next = new Map(hidden);
   for (const id of ids) next.delete(id);
   setHidden(next);
 }
@@ -126,18 +130,22 @@ export function offerUndo(label: string, undo: () => void) {
 export function holdAction(opts: {
   label: string;
   ids: string[];
+  /** Where the messages go, by id, when the action files them somewhere; filled by `apply`. */
+  landing?: ReadonlyMap<string, string>;
   apply: () => void;
   revert: () => void;
   commit: () => Promise<void>;
 }) {
   opts.apply();
+  const hide = () =>
+    setHidden(new Map([...hidden, ...opts.ids.map((id) => [id, opts.landing?.get(id)] as const)]));
   if (!notices) {
     // No bar, so no undo: the action goes to the server now, its messages hidden until it is done.
-    setHidden(new Set([...hidden, ...opts.ids]));
+    hide();
     void opts.commit().finally(() => unhide(opts.ids));
     return;
   }
-  setHidden(new Set([...hidden, ...opts.ids]));
+  hide();
   const id = nextId++;
   const held: Held = {
     ids: opts.ids,
@@ -191,11 +199,11 @@ export function flushHeld() {
 export function resetUndo() {
   if (slot?.held) clearTimeout(slot.held.timer);
   slot = null;
-  hidden = new Set();
+  hidden = new Map();
   emit();
 }
 
-export function useHiddenIds(): ReadonlySet<string> {
+export function useHiddenIds(): Hidden {
   return useSyncExternalStore(
     subscribe,
     () => hidden,

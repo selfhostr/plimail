@@ -102,6 +102,7 @@ export function BodyFrame({
   const armedDoc = useRef<Document | null>(null);
   const cleanup = useRef<(() => void) | null>(null);
   const measureRef = useRef<(() => void) | null>(null);
+  const early = useRef<ResizeObserver | null>(null);
   // The frame's listeners outlive a render: they call the latest callbacks.
   const callbacks = useRef({ onLinkHover, onLinkOpen });
   callbacks.current = { onLinkHover, onLinkOpen };
@@ -187,10 +188,21 @@ export function BodyFrame({
       if (doc && doc.URL !== 'about:blank' && doc.readyState !== 'loading' && timer) {
         clearInterval(timer);
         timer = null;
+        // The body is laid out once it is parsed: it shows now, not when its last image has come (`load`).
+        // A frame that has not loaded keeps its height at 0 for as long as a slow image holds `load` back.
+        markLinks(doc);
+        measureRef.current?.();
+        const view = doc.defaultView;
+        if (view && 'ResizeObserver' in view) {
+          early.current = new view.ResizeObserver(() => measureRef.current?.());
+          early.current.observe(doc.documentElement);
+          if (doc.body) early.current.observe(doc.body);
+        }
       }
     }, 16);
     return () => {
       if (timer) clearInterval(timer);
+      early.current?.disconnect();
       cleanup.current?.();
     };
   }, []);
@@ -201,6 +213,7 @@ export function BodyFrame({
     // Again on load: a document reopened since (document.open) has lost what was put on it.
     armedDoc.current = null;
     arm(doc);
+    early.current?.disconnect();
     markLinks(doc);
     setArmed(true);
     measureRef.current?.();

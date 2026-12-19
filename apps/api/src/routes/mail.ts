@@ -348,8 +348,15 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
       const page = pageOf(query.limit, query.offset);
       // Only the five known names filter; anything else is ignored, as in the old backend.
       const category = MailCategory.safeParse(query.category);
+      // Whole conversations: a folder's list only, not the label and Suivis lists that span folders.
+      const conversations =
+        query.conversations === 'true' &&
+        query.label === undefined &&
+        query.starredOnly !== 'true' &&
+        folder !== 'Snoozed';
       const order = {
-        threaded: query.threaded === 'true',
+        threaded: query.threaded === 'true' || conversations,
+        ...(conversations ? { conversations } : {}),
         sort: query.sort ?? 'date',
         dir: query.dir ?? 'desc',
         starredFirst: query.starredFirst === 'true',

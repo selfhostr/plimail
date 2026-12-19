@@ -8,10 +8,11 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { type Account, api } from '../../app/api.ts';
+import { type Account, api, type Folder } from '../../app/api.ts';
 import { isPushUp, pushedStale } from '../../app/push.ts';
 import { flagQueue, isOffline } from '../../offline/offline.ts';
 import { ot } from '../../offline/strings.ts';
+import { folderRole } from '../../shell/folders.ts';
 import { t } from '../../strings.ts';
 import { showToast, TOAST_MS, updateToast } from '../../toast/store.ts';
 import { type Flags, keys, patchFlags, removeMessage } from './cache.ts';
@@ -57,9 +58,25 @@ export type Scope = {
 /** The folder name the server gives the Snoozed view. */
 export const SNOOZED = 'Snoozed';
 
-/** The list's query: one row per thread when `threaded` (« Regrouper les mails par conversation »), else per message. */
-export function listQuery(scope: Scope, threaded = false, order: ListOrder = defaultOrder) {
+/**
+ * The list's query: one row per thread when `threaded`, else per message; with `conversations`, whole conversations
+ * as consecutive rows (a folder's list: the Snoozed and label lists stay flat).
+ */
+export function listQuery(
+  scope: Scope,
+  threaded = false,
+  order: ListOrder = defaultOrder,
+  conversations = false,
+) {
   if (scope.snoozed) return { folder: SNOOZED };
+  if (conversations && !scope.label) {
+    return {
+      ...orderQuery(order),
+      ...(scope.accountId ? { accountId: scope.accountId, folder: scope.folder } : { folder: 'INBOX' }),
+      ...(scope.category ? { category: scope.category } : {}),
+      conversations: 'true',
+    };
+  }
   if (scope.label)
     return { ...orderQuery(order), label: scope.label, ...(threaded ? { threaded: 'true' } : {}) };
   return {
@@ -70,14 +87,15 @@ export function listQuery(scope: Scope, threaded = false, order: ListOrder = def
   };
 }
 
-export function useMessageList(scope: Scope, enabled = true) {
-  // The list waits for the preferences, so that it is not asked threaded and then again flat.
+/**
+ * `together`: the conversations of the list stay together (« Garder les conversations ensemble »), which a folder's list
+ * does and the Snoozed and label lists do not. Pages then count conversations, not rows.
+ */
+export function useMessageList(scope: Scope, enabled = true, together = false) {
+  // The list waits for the preferences, so that it is not asked one way and then again the other.
   const prefs = usePreferences();
-  const query = listQuery(
-    scope,
-    prefs.data?.groupByConversation ?? false,
-    orderOf(prefs.data?.listSort, scope),
-  );
+  // Off is always the flat list, one row per mail, whatever the apps' « Regrouper par conversation » says.
+  const query = listQuery(scope, false, orderOf(prefs.data?.listSort, scope), together);
   return useInfiniteQuery({
     queryKey: [...keys.lists, query],
     queryFn: ({ pageParam, signal }) =>
@@ -90,7 +108,11 @@ export function useMessageList(scope: Scope, enabled = true) {
     staleTime: pushedStale,
     enabled: enabled && !prefs.isPending,
     getNextPageParam: (last, pages) => {
-      const loaded = pages.reduce((n, p) => n + p.messages.length, 0);
+      // A conversation list pages by conversation (`groups`), its rows being the mails of those.
+      const loaded = pages.reduce(
+        (n, p) => n + ('groups' in p && p.groups !== undefined ? p.groups : p.messages.length),
+        0,
+      );
       return last.messages.length > 0 && loaded < last.total ? loaded : undefined;
     },
   });
@@ -428,6 +450,14 @@ async function sendMessages(ids: string[], removal: Removal): Promise<void> {
   }
 }
 
+/** The folder an archived or moved mail lands in, when the cache knows it: what the open conversation then says of it. */
+function refileOf(qc: QueryClient, e: Entry, removal: Removal): string | undefined {
+  if (removal.kind === 'move') return removal.folder;
+  if (removal.kind !== 'archive') return undefined;
+  const folders = qc.getQueryData<Folder[]>(foldersQuery(e.accountId).queryKey);
+  return folders?.find((f) => folderRole(f) === 'archive')?.path;
+}
+
 function removalLabel(removal: Removal, n: number): string {
   const l = t.messages.done;
   if (removal.kind === 'move') return l.moved(n, removal.label);
@@ -516,13 +546,21 @@ export function useMailActions() {
     const ids = targets.map((e) => e.id);
     const undos = new Map<string, () => void>();
     const putBack = (which: string[]) => {
-      for (const id of which) undos.get(id)?.();
+      // Last out, first in: each undo puts its row back at the place it had when it was taken out.
+      for (const id of which.toReversed()) undos.get(id)?.();
     };
+    const landing = new Map<string, string>();
     holdAction({
       label: removalLabel(removal, ids.length),
       ids,
+      landing,
       apply: () => {
-        for (const id of ids) undos.set(id, removeMessage(qc, id));
+        for (const t of targets) {
+          // Archived or moved, a mail stays in its conversation (open in the pane) under its new folder.
+          const refileTo = refileOf(qc, t, removal);
+          if (refileTo !== undefined) landing.set(t.id, refileTo);
+          undos.set(t.id, removeMessage(qc, t.id, refileTo === undefined ? {} : { refileTo }));
+        }
       },
       revert: () => putBack(ids),
       commit: () =>

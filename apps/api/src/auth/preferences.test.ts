@@ -367,6 +367,22 @@ describe('account colours', () => {
   });
 });
 
+describe('keepConversationsTogether', () => {
+  it('is a stored boolean the contract knows, left alone by groupByConversation', () => {
+    expect(normalizePreferencesPatch({ keepConversationsTogether: false })).toEqual({
+      set: { keepConversationsTogether: false },
+    });
+    expect(
+      Preferences.safeParse(effectivePreferences({ keepConversationsTogether: false })).data,
+    ).toMatchObject({
+      keepConversationsTogether: false,
+    });
+    expect(effectivePreferences({}).keepConversationsTogether).toBeUndefined();
+    // The apps' key keeps its default and its meaning.
+    expect(effectivePreferences({ keepConversationsTogether: true }).groupByConversation).toBe(false);
+  });
+});
+
 describe('sidebar account colours', () => {
   it('keeps showAllInboxes as a boolean, and the contract knows it', () => {
     expect(normalizePreferencesPatch({ showAllInboxes: false })).toEqual({ set: { showAllInboxes: false } });

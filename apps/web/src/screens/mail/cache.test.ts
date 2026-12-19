@@ -95,3 +95,27 @@ describe('removeMessage', () => {
     expect(rows(qc).filter((r) => r.id === bank)).toHaveLength(1);
   });
 });
+
+describe('removeMessage that refiles', () => {
+  it('takes the mail out of the lists but keeps it in its conversation, under its new folder, and undoes both', () => {
+    const qc = seeded();
+    const undo = removeMessage(qc, older, { refileTo: 'Archive' });
+    const msgs = () => qc.getQueryData<ThreadResult>(threadKey)?.messages ?? [];
+    expect(msgs().find((m) => m.id === older)?.folder).toBe('Archive');
+    // The other mails of the conversation are untouched.
+    expect(
+      msgs()
+        .filter((m) => m.id !== older)
+        .every((m) => m.folder !== 'Archive'),
+    ).toBe(true);
+    expect(msgs()).toHaveLength(3);
+    undo();
+    expect(msgs().find((m) => m.id === older)?.folder).toBe('INBOX');
+  });
+
+  it('still takes a deleted mail out of its conversation', () => {
+    const qc = seeded();
+    removeMessage(qc, older);
+    expect(qc.getQueryData<ThreadResult>(threadKey)?.messages.some((m) => m.id === older)).toBe(false);
+  });
+});

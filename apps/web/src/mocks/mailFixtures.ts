@@ -479,6 +479,49 @@ export function threadedList(
   };
 }
 
+/**
+ * `mail.listMessages` with `conversations=true`: the threaded list's conversations (a page is `limit` of them), each as its
+ * mails of the folder plus the user's own mails of the Sent folder, newest first, one row each.
+ */
+export function conversationList(
+  now: Date,
+  query: Parameters<typeof threadedList>[1],
+): { messages: In<typeof MessageListItem>[]; total: number; groups: number } {
+  // Like the server: by the newest mail of the folder, so that a day heading comes once.
+  const threads = threadedList(now, { ...query, offset: 0, limit: 100000 }).messages.sort((a, b) =>
+    (b.date ?? '').localeCompare(a.date ?? ''),
+  );
+  const page = threads.slice(query.offset ?? 0, (query.offset ?? 0) + (query.limit ?? 50));
+  const own = accounts.find((a) => a.id === query.accountId);
+  const folder = own ? (query.folder ?? 'INBOX') : 'INBOX';
+  const messages = page.flatMap((row) => {
+    const all = live().filter((m) => m.threadId === row.thread_id && (!own || m.account.id === own.id));
+    const listed = all.filter((m) => folderOf(m) === folder);
+    const context = all.filter((m) => folderOf(m) === 'Sent' && folderOf(m) !== folder);
+    const count = live().filter((m) => m.threadId === row.thread_id).length;
+    return [...listed, ...context]
+      .sort((a, b) => dateOf(b, now).localeCompare(dateOf(a, now)))
+      .map(
+        (m): In<typeof MessageListItem> => ({
+          ...base(m, now),
+          category: state.category.get(m.id) ?? null,
+          ...unsubscribe(m),
+          is_bulk: null,
+          reaction_emoji: null,
+          has_contact_photo: false,
+          conversation: {
+            thread_id: row.thread_id,
+            count,
+            subject: row.subject,
+            role: listed.includes(m) ? 'folder' : 'sent',
+            more: false,
+          },
+        }),
+      );
+  });
+  return { messages, total: threads.length, groups: page.length };
+}
+
 /** `mail.categoryCounts`: the INBOX rows of the account (every account when none), by category. */
 export function categoryCounts(accountId?: string | null): {
   counts: Record<string, number>;

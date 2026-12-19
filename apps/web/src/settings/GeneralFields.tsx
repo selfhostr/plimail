@@ -94,12 +94,14 @@ const groups: Record<GroupId, (h: ReturnType<typeof useGeneral>) => ReactNode> =
           />
         )}
       </Row>
-      <Row label={t.general.threads}>
+      <Row label={t.general.together} info={t.general.togetherHint}>
         {(aria) => (
           <Toggle
             {...aria}
-            checked={h.general.threads}
-            onChange={(groupByConversation) => h.patch.mutate({ groupByConversation })}
+            checked={h.general.together}
+            // A save before the preferences are known would overwrite the user's choice with the default.
+            disabled={h.query.data === undefined}
+            onChange={(keepConversationsTogether) => h.patch.mutate({ keepConversationsTogether })}
           />
         )}
       </Row>

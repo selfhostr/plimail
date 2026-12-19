@@ -371,3 +371,163 @@
     padding-inline: var(--space-6);
   }
 }
+
+/* A conversation kept together: a header, one row per mail, and a frame drawn around them by the items themselves
+   (the list is virtualized, so the frame is the sides and corners of each item, not an element around them). */
+.groupHead,
+.row[data-frame] {
+  margin: 0 var(--space-2);
+  border: 1px solid var(--c-line-strong);
+  border-top-width: 0;
+  border-bottom-width: 0;
+  border-radius: 0;
+}
+
+.groupHead,
+.row[data-frame]:not([data-selected]) {
+  background: var(--c-surface-2);
+}
+
+.groupHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-6);
+  border-top-width: 1px;
+  border-radius: var(--radius-block) var(--radius-block) 0 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  cursor: grab;
+}
+
+.groupHead[data-checked] {
+  background: var(--c-selected);
+}
+
+.groupIcon {
+  display: flex;
+  flex-shrink: 0;
+  color: var(--c-info);
+}
+
+.groupTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--c-ink);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.groupCount {
+  flex-shrink: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
+.groupPick {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-right: -4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink);
+  cursor: pointer;
+}
+
+.groupPick[aria-disabled] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.groupPick:focus-visible {
+  outline: 2px solid var(--c-ink);
+  border-radius: 4px;
+}
+
+.groupBox {
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--c-line-strong);
+  border-radius: 4px;
+}
+
+/* The open or picked row of a frame: a rounded block inside the frame, not a square band across it. */
+.row[data-frame] {
+  isolation: isolate;
+}
+
+.row[data-frame][data-selected],
+.row[data-frame][data-checked] {
+  background: transparent;
+  box-shadow: none;
+}
+
+.row[data-frame][data-selected]::before,
+.row[data-frame][data-checked]::before {
+  content: "";
+  position: absolute;
+  inset: 2px var(--space-2);
+  z-index: -1;
+  border-radius: var(--radius-block);
+  background: var(--c-selected);
+  box-shadow: inset 0 0 0 1px var(--c-selected-line);
+}
+
+/* Inside the frame, not on its border. */
+.row[data-frame] .dot {
+  left: var(--space-4);
+}
+
+.row[data-frame="foot"],
+.groupFoot {
+  border-bottom-width: 1px;
+  border-radius: 0 0 var(--radius-block) var(--radius-block);
+  margin-bottom: var(--space-6);
+}
+
+.groupFoot {
+  margin: 0 var(--space-2) var(--space-6);
+  border: 1px solid var(--c-line-strong);
+  border-top-width: 0;
+  background: var(--c-surface-2);
+}
+
+.groupMore {
+  display: block;
+  width: 100%;
+  padding: var(--space-4) var(--space-8);
+  border: 0;
+  background: transparent;
+  color: var(--c-info);
+  font-size: var(--fs-md);
+  text-align: left;
+  cursor: pointer;
+}
+
+.groupMore:hover {
+  text-decoration: underline;
+}
+
+.groupMore:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+/* The user's own reply, shown for context. */
+.sentTag {
+  flex-shrink: 0;
+  margin-left: var(--space-4);
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
+.row[data-sent] .subject {
+  color: var(--c-ink-2);
+}

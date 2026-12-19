@@ -25,12 +25,12 @@ describe('settings saving', () => {
     const bodies = preferencePatches;
     const { user } = await openGeneral();
     await user.click(screen.getByRole('radio', { name: 'Clair' }));
-    await user.click(screen.getByRole('switch', { name: 'Regrouper les mails par conversation' }));
+    await user.click(screen.getByRole('switch', { name: 'Garder les conversations ensemble' }));
     await user.selectOptions(screen.getByRole('combobox', { name: 'Images distantes' }), 'always');
     await waitFor(() => expect(bodies).toHaveLength(3));
     expect(bodies).toEqual([
       { theme: 'selfhostr-light' },
-      { groupByConversation: false },
+      { keepConversationsTogether: true },
       { remoteImages: 'always' },
     ]);
     expect(screen.getByRole('radio', { name: 'Clair' })).toHaveProperty('checked', true);
@@ -152,19 +152,39 @@ describe('settings saving', () => {
     resetUndo();
   });
 
+  it('does not let « Garder les conversations ensemble » be switched before the preferences are known', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get('*/api/auth/preferences', async () => {
+        await gate;
+        return HttpResponse.json({ keepConversationsTogether: false });
+      }),
+    );
+    await openGeneral();
+    const toggle = screen.getByRole('switch', { name: 'Garder les conversations ensemble' });
+    expect(toggle).toHaveProperty('disabled', true);
+    release();
+    await waitFor(() => expect(toggle).toHaveProperty('disabled', false));
+    expect(toggle).toHaveProperty('checked', false);
+    expect(preferencePatches).toEqual([]);
+  });
+
   it('puts a setting back when the server refuses it', async () => {
     server.use(
       http.patch('*/api/auth/preferences', () => HttpResponse.json({ error: 'non' }, { status: 400 })),
     );
     const { user } = await openGeneral();
-    await user.click(screen.getByRole('switch', { name: 'Regrouper les mails par conversation' }));
+    await user.click(screen.getByRole('switch', { name: 'Garder les conversations ensemble' }));
     expect(await screen.findByRole('alert')).toHaveProperty(
       'textContent',
       "Impossible d'enregistrer ce réglage.",
     );
-    expect(screen.getByRole('switch', { name: 'Regrouper les mails par conversation' })).toHaveProperty(
+    expect(screen.getByRole('switch', { name: 'Garder les conversations ensemble' })).toHaveProperty(
       'checked',
-      true,
+      false,
     );
   });
 });

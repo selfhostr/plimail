@@ -96,10 +96,15 @@ export function patchFlags(qc: QueryClient, id: string, flags: Flags): () => voi
 
 type Removed =
   | { kind: 'list'; key: QueryKey; page: number; index: number; row: Row }
-  | { kind: 'thread'; key: QueryKey; index: number; msg: ThreadMsg };
+  | { kind: 'thread'; key: QueryKey; index: number; msg: ThreadMsg }
+  | { kind: 'refile'; key: QueryKey; id: string; from: string };
 
-/** Takes the message out of every cached list and thread. Returns the undo, which puts it back in place. */
-export function removeMessage(qc: QueryClient, id: string): () => void {
+/**
+ * Takes the message out of every cached list and thread. Returns the undo, which puts it back in place.
+ * `refileTo`: the mail stays in the cached threads, now in that folder (archived or moved: a conversation open in the
+ * pane still shows it, under its new folder), instead of leaving them.
+ */
+export function removeMessage(qc: QueryClient, id: string, opts: { refileTo?: string } = {}): () => void {
   const removed: Removed[] = [];
   for (const [key, data] of listEntries(qc)) {
     if (!data) continue;
@@ -118,6 +123,15 @@ export function removeMessage(qc: QueryClient, id: string): () => void {
     const index = data?.messages.findIndex((m) => m.id === id) ?? -1;
     const msg = data?.messages[index];
     if (!data || !msg) continue;
+    if (opts.refileTo !== undefined) {
+      const to = opts.refileTo;
+      removed.push({ kind: 'refile', key, id, from: msg.folder });
+      qc.setQueryData<ThreadResult>(key, {
+        ...data,
+        messages: data.messages.map((m) => (m.id === id ? { ...m, folder: to } : m)),
+      });
+      continue;
+    }
     removed.push({ kind: 'thread', key, index, msg });
     qc.setQueryData<ThreadResult>(key, { ...data, messages: data.messages.filter((m) => m.id !== id) });
   }
@@ -134,6 +148,12 @@ export function removeMessage(qc: QueryClient, id: string): () => void {
           });
           return { ...data, pages };
         });
+      } else if (r.kind === 'refile') {
+        qc.setQueryData<ThreadResult>(r.key, (data) =>
+          data
+            ? { ...data, messages: data.messages.map((m) => (m.id === r.id ? { ...m, folder: r.from } : m)) }
+            : data,
+        );
       } else {
         qc.setQueryData<ThreadResult>(r.key, (data) => {
           if (!data || data.messages.some((m) => m.id === id)) return data;

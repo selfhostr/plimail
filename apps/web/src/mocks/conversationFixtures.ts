@@ -51,6 +51,7 @@ export const conversationMails: Mail[] = [
     attachments: [{ part: '2', filename: 'plan-de-salle.pdf', type: 'application/pdf', size: 96 * 1024 }],
   }),
   mail(7972, me, [claire, marc], [-4, 11, 40], {
+    folder: 'Sent',
     subject: 'Re: Réservation de la salle polyvalente, 14 janvier',
     read: true,
     snippet: 'Oui, elle est libre de 18 h à 23 h. Je vous envoie le contrat.',
@@ -141,3 +142,38 @@ export const clientMails: Mail[] = [
     ],
   }),
 ];
+
+/** A long conversation (nine mails, an older one unread) for the list's « Voir les N autres » and its screenshots. */
+export const LONG_CONVERSATION = '<fete@vergers-coop.test>';
+const LONG_SUBJECT = 'Budget de la fête du village';
+const longTimes: [number, number, number][] = [
+  [-12, 9, 5],
+  [-11, 14, 20],
+  [-10, 10, 0],
+  [-9, 16, 45],
+  [-8, 11, 15],
+  [-7, 9, 30],
+  [-6, 15, 10],
+  [-5, 8, 50],
+  [-3, 13, 25],
+];
+longTimes.forEach((when, i) => {
+  const mine = i % 3 === 1;
+  const who = mine ? me : i % 2 === 0 ? claire : marc;
+  conversationMails.push({
+    id: id(7931 + i),
+    rank: -1,
+    account: selfhostr,
+    folder: SAFETY_FOLDER,
+    threadId: LONG_CONVERSATION,
+    messageId: `<${7931 + i}@vergers-coop.test>`,
+    fromName: who.name,
+    fromEmail: who.email,
+    to: mine ? [claire, marc] : [me],
+    when,
+    subject: i === 0 ? LONG_SUBJECT : `Re: ${LONG_SUBJECT}`,
+    read: i !== 2,
+    snippet: `Point ${i + 1} sur le budget : ${['les boissons', 'la sono', 'les assurances', 'la tente', 'les affiches', 'le traiteur', 'les bénévoles', 'la caisse', 'le total'][i]}.`,
+    paragraphs: ['Bonjour,', `Point ${i + 1} sur le budget de la fête.`, who.name.split(' ')[0] ?? ''],
+  });
+});

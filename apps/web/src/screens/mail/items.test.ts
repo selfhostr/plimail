@@ -11,6 +11,7 @@ const rows = mail.threadedList(now, {}).messages as Row[];
 function describeItems(items: Item[]) {
   return items.map((it) => {
     if (it.kind === 'day') return `# ${it.label}`;
+    if (it.kind !== 'row') return `[${it.kind}]`;
     return `${it.row.from_name}${it.count > 1 ? ` (${it.count})` : ''}`;
   });
 }

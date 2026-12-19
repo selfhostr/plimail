@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptySelection, extend, extendTo, only, prune, toggle } from './selection.ts';
+import { emptySelection, extend, extendTo, only, prune, toggle, toggleMany } from './selection.ts';
 
 const order = ['a', 'b', 'c', 'd', 'e'];
 const ids = (s: { ids: ReadonlySet<string> }) => [...s.ids].sort();
@@ -54,5 +54,27 @@ describe('selection', () => {
     expect(pruned.anchor).toBe('a');
     expect(prune(sel, order)).toBe(sel);
     expect(prune(toggle(emptySelection, 'a'), ['b']).anchor).toBeUndefined();
+  });
+});
+
+describe('toggleMany', () => {
+  it("picks a conversation's mails together, and puts them all back when every one is picked", () => {
+    const picked = toggleMany(emptySelection, ['a', 'b', 'c']);
+    expect([...picked.ids]).toEqual(['a', 'b', 'c']);
+    expect(picked.anchor).toBe('a');
+    expect(toggleMany(picked, ['a', 'b', 'c']).ids.size).toBe(0);
+  });
+
+  it('completes a partly picked conversation instead of clearing it, and keeps the others', () => {
+    const sel = toggle(toggle(emptySelection, 'x'), 'a');
+    expect([...toggleMany(sel, ['a', 'b']).ids].sort()).toEqual(['a', 'b', 'x']);
+  });
+
+  it('takes exactly the mails of the conversation: the open mail does not join them', () => {
+    expect([...toggleMany(only('open'), ['a', 'b']).ids].sort()).toEqual(['a', 'b']);
+  });
+
+  it('does nothing for a conversation with no mail', () => {
+    expect(toggleMany(emptySelection, [])).toBe(emptySelection);
   });
 });

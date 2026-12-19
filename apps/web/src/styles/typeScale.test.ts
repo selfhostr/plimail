@@ -42,7 +42,11 @@ const OFF_GRID: Record<string, string[]> = {
     'padding: 5.5px 10.5px 5.5px 14.5px',
     'padding: 0 7px',
   ],
-  'screens/calendar/TimeGrid.module.css': ['padding: 0 7px', 'padding: 6px var(--space-4)', 'padding: 3px 10px'],
+  'screens/calendar/TimeGrid.module.css': [
+    'padding: 0 7px',
+    'padding: 6px var(--space-4)',
+    'padding: 3px 10px',
+  ],
 };
 
 function stylesheets(dir: string): string[] {

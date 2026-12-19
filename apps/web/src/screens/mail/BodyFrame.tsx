@@ -101,6 +101,9 @@ export function BodyFrame({
   const ref = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(0);
   const [measured, setMeasured] = useState(false);
+  // `load` fired and the frame's document cannot be read (failed load, error page of another origin): the
+  // placeholder would otherwise stay for ever, as if the body were still coming.
+  const [unreadable, setUnreadable] = useState(false);
   // Clicks reach the body only once its listeners are on (a slow image can hold `load` back for seconds).
   const [armed, setArmed] = useState(false);
   const armedDoc = useRef<Document | null>(null);
@@ -214,7 +217,10 @@ export function BodyFrame({
 
   const onLoad = () => {
     const doc = ref.current?.contentDocument;
-    if (!doc?.documentElement) return;
+    if (!doc?.documentElement) {
+      setUnreadable(true);
+      return;
+    }
     // Again on load: a document reopened since (document.open) has lost what was put on it.
     armedDoc.current = null;
     arm(doc);
@@ -238,7 +244,13 @@ export function BodyFrame({
 
   return (
     <>
-      {measured ? null : placeholder}
+      {unreadable ? (
+        <p role="alert" className={s.error}>
+          {t.messages.bodyError}
+        </p>
+      ) : measured ? null : (
+        placeholder
+      )}
       <iframe
         ref={ref}
         className={s.frame}

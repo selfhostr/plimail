@@ -166,4 +166,17 @@ describe('body frame', () => {
     expect(e.defaultPrevented).toBe(true);
     expect(open).toHaveBeenCalledWith('https://example.org/x', '_blank', 'noopener,noreferrer');
   });
+
+  it('drops the placeholder once load has fired, and says so when the frame cannot be read', () => {
+    const { container, queryByText, getByRole } = render(
+      <BodyFrame id="m1" theme="dark" placeholder={<span>loading-skeleton</span>} />,
+    );
+    const frame = container.querySelector('iframe') as HTMLIFrameElement;
+    expect(queryByText('loading-skeleton')).not.toBeNull();
+    // A failed load or a page of another origin: the frame has no document this side can read.
+    Object.defineProperty(frame, 'contentDocument', { value: null, configurable: true });
+    fireEvent.load(frame);
+    expect(queryByText('loading-skeleton')).toBeNull();
+    expect(getByRole('alert').textContent).toContain('pas pu être chargé');
+  });
 });

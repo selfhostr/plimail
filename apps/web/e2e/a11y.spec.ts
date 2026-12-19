@@ -162,9 +162,10 @@ test.describe('au clavier seul', () => {
     await settle(page);
     await tabTo(page, page.getByRole('button', { name: /Profil et réglages/ }));
     await page.keyboard.press('Enter');
-    // The menu opens on the photo; the arrows walk the entries (the name, the custom status, the status line) to Réglages.
-    await expect(page.getByRole('button', { name: 'Modifier la photo' })).toBeFocused();
-    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
+    // Outside the Messagerie there is no photo to edit: the menu opens on the name, and the arrows walk the entries
+    // (the custom status, the status line) to Réglages.
+    await expect(page.getByRole('button', { name: /Modifier le nom et la fonction/ })).toBeFocused();
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
     await expect(page.getByRole('menuitem', { name: 'Réglages' })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/settings\/general$/);

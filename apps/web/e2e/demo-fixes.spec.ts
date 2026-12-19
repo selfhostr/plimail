@@ -38,9 +38,9 @@ test('the events take the color of their calendar', async ({ page }) => {
   await page.goto('/calendar?week=2026-11-30');
   const event = page.getByRole('button', { name: /Déjeuner Sophie/ });
   await expect(event).toBeVisible();
-  // tinted with its calendar's colour, and no bar on its left: the same border on every side
+  // filled with its calendar's colour, and no bar nor border on any side
   await expect(event).not.toHaveCSS('background-color', 'rgb(22, 25, 30)');
-  await expect(event).toHaveCSS('border-left-width', '1px');
+  await expect(event).toHaveCSS('border-left-width', '0px');
   await page.screenshot({ path: join(outDir, 'calendar-colors.png') });
   expect(await axe(page)).toEqual([]);
 });

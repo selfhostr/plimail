@@ -49,7 +49,8 @@ the last seconds or a sync of the account runs), `backoff` (the engine backs the
 `done` (nothing left to fill) or `off` (`PLIMAIL_BODY_INDEX=0`, or not started). A poll-only account has no
 queue (it holds no connection between its polls): its bodies are filled during each poll, on the poll's own
 connection once the poll's sync is done, at most `PLIMAIL_BODY_INDEX_POLL_BODIES` bodies (10) and
-`PLIMAIL_BODY_INDEX_POLL_MS` (15 s) per poll, the pass ending 40 s after the poll started at the latest; its
+`PLIMAIL_BODY_INDEX_POLL_MS` (15 s) per poll, the pass ending 40 s after the poll started at the latest (a
+body that is the first of a full pass and still not fetched at its end counts as a failed attempt); its
 `state` is `running` while bodies remain and `done` once none does, and `bodyIndex` is absent until its first
 poll. The counts are refreshed by the indexer, not read on each call. It never makes the account degraded.
 

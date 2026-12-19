@@ -299,6 +299,62 @@ describe('BodyIndexer during the polls of a poll-only account', () => {
     expect(off.fetched).toEqual([]);
   });
 
+  it('leaves out a body that outlives a whole pass at every poll, never one that only ran late', async () => {
+    // the newest body takes longer than a full pass: before, it came first at every poll, forever
+    const never = () => new Promise<never>(() => {});
+    const h = harness({ rows: { a: [1, 2].map((n) => ref('a', n)) }, fetchMs: 20_000, fetchBody: never });
+    for (let i = 0; i < BODY_INDEX_MAX_ATTEMPTS - 1; i++) {
+      expect(await h.indexer.runOn('a', tick)).toBe(0);
+      expect(h.skipped.size).toBe(0);
+    }
+    expect(await h.indexer.runOn('a', tick)).toBe(0);
+    expect([...h.skipped]).toEqual([['a-m1', 'failed']]);
+    expect(h.fetched.map(([id]) => id)).toEqual(Array(BODY_INDEX_MAX_ATTEMPTS).fill('a-m1'));
+    // a pass cut short by the poll (less than the full budget) proves nothing against the body
+    const short = harness({ rows: { a: [ref('a', 1)] }, fetchMs: 20_000, fetchBody: never });
+    for (let i = 0; i < BODY_INDEX_MAX_ATTEMPTS + 1; i++)
+      await short.indexer.runOn('a', tick, { maxMs: 5_000 });
+    expect(short.skipped.size).toBe(0);
+    // nor does one still running at the end of a pass that others used first: it comes first next time
+    let slow = 0;
+    const late = harness({
+      rows: { a: [1, 2].map((n) => ref('a', n)) },
+      fetchMs: 9_000,
+      fetchBody: async (r) => (r.uid === 2 && slow++ < BODY_INDEX_MAX_ATTEMPTS - 1 ? never() : BODY),
+    });
+    expect(await late.indexer.runOn('a', tick)).toBe(1);
+    expect(await late.indexer.runOn('a', tick)).toBe(0);
+    expect(await late.indexer.runOn('a', tick)).toBe(1);
+    expect(late.skipped.size).toBe(0);
+  });
+
+  it('a switch to poll-only does not wait for the fetch of the queue under way', async () => {
+    let started!: () => void;
+    const fetching = new Promise<void>((r) => (started = r));
+    let finish!: () => void;
+    const hung = new Promise<void>((r) => (finish = r));
+    let queueFetch = false;
+    const h = harness({
+      rows: { a: [1, 2].map((n) => ref('a', n)) },
+      fetchBody: async (r) => {
+        if (r.uid === 1 && !queueFetch) {
+          queueFetch = true;
+          started();
+          await hung;
+        }
+        return BODY;
+      },
+    });
+    h.indexer.start('a');
+    await fetching;
+    // resolves while the fetch still runs, and the first poll's pass is not held off by the queue
+    await h.indexer.stop('a', true);
+    expect(h.indexer.queued('a')).toBe(false);
+    expect(await h.indexer.runOn('a', tick)).toBeGreaterThanOrEqual(1);
+    finish();
+    await vi.waitFor(() => expect(h.indexer.queued('a')).toBe(false));
+  });
+
   it('ends the pass at a refusal, and leaves a message out after repeated failures across polls', async () => {
     const refused = new Error('too many connections');
     const r = harness({

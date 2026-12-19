@@ -70,8 +70,8 @@ describe('toggleMany', () => {
     expect([...toggleMany(sel, ['a', 'b']).ids].sort()).toEqual(['a', 'b', 'x']);
   });
 
-  it('counts the open mail as picked once a conversation joins it, as a second click would', () => {
-    expect([...toggleMany(only('open'), ['a', 'b']).ids].sort()).toEqual(['a', 'b', 'open']);
+  it('takes exactly the mails of the conversation: the open mail does not join them', () => {
+    expect([...toggleMany(only('open'), ['a', 'b']).ids].sort()).toEqual(['a', 'b']);
   });
 
   it('does nothing for a conversation with no mail', () => {

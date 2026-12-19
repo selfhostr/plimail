@@ -23,7 +23,7 @@ import { BulkBar } from './BulkBar.tsx';
 import type { ListPage, Row } from './cache.ts';
 import { ConfirmDialog } from './Dialogs.tsx';
 import { endDrag, setRowDragImage, startDrag, useDropHandler, useLabelDropHandler } from './dnd.ts';
-import { buildItems, type Entry, entries, type GroupInfo } from './items.ts';
+import { type Entry, entries, type GroupInfo } from './items.ts';
 import { listTarget, typingIn, useShortcuts } from './keyboard.ts';
 import { ListResizer } from './ListResizer.tsx';
 import { LabelFormDialog } from './labels/LabelFormDialogLazy.tsx';
@@ -63,6 +63,7 @@ import {
   toggleMany,
 } from './selection.ts';
 import { useHiddenIds, useUndoKeys } from './undo.ts';
+import { useListItems } from './useListItems.ts';
 
 /** How long the cursor rests on a row, moved with the arrows, before its message opens. */
 const LIST_OPEN_MS = 150;
@@ -186,16 +187,17 @@ export function MailScreen({
 
   // A conversation kept together is a frame of rows; otherwise it is one row and its messages show in the pane.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
-  const items = useMemo(() => buildItems(rows, { now, expanded, openId }), [rows, now, expanded, openId]);
+  const items = useListItems(rows, now, expanded, openId);
   const order = useMemo(() => entries(items), [items]);
   const orderIds = useMemo(() => order.map((e) => e.id), [order]);
   // Ranges and « select all » take the mails of the folder only: a sent reply shown for context is picked on purpose
   // (its own click) or not at all, so a bulk archive never moves it by accident.
-  const selectableIds = useMemo(() => {
-    const context = new Set<string>();
-    for (const it of items) if (it.kind === 'row' && it.group?.sent) context.add(it.entry.id);
-    return orderIds.filter((id) => !context.has(id));
-  }, [items, orderIds]);
+  const context = useMemo(() => {
+    const out = new Set<string>();
+    for (const it of items) if (it.kind === 'row' && it.group?.sent) out.add(it.entry.id);
+    return out;
+  }, [items]);
+  const selectableIds = useMemo(() => orderIds.filter((id) => !context.has(id)), [orderIds, context]);
   /** The thread key of each conversation row, by row id. */
   const rowThreads = useMemo(() => {
     const out = new Map<string, string>();
@@ -225,8 +227,23 @@ export function MailScreen({
   useEffect(() => {
     if (selection !== rawSelection) setSelection(selection);
   }, [selection, rawSelection]);
-  /** Every row listed: the ones not loaded yet are not part of it. */
-  const selectAll = () => setSelection({ ids: new Set(selectableIds), anchor: selectableIds[0] });
+  /** Opens the rows behind « Voir les N autres »: what a gesture on a whole conversation takes is on screen. */
+  const reveal = (threadIds: string[]) => setExpanded((cur) => new Set([...cur, ...threadIds]));
+  /**
+   * Every mail of the folder loaded, those behind « Voir les N autres » too, which open so that they are seen; the
+   * ones not loaded yet are not part of it.
+   */
+  const selectAll = () => {
+    const ids: string[] = [];
+    const folded: string[] = [];
+    for (const it of items) {
+      if (it.kind === 'group') ids.push(...it.group.entries.map((e) => e.id));
+      else if (it.kind === 'row' && !it.group) ids.push(it.entry.id);
+      else if (it.kind === 'more') folded.push(it.threadId);
+    }
+    reveal(folded);
+    setSelection({ ids: new Set(ids), anchor: ids[0] });
+  };
   const selectAllNow = useEffectEvent(selectAll);
   // Ctrl or ⌘ A in the list selects its rows; in the message, the field or the page it keeps its own meaning.
   useEffect(() => {
@@ -357,11 +374,11 @@ export function MailScreen({
   const leave = (gone: Entry[], fromKey = false) => {
     const ids = new Set(gone.map((e) => e.id));
     const first = order.findIndex((e) => ids.has(e.id));
-    const after = order.slice(first + 1).find((e) => !ids.has(e.id));
-    const before = order
-      .slice(0, Math.max(first, 0))
-      .reverse()
-      .find((e) => !ids.has(e.id));
+    // Never a sent reply shown for context: the next « archive » would take it out of Sent, and it leaves the list
+    // with the last mail of its conversation.
+    const stays = (e: Entry) => !ids.has(e.id) && !context.has(e.id);
+    const after = order.slice(first + 1).find(stays);
+    const before = order.slice(0, Math.max(first, 0)).reverse().find(stays);
     const neighbour = first < 0 ? undefined : (after ?? before);
     if (openId && ids.has(openId)) {
       // « Après suppression ou archivage »: the next message, the previous one, or the list.
@@ -446,20 +463,24 @@ export function MailScreen({
   const pick = (entry: Entry, mode: PickMode) =>
     setSelection((sel) => {
       // Nothing anchored yet (the list was never clicked): the open message is where a range starts.
-      const from = sel.anchor === undefined && openId ? { ...sel, anchor: openId } : sel;
+      const open = sel.anchor === undefined && openId ? { ...sel, anchor: openId } : sel;
+      // A sent reply that was only opened does not join what is picked: its own click picks it.
+      const from = open.anchor && context.has(open.anchor) ? { ...open, anchor: undefined } : open;
       return mode === 'toggle'
         ? toggle(from, entry.id)
         : extend(from, selectableIds, entry.id, mode === 'rangeAdd');
     });
 
   /** The square of a conversation's header: its mails of the folder, by id, are picked together or put back. */
-  const pickGroup = (group: GroupInfo) =>
+  const pickGroup = (group: GroupInfo) => {
+    reveal([group.threadId]);
     setSelection((sel) =>
       toggleMany(
         sel,
         group.entries.map((e) => e.id),
       ),
     );
+  };
 
   useDropHandler((folder) => {
     if (dragging) move(dragging, folder);
@@ -681,7 +702,12 @@ export function MailScreen({
               onDragStart={onDragStart}
               onPickGroup={pickGroup}
               onDragGroup={onDragGroup}
-              onExpand={(threadId) => setExpanded((cur) => new Set(cur).add(threadId))}
+              onExpand={(threadId, firstHidden) => {
+                reveal([threadId]);
+                // The button is gone: the focus goes to the first mail it opened.
+                setCursorId(firstHidden);
+                setFocusRequest((n) => n + 1);
+              }}
               onDragEnd={() => {
                 if (autoPicked.current) setSelection(emptySelection);
                 autoPicked.current = false;

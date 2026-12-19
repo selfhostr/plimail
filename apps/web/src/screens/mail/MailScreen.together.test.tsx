@@ -242,7 +242,157 @@ describe('a conversation kept together', () => {
   });
 });
 
+describe('a gesture takes the mails it says, and no other', () => {
+  // Nine mails of « Exemples », the third oldest unread: 7939 to 7935 and 7933 show, three sit behind one row.
+  const long = (n: number) => id(7930 + n);
+  const folder = `/mail/${accounts[1]?.id}/Exemples`;
+  const checkedIds = () =>
+    [...list().querySelectorAll<HTMLElement>('[data-row][data-checked]')].map((r) => r.dataset.row);
+  const square = (name: RegExp) => within(list()).findByRole('button', { name });
+  const user = () => userEvent.setup({ advanceTimers: () => {} });
+  const archived = async () => {
+    send();
+    await waitFor(() => expect(bodies['POST /api/mail/messages/bulk-archive']).toBeDefined());
+    return (bodies['POST /api/mail/messages/bulk-archive'] as { ids: string[] }[]).flatMap((b) => b.ids);
+  };
+
+  it('the header takes the mails behind « Voir les N autres » too, and opens them to show it', async () => {
+    const u = user();
+    await renderApp(folder);
+    await row(long(9));
+    expect(rowIds()).not.toContain(long(1));
+    const pick = await square(/^Sélectionner les 9 mails de la conversation Budget/);
+    await u.click(pick);
+    const nine = [9, 8, 7, 6, 5, 4, 3, 2, 1].map(long);
+    await waitFor(() => expect(checkedIds()).toEqual(nine));
+    expect(pick.getAttribute('aria-pressed')).toBe('true');
+    await u.click(await square(/^Archiver la sélection$/));
+    expect((await archived()).sort()).toEqual(nine.toSorted());
+  });
+
+  it('« select all » takes them too', async () => {
+    await renderApp(folder);
+    const link = (await row(long(9))).querySelector('[data-msg-link]') as HTMLElement;
+    act(() => link.focus());
+    fireEvent.keyDown(link, { key: 'a', ctrlKey: true });
+    await waitFor(() => expect(checkedIds()).toContain(long(1)));
+    expect(checkedIds()).toHaveLength(rowIds().length);
+  });
+
+  it('« Voir les N autres » opens the rest and moves the focus to the first mail it shows', async () => {
+    const u = user();
+    await renderApp(folder);
+    await row(long(9));
+    await u.click(await square(/^Voir les 3 autres$/));
+    const first = await row(long(4));
+    await waitFor(() => expect(first.contains(document.activeElement)).toBe(true));
+  });
+
+  it('a sent reply that is only open joins neither the header nor another mail', async () => {
+    const u = user();
+    await renderApp(`/mail?m=${sent}`);
+    await u.click(within(await row(sent)).getByRole('link'));
+    const pick = await square(/^Sélectionner les 2 mails de la conversation shadow run G3/);
+    await u.click(pick);
+    await waitFor(() => expect(checkedIds()).toEqual([newest, opener]));
+    await u.click(pick);
+    await waitFor(() => expect(checkedIds()).toEqual([]));
+    await u.click(within(await row(sent)).getByRole('link'));
+    await u.click(within(await row(opener)).getByRole('button', { name: /^Sélectionner/ }));
+    await waitFor(() => expect(checkedIds()).toEqual([opener]));
+  });
+
+  it('after an archive the next mail is one of the folder, never the sent reply', async () => {
+    server.use(
+      http.get('*/api/auth/preferences', () =>
+        HttpResponse.json({ ...preferences, keepConversationsTogether: true, afterRemove: 'next' }),
+      ),
+    );
+    const { router } = await renderApp(`/mail?m=${newest}`);
+    await row(sent);
+    await userEvent.click(await within(reading()).findByRole('button', { name: 'Archiver' }));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ m: opener }));
+  });
+
+  it('a mail deleted from the conversation does not come back in the pane when the thread is read again', async () => {
+    const { queryClient } = await renderApp(`/mail?m=${opener}`);
+    await within(reading()).findByText('Conversation de 3 mails entre vous et Mathieu');
+    const line = await within(reading()).findByRole('button', { name: /J'ai relu la PR/ });
+    fireEvent.focusIn(line);
+    const wrap = line.parentElement as HTMLElement;
+    await userEvent.click(within(wrap).getByRole('button', { name: "Plus d'actions" }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Supprimer' }));
+    await waitFor(() => expect(reading().querySelector(`#mail-${newest}`)).toBeNull());
+    await act(() => queryClient.invalidateQueries({ queryKey: ['mail.getThread'] }));
+    expect(reading().querySelector(`#mail-${newest}`)).toBeNull();
+    expect(reading().querySelector(`#mail-${sent}`)).toBeTruthy();
+  });
+});
+
+describe("the menu of a conversation's header", () => {
+  const openMenu = async () => {
+    await row(newest);
+    fireEvent.contextMenu(list().querySelector('[data-frame="head"]') as HTMLElement);
+    return await screen.findByRole('menu', { name: 'Actions sur ce mail' });
+  };
+
+  it('mutes the whole thread at once, and offers to unmute it', async () => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.patch('*/api/mail/threads/:id/mute', async () => {
+        await gate;
+        return HttpResponse.json({ ok: true, muted: true });
+      }),
+    );
+    await renderApp('/mail');
+    const menu = await openMenu();
+    expect(within(menu).getAllByRole('menuitem')).toHaveLength(2);
+    await userEvent.click(within(menu).getByRole('menuitem', { name: /Couper le son du fil/ }));
+    await waitFor(() =>
+      expect(calls.some((c) => /^PATCH \/api\/mail\/threads\/.*\/mute$/.test(c))).toBe(true),
+    );
+    // Before the server answers: every mail of the conversation shows it, and the menu says the opposite.
+    for (const mailId of [newest, sent, opener])
+      await waitFor(async () =>
+        expect((await row(mailId)).querySelector('[data-msg-link]')?.getAttribute('aria-label')).toMatch(
+          /Fil muet/,
+        ),
+      );
+    expect(within(await openMenu()).getByRole('menuitem', { name: /Réactiver le fil/ })).toBeTruthy();
+    release();
+  });
+
+  it('prints the whole conversation, and opens from the keyboard', async () => {
+    await renderApp('/mail');
+    await row(newest);
+    const pick = await within(list()).findByRole('button', { name: /^Sélectionner les 2 mails/ });
+    fireEvent.keyDown(pick, { key: 'F10', shiftKey: true });
+    const menu = await screen.findByRole('menu', { name: 'Actions sur ce mail' });
+    await userEvent.click(within(menu).getByRole('menuitem', { name: /Imprimer toute la conversation/ }));
+    // The print sheet is a chunk of its own: its first import can be slow.
+    await waitFor(() => expect(calls).toContain('GET /api/mail/thread'), { timeout: 10_000 });
+  });
+});
+
 describe('with the setting off', () => {
+  it('puts several mails back in their order when an archive is undone', async () => {
+    setting(false);
+    const u = userEvent.setup({ advanceTimers: () => {} });
+    await renderApp('/mail');
+    await row(newest);
+    const before = rowIds();
+    for (const mailId of before.slice(1, 4))
+      await u.click(within(await row(mailId as string)).getByRole('button', { name: /^Sélectionner/ }));
+    await u.click(within(list()).getByRole('button', { name: 'Archiver la sélection' }));
+    await waitFor(() => expect(rowIds()).not.toContain(before[1]));
+    await u.click(await screen.findByRole('button', { name: 'Annuler' }));
+    await waitFor(() => expect(rowIds()).toHaveLength(before.length));
+    expect(rowIds()).toEqual(before);
+  });
+
   it("is today's flat list: one row per mail of the folder by date, no frame, no conversations asked for", async () => {
     setting(false);
     await renderApp('/mail');

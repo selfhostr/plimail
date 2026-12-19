@@ -23,8 +23,11 @@ export function patchExtra(
   patch: Extra,
 ): () => void {
   const fields = Object.keys(patch) as (keyof Extra)[];
-  const hit = (r: { id: string; thread_id?: unknown }) =>
-    'id' in match ? r.id === match.id : r.thread_id === match.threadId;
+  // A row of a conversation list names its thread in `conversation`.
+  const hit = (r: { id: string; thread_id?: unknown; conversation?: { thread_id: string } | undefined }) =>
+    'id' in match
+      ? r.id === match.id
+      : r.thread_id === match.threadId || r.conversation?.thread_id === match.threadId;
   const before = new Map<string, Extra>();
   const apply = <T extends { id: string }>(r: T): T => {
     if (!before.has(r.id)) before.set(r.id, pick(r, fields));

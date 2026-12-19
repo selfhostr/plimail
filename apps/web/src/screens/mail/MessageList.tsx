@@ -68,7 +68,7 @@ export type ListProps = {
   /** The conversation's header is dragged: its mails of the folder go, the sent replies stay. */
   onDragGroup?: (e: DragEvent, group: GroupInfo) => void;
   /** « Voir les N autres » of a long conversation. */
-  onExpand?: (threadId: string) => void;
+  onExpand?: (threadId: string, firstHidden: string) => void;
   /** The pointer rests on a row, or presses it: its message can be fetched ahead of the click. */
   onPrefetch?: (id: string) => void;
   ownAddresses: ReadonlySet<string>;
@@ -309,7 +309,7 @@ function useHandlers(props: ListProps): Handlers {
     onDragEnd: () => latest.current.onDragEnd(),
     onPickGroup: (group) => latest.current.onPickGroup?.(group),
     onDragGroup: (e, group) => latest.current.onDragGroup?.(e, group),
-    onExpand: (threadId) => latest.current.onExpand?.(threadId),
+    onExpand: (threadId, first) => latest.current.onExpand?.(threadId, first),
     onPrefetch: (id) => {
       clearTimeout(timer.current);
       latest.current.onPrefetch?.(id);
@@ -341,7 +341,11 @@ const ItemView = memo(function ItemView({ item, shared, ...state }: ViewProps) {
     case 'more':
       return (
         <div className={s.groupFoot} data-frame="foot">
-          <button type="button" className={s.groupMore} onClick={() => shared.on.onExpand(item.threadId)}>
+          <button
+            type="button"
+            className={s.groupMore}
+            onClick={() => shared.on.onExpand(item.threadId, item.firstHidden)}
+          >
             {t.messages.seeOthers(item.hidden)}
           </button>
         </div>
@@ -391,6 +395,11 @@ function conversationTitle(row: Row): string | null {
  */
 function GroupHead({ group, checked, on }: { group: GroupInfo; checked: boolean; on: Handlers }) {
   const title = group.subject || t.messages.noSubject;
+  const { openThreadContext } = useExtra();
+  const openMenu = (at: { x: number; y: number }) => {
+    const entry = group.entries[0];
+    if (entry) openThreadContext(threadTarget(group, entry), at);
+  };
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: dragging is a mouse shortcut; the square and the menus reach the same actions
     <div
@@ -398,6 +407,16 @@ function GroupHead({ group, checked, on }: { group: GroupInfo; checked: boolean;
       data-frame="head"
       data-checked={checked || undefined}
       draggable={!group.partial}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        openMenu({ x: e.clientX, y: e.clientY });
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return;
+        e.preventDefault();
+        const box = e.currentTarget.getBoundingClientRect();
+        openMenu({ x: box.left + 48, y: box.top + box.height / 2 });
+      }}
       onDragStart={(e) => on.onDragGroup(e, group)}
       onDragEnd={on.onDragEnd}
     >
@@ -431,6 +450,22 @@ function GroupHead({ group, checked, on }: { group: GroupInfo; checked: boolean;
       </button>
     </div>
   );
+}
+
+/** The conversation as the header's menu acts on it: by its thread, never one of its mails. */
+function threadTarget(group: GroupInfo, entry: Entry): Target {
+  return {
+    entry,
+    fromName: null,
+    fromEmail: null,
+    subject: group.subject,
+    category: null,
+    pinned: false,
+    muted: group.muted,
+    threadId: group.threadId,
+    listUnsubscribe: null,
+    labels: [],
+  };
 }
 
 /** A thread row shows its newest message: the reply's sender and subject when there is one. */

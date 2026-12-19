@@ -203,6 +203,8 @@ type Ctx = {
   run: (key: ExtraKey, target: Target, isJunk: boolean) => void;
   /** Opens the context menu of `target` at the pointer, or at `at` for the keyboard. */
   openContext: (target: Target, at: { x: number; y: number }) => void;
+  /** The same for a conversation's header: only what acts on the conversation as such. */
+  openThreadContext: (target: Target, at: { x: number; y: number }) => void;
 };
 
 const Context = createContext<Ctx | null>(null);
@@ -251,7 +253,7 @@ export function ExtraProvider({
     [qc, accountList.data, prefs.data],
   );
   const navigate = useNavigate();
-  const [menu, setMenu] = useState<{ target: Target; x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ target: Target; x: number; y: number; thread?: boolean } | null>(null);
   const [dialog, setDialog] = useState<Dialogs>(null);
   const [printing, setPrinting] = useState<{ id: string; n: number } | null>(null);
   const [printingThread, setPrintingThread] = useState<{ threadId: string; n: number } | null>(null);
@@ -302,7 +304,14 @@ export function ExtraProvider({
         return setDialog({ kind: 'source', id: target.entry.id });
     }
   });
-  const ctx = useMemo<Ctx>(() => ({ openContext: (target, at) => setMenu({ target, ...at }), run }), [run]);
+  const ctx = useMemo<Ctx>(
+    () => ({
+      openContext: (target, at) => setMenu({ target, ...at }),
+      openThreadContext: (target, at) => setMenu({ target, ...at, thread: true }),
+      run,
+    }),
+    [run],
+  );
 
   const who = (tg: Target) => tg.fromName || tg.fromEmail || '';
 
@@ -368,12 +377,12 @@ function download(id: string) {
   a.remove();
 }
 
-/** The menu of a right click on a row, opened where the pointer was. */
+/** The menu of a right click on a row or a conversation's header, opened where the pointer was. */
 function ContextMenu({
   menu,
   onClose,
 }: {
-  menu: { target: Target; x: number; y: number };
+  menu: { target: Target; x: number; y: number; thread?: boolean };
   onClose: () => void;
 }) {
   const { run } = useExtra();
@@ -401,35 +410,53 @@ function ContextMenu({
           className={p.popover}
           aria-label={xt.menu}
         >
-          <Menu
-            className={p.menu}
-            aria-label={xt.menu}
-            autoFocus="first"
-            onAction={(k) => act(k as ExtraKey)}
-          >
-            <MenuItem id="reply" className={p.item}>
-              <MenuIcon name="reply" />
-              {t.messages.reply}
-            </MenuItem>
-            <MenuItem id="replyAll" className={p.item}>
-              <MenuIcon name="replyAll" />
-              {t.messages.replyAll}
-            </MenuItem>
-            <MenuItem id="forward" className={p.item}>
-              <MenuIcon name="forward" />
-              {t.messages.forward}
-            </MenuItem>
-            <MenuItem id="forwardEml" className={p.item}>
-              <MenuIcon name="forwardEml" />
-              {xt.forwardEml}
-            </MenuItem>
-            <MenuItem id="toggleRead" className={p.item}>
-              <MenuIcon name={target.entry.isRead ? 'unread' : 'read'} />
-              {target.entry.isRead ? t.messages.markUnread : t.messages.markRead}
-            </MenuItem>
-            {printItems(target)}
-            {extraItems(target, isJunk, act, 'context', labels.data ?? [])}
-          </Menu>
+          {menu.thread ? (
+            <Menu
+              className={p.menu}
+              aria-label={xt.menu}
+              autoFocus="first"
+              onAction={(k) => act(k as ExtraKey)}
+            >
+              <MenuItem id="mute" className={p.item}>
+                <MenuIcon name="mute" />
+                {target.muted ? xt.unmute : xt.mute}
+              </MenuItem>
+              <MenuItem id="printThread" className={p.item}>
+                <MenuIcon name="printThread" />
+                {xt.printThread}
+              </MenuItem>
+            </Menu>
+          ) : (
+            <Menu
+              className={p.menu}
+              aria-label={xt.menu}
+              autoFocus="first"
+              onAction={(k) => act(k as ExtraKey)}
+            >
+              <MenuItem id="reply" className={p.item}>
+                <MenuIcon name="reply" />
+                {t.messages.reply}
+              </MenuItem>
+              <MenuItem id="replyAll" className={p.item}>
+                <MenuIcon name="replyAll" />
+                {t.messages.replyAll}
+              </MenuItem>
+              <MenuItem id="forward" className={p.item}>
+                <MenuIcon name="forward" />
+                {t.messages.forward}
+              </MenuItem>
+              <MenuItem id="forwardEml" className={p.item}>
+                <MenuIcon name="forwardEml" />
+                {xt.forwardEml}
+              </MenuItem>
+              <MenuItem id="toggleRead" className={p.item}>
+                <MenuIcon name={target.entry.isRead ? 'unread' : 'read'} />
+                {target.entry.isRead ? t.messages.markUnread : t.messages.markRead}
+              </MenuItem>
+              {printItems(target)}
+              {extraItems(target, isJunk, act, 'context', labels.data ?? [])}
+            </Menu>
+          )}
         </Popover>
       ) : null}
     </>

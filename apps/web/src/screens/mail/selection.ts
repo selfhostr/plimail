@@ -23,12 +23,12 @@ export function toggle(sel: Selection, id: string): Selection {
 
 /**
  * A conversation's header: its mails join the selection, or leave it when every one is in already. The first is the
- * anchor of a later Shift click.
+ * anchor of a later Shift click. The open mail does not join, unlike with `toggle`: the header stands for exactly its
+ * mails, and the open one may be a sent reply of the same conversation.
  */
 export function toggleMany(sel: Selection, ids: readonly string[]): Selection {
   if (ids.length === 0) return sel;
   const next = new Set(sel.ids);
-  if (next.size === 0 && sel.anchor && !ids.includes(sel.anchor)) next.add(sel.anchor);
   if (ids.every((id) => next.has(id))) for (const id of ids) next.delete(id);
   else for (const id of ids) next.add(id);
   return { ids: next, anchor: ids[0] };

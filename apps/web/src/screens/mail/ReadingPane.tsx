@@ -589,14 +589,15 @@ function Conversation(props: Props & { detail: Detail; ai: ReactNode; aiMenu: Re
   const together = props.together === true && !flat;
   const thread = useThread(threadId ?? detail.thread_id ?? null, unified);
   const hidden = useHiddenIds();
-  // A mail archived or moved stays in the conversation, under its new folder; one deleted leaves the cache itself.
-  const others = (thread.data?.messages ?? []).filter(
-    (m) =>
-      m.id !== detail.id &&
-      (together || !hidden.has(m.id)) &&
-      (unified || m.account_id === detail.account_id) &&
-      !(together && m.is_draft),
-  );
+  // A mail archived or moved stays in the conversation, under its new folder, also when the thread is read again before
+  // the server has heard of it; one deleted is gone at once.
+  const others = (thread.data?.messages ?? []).flatMap((m) => {
+    if (m.id === detail.id || (!unified && m.account_id !== detail.account_id)) return [];
+    if (together && m.is_draft) return [];
+    if (!hidden.has(m.id)) return [m];
+    const landing = together ? hidden.get(m.id) : undefined;
+    return landing === undefined ? [] : [{ ...m, folder: landing }];
+  });
   const all = byNewest<Shown>([detail, ...others]);
   const at = all.indexOf(detail);
   // The list row is the newest mail of its folder; a reply filed elsewhere (Envoyés) can be newer still.

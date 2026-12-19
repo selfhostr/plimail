@@ -162,6 +162,18 @@ describe('buildItems with conversations kept together', () => {
       expect(items.at(-1)?.kind === 'more' && (items.at(-1) as { hidden: number }).hidden).toBe(5);
     });
 
+    it('keeps a row that was drawn: read since, it does not fold away under the cursor', () => {
+      const before = buildItems(long([9]), { now });
+      expect(kinds(before)).toContain('l9');
+      const drawn = new Set(entries(before).map((e) => e.id));
+      const after = buildItems(long(), { now, drawn });
+      expect(kinds(after)).toEqual(kinds(before));
+    });
+
+    it('says which mail is the first behind « Voir les N autres »', () => {
+      expect(buildItems(long([5]), { now }).at(-1)).toMatchObject({ kind: 'more', firstHidden: 'l6' });
+    });
+
     it('does not hide a single row behind a row that says « Voir 1 autre »', () => {
       const six = Array.from({ length: GROUP_SHOWN + 1 }, (_, i) => mail('L', { id: `l${i}`, hours: i }));
       expect(kinds(buildItems(six, { now })).includes('more')).toBe(false);
@@ -170,7 +182,9 @@ describe('buildItems with conversations kept together', () => {
 
   it('mixes groups and single mails by the newest mail of the folder, each day heading once, a sent reply never leading', () => {
     const single = (id: string, hours: number) => {
-      const { conversation: _c, ...plain } = mail(`S${id}`, { id, hours }) as Row & { conversation?: unknown };
+      const { conversation: _c, ...plain } = mail(`S${id}`, { id, hours }) as Row & {
+        conversation?: unknown;
+      };
       return plain as Row;
     };
     // Server order: a conversation sits at its newest mail of the folder; its sent reply may be newer than that.
@@ -203,8 +217,22 @@ describe('buildItems with conversations kept together', () => {
     ]);
     expect(items.filter((it) => it.kind === 'day')).toHaveLength(2);
     // The header counts the rows of its frame.
-    const heads = items.filter((it) => it.kind === 'group').map((it) => (it.kind === 'group' ? it.group.count : 0));
+    const heads = items
+      .filter((it) => it.kind === 'group')
+      .map((it) => (it.kind === 'group' ? it.group.count : 0));
     expect(heads).toEqual([3, 2]);
+  });
+
+  it('gathers the rows of a conversation left apart by a page or an undo: one frame, every mail in its entries', () => {
+    const rows = [
+      mail('T', { id: 'b', hours: 1 }),
+      mail('V', { id: 'x', hours: 2 }),
+      mail('T', { id: 'a', hours: 0 }),
+      mail('V', { id: 'y', hours: 3 }),
+    ];
+    const items = buildItems(rows, { now });
+    expect(kinds(items)).toEqual(['day', 'group', 'a', 'b', 'group', 'x', 'y']);
+    expect(new Set(items.map((it) => it.key)).size).toBe(items.length);
   });
 
   it('leaves rows without a conversation exactly as today', () => {

@@ -26,6 +26,8 @@ export type GroupInfo = {
   unread: number;
   /** The listed folder's mails, exact ids: what selecting or dragging the group takes, never the sent replies. */
   entries: Entry[];
+  /** One of its mails is in a muted thread: the header's menu offers to unmute it. */
+  muted: boolean;
   /** The conversation has more mails of the folder than the list carries: a group gesture would miss some. */
   partial: boolean;
 };
@@ -44,7 +46,7 @@ export type Item =
       group?: { threadId: string; sent: boolean; frame: Frame };
     }
   | { kind: 'group'; key: string; group: GroupInfo }
-  | { kind: 'more'; key: string; threadId: string; hidden: number };
+  | { kind: 'more'; key: string; threadId: string; hidden: number; firstHidden: string };
 
 /** Rows of a long conversation shown before « Voir les N autres »; unread and open mails show as well. */
 export const GROUP_SHOWN = 5;
@@ -63,18 +65,32 @@ export type BuildOptions = {
   expanded?: ReadonlySet<string>;
   /** The mail open in the pane: it always shows, even in a long conversation. */
   openId?: string | undefined;
+  /**
+   * Mails already on screen: a row that was drawn stays, though it is read since or newer mail came. A row that folded
+   * away under the cursor or the selection would leave the next key to act on another mail.
+   */
+  drawn?: ReadonlySet<string>;
 };
 
 /**
  * Rows in server order, a heading each time the day group changes. Rows repeated across pages are dropped. The
- * rows of one conversation (`conversation` on each, consecutive) become a group under the day of their newest mail of
- * the folder; a conversation whose only mail left in the folder is a sent reply, or that is gone, shows nothing, and
+ * rows of one conversation (`conversation` on each) become one group, where the first of them is, under the day of
+ * their newest mail of the folder. They are gathered by thread and not by neighbourhood: a page fetched after new mail
+ * came, or an undo, can leave them apart; a conversation whose only mail left in the folder is a sent reply, or that is gone, shows nothing, and
  * one with a single mail is a plain row.
  */
 export function buildItems(rows: Row[], opts: BuildOptions): Item[] {
   const items: Item[] = [];
   const seen = new Set<string>();
   const unique = rows.filter((row) => !seen.has(row.id) && seen.add(row.id));
+  const runs = new Map<string, Row[]>();
+  for (const row of unique) {
+    const thread = conversationOf(row)?.thread_id;
+    if (thread === undefined) continue;
+    const run = runs.get(thread);
+    if (run) run.push(row);
+    else runs.set(thread, [row]);
+  }
   let day: string | null = null;
   const heading = (row: Row) => {
     const label = groupLabel(row.date, opts.now);
@@ -82,20 +98,11 @@ export function buildItems(rows: Row[], opts: BuildOptions): Item[] {
     day = label;
     items.push({ kind: 'day', key: `day:${row.id}`, label });
   };
-  for (let i = 0; i < unique.length; i++) {
-    const row = unique[i] as Row;
+  for (const row of unique) {
     const conv = conversationOf(row);
     if (conv) {
-      const run: Row[] = [row];
-      for (
-        let next = unique[i + 1];
-        next && conversationOf(next)?.thread_id === conv.thread_id;
-        next = unique[i + 1]
-      ) {
-        run.push(next);
-        i++;
-      }
-      pushGroup(items, run, heading, opts);
+      const run = runs.get(conv.thread_id);
+      if (run?.[0] === row) pushGroup(items, run.toSorted(newestFirst), heading, opts);
       continue;
     }
     heading(row);
@@ -111,6 +118,13 @@ export function buildItems(rows: Row[], opts: BuildOptions): Item[] {
     });
   }
   return items;
+}
+
+/** As the server orders a conversation: newest first, a mail without a date last. */
+function newestFirst(a: Row, b: Row): number {
+  const at = (r: Row) => (r.date ? Date.parse(r.date) : Number.NEGATIVE_INFINITY);
+  const [x, y] = [at(a), at(b)];
+  return x === y ? 0 : y > x ? 1 : -1;
 }
 
 function pushGroup(items: Item[], run: Row[], heading: (row: Row) => void, opts: BuildOptions) {
@@ -135,7 +149,8 @@ function pushGroup(items: Item[], run: Row[], heading: (row: Row) => void, opts:
   const threadId = conv?.thread_id ?? '';
   const unread = listed.filter(rowUnread).length;
   // Long conversations show their newest rows, the unread ones and the open one; the rest sits behind one row.
-  const keep = (r: Row, at: number) => at < GROUP_SHOWN || rowUnread(r) || r.id === opts.openId;
+  const keep = (r: Row, at: number) =>
+    at < GROUP_SHOWN || rowUnread(r) || r.id === opts.openId || (opts.drawn?.has(r.id) ?? false);
   const open = opts.expanded?.has(threadId) ?? false;
   const shown = open ? run : run.filter(keep);
   // One hidden row would cost as much room as the row that hides it.
@@ -148,9 +163,12 @@ function pushGroup(items: Item[], run: Row[], heading: (row: Row) => void, opts:
       threadId,
       subject: conv?.subject?.trim() || first.subject?.trim() || '',
       // The rows of the frame; a conversation cut at the server's cap says its whole size.
-      count: listed.some((r) => conversationOf(r)?.more === true) ? Math.max(conv?.count ?? 0, run.length) : run.length,
+      count: listed.some((r) => conversationOf(r)?.more === true)
+        ? Math.max(conv?.count ?? 0, run.length)
+        : run.length,
       unread,
       entries: listed.map(entryOf),
+      muted: run.some((r) => 'is_muted' in r && r.is_muted === true),
       partial: listed.some((r) => conversationOf(r)?.more === true),
     },
   });
@@ -166,7 +184,9 @@ function pushGroup(items: Item[], run: Row[], heading: (row: Row) => void, opts:
       group: { threadId, sent: own(r), frame: n === all.length - 1 && hidden === 0 ? 'foot' : 'mid' },
     });
   });
-  if (hidden > 0) items.push({ kind: 'more', key: `more:${threadId}`, threadId, hidden });
+  const firstHidden = run.find((r) => !all.includes(r));
+  if (firstHidden)
+    items.push({ kind: 'more', key: `more:${threadId}`, threadId, hidden, firstHidden: firstHidden.id });
 }
 
 function entryOf(m: Row | ThreadMsg): Entry {

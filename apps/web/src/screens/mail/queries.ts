@@ -546,15 +546,19 @@ export function useMailActions() {
     const ids = targets.map((e) => e.id);
     const undos = new Map<string, () => void>();
     const putBack = (which: string[]) => {
-      for (const id of which) undos.get(id)?.();
+      // Last out, first in: each undo puts its row back at the place it had when it was taken out.
+      for (const id of which.toReversed()) undos.get(id)?.();
     };
+    const landing = new Map<string, string>();
     holdAction({
       label: removalLabel(removal, ids.length),
       ids,
+      landing,
       apply: () => {
         for (const t of targets) {
           // Archived or moved, a mail stays in its conversation (open in the pane) under its new folder.
           const refileTo = refileOf(qc, t, removal);
+          if (refileTo !== undefined) landing.set(t.id, refileTo);
           undos.set(t.id, removeMessage(qc, t.id, refileTo === undefined ? {} : { refileTo }));
         }
       },

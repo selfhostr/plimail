@@ -22,7 +22,7 @@ import type {
 } from '@plimail/contract';
 import type { Logger } from '@plimail/core';
 import { parseMessage } from '@plimail/mime';
-import type { BodyIndexProgress } from '../health.ts';
+import type { BodyIndexProgress, StatusFreshness } from '../health.ts';
 import type { PartWindow, ReadWindow } from './partStream.ts';
 
 type Flag = Parameters<MailEngine['setFlags']>[1][number];
@@ -75,6 +75,8 @@ export type EngineExtras = {
   bodyIndexProgress?(accountId: string): BodyIndexProgress | null | undefined;
   /** True while the user is active (last 8 s) or a sync of the account runs: background work waits. */
   backgroundBusy?(accountId: string): boolean;
+  /** Whether every folder of the account has a recent successful STATUS (/api/health); undefined or null when not checked. */
+  statusFreshness?(accountId: string): StatusFreshness | null | undefined;
   /** Reads again which folders the account does not sync (`folder_sync_exclusions`). */
   reloadSyncSelection?(accountId: string): Promise<void>;
   /**

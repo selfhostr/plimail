@@ -27,7 +27,8 @@ checks poll the HTTP code, and a monitor reads `status`. Every degraded answer i
 Without a session (or with a locked one) the body is only `{ "status": "ok" | "degraded" }`. The per-account
 detail is raw engine state (`lastError` can name internal hosts and quote server replies), so it is withheld
 from anonymous callers and from non-admin users alike. It is added as `accounts`, one entry per enabled
-account `{ accountId, connected, idling, mode, lastSyncAt, lastError, problem?, bodyIndex?, semantic? }` read from
+account `{ accountId, connected, idling, mode, lastSyncAt, lastError, problem?, bodyIndex?, semantic?,
+statusFreshness? }` read from
 `MailEngine.health` (`mode` is `null` until the engine reports it), only when:
 
 - the session is unlocked and its user is an admin (re-read from the database), or
@@ -53,6 +54,19 @@ filled, total }`, `filled` messages of `total` having a vector. `state` is `runn
 the body indexer still has the message), `done`, `off` (`PLIMAIL_SEMANTIC=0`) or `unavailable` (no model files,
 or the runtime failed to load: search is then full-text only). Absent when the instance has no semantic indexer.
 It never makes the account degraded.
+
+`statusFreshness` says whether every folder of the account has a recent successful STATUS (the IMAP engine's
+`statusFreshness`, absent when the engine has none or has not checked the account yet): `{ folders, stale,
+neverObserved, oldestAgeMs, boundMs }`. Of the `folders` selectable folders the account syncs, `stale` have
+had no successful STATUS within their bound, `neverObserved` none at all, and `oldestAgeMs` is the age of the
+oldest last successful STATUS (null when no folder has one). The bound comes from the STATUS cadence the
+engine measured for the account (packages/imap/SPEC.md rule 76): INBOX, asked every cycle, gets
+`max(180 s, 3 cycles)`, the other folders `max(their fixed allowance, 2 rotations)` (`boundMs`); before a
+cadence is measured, the fixed allowances. A folder is judged from when the engine started watching the
+account or first saw the folder, whichever is later, and not before `max(bound, 10 minutes)` from the start of
+the watch, so a restart or a new folder is not reported. A healthy account always has `stale: 0`. The engine
+checks every minute and logs a warning when an account goes from none to some stale folders. It never makes
+the account degraded.
 
 Remote DAV accounts (address books, specs/api/address-books.md#periodic-sync, and calendars,
 specs/api/calendar.md) are checked under the same rule: `status` is `"degraded"` when one has a `problem`,

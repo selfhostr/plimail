@@ -49,6 +49,8 @@ export function registerSystemRoutes(api: Api, now: () => number = Date.now): vo
   const startedAt = now();
   // the IMAP engine's background body indexer (not in MailEngine)
   const progressOf = (engine as Pick<EngineExtras, 'bodyIndexProgress'>).bodyIndexProgress?.bind(engine);
+  // the IMAP engine's folder STATUS freshness check (not in MailEngine)
+  const freshnessOf = (engine as Pick<EngineExtras, 'statusFreshness'>).statusFreshness?.bind(engine);
 
   const semanticProgress = (id: string) => api.deps.semantic?.progress(id);
 
@@ -63,6 +65,7 @@ export function registerSystemRoutes(api: Api, now: () => number = Date.now): vo
         health: engine.health(accountId) as ReportedHealth,
         bodyIndex: progressOf?.(accountId),
         semantic: semanticProgress(accountId),
+        statusFreshness: freshnessOf?.(accountId),
       })),
       at,
       startedAt,

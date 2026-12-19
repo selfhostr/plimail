@@ -3,6 +3,7 @@ import type {
   AccountHealth,
   BodyIndexProgress as BodyIndexProgressBody,
   SemanticIndexProgress,
+  StatusFreshness as StatusFreshnessBody,
 } from '@plimail/contract';
 import type { z } from 'zod';
 
@@ -11,6 +12,8 @@ export type BodyIndexProgress = z.infer<typeof BodyIndexProgressBody>;
 
 /** The semantic indexer's counter for one account (specs/search-semantic.md#health). */
 export type SemanticProgress = z.infer<typeof SemanticIndexProgress>;
+/** Whether every folder of one account has a recent successful STATUS, as the health detail shows it. */
+export type StatusFreshness = z.infer<typeof StatusFreshnessBody>;
 
 /** An account unsynced for longer than this is degraded. */
 export const STALE_SYNC_MS = 10 * 60 * 1000;
@@ -35,6 +38,8 @@ export type AccountReport = {
   bodyIndex?: BodyIndexProgress;
   /** The semantic indexer's progress, when the instance has one; never a problem. */
   semantic?: SemanticProgress;
+  /** The folders' STATUS freshness, once the engine checked it; never a problem (the engine logs a violation). */
+  statusFreshness?: StatusFreshness;
 };
 
 export type HealthReport = {
@@ -55,12 +60,14 @@ export function aggregateHealth(
     health: ReportedHealth;
     bodyIndex?: BodyIndexProgress | null;
     semantic?: SemanticProgress | null;
+    statusFreshness?: StatusFreshness | null;
   }>,
   now: number,
   startedAt: number,
   staleMs = STALE_SYNC_MS,
 ): HealthReport {
-  const reports = accounts.map(({ accountId, health: h, bodyIndex, semantic }): AccountReport => {
+  const reports = accounts.map((account): AccountReport => {
+    const { accountId, health: h, bodyIndex, semantic, statusFreshness } = account;
     const report: AccountReport = {
       accountId,
       connected: h.connected,
@@ -73,6 +80,7 @@ export function aggregateHealth(
     const since = Number.isNaN(lastSync) ? startedAt : lastSync;
     if (bodyIndex) report.bodyIndex = bodyIndex;
     if (semantic) report.semantic = semantic;
+    if (statusFreshness) report.statusFreshness = statusFreshness;
     if (h.problem) report.problem = h.problem;
     else if (h.lastError) report.problem = `error: ${h.lastError}`;
     else if (!h.connected) report.problem = 'not connected';

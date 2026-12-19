@@ -88,6 +88,7 @@ import {
   type RulesOptions,
   type RulesOutcome,
 } from '../rules/index.ts';
+import { type StatusFreshness, StatusFreshnessWatch } from '../status/freshness.ts';
 import { createStatusStore, StatusScheduler, type StatusStore, type WithClient } from '../status/index.ts';
 import { RecentlyGone } from '../sync/exec/gone.ts';
 import type { BackfillTuning } from '../sync/exec/types.ts';
@@ -335,6 +336,7 @@ export class ImapMailEngine implements MailEngine {
   /** I6: UIDs a move has in flight, which the folder sync neither deletes nor inserts. */
   private readonly moveGuards: MoveGuards;
   private readonly staleness: StalenessWatch;
+  private readonly freshness: StatusFreshnessWatch;
   private readonly actionLog: ActionLogger;
   private readonly snippets: SnippetScheduler;
   /** Account error writes and their events, in order per account. */
@@ -442,8 +444,9 @@ export class ImapMailEngine implements MailEngine {
       },
       ...deps.snippets,
     });
+    const statusStore = this.withoutExcluded(deps.statusStore ?? createStatusStore(this.db, this.log));
     this.scheduler = new StatusScheduler({
-      store: this.withoutExcluded(deps.statusStore ?? createStatusStore(this.db, this.log)),
+      store: statusStore,
       withClient: this.withClient,
       log: this.log,
       accounts: async () =>
@@ -456,6 +459,12 @@ export class ImapMailEngine implements MailEngine {
       // poll-only accounts get their STATUS on their own tick, inside the host's connection budget
       tickDriven: (accountId) => this.pollOnly(accountId),
       active: (accountId) => this.started.has(accountId),
+    });
+    this.freshness = new StatusFreshnessWatch({
+      accounts: () => this.started,
+      folders: (accountId) => statusStore.listSelectable(accountId),
+      cadence: (accountId) => this.scheduler.cadence(accountId),
+      log: this.log,
     });
     this.staleness = new StalenessWatch({
       conn: this.conn,
@@ -554,6 +563,7 @@ export class ImapMailEngine implements MailEngine {
     this.backfilling.delete(accountId);
     this.markQueue.forget(accountId);
     this.staleness.forget(accountId);
+    this.freshness.forget(accountId);
     this.scheduler.forget(accountId);
     return Promise.all([this.snippets.stop(accountId), this.bodyIndexer?.stop(accountId)]).then(() => {});
   }
@@ -566,6 +576,7 @@ export class ImapMailEngine implements MailEngine {
     this.markQueue.stop();
     await this.journal?.settled();
     await this.staleness.stop();
+    await this.freshness.stop();
     await this.scheduler.stop();
     await this.snippets.stopAll();
     await this.bodyIndexer?.stopAll();
@@ -649,6 +660,14 @@ export class ImapMailEngine implements MailEngine {
    */
   statusCadence(accountId: string): StatusCadence | null {
     return this.scheduler.cadence(accountId);
+  }
+
+  /**
+   * Whether every folder of the account has a recent successful STATUS (/api/health detail; not part of
+   * `MailEngine`). Undefined before the first check of the account.
+   */
+  statusFreshness(accountId: string): StatusFreshness | undefined {
+    return this.freshness.freshness(accountId);
   }
 
   health(accountId: string): EngineHealth {
@@ -2065,6 +2084,7 @@ export class ImapMailEngine implements MailEngine {
     this.backgroundStarted = true;
     this.scheduler.start();
     this.staleness.start();
+    this.freshness.start();
     if (!this.readOnly) {
       this.flagQueue.start();
       this.markQueue.start();

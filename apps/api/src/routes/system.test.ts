@@ -62,6 +62,25 @@ describe('system routes', () => {
     expect(await jsonOf(await app.request('/api/health'))).toEqual({ status: 'degraded' });
   });
 
+  it('shows the folder STATUS freshness the engine reports in the detail only, never as degraded', async () => {
+    const deps = createTestDeps();
+    const freshness = { folders: 9, stale: 2, neverObserved: 0, oldestAgeMs: 2_400_000, boundMs: 720_000 };
+    Object.assign(deps.engine, {
+      statusFreshness: (id: string) => (id === 'acc-1' ? freshness : undefined),
+    });
+    const { app } = createTestApp(deps, { routes: [registerSystemRoutes] });
+    deps.users.add('admin', true);
+    deps.accounts.ids.push('acc-1', 'acc-2');
+    await deps.engine.start('acc-1');
+    await deps.engine.start('acc-2');
+    expect(await jsonOf(await app.request('/api/health'))).toEqual({ status: 'ok' });
+    const cookie = await loginCookie(deps, { userId: 'admin' });
+    const body = await jsonOf(await app.request('/api/health', { headers: { cookie } }));
+    expect(body.status).toBe('ok');
+    expect(body.accounts[0].statusFreshness).toEqual(freshness);
+    expect(body.accounts[1]).not.toHaveProperty('statusFreshness');
+  });
+
   it('is degraded by a stuck INBOX sync even though the account is connected and error free', async () => {
     const { app, deps } = build();
     deps.users.add('admin', true);

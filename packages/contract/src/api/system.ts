@@ -31,6 +31,21 @@ export const SemanticIndexProgress = z.object({
   total: z.number().int().nonnegative(),
 });
 
+/**
+ * How fresh the folder counts of one account are (specs/api/system.md#systemhealth): of its `folders`
+ * selectable folders, `stale` have had no successful STATUS within the bound the account's STATUS cadence
+ * allows (`boundMs` for the rotating folders; INBOX, asked every cycle, has a shorter one), `neverObserved`
+ * have had none at all, and `oldestAgeMs` is the age of the oldest last successful STATUS (null when no
+ * folder has one). A healthy account always has `stale` 0.
+ */
+export const StatusFreshness = z.object({
+  folders: z.number().int().nonnegative(),
+  stale: z.number().int().nonnegative(),
+  neverObserved: z.number().int().nonnegative(),
+  oldestAgeMs: z.number().int().nonnegative().nullable(),
+  boundMs: z.number().int().positive(),
+});
+
 /** One enabled account as the health check sees it (INV-12). `problem` is absent when it is fine. */
 export const AccountHealthReport = z.object({
   accountId: z.string(),
@@ -44,6 +59,8 @@ export const AccountHealthReport = z.object({
   bodyIndex: BodyIndexProgress.optional(),
   /** Absent when the instance has no semantic indexer. Never makes the account degraded. */
   semantic: SemanticIndexProgress.optional(),
+  /** Absent when the engine does not check it, or has not yet for this account. Never makes it degraded. */
+  statusFreshness: StatusFreshness.optional(),
 });
 
 /**

@@ -400,7 +400,7 @@ export function registerAiRoutes(api: Api): void {
       baseUrl: own.stored.baseUrl,
       model: own.stored.model,
       hasKey: ownKey || envKey,
-      defaultModel: cfg.transcription.model ?? defaultModelFor(cfg, inst),
+      defaultModel: cfg.transcription.model ?? defaultModelFor(cfg, inst, own.stored),
       via: resolved?.via ?? null,
       ready: resolved !== null && deps.ai !== undefined,
     };

@@ -16,6 +16,28 @@ export const TRANSCRIPTION_KEY_NAME = 'ai_transcription_key';
 export const TRANSCRIPTION_KEY_OWNER = 'instance-transcription';
 export const DEFAULT_TRANSCRIPTION_MODEL = 'whisper-1';
 export const MISTRAL_TRANSCRIPTION_MODEL = 'voxtral-mini-latest';
+/** OpenRouter's model ids are `vendor/model`; `whisper-1` is not one of them. */
+export const OPENROUTER_TRANSCRIPTION_MODEL = 'mistralai/voxtral-mini-transcribe-3-0';
+
+const hostOf = (baseUrl: string | null | undefined): string | null => {
+  if (!baseUrl) return null;
+  try {
+    return new URL(baseUrl).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+};
+export const isOpenRouter = (baseUrl: string | null | undefined): boolean => {
+  const h = hostOf(baseUrl);
+  return h === 'openrouter.ai' || (h?.endsWith('.openrouter.ai') ?? false);
+};
+/** The model to use when none was chosen, by the service's address (and provider for Mistral). */
+const fallbackModel = (baseUrl: string | null | undefined, providerId?: string): string =>
+  isOpenRouter(baseUrl)
+    ? OPENROUTER_TRANSCRIPTION_MODEL
+    : providerId === 'mistral'
+      ? MISTRAL_TRANSCRIPTION_MODEL
+      : DEFAULT_TRANSCRIPTION_MODEL;
 
 export type StoredTranscription = { baseUrl: string | null; model: string | null };
 export type TranscriptionState = { stored: StoredTranscription; apiKey: string | null };
@@ -111,7 +133,7 @@ export function resolveTranscription(
       target: {
         baseUrl: bindingUrl,
         apiKey,
-        model: model ?? DEFAULT_TRANSCRIPTION_MODEL,
+        model: model ?? fallbackModel(bindingUrl),
         trusted: !fromAdmin,
       },
     };
@@ -122,16 +144,16 @@ export function resolveTranscription(
   const baseUrl = provider.baseUrl ?? eff.baseUrl;
   const apiKey = openAiKey(instanceKeyTarget(provider, eff), inst.apiKey, encryptionKey, log);
   if (!baseUrl || (provider.needsKey && !apiKey)) return null;
-  const fallback = provider.id === 'mistral' ? MISTRAL_TRANSCRIPTION_MODEL : DEFAULT_TRANSCRIPTION_MODEL;
+  const fallback = fallbackModel(baseUrl, provider.id);
   return {
     via: 'instance',
     target: { baseUrl, apiKey, model: own.stored.model ?? fallback, trusted: provider.trusted },
   };
 }
 
-export const defaultModelFor = (cfg: AiConfig, inst: InstanceState): string => {
+export const defaultModelFor = (cfg: AiConfig, inst: InstanceState, own?: StoredTranscription): string => {
   const eff = effectiveInstance(cfg, inst);
-  return instanceProvider(cfg, eff)?.id === 'mistral'
-    ? MISTRAL_TRANSCRIPTION_MODEL
-    : DEFAULT_TRANSCRIPTION_MODEL;
+  const provider = instanceProvider(cfg, eff);
+  const base = own?.baseUrl ?? cfg.transcription.baseUrl ?? provider?.baseUrl ?? eff.baseUrl;
+  return fallbackModel(base, provider?.id);
 };

@@ -83,7 +83,9 @@ resolved in this order, on every job (a change needs no restart):
    administration. No variable is required.
 3. By default, the instance's AI account ([ai.md#instance-account](ai.md)), when its provider speaks the OpenAI
    protocol (OpenAI-compatible, Mistral) and is ready: its address and key, with the model `whisper-1`
-   (`voxtral-mini-latest` for Mistral) unless the admin set one. Ollama and Anthropic cannot transcribe.
+   (`voxtral-mini-latest` for Mistral, `mistralai/voxtral-mini-transcribe-3-0` when the address is openrouter.ai,
+   whose model ids are `vendor/model`) unless the admin set one. The same default applies to an address from steps 1
+   and 2 when no model is set. Ollama and Anthropic cannot transcribe.
 
 [chat.me](chat.md#chatme) says `features.voiceTranscription: true` when one of them is usable. Without one, voice
 notes still work: they are sent and played, and the web shows a discreet « Transcription unavailable ».

@@ -135,6 +135,7 @@ export function VoiceRecorder(props: { conversationId: string; onSent: () => voi
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape leaves the recorder from anywhere inside it
     <div
       className={s.recorder}
+      // biome-ignore lint/a11y/useSemanticElements: the recorder's controls, not a form fieldset
       role="group"
       aria-label={phase === 'review' || phase === 'sending' ? tc.voice.preview : tc.voice.recording}
       onKeyDown={(e) => {

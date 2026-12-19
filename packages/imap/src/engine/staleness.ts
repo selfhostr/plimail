@@ -91,6 +91,10 @@ export class StalenessWatch {
     const { conn, log } = this.deps;
     const h = conn.health(accountId);
     if (h.mode !== 'persistent' || !h.connected) return;
+    // Before the account's first good sync the cached rows are behind by design (mail that came while the
+    // process was down, a new account's first fill): the probe would call that missed mail and recycle a
+    // connection that is busy catching up.
+    if (h.lastSyncAt === null) return;
     const observed = conn.probeState(accountId).connection;
     if (!observed) return;
     const overPool = this.deps.profile(accountId)?.secondaryOverPool === true;

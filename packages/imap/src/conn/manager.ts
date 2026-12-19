@@ -256,7 +256,7 @@ export class ConnectionManager {
   async stop(accountId: string): Promise<void> {
     const a = this.accounts.get(accountId);
     if (!a) return;
-    this.disconnect(a, 'stopped');
+    this.disconnect(a, 'stopped', true);
     this.accounts.delete(accountId);
     // a poll-only account of the same host may now hold a persistent connection
     for (const [other, mode] of this.plan(a.host)) if (other.mode !== mode) void this.enter(other, mode);
@@ -268,7 +268,7 @@ export class ConnectionManager {
     this.healthTimer = null;
     if (this.idleProbeTimer) clearInterval(this.idleProbeTimer);
     this.idleProbeTimer = null;
-    for (const a of [...this.accounts.values()]) this.disconnect(a, 'shutdown');
+    for (const a of [...this.accounts.values()]) this.disconnect(a, 'shutdown', true);
     this.accounts.clear();
   }
 
@@ -384,7 +384,7 @@ export class ConnectionManager {
   credentialsRefused(accountId: string, err: unknown): void {
     const a = this.accounts.get(accountId);
     if (!a) return;
-    this.disconnect(a, 'credentials refused by the server');
+    this.disconnect(a, 'credentials refused by the server', true);
     this.connectFailed(a, err);
   }
 
@@ -443,7 +443,8 @@ export class ConnectionManager {
   }
 
   /**
-   * SPEC rule 37: the persistent connection `connection` missed mail. Closes it and the pool, then ticks
+   * SPEC rule 37: the persistent connection `connection` missed mail. Closes it and the pool (a session in
+   * use when its command ends), then ticks
    * after `tickAfterMs`, which reconnects. False when `connection` is no longer the account's current one.
    */
   recycleStale(accountId: string, connection: object, tickAfterMs: number): boolean {
@@ -458,9 +459,9 @@ export class ConnectionManager {
     return true;
   }
 
-  /** Closes every pooled session of the account and fails its waiters. */
+  /** Closes every pooled session of the account, those in use included, and fails its waiters. */
   evictPool(accountId: string): void {
-    this.accounts.get(accountId)?.pool.evict();
+    this.accounts.get(accountId)?.pool.evict('IMAP pool evicted', { now: true });
   }
 
   health(accountId: string): ConnHealth {
@@ -715,8 +716,12 @@ export class ConnectionManager {
     return true;
   }
 
-  /** Clears every timer and connection of the account. In-flight work sees the new generation. */
-  private disconnect(a: Account, reason: string): void {
+  /**
+   * Clears every timer and connection of the account. In-flight work sees the new generation; the pooled
+   * sessions it holds finish their command and close when released, unless `now` (stop, shutdown, refused
+   * credentials) cuts them too.
+   */
+  private disconnect(a: Account, reason: string, now = false): void {
     a.generation++;
     for (const t of [a.tickTimer, a.flagsTimer, a.expungeTimer]) if (t) clearTimeout(t);
     a.tickTimer = a.flagsTimer = a.expungeTimer = null;
@@ -733,7 +738,7 @@ export class ConnectionManager {
       forceClose(c);
       this.emit({ type: 'disconnected', accountId: a.id, reason });
     }
-    a.pool.evict();
+    a.pool.evict('IMAP pool evicted', { now });
   }
 
   private connectPersistent(a: Account): Promise<boolean> {

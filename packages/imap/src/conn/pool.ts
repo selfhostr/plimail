@@ -41,8 +41,22 @@ export type LeaseOptions = {
   stallTimeout?: boolean;
 };
 
+export type EvictOptions = {
+  /**
+   * Close the sessions in use too, cutting the commands they run: the account stops, the process shuts
+   * down, or the server refused its credentials. Otherwise a leased session finishes its command and is
+   * closed when it is handed back (or after the stall timeout, if that comes first).
+   */
+  now?: boolean;
+};
+
 export class AccountPool {
   private entries: Entry[] = [];
+  /**
+   * Sessions an eviction found in use: no longer handed out, closed at release. They still count against
+   * the cap until then, so an eviction never lets the account hold more connections than it may.
+   */
+  private readonly draining = new Map<ImapFlow, ReturnType<typeof setTimeout>>();
   private pending = 0;
   private waiters: Waiter[] = [];
   private generation = 0;
@@ -54,7 +68,7 @@ export class AccountPool {
 
   stats(): { size: number; idle: number; waiting: number } {
     return {
-      size: this.entries.length,
+      size: this.entries.length + this.draining.size,
       idle: this.entries.filter((e) => !e.busy).length,
       waiting: this.waiters.length,
     };
@@ -116,7 +130,7 @@ export class AccountPool {
         this.release(entry.client, true);
         throw err;
       }
-      if (!this.entries.includes(entry)) forceClose(entry.client);
+      if (!this.entries.includes(entry)) this.release(entry.client, true);
       else if (!entry.client.usable) this.remove(entry.client);
       else {
         entry.busy = false;
@@ -142,7 +156,7 @@ export class AccountPool {
       const client = await this.tryTake(background);
       if (gen !== this.generation) {
         // evicted while connecting or refreshing: the session is no longer ours to hand out
-        if (client) forceClose(client);
+        if (client) this.release(client, true);
         throw new Error('IMAP pool evicted');
       }
       if (client) {
@@ -159,15 +173,22 @@ export class AccountPool {
    * a prewarm that waited would take a released session away from a real caller.
    */
   async prewarm(): Promise<void> {
-    if (this.entries.length + this.pending > 0 || this.d.cap() < 1 || this.d.blockedUntil() > 0) return;
+    if (
+      this.entries.length + this.draining.size + this.pending > 0 ||
+      this.d.cap() < 1 ||
+      this.d.blockedUntil() > 0
+    )
+      return;
     this.release(await this.grow());
   }
 
-  /** Back to the pool, or closed when broken, dead or no longer ours. */
+  /** Back to the pool, or closed when broken, dead or no longer ours (an evicted session among them). */
   release(client: ImapFlow, broken = false): void {
     const entry = this.entries.find((e) => e.client === client);
     if (!entry) {
+      const drained = this.undrain(client);
       forceClose(client);
+      if (drained) this.wakeOne();
       return;
     }
     if (broken || !client.usable) this.remove(client);
@@ -178,14 +199,24 @@ export class AccountPool {
     }
   }
 
-  /** Closes every pooled client and rejects every waiter. */
-  evict(reason = 'IMAP pool evicted'): void {
+  /**
+   * A new generation: idle sessions are closed now, sessions in use are closed when released (SPEC rule 15),
+   * or now with `now`. Every waiter is rejected, and an acquire under way gets no session of the old one.
+   */
+  evict(reason = 'IMAP pool evicted', opts: EvictOptions = {}): void {
     this.generation++;
     const entries = this.entries;
     this.entries = [];
     for (const e of entries) {
       clearTimeout(e.idleTimer);
-      forceClose(e.client);
+      if (e.busy && !opts.now && e.client.usable) this.drain(e.client);
+      else forceClose(e.client);
+    }
+    if (opts.now) {
+      for (const client of [...this.draining.keys()]) {
+        this.undrain(client);
+        forceClose(client);
+      }
     }
     for (const w of this.waiters.splice(0)) {
       clearTimeout(w.timer);
@@ -196,7 +227,7 @@ export class AccountPool {
   private async tryTake(background: boolean): Promise<ImapFlow | null> {
     for (;;) {
       const idle = this.entries.filter((e) => !e.busy && e.client.usable);
-      const canGrow = this.entries.length + this.pending < this.d.cap();
+      const canGrow = this.entries.length + this.draining.size + this.pending < this.d.cap();
       const blockedUntil = this.d.blockedUntil();
       let pick: Entry | undefined;
       if (!background || idle.length >= 2) pick = idle[0];
@@ -257,13 +288,33 @@ export class AccountPool {
     return client;
   }
 
+  /** Out of the pool (or of the evicted sessions) and closed; its slot goes to a waiter. */
   private remove(client: ImapFlow): void {
     const i = this.entries.findIndex((e) => e.client === client);
-    if (i < 0) return;
-    clearTimeout(this.entries[i]?.idleTimer);
-    this.entries.splice(i, 1);
+    if (i >= 0) {
+      clearTimeout(this.entries[i]?.idleTimer);
+      this.entries.splice(i, 1);
+    } else if (!this.undrain(client)) return;
     forceClose(client);
     this.wakeOne();
+  }
+
+  /**
+   * An evicted session still in use. Its command may hang on a dead server with the stall watchdog off
+   * (APPEND): it is cut after the stall timeout at the latest, as the eviction would have cut it at once.
+   */
+  private drain(client: ImapFlow): void {
+    const timer = setTimeout(() => this.remove(client), this.d.stallTimeoutMs);
+    timer.unref?.();
+    this.draining.set(client, timer);
+  }
+
+  private undrain(client: ImapFlow): boolean {
+    const timer = this.draining.get(client);
+    if (timer === undefined) return false;
+    clearTimeout(timer);
+    this.draining.delete(client);
+    return true;
   }
 
   private armIdle(entry: Entry, ms = this.d.idleTtlMs): void {

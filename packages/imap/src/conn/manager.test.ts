@@ -473,6 +473,62 @@ describe('ConnectionManager', () => {
     await m.shutdown();
   });
 
+  it('a newer account switched to poll-only at boot keeps the pooled sessions its work holds until released', async () => {
+    // At a restart the clients reconnect at once and start every account of their user, so a newer account
+    // of a host can connect before the older one the boot order reaches later: the older one takes the
+    // persistent slot, the newer one switches to poll-only, and its pool was cut under its running work
+    // (the first STATUS cycle and the initial tick's folder list: "connection lost", "IMAP pool evicted").
+    let held!: ImapFlow;
+    let unblock!: () => void;
+    const gate = new Promise<void>((r) => (unblock = r));
+    let leased = false;
+    const { m, ofType } = setup({
+      maxPersistentPerHost: 1,
+      accounts: {
+        old: creds({ createdAt: '2020-01-01' }),
+        new: creds({ createdAt: '2024-01-01' }),
+      },
+      tick: async (ctx) => {
+        if (ctx.accountId !== 'new' || ctx.reason !== 'initial' || leased) return;
+        leased = true;
+        await m.withClient('new', async (c) => {
+          held = c;
+          await gate;
+        });
+      },
+    });
+    void m.start('new');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(held).toBeDefined();
+    await m.start('old');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(m.health('new').mode).toBe('poll-only');
+    expect(ofType('disconnected')).toMatchObject([{ accountId: 'new', reason: 'switching to poll-only' }]);
+    // the command in flight finishes on its session; the session is closed when it is handed back
+    expect(asFake(held).closed).toBe(false);
+    unblock();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asFake(held).closed).toBe(true);
+    expect(m.health('new').pool.size).toBe(0);
+    await m.shutdown();
+  });
+
+  it('stopping an account cuts the pooled sessions it holds at once', async () => {
+    const { m } = setup();
+    await m.start('a1');
+    let held!: ImapFlow;
+    const lease = m.withClient('a1', async (c) => {
+      held = c;
+      await asFake(c).hang();
+    });
+    lease.catch(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    await m.stop('a1');
+    expect(asFake(held).closed).toBe(true);
+    await expect(lease).rejects.toThrow('Connection not available');
+    await m.shutdown();
+  });
+
   it('a poll-only account logs in once when it starts, then once per interval', async () => {
     const { m, ticks } = setup({
       maxPersistentPerHost: 1,

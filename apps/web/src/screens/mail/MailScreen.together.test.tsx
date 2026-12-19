@@ -62,7 +62,7 @@ afterEach(() => {
 
 const list = () => screen.getByRole('region', { name: 'Liste des mails' });
 const reading = () => screen.getByRole('region', { name: 'Lecture' });
-const nav = () => screen.getByRole('navigation', { name: 'Dossiers' });
+const nav = () => screen.getByRole('navigation', { name: 'Boîtes aux lettres' });
 const rowOf = (el: HTMLElement) => el.closest<HTMLElement>('[data-row]') as HTMLElement;
 
 /** The list row of one mail, by id. */
@@ -81,7 +81,8 @@ beforeEach(() => setting(true));
 const setting = (on: boolean) =>
   server.use(
     http.get('*/api/auth/preferences', () =>
-      HttpResponse.json({ ...preferences, keepConversationsTogether: on }),
+      // The app's own « Regrouper » key stays off here: the flat list is what the setting off gives.
+      HttpResponse.json({ ...preferences, keepConversationsTogether: on, groupByConversation: false }),
     ),
   );
 
@@ -119,7 +120,7 @@ describe('a conversation kept together', () => {
     await waitFor(() => expect(router.state.location.search).toMatchObject({ m: newest }));
     await waitFor(() => expect(reading().querySelector(`#mail-${newest} [data-sender-row]`)).toBeTruthy());
     const after = [...reading().querySelectorAll('[id^="mail-"]')].map((e) => e.id);
-    expect(after.filter((i) => i.length > 5)).toEqual([`mail-${newest}`, `mail-${sent}`, `mail-${opener}`]);
+    expect(after.filter((i) => !i.endsWith('-older'))).toEqual([`mail-${newest}`, `mail-${sent}`, `mail-${opener}`]);
   });
 
   it('archives ONE mail of the conversation: that id only, never the thread, and the other two stay', async () => {
@@ -196,7 +197,7 @@ describe('a conversation kept together', () => {
     await waitFor(() => expect((list().querySelector(`[data-row="${newest}"]`) as HTMLElement).hasAttribute('data-checked')).toBe(true));
     expect(list().querySelector(`[data-row="${opener}"]`)?.hasAttribute('data-checked')).toBe(true);
     expect(list().querySelector(`[data-row="${sent}"]`)?.hasAttribute('data-checked')).toBe(false);
-    await user.click(await within(list()).findByRole('button', { name: 'Archiver' }));
+    await user.click(await within(list()).findByRole('button', { name: 'Archiver la sélection' }));
     send();
     await waitFor(() => expect(bodies['POST /api/mail/messages/bulk-archive']).toBeDefined());
     const ids = (bodies['POST /api/mail/messages/bulk-archive']?.[0] as { ids: string[] }).ids.sort();

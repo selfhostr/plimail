@@ -36,6 +36,9 @@ enum MockServerControl {
     /// transcription service), `fail` (the provider fails), `aiquota` (a summary is refused), `hold` (stay pending), `on`.
     static func setVoice(_ mode: String) -> Bool { call("chat?voice=\(mode)") }
 
+    /// Fourteen more salons, so that the list of conversations scrolls.
+    static func addManyChatSalons() -> Bool { call("chat?many=1") }
+
     /// Gives the user a chat photo.
     static func giveMeAChatPhoto() -> Bool { call("chat?photo=me") }
 

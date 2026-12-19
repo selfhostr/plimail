@@ -16,7 +16,7 @@ Ces écrans font foi pour les deux applications natives. iOS (SwiftUI) et Androi
 | Compose.dc.html | Écrire : De, À, Objet, barre d'outils en bas (joindre, photo, mise en forme, emoji, IA, PGP, options) |
 | Agenda.dc.html | Agenda : avatar (Profil) devant le titre, semaine en haut, événements du jour, réponse aux invitations |
 | Contacts.dc.html | Contacts : recherche, filtres « Contacts » et « Collectés », liste alphabétique. Plus un onglet : s'ouvre depuis l'icône à droite de la recherche de Courrier, avec une flèche retour et sans barre d'onglets |
-| Chat.dc.html | Messagerie (onglet) : en-tête de l'Agenda (titre 22 pt, sans nom d'organisation), salons puis messages directs, dernier message du serveur (📎, GIF), statuts et photos, non-lus |
+| Chat.dc.html | Messagerie (onglet) : en-tête de l'Agenda (titre 22 pt, sans nom d'organisation, sans bouton en haut à droite), bouton flottant « Nouveau message » comme Courrier et Agenda (se réduit au défilement), salons puis messages directs, dernier message du serveur (📎, GIF), statuts et photos, non-lus |
 | ChatFil.dc.html | Une discussion : bulles groupées, images, GIF animés, fichiers, réactions, saisie avec trombone, GIF et micro |
 | ChatVocal.dc.html | Notes vocales dans la discussion : lecteur (lecture/pause, forme d'onde, durée, vitesse 1×, 1,5×, 2×), transcription repliée à trois lignes (« Afficher tout »), « Résumer » à partir de 40 mots, « Transcription… », états discrets en cas d'échec ou sans service. Le micro prend la place d'« Envoyer » tant que rien n'est écrit. Pas d'appel audio ni vidéo |
 | ChatVocalEnregistrement.dc.html | Enregistrer une note vocale : annuler, durée, niveau sonore, arrêter, décompte des 30 dernières secondes (5 minutes au plus) |

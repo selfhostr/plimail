@@ -580,6 +580,8 @@ const mockServer = createServer(async (req, res) => {
     // `voice=old` (a server before v2.2), `off` (no transcription service), `fail`, `aiquota`, `hold` (stays pending), `on`.
     if (url.searchParams.get('voice')) chat.voiceMode = url.searchParams.get('voice');
     if (url.searchParams.get('seedVoice')) seedVoice();
+    // `many=1`: fourteen more salons, so that the list scrolls.
+    if (url.searchParams.get('many')) for (let i = 1; i <= 14; i++) chat.conversations.push({ id: `b1000000-0000-4000-8000-${String(200 + i).padStart(12, '0')}`, kind: 'team', name: `salon-${String(i).padStart(2, '0')}`, peer: null, lastReadSeq: '0', createdBy: chat.people[1].id, memberIds: chat.people.map((p) => p.id) });
     // `photo=me`: the user has a chat photo (shown in the Messagerie tab only).
     if (url.searchParams.get('photo') === 'me') chat.photos[chat.people[0].id] = { version: 1, data: mockAvatar() };
     if (url.searchParams.get('resolve')) resolveVoice();

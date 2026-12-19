@@ -12,6 +12,7 @@ struct ChatView: View {
     @Environment(\.timeFormat) private var timeFormat
     @State private var path: [String] = []
     @State private var sheet: NewChat?
+    @State private var choosingNew = false
 
     /// What the composer button opens.
     private enum NewChat: String, Identifiable {
@@ -28,6 +29,20 @@ struct ChatView: View {
                 content
             }
             .background(Color.canvas.ignoresSafeArea())
+            .overlay(alignment: .bottomTrailing) {
+                // Not over an open conversation: it would sit on the field.
+                if path.isEmpty, chat.phase == .ready { composeButton }
+            }
+            .themedConfirmation(nil, isPresented: $choosingNew) {
+                [
+                    MenuAction(
+                        title: String(localized: "Nouveau message"), symbol: "person", identifier: "newDirectAction"
+                    ) { sheet = .direct },
+                    MenuAction(
+                        title: String(localized: "Nouveau groupe"), symbol: "person.2", identifier: "newGroupAction"
+                    ) { sheet = .group },
+                ]
+            }
             .coversShellBar("chat", !path.isEmpty)
             .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Messagerie")
@@ -66,14 +81,13 @@ struct ChatView: View {
         }
     }
 
-    /// The same row as the Agenda's (`AgendaView.titleRow`): the 22 pt title, the 44 pt round button at the right whose
-    /// glyph sits 14 pt from the edge, a 44 pt line, the same paddings.
+    /// The same row as the Agenda's (`AgendaView.titleRow`): the avatar, the 22 pt title, a 44 pt line, the same paddings;
+    /// like Courrier and Agenda it has no creation button at the right (the floating button does that).
     private var header: some View {
         HStack(spacing: 4) {
             ProfileAvatarButton(showsPhoto: true).padding(.leading, -6)
             TabHeaderTitle(text: String(localized: "Messagerie"), identifier: "chatTitle").padding(.leading, 2)
             Spacer(minLength: 8)
-            if chat.phase == .ready { composeButton.padding(.trailing, -12) }
         }
         .frame(height: 44)
         .padding(.horizontal, 16)
@@ -81,32 +95,15 @@ struct ChatView: View {
         .padding(.bottom, 8)
     }
 
-    /// Every member chooses between a message and a group (any member may create one, and manages its own groups).
-    @ViewBuilder private var composeButton: some View {
-        if chat.canCreateGroups {
-            ThemedMenu(actions: {
-                [
-                    MenuAction(
-                        title: String(localized: "Nouveau message"), symbol: "person", identifier: "newDirectAction"
-                    ) { sheet = .direct },
-                    MenuAction(
-                        title: String(localized: "Nouveau groupe"), symbol: "person.2", identifier: "newGroupAction"
-                    ) { sheet = .group },
-                ]
-            }) {
-                Image(systemName: "square.and.pencil").plimailFont(20)
-                    .foregroundStyle(Color.ink)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel(String(localized: "Nouvelle discussion"))
-            .accessibilityIdentifier("newDirectButton")
-        } else {
-            IconButton(symbol: "square.and.pencil", label: String(localized: "Nouveau message direct"), size: 20) {
-                sheet = .direct
-            }
-            .accessibilityIdentifier("newDirectButton")
+    /// The big button of Courrier and Agenda ("Nouveau message", shrinking on scroll). Any member may create a group
+    /// (and manages their own), so it offers a message or a group; without that right it opens a message straight away.
+    private var composeButton: some View {
+        FloatingButton(
+            symbol: "plus", title: String(localized: "Nouveau message"), label: String(localized: "Nouveau message")
+        ) {
+            if chat.canCreateGroups { choosingNew = true } else { sheet = .direct }
         }
+        .accessibilityIdentifier("newDirectButton")
     }
 
     @ViewBuilder private var content: some View {
@@ -157,7 +154,7 @@ struct ChatView: View {
         .overlay {
             if chat.conversations.isEmpty {
                 EmptyState(
-                    text: String(localized: "Aucune discussion. Écrivez à quelqu'un avec le bouton en haut."),
+                    text: String(localized: "Aucune discussion. Écrivez à quelqu'un avec « Nouveau message »."),
                     symbol: "bubble.left.and.bubble.right")
                 .accessibilityIdentifier("chatEmpty")
             }

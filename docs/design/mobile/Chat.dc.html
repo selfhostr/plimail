@@ -13,14 +13,11 @@
 <style>body{margin:0}</style>
 </helmet>
 <div style="width: 390px; height: 844px; box-sizing: border-box; background: #07080a; color: #eceef1; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; position: relative; overflow: hidden">
-  <!-- The same row as the Agenda's: the avatar (opens Profil), 22 pt title, a 44 pt round button on the title's line, no organisation name. -->
+  <!-- The same row as the Agenda's: the avatar (opens Profil), 22 pt title, no organisation name and, like Courrier and Agenda, no creation button at the top right: the floating « Nouveau message » button does that. -->
   <div style="padding: 60px 16px 8px 16px; display: flex; flex-direction: column">
     <div style="height: 44px; display: flex; align-items: center; gap: 4px">
       <a href="Profil.dc.html" aria-label="Profil" style="position: relative; width: 44px; height: 44px; margin-left: -6px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; text-decoration: none"><span style="width: 32px; height: 32px; border-radius: 16px; background: #1b1f25; color: #eceef1; font-size: 14px; font-weight: 600; display: flex; align-items: center; justify-content: center">A</span><span style="position: absolute; right: 4px; bottom: 5px; width: 10px; height: 10px; box-sizing: border-box; border-radius: 5px; background: #3fb950; border: 2px solid #07080a"></span></a>
       <h1 style="margin: 0; flex: 1; min-width: 0; font-size: 22px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Messagerie</h1>
-      <a href="ChatNouveau.dc.html" aria-label="Nouvelle discussion" style="width: 44px; height: 44px; margin-right: -12px; color: #eceef1; display: flex; align-items: center; justify-content: center">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"></path></svg>
-      </a>
     </div>
   </div>
   <div style="flex: 1; overflow: hidden; display: flex; flex-direction: column">
@@ -61,6 +58,11 @@
         </a>
     </sc-for>
   </div>
+  <!-- The same floating button as Courrier and Agenda (FloatingButton): label and symbol above the bar; scrolling down shrinks it to the 56 pt symbol, scrolling up brings the label back. Opens a message or, for a member who may, a group (ChatNouveau.dc.html). Not shown inside a conversation. VoiceOver keeps reading « Nouveau message » once shrunk. -->
+  <a href="ChatNouveau.dc.html" aria-label="Nouveau message" style="position: absolute; right: 16px; bottom: 100px; height: 56px; padding: 0 20px 0 16px; border-radius: 18px; background: #eceef1; color: #07080a; font-size: 15px; font-weight: 600; text-decoration: none; display: flex; align-items: center; gap: 10px; box-shadow: 0 6px 8px rgba(0,0,0,.55)">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+    Nouveau message
+  </a>
   <nav aria-label="Navigation" style="height: 84px; box-sizing: border-box; padding: 8px 8px 28px; border-top: 1px solid #16191e; background: #0b0d10; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr))">
     <a href="Inbox.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: #8a919c; text-decoration: none; font-size: 11px">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18v14H3z"></path><path d="m3 7 9 6 9-6"></path></svg>Courrier</a>

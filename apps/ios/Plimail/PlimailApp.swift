@@ -77,8 +77,16 @@ struct RootView: View {
         .onChange(of: lockedUser(), initial: true) { _, user in
             LockWindow.shared.show(user, model: model, scheme: appearance.colorScheme)
         }
-        // A tapped widget (plimail-widget://).
-        .onOpenURL { url in WidgetRoute.shared.open(url) }
+        // A tapped widget (plimail-widget://) or a mailto: link, also at a cold start: a link that comes before the sign-in or
+        // the unlock waits in MailtoRoute.
+        .onOpenURL { url in MailtoRoute.handle(url) }
+        // UI tests: `-mailtoURL <url>` is a link received at launch (the simulator's mailto: belongs to Mail).
+        .task {
+            let arguments = ProcessInfo.processInfo.arguments
+            if let index = arguments.firstIndex(of: "-mailtoURL"), index + 1 < arguments.count, let url = URL(string: arguments[index + 1]) {
+                MailtoRoute.handle(url)
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .background: model.didLeave()

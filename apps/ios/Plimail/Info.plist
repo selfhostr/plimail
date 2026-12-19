@@ -36,6 +36,16 @@
 				<string>plimail-widget</string>
 			</array>
 		</dict>
+		<!-- A mailto: link opens the composer (MailtoRoute). To be offered as the default mail app, Apple must also grant
+		     the com.apple.developer.mail-client entitlement: see README.md, « Application mail par défaut ». -->
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).mailto</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>mailto</string>
+			</array>
+		</dict>
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Plimail lit les QR codes de connexion affichés par Plimail sur ordinateur.</string>

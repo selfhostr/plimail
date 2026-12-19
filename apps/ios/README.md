@@ -123,3 +123,23 @@ entitlements, comme la build non signée de la CI. Une fois l'abonnement Apple D
 4. **Essai** : sur un vrai iPhone (le simulateur ne reçoit pas de push du relais), connectez-vous, acceptez les
    notifications, puis envoyez-vous un mail depuis une autre adresse. Une build Debug parle au sandbox APNs, une
    build Release ou TestFlight à la production : le relais choisit d'après ce que l'app lui a dit à l'inscription.
+
+## Application mail par défaut
+
+Plimail déclare le schéma `mailto:` (`CFBundleURLTypes` dans `Plimail/Info.plist`) et sait l'ouvrir : un lien `mailto:` ouvre
+le composeur avec les destinataires (À, Cc, Cci), l'objet et le texte du lien, à froid, sous le verrouillage (après le
+déverrouillage) et avant la connexion (après la connexion), sans jamais envoyer. Un brouillon déjà ouvert n'est jamais
+remplacé : le lien attend sa fermeture (`MailtoRoute`, `MainView.deliverMailto`).
+
+Pour être proposée dans Réglages › Apps › App mail par défaut, iOS demande en plus l'entitlement
+`com.apple.developer.mail-client`, que seul Apple accorde (demande sur developer.apple.com, « Default Mail App Entitlement »).
+Il n'est PAS ajouté : la signature échouerait tant qu'il n'est pas accordé. Le moment venu, l'ajouter à
+`Plimail.entitlements` (la cible `Plimail` de `project.yml`) :
+
+```xml
+<key>com.apple.developer.mail-client</key>
+<true/>
+```
+
+puis régénérer le profil de provisionnement (App ID avec la capacité activée) et refaire `xcodegen generate`. Le même
+mécanisme existe pour le calendrier (`com.apple.developer.calendar-client`, schéma `webcal:`), non traité ici.

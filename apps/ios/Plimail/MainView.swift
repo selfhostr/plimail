@@ -14,6 +14,7 @@ struct MainView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var assistant = AIAvailability.shared
     @State private var chrome = ShellChrome()
+    @Environment(AppModel.self) private var model
     @State private var tab = Self.startTab()
     /// The tabs opened so far: each is built on its first visit and kept, with its place in the list.
     @State private var visited: Set<Tab> = [Self.startTab()]
@@ -64,6 +65,19 @@ struct MainView: View {
         }
         .environment(store)
         .environment(\.timeFormat, store.preferences.timeFormat)
+        // A mailto: link opens the composer once the app is unlocked and no other draft is open (never replacing one).
+        .onChange(of: MailtoRoute.shared.pending, initial: true) { deliverMailto() }
+        .onChange(of: model.locked) { deliverMailto() }
+        .onChange(of: store.compose == nil) { deliverMailto() }
+        .task {
+            // UI tests: `-mailtoURLWhenSignedIn <url>` is a link received while the app is in use.
+            let arguments = ProcessInfo.processInfo.arguments
+            guard let index = arguments.firstIndex(of: "-mailtoURLWhenSignedIn"), index + 1 < arguments.count,
+                let url = URL(string: arguments[index + 1])
+            else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            MailtoRoute.handle(url)
+        }
         .sheet(isPresented: $chrome.showingProfile) {
             ProfileSheet(fromChat: tab == .chat)
                 .environment(store)
@@ -142,6 +156,22 @@ struct MainView: View {
     /// Réglages and Tâches are no longer tabs: a request for them (a widget) shows the mail.
     private func select(_ requested: Tab) {
         tab = [.mail, .agenda, .chat].contains(requested) ? requested : .mail
+    }
+
+    private func deliverMailto() {
+        let route = MailtoRoute.shared
+        guard let draft = route.pending, !model.locked, store.compose == nil else { return }
+        route.pending = nil
+        if chrome.showingProfile {
+            // A sheet cannot be shown over a sheet: the profile goes first.
+            chrome.showingProfile = false
+            Task {
+                try? await Task.sleep(for: .milliseconds(500))
+                if store.compose == nil { store.write(draft) } else { route.pending = draft }
+            }
+        } else {
+            store.write(draft)
+        }
     }
 
     /// The tab the app was left on; Réglages and Tâches are no longer tabs.

@@ -410,8 +410,10 @@ public struct Draft: Sendable, Hashable {
             switch item.name.lowercased() {
             case "to": to += Recipients.split(value)
             case "cc": cc += Recipients.split(value)
+            case "bcc": bcc += Recipients.split(value)
             case "subject": subject = value
-            case "body": body = value
+            // Line breaks come as %0D%0A: the composer wants plain \n.
+            case "body": body = value.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
             default: break
             }
         }

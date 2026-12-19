@@ -34,7 +34,7 @@ function setup(
       ticks.push(ctx);
     });
   const m = new ConnectionManager({
-    credentials: async (id) => accounts[id] ?? null,
+    credentials: opts.credentials ?? (async (id) => accounts[id] ?? null),
     createClient: f.factory,
     lookup: async () => [{ address: '93.184.216.10', family: 4 }],
     tick,
@@ -620,6 +620,44 @@ describe('ConnectionManager', () => {
     expect(m.health('new').problem).toBeNull();
     await m.shutdown();
   });
+
+  it.each(['tick', 'health check'])(
+    'a %s reconnecting while the plan or a stop changes the account opens no connection',
+    async (via) => {
+      // the account row is read before the connect: what happened meanwhile wins over the reconnect
+      const rows: Record<string, ImapCredentials> = {
+        old: creds({ createdAt: '2020-01-01' }),
+        new: creds({ createdAt: '2024-01-01' }),
+      };
+      for (const change of ['demoted', 'stopped']) {
+        let gate: Promise<void> | null = null;
+        const { m, created } = setup({
+          maxPersistentPerHost: 1,
+          credentials: async (id) => {
+            if (id === 'new') await gate;
+            return rows[id] ?? null;
+          },
+        });
+        await m.start('new');
+        let open = () => {};
+        gate = new Promise<void>((r) => {
+          open = r;
+        });
+        persistent(created)[0]?.close();
+        if (via === 'tick') void m['runTick'](m['account']('new'), 'manual');
+        else m.checkHealth();
+        await vi.advanceTimersByTimeAsync(0);
+        if (change === 'demoted') await m.start('old');
+        else await m.stop('new');
+        open();
+        await vi.advanceTimersByTimeAsync(0);
+        const usable = persistent(created).filter((c) => c.usable);
+        expect(usable).toHaveLength(change === 'demoted' ? 1 : 0);
+        if (change === 'demoted') expect(m.health('new').mode).toBe('poll-only');
+        await m.shutdown();
+      }
+    },
+  );
 
   it('a poll-only account logs in once when it starts, then once per interval', async () => {
     const { m, ticks } = setup({

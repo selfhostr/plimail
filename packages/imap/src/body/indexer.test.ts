@@ -3,6 +3,7 @@ import {
   BODY_INDEX_MAX_ATTEMPTS,
   BODY_INDEX_PACE_MS,
   BODY_INDEX_POLL_MS,
+  BODY_INDEX_SET_ASIDE_MS,
   type BodyIndexCounts,
   BodyIndexer,
   type BodyIndexerDeps,
@@ -119,7 +120,10 @@ function harness(o: Opts = {}) {
     await vi.waitFor(() => expect(stops.length).toBeGreaterThanOrEqual(ids.length), { timeout: 5000 });
     await Promise.all(stops);
   };
-  return { indexer, run, fetched, skipped, filled, sleeps, seen, log, measured, clock: () => clock };
+  const advance = (ms: number) => {
+    clock += ms;
+  };
+  return { indexer, run, fetched, skipped, filled, sleeps, seen, log, measured, clock: () => clock, advance };
 }
 
 describe('BodyIndexer', () => {
@@ -299,22 +303,47 @@ describe('BodyIndexer during the polls of a poll-only account', () => {
     expect(off.fetched).toEqual([]);
   });
 
-  it('leaves out a body that outlives a whole pass at every poll, never one that only ran late', async () => {
+  it('sets aside a body that outlives a whole pass at every poll, never one that only ran late', async () => {
     // the newest body takes longer than a full pass: before, it came first at every poll, forever
     const never = () => new Promise<never>(() => {});
-    const h = harness({ rows: { a: [1, 2].map((n) => ref('a', n)) }, fetchMs: 20_000, fetchBody: never });
-    for (let i = 0; i < BODY_INDEX_MAX_ATTEMPTS - 1; i++) {
-      expect(await h.indexer.runOn('a', tick)).toBe(0);
-      expect(h.skipped.size).toBe(0);
-    }
-    expect(await h.indexer.runOn('a', tick)).toBe(0);
-    expect([...h.skipped]).toEqual([['a-m1', 'failed']]);
+    let stuck = true;
+    const h = harness({
+      rows: { a: [1, 2].map((n) => ref('a', n)) },
+      fetchBody: async (r) => {
+        if (r.uid !== 1 || !stuck) return BODY;
+        h.advance(20_000);
+        return never();
+      },
+    });
+    for (let i = 0; i < BODY_INDEX_MAX_ATTEMPTS; i++) expect(await h.indexer.runOn('a', tick)).toBe(0);
     expect(h.fetched.map(([id]) => id)).toEqual(Array(BODY_INDEX_MAX_ATTEMPTS).fill('a-m1'));
+    // the others go on; the body is still to do, not left out for good: the server may only have been slow
+    expect(await h.indexer.runOn('a', tick)).toBe(1);
+    expect(await h.indexer.runOn('a', tick)).toBe(0);
+    expect(h.skipped.size).toBe(0);
+    expect(h.indexer.progress('a')).toEqual({ state: 'running', total: 2, filled: 1, skipped: 0 });
+    expect(h.log.warn).toHaveBeenCalledTimes(1);
+    stuck = false;
+    h.advance(BODY_INDEX_SET_ASIDE_MS);
+    expect(await h.indexer.runOn('a', tick)).toBe(1);
+    expect(h.indexer.progress('a')).toEqual({ state: 'done', total: 2, filled: 2, skipped: 0 });
     // a pass cut short by the poll (less than the full budget) proves nothing against the body
     const short = harness({ rows: { a: [ref('a', 1)] }, fetchMs: 20_000, fetchBody: never });
     for (let i = 0; i < BODY_INDEX_MAX_ATTEMPTS + 1; i++)
       await short.indexer.runOn('a', tick, { maxMs: 5_000 });
-    expect(short.skipped.size).toBe(0);
+    expect(short.log.warn).not.toHaveBeenCalled();
+    // nor does a pass whose time went on reading the structures: the body had next to nothing left
+    const measured = harness({
+      rows: { a: [ref('a', 1)] },
+      measure: async () => {
+        measured.advance(14_990);
+        return new Map([[1, 1000]]);
+      },
+      fetchBody: never,
+    });
+    for (let i = 0; i < BODY_INDEX_MAX_ATTEMPTS + 1; i++) await measured.indexer.runOn('a', tick);
+    expect(measured.fetched).toHaveLength(BODY_INDEX_MAX_ATTEMPTS + 1);
+    expect(measured.log.warn).not.toHaveBeenCalled();
     // nor does one still running at the end of a pass that others used first: it comes first next time
     let slow = 0;
     const late = harness({
@@ -325,7 +354,7 @@ describe('BodyIndexer during the polls of a poll-only account', () => {
     expect(await late.indexer.runOn('a', tick)).toBe(1);
     expect(await late.indexer.runOn('a', tick)).toBe(0);
     expect(await late.indexer.runOn('a', tick)).toBe(1);
-    expect(late.skipped.size).toBe(0);
+    expect(late.log.warn).not.toHaveBeenCalled();
   });
 
   it('a switch to poll-only does not wait for the fetch of the queue under way', async () => {
@@ -351,8 +380,15 @@ describe('BodyIndexer during the polls of a poll-only account', () => {
     await h.indexer.stop('a', true);
     expect(h.indexer.queued('a')).toBe(false);
     expect(await h.indexer.runOn('a', tick)).toBeGreaterThanOrEqual(1);
+    // a full stop (account removed, shutdown) still waits for that fetch
+    let stopped = false;
+    const full = h.indexer.stopAll().then(() => {
+      stopped = true;
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(stopped).toBe(false);
     finish();
-    await vi.waitFor(() => expect(h.indexer.queued('a')).toBe(false));
+    await full;
   });
 
   it('ends the pass at a refusal, and leaves a message out after repeated failures across polls', async () => {

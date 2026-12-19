@@ -1,6 +1,7 @@
 import { connect, labUser, OtherClient } from '@plimail/lab';
 import type { ImapFlow } from 'imapflow';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { EXPUNGE_BLOCKED, guardedExpunge } from '../src/actions/index.ts';
 import {
   appendMessage,
   copyMessages,
@@ -229,6 +230,34 @@ describe('destructive guards on Dovecot without UIDPLUS (capability hidden from 
     expect(ra.failed).toEqual([]);
     expect(rb.failed).toEqual([]);
     expect(await uidsIn(folder)).toEqual([keep]);
+  });
+
+  it('a \\Deleted that came after the session opened the folder blocks the EXPUNGE, on old and new mail', async () => {
+    // the NOOP before the checks syncs the view: it must show such messages, not only drop the ones gone
+    for (const when of ['flagged', 'added']) {
+      const folder = await folderFor(when);
+      const uid = await other.add(folder, mail(unique()));
+      const old = await other.add(folder, mail(unique()));
+      await withoutUidplus(USER, async (client) => {
+        const lock = await client.getMailboxLock(folder);
+        try {
+          let bystander = old;
+          if (when === 'added') bystander = await other.add(folder, mail(unique()), ['\\Deleted']);
+          else
+            await withoutUidplus(USER, async (second) => {
+              await second.mailboxOpen(folder);
+              await second.messageFlagsAdd(String(old), ['\\Deleted'], { uid: true });
+            });
+          await expect(guardedExpunge(client, { accountId: USER, folder }, [uid])).rejects.toMatchObject({
+            code: EXPUNGE_BLOCKED,
+          });
+          expect(await uidsIn(folder, { deleted: true })).toEqual([bystander]);
+          expect(await uidsIn(folder)).toContain(uid);
+        } finally {
+          lock.release();
+        }
+      });
+    }
   });
 
   it('an emulated move whose expunge is blocked is reported not moved, and the copy is named', async () => {

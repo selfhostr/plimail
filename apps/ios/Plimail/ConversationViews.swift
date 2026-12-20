@@ -72,7 +72,7 @@ struct ConversationHeader: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: typeSize.isAccessibilitySize ? .top : .center, spacing: 10) {
             ZStack {
                 if allChosen {
                     Circle().fill(Color.primaryFill).frame(width: 28, height: 28)
@@ -101,6 +101,7 @@ struct ConversationHeader: View {
         }
         .padding(.leading, 12)
         .padding(.trailing, selecting ? 12 : 0)
+        .padding(.vertical, typeSize.isAccessibilitySize ? 8 : 0)
         .frame(minHeight: 48)
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)

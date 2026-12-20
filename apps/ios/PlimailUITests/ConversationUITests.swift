@@ -158,6 +158,8 @@ final class ConversationUITests: XCTestCase {
         let tags = app.staticTexts.matching(identifier: "folderTag").allElementsBoundByIndex.map(\.label)
         XCTAssertTrue(tags.contains("Archives") && tags.contains("Envoyés"), "\(tags)")
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "openMail").firstMatch.exists)
+        // The body has loaded: the card is not empty in the capture.
+        sleep(4)
         screenshot("3-conversation-ouverte")
         // Another mail opens in place; the bar then acts on it.
         let other = element(app, containing: "Ajoutée, merci.")

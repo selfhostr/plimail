@@ -13,15 +13,17 @@ const listeners = new Set<() => void>();
 export function firstScreenReady(): void {
   if (ready) return;
   ready = true;
-  // After the frame that draws it.
-  requestAnimationFrame(() =>
-    setTimeout(() => {
-      drawn = true;
-      for (const done of waiting) done();
-      waiting.clear();
-      for (const l of listeners) l();
-    }, 0),
-  );
+  // After the frame that draws it; a tab in the background gets no frame, so a timer stands in for it.
+  requestAnimationFrame(() => setTimeout(announce, 0));
+  setTimeout(announce, 1_000);
+}
+
+function announce(): void {
+  if (drawn) return;
+  drawn = true;
+  for (const done of waiting) done();
+  waiting.clear();
+  for (const l of listeners) l();
 }
 
 /** Whatever the page shows first, it counts as drawn after `maxMs`. */

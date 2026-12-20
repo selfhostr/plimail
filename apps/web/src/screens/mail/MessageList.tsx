@@ -11,6 +11,7 @@ import {
   useState,
 } from 'react';
 import { AccountDot, type AccountMark } from '../../accounts/AccountDot.tsx';
+import { firstScreenReady } from '../../app/firstScreen.ts';
 import { useLeaving } from '../../motion/leaving.ts';
 import { Marked } from '../../search/Highlight.tsx';
 import { t } from '../../strings.ts';
@@ -151,6 +152,15 @@ export function MessageList(props: ListProps) {
     () => ({ ownAddresses, accountMarks, now, hrefFor, on }),
     [ownAddresses, accountMarks, now, hrefFor, on],
   );
+  // The list is on screen, its rows (or its error, or its empty state): the page's other work waited for this. Where
+  // it cannot be measured (hidden, or no layout) it counts as drawn at once.
+  const rowsDrawn = virtualItems.length;
+  useEffect(() => {
+    if (status === 'error') return firstScreenReady();
+    if (status !== 'success') return;
+    const el = scrollRef.current;
+    if (items.length === 0 || rowsDrawn > 0 || !el || el.clientHeight === 0) firstScreenReady();
+  }, [status, items.length, rowsDrawn]);
   const view = (item: Item) => {
     const id = item.kind === 'row' ? item.entry.id : undefined;
     if (item.kind === 'group') {

@@ -1,0 +1,28 @@
+/* The reading pane's frame and its empty state: with the first screen, while the pane's own code (ReadingPane.module.css) is still a lazy chunk. */
+.pane {
+  container: reading / inline-size;
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  padding: var(--space-12);
+}
+
+.loading {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: calc(var(--density-pane) - 4px);
+  min-height: 0;
+  padding: var(--density-pane) calc(var(--density-pane) + 8px);
+}

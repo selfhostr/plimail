@@ -13,6 +13,7 @@ export const RegisterPage = lazyRouteComponent(
 );
 export const ForgotPage = lazyRouteComponent(() => import('../screens/auth/RecoveryPages.tsx'), 'ForgotPage');
 export const ResetPage = lazyRouteComponent(() => import('../screens/auth/RecoveryPages.tsx'), 'ResetPage');
+export const LockScreen = lazyRouteComponent(() => import('../screens/auth/LockScreen.tsx'), 'LockScreen');
 export const CalendarScreen = lazyRouteComponent(
   () => import('../screens/calendar/Calendar.tsx'),
   'CalendarScreen',
@@ -21,6 +22,8 @@ export const CalendarNav = lazyRouteComponent(
   () => import('../screens/calendar/CalendarNav.tsx'),
   'CalendarNav',
 );
+// The open mail's pane: with the list's frame at first (ReadingPaneShell), its code the moment the page is idle.
+export const ReadingPane = lazyRouteComponent(() => import('../screens/mail/ReadingPane.tsx'), 'ReadingPane');
 export const ContactsPage = lazyRouteComponent(
   () => import('../screens/contacts/ContactsPage.tsx'),
   'ContactsPage',
@@ -106,6 +109,9 @@ export const ComposePopup = lazyRouteComponent(
   'ComposePopup',
 );
 
+// A module the first screen reaches only on an event: the agenda's reminder notification.
+export const reminderNotify = () => import('../screens/calendar/reminderNotify.ts');
+
 export const ReminderToasts = lazyRouteComponent(
   () => import('../screens/calendar/ReminderToasts.tsx'),
   'ReminderToasts',
@@ -130,7 +136,12 @@ export const PrintSheet = lazyRouteComponent(
   'PrintSheet',
 );
 
-const all = [
+type Lazy = { preload?: () => Promise<unknown> | undefined };
+
+const all: Lazy[] = [
+  ReadingPane,
+  { preload: () => reminderNotify().then(() => undefined) },
+  LockScreen,
   ComposeWindow,
   SourceDialog,
   ReminderToasts,
@@ -166,8 +177,6 @@ const all = [
   PgpHost,
   AddAccountFlow,
 ];
-
-type Lazy = { preload?: () => Promise<void> | undefined };
 
 /** Loads a screen and its left column, for a route's `loader`. */
 export function load(...parts: Lazy[]): Promise<unknown> {

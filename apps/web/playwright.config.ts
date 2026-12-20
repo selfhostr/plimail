@@ -21,12 +21,12 @@ export default defineConfig({
     {
       name: 'chromium',
       // demo-smoke.spec.ts reads a running demo (playwright.demo.config.ts), not the mock build.
-      testIgnore: ['pwa.spec.ts', 'demo-smoke.spec.ts'],
+      testIgnore: ['pwa.spec.ts', 'offline-shell.spec.ts', 'demo-smoke.spec.ts'],
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 },
     },
     {
       name: 'pwa',
-      testMatch: 'pwa.spec.ts',
+      testMatch: ['pwa.spec.ts', 'offline-shell.spec.ts'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },

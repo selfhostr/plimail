@@ -147,7 +147,7 @@ public final class PlimailClient: Sendable {
 
     /// One page of a mailbox, newest first: the first one, or the one after `cursor`.
     public func messagePage(
-        accountId: String, mailboxPath: String, limit: Int = 50, cursor: String? = nil, threaded: Bool = false
+        accountId: String, mailboxPath: String, limit: Int = 50, cursor: String? = nil, conversations: Bool = false
     )
         async throws -> MessagePage
     {
@@ -156,17 +156,13 @@ public final class PlimailClient: Sendable {
             let label = MessageFeed.Source(accountId: accountId, path: mailboxPath).labelId
             let query = Operations.MailListMessages.Input.Query(
                 accountId: label == nil ? accountId : nil, folder: label == nil ? mailboxPath : nil, limit: limit,
-                threaded: threaded ? "true" : nil, label: label, cursor: cursor)
+                conversations: conversations && label == nil ? "true" : nil, label: label, cursor: cursor)
             let (output, signals) = try await withSignals { try await client.mailListMessages(query: query) }
             switch output {
             case .ok(let ok):
                 let list = try ok.body.json
-                // The threaded answer first: its rows would also read as flat ones, and lose their conversation.
-                // Without `threaded` the server answers the flat list.
-                if let threaded = list.value1 {
-                    return MessagePage(
-                        messages: signals.marked(threaded.messages.map(MessageSummary.init)), nextCursor: threaded.nextCursor)
-                }
+                // Without `conversations` the server answers the flat list; with it, the same rows plus `conversation`.
+                // A server that does not know the parameter ignores it, and its rows carry no conversation.
                 if let flat = list.value2 {
                     return MessagePage(messages: signals.marked(flat.messages.map(MessageSummary.init)), nextCursor: flat.nextCursor)
                 }
@@ -262,15 +258,12 @@ extension MessageSummary {
         self.init(
             id: row.id, accountId: row.accountId, subject: row.subject, fromName: row.fromName, fromEmail: row.fromEmail, date: row.date,
             snippet: row.snippet, isRead: row.isRead, isStarred: row.isStarred, hasAttachments: row.hasAttachments,
-            to: Self.addresses(row.toAddresses), labels: row.labels)
-    }
-
-    init(_ row: Components.Schemas.ThreadListItem) {
-        self.init(
-            id: row.id, accountId: row.accountId, subject: row.subject, fromName: row.fromName, fromEmail: row.fromEmail, date: row.date,
-            snippet: row.snippet, isRead: row.isRead, isStarred: row.isStarred, hasAttachments: row.hasAttachments,
-            to: Self.addresses(row.toAddresses), labels: row.labels, threadId: row.threadId,
-            messageCount: row.messageCount, folder: row.folder)
+            to: Self.addresses(row.toAddresses), labels: row.labels,
+            conversation: row.conversation.map {
+                ConversationInfo(
+                    threadId: $0.threadId, count: $0.count, subject: $0.subject,
+                    role: $0.role == .sent ? .sent : .folder, more: $0.more)
+            })
     }
 
     static func addresses(_ list: [Components.Schemas.MailAddress]?) -> [MailAddress] {

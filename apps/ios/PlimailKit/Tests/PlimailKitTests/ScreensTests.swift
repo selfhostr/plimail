@@ -62,22 +62,17 @@ private var utc: Calendar {
         #expect(!body.remoteImagesBlocked)
     }
 
-    /// One mail per row: a row that was read as a conversation (a list kept before the user turned grouping off)
-    /// still archives, trashes and moves that one message by its id, never the thread.
-    @Test func aFlattenedConversationRowActsOnItsOwnMessageOnly() async throws {
+    /// A mail of a conversation archives, moves by its id: the request names that message and no thread.
+    @Test func aConversationMailActsOnItsOwnMessageOnly() async throws {
         let (client, transport) = try await signedIn()
         let row = MessageSummary(
             id: camille, accountId: "a1", subject: "Dîner", fromName: nil, fromEmail: nil, date: nil, snippet: nil,
-            isRead: true, threadId: "thread-of-three", messageCount: 3, folder: "INBOX")
-        #expect(row.isConversation)
-        #expect(!row.flattened.isConversation)
-        #expect(row.flattened.id == camille)
-        #expect(try await client.archive(rows: [row.flattened]) == [camille])
+            isRead: true, conversation: ConversationInfo(threadId: "thread-of-three", count: 3, subject: "Dîner", role: .folder))
+        #expect(try await client.archive(messageIds: [row.id]) == [camille])
         #expect(transport.requests.last?.path?.hasSuffix("/api/mail/messages/bulk-archive") == true)
         #expect(transport.lastBody?["ids"] as? [String] == [camille])
         #expect(transport.lastBody?["threads"] == nil)
-        #expect(try await client.trash(conversations: [row.flattened]).isEmpty, "a lone mail is never trashed as a thread")
-        #expect(try await client.move(rows: [row.flattened], to: Mailbox(
+        #expect(try await client.move(rows: [row], to: Mailbox(
             id: "a1/Voyages", accountId: "a1", path: "Voyages", name: "Voyages", role: .other)) == [camille])
         #expect(transport.requests.last?.path?.hasSuffix("/api/mail/messages/bulk-move") == true)
         #expect(transport.lastBody?["ids"] as? [String] == [camille])

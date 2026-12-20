@@ -262,14 +262,14 @@ private func signedInWithToken() async throws -> (PlimailClient, FixtureTranspor
         #expect(transport.lastBody?["timeFormat"] as? String == "24")
     }
 
-    @Test func theListGroupingAndTheWorkingHoursComeFromThePreferencesAndAreWrittenBack() async throws {
+    @Test func theConversationSettingAndTheWorkingHoursComeFromThePreferencesAndAreWrittenBack() async throws {
         let (client, transport, _) = try await signedInWithToken()
         let read = try await client.mailPreferences()
-        #expect(read.groupByConversation)
+        #expect(!read.keepConversationsTogether)
         #expect(read.workingHours == WorkingHours(start: 9, end: 17))
-        try await client.setGroupByConversation(false)
+        try await client.setKeepConversationsTogether(true)
         #expect(transport.requests.last?.method == .patch)
-        #expect(transport.lastBody?["groupByConversation"] as? Bool == false)
+        #expect(transport.lastBody?["keepConversationsTogether"] as? Bool == true)
         try await client.setWorkingHours(WorkingHours(start: 7, end: 19))
         let hours = transport.lastBody?["workingHours"] as? [String: Int]
         #expect(hours == ["start": 7, "end": 19])
@@ -287,10 +287,10 @@ private func signedInWithToken() async throws -> (PlimailClient, FixtureTranspor
         #expect(MailPreferences.eventReminderLabel(1440) == "1 jour avant")
     }
 
-    @Test func aServerThatDoesNotSayKeepsOneMailPerRowAndEightToSix() {
+    @Test func aServerThatDoesNotSayKeepsConversationsTogetherAndEightToSix() {
         #expect(MailPreferences().eventReminderMinutes == 60)
         let none = MailPreferences()
-        #expect(!none.groupByConversation)
+        #expect(none.keepConversationsTogether)
         #expect(none.workingHours == WorkingHours(start: 8, end: 18))
     }
 

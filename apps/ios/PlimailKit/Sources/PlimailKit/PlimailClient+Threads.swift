@@ -1,8 +1,7 @@
 public import Foundation
 internal import OpenAPIRuntime
 
-// Conversations (`mail.getThread`, `mail.archiveThreads`, `mail.trashThreads`) and the move to a folder of another
-// account (`mail.bulkMoveToAccount`).
+// A conversation's mails (`mail.getThread`) and the move to a folder of another account (`mail.bulkMoveToAccount`).
 
 /// What a move to another account did, message by message.
 public struct CrossMoveOutcome: Sendable, Hashable {
@@ -14,78 +13,28 @@ public struct CrossMoveOutcome: Sendable, Hashable {
 }
 
 extension PlimailClient {
-    /// The server's cap on conversations per request.
-    static let threadsPerRequest = 100
     /// Messages per request of a move between accounts: the server copies them one by one.
     static let crossMoveChunk = 5
 
-    /// The mails of a conversation, the newest first. `unified`: across every account, as in the unified inbox.
-    public func thread(id: String, unified: Bool = false) async throws -> [MessageSummary] {
+    /// The mails of a conversation in every folder, the newest first, as the reader shows them: a draft and a copy in
+    /// the Trash are left out. `unified`: across every account, as in the unified inbox.
+    public func conversation(id: String, unified: Bool = false) async throws -> [ConversationMail] {
         try await signedIn {
             let query = Operations.MailGetThread.Input.Query(id: id, unified: unified ? "true" : nil)
             let (output, signals) = try await withSignals { try await client.mailGetThread(query: query) }
             switch output {
             case .ok(let ok):
-                return signals.marked(try ok.body.json.messages.map(MessageSummary.init)).sorted {
-                    ($0.date ?? .distantPast) > ($1.date ?? .distantPast)
+                let mails = try ok.body.json.messages.filter { !$0.isDraft && !$0.inTrash }.map {
+                    ConversationMail(message: MessageSummary($0), folder: $0.folder)
+                }
+                let marked = signals.marked(mails.map(\.message))
+                return zip(marked, mails).map { ConversationMail(message: $0, folder: $1.folder) }.sorted {
+                    ($0.message.date ?? .distantPast) > ($1.message.date ?? .distantPast)
                 }
             case .unauthorized: throw PlimailError.unauthorized(nil)
             case let other: throw Self.rejection(other)
             }
         }
-    }
-
-    /// Archives rows of a list: a conversation row takes every mail of the conversation in its folder, a plain row
-    /// its message. Returns the ids of the rows that were archived; an account without an archive folder keeps them.
-    public func archive(rows: [MessageSummary]) async throws -> [String] {
-        try await removing(rows: rows, archive: true)
-    }
-
-    /// Moves conversation rows to the Trash (never an expunge). Returns the ids of the rows that moved.
-    public func trash(conversations rows: [MessageSummary]) async throws -> [String] {
-        try await removing(rows: rows.filter(\.isConversation), archive: false)
-    }
-
-    private func removing(rows: [MessageSummary], archive: Bool) async throws -> [String] {
-        let conversations = rows.filter(\.isConversation)
-        let plain = rows.filter { !$0.isConversation }
-        var done: [String] = []
-        var failure: (any Error)?
-        if !plain.isEmpty {
-            do { done += try await self.archive(messageIds: plain.map(\.id)) } catch { failure = error }
-        }
-        var start = 0
-        while start < conversations.count {
-            let chunk = Array(conversations[start..<min(start + Self.threadsPerRequest, conversations.count)])
-            start += Self.threadsPerRequest
-            let threads = chunk.map {
-                Components.Schemas.MailThreadInFolder(
-                    threadId: $0.threadId ?? "", folder: $0.folder ?? "", accountId: $0.accountId)
-            }
-            do {
-                let moved: [Components.Schemas.MailThreadMoved] = try await signedIn {
-                    if archive {
-                        switch try await client.mailArchiveThreads(body: .json(.init(threads: threads))) {
-                        case .ok(let ok): return try ok.body.json.threads
-                        case .unauthorized: throw PlimailError.unauthorized(nil)
-                        case let other: throw Self.rejection(other)
-                        }
-                    }
-                    switch try await client.mailTrashThreads(body: .json(.init(threads: threads))) {
-                    case .ok(let ok): return try ok.body.json.threads
-                    case .unauthorized: throw PlimailError.unauthorized(nil)
-                    case let other: throw Self.rejection(other)
-                    }
-                }
-                // The answers come in the order of the request; a row is done when each of its mails moved.
-                for (n, row) in chunk.enumerated() where moved.indices.contains(n) {
-                    if moved[n].moved.count >= moved[n].ids.count { done.append(row.id) }
-                }
-            } catch { failure = error }
-        }
-        // Nothing done and an error: the caller shows it; otherwise it compares `done` with what it asked.
-        if done.isEmpty, let failure { throw failure }
-        return done
     }
 
     /// Moves rows to `mailbox`: those already in its account by a plain move, the others to another account,
@@ -141,12 +90,22 @@ extension PlimailClient {
     }
 }
 
+/// A mail of a conversation and the IMAP path of the folder it sits in.
+public struct ConversationMail: Sendable, Hashable {
+    public var message: MessageSummary
+    public var folder: String
+
+    public init(message: MessageSummary, folder: String) {
+        self.message = message
+        self.folder = folder
+    }
+}
+
 extension MessageSummary {
     init(_ row: Components.Schemas.ThreadMessage) {
         self.init(
             id: row.id, accountId: row.accountId, subject: row.subject, fromName: row.fromName, fromEmail: row.fromEmail,
             date: row.date, snippet: row.snippet, isRead: row.isRead, isStarred: row.isStarred,
-            hasAttachments: row.hasAttachments, to: Self.addresses(row.toAddresses), threadId: row.threadId,
-            folder: row.folder)
+            hasAttachments: row.hasAttachments, to: Self.addresses(row.toAddresses))
     }
 }

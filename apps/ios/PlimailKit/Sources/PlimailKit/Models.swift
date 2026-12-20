@@ -123,26 +123,21 @@ public struct MessageSummary: Sendable, Hashable, Codable, Identifiable {
     public var to: [MailAddress]?
     /// The ids of its labels; nil in a list this phone kept before labels existed.
     public var labels: [String]?
-    /// The conversation the message belongs to, and how many mails it holds (a list read with `threaded`).
-    public var threadId: String?
-    public var messageCount: Int?
-    /// The IMAP path of the folder the row was read in; known for conversation rows, which archive by it.
-    public var folder: String?
+    /// The conversation the row belongs to, from a list read with `conversations=true`; nil for a mail on its own and
+    /// from a server that does not say.
+    public var conversation: ConversationInfo?
     /// Replied, replied to all, forwarded; nil from a server that does not say (or a row kept before it did).
     public var replyMarks: ReplyMarks?
 
     public init(
         id: String, accountId: String, subject: String?, fromName: String?, fromEmail: String?, date: Date?,
         snippet: String?, isRead: Bool, isStarred: Bool = false, hasAttachments: Bool = false, to: [MailAddress]? = nil,
-        labels: [String]? = nil, threadId: String? = nil, messageCount: Int? = nil, folder: String? = nil,
-        replyMarks: ReplyMarks? = nil
+        labels: [String]? = nil, conversation: ConversationInfo? = nil, replyMarks: ReplyMarks? = nil
     ) {
         self.replyMarks = replyMarks
         self.to = to
         self.labels = labels
-        self.threadId = threadId
-        self.messageCount = messageCount
-        self.folder = folder
+        self.conversation = conversation
         self.id = id
         self.accountId = accountId
         self.subject = subject
@@ -156,20 +151,6 @@ public struct MessageSummary: Sendable, Hashable, Codable, Identifiable {
     }
 
     public var sender: String { fromName?.nilIfEmpty ?? fromEmail ?? "" }
-
-    /// A row that stands for several mails of one conversation: archiving or deleting it takes them all.
-    public var isConversation: Bool { threadId != nil && folder != nil && (messageCount ?? 1) > 1 }
-
-    /// The row as a lone mail, whatever it was read as: no conversation, so that an archive, a delete or a move
-    /// through it takes this message by its id and nothing else. A list kept while the user grouped by
-    /// conversation, shown after they turned it off, goes through this.
-    public var flattened: MessageSummary {
-        var row = self
-        row.threadId = nil
-        row.messageCount = nil
-        row.folder = nil
-        return row
-    }
 
     /// Who a list row names when the mail is the user's own: the recipients other than the user, or nil when the row
     /// names its sender. Mail from one of the user's addresses counts, and so does every row of a Sent or Drafts

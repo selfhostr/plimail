@@ -161,8 +161,9 @@ public struct WorkingHours: Sendable, Hashable {
 public struct MailPreferences: Sendable, Hashable {
     /// The clock of every time shown (`timeFormat`): the phone's, 24 or 12 hours.
     public var timeFormat: TimeFormat
-    /// One row per conversation (`groupByConversation`); off, and absent from an old server: one row per mail.
-    public var groupByConversation: Bool
+    /// « Garder les conversations ensemble » (`keepConversationsTogether`): a frame per conversation in the list, a row
+    /// per mail. Absent reads as on; a server that does not know it sends no conversations, and the list stays flat.
+    public var keepConversationsTogether: Bool
     public var workingHours: WorkingHours
     /// The reminder every event gets (`eventReminderMinutes`), in minutes before its start; 0 off.
     public var eventReminderMinutes: Int
@@ -178,12 +179,12 @@ public struct MailPreferences: Sendable, Hashable {
     }
 
     public init(
-        timeFormat: TimeFormat = .auto, groupByConversation: Bool = false, workingHours: WorkingHours = .standard,
+        timeFormat: TimeFormat = .auto, keepConversationsTogether: Bool = true, workingHours: WorkingHours = .standard,
         eventReminderMinutes: Int = MailPreferences.defaultEventReminderMinutes
     ) {
         self.eventReminderMinutes = eventReminderMinutes
         self.timeFormat = timeFormat
-        self.groupByConversation = groupByConversation
+        self.keepConversationsTogether = keepConversationsTogether
         self.workingHours = workingHours
     }
 }
@@ -276,7 +277,7 @@ extension PlimailClient {
                 let preferences = try ok.body.json
                 return MailPreferences(
                     timeFormat: TimeFormat(preference: preferences.timeFormat?.rawValue),
-                    groupByConversation: preferences.groupByConversation ?? false,
+                    keepConversationsTogether: preferences.keepConversationsTogether ?? true,
                     workingHours: preferences.workingHours.map {
                         WorkingHours(start: Int($0.start), end: Int($0.end))
                     } ?? .standard,
@@ -296,8 +297,8 @@ extension PlimailClient {
         try await patchPreferences(["timeFormat": format.rawValue])
     }
 
-    public func setGroupByConversation(_ grouped: Bool) async throws {
-        try await patchPreferences(["groupByConversation": grouped])
+    public func setKeepConversationsTogether(_ together: Bool) async throws {
+        try await patchPreferences(["keepConversationsTogether": together])
     }
 
     /// Written as one block, as the server takes it.

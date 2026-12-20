@@ -174,7 +174,7 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
         case "GET /api/auth/preferences":
             return try reply(
                 200, [
-                    "autoLockMinutes": "1", "theme": "dark", "timeFormat": "12", "groupByConversation": true,
+                    "autoLockMinutes": "1", "theme": "dark", "timeFormat": "12", "keepConversationsTogether": false,
                     "workingHours": ["start": 9, "end": 17], "eventReminderMinutes": 15,
                 ])
         case "PATCH /api/auth/preferences":
@@ -239,22 +239,20 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
             let all = lists[key]?["messages"] as? [Any] ?? []
             let start = min(all.count, Int(query["cursor"] ?? "") ?? 0)
             let end = min(all.count, start + (Int(query["limit"] ?? "") ?? 50))
-            if query["threaded"] == "true" {
-                // One row per mail, each its own thread, the first one standing for a conversation of three.
+            if query["conversations"] == "true" {
+                // The first two mails are one conversation of three (the third, the user's reply, is not in this
+                // folder); every other mail stands alone.
                 let rows = all[start..<end].enumerated().map { n, row -> [String: Any] in
                     var row = row as? [String: Any] ?? [:]
-                    row["thread_id"] = "thread-\(row["id"] as? String ?? "")"
-                    row["reply_from_name"] = NSNull()
-                    row["reply_from_email"] = NSNull()
-                    row["reply_subject"] = NSNull()
-                    row["has_contact_photo"] = false
-                    row["message_count"] = start + n == 0 ? 3 : 1
-                    row["unread_count"] = 0
-                    row["others_starred"] = false
+                    if start + n < 2 {
+                        row["conversation"] = [
+                            "thread_id": "thread-of-three", "count": 3, "subject": "Dîner", "role": "folder", "more": false,
+                        ]
+                    }
                     return row
                 }
                 return try reply(200, [
-                    "messages": rows, "total": all.count, "threaded": true,
+                    "messages": rows, "total": all.count, "groups": rows.count - 1,
                     "nextCursor": end < all.count ? String(end) as Any : NSNull(),
                 ])
             }

@@ -39,18 +39,26 @@ private func query(_ transport: FixtureTransport) -> [URLQueryItem] {
         #expect(second.nextCursor == nil)
     }
 
-    /// The list is flat unless the user groups by conversation: a flat page has no conversation row, a threaded one
-    /// keeps its thread and its count (and so archives as a conversation).
-    @Test func aFlatPageHasNoConversationAndAThreadedOneKeepsIt() async throws {
+    /// The list is flat unless conversations are asked for: a flat page has no conversation, one read with
+    /// `conversations=true` keeps what the server says of each row.
+    @Test func aFlatPageHasNoConversationAndAConversationPageKeepsIt() async throws {
         let (client, transport) = try await signedIn()
         let flat = try await client.messagePage(accountId: personnel, mailboxPath: "INBOX", limit: 4)
-        #expect(!(query(transport).contains { $0.name == "threaded" }))
-        #expect(flat.messages.allSatisfy { !$0.isConversation && $0.threadId == nil && $0.messageCount == nil })
-        let grouped = try await client.messagePage(accountId: personnel, mailboxPath: "INBOX", limit: 4, threaded: true)
-        #expect(query(transport).contains(URLQueryItem(name: "threaded", value: "true")))
-        #expect(grouped.messages.first?.messageCount == 3)
-        #expect(grouped.messages.first?.isConversation == true)
-        #expect(grouped.messages.first?.flattened.isConversation == false)
+        #expect(!(query(transport).contains { $0.name == "conversations" }))
+        #expect(flat.messages.allSatisfy { $0.conversation == nil })
+        let together = try await client.messagePage(accountId: personnel, mailboxPath: "INBOX", limit: 4, conversations: true)
+        #expect(query(transport).contains(URLQueryItem(name: "conversations", value: "true")))
+        #expect(together.messages.first?.conversation?.count == 3)
+        #expect(together.messages.first?.conversation?.role == .folder)
+        #expect(together.messages.first?.conversation?.threadId == "thread-of-three")
+        #expect(together.messages.last?.conversation == nil)
+    }
+
+    /// A label's list stays flat whatever the preference says.
+    @Test func aLabelListIsNeverAskedForConversations() async throws {
+        let (client, transport) = try await signedIn()
+        _ = try? await client.messagePage(accountId: "", mailboxPath: MessageFeed.Source.label("l1").path, limit: 4, conversations: true)
+        #expect(!(query(transport).contains { $0.name == "conversations" }))
     }
 
     @Test func oneSourceShowsWhatItLoaded() {

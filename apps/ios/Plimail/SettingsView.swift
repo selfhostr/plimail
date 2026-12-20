@@ -171,7 +171,9 @@ struct SettingsView: View {
         .padding(.bottom, 24)
     }
 
-    /// « Regrouper les mails par conversation »: off by default (one mail per row), kept in the account.
+    /// « Garder les conversations ensemble »: on by default (a frame per conversation, one row per mail), kept in the
+    /// account and shared with the web. Off, one mail per row. Not tappable before the preferences are read: the
+    /// toggle would show the default, not what the account says.
     private var groupingRow: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
@@ -181,14 +183,17 @@ struct SettingsView: View {
                     .foregroundStyle(Color.ink2)
                     .frame(width: 20)
                     .accessibilityHidden(true)
-                Text("Regrouper les mails par conversation").plimailFont(15).foregroundStyle(Color.ink)
+                Text("Garder les conversations ensemble").plimailFont(15).foregroundStyle(Color.ink)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
-                Toggle("Regrouper les mails par conversation", isOn: groupBinding)
+                Toggle("Garder les conversations ensemble", isOn: groupBinding)
                     .labelsHidden()
                     .tint(Color.info)
-                    .accessibilityIdentifier("groupByConversationToggle")
+                    .disabled(!store.preferencesLoaded)
+                    .accessibilityIdentifier("keepConversationsToggle")
             }
             .padding(.horizontal, 14)
+            .padding(.vertical, 6)
             .frame(minHeight: 48)
             .overlay(alignment: .bottom) { RowDivider() }
             if let groupingFailure { ErrorText(message: groupingFailure).padding(.horizontal, 14).padding(.vertical, 6) }
@@ -197,11 +202,11 @@ struct SettingsView: View {
 
     private var groupBinding: Binding<Bool> {
         Binding(
-            get: { store.preferences.groupByConversation },
+            get: { store.preferences.keepConversationsTogether },
             set: { grouped in
                 Task {
                     do {
-                        try await store.setGroupByConversation(grouped)
+                        try await store.setKeepConversationsTogether(grouped)
                         groupingFailure = nil
                     } catch {
                         groupingFailure = model.failure(error)

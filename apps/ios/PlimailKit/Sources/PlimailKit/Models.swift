@@ -152,6 +152,14 @@ public struct MessageSummary: Sendable, Hashable, Codable, Identifiable {
 
     public var sender: String { fromName?.nilIfEmpty ?? fromEmail ?? "" }
 
+    /// The mail as a row on its own, whatever conversation it was read in: a list kept while conversations were kept
+    /// together, shown after the user turned that off, goes through this.
+    public var standalone: MessageSummary {
+        var row = self
+        row.conversation = nil
+        return row
+    }
+
     /// Who a list row names when the mail is the user's own: the recipients other than the user, or nil when the row
     /// names its sender. Mail from one of the user's addresses counts, and so does every row of a Sent or Drafts
     /// box (`inSentBox`), whatever address it was written from (an alias the app does not know). Mail sent only to

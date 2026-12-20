@@ -369,6 +369,34 @@ function load() {
     });
   });
   inbox.total += conversation.length;
+  // The rest of that conversation, in other folders: an earlier mail already archived (Archives) and the user's own
+  // reply (Envoyés, shown in the list as context and in the reader). `conversations=true` lists them with the three.
+  const personal = '3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11';
+  const elsewhere = [
+    ['c1a20010-3b4c-4d5e-9f6a-7b8c9d0e1f2a', 'Archive', 'Budget du projet Lac', 'Élise Rey', 'elise@example.net', '2026-11-30T16:00:00.000Z', 'Premier jet du budget, à compléter.'],
+    ['c1a20014-3b4c-4d5e-9f6a-7b8c9d0e1f2a', 'Sent', 'Re: Budget du projet Lac', 'Alex Martin', 'alex@example.org', '2026-12-01T17:30:00.000Z', 'Je regarde les déplacements et je vous réponds.'],
+  ];
+  for (const [id, folder, subject, name, email, date, snippet] of elsewhere) {
+    const list = (messages[`${personal}/${folder}`] ??= { messages: [], total: 0 });
+    list.messages.push({
+      ...inbox.messages[0],
+      id,
+      uid: String(1400 + list.messages.length),
+      folder,
+      message_id: `<lac-${folder}@example.net>`,
+      subject,
+      from_name: name,
+      from_email: email,
+      to_addresses: [{ name: folder === 'Sent' ? 'Élise Rey' : 'Alex Martin', email: folder === 'Sent' ? 'elise@example.net' : 'alex@example.org' }],
+      date: new Date(Date.parse(date) + shift).toISOString(),
+      snippet,
+      is_read: true,
+      is_answered: false,
+      is_replied_all: false,
+      _thread: 'lac-thread',
+    });
+    list.total += 1;
+  }
   bodies = fixture('bodies');
   prefs = { autoLockMinutes: '1', theme: 'dark', groupByConversation: false, workingHours: { start: 8, end: 18 } };
   pushDevices = [];
@@ -463,6 +491,91 @@ function threaded(list, params) {
   }
   const { messages: shown, nextCursor } = page({ messages: rows }, params);
   return { messages: shown, total: rows.length, nextCursor, threaded: true };
+}
+// The list read as `conversations=true`: whole conversations as consecutive rows, newest mail first, a page being
+// `limit` conversations. The user's own replies of the thread in the account's Sent folder come with them as
+// `role: 'sent'`, every row says how many mails the conversation holds in every folder.
+function conversations(key, params) {
+  const [accountId] = key.split('/');
+  const list = messages[key];
+  const groups = new Map();
+  for (const m of list?.messages ?? []) {
+    const k = threadKey(m);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(m);
+  }
+  const sent = messages[`${accountId}/Sent`]?.messages ?? [];
+  const everywhere = Object.values(messages).flatMap((l) => l.messages);
+  const date = (m) => Date.parse(m.date);
+  const units = [...groups.entries()].map(([k, mails]) => {
+    const own = key.endsWith('/INBOX') ? sent.filter((m) => m._thread === k) : [];
+    const rows = [
+      ...mails.map((m) => [m, 'folder']),
+      ...own.map((m) => [m, 'sent']),
+    ].sort((a, b) => date(b[0]) - date(a[0]));
+    const opener = everywhere.filter((m) => threadKey(m) === k).reduce((a, b) => (date(b) < date(a) ? b : a));
+    const count = everywhere.filter((m) => threadKey(m) === k && m.account_id === accountId).length;
+    return {
+      newest: Math.max(...mails.map(date)),
+      rows: rows.map(([m, role]) => ({
+        ...wire(m),
+        conversation: { thread_id: k, count, subject: opener.subject, role, more: false },
+      })),
+    };
+  });
+  units.sort((a, b) => b.newest - a.newest);
+  const start = Number(params.get('cursor') ?? 0) || 0;
+  const limit = Number(params.get('limit') ?? 50) || 50;
+  const end = Math.min(units.length, start + limit);
+  const shown = units.slice(start, end);
+  return {
+    messages: shown.flatMap((u) => u.rows),
+    total: units.length,
+    groups: shown.length,
+    nextCursor: end < units.length ? String(end) : null,
+  };
+}
+// A conversation of nine mails for the long frame: the user's reply among them, two older ones unread.
+function addLongConversation() {
+  const personal = '3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11';
+  const inbox = messages[`${personal}/INBOX`];
+  const sentList = (messages[`${personal}/Sent`] ??= { messages: [], total: 0 });
+  const people = [
+    ['Inès Moreau', 'ines@example.net'], ['Alex Martin', 'alex@example.org'], ['Paul Girard', 'paul@example.net'],
+    ['Inès Moreau', 'ines@example.net'], ['Paul Girard', 'paul@example.net'], ['Lucie Bernard', 'lucie@example.net'],
+    ['Inès Moreau', 'ines@example.net'], ['Paul Girard', 'paul@example.net'], ['Inès Moreau', 'ines@example.net'],
+  ];
+  const snippets = [
+    'Les billets sont pris, je vous envoie les horaires ce soir.', 'Je réserve la voiture pour le samedi.',
+    'Pour l’hôtel, on reste sur le quartier de l’Alfama ?', 'Le vol de retour part à 19 h 40, ça vous va ?',
+    'Je peux m’occuper du restaurant du premier soir.', 'Quelqu’un a le numéro de la propriétaire ?',
+    'Voici les dates possibles : du 12 au 16 mars.', 'Je suis partant, tant que ce n’est pas la semaine du 20.',
+    'Et si on partait à Lisbonne en mars ?',
+  ];
+  const base = Date.now() - 3600_000;
+  people.forEach(([name, email], n) => {
+    const own = email === 'alex@example.org';
+    const mail = {
+      ...inbox.messages[0],
+      id: `d1a2000${n + 1}-3b4c-4d5e-9f6a-7b8c9d0e1f2a`,
+      uid: String(1500 + n),
+      folder: own ? 'Sent' : 'INBOX',
+      message_id: `<lisbon${n}@example.net>`,
+      subject: n === 8 ? 'Séjour à Lisbonne en mars' : 'Re: Séjour à Lisbonne en mars',
+      from_name: name,
+      from_email: email,
+      to_addresses: own ? [{ name: 'Inès Moreau', email: 'ines@example.net' }] : [{ name: 'Alex Martin', email: 'alex@example.org' }],
+      date: new Date(base - n * 1800_000).toISOString(),
+      snippet: snippets[n],
+      is_read: !(n === 6 || n === 7),
+      is_answered: false,
+      is_replied_all: false,
+      _thread: 'lisbon-thread',
+    };
+    (own ? sentList : inbox).messages.push(mail);
+    (own ? sentList : inbox).total += 1;
+  });
+  inbox.messages.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
 }
 // What the actions take out of the lists (archive, move, delete): only the ids they name, so that a test sees
 // whether the app touched one mail or the whole conversation.
@@ -647,7 +760,27 @@ const mockServer = createServer(async (req, res) => {
   // inbox and the preferences.
   if (route === 'GET /__mock/state') {
     const inbox = messages['3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11/INBOX'].messages.map((m) => m.id);
-    return send(res, 200, { inbox, prefs, pushDevices });
+    const sent = (messages['3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11/Sent']?.messages ?? []).map((m) => m.id);
+    return send(res, 200, { inbox, sent, prefs, pushDevices });
+  }
+  // The conversations of the first account's inbox, for the captures and the tests: `?recent=1` dates the
+  // « Budget du projet Lac » conversation today (it is a few days old otherwise, far down the list), `?long=1` adds a
+  // conversation of nine mails, `?together=0|1` writes the preference as the web would.
+  if (route === 'GET /__mock/mail') {
+    const personal = '3f6c2a1e-8b4d-4c2a-9e71-5d0b6a7c8e11';
+    if (url.searchParams.get('recent') === '1') {
+      const now = Date.now();
+      const hours = { 'c1a20013': 5, 'c1a20014': 6, 'c1a20012': 7, 'c1a20011': 9, 'c1a20010': 30 };
+      for (const m of Object.values(messages).flatMap((l) => l.messages)) {
+        const h = hours[m.id.slice(0, 8)];
+        if (h !== undefined) m.date = new Date(now - h * 3600_000).toISOString();
+      }
+    }
+    if (url.searchParams.get('long') === '1') addLongConversation();
+    const together = url.searchParams.get('together');
+    if (together !== null) prefs.keepConversationsTogether = together === '1';
+    messages[`${personal}/INBOX`].messages.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+    return send(res, 200, { ok: true });
   }
   if (offline) return req.socket.destroy();
   if (req.method !== 'GET' && !req.headers['x-requested-with']) {
@@ -743,6 +876,9 @@ const mockServer = createServer(async (req, res) => {
     if (patch.groupByConversation !== undefined && typeof patch.groupByConversation !== 'boolean') {
       return send(res, 400, { error: 'groupByConversation must be a boolean' });
     }
+    if (patch.keepConversationsTogether !== undefined && typeof patch.keepConversationsTogether !== 'boolean') {
+      return send(res, 400, { error: 'keepConversationsTogether must be a boolean' });
+    }
     const reminder = patch.eventReminderMinutes;
     if (reminder !== undefined && ![0, 5, 10, 15, 30, 60, 120, 1440].includes(reminder)) {
       return send(res, 400, { error: 'eventReminderMinutes: one of 0, 5, 10, 15, 30, 60, 120, 1440' });
@@ -816,6 +952,7 @@ const mockServer = createServer(async (req, res) => {
   if (route === 'GET /api/mail/messages') {
     const key = `${url.searchParams.get('accountId')}/${url.searchParams.get('folder')}`;
     if (url.searchParams.get('threaded') === 'true') return send(res, 200, threaded(messages[key], url.searchParams));
+    if (url.searchParams.get('conversations') === 'true') return send(res, 200, conversations(key, url.searchParams));
     const flat = page(messages[key], url.searchParams);
     return send(res, 200, { ...flat, messages: flat.messages.map(wire) });
   }

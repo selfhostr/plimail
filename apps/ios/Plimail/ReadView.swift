@@ -11,20 +11,18 @@ struct ReadView: View {
     @Environment(MailStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.timeFormat) private var timeFormat
-    let neighbours: [MessageSummary]
     let scope: MailScope
     // Main-actor callbacks: the "Annuler" of a toast may call them after this screen is gone.
     let onRead: @MainActor (String, Bool) -> Void
     let onStar: @MainActor (String, Bool) -> Void
     let onRemove: @MainActor (MessageSummary, Removal) -> Void
+    /// The mail open (expanded): the actions of the bar are this mail's, by its id.
     @State private var current: MessageSummary
-    /// The row of the list the reader was opened on or stepped to: `current` may be another mail of its conversation.
-    @State private var row: MessageSummary
-    /// The mails of the conversation, newest first; empty for a single mail.
-    @State private var thread: [MessageSummary] = []
-    /// One mail per row: the other mails of the open mail's conversation, folded under it. They are only shown;
-    /// no action reaches them.
-    @State private var siblings: [MessageSummary] = []
+    /// The mails of the open mail's conversation, in the list's order (newest first), the open one among them; empty
+    /// for a mail alone. Each can be opened in place by a tap.
+    @State private var mails: [ReaderMail]
+    /// The folders of the account's mailboxes, to name where a mail of the conversation sits.
+    @State private var mailboxes: [Mailbox] = []
     @State private var detail: MessageDetail?
     @State private var content: MessageBody?
     @State private var bodyHeight: CGFloat = 1
@@ -48,13 +46,13 @@ struct ReadView: View {
     @State private var aiReply: String?
 
     init(
-        summary: MessageSummary, neighbours: [MessageSummary], scope: MailScope,
+        summary: MessageSummary, conversation: [MessageSummary], scope: MailScope,
         onRead: @escaping @MainActor (String, Bool) -> Void, onStar: @escaping @MainActor (String, Bool) -> Void,
         onRemove: @escaping @MainActor (MessageSummary, Removal) -> Void
     ) {
         _current = State(initialValue: summary)
-        _row = State(initialValue: summary)
-        self.neighbours = neighbours
+        // The mails the list shows of the conversation, at once; the server completes them.
+        _mails = State(initialValue: conversation.count > 1 ? conversation.map { ReaderMail(summary: $0, folder: nil) } : [])
         self.scope = scope
         self.onRead = onRead
         self.onStar = onStar
@@ -64,48 +62,25 @@ struct ReadView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    participants
-                    Text(subject)
-                        .plimailFont(20, weight: .semibold)
-                        .lineSpacing(3)
-                        .foregroundStyle(Color.ink)
-                        .textSelection(.enabled)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("readSubject")
-                    if grouped, thread.count > 1 {
-                        ThreadStrip(messages: thread, selected: current.id, ownAddresses: store.ownAddresses) { current = $0 }
-                    }
-                    LabelChips(labels: store.labels(of: detail?.labels ?? current.labels))
-                    signalsLine
-                    // An encrypted message's parts on the server are its ciphertext: the decrypted files show instead.
-                    if pgp?.isEncrypted != true, let attachments = content?.attachments, !attachments.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(attachments) { attachment in
-                                AttachmentRow(
-                                    attachment: attachment, downloading: downloading == attachment.part,
-                                    action: { Task { await open(attachment) } },
-                                    share: { Task { await share(attachment) } })
-                            }
-                        }
-                    }
-                    if let pgp {
-                        PGPBanner(reader: pgp) {
-                            let client = store.client
-                            Task { await pgp.decrypt(client: client, interactive: true) }
-                        }
-                    }
-                    if content?.remoteImagesBlocked == true { imagesBanner }
-                    bodyArea
-                    if !grouped, !siblings.isEmpty {
-                        FoldedThread(messages: siblings, ownAddresses: store.ownAddresses)
+                    if mails.count > 1 {
+                        conversationView
+                    } else {
+                        participants
+                        subjectText
+                        mailContent
                     }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 24)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            // The open mail comes into view when another is opened in place or its conversation has loaded.
+            .onChange(of: current.id) { _, id in withAnimation { proxy.scrollTo(id, anchor: .top) } }
+            .onChange(of: mails.count) { if mails.count > 1 { proxy.scrollTo(current.id, anchor: .top) } }
             }
         }
         .background(Color.canvas.ignoresSafeArea())
@@ -116,15 +91,15 @@ struct ReadView: View {
         .background(PopGestureEnabler())
         .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
         .task(id: current.id) { await load() }
-        .task(id: ThreadKey(row: current.threadId, detail: detail?.threadId, grouped: grouped)) { await loadThread() }
+        .task(id: ConversationKey(thread: current.conversation?.threadId ?? detail?.threadId)) { await loadConversation() }
+        .task { mailboxes = (try? await store.mailboxes(accountId: current.accountId)) ?? [] }
         .onDisappear { pgpTask?.cancel() }
         // A reply or a forward that left (here or on another device), a read or a star: the headers follow.
         .onChange(of: store.flagsRevision) {
             for change in store.liveFlags {
                 if detail?.id == change.id { detail?.apply(change) }
                 if current.id == change.id { current.apply(change) }
-                if row.id == change.id { row.apply(change) }
-                if let index = thread.firstIndex(where: { $0.id == change.id }) { thread[index].apply(change) }
+                if let index = mails.firstIndex(where: { $0.id == change.id }) { mails[index].summary.apply(change) }
             }
         }
         // The reader closes once the sheet is gone: popping it while the sheet still animates out can be ignored.
@@ -182,6 +157,116 @@ struct ReadView: View {
         .sheet(isPresented: unlocking) {
             if let pgp { PGPUnlockSheet(reader: pgp, client: store.client) }
         }
+    }
+
+    private var subjectText: some View {
+        Text(subject)
+            .plimailFont(20, weight: .semibold)
+            .lineSpacing(3)
+            .foregroundStyle(Color.ink)
+            .textSelection(.enabled)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("readSubject")
+    }
+
+    /// What the open mail shows under its sender: labels, what the server knows of it, attachments, OpenPGP, the
+    /// banner of the hidden images, the body.
+    @ViewBuilder private var mailContent: some View {
+        LabelChips(labels: store.labels(of: detail?.labels ?? current.labels))
+        signalsLine
+        // An encrypted message's parts on the server are its ciphertext: the decrypted files show instead.
+        if pgp?.isEncrypted != true, let attachments = content?.attachments, !attachments.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(attachments) { attachment in
+                    AttachmentRow(
+                        attachment: attachment, downloading: downloading == attachment.part,
+                        action: { Task { await open(attachment) } },
+                        share: { Task { await share(attachment) } })
+                }
+            }
+        }
+        if let pgp {
+            PGPBanner(reader: pgp) {
+                let client = store.client
+                Task { await pgp.decrypt(client: client, interactive: true) }
+            }
+        }
+        if content?.remoteImagesBlocked == true { imagesBanner }
+        bodyArea
+    }
+
+    /// The conversation: its subject, how many mails, then every mail in the list's order, the open one expanded in
+    /// place and the others as one line each.
+    @ViewBuilder private var conversationView: some View {
+        // The opener's subject (the oldest mail), as the list's frame says it.
+        let opener = mails.last?.summary.subject?.trimmingCharacters(in: .whitespaces)
+        Text(opener?.isEmpty == false ? opener! : subject)
+            .plimailFont(20, weight: .semibold)
+            .lineSpacing(3)
+            .foregroundStyle(Color.ink)
+            .textSelection(.enabled)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("readSubject")
+        Text(String(localized: "Conversation de \(mails.count) mails"))
+            .plimailFont(13)
+            .foregroundStyle(Color.ink2)
+            .accessibilityIdentifier("conversationOf")
+        ForEach(mails) { mail in
+            if mail.id == current.id {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let place = placeLabel(mail) {
+                        FolderTag(text: place)
+                    }
+                    participants
+                    mailContent
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.lineStrong, lineWidth: 1))
+                .id(mail.id)
+                .accessibilityIdentifier("openMail")
+            } else {
+                ReaderMailRow(
+                    mail: mail.summary, place: placeLabel(mail), ownSent: isOwnSent(mail), ownAddresses: store.ownAddresses
+                ) { current = mail.summary }
+                .id(mail.id)
+            }
+        }
+    }
+
+    /// Where a mail sits when it is not in the folder the list shows: « Archives », « Envoyés ». Nil in the list's folder.
+    private func placeLabel(_ mail: ReaderMail) -> String? {
+        if mail.summary.isContext { return String(localized: "Envoyés") }
+        guard let folder = mail.folder, folder != listPath else { return nil }
+        return mailboxes.first { $0.accountId == mail.summary.accountId && $0.path == folder }?.title
+            ?? folder.split(whereSeparator: { "/.".contains($0) }).last.map(String.init) ?? folder
+    }
+
+    /// The folder the list was reading when the mail was opened.
+    private var listPath: String {
+        if case .mailbox(let mailbox) = scope { return mailbox.path }
+        return "INBOX"
+    }
+
+    /// The user's own reply, in a Sent folder: shown with the conversation, never moved or deleted from here.
+    private func isOwnSent(_ mail: ReaderMail) -> Bool {
+        if mail.summary.isContext { return true }
+        guard let folder = mail.folder else { return false }
+        return mailboxes.first { $0.accountId == mail.summary.accountId && $0.path == folder }?.role == .sent
+    }
+
+    /// The open mail is already in the account's Archives: archiving it again would do nothing.
+    private var currentIsArchived: Bool {
+        guard let detail else { return false }
+        return mailboxes.first { $0.accountId == detail.accountId && $0.path == detail.folder }?.role == .archive
+    }
+
+    /// The open mail is the user's own sent reply: its Archiver, Supprimer, Déplacer and Indésirable stay off.
+    private var currentIsOwnSent: Bool {
+        mails.first { $0.id == current.id }.map(isOwnSent) ?? false
+            || detail.map { detail in
+                mailboxes.first { $0.accountId == detail.accountId && $0.path == detail.folder }?.role == .sent
+            } ?? false
     }
 
     /// The prompt for a key's passphrase is open while the reader asks for one; closing it cancels.
@@ -427,7 +512,7 @@ struct ReadView: View {
         more.append(
             MenuAction(
                 title: inJunk ? String(localized: "Pas indésirable") : String(localized: "Indésirable"),
-                symbol: inJunk ? "tray.and.arrow.down" : "xmark.bin", identifier: "junkButton"
+                symbol: inJunk ? "tray.and.arrow.down" : "xmark.bin", enabled: !currentIsOwnSent, identifier: "junkButton"
             ) { remove(inJunk ? .notSpam : .spam) })
         if detail?.listUnsubscribe?.isEmpty == false {
             let done = detail?.unsubscribed == true
@@ -443,12 +528,15 @@ struct ReadView: View {
     private var actionBar: some View {
         HStack(spacing: 0) {
             ActionButton(symbol: "archivebox", title: String(localized: "Archiver")) { remove(.archive) }
+                .disabled(currentIsOwnSent || currentIsArchived)
                 .accessibilityIdentifier("archiveButton")
             ActionButton(symbol: "trash", title: String(localized: "Supprimer")) {
                 if !scope.deletesPermanently { remove(.trash) } else if store.requireOnline() { confirmingDelete = true }
             }
+            .disabled(currentIsOwnSent)
             .accessibilityIdentifier("deleteButton")
             ActionButton(symbol: "folder", title: String(localized: "Déplacer")) { if store.requireOnline() { moving = true } }
+                .disabled(currentIsOwnSent)
                 .accessibilityIdentifier("moveButton")
             // One "Répondre" that offers the three answers, as Apple Mail does.
             ThemedMenu(actions: {
@@ -481,33 +569,26 @@ struct ReadView: View {
 
     // MARK: Actions
 
-    /// What the conversation view follows: a row's own thread (grouped), or the one the open mail names.
-    private struct ThreadKey: Equatable {
-        let row: String?
-        let detail: String?
-        let grouped: Bool
+    /// What the conversation view follows: the thread the open mail names.
+    private struct ConversationKey: Equatable {
+        let thread: String?
     }
 
-    private var grouped: Bool { store.preferences.groupByConversation }
-
-    /// The conversation's mails, for a row that holds several; a failure leaves the single mail. One mail per row:
-    /// the other mails of the conversation, which the open mail names once it is read.
-    private func loadThread() async {
-        thread = []
-        siblings = []
-        guard store.sample == nil else { return }
-        if grouped {
-            guard let id = current.threadId, (row.messageCount ?? 0) > 1 else { return }
-            let found = try? await store.client.thread(id: id, unified: scope == .all)
-            guard !Task.isCancelled, current.threadId == id, let found else { return }
-            thread = found
-        } else {
-            guard let id = detail?.threadId else { return }
-            let opened = current.id
-            let found = try? await store.client.thread(id: id, unified: scope == .all)
-            guard !Task.isCancelled, current.id == opened, detail?.threadId == id, let found else { return }
-            siblings = found.filter { $0.id != opened }
-        }
+    /// The conversation's mails, from every folder: those the list showed keep their row, the others (in Archives,
+    /// Envoyés, or behind « Voir les N autres ») join in date order, each with its folder. A failure leaves what the
+    /// list gave, or the mail alone.
+    private func loadConversation() async {
+        guard store.sample == nil, let id = current.conversation?.threadId ?? detail?.threadId else { return }
+        let opened = current.id
+        guard let found = try? await store.client.conversation(id: id, unified: scope == .all), !Task.isCancelled else { return }
+        // In one account's list the conversation is that account's; the unified inbox spans them.
+        let account = current.accountId
+        let mine = found.filter { scope == .all || $0.message.accountId == account }
+        guard mine.count > 1, mine.contains(where: { $0.message.id == opened }) else { return }
+        let known = Dictionary(mails.map { ($0.id, $0.summary) }, uniquingKeysWith: { first, _ in first })
+        mails = mine.map { ReaderMail(summary: known[$0.message.id] ?? $0.message, folder: $0.folder) }
+        // The summaries the list gave carry their conversation and role; the others are the user's own sent mail by
+        // the folder they sit in (`isOwnSent`).
     }
 
     private func load() async {
@@ -554,6 +635,7 @@ struct ReadView: View {
             if !loadedDetail.isRead {
                 try await client.setRead(messageId: id, true)
                 detail?.isRead = true
+                if let index = mails.firstIndex(where: { $0.id == id }) { mails[index].summary.isRead = true }
                 onRead(id, true)
                 await PushCenter.shared.refreshBadge(client: client)
             }
@@ -712,9 +794,8 @@ struct ReadView: View {
 
     private func remove(_ removal: Removal) {
         guard store.requireOnline() else { return }
-        // Grouped, archiving or deleting acts on the whole conversation: through its row, not the mail shown.
-        // One mail per row, it acts on the open mail alone, by its id.
-        onRemove(grouped && (removal == .archive || removal == .trash) ? row : current.flattened, removal)
+        // The open mail alone, by its id: never its conversation, never another mail of it.
+        onRemove(current, removal)
         dismiss()
     }
 
@@ -1021,7 +1102,7 @@ struct MoveSheet: View {
 #Preview("Lecture") {
     NavigationStack {
         ReadView(
-            summary: SampleData.preview.messages[0], neighbours: SampleData.preview.messages, scope: .all,
+            summary: SampleData.preview.messages[0], conversation: [], scope: .all,
             onRead: { _, _ in }, onStar: { _, _ in }, onRemove: { _, _ in })
     }
     .previewEnvironment()

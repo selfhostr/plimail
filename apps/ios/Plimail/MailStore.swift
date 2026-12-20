@@ -42,6 +42,9 @@ final class MailStore {
     /// What the mail screens follow of the user's preferences (the sender's address beside the name).
     /// The clock the widgets were last given, until the server answers.
     private(set) var preferences = MailPreferences(timeFormat: TimeFormat.stored())
+    /// The server has given the preferences (or there is no server, in the previews): until then the toggles that
+    /// show them would show the defaults.
+    private(set) var preferencesLoaded = false
     var compose: ComposeRequest?
 
     func setDisplayName(_ name: String?) { user.displayName = name }
@@ -63,7 +66,10 @@ final class MailStore {
         chat = ChatStore(client: client, sample: sample != nil)
         chat.activity = activity
         cache = sample == nil ? MailCache(root: MailCache.root, serverURL: client.serverURL, userId: user.id) : nil
-        if let sample { accounts = sample.accounts }
+        if let sample {
+            accounts = sample.accounts
+            preferencesLoaded = true
+        }
     }
 
     /// What the user does with the app (in front or not, which conversation is open), told to the server over the live
@@ -108,17 +114,17 @@ final class MailStore {
         }
     }
 
-    /// Réglages › Courrier › Regrouper les mails par conversation: shown at once (the list reads it again), written
-    /// to the server, back as it was if that fails.
-    func setGroupByConversation(_ grouped: Bool) async throws {
-        let previous = preferences.groupByConversation
-        guard grouped != previous else { return }
-        preferences.groupByConversation = grouped
+    /// Réglages › Courrier › Garder les conversations ensemble: shown at once (the list reads it again), written to
+    /// the server, back as it was if that fails.
+    func setKeepConversationsTogether(_ together: Bool) async throws {
+        let previous = preferences.keepConversationsTogether
+        guard together != previous else { return }
+        preferences.keepConversationsTogether = together
         guard sample == nil else { return }
         do {
-            try await client.setGroupByConversation(grouped)
+            try await client.setKeepConversationsTogether(together)
         } catch {
-            preferences.groupByConversation = previous
+            preferences.keepConversationsTogether = previous
             throw error
         }
     }
@@ -167,6 +173,7 @@ final class MailStore {
             // Unreadable, the defaults stay: the address shown, as on the web.
             if let read = try? await client.mailPreferences() {
                 preferences = read
+                preferencesLoaded = true
                 keepForWidgets(read.timeFormat)
             }
         } catch {

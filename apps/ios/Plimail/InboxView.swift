@@ -12,6 +12,17 @@ enum MailScope: Hashable {
     /// Every message that holds the label, in every account.
     case label(MailLabel)
 
+    /// The lists that keep a conversation's mails together: a folder and the unified inbox. Search, the drafts, the
+    /// trash, the snoozed mail and a label's list stay flat, one mail per row.
+    var keepsConversations: Bool {
+        switch self {
+        case .all, .account: true
+        case .label: false
+        case .mailbox(let mailbox):
+            mailbox.role != .trash && mailbox.role != .drafts && mailbox.path.lowercased() != "snoozed"
+        }
+    }
+
     /// Where a delete is permanent: the Trash and the Drafts.
     var deletesPermanently: Bool {
         if case .mailbox(let mailbox) = self { return mailbox.role == .trash || mailbox.role == .drafts }
@@ -107,6 +118,11 @@ struct InboxView: View {
     @State private var movingSelection = false
     @State private var labellingSelection = false
     @State private var moveTarget: Mailbox?
+    /// The conversations whose « Voir les N autres » was pressed.
+    @State private var expanded: Set<String> = []
+    /// The mails the list has drawn: one stays in its frame though it is read since, so that a row never folds away
+    /// under a finger and the next swipe lands on another mail.
+    @State private var drawn: Set<String> = []
 
     /// Messages per page; the UI test passes `-pageSize 3` to read several pages from its fixtures.
     private static var pageSize: Int {
@@ -122,8 +138,8 @@ struct InboxView: View {
     private struct LoadKey: Equatable {
         let scope: MailScope
         let revision: Int
-        /// Réglages › Regrouper par conversation: the list is read again, as the other shape.
-        let grouped: Bool
+        /// Réglages › Garder les conversations ensemble: the list is read again, as the other shape.
+        let together: Bool
     }
 
     private struct SearchKey: Equatable {
@@ -186,14 +202,20 @@ struct InboxView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: MessageSummary.self) { message in
                 ReadView(
-                    summary: message, neighbours: displayed, scope: scope,
+                    summary: message,
+                    conversation: ConversationLayout.key(message).map { key in
+                        feed.messages.filter { ConversationLayout.key($0) == key }.sorted {
+                            ($0.date ?? .distantPast) > ($1.date ?? .distantPast)
+                        }
+                    } ?? [],
+                    scope: scope,
                     onRead: { id, read in setRead(id, read) },
                     onStar: { id, starred in update(id) { $0.isStarred = starred } },
                     onRemove: { message, removal in remove(message, removal) })
             }
         }
         .tint(Color.ink)
-        .task(id: LoadKey(scope: scope, revision: store.revision, grouped: grouped)) { await load() }
+        .task(id: LoadKey(scope: scope, revision: store.revision, together: together)) { await load() }
         .task(id: SearchKey(query: query, place: effectivePlace)) { await search() }
         .task(id: store.revision) { await store.loadLabels() }
         .sheet(isPresented: $labellingSelection) {
@@ -237,7 +259,13 @@ struct InboxView: View {
                 MoveSheet(accountId: first.accountId, currentPath: currentPath) { moveTarget = $0 }
             }
         }
-        .onChange(of: scope) { selection = nil }
+        .onChange(of: scope) {
+            selection = nil
+            expanded = []
+            drawn = []
+        }
+        .onChange(of: together) { expanded = [] }
+        .onChange(of: shownIds) { drawn.formUnion(shownIds) }
         .themedConfirmation(
             String(localized: "Marquer tous les messages de « \(title) » comme lus ?"), isPresented: $confirmingMarkAll,
             message: String(localized: "Cela concerne tous les messages du dossier, y compris ceux qui ne sont pas affichés.")
@@ -263,9 +291,10 @@ struct InboxView: View {
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("listTitle")
                     Spacer(minLength: 0)
-                    let everything = !displayed.isEmpty && chosen.count == displayed.count
+                    let selectable = Set(ConversationLayout.selectable(displayed).map(\.id))
+                    let everything = !selectable.isEmpty && chosen == selectable
                     Button(everything ? "Tout désélectionner" : "Tout sélectionner") {
-                        selection = everything ? [] : Set(displayed.map(\.id))
+                        selection = everything ? [] : selectable
                     }
                     .plimailFont(15)
                     .foregroundStyle(Color.info)
@@ -355,10 +384,10 @@ struct InboxView: View {
     }
 
     private var list: some View {
-        let shown = displayed
+        let shown = entries
         return List {
-            ForEach(Array(shown.enumerated()), id: \.element.id) { index, message in
-                row(message, index: index, showsPreview: true)
+            ForEach(Array(shown.enumerated()), id: \.element.id) { index, entry in
+                entryView(entry, index: index)
             }
             if results == nil, feed.hasMore {
                 // Reads the next pages while it is on screen: each page added runs the task again.
@@ -531,29 +560,60 @@ struct InboxView: View {
         if case .mailbox(let mailbox) = scope { inSentBox = mailbox.role == .sent || mailbox.role == .drafts }
         let recipients = message.listRecipients(ownAddresses: store.ownAddresses, inSentBox: inSentBox)
         let name = message.listName(ownAddresses: store.ownAddresses, inSentBox: inSentBox)
-        return MessageRow(
-            message: message, index: index, showsPreview: showsPreview, name: name, recipients: recipients,
-            chosen: chosen, client: store.client, labels: store.labels(of: message.labels),
-            onAvatarTap: { if selection == nil { selection = [message.id] } else { toggle(message.id) } }
-        )
+        return actionable(message) {
+            MessageRow(
+                message: message, index: index, showsPreview: showsPreview, name: name, recipients: recipients,
+                chosen: chosen, client: store.client, labels: store.labels(of: message.labels),
+                onAvatarTap: { if selection == nil { selection = [message.id] } else { toggle(message.id) } }
+            )
+        }
+    }
+
+    /// A mail of a frame: compact, with the gestures of a row of its own. The user's own reply is « Moi · Envoyé »,
+    /// shown for context: it opens and nothing else.
+    private func memberRow(_ message: MessageSummary, part: FramePart) -> some View {
+        let chosen = selection?.contains(message.id) == true
+        let name = message.isContext ? String(localized: "Moi") : message.listName(ownAddresses: store.ownAddresses)
+        return actionable(message) {
+            ConversationMemberRow(
+                message: message, name: name, part: part, chosen: chosen, client: store.client,
+                labels: store.labels(of: message.labels),
+                onAvatarTap: { if selection == nil { selection = [message.id] } else { toggle(message.id) } }
+            )
+            .inFrame(part)
+        }
+    }
+
+    /// What every row of the list does on a touch, for that mail only, by its id: open, select, mark, archive, delete.
+    /// A sent reply shown as context only opens.
+    private func actionable<Content: View>(_ message: MessageSummary, @ViewBuilder _ content: () -> Content) -> some View {
+        let chosen = selection?.contains(message.id) == true
+        let context = message.isContext
+        return content()
             .contentShape(Rectangle())
             .accessibilityAddTraits(chosen ? .isSelected : [])
             .overlay(alignment: .trailing) {
                 if opening == message.id { ProgressView().padding(.trailing, 16) }
             }
-            .onTapGesture { if selection != nil { toggle(message.id) } else { open(message) } }
-            .onLongPressGesture { if selection == nil { selection = [message.id] } }
-            .accessibilityAction(named: Text("Ouvrir")) { open(message) }
-            .accessibilityAction(named: Text(message.isRead ? "Marquer non lu" : "Marquer lu")) {
-                setRead(message.id, !message.isRead, sendToServer: true, offerUndo: true)
+            .onTapGesture {
+                if selection != nil { if !context { toggle(message.id) } } else { open(message) }
             }
-            .accessibilityAction(named: Text(message.isStarred ? "Retirer l'étoile" : "Étoile")) { toggleStar(message) }
-            .accessibilityAction(named: Text("Archiver")) { remove(message, .archive) }
-            .accessibilityAction(named: Text("Corbeille")) { remove(message, .trash) }
-            .accessibilityAction(named: Text("Sélectionner")) { selection = [message.id] }
+            .onLongPressGesture { if selection == nil, !context { selection = [message.id] } }
+            .accessibilityAction(named: Text("Ouvrir")) { open(message) }
+            .accessibilityActions {
+                if !context {
+                    Button(message.isRead ? "Marquer non lu" : "Marquer lu") {
+                        setRead(message.id, !message.isRead, sendToServer: true, offerUndo: true)
+                    }
+                    Button(message.isStarred ? "Retirer l'étoile" : "Étoile") { toggleStar(message) }
+                    Button("Archiver") { remove(message, .archive) }
+                    Button("Corbeille") { remove(message, .trash) }
+                    Button("Sélectionner") { selection = [message.id] }
+                }
+            }
             .listRowStyle()
             .swipeActions(edge: .leading, allowsFullSwipe: selection == nil) {
-                if selection == nil { Button {
+                if selection == nil, !context { Button {
                     setRead(message.id, !message.isRead, sendToServer: true, offerUndo: true)
                 } label: {
                     Label(message.isRead ? "Marquer non lu" : "Marquer lu", systemImage: message.isRead ? "envelope.badge" : "envelope.open")
@@ -561,7 +621,7 @@ struct InboxView: View {
                 .tint(Color.info) }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: selection == nil) {
-                if selection == nil {
+                if selection == nil, !context {
                 // The first button is the one a full swipe runs.
                 Button(role: .destructive) { remove(message, .trash) } label: {
                     Label("Corbeille", systemImage: "trash")
@@ -577,6 +637,86 @@ struct InboxView: View {
                 .tint(Color.ink3)
                 }
             }
+    }
+
+    /// What the main list draws: frames for the conversations when they are kept together, else the rows as they are.
+    /// The search's answer is always flat.
+    private var entries: [ListEntry] {
+        if results != nil { return displayed.map { .mail($0) } }
+        let open = Set(path.map(\.id))
+        return ConversationLayout.build(feed.visible, expanded: expanded, keeping: drawn.union(open))
+    }
+
+    /// The ids of the mails the list shows now.
+    private var shownIds: [String] { entries.compactMap { $0.message?.id } }
+
+    @ViewBuilder private func entryView(_ entry: ListEntry, index: Int) -> some View {
+        switch entry {
+        case .mail(let message):
+            row(message, index: index, showsPreview: true)
+        case .head(let frame):
+            let mails = Set(frame.mailIds)
+            let all = selection.map { !mails.isEmpty && mails.isSubset(of: $0) } ?? false
+            ConversationHeader(
+                frame: frame, allChosen: all, selecting: selection != nil,
+                onTap: { if selection != nil { toggleFrame(frame) } },
+                menu: { frameMenu(frame) }
+            )
+            .inFrame(.head)
+            .listRowStyle()
+        case .member(let message, _, let last):
+            memberRow(message, part: last ? .last : .middle)
+        case .more(let key, let hidden):
+            ConversationMoreRow(hidden: hidden) { withAnimation(.easeOut(duration: 0.15)) { _ = expanded.insert(key) } }
+                .inFrame(.last, divider: false)
+                .listRowStyle()
+        }
+    }
+
+    /// A tap on the header while selecting: every mail of the folder in the conversation, or none.
+    private func toggleFrame(_ frame: ConversationFrame) {
+        guard var chosen = selection, !frame.partial else { return }
+        let mails = Set(frame.mailIds)
+        if mails.isSubset(of: chosen) { chosen.subtract(mails) } else { chosen.formUnion(mails) }
+        selection = chosen
+    }
+
+    /// The header's menu: what is done to the conversation as a whole, from this folder's mails only (the hidden ones
+    /// included, the sent replies shown as context never). Not offered when the list holds only part of it.
+    private func frameMenu(_ frame: ConversationFrame) -> [MenuSection] {
+        let mails = ConversationLayout.mails(of: frame.id, in: feed.messages)
+        guard !frame.partial else {
+            return [
+                MenuSection([
+                    MenuAction(
+                        title: String(localized: "Conversation trop longue pour une action groupée"), enabled: false,
+                        identifier: "conversationTooLong") {}
+                ])
+            ]
+        }
+        let unread = mails.contains { !$0.isRead }
+        return [
+            MenuSection([
+                MenuAction(
+                    title: String(localized: "Sélectionner les \(mails.count) mails"), symbol: "checkmark.circle",
+                    identifier: "conversationSelect"
+                ) { selection = Set(mails.map(\.id)) },
+                MenuAction(
+                    title: unread ? String(localized: "Marquer comme lus") : String(localized: "Marquer comme non lus"),
+                    symbol: unread ? "envelope.open" : "envelope.badge", identifier: "conversationRead"
+                ) { mark(mails, read: unread) },
+            ]),
+            MenuSection([
+                MenuAction(
+                    title: String(localized: "Archiver les \(mails.count) mails"), symbol: "archivebox",
+                    identifier: "conversationArchive"
+                ) { removeRows(mails, .archive) },
+                MenuAction(
+                    title: String(localized: "Mettre les \(mails.count) mails à la corbeille"), symbol: "trash",
+                    role: .destructive, identifier: "conversationTrash"
+                ) { removeRows(mails, .trash) },
+            ]),
+        ]
     }
 
     /// The list is a Junk folder: its mail can be put back with « Pas indésirable ».
@@ -626,7 +766,8 @@ struct InboxView: View {
 
     private var selectedMessages: [MessageSummary] {
         let chosen = selection ?? []
-        return displayed.filter { chosen.contains($0.id) }
+        // A sent reply shown as context never joins an action, whatever put its id in the selection.
+        return ConversationLayout.selectable(displayed).filter { chosen.contains($0.id) }
     }
 
     /// The mailbox the selection sits in, hidden from the move list; nil when the list spans several.
@@ -737,9 +878,11 @@ struct InboxView: View {
     }
 
     /// The rows turn at once; those the server did not update, or all of them on an error, turn back.
-    private func markSelection(read: Bool) {
+    private func markSelection(read: Bool) { mark(selectedMessages, read: read) }
+
+    private func mark(_ targets: [MessageSummary], read: Bool) {
         guard store.requireOnline() else { return }
-        let ids = selectedMessages.filter { $0.isRead != read }.map(\.id)
+        let ids = targets.filter { $0.isRead != read }.map(\.id)
         selection = nil
         guard !ids.isEmpty else { return }
         for id in ids { update(id) { $0.isRead = read } }
@@ -763,9 +906,12 @@ struct InboxView: View {
 
     /// One toast for the whole selection: "Annuler" puts every message back, a failure puts back those the
     /// server did not take.
-    private func removeSelection(_ removal: Removal) {
+    private func removeSelection(_ removal: Removal) { removeRows(selectedMessages, removal) }
+
+    /// The same for a conversation's header: its folder's mails by their ids.
+    private func removeRows(_ rows: [MessageSummary], _ removal: Removal) {
         guard store.requireOnline() else { return }
-        let chosen = selectedMessages.map(acting)
+        let chosen = rows
         selection = nil
         guard !chosen.isEmpty else { return }
         let ids = Set(chosen.map(\.id))
@@ -795,12 +941,8 @@ struct InboxView: View {
         let found = $results
         // Puts back the messages `failed` names, in the order they had.
         let putBack: @MainActor (Set<String>) -> Void = { failed in
-            let current = Set(list.wrappedValue.messages.map(\.id))
-            let restored = before.filter { failed.contains($0.id) && !current.contains($0.id) }
-            guard !restored.isEmpty else { return }
-            let keep = Set(list.wrappedValue.messages.map(\.id)).union(restored.map(\.id))
-            list.wrappedValue.messages = before.filter { keep.contains($0.id) }
-                + list.wrappedValue.messages.filter { message in !before.contains { $0.id == message.id } }
+            list.wrappedValue.messages = ConversationLayout.restoring(
+                failed, from: before, into: list.wrappedValue.messages)
             if found.wrappedValue != nil, let resultsBefore {
                 let shown = Set(found.wrappedValue!.map(\.id)).union(failed)
                 found.wrappedValue = resultsBefore.filter { shown.contains($0.id) }
@@ -821,7 +963,7 @@ struct InboxView: View {
                 do {
                     switch removal {
                     case .archive:
-                        let done = Set(try await store.client.archive(rows: rows))
+                        let done = Set(try await store.client.archive(messageIds: rows.map(\.id)))
                         if done != ids {
                             putBack(ids.subtracting(done))
                             store.show(String(localized: "Certains messages n'ont pas pu être archivés."), isError: true)
@@ -829,18 +971,8 @@ struct InboxView: View {
                     case .trash:
                         var failed = Set<String>()
                         var lastError: (any Error)?
-                        // A conversation goes to the Trash with all its mails; never deleted for good.
-                        let conversations = rows.filter(\.isConversation)
-                        if !conversations.isEmpty {
-                            do {
-                                let done = Set(try await store.client.trash(conversations: conversations))
-                                failed.formUnion(Set(conversations.map(\.id)).subtracting(done))
-                            } catch {
-                                failed.formUnion(conversations.map(\.id))
-                                lastError = error
-                            }
-                        }
-                        for id in ids.subtracting(conversations.map(\.id)) {
+                        // Each mail by its id: one that was behind « Voir les N autres » goes too, a sent reply never.
+                        for id in ids {
                             do { try await store.client.delete(messageId: id) } catch {
                                 failed.insert(id)
                                 lastError = error
@@ -965,7 +1097,7 @@ struct InboxView: View {
         let kept = sources
         if feed.sources != kept, let cached = await store.keptFeed(kept), !Task.isCancelled {
             var shown = cached
-            if !threaded { shown.messages = shown.messages.map(\.flattened) }
+            if !together { shown.messages = shown.messages.map(\.standalone) }
             feed = shown
             loaded = true
         }
@@ -975,13 +1107,13 @@ struct InboxView: View {
             let sources = self.sources
             let client = store.client
             let size = Self.pageSize
-            let threaded = self.threaded
+            let together = self.together
             var next = MessageFeed(sources: sources)
             try await withThrowingTaskGroup(of: (MessageFeed.Source, MessagePage).self) { group in
                 for source in sources {
                     group.addTask {
                         (source, try await client.messagePage(
-                            accountId: source.accountId, mailboxPath: source.path, limit: size, threaded: threaded))
+                            accountId: source.accountId, mailboxPath: source.path, limit: size, conversations: together))
                     }
                 }
                 for try await (source, page) in group { next.add(page, from: source) }
@@ -1012,16 +1144,10 @@ struct InboxView: View {
         return true
     }
 
-    /// Réglages › « Regrouper les mails par conversation »: off by default, one mail per row.
-    private var grouped: Bool { store.preferences.groupByConversation }
-
-    /// One row per conversation only when the user asked for it; never in the Trash and Drafts, where a delete is
-    /// permanent and acts on one message at a time.
-    private var threaded: Bool { grouped && !scope.deletesPermanently }
-
-    /// A row as the list shows it now: one mail per row, it is that mail and nothing else (an archive, a delete or
-    /// a move goes by its id), even if the row was kept or read while the user grouped by conversation.
-    private func acting(_ row: MessageSummary) -> MessageSummary { threaded ? row : row.flattened }
+    /// Réglages › « Garder les conversations ensemble » (on unless the account says otherwise): the list asks the
+    /// server for whole conversations and draws a frame for each. Not in search, the drafts, the trash, the snoozed
+    /// mail and a label's list, which stay flat.
+    private var together: Bool { store.preferences.keepConversationsTogether && scope.keepsConversations }
 
     /// The mailboxes the list reads.
     private var sources: [MessageFeed.Source] {
@@ -1041,20 +1167,21 @@ struct InboxView: View {
         guard !wanted.isEmpty, store.sample == nil else { return }
         let client = store.client
         let size = Self.pageSize
-        let threaded = self.threaded
+        let together = self.together
+        let pending = store.pendingRemovals
         do {
             try await withThrowingTaskGroup(of: (MessageFeed.Source, String, MessagePage).self) { group in
                 for (source, cursor) in wanted {
                     group.addTask {
                         (source, cursor, try await client.messagePage(
                             accountId: source.accountId, mailboxPath: source.path, limit: size, cursor: cursor,
-                            threaded: threaded))
+                            conversations: together))
                     }
                 }
                 for try await (source, cursor, page) in group {
                     // A list read again meanwhile (another scope, a sync) has its own cursors: this page is not its.
                     guard feed.cursor(for: source) == cursor else { continue }
-                    feed.add(page, from: source)
+                    feed.add(page, from: source, excluding: pending.union(store.pendingRemovals))
                 }
             }
         } catch {
@@ -1212,22 +1339,21 @@ struct InboxView: View {
     /// Takes the message out of the list at once; the server gets the archive or delete when the toast goes.
     private func remove(_ original: MessageSummary, _ removal: Removal) {
         guard store.requireOnline() else { return }
-        let message = acting(original)
-        let index = messages.firstIndex { $0.id == message.id }
-        let resultIndex = results?.firstIndex { $0.id == message.id }
+        // Always this mail and nothing else, by its id, whatever conversation its row stands in.
+        let message = original
+        let before = messages
+        let resultsBefore = results
         // Not in the list (opened from a notification, or a mail of the conversation): the action still goes out.
         drop(message.id)
         store.hold([message.id])
         let permanent = removal == .trash && scope.deletesPermanently
         let text: String =
             switch removal {
-            case .archive: message.isConversation ? String(localized: "Conversation archivée") : String(localized: "Message archivé")
+            case .archive: String(localized: "Message archivé")
             case .trash:
                 permanent
                     ? String(localized: "Message supprimé définitivement")
-                    : message.isConversation
-                        ? String(localized: "Conversation placée dans la corbeille")
-                        : String(localized: "Message placé dans la corbeille")
+                    : String(localized: "Message placé dans la corbeille")
             case .move(let mailbox): String(localized: "Déplacé vers \(mailbox.title)")
             case .snooze: String(localized: "Message mis de côté")
             case .wake: String(localized: "Message remis dans la boîte")
@@ -1242,11 +1368,10 @@ struct InboxView: View {
         let found = $results
         // Once only: the list may have been read again meanwhile, with the message still on the server.
         let putBack: @MainActor () -> Void = {
-            if let index, !list.wrappedValue.messages.contains(where: { $0.id == message.id }) {
-                list.wrappedValue.messages.insert(message, at: min(index, list.wrappedValue.messages.count))
-            }
-            if let resultIndex, let shown = found.wrappedValue, !shown.contains(where: { $0.id == message.id }) {
-                found.wrappedValue?.insert(message, at: min(resultIndex, shown.count))
+            list.wrappedValue.messages = ConversationLayout.restoring(
+                [message.id], from: before, into: list.wrappedValue.messages)
+            if let resultsBefore, let shown = found.wrappedValue, !shown.contains(where: { $0.id == message.id }) {
+                found.wrappedValue = ConversationLayout.restoring([message.id], from: resultsBefore, into: shown)
             }
         }
         let held = [message.id]
@@ -1266,19 +1391,12 @@ struct InboxView: View {
                 do {
                     switch removal {
                     case .archive:
-                        if try await store.client.archive(rows: [message]).isEmpty {
+                        if try await store.client.archive(messageIds: [message.id]).isEmpty {
                             putBack()
                             store.show(String(localized: "Ce compte n'a pas de dossier Archives."), isError: true)
                         }
                     case .trash:
-                        if message.isConversation {
-                            if try await store.client.trash(conversations: [message]).isEmpty {
-                                putBack()
-                                store.show(String(localized: "La conversation n'a pas pu être placée dans la corbeille."), isError: true)
-                            }
-                        } else {
-                            try await store.client.delete(messageId: message.id)
-                        }
+                        try await store.client.delete(messageId: message.id)
                     case .move(let mailbox):
                         let moved = try await store.client.move(rows: [message], to: mailbox)
                         if !moved.contains(message.id) {
@@ -1452,19 +1570,6 @@ struct MessageRow: View {
                         .foregroundStyle(Color.ink)
                         .lineLimit(lines)
                         .truncationMode(.tail)
-                    if let count = message.messageCount, count > 1 {
-                        // Grows with the digits (a 100-mail thread), never wraps or shrinks.
-                        Text("\(count)")
-                            .plimailFont(11, weight: .medium)
-                            .foregroundStyle(Color.ink2)
-                            .lineLimit(1)
-                            .fixedSize()
-                            .padding(.horizontal, 6)
-                            .frame(minWidth: 20, minHeight: 18)
-                            .background(Color.surface2, in: Capsule())
-                            .accessibilityLabel("\(count) mails dans la conversation")
-                            .accessibilityIdentifier("rowThreadCount")
-                    }
                     Spacer(minLength: 0)
                     // The icons and the date keep their width; the name gives way.
                     HStack(spacing: 6) {

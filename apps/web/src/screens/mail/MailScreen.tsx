@@ -3,9 +3,11 @@
 // selection are local.
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { type DragEvent, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { type DragEvent, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { accountMarks } from '../../accounts/AccountDot.tsx';
 import { useAccounts, useFolders } from '../../app/api.ts';
+import { useFirstScreenDrawn } from '../../app/firstScreen.ts';
+import { ReadingPane } from '../../app/lazy.ts';
 import { HighlightTerms } from '../../search/Highlight.tsx';
 import { searchErrorText, useSearchResults } from '../../search/queries.ts';
 import { highlightTerms } from '../../search/query.ts';
@@ -22,6 +24,7 @@ import { useExtraActions } from './actions/useExtraActions.ts';
 import { BulkBar } from './BulkBar.tsx';
 import type { ListPage, Row } from './cache.ts';
 import { ConfirmDialog } from './Dialogs.tsx';
+import { entryOfDetail } from './detailEntry.ts';
 import { endDrag, setRowDragImage, startDrag, useDropHandler, useLabelDropHandler } from './dnd.ts';
 import { type Entry, entries, type GroupInfo } from './items.ts';
 import { listTarget, typingIn, useShortcuts } from './keyboard.ts';
@@ -50,7 +53,7 @@ import {
   useMessageList,
   usePreferences,
 } from './queries.ts';
-import { entryOfDetail, ReadingPane } from './ReadingPane.tsx';
+import { ReadingPaneFallback } from './ReadingPaneShell.tsx';
 import { SortMenu } from './SortMenu.tsx';
 import {
   emptySelection,
@@ -111,6 +114,8 @@ export function MailScreen({
   cat?: string;
 }) {
   const [listWidth, setListWidth] = useListWidth();
+  // The reading pane is a chunk of its own: asked for with a mail to show, or once the list is drawn, never before.
+  const drawn = useFirstScreenDrawn();
   const unified = !scope.accountId;
   const now = useNow();
   const qc = useQueryClient();
@@ -762,23 +767,29 @@ export function MailScreen({
             />
           ) : null}
           <ListResizer width={listWidth} onChange={setListWidth} />
-          <ReadingPane
-            id={paneId}
-            threadId={openThreadId}
-            unified={unified}
-            snoozed={!!scope.snoozed}
-            threadCount={threadCount}
-            together={inGroup}
-            listFolder={scope.folder}
-            ownAddresses={ownAddresses}
-            now={now}
-            actions={actions}
-            onArchive={paneArchive}
-            onDelete={paneDelete}
-            onMove={paneMove}
-            onLeave={paneLeave}
-            onSelect={paneSelect}
-          />
+          {paneId || drawn ? (
+            <Suspense fallback={<ReadingPaneFallback open={!!paneId} />}>
+              <ReadingPane
+                id={paneId}
+                threadId={openThreadId}
+                unified={unified}
+                snoozed={!!scope.snoozed}
+                threadCount={threadCount}
+                together={inGroup}
+                listFolder={scope.folder}
+                ownAddresses={ownAddresses}
+                now={now}
+                actions={actions}
+                onArchive={paneArchive}
+                onDelete={paneDelete}
+                onMove={paneMove}
+                onLeave={paneLeave}
+                onSelect={paneSelect}
+              />
+            </Suspense>
+          ) : (
+            <ReadingPaneFallback open={false} />
+          )}
           <ConfirmDialog
             open={confirmAllRead}
             title={t.sort.markAllTitle}

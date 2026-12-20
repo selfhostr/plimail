@@ -4,6 +4,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { installInputModality } from './a11y/inputModality.ts';
 import { createQueryClient } from './app/api.ts';
+import { startFirstScreenClock, whenFirstScreenReady } from './app/firstScreen.ts';
+import { load, ReadingPane } from './app/lazy.ts';
 import { installPageErrors } from './app/pageErrors.ts';
 import { makeRouter, preloadScreens } from './app/router.tsx';
 import { initLanguage } from './i18n/core.ts';
@@ -43,9 +45,14 @@ async function main() {
       </ErrorBoundary>
     </StrictMode>,
   );
-  // The other screens' code, once the first one is up and the page has nothing else to do.
-  const idle = window.requestIdleCallback ?? ((fn: () => void) => setTimeout(fn, 1));
-  setTimeout(() => idle(() => void preloadScreens()), 2_000);
+  // The other screens' code, once the first one is drawn (or after 6 s on a page that is not the mail list) and the
+  // page has nothing else to do. The reading pane comes first: a mail is opened within seconds.
+  startFirstScreenClock(6_000);
+  void whenFirstScreenReady().then(() => {
+    void load(ReadingPane);
+    const idle = window.requestIdleCallback ?? ((fn: () => void) => setTimeout(fn, 1));
+    setTimeout(() => idle(() => void preloadScreens(), { timeout: 4_000 }), 1_000);
+  });
 }
 
 void main();

@@ -63,6 +63,7 @@ import { useAutoRead } from './autoRead.ts';
 import { BodyFrame, type BodyTheme, openLink } from './BodyFrame.tsx';
 import type { Detail, ThreadMsg } from './cache.ts';
 import { ConfirmDialog } from './Dialogs.tsx';
+import { entryOfDetail, type Shown } from './detailEntry.ts';
 import {
   accountMarkAddsInfo,
   fileSize,
@@ -96,6 +97,7 @@ import {
   useThread,
 } from './queries.ts';
 import s from './ReadingPane.module.css';
+import { emptyClass, paneClass } from './ReadingPaneShell.tsx';
 import { ReadReceipt } from './Receipt.tsx';
 import { appBodyTheme, readReadingTheme, saveReadingTheme } from './readingTheme.ts';
 import { attachmentRisk, plainName, type Risk, saveFile } from './safety/attachments.ts';
@@ -145,39 +147,6 @@ type Props = {
   onSelect?: (m: { id: string }) => boolean;
 };
 
-/** What a message of the pane shows: the open one (`mail.getMessage`) or another of its thread. */
-type Shown = Pick<
-  Detail,
-  | 'id'
-  | 'subject'
-  | 'from_name'
-  | 'from_email'
-  | 'to_addresses'
-  | 'cc_addresses'
-  | 'date'
-  | 'snippet'
-  | 'is_read'
-  | 'is_starred'
-  | 'is_answered'
-  | 'is_replied_all'
-  | 'is_forwarded'
-  | 'account_id'
-  | 'account_email'
-  | 'folder'
-  | 'labels'
->;
-
-export function entryOfDetail(d: Shown): Entry {
-  return {
-    id: d.id,
-    accountId: d.account_id,
-    folder: d.folder,
-    isRead: d.is_read,
-    isStarred: d.is_starred,
-    labels: d.labels,
-  };
-}
-
 /**
  * The open mail tells the pane which theme it is read in: the whole pane (header, margins, body) then takes that
  * theme's tokens, so a light mail is light all over and a dark one is exactly the app's own dark.
@@ -218,14 +187,14 @@ export function ReadingPane(props: Props) {
   });
 
   return (
-    <section ref={pane} className={s.pane} aria-label={t.messages.reading}>
+    <section ref={pane} className={paneClass} aria-label={t.messages.reading}>
       {find && id ? (
         <Suspense fallback={null}>
           <FindBar pane={pane.current} focusKey={find.key} onClose={() => setFind(null)} />
         </Suspense>
       ) : null}
       {!id ? (
-        <div className={s.empty}>
+        <div className={emptyClass}>
           <EmptyState
             level={2}
             icon={<IconMail />}
@@ -234,7 +203,7 @@ export function ReadingPane(props: Props) {
           />
         </div>
       ) : message.isError && !detail ? (
-        <div className={s.empty}>
+        <div className={emptyClass}>
           <p role="alert" className={s.error}>
             {message.error instanceof ApiError && message.error.status === 404
               ? t.messages.messageNotFound

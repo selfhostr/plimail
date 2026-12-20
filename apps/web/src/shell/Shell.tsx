@@ -10,6 +10,7 @@ import {
   useState,
 } from 'react';
 import { Announcer } from '../a11y/Announcer.tsx';
+import { useFirstScreenDrawn } from '../app/firstScreen.ts';
 import {
   AssistantDock,
   CalendarNav,
@@ -73,6 +74,7 @@ const primaryAction: Partial<Record<AppId, string>> = {
 
 /** The app frame: the left column (per-app top, then the profile and app switcher) and the page. */
 export function Shell() {
+  const drawn = useFirstScreenDrawn();
   usePwa();
   // A narrow window keeps the column folded; the menu button lays it out in full over the page until a click
   // elsewhere, Escape or a move to another page puts it away.
@@ -326,9 +328,11 @@ export function Shell() {
       <Overlays />
       <TitleSync />
       {/* The agenda's reminders, from a chunk of their own: they may show a few seconds after the start. */}
-      <Suspense fallback={null}>
-        <ReminderToasts />
-      </Suspense>
+      {drawn || !location.pathname.startsWith('/mail') ? (
+        <Suspense fallback={null}>
+          <ReminderToasts />
+        </Suspense>
+      ) : null}
       <Announcer />
     </div>
   );

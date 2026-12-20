@@ -6,11 +6,11 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useEffect, useRef } from 'react';
 import { closeForEvent } from '../pwa/closeRead.ts';
-import { notifyReminder } from '../screens/calendar/reminderNotify.ts';
 import { isOwnFlagEcho } from '../screens/mail/ownFlags.ts';
 import { soundForEvent } from '../sounds/useSound.ts';
 import { createActivityReporter } from './activity.ts';
 import { createEventBatcher } from './eventBatch.ts';
+import { reminderNotify } from './lazy.ts';
 import { setPushUp } from './push.ts';
 import { syncStoreFor } from './sync.ts';
 
@@ -42,7 +42,12 @@ export function useLiveUpdates(enabled: boolean, userId?: string) {
       url: wsUrl(window.location, userId),
       onEvent: (event) => {
         if (event.type === 'connected') activity?.connected();
-        if (event.type === 'calendar_reminder') void notifyReminder(event, (url) => open.current(url));
+        if (event.type === 'calendar_reminder') {
+          // Its strings are the agenda's: fetched when the first reminder comes due, not with the first screen.
+          void reminderNotify()
+            .then((m) => m.notifyReminder(event, (url) => open.current(url)))
+            .catch((err) => console.warn('reminder: not shown', err));
+        }
         closeForEvent(event);
         soundForEvent(queryClient, event);
         batcher.push(event);

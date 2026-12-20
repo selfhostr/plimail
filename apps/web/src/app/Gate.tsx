@@ -1,13 +1,13 @@
 import { LockedError, SessionExpiredError } from '@plimail/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, Suspense, useEffect, useState } from 'react';
 import { forgetOffline, useOfflineMode } from '../offline/offline.ts';
-import { LockScreen } from '../screens/auth/LockScreen.tsx';
 import { usePreferencesQuery } from '../settings/prefs.ts';
 import { type Me, useMe } from './api.ts';
 import { autoLockMs, lockNow, useAutoLock } from './autoLock.ts';
 import s from './Gate.module.css';
+import { LockScreen } from './lazy.ts';
 import { useLiveUpdates } from './live.ts';
 
 /** Locks the session after the idle time of Réglages > Sécurité; mounted only while unlocked and a PIN exists. */
@@ -64,7 +64,12 @@ export function Gate({ children }: { children: ReactNode }) {
   return (
     <>
       {ready && me.data?.user.hasLockPin ? <AutoLock /> : null}
-      {locked ? <LockScreen user={me.data?.user} /> : null}
+      {locked ? (
+        // A chunk of its own: only a locked session needs it. The app stays hidden meanwhile.
+        <Suspense fallback={null}>
+          <LockScreen user={me.data?.user} />
+        </Suspense>
+      ) : null}
       {showApp ? (
         // Keyed by user: another user signing in mounts the app afresh, with no state of the previous one.
         <div className={s.app} hidden={locked} key={userId}>

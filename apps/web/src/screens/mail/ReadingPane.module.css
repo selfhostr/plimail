@@ -1,14 +1,5 @@
 /* The reading pane of apps/web/e2e/mockups/Main.dc.html. */
 
-.pane {
-  container: reading / inline-size;
-  position: relative;
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-
 .actions {
   display: flex;
   flex-shrink: 0;
@@ -230,16 +221,6 @@
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-4);
-}
-
-.empty {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-4);
-  padding: var(--space-12);
 }
 
 .error {

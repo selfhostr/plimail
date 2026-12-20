@@ -32,7 +32,7 @@
             <span style="flex: 1; font-size: 16px">{{r.label}}</span>
             <span style="font-size: 14px; color: #8a919c">{{r.value}}</span>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#7a818c" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display: {{r.chevron}}"><path d="m9 6 6 6-6 6"></path></svg>
-            <span style="display: {{r.toggle}}; width: 46px; height: 28px; border-radius: 14px; background: #23272e; position: relative" aria-label="Désactivé"><span style="position: absolute; top: 2px; left: 2px; width: 24px; height: 24px; border-radius: 12px; background: #8a919c"></span></span>
+            <span style="display: {{r.toggle}}; width: 46px; height: 28px; border-radius: 14px; background: #7da9ff; position: relative" aria-label="Activé"><span style="position: absolute; top: 2px; right: 2px; width: 24px; height: 24px; border-radius: 12px; background: #07080a"></span></span>
           </div>
         </sc-for>
       </div>
@@ -65,7 +65,7 @@ renderVals() {
         { label: 'Apparence', value: 'Sombre', icon: 'M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z', chevron: 'block', toggle: 'none' }
       ] },
       { rows: [
-        { label: 'Regrouper les mails par conversation', value: '', icon: 'M5 8h14M7 4h10M4 12h16v8H4z', chevron: 'none', toggle: 'block' },
+        { label: 'Garder les conversations ensemble', value: '', icon: 'M5 8h14M7 4h10M4 12h16v8H4z', chevron: 'none', toggle: 'block' },
         { label: 'Heures de travail (agenda)', value: '08:00 – 18:00', icon: 'M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', chevron: 'block', toggle: 'none' }
       ] },
       { rows: [

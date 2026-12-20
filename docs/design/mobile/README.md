@@ -10,9 +10,9 @@ Ces écrans font foi pour les deux applications natives. iOS (SwiftUI) et Androi
 | Approve.dc.html | Approuver la connexion d'un ordinateur (parcours B) |
 | Lock.dc.html | Verrouillage par code PIN, avec Face ID ou empreinte |
 | Inbox.dc.html | Courrier : avatar (Profil) et titre, toutes les boîtes, pastilles des comptes, recherche, « Aujourd'hui » et « Plus anciens », bouton Écrire, barre d'onglets |
-| InboxGroupe.dc.html | Courrier avec « Regrouper les mails par conversation » activé : une ligne par conversation, pastille du nombre de mails. Par défaut (Inbox.dc.html) : une ligne par mail |
+| InboxConversations.dc.html | Courrier avec « Garder les conversations ensemble » (activé par défaut) : un cadre par conversation (sujet, nombre de mails, menu de la conversation), une ligne compacte par mail, du plus récent au plus ancien, la réponse de l'utilisateur en « Moi · Envoyé » (contexte, jamais déplacée), « Voir les N autres » au-delà des 5 plus récents et des non lus. Un geste sur une ligne ne touche que ce mail. Désactivé : une ligne par mail (Inbox.dc.html) |
 | Mailboxes.dc.html | Boîtes et dossiers par compte, dossiers masqués, point rouge seulement en cas d'erreur. Pas de Réglages : il est dans Profil |
-| Read.dc.html | Lecture : expéditeur avec son adresse toujours visible, bandeau des images masquées, pièces jointes, reste de la conversation replié sous le mail (« Dans la conversation · N autres mails »), barre d'actions qui agit sur ce mail seul |
+| Read.dc.html | Lecture : expéditeur avec son adresse toujours visible, bandeau des images masquées, pièces jointes, « Conversation de N mails » : tous les mails dans l'ordre de la liste, celui qui est ouvert déplié sur place, le dossier (Archives, Envoyés) sur un mail qui est ailleurs, barre d'actions qui agit sur le mail ouvert seul |
 | Compose.dc.html | Écrire : De, À, Objet, barre d'outils en bas (joindre, photo, mise en forme, emoji, IA, PGP, options) |
 | Agenda.dc.html | Agenda : avatar (Profil) devant le titre, semaine en haut, événements du jour, réponse aux invitations |
 | Contacts.dc.html | Contacts : recherche, filtres « Contacts » et « Collectés », liste alphabétique. Plus un onglet : s'ouvre depuis l'icône à droite de la recherche de Courrier, avec une flèche retour et sans barre d'onglets |
@@ -26,7 +26,7 @@ Ces écrans font foi pour les deux applications natives. iOS (SwiftUI) et Androi
 | ChatReactions.dc.html | Appui long sur un message : six emoji et « + », copier |
 | Profil.dc.html | Feuille Profil, ouverte par l'avatar en haut à gauche de chaque onglet (Courrier, Agenda, Messagerie) : photo (seulement quand la feuille est ouverte depuis Messagerie : appui pour changer ou retirer ; depuis un autre onglet, l'initiale, sans action sur la photo), nom affiché, statut, ne pas déranger pendant les événements, puis Réglages, Contacts et la version. Place prévue pour un statut personnalisé et une fonction (pas encore affichés) |
 | ChatSansOrganisation.dc.html | Messagerie d'un utilisateur qui n'est dans aucune organisation |
-| Settings.dc.html | Réglages (ouverts depuis Profil, plus d'onglet) : utilisateur (bascule), comptes, signatures, notifications, apparence, regroupement des mails par conversation (désactivé par défaut), heures de travail de l'agenda, verrouillage, appareils, PGP |
+| Settings.dc.html | Réglages (ouverts depuis Profil, plus d'onglet) : utilisateur (bascule), comptes, signatures, notifications, apparence, « Garder les conversations ensemble » (activé par défaut), heures de travail de l'agenda, verrouillage, appareils, PGP |
 
 **Photo de profil :** la photo du chat n'apparaît que dans l'onglet Messagerie (en-tête, liste, conversations, membres, groupe). Courrier, Agenda, Tâches, Assistant, Réglages et Contacts gardent l'initiale.
 

@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Courrier, regroupé par conversation</title>
+<title>Courrier, conversations gardées ensemble</title>
 <script src="./support.js"></script>
 </head>
 <body>
@@ -42,37 +42,48 @@
   </div>
 
   <div style="flex: 1; overflow: hidden; display: flex; flex-direction: column">
+    <!-- « Garder les conversations ensemble » (on by default): a frame per conversation, a header with the subject and the number of mails and its menu (select, mark, archive, trash: the folder's mails only), then one compact row per mail, newest first. The user's own reply is « Moi · Envoyé »: context, it only opens. A mail alone is a row as in Inbox.dc.html. The 5 newest and the unread ones show, « Voir les N autres » holds the rest. Swipe, long press and selection on a row touch that mail only. -->
     <div style="padding: 10px 16px 4px; font-size: 13px; font-weight: 500; color: #8a919c">Aujourd'hui</div>
-    <sc-for list="{{today}}" as="m" hint-placeholder-count="4">
-      <div style="display: flex; gap: 12px; padding: 12px 16px; border-bottom: 1px solid #16191e">
-        <div style="position: relative; flex-shrink: 0">
-          <div style="width: 40px; height: 40px; border-radius: 20px; background: {{m.bg}}; color: #eceef1; font-size: 15px; font-weight: 600; display: flex; align-items: center; justify-content: center">{{m.ini}}</div>
-          <sc-if value="{{m.unread}}" hint-placeholder-val="{{ true }}"><span style="position: absolute; left: -6px; top: 15px; width: 8px; height: 8px; border-radius: 4px; background: #7da9ff"></span></sc-if>
+    <div style="margin: 8px 12px 10px; border: 1px solid #16191e; border-radius: 12px; background: #111419; display: flex; flex-direction: column">
+      <div style="min-height: 48px; padding-left: 12px; display: flex; align-items: center; gap: 10px">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#7da9ff" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h11v8H8l-3 3v-3H3zM14 9h6v8h-2v3l-3-3h-6v-3"></path></svg>
+        <span style="font-size: 15px; font-weight: 600">Budget du projet Lac</span>
+        <span style="font-size: 13px; color: #8a919c">4 mails</span>
+        <span style="flex: 1"></span>
+        <button aria-label="Actions sur la conversation" style="width: 44px; height: 44px; border: 0; background: transparent; color: #8a919c; font-size: 17px">•••</button>
+      </div>
+      <sc-for list="{{frame}}" as="m" hint-placeholder-count="4">
+        <div style="padding: 8px 12px; min-height: 52px; box-sizing: border-box; display: flex; gap: 10px; border-top: 1px solid #16191e">
+          <div style="width: 32px; height: 32px; flex-shrink: 0; border-radius: 16px; background: #1d2128; font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: center">{{m.ini}}</div>
+          <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+            <div style="display: flex; align-items: baseline; gap: 6px">
+              <span style="font-size: 14px; font-weight: {{m.w}}">{{m.from}}</span>
+              <sc-if value="{{m.sent}}" hint-placeholder-val="{{ false }}"><span style="height: 18px; padding: 0 6px; border-radius: 9px; background: #07080a; color: #8a919c; font-size: 11px; font-weight: 500; display: flex; align-items: center">Envoyé</span></sc-if>
+              <span style="flex: 1"></span>
+              <span style="font-size: 12px; color: #8a919c">{{m.time}}</span>
+            </div>
+            <span style="font-size: 13px; color: #8a919c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.preview}}</span>
+          </div>
         </div>
+      </sc-for>
+    </div>
+    <sc-for list="{{today}}" as="m" hint-placeholder-count="2">
+      <div style="display: flex; gap: 12px; padding: 12px 16px; border-bottom: 1px solid #16191e">
+        <div style="width: 40px; height: 40px; flex-shrink: 0; border-radius: 20px; background: {{m.bg}}; font-size: 15px; font-weight: 600; display: flex; align-items: center; justify-content: center">{{m.ini}}</div>
         <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
           <div style="display: flex; align-items: baseline; gap: 8px">
-            <span style="flex: 1; min-width: 0; font-size: 15px; font-weight: {{m.w}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.from}}</span>
-            <sc-if value="{{m.count}}" hint-placeholder-val="{{ false }}"><span aria-label="{{m.count}} mails dans la conversation" style="min-width: 20px; height: 18px; padding: 0 6px; box-sizing: border-box; border-radius: 9px; background: #1d2128; color: #8a919c; font-size: 11px; font-weight: 500; display: flex; align-items: center; justify-content: center">{{m.count}}</span></sc-if>
+            <span style="flex: 1; min-width: 0; font-size: 15px; font-weight: 600">{{m.from}}</span>
             <span style="font-size: 13px; color: #8a919c">{{m.time}}</span>
           </div>
-          <span style="font-size: 14px; font-weight: {{m.w}}; color: #d4d7dc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.subject}}</span>
+          <span style="font-size: 14px; font-weight: 600; color: #d4d7dc">{{m.subject}}</span>
           <span style="font-size: 13px; color: #8a919c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.preview}}</span>
         </div>
       </div>
     </sc-for>
-    <div style="padding: 14px 16px 4px; font-size: 13px; font-weight: 500; color: #8a919c">Plus anciens</div>
-    <sc-for list="{{older}}" as="m" hint-placeholder-count="2">
-      <div style="display: flex; gap: 12px; padding: 12px 16px; border-bottom: 1px solid #16191e">
-        <div style="width: 40px; height: 40px; flex-shrink: 0; border-radius: 20px; background: {{m.bg}}; color: #eceef1; font-size: 15px; font-weight: 600; display: flex; align-items: center; justify-content: center">{{m.ini}}</div>
-        <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
-          <div style="display: flex; align-items: baseline; gap: 8px">
-            <span style="flex: 1; min-width: 0; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.from}}</span>
-            <span style="font-size: 13px; color: #8a919c">{{m.time}}</span>
-          </div>
-          <span style="font-size: 14px; color: #d4d7dc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.subject}}</span>
-        </div>
-      </div>
-    </sc-for>
+    <div style="margin: 8px 12px; border: 1px solid #16191e; border-radius: 12px; background: #111419">
+      <div style="min-height: 48px; padding-left: 12px; display: flex; align-items: center; gap: 10px"><span style="font-size: 15px; font-weight: 600">Séjour à Lisbonne en mars</span><span style="font-size: 13px; color: #8a919c">9 mails</span></div>
+      <div style="min-height: 44px; padding: 0 14px; border-top: 1px solid #16191e; display: flex; align-items: center; gap: 6px; color: #7da9ff; font-size: 14px; font-weight: 500">Voir les 2 autres <span style="font-size: 11px">⌄</span></div>
+    </div>
   </div>
 
   <a href="Compose.dc.html" aria-label="Écrire" style="position: absolute; right: 16px; bottom: 100px; height: 52px; padding: 0 20px; border-radius: 26px; background: #eceef1; color: #07080a; font-size: 15px; font-weight: 600; text-decoration: none; display: flex; align-items: center; gap: 8px">
@@ -100,15 +111,14 @@ renderVals() {
       { ab: 'AD', color: '#f2b033' },
       { ab: 'LA', color: '#c9a8ff' }
     ],
-    today: [
-      { ini: 'C', bg: '#1d2128', from: 'Camille Rochat', time: '10:42', count: 3, subject: 'Réunion de jeudi', preview: 'Bonjour, je vous propose de décaler à 14 h…', unread: true, w: 600 },
-      { ini: 'B', bg: '#23272e', from: 'Banque Raiffeisen', time: '09:15', subject: 'Votre relevé de novembre', preview: 'Votre relevé est disponible dans l’e-banking.', unread: true, w: 600 },
-      { ini: 'L', bg: '#1d2128', from: 'Léa Martin', time: '08:03', count: 2, subject: 'Photos du week-end', preview: 'Merci ! Je vous envoie le reste ce soir.', unread: false, w: 400 },
-      { ini: 'S', bg: '#23272e', from: 'Swiss Post', time: '07:30', subject: 'Votre colis arrive demain', preview: 'Suivi de l’envoi 99.00.1234…', unread: false, w: 400 }
+    frame: [
+      { ini: 'É', from: 'Élise Rey', time: '10:21', preview: 'Ajoutée, merci.', w: 400 },
+      { ini: 'M', from: 'Moi', sent: true, time: '09:21', preview: 'Je regarde les déplacements et je vous réponds.', w: 400 },
+      { ini: 'M', from: 'Marc Aubert', time: '08:21', preview: 'Il manque la ligne des déplacements.', w: 400 },
+      { ini: 'É', from: 'Élise Rey', time: '06:21', preview: 'Voici le budget, dites-moi ce que vous en pensez.', w: 400 }
     ],
-    older: [
-      { ini: 'G', bg: '#1d2128', from: 'GitHub', time: 'Hier', subject: '[selfhostr/plimail] PR #430 prête' },
-      { ini: 'M', bg: '#23272e', from: 'Mathieu', time: 'Lun.', subject: 'Contrat QR code poussé' }
+    today: [
+      { ini: 'C', bg: '#1d2128', from: 'Camille Durand', time: '08:42', subject: 'Dîner samedi ?', preview: 'On se retrouve vers 19 h chez moi…' }
     ]
   };
 }

@@ -93,8 +93,18 @@ enum MockServerControl {
         return box.json?["presenceStatus"] as? String
     }
 
-    /// What the mock holds now: the ids left in the first account's inbox, and the user's preferences.
-    static func state() -> (inbox: [String], prefs: [String: Any])? {
+    /// The conversations of the first account's inbox: `recent` dates « Budget du projet Lac » today (it sits far down the
+    /// list otherwise), `long` adds a conversation of nine mails, `together` writes « Garder les conversations ensemble ».
+    static func conversations(recent: Bool = false, long: Bool = false, together: Bool? = nil) -> Bool {
+        var query: [String] = []
+        if recent { query.append("recent=1") }
+        if long { query.append("long=1") }
+        if let together { query.append("together=\(together ? 1 : 0)") }
+        return call("mail?" + query.joined(separator: "&"))
+    }
+
+    /// What the mock holds now: the ids left in the first account's inbox and Sent folder, and the user's preferences.
+    static func state() -> (inbox: [String], sent: [String], prefs: [String: Any])? {
         guard let url = URL(string: "\(url)/__mock/state") else { return nil }
         let done = DispatchSemaphore(value: 0)
         let box = Box()
@@ -103,7 +113,7 @@ enum MockServerControl {
             done.signal()
         }.resume()
         guard done.wait(timeout: .now() + 10) == .success, let json = box.json else { return nil }
-        return (json["inbox"] as? [String] ?? [], json["prefs"] as? [String: Any] ?? [:])
+        return (json["inbox"] as? [String] ?? [], json["sent"] as? [String] ?? [], json["prefs"] as? [String: Any] ?? [:])
     }
 
     private final class Box: @unchecked Sendable {

@@ -1,8 +1,9 @@
 import XCTest
 
-/// The two preferences of the account the app follows: one mail per row (Regrouper les mails par conversation, off by
-/// default) and the working hours of the agenda. Runs against `MockServer/server.mjs`, whose first inbox holds a
-/// conversation of three mails ("Budget du projet Lac"), and compares what the app did with what the server holds.
+/// The two preferences of the account the app follows: one mail per row (« Garder les conversations ensemble » turned
+/// off; it is on by default, see ConversationUITests) and the working hours of the agenda. Runs against
+/// `MockServer/server.mjs`, whose first inbox holds a conversation of three mails ("Budget du projet Lac"), and compares
+/// what the app did with what the server holds.
 final class PreferencesUITests: XCTestCase {
     private var mockURL: String { MockServerControl.url }
     private let oldest = "c1a20011-3b4c-4d5e-9f6a-7b8c9d0e1f2a"
@@ -12,6 +13,7 @@ final class PreferencesUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
         XCTAssertTrue(MockServerControl.reset(), "the mock API answers \(MockServerControl.url)/__mock/reset")
+        XCTAssertTrue(MockServerControl.conversations(together: false), "one mail per row")
     }
 
     @MainActor
@@ -82,12 +84,6 @@ final class PreferencesUITests: XCTestCase {
         XCTAssertTrue(views.contains(where: \.exists), "an agenda view is on screen")
     }
 
-    /// The rows that stand for a whole conversation (their count is part of the row's label).
-    @MainActor
-    private func conversationRows(_ app: XCUIApplication) -> XCUIElementQuery {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'mails dans la conversation'"))
-    }
-
     @MainActor
     private func labelled(_ app: XCUIApplication, _ text: String) -> XCUIElementQuery {
         app.staticTexts.matching(NSPredicate(format: "label == %@", text))
@@ -102,29 +98,23 @@ final class PreferencesUITests: XCTestCase {
         return false
     }
 
-    /// The default: three mails of one conversation are three rows; archiving one leaves the other two, on the
+    /// Kept apart: three mails of one conversation are three rows; archiving one leaves the other two, on the
     /// server as well as in the list.
     @MainActor
     func testOneMailPerRowArchivesOnlyThatMail() throws {
         let state = try XCTUnwrap(MockServerControl.state())
-        XCTAssertEqual(state.prefs["groupByConversation"] as? Bool, false, "the server's default")
+        XCTAssertEqual(state.prefs["keepConversationsTogether"] as? Bool, false, "turned off for this test")
         let app = launchSignedIn()
         let first = app.staticTexts["Budget du projet Lac"]
         reveal(first, in: app)
         XCTAssertEqual(labelled(app, "Re: Budget du projet Lac").count, 2, "one row per mail")
-        XCTAssertEqual(conversationRows(app).count, 0, "no conversation count")
         screenshot("liste-un-mail-par-ligne")
 
         first.tap()
-        // The other two mails of the conversation, folded under the open one.
-        let folded = app.buttons["foldedThread"]
-        XCTAssertTrue(folded.waitForExistence(timeout: 20), "the conversation is folded under the mail")
-        XCTAssertEqual(app.staticTexts.matching(identifier: "threadMessage").count, 0, "no thread strip on top")
-        reveal(folded, in: app)
-        folded.tap()
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "foldedThreadMessage").firstMatch.waitForExistence(timeout: 5))
-        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "foldedThreadMessage").count, 2)
-        screenshot("lecteur-conversation-repliee")
+        // The conversation, with the open mail expanded in place (the reader lists it kept together or not).
+        XCTAssertTrue(app.staticTexts["conversationOf"].waitForExistence(timeout: 20), "the conversation is listed")
+        XCTAssertEqual(app.staticTexts["conversationOf"].label, "Conversation de 5 mails")
+        screenshot("lecteur-conversation")
         app.buttons["archiveButton"].tap()
 
         XCTAssertTrue(app.staticTexts["listTitle"].waitForExistence(timeout: 15))
@@ -190,38 +180,27 @@ final class PreferencesUITests: XCTestCase {
         XCTAssertTrue(after.inbox.contains(middle) && after.inbox.contains(newest), "the rest of the conversation stays")
     }
 
-    /// Réglages writes the preference; grouped, a row is the conversation with its count, and archiving it takes
-    /// every mail.
+    /// Réglages writes the preference; on, the list is read again with a frame for the conversation.
     @MainActor
-    func testGroupingSettingWritesThePreferenceAndGroupsTheList() throws {
+    func testKeepingConversationsTogetherIsWrittenAndFramesTheList() throws {
         let app = launchSignedIn()
         openSettings(app)
-        let toggle = app.switches["groupByConversationToggle"]
+        let toggle = app.switches["keepConversationsToggle"]
         reveal(toggle, in: app)
-        XCTAssertEqual(toggle.value as? String, "0", "off by default")
-        screenshot("reglages-regrouper")
+        XCTAssertEqual(toggle.value as? String, "0", "off, as this test set it")
+        screenshot("reglages-garder-ensemble")
         toggle.tap()
         XCTAssertTrue(
-            waitForServer("the preference", timeout: 15) { _, prefs in prefs["groupByConversation"] as? Bool == true },
+            waitForServer("the preference", timeout: 15) { _, prefs in prefs["keepConversationsTogether"] as? Bool == true },
             "written to the account")
         app.buttons["backButton"].tap()
         // Réglages was pushed in the profile sheet: closed too, back on the list.
         let done = app.buttons["profileCloseButton"]
         if done.waitForExistence(timeout: 5) { done.tap() }
-        let conversation = conversationRows(app).element(boundBy: 0)
-        XCTAssertTrue(conversation.waitForExistence(timeout: 30), "the list is read again, grouped")
-        reveal(conversation, in: app)
-        XCTAssertEqual(conversationRows(app).count, 1, "one row for the conversation")
-        XCTAssertTrue(conversation.label.contains("3 mails dans la conversation"), conversation.label)
-        screenshot("liste-groupee")
-        let title = app.staticTexts["Budget du projet Lac"]
-        reveal(title, in: app)
-        title.tap()
-        XCTAssertTrue(app.buttons["archiveButton"].waitForExistence(timeout: 15), "the conversation opens")
-        app.buttons["archiveButton"].tap()
-        XCTAssertTrue(
-            waitForServer("the archive") { inbox, _ in !inbox.contains(self.oldest) && !inbox.contains(self.newest) },
-            "grouped, the whole conversation goes")
+        let header = app.staticTexts["conversationSubject"].firstMatch
+        reveal(header, in: app)
+        XCTAssertEqual(header.label, "Budget du projet Lac")
+        XCTAssertEqual(app.staticTexts["conversationCount"].firstMatch.label, "3 mails")
     }
 
     /// Réglages › Agenda › Heures de travail writes the block, the grid tints what is outside it.

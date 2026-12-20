@@ -200,7 +200,7 @@ final class PreferencesUITests: XCTestCase {
         let header = app.staticTexts["conversationSubject"].firstMatch
         reveal(header, in: app)
         XCTAssertEqual(header.label, "Budget du projet Lac")
-        XCTAssertEqual(app.staticTexts["conversationCount"].firstMatch.label, "3 mails")
+        XCTAssertEqual(app.staticTexts["conversationCount"].firstMatch.label, "4 mails", "three in the inbox and the reply")
     }
 
     /// Réglages › Agenda › Heures de travail writes the block, the grid tints what is outside it.

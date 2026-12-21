@@ -24,8 +24,9 @@ export function mountStatic<E extends Env>(
     if (BACKEND_PATH.test(c.req.path)) return next();
     const res = await serveStatic({ root })(c, next);
     if (res?.status === 200 && !res.headers.has('Cache-Control')) {
-      if (REVALIDATE.test(c.req.path)) c.header('Cache-Control', 'no-cache');
-      else if (ASSET_PATH.test(c.req.path)) c.header('Cache-Control', 'public, max-age=31536000, immutable');
+      if (REVALIDATE.test(c.req.path)) res.headers.set('Cache-Control', 'no-cache');
+      else if (ASSET_PATH.test(c.req.path))
+        res.headers.set('Cache-Control', 'public, max-age=31536000, immutable');
     }
     return res;
   });

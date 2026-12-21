@@ -32,7 +32,11 @@ const draft = (patch: Partial<ComposeDraft> = {}): ComposeDraft => ({
 
 describe('compose draft', () => {
   it('drops the NUL characters of pasted text, which the server refuses, from drafts and sends', () => {
-    const d = draft({ subject: 'Team\u0000Viewer', html: '<p>ID 827\u0000 021</p>', text: 'ID 827\u0000 021' });
+    const d = draft({
+      subject: 'Team\u0000Viewer',
+      html: '<p>ID 827\u0000 021</p>',
+      text: 'ID 827\u0000 021',
+    });
     for (const body of [draftBody(d), sendBody(d, 0)]) {
       expect(JSON.stringify(body)).not.toContain('\\u0000');
       expect(body.subject).toBe('TeamViewer');

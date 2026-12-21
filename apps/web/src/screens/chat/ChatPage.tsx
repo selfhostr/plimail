@@ -34,6 +34,7 @@ import { Composer } from './Composer.tsx';
 import { ChatModal, ConfirmDialog, TeamDialog } from './Dialogs.tsx';
 import { IconEdit, IconHash, IconPeople, IconReply } from './icons.tsx';
 import { dayOf, groupMessages, plainText, quoteOf, splitMentions } from './model.ts';
+import { PostsPanel } from './Posts.tsx';
 import { PushBanner } from './PushBanner.tsx';
 import { MessageMenu, ReactionChips, ReactionPicker } from './Reactions.tsx';
 import { tc } from './strings.ts';
@@ -209,7 +210,7 @@ function Conversation({
   const manager = isAdmin || (conversation.createdBy ?? null) === selfId;
   const team =
     conversation.kind === 'team' && manager && members.length > 0
-      ? { id, name: conversation.name, memberIds: members.map((m) => m.id) }
+      ? { id, name: conversation.name, memberIds: members.map((m) => m.id), posts: conversation.posts }
       : undefined;
   const title = conversation.kind === 'team' ? `#${conversation.name}` : conversation.name;
 
@@ -258,6 +259,16 @@ function Conversation({
             />
           </span>
         </header>
+        {conversation.posts ? (
+          <PostsPanel
+            conversationId={id}
+            name={title}
+            members={members}
+            selfId={selfId}
+            onDelete={setDeleting}
+          />
+        ) : (
+          <>
         <div
           ref={scroller}
           className={s.scroller}
@@ -381,6 +392,8 @@ function Conversation({
             setHeld(undefined);
           }}
         />
+          </>
+        )}
       </section>
       {details && (
         <aside className={s.details} aria-label={tc.details}>

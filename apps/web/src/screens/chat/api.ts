@@ -54,6 +54,9 @@ export const teamsKey = ['chat.teams'] as const;
 /** The history of a conversation; with `around`, the view opened on a search result (a different cache entry). */
 export const messagesKey = (id: string, around?: string) =>
   (around ? ['chat.messages', { id, around }] : ['chat.messages', { id }]) as readonly unknown[];
+/** The posts list of a posts channel and one post with its replies. */
+export const postsKey = (id: string) => ['chat.posts', { id }] as const;
+export const postKey = (id: string, postId: string) => ['chat.post', { id, postId }] as const;
 export const conversationMembersKey = (id: string) => ['chat.conversationMembers', { id }] as const;
 export const presenceSettingsKey = ['chat.presenceSettings'] as const;
 export const webhooksKey = (id: string) => ['chat.webhooks', { id }] as const;
@@ -141,14 +144,21 @@ export function flatten(pages: readonly MessagesPage[] | undefined): ChatMessage
 export function useSend(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { text: string; attachmentIds?: string[] }) =>
+    mutationFn: (v: { text: string; attachmentIds?: string[]; title?: string; parentId?: string }) =>
       api.call(route('chat.send'), {
         params: { id },
-        body: { text: v.text, ...(v.attachmentIds?.length ? { attachmentIds: v.attachmentIds } : {}) },
+        body: {
+          text: v.text,
+          ...(v.attachmentIds?.length ? { attachmentIds: v.attachmentIds } : {}),
+          ...(v.title ? { title: v.title } : {}),
+          ...(v.parentId ? { parentId: v.parentId } : {}),
+        },
       }),
     onSuccess: ({ message }) => {
       qc.setQueriesData({ queryKey: messagesKey(id) }, (old: unknown) => appendChatMessage(old, message));
       void qc.invalidateQueries({ queryKey: conversationsKey });
+      void qc.invalidateQueries({ queryKey: postsKey(id) });
+      void qc.invalidateQueries({ queryKey: ['chat.post', { id }] });
     },
   });
 }
@@ -184,16 +194,44 @@ function useTeamInvalidate() {
   };
 }
 
+export type PostsPage = CallResult<RouteById<'chat.posts'>>;
+
+/** The posts of a posts channel, newest activity first; the socket and a send read them again. */
+export function usePosts(id: string) {
+  return useInfiniteQuery({
+    queryKey: postsKey(id),
+    queryFn: ({ signal, pageParam }) =>
+      api.call(
+        route('chat.posts'),
+        { params: { id }, query: { ...(pageParam ? { before: pageParam } : {}) } },
+        { signal },
+      ),
+    initialPageParam: '' as string,
+    getNextPageParam: (last: PostsPage): string | undefined =>
+      last.hasMore ? last.posts.at(-1)?.lastActivityAt : undefined,
+  });
+}
+
+/** One post and its replies. */
+export function usePost(id: string, postId: string) {
+  return useQuery({
+    queryKey: postKey(id, postId),
+    queryFn: ({ signal }) => api.call(route('chat.post'), { params: { id, postId } }, { signal }),
+  });
+}
+
 export function useSaveTeam() {
   const done = useTeamInvalidate();
   return useMutation({
-    mutationFn: (v: { id?: string; name: string; memberIds: string[] }) =>
+    mutationFn: (v: { id?: string; name: string; memberIds: string[]; posts?: boolean }) =>
       v.id
         ? api.call(route('chat.updateTeam'), {
             params: { id: v.id },
-            body: { name: v.name, memberIds: v.memberIds },
+            body: { name: v.name, memberIds: v.memberIds, posts: v.posts ?? false },
           })
-        : api.call(route('chat.createTeam'), { body: { name: v.name, memberIds: v.memberIds } }),
+        : api.call(route('chat.createTeam'), {
+            body: { name: v.name, memberIds: v.memberIds, posts: v.posts ?? false },
+          }),
     onSuccess: done,
   });
 }

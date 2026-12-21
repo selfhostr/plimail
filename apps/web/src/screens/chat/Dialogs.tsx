@@ -77,7 +77,7 @@ export function ConfirmDialog(props: {
 /** A new team, or (`team`) one to rename, to change the members of, or to delete. */
 export function TeamDialog(props: {
   members: readonly ChatMember[];
-  team?: { id: string; name: string; memberIds: readonly string[] };
+  team?: { id: string; name: string; memberIds: readonly string[]; posts?: boolean };
   selfId: string;
   onClose: () => void;
   onSaved?: (id: string) => void;
@@ -87,6 +87,7 @@ export function TeamDialog(props: {
   const [picked, setPicked] = useState<ReadonlySet<string>>(
     () => new Set(props.team?.memberIds ?? [props.selfId]),
   );
+  const [posts, setPosts] = useState(props.team?.posts ?? false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const save = useSaveTeam();
@@ -96,7 +97,7 @@ export function TeamDialog(props: {
     e.preventDefault();
     if (!name.trim().replace(/^#+/, '').trim()) return setError(tc.teamNameRequired);
     try {
-      const { team } = await save.mutateAsync({ id: props.team?.id, name, memberIds: [...picked] });
+      const { team } = await save.mutateAsync({ id: props.team?.id, name, memberIds: [...picked], posts });
       props.onSaved?.(team.id);
       props.onClose();
     } catch (err) {
@@ -149,6 +150,10 @@ export function TeamDialog(props: {
               setError(null);
             }}
           />
+        </label>
+        <label className={s.checkRow}>
+          <input type="checkbox" checked={posts} onChange={(e) => setPosts(e.target.checked)} />
+          {tc.teamPosts}
         </label>
         <div className={s.field}>
           <span>{tc.teamMembers}</span>

@@ -194,7 +194,7 @@ const EXCERPT_MAX = 140;
  * The message (alias `x`) is not deleted (0078_chat_v21): deleted messages are never unread nor a conversation's
  * last message.
  */
-const notDeleted = (x: 'x') =>
+const notDeleted = (x: 'x' | 'p') =>
   sql`NOT EXISTS (SELECT 1 FROM chat_message_edits e WHERE e.message_id = ${sql.ref(x)}.id AND e.deleted_at IS NOT NULL)`;
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 

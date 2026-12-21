@@ -1,10 +1,11 @@
 // The model: multilingual-e5-small (int8 ONNX) run by onnxruntime-web (WebAssembly, so it loads on the Alpine
 // image, where onnxruntime-node does not) with the tokenizer of @huggingface/tokenizers. Everything local: the
 // weights are files of the image, nothing is fetched. specs/search-semantic.md#model.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import type { SemanticConfig } from './config.ts';
-import { normalize } from './vector.ts';
+import type { WorkerInit, WorkerJob, WorkerReply } from './embedderWorker.ts';
 
 export type EmbedKind = 'query' | 'passage';
 
@@ -39,17 +40,17 @@ type Job = {
   reject: (e: unknown) => void;
 };
 
-// biome-ignore lint/suspicious/noExplicitAny: the runtime is imported on demand and typed where it is used
-type Ort = any;
+type Pending = { resolve: (v: Float32Array) => void; reject: (e: Error) => void };
 
+/**
+ * The model runs in a worker thread (embedderWorker.ts) that lives only while there is work: after
+ * MODEL_IDLE_MS without a job the thread ends and its memory goes back to the system.
+ */
 export class OnnxEmbedder implements Embedder {
   readonly dims = 384;
-  private session: {
-    run(feeds: object): Promise<Record<string, { data: Float32Array; dims: number[] }>>;
-    release(): Promise<void>;
-  } | null = null;
-  private ort!: Ort;
-  private tokenizer!: { encode(text: string): { ids: number[] } };
+  private worker: Worker | null = null;
+  private readonly pending = new Map<number, Pending>();
+  private nextId = 0;
   private readonly queue: Job[] = [];
   private running = false;
   private idle: NodeJS.Timeout | undefined;
@@ -64,26 +65,54 @@ export class OnnxEmbedder implements Embedder {
     if (!modelFilesPresent(this.cfg.modelDir)) {
       throw new SemanticUnavailable(`model files not found in ${this.cfg.modelDir}`);
     }
+    const url = workerUrl();
+    if (!url) throw new SemanticUnavailable('the model worker file is missing');
+    let worker: Worker | undefined;
     try {
-      this.ort ??= await import('onnxruntime-web');
-      const { Tokenizer } = await import('@huggingface/tokenizers');
-      const dir = this.cfg.modelDir;
-      const read = (f: string) => JSON.parse(readFileSync(`${dir}/${f}`, 'utf8'));
-      this.tokenizer ??= new Tokenizer(read('tokenizer.json'), read('tokenizer_config.json'));
-      const env = this.ort.env.wasm;
-      env.numThreads = this.cfg.threads;
-      env.proxy = false;
-      const wasmDir = this.cfg.wasmDir ?? bundledWasmDir();
-      if (wasmDir) env.wasmPaths = wasmDir;
-      this.session = await this.ort.InferenceSession.create(
-        readFileSync(`${dir}/onnx/model_quantized.onnx`),
-        {
-          executionProviders: ['wasm'],
-          graphOptimizationLevel: 'all',
-        },
-      );
+      const init: WorkerInit = {
+        modelDir: this.cfg.modelDir,
+        wasmDir: this.cfg.wasmDir ?? bundledWasmDir(),
+        maxTokens: this.cfg.maxTokens,
+      };
+      const w = new Worker(url, { workerData: init });
+      worker = w;
+      w.unref(); // an idle model must not keep the process alive
+      await new Promise<void>((resolve, reject) => {
+        w.on('message', (m: WorkerReply) => {
+          if ('ready' in m) resolve();
+          else if ('fatal' in m) reject(new Error(m.fatal));
+          else this.reply(m);
+        });
+        w.on('error', (err) => {
+          reject(err);
+          this.lost(w, err);
+        });
+        w.on('exit', () => {
+          reject(new Error('the model worker exited'));
+          this.lost(w, new Error('the model worker exited'));
+        });
+      });
+      this.worker = w;
     } catch (err) {
+      void worker?.terminate();
       throw new SemanticUnavailable('the model runtime did not start', { cause: err });
+    }
+  }
+
+  private reply(m: Exclude<WorkerReply, { ready: true } | { fatal: string }>): void {
+    const p = this.pending.get(m.id);
+    if (!p) return;
+    this.pending.delete(m.id);
+    if ('vec' in m) p.resolve(m.vec);
+    else p.reject(new Error(m.error));
+  }
+
+  /** The thread died: the jobs it held fail, and the next job starts a new one. */
+  private lost(worker: Worker, err: Error): void {
+    if (this.worker === worker) this.worker = null;
+    for (const [id, p] of this.pending) {
+      this.pending.delete(id);
+      p.reject(err);
     }
   }
 
@@ -105,7 +134,7 @@ export class OnnxEmbedder implements Embedder {
       for (let job = this.queue.shift(); job; job = this.queue.shift()) {
         clearTimeout(this.idle);
         try {
-          if (!this.session) await this.load();
+          if (!this.worker) await this.load();
           const out: Float32Array[] = [];
           for (const t of job.texts) {
             out.push(await this.one(`${job.kind}: ${t}`));
@@ -136,36 +165,21 @@ export class OnnxEmbedder implements Embedder {
   }
 
   /** Runs one already prefixed text. */
-  private async one(text: string): Promise<Float32Array> {
-    const enc = this.tokenizer.encode(text);
-    let ids = enc.ids;
-    if (ids.length > this.cfg.maxTokens)
-      ids = [...ids.slice(0, this.cfg.maxTokens - 1), ids[ids.length - 1]!];
-    const L = ids.length;
-    const feeds = {
-      input_ids: new this.ort.Tensor(
-        'int64',
-        BigInt64Array.from(ids, (i: number) => BigInt(i)),
-        [1, L],
-      ),
-      attention_mask: new this.ort.Tensor('int64', new BigInt64Array(L).fill(1n), [1, L]),
-      token_type_ids: new this.ort.Tensor('int64', new BigInt64Array(L), [1, L]),
-    };
-    const result = await this.session!.run(feeds);
-    const hidden = Object.values(result)[0]!;
-    const D = hidden.dims[2]!;
-    const v = new Float32Array(D);
-    for (let j = 0; j < L; j++)
-      for (let k = 0; k < D; k++) v[k] = (v[k] ?? 0) + (hidden.data[j * D + k] ?? 0);
-    for (let k = 0; k < D; k++) v[k] = v[k]! / L;
-    return normalize(v);
+  private one(text: string): Promise<Float32Array> {
+    const worker = this.worker;
+    if (!worker) return Promise.reject(new Error('the model is not loaded'));
+    return new Promise((resolve, reject) => {
+      const id = this.nextId++;
+      this.pending.set(id, { resolve, reject });
+      worker.postMessage({ id, text } satisfies WorkerJob);
+    });
   }
 
   private async release(): Promise<void> {
     if (this.running || this.queue.length > 0) return;
-    const s = this.session;
-    this.session = null;
-    await s?.release().catch(() => undefined);
+    const worker = this.worker;
+    this.worker = null;
+    await worker?.terminate().catch(() => undefined);
   }
 
   async close(): Promise<void> {
@@ -178,4 +192,13 @@ export class OnnxEmbedder implements Embedder {
 function bundledWasmDir(): string | undefined {
   const dir = fileURLToPath(new URL('./ort/', import.meta.url));
   return existsSync(dir) ? dir : undefined;
+}
+
+// Next to the bundle (dist/embedderWorker.mjs) or next to this file in development (type stripping).
+function workerUrl(): URL | null {
+  for (const name of ['./embedderWorker.mjs', './embedderWorker.ts']) {
+    const url = new URL(name, import.meta.url);
+    if (existsSync(fileURLToPath(url))) return url;
+  }
+  return null;
 }

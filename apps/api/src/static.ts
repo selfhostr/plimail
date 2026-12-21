@@ -22,10 +22,12 @@ export function mountStatic<E extends Env>(
 ): void {
   app.use('*', async (c, next) => {
     if (BACKEND_PATH.test(c.req.path)) return next();
-    await serveStatic({ root })(c, next);
-    if (c.res.status !== 200 || c.res.headers.has('Cache-Control')) return;
-    if (REVALIDATE.test(c.req.path)) c.header('Cache-Control', 'no-cache');
-    else if (ASSET_PATH.test(c.req.path)) c.header('Cache-Control', 'public, max-age=31536000, immutable');
+    const res = await serveStatic({ root })(c, next);
+    if (res?.status === 200 && !res.headers.has('Cache-Control')) {
+      if (REVALIDATE.test(c.req.path)) c.header('Cache-Control', 'no-cache');
+      else if (ASSET_PATH.test(c.req.path)) c.header('Cache-Control', 'public, max-age=31536000, immutable');
+    }
+    return res;
   });
   app.get('*', async (c, next) => {
     if (BACKEND_PATH.test(c.req.path)) return next();

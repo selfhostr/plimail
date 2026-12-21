@@ -25,9 +25,7 @@ export function PostsPanel(props: {
   const [open, setOpen] = useState<string | null>(null);
   const [composing, setComposing] = useState(false);
   if (open) {
-    return (
-      <PostView {...props} postId={open} onBack={() => setOpen(null)} />
-    );
+    return <PostView {...props} postId={open} onBack={() => setOpen(null)} />;
   }
   if (composing) {
     return (

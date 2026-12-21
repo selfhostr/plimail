@@ -83,7 +83,6 @@ async function world() {
   return { deps, call, ok, org, post, sent };
 }
 
-
 describe('chat posts', () => {
   it('a posts channel lists posts by latest activity with their reply counts', async () => {
     const w = await world();
@@ -93,20 +92,27 @@ describe('chat posts', () => {
     expect(first).toMatchObject({ title: 'First', parentId: null, text: '# Body one' });
     let list = await w.ok(a.m1, 'GET', `/api/chat/conversations/${a.team}/posts`);
     expect(list.posts.map((p: Row) => p.title)).toEqual(['Second', 'First']);
-    const reply = (await jsonOf(await w.post(a.m2, a.team, { parentId: first.id, text: 'a **reply**' }))).message;
+    const reply = (await jsonOf(await w.post(a.m2, a.team, { parentId: first.id, text: 'a **reply**' })))
+      .message;
     expect(reply).toMatchObject({ title: null, parentId: first.id });
     list = await w.ok(a.m1, 'GET', `/api/chat/conversations/${a.team}/posts`);
     expect(list.posts.map((p: Row) => [p.title, p.replyCount])).toEqual([
       ['First', 1],
       ['Second', 0],
     ]);
-    expect(list.posts[0]).toMatchObject({ authorName: expect.any(String), excerpt: '# Body one', deleted: false });
+    expect(list.posts[0]).toMatchObject({
+      authorName: expect.any(String),
+      excerpt: '# Body one',
+      deleted: false,
+    });
     expect(list.hasMore).toBe(false);
     const view = await w.ok(a.m1, 'GET', `/api/chat/conversations/${a.team}/posts/${first.id}`);
     expect(view.post.id).toBe(first.id);
     expect(view.replies.map((r: Row) => r.id)).toEqual([reply.id]);
     // The post of the list is not the reply, and a reply is not a post.
-    expect((await w.call(a.m1, 'GET', `/api/chat/conversations/${a.team}/posts/${reply.id}`)).status).toBe(404);
+    expect((await w.call(a.m1, 'GET', `/api/chat/conversations/${a.team}/posts/${reply.id}`)).status).toBe(
+      404,
+    );
     // Pages: before the last activity of the previous page.
     const page = await w.ok(a.m1, 'GET', `/api/chat/conversations/${a.team}/posts?limit=1`);
     expect(page).toMatchObject({ hasMore: true });

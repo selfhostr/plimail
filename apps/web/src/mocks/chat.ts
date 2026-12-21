@@ -866,7 +866,10 @@ export const chatHandlers = [
       .filter((m) => !m.parentId)
       .map((p) => {
         const replies = all.filter((r) => r.parentId === p.id);
-        const last = [p, ...replies].map((m) => m.createdAt).sort().at(-1) as string;
+        const last = [p, ...replies]
+          .map((m) => m.createdAt)
+          .sort()
+          .at(-1) as string;
         return {
           id: p.id,
           title: p.deletedAt ? null : (p.title ?? null),

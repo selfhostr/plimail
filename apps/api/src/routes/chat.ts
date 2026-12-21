@@ -457,9 +457,12 @@ export function registerChatRoutes(api: Api): void {
   api.route(postsRoute, async (c, { params, query }) => {
     const found = await inConversation(c, params.id);
     if (!found) return notFound(c);
-    if (!found.conversation.posts) return c.json({ error: 'This channel has no posts', code: 'chat_not_posts' }, 400);
+    if (!found.conversation.posts)
+      return c.json({ error: 'This channel has no posts', code: 'chat_not_posts' }, 400);
     const limit =
-      query.limit === undefined ? POSTS_DEFAULT : Math.min(Math.max(Number(query.limit), 1), CHAT_POSTS_PAGE_MAX);
+      query.limit === undefined
+        ? POSTS_DEFAULT
+        : Math.min(Math.max(Number(query.limit), 1), CHAT_POSTS_PAGE_MAX);
     if (query.before !== undefined && Number.isNaN(Date.parse(query.before))) {
       return c.json({ error: 'Invalid before', code: 'chat_before_invalid' }, 400);
     }

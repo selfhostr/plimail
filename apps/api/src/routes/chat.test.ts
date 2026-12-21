@@ -655,7 +655,13 @@ describe('chat: teams any member creates', () => {
     const created = await w.call(m1, 'POST', '/api/chat/teams', { name: 'projet', memberIds: [m2] });
     expect(created.status).toBe(201);
     const { team } = await jsonOf(created);
-    expect(team).toEqual({ id: team.id, name: 'projet', memberIds: [m1, m2].sort(), createdBy: m1, posts: false });
+    expect(team).toEqual({
+      id: team.id,
+      name: 'projet',
+      memberIds: [m1, m2].sort(),
+      createdBy: m1,
+      posts: false,
+    });
     expect(new Set(w.sent.map(([to]) => to))).toEqual(new Set([m1, m2]));
     const [conv] = (await w.ok(m2, 'GET', '/api/chat/conversations')).conversations;
     expect(conv).toMatchObject({ id: team.id, kind: 'team', createdBy: m1 });

@@ -101,7 +101,10 @@ export function parseInline(text: string, depth = 0): Inline[] {
         const end = closing(text, pair, i + 2);
         if (end > 0) {
           flush();
-          out.push({ t: pair === '**' ? 'strong' : 'del', children: parseInline(text.slice(i + 2, end), depth + 1) });
+          out.push({
+            t: pair === '**' ? 'strong' : 'del',
+            children: parseInline(text.slice(i + 2, end), depth + 1),
+          });
           i = end + 2;
           continue;
         }
@@ -124,9 +127,7 @@ export function parseInline(text: string, depth = 0): Inline[] {
           const href = safeHref(m[2] ?? '');
           // An unsafe link shows its label as text: nothing to click.
           out.push(
-            href
-              ? { t: 'link', href, children: parseInline(label, depth + 1) }
-              : { t: 'text', text: label },
+            href ? { t: 'link', href, children: parseInline(label, depth + 1) } : { t: 'text', text: label },
           );
           i += m[0].length;
           continue;
@@ -210,7 +211,10 @@ export function parseBlocks(text: string, depth = 0): Block[] {
         inner.push((quoteLine.exec(lines[i] as string) as RegExpExecArray)[1] as string);
         i += 1;
       }
-      blocks.push({ t: 'quote', children: depth < MAX_DEPTH ? parseBlocks(inner.join('\n'), depth + 1) : [] });
+      blocks.push({
+        t: 'quote',
+        children: depth < MAX_DEPTH ? parseBlocks(inner.join('\n'), depth + 1) : [],
+      });
       continue;
     }
     const item = bullet.exec(line) ?? numbered.exec(line);
@@ -270,6 +274,8 @@ function renderInline(nodes: readonly Inline[]): ReactNode[] {
             {renderInline(n.children)}
           </a>
         );
+      default:
+        return null;
     }
   });
 }
@@ -311,6 +317,8 @@ function renderBlocks(blocks: readonly Block[]): ReactNode[] {
       }
       case 'hr':
         return <hr key={key} className={s.mdRule} />;
+      default:
+        return null;
     }
   });
 }

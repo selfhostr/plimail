@@ -276,6 +276,25 @@ describe('indexer', () => {
     expect(await b.runBatch()).toBe(0);
   });
 
+  it('does not walk the messages for a candidate when the counts it just took say all is embedded', async () => {
+    t = await createTestDb();
+    const w = await world();
+    await mail(w, 'Facture', 'facture numero 1', 1);
+    let clock = 1_000_000;
+    const s = service(new FakeEmbedder(), { now: () => clock });
+    await drain(s);
+    const candidates = vi.spyOn(s as unknown as { candidates(): Promise<unknown[]> }, 'candidates');
+    clock += 2 * 60_000; // an idle poll: the counts are read again, they are equal
+    expect(await s.runBatch()).toBe(0);
+    expect(candidates).not.toHaveBeenCalled();
+    // new mail: the counts of the next poll show it, and it is embedded
+    await mail(w, 'Facture suivante', 'facture numero 2', 0);
+    clock += 2 * 60_000;
+    expect(await s.runBatch()).toBe(1);
+    expect(candidates).toHaveBeenCalled();
+    expect(await stored()).toBe(2);
+  });
+
   it('embeds a message the body indexer left out from its subject and snippet, and every message of an account without body indexer', async () => {
     t = await createTestDb();
     const w = await world();

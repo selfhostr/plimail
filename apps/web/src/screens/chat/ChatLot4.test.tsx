@@ -155,47 +155,17 @@ describe('Réglages > Notifications, the state of this browser', () => {
 });
 
 describe('what the chat shows of a profile', () => {
-  it('shows the job title of the other person, not a status, in the header of a direct message', async () => {
-    await renderApp(`/chat?c=${DM_CLAIRE}`);
+  it('never shows the job title nor the status the server still sends', async () => {
+    const { unmount } = await renderApp(`/chat?c=${DM_CLAIRE}`);
     const title = await screen.findByRole('heading', { level: 1, name: 'Claire Dubois' });
     const head = title.closest('header') as HTMLElement;
-    await waitFor(() => expect(head.textContent).toMatch(/Comptable/));
-    expect(head.textContent).not.toMatch(/En vacances/);
-  });
-
-  it('never shows the status that the server still sends, keeping the job title', async () => {
-    server.use(
-      http.get(`*${route('chat.conversationMembers').path}`, () =>
-        HttpResponse.json({
-          members: [
-            {
-              id: '00000000-0000-4000-8000-000000000903',
-              username: 'claire',
-              displayName: 'Claire Dubois',
-              role: 'member',
-              online: true,
-              jobTitle: 'Comptable',
-              customStatus: { text: 'En vacances', emoji: '🏖️', expiresAt: null },
-            },
-          ],
-        }),
-      ),
-    );
+    await waitFor(() => expect(head.textContent).toMatch(/Absent/));
+    expect(head.textContent).not.toMatch(/Comptable|En vacances/);
+    unmount();
     await renderApp(`/chat?c=${SUPPORT}`);
     const aside = await screen.findByRole('complementary', { name: 'Détails de la discussion' });
-    expect(await within(aside).findByText('Comptable')).toBeTruthy();
-    expect(within(aside).queryByText(/En vacances/)).toBeNull();
-  });
-
-  it('lists the job title of the members, without a status', async () => {
-    await renderApp(`/chat?c=${SUPPORT}`);
-    const aside = await screen.findByRole('complementary', { name: 'Détails de la discussion' });
-    const claire = (await within(aside).findByText('Claire Dubois')).closest('li') as HTMLElement;
-    expect(within(claire).getByText('Comptable')).toBeTruthy();
-    expect(within(claire).queryByText(/En vacances/)).toBeNull();
-    const theo = within(aside).getByText('Théo Rossier').closest('li') as HTMLElement;
-    expect(within(theo).getByText('Gérant')).toBeTruthy();
-    expect(within(theo).queryByText(/En vacances/)).toBeNull();
+    expect(await within(aside).findByText('Claire Dubois')).toBeTruthy();
+    expect(aside.textContent).not.toMatch(/Comptable|Gérant|En vacances/);
   });
 
   it('opens a card from the name of an author, with what they show', async () => {
@@ -205,7 +175,7 @@ describe('what the chat shows of a profile', () => {
     const author = (await screen.findAllByRole('button', { name: 'Théo Rossier' }))[0] as HTMLElement;
     await user.click(author);
     const card = await screen.findByRole('dialog', { name: 'Théo Rossier' });
-    expect(within(card).getByText('Gérant')).toBeTruthy();
+    expect(within(card).queryByText('Gérant')).toBeNull();
     expect(within(card).getByText('En ligne')).toBeTruthy();
   });
 });

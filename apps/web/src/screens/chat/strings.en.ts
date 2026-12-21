@@ -218,8 +218,6 @@ export const tc: Shape<typeof fr> = {
     photoChange: 'Change',
     photoAdd: 'Add',
     photoRemove: 'Remove',
-    editIdentity: 'Edit name and job title',
-    addJob: 'Add a job title',
     autoHint: 'auto',
     edit: 'Edit profile',
     photo: 'Profile photo',
@@ -249,16 +247,6 @@ export const tc: Shape<typeof fr> = {
     failed: "Couldn't turn on notifications. Try again in a moment.",
     notConfigured: 'Push is not set up on this server: ask its administrator to define the VAPID keys.',
     menu: 'Turn on chat notifications',
-  },
-  custom: {
-    displayName: 'Display name',
-    displayNameTooLong: 'The display name is longer than 100 characters.',
-    jobTitle: 'Job title',
-    jobTitlePlaceholder: 'Manager',
-    errors: {
-      chat_job_title_too_long: 'The job title is too long (60 characters at most).',
-      other: "The profile couldn't be saved.",
-    },
   },
   admin: {
     orgs: 'Organisations',

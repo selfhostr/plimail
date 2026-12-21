@@ -341,14 +341,17 @@ export function ContactsPage({ search }: { search: ContactsSearch }) {
           {truncated && <p className={s.note}>{c.truncated}</p>}
         </div>
       </section>
-      <Detail
-        contact={selected}
-        readOnly={book?.readOnly ?? false}
-        allGroups={[...new Set(contacts.flatMap((x) => x.categories))].filter((g) => g !== FAVORITES)}
-        onEdit={() => setDialog('edit')}
-        onDelete={() => setDialog('delete')}
-        onViewMails={(email) => go(`/mail?q=${encodeURIComponent(`from:${email}`)}`)}
-      />
+      {selected && (
+        <Detail
+          contact={selected}
+          readOnly={book?.readOnly ?? false}
+          allGroups={[...new Set(contacts.flatMap((x) => x.categories))].filter((g) => g !== FAVORITES)}
+          onEdit={() => setDialog('edit')}
+          onDelete={() => setDialog('delete')}
+          onViewMails={(email) => go(`/mail?q=${encodeURIComponent(`from:${email}`)}`)}
+          onClose={() => go(contactsHref(keep))}
+        />
+      )}
       {creating && !isPending && (
         <ContactForm
           books={writable}

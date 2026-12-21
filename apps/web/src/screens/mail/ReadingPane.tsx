@@ -174,7 +174,22 @@ export function ReadingPane(props: Props) {
   const message = useMessage(id);
   const detail = message.data?.id === id ? message.data : undefined;
   // The Assistant column talks about the message shown here.
-  usePublishDockMail(detail ? { id: detail.id, subject: detail.subject } : null);
+  usePublishDockMail(
+    detail
+      ? {
+          id: detail.id,
+          accountId: detail.account_id,
+          folder: detail.folder,
+          subject: detail.subject,
+          fromName: detail.from_name,
+          fromEmail: detail.from_email,
+          date: detail.date,
+          snippet: null,
+          isRead: true,
+          hasAttachments: detail.has_attachments,
+        }
+      : null,
+  );
   // The assistant is a chunk of its own: asked for as soon as a message is, so that it is there before the message.
   useEffect(() => {
     if (id) void load(ReadAssistantHost);

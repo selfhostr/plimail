@@ -40,6 +40,8 @@ export const ta: Shape<typeof fr> = {
     fix: { label: 'Fix', hint: 'Spelling and grammar' },
   },
   chat: {
+    detach: 'Remove this email',
+    starters: 'To get started',
     title: 'Writing assistant',
     placeholder: 'Write to the assistant…',
     inputLabel: 'Your request to the assistant',
@@ -75,7 +77,13 @@ export const ta: Shape<typeof fr> = {
   },
   dock: {
     title: 'Assistant',
-    about: (subject: string) => `About: ${subject}`,
+    mailStarters: ['Summarize this email', 'Suggest a reply', 'What do I have to do?'],
+    starters: [
+      'Which emails are waiting for a reply?',
+      'Summarize my unread emails',
+      'Help me write an email',
+    ],
+    draftStarters: ['Fix the mistakes', 'Shorten the text', 'Make the tone more professional'],
     composeAbout: (subject: string) => `Draft “${subject}”`,
     placeholder: 'Write to the assistant…',
     reply: 'Reply with this text',

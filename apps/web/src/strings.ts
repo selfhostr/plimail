@@ -275,7 +275,7 @@ export const t = defineStrings('shell', {
     removeFromGroup: (g: string) => `Retirer du groupe ${g}`,
     addGroup: '+ Groupe',
     addGroupName: 'Ajouter à un groupe',
-    pick: 'Choisissez un contact pour voir sa fiche.',
+    closeDetail: 'Fermer la fiche',
     none: 'Aucun contact',
     noneHint: "Ajoutez un carnet d'adresses CardDAV dans les réglages.",
     noMatch: 'Aucun contact ne correspond.',

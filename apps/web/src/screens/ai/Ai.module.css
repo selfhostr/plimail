@@ -405,6 +405,97 @@
   gap: var(--space-4);
 }
 
+/* A mail that goes with a question, drawn as a joined file: above the field, then on the turn it went with. */
+.tile {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  box-sizing: border-box;
+  max-width: 92%;
+  padding: var(--space-4) var(--space-6);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-block);
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+  text-decoration: none;
+  outline: none;
+}
+
+.tile[data-joined] {
+  max-width: none;
+  margin-bottom: var(--space-4);
+}
+
+.tile svg {
+  flex-shrink: 0;
+  color: var(--c-ink-2);
+}
+
+.tile[data-hovered] {
+  background: var(--c-line);
+}
+
+.tile[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: -2px;
+}
+
+.tileText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tileTitle,
+.tileSub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tileTitle {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+}
+
+.tileSub {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
+/* An empty conversation: a few questions to start from, at the foot, above the field. */
+.starters {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  margin: auto 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.starter {
+  padding: var(--space-4) var(--space-6);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-block);
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fw-regular) var(--fs-md) var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+
+.starter[data-hovered] {
+  background: var(--c-line);
+}
+
+.starter[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 1px;
+}
+
 .chatForm {
   padding: var(--space-4) var(--space-6) var(--space-6);
 }
@@ -478,16 +569,6 @@
     z-index: 22;
     box-shadow: var(--shadow-panel);
   }
-}
-
-.chatAbout {
-  display: block;
-  overflow: hidden;
-  color: var(--c-ink-2);
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-regular);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* Search mode: where the snippets go, said for as long as the conversation lasts. */
@@ -778,17 +859,6 @@
 }
 
 /* What the conversation is about (the message open), one quiet line under the bar. */
-.chatContext {
-  margin: 0;
-  padding: var(--space-2) var(--space-6);
-  overflow: hidden;
-  border-bottom: 1px solid var(--c-line);
-  color: var(--c-ink-2);
-  font-size: var(--fs-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* The delete icon shows on hover or focus; with no hover (touch) it is always there. */
 .historyItem:hover .historyDelete,
 .historyItem:focus-within .historyDelete {

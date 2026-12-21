@@ -65,7 +65,7 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
     moved: boolean;
   } | null>(null);
   const single = days.length === 1;
-  const template = `76px ${columnWidths(days)}`;
+  const template = `104px ${columnWidths(days)}`;
   const cols = { '--cols': days.length, gridTemplateColumns: template } as CSSProperties;
   const today = wall(now, zone);
   const todayIndex = days.findIndex((d) => sameDay(d, today.day));

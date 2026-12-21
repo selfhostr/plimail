@@ -63,9 +63,15 @@ describe('contacts screen', () => {
     server.events.removeAllListeners();
   });
 
-  it('shows the card of the selected contact from the URL, and a hint without one', async () => {
-    await openContacts();
-    expect(screen.getByText('Choisissez un contact pour voir sa fiche.')).toBeTruthy();
+  it('has no card panel until a contact is chosen, and none again once it is closed', async () => {
+    const user = userEvent.setup();
+    const { router } = await openContacts();
+    expect(screen.queryByRole('complementary', { name: 'Fiche contact' })).toBeNull();
+    await user.click(screen.getByRole('link', { name: /Sophie Martin/ }));
+    const card = await screen.findByRole('complementary', { name: 'Fiche contact' });
+    await user.click(within(card).getByRole('button', { name: 'Fermer la fiche' }));
+    expect(screen.queryByRole('complementary', { name: 'Fiche contact' })).toBeNull();
+    expect(router.state.location.href).toBe('/contacts');
   });
 
   it('opens the card named by the URL', async () => {

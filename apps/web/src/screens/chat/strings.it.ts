@@ -219,8 +219,6 @@ export const tc: Shape<typeof fr> = {
     photoChange: 'Cambia',
     photoAdd: 'Aggiungi',
     photoRemove: 'Rimuovi',
-    editIdentity: 'Modifica nome e ruolo',
-    addJob: 'Aggiungi un ruolo',
     autoHint: 'auto',
     edit: 'Modifica profilo',
     photo: 'Foto del profilo',
@@ -251,16 +249,6 @@ export const tc: Shape<typeof fr> = {
     notConfigured:
       "Il push non è configurato su questo server: chiedi all'amministratore di definire le chiavi VAPID.",
     menu: 'Attiva le notifiche della chat',
-  },
-  custom: {
-    displayName: 'Nome visualizzato',
-    displayNameTooLong: 'Il nome visualizzato supera i 100 caratteri.',
-    jobTitle: 'Funzione',
-    jobTitlePlaceholder: 'Responsabile',
-    errors: {
-      chat_job_title_too_long: 'La funzione è troppo lunga (al massimo 60 caratteri).',
-      other: 'Non è stato possibile salvare il profilo.',
-    },
   },
   admin: {
     orgs: 'Organizzazioni',

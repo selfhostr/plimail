@@ -13,7 +13,7 @@ import { setActiveConversation } from '../../app/activeConversation.ts';
 import { formatDate } from '../../i18n/core.ts';
 import { useLanguage } from '../../i18n/react.ts';
 import { GifLinks, MessageAttachments } from './Attachments.tsx';
-import { AuthorName, MemberLines, profileText } from './AuthorCard.tsx';
+import { AuthorName } from './AuthorCard.tsx';
 import { Avatar } from './Avatar.tsx';
 import {
   flatten,
@@ -236,11 +236,7 @@ function Conversation({
             <span className={s.headSub}>{tc.membersCount(members.length)}</span>
           )}
           {conversation.kind === 'direct' && conversation.peer && (
-            <span className={s.headSub}>
-              {[tc.statuses[statusOfMember(conversation.peer)], profileText(conversation.peer)]
-                .filter(Boolean)
-                .join(' · ')}
-            </span>
+            <span className={s.headSub}>{tc.statuses[statusOfMember(conversation.peer)]}</span>
           )}
           <span className={s.headTools}>
             <ChatSearch />
@@ -411,7 +407,6 @@ function Conversation({
                     {m.displayName ?? m.username}
                     {m.id === selfId ? ` (${tc.you})` : ''}
                   </span>
-                  <MemberLines member={m} />
                 </span>
                 <span className={s.pickUser}>@{m.username}</span>
               </li>

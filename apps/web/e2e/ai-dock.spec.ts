@@ -46,7 +46,7 @@ test('the Assistant column talks about the open message, keeps its conversation,
   await openAssistant(page);
   const dock = page.getByRole('region', { name: 'Assistant' });
   await expect(dock).toBeVisible();
-  await expect(dock).toContainText('À propos de : Re: shadow run G3');
+  await expect(dock).toContainText('Re: shadow run G3');
 
   // A column at the right edge of the window, the full height, the reading pane still wide beside it.
   const view = page.viewportSize() ?? { width: 1440, height: 900 };
@@ -75,11 +75,11 @@ test('the Assistant column talks about the open message, keeps its conversation,
   const list = page.getByRole('region', { name: 'Liste des mails' });
   await list.locator(`a[href*="${BANK}"]`).first().click();
   await expect(dock).toBeVisible();
-  await expect(dock).toContainText("À propos de : Calendrier de l'Avent");
+  await expect(dock).toContainText("Calendrier de l'Avent");
   await expect(dock.getByText(/Résumé du fil/)).toHaveCount(1);
   await expect(field).not.toBeFocused();
   await list.locator(`a[href*="${THREAD}"]`).first().click();
-  await expect(dock).toContainText('À propos de : Re: shadow run G3');
+  await expect(dock).toContainText('Re: shadow run G3');
   await expect(dock.getByText(/Résumé du fil/)).toBeVisible();
 
   // A reply: Écrire opens on the open message with the answer, beside the column and not over it.

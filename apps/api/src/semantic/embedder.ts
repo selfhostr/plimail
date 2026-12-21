@@ -26,6 +26,12 @@ export class SemanticUnavailable extends Error {
 
 /** How long the model stays in memory after its last use. */
 export const MODEL_IDLE_MS = 10 * 60 * 1000;
+/** The same after messages only: nobody waits for the next ones, so the memory goes back sooner. */
+export const PASSAGE_IDLE_MS = 60 * 1000;
+/** How long the model stays once its last job is done, `lastQueryAt` being the end of the last search (0: none). */
+export function idleDelay(now: number, lastQueryAt: number): number {
+  return Math.max(PASSAGE_IDLE_MS, lastQueryAt > 0 ? lastQueryAt + MODEL_IDLE_MS - now : 0);
+}
 
 export function modelFilesPresent(dir: string): boolean {
   return ['tokenizer.json', 'tokenizer_config.json', 'onnx/model_quantized.onnx'].every((f) =>
@@ -44,7 +50,7 @@ type Pending = { resolve: (v: Float32Array) => void; reject: (e: Error) => void 
 
 /**
  * The model runs in a worker thread (embedderWorker.ts) that lives only while there is work: after
- * MODEL_IDLE_MS without a job the thread ends and its memory goes back to the system.
+ * `idleDelay` without a job the thread ends and its memory goes back to the system.
  */
 export class OnnxEmbedder implements Embedder {
   readonly dims = 384;
@@ -53,6 +59,7 @@ export class OnnxEmbedder implements Embedder {
   private nextId = 0;
   private readonly queue: Job[] = [];
   private running = false;
+  private lastQueryAt = 0;
   private idle: NodeJS.Timeout | undefined;
 
   private readonly cfg: SemanticConfig;
@@ -141,6 +148,7 @@ export class OnnxEmbedder implements Embedder {
             // a query waiting behind the rest of this job runs next
             if (job.kind === 'passage' && this.queue[0]?.kind === 'query') await this.drainQueries();
           }
+          if (job.kind === 'query') this.lastQueryAt = Date.now();
           job.resolve(out);
         } catch (err) {
           job.reject(err);
@@ -148,7 +156,7 @@ export class OnnxEmbedder implements Embedder {
       }
     } finally {
       this.running = false;
-      this.idle = setTimeout(() => void this.release(), MODEL_IDLE_MS);
+      this.idle = setTimeout(() => void this.release(), idleDelay(Date.now(), this.lastQueryAt));
       this.idle.unref();
     }
   }
@@ -157,6 +165,7 @@ export class OnnxEmbedder implements Embedder {
     while (this.queue[0]?.kind === 'query') {
       const q = this.queue.shift()!;
       try {
+        this.lastQueryAt = Date.now();
         q.resolve(await Promise.all(q.texts.map((t) => this.one(`query: ${t}`))));
       } catch (err) {
         q.reject(err);

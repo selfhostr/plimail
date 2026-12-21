@@ -16,7 +16,9 @@ export type EmbedderLoader = () => Promise<Embedder>;
 
 /** Wait after a failure to load the model or to embed, and between two looks at an empty queue. */
 export const RETRY_MS = 5 * 60 * 1000;
-export const IDLE_POLL_MS = 2 * 60 * 1000;
+// New mail is embedded in groups: each look that finds some loads the model (some 600 MB) for a minute or two, and
+// at one mail every few minutes it would never leave. The words of a new mail are found at once all the same.
+export const IDLE_POLL_MS = 15 * 60 * 1000;
 /** How often a paused indexer looks again. */
 export const PAUSE_POLL_MS = 10 * 1000;
 export const LOG_EVERY_MS = 10 * 60 * 1000;

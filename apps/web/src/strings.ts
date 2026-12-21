@@ -38,7 +38,7 @@ export const t = defineStrings('shell', {
     search: 'Rechercher',
     now: (time: string) => `Maintenant, ${time}`,
     grid: 'Semaine',
-    allDay: 'Toute la journée',
+    allDay: 'Journée',
     unavailable: "Impossible de charger l'agenda.",
     untitled: '(sans titre)',
     close: 'Fermer',

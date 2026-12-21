@@ -74,9 +74,7 @@ describe('settings data: export', () => {
       await user.click(button);
       await user.click(await screen.findByRole('button', { name: 'Fermer' }));
     }
-    await waitFor(() =>
-      expect(dataMock.downloads.map((x) => x.split(':')[0])).toEqual(['ics', 'vcf']),
-    );
+    await waitFor(() => expect(dataMock.downloads.map((x) => x.split(':')[0])).toEqual(['ics', 'vcf']));
   });
 
   it('exports the settings as JSON without a server route', async () => {

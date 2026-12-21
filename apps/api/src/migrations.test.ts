@@ -1472,7 +1472,9 @@ describe('0084_chat_posts', () => {
         a,
       ])
     ).rows[0]?.id;
-    await expect(q('INSERT INTO chat_posts_channels (conversation_id, org_id) VALUES ($1, $2)', [team, b])).rejects.toThrow();
+    await expect(
+      q('INSERT INTO chat_posts_channels (conversation_id, org_id) VALUES ($1, $2)', [team, b]),
+    ).rejects.toThrow();
     await q('INSERT INTO chat_posts_channels (conversation_id, org_id) VALUES ($1, $2)', [team, a]);
     const msg = async () =>
       (

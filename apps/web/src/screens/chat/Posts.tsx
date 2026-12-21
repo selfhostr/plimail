@@ -139,7 +139,7 @@ function NewPost(props: {
               setError(null);
             }}
           />
-          <div className={s.postTabs} role="group" aria-label={tc.posts.body}>
+          <div className={s.postTabs}>
             <button
               type="button"
               className={s.postTab}
@@ -158,9 +158,9 @@ function NewPost(props: {
             </button>
           </div>
           {preview ? (
-            <div className={s.postPreview} aria-label={tc.posts.preview}>
+            <section className={s.postPreview} aria-label={tc.posts.preview}>
               {text.trim() ? <Markdown text={text} /> : <p className={s.note}>{tc.posts.previewEmpty}</p>}
-            </div>
+            </section>
           ) : (
             <textarea
               className={s.postBody}

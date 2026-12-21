@@ -368,9 +368,13 @@ export default defineFixtures({
         if (res.status !== 201) throw new Error(`post answered ${res.status}`);
         ctx.store.set('chat:post', (res.body as { message: { id: string } }).message.id);
       },
-      params: (ctx) => ({ id: stored<string>(ctx, 'chat:posts-team'), postId: stored<string>(ctx, 'chat:post') }),
+      params: (ctx) => ({
+        id: stored<string>(ctx, 'chat:posts-team'),
+        postId: stored<string>(ctx, 'chat:post'),
+      }),
     }),
-    malformed(undefined, { postId: NO_ID }), unknown(undefined, { postId: NO_ID }),
+    malformed(undefined, { postId: NO_ID }),
+    unknown(undefined, { postId: NO_ID }),
   ],
   'chat.editMessage': [
     w({

@@ -523,7 +523,11 @@ const message = (
 type PostMeta = { title: string | null; parentId: string | null };
 
 /** The title and parent of these messages (0084_chat_posts), by message id; absent: a plain message. */
-async function postMetaOf(db: Database, orgId: string, ids: readonly string[]): Promise<Map<string, PostMeta>> {
+async function postMetaOf(
+  db: Database,
+  orgId: string,
+  ids: readonly string[],
+): Promise<Map<string, PostMeta>> {
   const out = new Map<string, PostMeta>();
   if (ids.length === 0) return out;
   const { rows } = await sql<{ message_id: string; title: string | null; parent_id: string | null }>`
@@ -739,9 +743,7 @@ export async function conversationKindOf(
   const { rows } = await sql<{ id: string; kind: 'team' | 'direct'; name: string | null; posts: boolean }>`
     SELECT id, kind, name,
       EXISTS (SELECT 1 FROM chat_posts_channels pc WHERE pc.conversation_id = chat_conversations.id) AS posts
-    FROM chat_conversations WHERE id = ${conversationId}::uuid AND org_id = ${orgId}::uuid`.execute(
-    db,
-  );
+    FROM chat_conversations WHERE id = ${conversationId}::uuid AND org_id = ${orgId}::uuid`.execute(db);
   const r = rows[0];
   return r ? { id: r.id, orgId, kind: r.kind, name: r.name, posts: r.posts } : null;
 }

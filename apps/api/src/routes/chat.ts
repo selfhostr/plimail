@@ -3,6 +3,8 @@
 // only through the caller's membership (`conversationOf`). What is not the caller's answers the same 404 as
 // what does not exist. Nothing here touches the mail engine: a chat error stays a chat error.
 import {
+  CHAT_POSTS_PAGE_MAX,
+  CHAT_REPLIES_MAX,
   type ChatCard,
   type ChatConversation,
   type ChatMember,
@@ -33,10 +35,12 @@ import {
   excerptOf,
   findMentions,
   insertMessage,
+  isPostOf,
   listConversationMembers,
   listConversations,
   listMessages,
   listOrgMembers,
+  listPosts,
   listTeams,
   listWebhooks,
   MessageChangeError,
@@ -46,6 +50,7 @@ import {
   openDirect,
   orgMemberIds,
   orgOf,
+  postWithReplies,
   revokeWebhook,
   TeamExistsError,
   teamOf,
@@ -64,6 +69,7 @@ export const CHAT_NOT_FOUND = 'chat_not_found';
 export const CHAT_ADMIN_REQUIRED = 'chat_admin_required';
 export const MESSAGES_DEFAULT = 50;
 export const MESSAGES_MAX = 100;
+export const POSTS_DEFAULT = 30;
 /** Unknown webhook tokens one address may send per window before 429. */
 export const WEBHOOK_FAILURE_LIMIT = { max: 30, windowMs: 15 * 60 * 1000 };
 /** Messages one webhook may post per window. */
@@ -118,7 +124,7 @@ function pushMessage(
         messageId: message.id,
         authorId: message.authorId,
         authorName: message.authorName,
-        excerpt: excerptOf(message.text, {
+        excerpt: excerptOf(message.title || message.text, {
           count: message.attachments.length,
           first: message.attachments[0]
             ? { ...message.attachments[0], voiceMs: message.attachments[0].voice?.durationMs ?? null }
@@ -172,6 +178,8 @@ export function registerChatRoutes(api: Api): void {
   const conversationMembers = byId['chat.conversationMembers'];
   const messages = byId['chat.messages'];
   const send = byId['chat.send'];
+  const postsRoute = byId['chat.posts'];
+  const postRoute = byId['chat.post'];
   const read = byId['chat.markRead'];
   const webhooks = byId['chat.webhooks'];
   const createWebhookRoute = byId['chat.createWebhook'];
@@ -241,7 +249,7 @@ export function registerChatRoutes(api: Api): void {
     if (seat.role !== 'admin' && !ids.includes(self)) ids.push(self);
     if (!(await allInOrg(seat.orgId, ids))) return notFound(c);
     try {
-      const team = await createTeam(db, seat.orgId, c.get('userId'), body.name, ids);
+      const team = await createTeam(db, seat.orgId, c.get('userId'), body.name, ids, body.posts ?? false);
       tellConversations(deps, team.memberIds);
       return c.json({ team }, 201);
     } catch (err) {
@@ -262,7 +270,7 @@ export function registerChatRoutes(api: Api): void {
     const ids = body.memberIds?.map((i) => i.toLowerCase());
     if (ids && !(await allInOrg(seat.orgId, ids))) return notFound(c);
     try {
-      await updateTeam(db, seat.orgId, before.id, { name: body.name, memberIds: ids });
+      await updateTeam(db, seat.orgId, before.id, { name: body.name, memberIds: ids, posts: body.posts });
     } catch (err) {
       if (err instanceof TeamExistsError) return teamExists(c);
       throw err;
@@ -402,6 +410,17 @@ export function registerChatRoutes(api: Api): void {
       );
     }
     const userId = c.get('userId');
+    if ((body.title !== undefined || body.parentId !== undefined) && !found.conversation.posts) {
+      return c.json({ error: 'This channel has no posts', code: 'chat_not_posts' }, 400);
+    }
+    if (body.parentId !== undefined) {
+      if (body.title !== undefined) {
+        return c.json({ error: 'A reply has no title', code: 'chat_reply_title' }, 400);
+      }
+      if (!(await isPostOf(db, orgId, params.id, body.parentId))) {
+        return c.json({ error: 'Unknown post', code: 'chat_post_invalid' }, 400);
+      }
+    }
     const people = await conversationUsernames(db, orgId, params.id);
     const self = await deps.db
       .selectFrom('users')
@@ -418,6 +437,8 @@ export function registerChatRoutes(api: Api): void {
         card: null,
         mentions: findMentions(body.text, people),
         attachmentIds: body.attachmentIds ?? [],
+        title: body.title ?? null,
+        parentId: body.parentId ?? null,
       });
     } catch (err) {
       if (err instanceof UnknownAttachmentError) {
@@ -431,6 +452,32 @@ export function registerChatRoutes(api: Api): void {
     tell(deps, memberIds, { type: 'chat', kind: 'message', conversationId: params.id, message });
     pushMessage(deps, found.conversation, message, memberIds);
     return c.json({ message }, 201);
+  });
+
+  api.route(postsRoute, async (c, { params, query }) => {
+    const found = await inConversation(c, params.id);
+    if (!found) return notFound(c);
+    if (!found.conversation.posts) return c.json({ error: 'This channel has no posts', code: 'chat_not_posts' }, 400);
+    const limit =
+      query.limit === undefined ? POSTS_DEFAULT : Math.min(Math.max(Number(query.limit), 1), CHAT_POSTS_PAGE_MAX);
+    if (query.before !== undefined && Number.isNaN(Date.parse(query.before))) {
+      return c.json({ error: 'Invalid before', code: 'chat_before_invalid' }, 400);
+    }
+    return c.json(await listPosts(db, found.seat.orgId, params.id, query.before ?? null, limit), 200);
+  });
+
+  api.route(postRoute, async (c, { params }) => {
+    const found = await inConversation(c, params.id);
+    if (!found) return notFound(c);
+    const post = await postWithReplies(
+      db,
+      found.seat.orgId,
+      params.id,
+      params.postId,
+      c.get('userId'),
+      CHAT_REPLIES_MAX,
+    );
+    return post ? c.json(post, 200) : notFound(c);
   });
 
   api.route(read, async (c, { params, body }) => {

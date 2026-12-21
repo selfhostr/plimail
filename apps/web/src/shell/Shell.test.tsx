@@ -342,7 +342,7 @@ describe('bottom bar', () => {
     await waitFor(() =>
       expect(
         within(screen.getByRole('navigation', { name: 'Applications' })).getAllByRole('link'),
-      ).toHaveLength(5),
+      ).toHaveLength(4),
     );
     // The mock's unread counters add up to 8 (`unreadTotal` of chat.me), said in the icon's name.
     await screen.findByRole('link', { name: 'Discussions, 8 messages non lus' });
@@ -352,7 +352,6 @@ describe('bottom bar', () => {
       ['Discussions, 8 messages non lus', null],
       ['Agenda', null],
       ['Contacts', null],
-      ['Tâches', null],
     ]);
   });
 
@@ -398,7 +397,7 @@ describe('bottom bar', () => {
       // Long enough for `chat.me` to have answered.
       await new Promise((r) => setTimeout(r, 300));
       const apps = within(screen.getByRole('navigation', { name: 'Applications' })).getAllByRole('link');
-      expect(apps.map((a) => a.getAttribute('aria-label'))).toEqual(['Courrier', 'Agenda', 'Contacts', 'Tâches']);
+      expect(apps.map((a) => a.getAttribute('aria-label'))).toEqual(['Courrier', 'Agenda', 'Contacts']);
     } finally {
       (globalThis as { __mockNoChat?: boolean }).__mockNoChat = false;
     }
@@ -522,7 +521,7 @@ describe('routing', () => {
 
   it('maps a path to its app', () => {
     expect(
-      ['/mail', '/mail/a/b', '/calendar', '/contacts/x', '/tasks', '/settings', '/nope'].map(appOf),
-    ).toEqual(['mail', 'mail', 'calendar', 'contacts', 'tasks', 'settings', 'mail']);
+      ['/mail', '/mail/a/b', '/calendar', '/contacts/x', '/settings', '/nope'].map(appOf),
+    ).toEqual(['mail', 'mail', 'calendar', 'contacts', 'settings', 'mail']);
   });
 });

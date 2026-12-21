@@ -47,8 +47,6 @@ import {
   ScheduledScreen,
   SettingsPage,
   StatusPage,
-  TasksNav,
-  TasksPage,
 } from './lazy.ts';
 
 /** Fetches the code of every screen but mail, for a first visit without a wait. */
@@ -293,33 +291,6 @@ const contacts = createRoute({
   },
 });
 
-/** The Tâches screen is off by default: `/tasks` goes to the mail until Réglages turns it on. */
-function TasksGate({ children }: { children: ReactNode }) {
-  const prefs = usePreferencesQuery();
-  // The screen stays mounted while the preferences load (they are nearly always cached already): its own
-  // keys must be bound before the app's, as they were.
-  return prefs.data && prefs.data.tasksEnabled !== true ? <Navigate to="/mail" replace /> : children;
-}
-
-const tasks = createRoute({
-  getParentRoute: () => root,
-  path: '/tasks',
-  // `?list=` is a view (`today`, `planned`, `mail`, `all`) or the id of a task list; `?task=` the open task.
-  validateSearch: (search: Record<string, unknown>): { list?: string; task?: string } => ({
-    ...(typeof search.list === 'string' && search.list !== '' ? { list: search.list } : {}),
-    ...(typeof search.task === 'string' && search.task !== '' ? { task: search.task } : {}),
-  }),
-  loader: () => load(TasksPage, TasksNav),
-  wrapInSuspense: true,
-  component: function Tasks() {
-    return (
-      <TasksGate>
-        <TasksPage />
-      </TasksGate>
-    );
-  },
-});
-
 /** Discussions, for a user in an organisation (the page sends anyone else to the mail). `?c=`: the open conversation. */
 const chat = createRoute({
   getParentRoute: () => root,
@@ -466,7 +437,6 @@ export const routeTree = top.addChildren([
     mailFolder,
     calendar,
     contacts,
-    tasks,
     chat,
     settings,
     settingsWindow.addChildren([settingsSection, settingsJournal, settingsAdmin]),

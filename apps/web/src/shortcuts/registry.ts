@@ -8,9 +8,8 @@
 import { m as acct } from '../accounts/strings.ts';
 import { t } from '../strings.ts';
 import { keysFor } from './custom.ts';
-import { tasksEnabled } from './enabled.ts';
 
-export type Scope = 'global' | 'mail' | 'calendar' | 'contacts' | 'tasks';
+export type Scope = 'global' | 'mail' | 'calendar' | 'contacts';
 
 export type Def = {
   id: string;
@@ -50,7 +49,6 @@ export const defs: readonly Def[] = [
   def('go.mail', 'global', [['g', 'm']], () => t.help.keys.goMail, 'app'),
   def('go.calendar', 'global', [['g', 'a']], () => t.help.keys.goCalendar, 'app'),
   def('go.contacts', 'global', [['g', 'c']], () => t.help.keys.goContacts, 'app'),
-  def('go.tasks', 'global', [['g', 't']], () => t.help.keys.goTasks, 'app'),
   def('go.settings', 'global', [['g', 's']], () => t.help.keys.goSettings, 'app'),
   // accounts/AccountJump.tsx: the same g, then a digit
   {
@@ -94,22 +92,19 @@ export const defs: readonly Def[] = [
   def('calendar.week', 'calendar', [['w']], () => t.help.keys.viewWeek, 'screen'),
   def('calendar.month', 'calendar', [['m']], () => t.help.keys.viewMonth, 'screen'),
   def('calendar.list', 'calendar', [['l']], () => t.help.keys.viewList, 'screen'),
-  // Contacts and tasks: the same j and k, run by `GlobalKeys` on the rows marked `data-kb-item`
+  // Contacts: the same j and k, run by `GlobalKeys` on the rows marked `data-kb-item`
   def('contacts.next', 'contacts', [['j']], () => t.help.keys.nextContact, 'app'),
   def('contacts.previous', 'contacts', [['k']], () => t.help.keys.previousContact, 'app'),
-  def('tasks.next', 'tasks', [['j']], () => t.help.keys.nextTask, 'app'),
-  def('tasks.previous', 'tasks', [['k']], () => t.help.keys.previousTask, 'app'),
 ];
 
-/** The shortcuts in force: the ones of the Tâches screen go while it is off. */
+/** The shortcuts in force, the mail ones with the user's own keys. */
 function active(): readonly Def[] {
-  const on = tasksEnabled() ? defs : defs.filter((d) => d.scope !== 'tasks' && d.id !== 'go.tasks');
-  return on.map((d) => (d.scope === 'mail' ? { ...d, keys: keysFor(d.id, d.keys) } : d));
+  return defs.map((d) => (d.scope === 'mail' ? { ...d, keys: keysFor(d.id, d.keys) } : d));
 }
 
 export function scopeOf(pathname: string): Scope {
   const first = pathname.split('/')[1];
-  return first === 'calendar' || first === 'contacts' || first === 'tasks'
+  return first === 'calendar' || first === 'contacts'
     ? first
     : first === 'mail' || !first
       ? 'mail'
@@ -147,7 +142,7 @@ export function lookup(scope: Scope, typed: readonly string[]): { exact: Def | n
 
 /** Every shortcut, a screen after the other (the Aide page lists all of them). */
 export function allDefs(): { scope: Scope; defs: Def[] }[] {
-  return (['mail', 'calendar', 'contacts', 'tasks', 'global'] as const).map((scope) => ({
+  return (['mail', 'calendar', 'contacts', 'global'] as const).map((scope) => ({
     scope,
     defs: active().filter((d) => d.scope === scope),
   }));

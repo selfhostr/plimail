@@ -246,7 +246,7 @@ describe('highlighting', () => {
 describe('the palette beyond mail', () => {
   const palette = () => screen.findByRole('dialog', { name: 'Palette de commandes' });
 
-  it('finds events and tasks in sections of their own', async () => {
+  it('finds events in a section of their own, and no tasks', async () => {
     const user = userEvent.setup();
     const { router } = await renderApp('/mail');
     await user.keyboard('{Control>}k{/Control}');
@@ -254,11 +254,10 @@ describe('the palette beyond mail', () => {
     await user.type(input, 'shadow');
     const menu = within(await palette()).getByRole('menu', { name: 'Commandes' });
     const event = await within(menu).findByRole('menuitem', { name: /Point shadow run/ });
-    const task = await within(menu).findByRole('menuitem', { name: /Valider le shadow run/ });
     // Each in the section of its own, under its heading.
     const heading = (name: string) => within(menu).getByText(name);
     expect(heading('Événements').parentElement).toBe(event.parentElement);
-    expect(heading('Tâches').parentElement).toBe(task.parentElement);
+    expect(within(menu).queryByRole('menuitem', { name: /Valider le shadow run/ })).toBeNull();
     await user.click(event);
     await waitFor(() => expect(router.state.location.pathname).toBe('/calendar'));
     expect(router.state.location.search).toEqual({ week: '2026-12-01' });
@@ -266,7 +265,7 @@ describe('the palette beyond mail', () => {
 
   it('opens a contact from the palette', async () => {
     const user = userEvent.setup();
-    const { router } = await renderApp('/tasks');
+    const { router } = await renderApp('/contacts');
     await user.keyboard('{Control>}k{/Control}');
     await user.type(within(await palette()).getByRole('searchbox'), 'lucas fav');
     const menu = within(await palette()).getByRole('menu', { name: 'Commandes' });

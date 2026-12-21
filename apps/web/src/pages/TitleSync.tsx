@@ -8,7 +8,7 @@ import { t } from '../strings.ts';
 import { p } from './strings.ts';
 import { pageOf, titleOf } from './titles.ts';
 
-const KNOWN = new Set(['', 'mail', 'calendar', 'contacts', 'tasks', 'settings', 'help', 'about']);
+const KNOWN = new Set(['', 'mail', 'calendar', 'contacts', 'settings', 'help', 'about']);
 
 /** Keeps `document.title` in step with the screen and, in the mail, with the unread count of the list. */
 export function TitleSync() {

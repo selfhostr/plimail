@@ -1,16 +1,14 @@
-// ⌘K searches beyond the mail: contacts, events and tasks, each in a section of its own. Contacts and tasks
-// are the lists their screens already hold in the query cache, filtered here; events go to the server
+// ⌘K searches beyond the mail: contacts and events, each in a section of its own. Contacts are the list
+// their screen already holds in the query cache, filtered here; events go to the server
 // (`calendar.searchEvents`), which looks inside titles, places and descriptions.
 import { route } from '@plimail/client';
-import { IconCalendar, IconContacts, IconTasks } from '@plimail/ui';
+import { IconCalendar, IconContacts } from '@plimail/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Header, MenuItem, MenuSection } from 'react-aria-components';
 import { api } from '../app/api.ts';
 import { matches as contactMatches, displayName } from '../screens/contacts/model.ts';
 import { useAllContacts } from '../screens/contacts/queries.ts';
-import { useAllTasks } from '../screens/tasks/api.ts';
 import { t } from '../strings.ts';
-import { fold } from './commands.ts';
 import s from './Palette.module.css';
 
 const PER_SECTION = 4;
@@ -22,16 +20,14 @@ export function globalTarget(id: string): GlobalTarget | null {
   const [kind, ...rest] = id.split(':');
   const value = rest.join(':');
   if (kind === 'contact') return { to: '/contacts', search: { c: value } };
-  // A task id is `<list>:<id>`: the second part only keeps the keys apart.
   // An event id is `<day>:<occurrence id>`: the agenda goes to the day and brings the event's details up.
   if (kind === 'event')
     return { to: '/calendar', search: { week: value.slice(0, 10), open: value.slice(11) } };
-  if (kind === 'task') return { to: '/tasks', search: { list: value.split(':')[0] ?? '' } };
   return null;
 }
 
 export function isGlobalId(id: string): boolean {
-  return /^(contact|event|task):/.test(id);
+  return /^(contact|event):/.test(id);
 }
 
 function Row({ id, text, hint, icon }: { id: string; text: string; hint?: string; icon: React.ReactNode }) {
@@ -49,7 +45,6 @@ function Row({ id, text, hint, icon }: { id: string; text: string; hint?: string
 /** Rendered inside the palette's menu only once there is something to search for. */
 export function GlobalHits({ q, typed }: { q: string; typed: string }) {
   const { contacts } = useAllContacts();
-  const { tasks } = useAllTasks();
   const events = useQuery({
     queryKey: ['calendar.searchEvents', { palette: typed }],
     queryFn: ({ signal }) => api.call(route('calendar.searchEvents'), { query: { q: typed } }, { signal }),
@@ -57,12 +52,7 @@ export function GlobalHits({ q, typed }: { q: string; typed: string }) {
     retry: false,
   });
 
-  const words = fold(q).split(/\s+/).filter(Boolean);
   const people = contacts.filter((c) => contactMatches(c, q)).slice(0, PER_SECTION);
-  const todo = tasks
-    .filter((x) => x.status !== 'COMPLETED' && x.status !== 'CANCELLED')
-    .filter((x) => words.every((w) => fold(`${x.summary} ${x.description ?? ''}`).includes(w)))
-    .slice(0, PER_SECTION);
   const found = typed === q ? (events.data?.events ?? []).slice(0, PER_SECTION) : [];
 
   return (
@@ -94,14 +84,6 @@ export function GlobalHits({ q, typed }: { q: string; typed: string }) {
                 .join(' · ')}
               icon={<IconCalendar />}
             />
-          ))}
-        </MenuSection>
-      )}
-      {todo.length > 0 && (
-        <MenuSection className={s.section}>
-          <Header className={s.heading}>{t.palette.groups.tasks}</Header>
-          {todo.map((x) => (
-            <Row key={x.id} id={`task:${x.listId}:${x.id}`} text={x.summary} icon={<IconTasks />} />
           ))}
         </MenuSection>
       )}

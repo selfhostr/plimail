@@ -1,9 +1,8 @@
 import { renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useAgendaKeys } from '../screens/calendar/keys.ts';
 import { shortcutOf } from '../screens/mail/keyboard.ts';
 import { setCustomKeys } from './custom.ts';
-import { setTasksEnabled } from './enabled.ts';
 import { allDefs, defs, defsFor, lookup, type Scope, scopeOf } from './registry.ts';
 
 const key = (k: string) => ({
@@ -19,26 +18,13 @@ const key = (k: string) => ({
 const press = (k: string) =>
   document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
 
-beforeEach(() => setTasksEnabled(true));
-afterEach(() => setTasksEnabled(false));
-
-describe('the Tâches shortcuts', () => {
-  it('are not there while the screen is off', () => {
-    setTasksEnabled(false);
-    expect(lookup('mail', ['g', 't'])).toEqual({ exact: null, prefix: false });
-    expect(lookup('tasks', ['j']).exact).toBeNull();
-    expect(defsFor('mail').flatMap((g) => g.defs.map((d) => d.id))).not.toContain('go.tasks');
-    expect(allDefs().find((g) => g.scope === 'tasks')?.defs).toEqual([]);
-  });
-});
-
 describe('the registry', () => {
   it('has one entry per id', () => {
     expect(new Set(defs.map((d) => d.id)).size).toBe(defs.length);
   });
 
   it('never binds one key sequence twice on a screen', () => {
-    for (const scope of ['mail', 'calendar', 'contacts', 'tasks'] as Scope[]) {
+    for (const scope of ['mail', 'calendar', 'contacts'] as Scope[]) {
       const seen = new Map<string, string>();
       for (const d of defs.filter((x) => x.scope === scope || x.scope === 'global')) {
         for (const seq of d.keys) {
@@ -53,7 +39,7 @@ describe('the registry', () => {
   it('reads g then a letter as navigation, and tells a prefix from a whole shortcut', () => {
     expect(lookup('mail', ['g'])).toMatchObject({ exact: null, prefix: true });
     expect(lookup('mail', ['g', 'a']).exact?.id).toBe('go.calendar');
-    expect(lookup('tasks', ['g', 't']).exact?.id).toBe('go.tasks');
+    expect(lookup('mail', ['g', 't'])).toEqual({ exact: null, prefix: false });
     expect(lookup('mail', ['g', 'z'])).toEqual({ exact: null, prefix: false });
     expect(lookup('contacts', ['c']).exact?.id).toBe('create');
   });
@@ -62,7 +48,6 @@ describe('the registry', () => {
     expect(lookup('mail', ['j']).exact).toMatchObject({ id: 'mail.next', by: 'screen' });
     expect(lookup('calendar', ['j']).exact).toMatchObject({ id: 'calendar.next', by: 'screen' });
     expect(lookup('contacts', ['j']).exact).toMatchObject({ id: 'contacts.next', by: 'app' });
-    expect(lookup('tasks', ['k']).exact).toMatchObject({ id: 'tasks.previous', by: 'app' });
   });
 
   it('lists a screen first, then what holds everywhere', () => {

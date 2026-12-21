@@ -1,11 +1,10 @@
-import { cx, IconCalendar, IconContacts, IconMail, IconTasks, NavItem } from '@plimail/ui';
+import { cx, IconCalendar, IconContacts, IconMail, NavItem } from '@plimail/ui';
 import { Fragment, lazy, Suspense, useState } from 'react';
 import { useMe } from '../app/api.ts';
 import { ProfileMenu } from '../pages/ProfileMenu.tsx';
 import { useChatEnabled, useChatUnread } from '../screens/chat/me.ts';
 import { IconChat } from '../screens/chat/navIcon.tsx';
 import { tc } from '../screens/chat/strings.ts';
-import { useTasksEnabled } from '../settings/prefs.ts';
 import { t } from '../strings.ts';
 import { NotificationBell } from '../syncstatus/NotificationBell.tsx';
 import { AssistantButton } from './AssistantButton.tsx';
@@ -13,18 +12,16 @@ import s from './BottomBar.module.css';
 
 const ChatProfileMenu = lazy(() => import('../screens/chat/ChatProfileMenu.tsx'));
 
-export type AppId = 'mail' | 'calendar' | 'contacts' | 'tasks' | 'chat' | 'settings';
+export type AppId = 'mail' | 'calendar' | 'contacts' | 'chat' | 'settings';
 
 const apps = [
   { id: 'mail', href: '/mail', label: t.mail, icon: <IconMail /> },
   { id: 'calendar', href: '/calendar', label: t.calendar, icon: <IconCalendar /> },
   { id: 'contacts', href: '/contacts', label: t.contacts, icon: <IconContacts /> },
-  { id: 'tasks', href: '/tasks', label: t.tasks, icon: <IconTasks /> },
 ] as const;
 
 export function BottomBar({ app }: { app: AppId }) {
   const me = useMe();
-  const tasksOn = useTasksEnabled();
   // Discussions exist only for a user in an organisation (chat.me): anyone else sees nothing new.
   const chatOn = useChatEnabled();
   const unread = useChatUnread();
@@ -57,9 +54,7 @@ export function BottomBar({ app }: { app: AppId }) {
       </div>
       <NotificationBell />
       <nav aria-label={t.apps} className={s.apps} data-crowded={chatOn ? '' : undefined}>
-        {apps
-          .filter((a) => a.id !== 'tasks' || tasksOn || app === 'tasks')
-          .map((a) => (
+        {apps.map((a) => (
             <Fragment key={a.id}>
               <NavItem
                 variant="app"

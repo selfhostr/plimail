@@ -11,7 +11,6 @@ import {
   IconPlus,
   IconSearch,
   IconSettings,
-  IconTasks,
 } from '@plimail/ui';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -33,7 +32,6 @@ import { IconHelp, IconInfo, IconSparkle } from '../pages/icons.tsx';
 import { senderLabel } from '../screens/mail/format.ts';
 import { foldersQuery } from '../screens/mail/queries.ts';
 import { searchErrorText } from '../search/queries.ts';
-import { useTasksEnabled } from '../settings/prefs.ts';
 import { folderHref } from '../shell/MailNav.tsx';
 import { SoonTag } from '../soon/Soon.tsx';
 import { t } from '../strings.ts';
@@ -44,9 +42,6 @@ import { closeLayer, useLayer } from './openState.ts';
 import s from './Palette.module.css';
 
 const HITS = 5;
-/** Where the Tasks screen's quick-add field lives; the sidebar's "Nouvelle tâche" focuses it too. */
-const TASK_FIELD = 'task-quick-add';
-
 export function CommandPalette() {
   const open = useLayer() === 'palette';
   return (
@@ -78,14 +73,11 @@ function useDebounced<T>(value: T, ms: number): T {
 
 const groupIcon: Record<string, ReactNode> = {
   compose: <IconCompose />,
-  newTask: <IconPlus />,
-  newList: <IconPlus />,
   newEvent: <IconPlus />,
   'go:unified': <IconInbox />,
   'go:mail': <IconMail />,
   'go:calendar': <IconCalendar />,
   'go:contacts': <IconContacts />,
-  'go:tasks': <IconTasks />,
   'go:help': <IconHelp />,
   'go:about': <IconInfo />,
   whatsnew: <IconSparkle />,
@@ -96,8 +88,6 @@ function iconOf(c: Command): ReactNode {
 }
 
 /** What leads to the Tâches screen: left out while it is off. */
-const TASK_COMMANDS = new Set(['go:tasks', 'newTask', 'newList']);
-
 const order: Group[] = ['actions', 'go', 'settings'];
 
 function Body() {
@@ -106,10 +96,7 @@ function Body() {
   const accounts = useAccounts();
   const folders = useQueries({ queries: (accounts.data ?? []).map((a) => foldersQuery(a.id)) });
   const byAccount = new Map((accounts.data ?? []).map((a, i) => [a.id, folders[i]?.data]));
-  const tasksOn = useTasksEnabled();
-  const commands = buildCommands(accounts.data ?? [], (id) => byAccount.get(id)).filter(
-    (c) => tasksOn || !TASK_COMMANDS.has(c.id),
-  );
+  const commands = buildCommands(accounts.data ?? [], (id) => byAccount.get(id));
   const shown = commands.filter((c) => matches(c, input));
 
   const q = input.trim();
@@ -144,7 +131,6 @@ function Body() {
     if (!command) return;
     void navigate({ to: command.to as never });
     if ('run' in command) requestAnimationFrame(() => emitCommand(command.run));
-    if (command.id === 'newTask') focusWhenThere(TASK_FIELD);
   };
 
   const heading = (g: Group | 'mail') => (g === 'mail' ? t.palette.groups.mail : t.palette.groups[g]);
@@ -219,15 +205,4 @@ function Body() {
       )}
     </Autocomplete>
   );
-}
-
-/** The screen is still mounting when a command navigates to it: wait for its field, for about a second. */
-function focusWhenThere(id: string) {
-  let tries = 0;
-  const look = () => {
-    const el = document.getElementById(id);
-    if (el) el.focus();
-    else if (tries++ < 60) requestAnimationFrame(look);
-  };
-  requestAnimationFrame(look);
 }

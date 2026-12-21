@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import { AttachmentsScreen, CalendarScreen, ContactsPage, ScheduledScreen, TasksPage } from '../app/lazy.ts';
+import { AttachmentsScreen, CalendarScreen, ContactsPage, ScheduledScreen } from '../app/lazy.ts';
 import { MailScreen } from '../screens/mail/MailScreen.tsx';
 import { useCalendarView } from './calendar/calendarPrefs.ts';
 
@@ -29,7 +29,6 @@ export function Backdrop({ href }: { href: string }) {
         }}
       />
     );
-  else if (parts[0] === 'tasks') screen = <TasksPage />;
   else if (parts[0] === 'mail' && parts[1] === 'scheduled') screen = <ScheduledScreen />;
   else if (parts[0] === 'mail' && parts[1] === 'attachments') screen = <AttachmentsScreen />;
   else if (parts[0] === 'mail' && parts[1] === 'snoozed')

@@ -64,15 +64,6 @@ export function buildCommands(
       run: 'compose',
       to: '/mail',
     },
-    { id: 'newTask', group: 'actions', label: p.newTask, keywords: k.newTask, to: '/tasks' },
-    {
-      id: 'newList',
-      group: 'actions',
-      label: p.newList,
-      keywords: k.newList,
-      run: 'newList',
-      to: '/tasks',
-    },
     {
       id: 'newContact',
       group: 'actions',
@@ -124,7 +115,6 @@ export function buildCommands(
     { id: 'go:mail', group: 'go', label: t.mail, keywords: k.mail, to: '/mail' },
     { id: 'go:calendar', group: 'go', label: t.calendar, keywords: k.calendar, to: '/calendar' },
     { id: 'go:contacts', group: 'go', label: t.contacts, keywords: k.contacts, to: '/contacts' },
-    { id: 'go:tasks', group: 'go', label: t.tasks, keywords: k.tasks, to: '/tasks' },
     {
       id: 'go:help',
       group: 'go',

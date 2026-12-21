@@ -90,7 +90,7 @@ describe('a message being written', () => {
     const back = screen.getByRole('region', { name: 'Nouveau message' });
     expect(subjectOf(back)).toBe('Devis');
     expect(within(back).getByRole('button', { name: 'Retirer franzetti@example.test' })).toBeTruthy();
-    expect(within(back).getByRole('alert').textContent).toContain('n’avait pas été fermé');
+    expect(within(back).getByRole('alert').textContent).toContain('Brouillon restauré');
     // The server had no copy of it: it gets one without waiting for more typing.
     await waitFor(() => expect(composeState.drafts).toHaveLength(before + 1), {
       timeout: AUTOSAVE_MS + 2000,
@@ -116,11 +116,22 @@ describe('a message being written', () => {
     await userEvent.type(within(pane).getByRole('textbox', { name: 'Objet' }), 'Devis');
     expect(
       await within(pane).findByText(
-        'Brouillon non enregistré sur le serveur, gardé dans ce navigateur. Nouvel essai sous peu.',
+        'Non enregistré, nouvel essai…',
         undefined,
         { timeout: AUTOSAVE_MS + 2000 },
       ),
     ).toBeTruthy();
+    expect(kept()[0]?.entry.draft.subject).toBe('Devis');
+  });
+
+  it('closes on the cross even when the server does not take the draft, and keeps it here', async () => {
+    server.use(
+      http.post(`*${route('mailSend.saveDraft').path}`, () => HttpResponse.json({}, { status: 500 })),
+    );
+    const { pane } = await openNew();
+    await userEvent.type(within(pane).getByRole('textbox', { name: 'Objet' }), 'Devis');
+    await userEvent.click(within(pane).getByRole('button', { name: 'Fermer, le brouillon est gardé' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Nouveau message' })).toBeNull());
     expect(kept()[0]?.entry.draft.subject).toBe('Devis');
   });
 });

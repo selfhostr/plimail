@@ -59,11 +59,9 @@ export const tc: Shape<typeof fr> = {
   encryptOnHint: 'Mit PGP verschlüsselt: Nur die Empfänger können sie lesen.',
   encrypted: 'Verschlüsselt',
   formatBar: 'Formatierungsleiste',
-  restored: 'Diese Nachricht war nicht geschlossen: Sie ist wieder so geöffnet, wie sie war.',
-  restoredWithoutFiles: (names: string) =>
-    `Diese Nachricht war nicht geschlossen: Sie ist wieder so geöffnet, wie sie war, ohne diese für den Browser zu großen Dateien: ${names}.`,
-  saveFailedKept:
-    'Entwurf nicht auf dem Server gespeichert, in diesem Browser behalten. Neuer Versuch in Kürze.',
+  restored: 'Entwurf wiederhergestellt.',
+  restoredWithoutFiles: (names: string) => `Entwurf wiederhergestellt, ohne: ${names}.`,
+  saveFailedKept: 'Nicht gespeichert, neuer Versuch…',
 };
 
 export const tcUnits: Shape<typeof frUnits> = {

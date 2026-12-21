@@ -88,6 +88,8 @@ import { tc } from './strings.ts';
 export const AUTOSAVE_MS = 2_000;
 /** How long after a failed save the next one is tried, typing or not. */
 export const SAVE_RETRY_MS = 15_000;
+/** Background tries for a draft whose window was closed unsaved (about ten minutes). */
+export const CLOSED_RETRIES = 40;
 /** How long typing pauses before the copy in this browser is written (localDraft.ts). */
 export const LOCAL_MS = 300;
 /** How long the check mark of a file just read stays before its icon comes back. */
@@ -696,11 +698,34 @@ export function ComposeForm(props: {
     void (at ? doSchedule(at) : doSend(encrypt));
   };
 
+  // The window always goes. A draft the server did not take stays in this browser and is tried again
+  // in the background; once saved, its copy here goes too. Still unsaved at the next load, it reopens.
   const close = async () => {
     for (const c of readers.current.values()) c.abort();
-    if (dirty.current && !(await saveNow())) return;
+    if (!dirty.current || (await saveNow())) return closeCompose();
+    keepNow();
     finished.current = true;
-    closeCompose();
+    closeSession(sessionKey);
+    retryClosed();
+  };
+
+  const retryClosed = () => {
+    const release = holdLocal(localId);
+    let tries = 0;
+    const attempt = () => {
+      chain.current = chain.current.then(async () => {
+        try {
+          await api.call(route('mailSend.saveDraft'), { body: draftBody(outgoing(draftRef.current)) });
+          if (user) dropLocal(user, localId);
+          release();
+        } catch {
+          if (++tries < CLOSED_RETRIES) setTimeout(attempt, SAVE_RETRY_MS);
+          else release();
+        }
+        return true;
+      });
+    };
+    setTimeout(attempt, SAVE_RETRY_MS);
   };
 
   const remove = async () => {

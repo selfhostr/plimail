@@ -644,6 +644,11 @@ export function registerMailSendRoutes(api: Api): void {
         }
         return answer(c, 200, { ...saved, ...(scheduledRemoved !== undefined ? { scheduledRemoved } : {}) });
       } catch (err) {
+        // The browser keeps the draft and tries again; without this line a refusal is invisible here.
+        log.warn(
+          { userId, status: err instanceof SendError ? err.status : 500, err: (err as Error)?.message },
+          'draft save failed',
+        );
         return sendError(c, err);
       }
     },

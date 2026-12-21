@@ -49,7 +49,10 @@ function closing(text: string, mark: string, from: number): number {
         i = at + 2;
         continue;
       }
-      return at;
+      // `***` closes a bold inside which an italic ends: the bold takes the last two marks.
+      let end = at;
+      if (mark.length === 2) while (text[end + 2] === mark[0]) end += 1;
+      return end;
     }
     i = at + 1;
   }

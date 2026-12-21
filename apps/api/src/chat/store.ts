@@ -123,7 +123,8 @@ export async function conversationOf(
     name: string | null;
     posts: boolean;
   }>`
-    SELECT c.id, c.org_id, c.kind, c.name, c.posts
+    SELECT c.id, c.org_id, c.kind, c.name,
+      EXISTS (SELECT 1 FROM chat_posts_channels pc WHERE pc.conversation_id = c.id) AS posts
     FROM chat_conversation_members m
     JOIN chat_conversations c ON c.id = m.conversation_id AND c.org_id = m.org_id
     WHERE m.org_id = ${orgId}::uuid AND m.user_id = ${userId}::uuid AND c.id = ${conversationId}::uuid`.execute(
@@ -248,7 +249,8 @@ export async function listConversations(
   only?: string,
 ): Promise<ChatConversation[]> {
   const { rows } = await sql<ConversationRow>`
-    SELECT c.id, c.kind, c.name, c.created_by, c.posts, c.last_message_at, m.last_read_seq::text AS last_read_seq,
+    SELECT c.id, c.kind, c.name, c.created_by, c.last_message_at,
+      EXISTS (SELECT 1 FROM chat_posts_channels pc WHERE pc.conversation_id = c.id) AS posts, m.last_read_seq::text AS last_read_seq,
       (SELECT count(*)::int FROM chat_messages x
         WHERE x.conversation_id = c.id AND x.seq > m.last_read_seq
           AND x.author_id IS DISTINCT FROM ${userId}::uuid AND ${notDeleted('x')}) AS unread,
@@ -267,7 +269,7 @@ export async function listConversations(
       WHERE o.conversation_id = c.id AND o.user_id <> ${userId}::uuid AND c.kind = 'direct' LIMIT 1
     ) p ON true
     LEFT JOIN LATERAL (
-      SELECT x.seq, x.author_id, x.author_name, coalesce(x.title, x.body) AS body, x.created_at,
+      SELECT x.seq, x.author_id, x.author_name, coalesce((SELECT pm.title FROM chat_post_meta pm WHERE pm.message_id = x.id), x.body) AS body, x.created_at,
         (SELECT count(*)::int FROM chat_attachments a WHERE a.message_id = x.id) AS files,
         f.filename AS file_name, f.content_type AS file_type, f.voice_ms
       FROM chat_messages x
@@ -352,7 +354,8 @@ export async function listTeams(db: Database, orgId: string): Promise<ChatTeam[]
     posts: boolean;
     member_ids: string[] | null;
   }>`
-    SELECT c.id, c.name, c.created_by, c.posts,
+    SELECT c.id, c.name, c.created_by,
+      EXISTS (SELECT 1 FROM chat_posts_channels pc WHERE pc.conversation_id = c.id) AS posts,
       (SELECT array_agg(m.user_id::text ORDER BY m.user_id) FROM chat_conversation_members m
         WHERE m.conversation_id = c.id) AS member_ids
     FROM chat_conversations c
@@ -382,15 +385,29 @@ export async function createTeam(
   try {
     return await db.transaction().execute(async (trx) => {
       const { rows } = await sql<{ id: string }>`
-        INSERT INTO chat_conversations (org_id, kind, name, created_by, posts)
-        VALUES (${orgId}::uuid, 'team', ${name}, ${createdBy}::uuid, ${posts}) RETURNING id`.execute(trx);
+        INSERT INTO chat_conversations (org_id, kind, name, created_by)
+        VALUES (${orgId}::uuid, 'team', ${name}, ${createdBy}::uuid) RETURNING id`.execute(trx);
       const id = (rows[0] as { id: string }).id;
+      if (posts) await setPostsChannel(trx, orgId, id, true);
       await setTeamMembers(trx, orgId, id, memberIds);
       return { id, name, memberIds: [...new Set(memberIds)].sort(), createdBy, posts };
     });
   } catch (err) {
     if (isUniqueViolation(err)) throw new TeamExistsError();
     throw err;
+  }
+}
+
+/** Makes the team a posts channel, or a plain one again (its messages stay). */
+async function setPostsChannel(db: Database, orgId: string, teamId: string, posts: boolean) {
+  if (posts) {
+    await sql`INSERT INTO chat_posts_channels (conversation_id, org_id)
+      SELECT id, org_id FROM chat_conversations
+      WHERE id = ${teamId}::uuid AND org_id = ${orgId}::uuid AND kind = 'team'
+      ON CONFLICT (conversation_id) DO NOTHING`.execute(db);
+  } else {
+    await sql`DELETE FROM chat_posts_channels
+      WHERE conversation_id = ${teamId}::uuid AND org_id = ${orgId}::uuid`.execute(db);
   }
 }
 
@@ -427,10 +444,7 @@ export async function updateTeam(
         await sql`UPDATE chat_conversations SET name = ${change.name}
           WHERE id = ${teamId}::uuid AND org_id = ${orgId}::uuid AND kind = 'team'`.execute(trx);
       }
-      if (change.posts !== undefined) {
-        await sql`UPDATE chat_conversations SET posts = ${change.posts}
-          WHERE id = ${teamId}::uuid AND org_id = ${orgId}::uuid AND kind = 'team'`.execute(trx);
-      }
+      if (change.posts !== undefined) await setPostsChannel(trx, orgId, teamId, change.posts);
       if (change.memberIds) await setTeamMembers(trx, orgId, teamId, change.memberIds);
     });
   } catch (err) {
@@ -478,14 +492,13 @@ type MessageRow = {
   card: ChatCard | null;
   mentions: string[];
   created_at: Date;
-  title: string | null;
-  parent_id: string | null;
 };
 
 const message = (
   r: MessageRow,
   attachments: ChatAttachment[] = [],
   edit: EditDates = { editedAt: null, deletedAt: null },
+  meta: PostMeta = { title: null, parentId: null },
 ): ChatMessage => ({
   id: r.id,
   seq: String(r.seq),
@@ -503,9 +516,22 @@ const message = (
   gifs: edit.deletedAt ? [] : gifLinksOf(r.body),
   editedAt: edit.editedAt,
   deletedAt: edit.deletedAt,
-  title: edit.deletedAt ? null : r.title,
-  parentId: r.parent_id,
+  title: edit.deletedAt ? null : meta.title,
+  parentId: meta.parentId,
 });
+
+type PostMeta = { title: string | null; parentId: string | null };
+
+/** The title and parent of these messages (0084_chat_posts), by message id; absent: a plain message. */
+async function postMetaOf(db: Database, orgId: string, ids: readonly string[]): Promise<Map<string, PostMeta>> {
+  const out = new Map<string, PostMeta>();
+  if (ids.length === 0) return out;
+  const { rows } = await sql<{ message_id: string; title: string | null; parent_id: string | null }>`
+    SELECT message_id, title, parent_id FROM chat_post_meta
+    WHERE org_id = ${orgId}::uuid AND message_id = ANY(${[...ids]}::uuid[])`.execute(db);
+  for (const r of rows) out.set(r.message_id, { title: r.title, parentId: r.parent_id });
+  return out;
+}
 
 type EditDates = { editedAt: string | null; deletedAt: string | null };
 
@@ -531,19 +557,20 @@ async function enrich(
   rows: MessageRow[],
 ): Promise<ChatMessage[]> {
   const ids = rows.map((r) => r.id);
-  const [files, reactions, edits] = await Promise.all([
+  const [files, reactions, edits, metas] = await Promise.all([
     filesOf(db, orgId, ids),
     reactionsOf(db, orgId, ids, viewerId),
     editsOf(db, orgId, ids),
+    postMetaOf(db, orgId, ids),
   ]);
   return rows.map((r) => ({
-    ...message(r, files.get(r.id), edits.get(r.id)),
+    ...message(r, files.get(r.id), edits.get(r.id), metas.get(r.id)),
     reactions: reactions.get(r.id) ?? [],
   }));
 }
 
 const MESSAGE_COLUMNS = sql`id, seq::text AS seq, conversation_id, author_id, author_name, webhook_id,
-  (source = 'webhook') AS is_webhook, body, card, mentions::text[] AS mentions, created_at, title, parent_id::text AS parent_id`;
+  (source = 'webhook') AS is_webhook, body, card, mentions::text[] AS mentions, created_at`;
 
 /** Where a page of chat.messages sits: before a seq (or the newest), after one, or around one. */
 export type PageAnchor = { before?: string; after?: string; around?: string };
@@ -656,15 +683,21 @@ export async function insertMessage(
     const { rows } = await sql<MessageRow>`
       WITH ins AS (
         INSERT INTO chat_messages
-          (org_id, conversation_id, author_id, webhook_id, source, author_name, body, card, mentions, title, parent_id)
+          (org_id, conversation_id, author_id, webhook_id, source, author_name, body, card, mentions)
         VALUES (${orgId}::uuid, ${conversationId}::uuid, ${m.authorId}::uuid, ${m.webhookId}::uuid,
           ${m.webhookId ? 'webhook' : 'user'}, ${m.authorName},
-          ${m.text}, ${m.card === null ? null : JSON.stringify(m.card)}::jsonb, ${[...m.mentions]}::uuid[],
-          ${m.title ?? null}, ${m.parentId ?? null}::uuid)
+          ${m.text}, ${m.card === null ? null : JSON.stringify(m.card)}::jsonb, ${[...m.mentions]}::uuid[])
         RETURNING *
       )
       SELECT ${MESSAGE_COLUMNS} FROM ins`.execute(trx);
     const row = rows[0] as MessageRow;
+    const meta: PostMeta = { title: m.title ?? null, parentId: m.parentId ?? null };
+    if (meta.title !== null || meta.parentId !== null) {
+      await sql`INSERT INTO chat_post_meta (message_id, org_id, conversation_id, title, parent_id)
+        VALUES (${row.id}::uuid, ${orgId}::uuid, ${conversationId}::uuid, ${meta.title}, ${meta.parentId}::uuid)`.execute(
+        trx,
+      );
+    }
     await sql`UPDATE chat_conversations SET last_message_at = ${row.created_at}
       WHERE id = ${conversationId}::uuid AND org_id = ${orgId}::uuid`.execute(trx);
     let files: ChatAttachment[] = [];
@@ -676,7 +709,7 @@ export async function insertMessage(
       await sql`UPDATE chat_conversation_members SET last_read_seq = GREATEST(last_read_seq, ${row.seq}::bigint)
         WHERE conversation_id = ${conversationId}::uuid AND user_id = ${m.authorId}::uuid`.execute(trx);
     }
-    return message(row, files);
+    return message(row, files, undefined, meta);
   });
 }
 
@@ -704,7 +737,9 @@ export async function conversationKindOf(
   conversationId: string,
 ): Promise<ConversationRef | null> {
   const { rows } = await sql<{ id: string; kind: 'team' | 'direct'; name: string | null; posts: boolean }>`
-    SELECT id, kind, name, posts FROM chat_conversations WHERE id = ${conversationId}::uuid AND org_id = ${orgId}::uuid`.execute(
+    SELECT id, kind, name,
+      EXISTS (SELECT 1 FROM chat_posts_channels pc WHERE pc.conversation_id = chat_conversations.id) AS posts
+    FROM chat_conversations WHERE id = ${conversationId}::uuid AND org_id = ${orgId}::uuid`.execute(
     db,
   );
   const r = rows[0];
@@ -748,16 +783,19 @@ export async function listPosts(
     deleted: boolean;
   }>`
     SELECT * FROM (
-      SELECT p.id, p.title, p.author_id, p.author_name, p.body, p.created_at,
+      SELECT p.id, pm.title, p.author_id, p.author_name, p.body, p.created_at,
         GREATEST(p.created_at, coalesce(r.last_at, p.created_at)) AS last_activity,
         coalesce(r.n, 0) AS replies,
         (${notDeleted('p')}) IS NOT TRUE AS deleted
       FROM chat_messages p
+      LEFT JOIN chat_post_meta pm ON pm.message_id = p.id
       LEFT JOIN LATERAL (
         SELECT max(x.created_at) AS last_at, (count(*) FILTER (WHERE ${notDeleted('x')}))::int AS n
-        FROM chat_messages x WHERE x.parent_id = p.id
+        FROM chat_post_meta rm JOIN chat_messages x ON x.id = rm.message_id
+        WHERE rm.parent_id = p.id
       ) r ON true
-      WHERE p.org_id = ${orgId}::uuid AND p.conversation_id = ${conversationId}::uuid AND p.parent_id IS NULL
+      WHERE p.org_id = ${orgId}::uuid AND p.conversation_id = ${conversationId}::uuid
+        AND pm.parent_id IS NULL
     ) t
     WHERE ${before ?? null}::timestamptz IS NULL OR date_trunc('milliseconds', t.last_activity) < ${before ?? null}::timestamptz
     ORDER BY t.last_activity DESC, t.id DESC LIMIT ${limit + 1}`.execute(db);
@@ -788,10 +826,13 @@ export async function postWithReplies(
 ): Promise<{ post: ChatMessage; replies: ChatMessage[] } | null> {
   const { rows: posts } = await sql<MessageRow>`SELECT ${MESSAGE_COLUMNS} FROM chat_messages
     WHERE id = ${postId}::uuid AND org_id = ${orgId}::uuid AND conversation_id = ${conversationId}::uuid
-      AND parent_id IS NULL`.execute(db);
+      AND NOT EXISTS (SELECT 1 FROM chat_post_meta pm WHERE pm.message_id = chat_messages.id AND pm.parent_id IS NOT NULL)`.execute(
+    db,
+  );
   if (!posts.length) return null;
   const { rows: replies } = await sql<MessageRow>`SELECT ${MESSAGE_COLUMNS} FROM chat_messages
-    WHERE parent_id = ${postId}::uuid AND org_id = ${orgId}::uuid
+    WHERE org_id = ${orgId}::uuid
+      AND id IN (SELECT message_id FROM chat_post_meta WHERE parent_id = ${postId}::uuid)
     ORDER BY chat_messages.seq LIMIT ${max}`.execute(db);
   const all = await enrich(db, orgId, viewerId, [...posts, ...replies]);
   return { post: all[0] as ChatMessage, replies: all.slice(1) };
@@ -806,7 +847,9 @@ export async function isPostOf(
 ): Promise<boolean> {
   const { rows } = await sql`SELECT 1 FROM chat_messages
     WHERE id = ${postId}::uuid AND org_id = ${orgId}::uuid AND conversation_id = ${conversationId}::uuid
-      AND parent_id IS NULL`.execute(db);
+      AND NOT EXISTS (SELECT 1 FROM chat_post_meta pm WHERE pm.message_id = chat_messages.id AND pm.parent_id IS NOT NULL)`.execute(
+    db,
+  );
   return rows.length > 0;
 }
 
@@ -901,9 +944,10 @@ export async function deleteMessage(
     const own = await ownMessage(trx, orgId, conversationId, messageId, userId);
     if (!own) return null;
     if (own.deleted) return { changed: false };
-    await sql`UPDATE chat_messages SET body = '', mentions = '{}', card = NULL, title = NULL WHERE id = ${messageId}::uuid`.execute(
+    await sql`UPDATE chat_messages SET body = '', mentions = '{}', card = NULL WHERE id = ${messageId}::uuid`.execute(
       trx,
     );
+    await sql`UPDATE chat_post_meta SET title = NULL WHERE message_id = ${messageId}::uuid`.execute(trx);
     await sql`DELETE FROM chat_attachments WHERE org_id = ${orgId}::uuid AND message_id = ${messageId}::uuid`.execute(
       trx,
     );

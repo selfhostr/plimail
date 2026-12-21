@@ -251,7 +251,7 @@ export class SemanticService {
       this.state = 'paused';
       return 0;
     }
-    await this.refreshCounts();
+    const counted = await this.refreshCounts();
     // Low priority: not while the user acts or a sync runs, and not for an account whose bodies are still
     // being indexed (its messages would be embedded from their snippet, then never again).
     this.waiting = new Set(this.accountIds.filter((id) => !this.isReady(id)));
@@ -260,7 +260,10 @@ export class SemanticService {
       this.state = this.accountIds.length > 0 ? 'paused' : 'idle';
       return 0;
     }
-    const rows = await this.candidates(cfg.batch, ready);
+    // Counts taken a moment ago and equal everywhere: nothing is left, and the walk of every message by date
+    // that would find no candidate (one index probe each, at every idle poll) is not needed.
+    const rows =
+      counted && !ready.some((id) => this.hasBacklog(id)) ? [] : await this.candidates(cfg.batch, ready);
     if (rows.length === 0) {
       this.cursor = null;
       this.state = 'idle';
@@ -329,10 +332,16 @@ export class SemanticService {
     return rows;
   }
 
-  private async refreshCounts(force = false): Promise<void> {
+  private hasBacklog(accountId: string): boolean {
+    const c = this.counts.get(accountId);
+    return c !== undefined && c.filled < c.total;
+  }
+
+  /** True when the counts were read from the database by this call (not served from the last minute's). */
+  private async refreshCounts(force = false): Promise<boolean> {
     const { db, cfg } = this.deps;
     const now = (this.deps.now ?? Date.now)();
-    if (!force && now - this.countsAt < COUNTS_EVERY_MS && this.counts.size > 0) return;
+    if (!force && now - this.countsAt < COUNTS_EVERY_MS && this.counts.size > 0) return false;
     this.countsAt = now;
     const accounts = await db.selectFrom('email_accounts').select('id').where('enabled', '=', true).execute();
     this.accountIds = accounts.map((a) => String(a.id));
@@ -348,6 +357,7 @@ export class SemanticService {
     this.counts = new Map(
       rows.map((r) => [r.account_id, { filled: Number(r.filled), total: Number(r.total) }]),
     );
+    return true;
   }
 
   private logProgress(): void {

@@ -28,7 +28,7 @@ afterEach(() => setWebAuthn());
 async function open() {
   const user = userEvent.setup();
   await renderApp('/settings/security');
-  await screen.findByRole('heading', { name: 'Mot de passe' });
+  await screen.findByRole('heading', { name: 'Connexion' });
   return user;
 }
 
@@ -43,13 +43,11 @@ const dialog = (name: string | RegExp) => screen.findByRole('dialog', { name });
 const alertDialog = (name: string | RegExp) => screen.findByRole('alertdialog', { name });
 
 describe('security: overview', () => {
-  it('shows the seven groups and the API tokens as not enabled', async () => {
+  it('shows the groups and the API tokens as not enabled', async () => {
     security.isAdmin = false;
     await open();
     for (const name of [
-      'Mot de passe',
-      'Double authentification',
-      "Clés d'accès",
+      'Connexion',
       'Verrouillage',
       'Sessions actives',
       'Connecter l’application mobile',
@@ -272,7 +270,7 @@ describe('security: password', () => {
   it('says so when the account has no password', async () => {
     security.hasPassword = false;
     await open();
-    expect(await screen.findByText(/se connecte sans mot de passe/)).toBeTruthy();
+    expect(await screen.findByRole('img', { name: /se connecte sans mot de passe/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Changer' })).toBeNull();
   });
 });
@@ -304,7 +302,7 @@ describe('security: two-factor', () => {
       .map((li) => li.textContent);
     expect(codes).toEqual(RECOVERY_CODES);
     await user.click(within(shown).getByRole('button', { name: "J'ai noté mes codes" }));
-    expect(await screen.findByText('Activée')).toBeTruthy();
+    expect(await screen.findByRole('img', { name: 'Activée' })).toBeTruthy();
     expect(nestedDialog()).toBeNull();
     expect(security.calls.cancelled).toBe(0);
   });
@@ -361,7 +359,7 @@ describe('security: two-factor', () => {
     await user.clear(codeField);
     await user.type(codeField, RECOVERY_CODES[0] as string);
     await user.click(within(d2).getByRole('button', { name: 'Désactiver' }));
-    expect(await screen.findByText('Désactivée')).toBeTruthy();
+    expect(await screen.findByRole('img', { name: 'Désactivée' })).toBeTruthy();
     expect(security.totpEnabled).toBe(false);
   });
 });
@@ -374,7 +372,7 @@ describe('security: recovery codes', () => {
     Object.assign(URL, { createObjectURL, revokeObjectURL });
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     const user = await open();
-    expect(await screen.findByText('7 restants')).toBeTruthy();
+    expect(await screen.findByRole('img', { name: '7 restants' })).toBeTruthy();
     await user.click(await screen.findByRole('button', { name: 'Régénérer' }));
     const d = await dialog('Régénérer les codes de secours');
     await user.type(within(d).getByLabelText('Mot de passe'), PASSWORD);

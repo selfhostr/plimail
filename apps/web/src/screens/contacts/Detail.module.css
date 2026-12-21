@@ -1,4 +1,5 @@
 .aside {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
@@ -17,12 +18,10 @@
   }
 }
 
-.empty {
-  align-items: center;
-  justify-content: center;
-  color: var(--c-ink-2);
-  font-size: var(--fs-md);
-  text-align: center;
+.close {
+  position: absolute;
+  top: var(--space-6);
+  right: var(--space-6);
 }
 
 .head {

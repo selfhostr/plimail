@@ -487,22 +487,6 @@ function usePhotoChanged() {
   };
 }
 
-/** Everything the profile dialog can save: the job title of the chat, and the name shown everywhere. */
-export function useSaveProfile() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (v: { chat?: { jobTitle?: string | null }; displayName?: string | null }) => {
-      if (v.chat?.jobTitle !== undefined) await api.call(route('chat.updateProfile'), { body: v.chat });
-      if (v.displayName !== undefined)
-        await api.call(route('auth.updateProfile'), { body: { displayName: v.displayName } });
-    },
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: ['auth.me'] });
-      void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('chat.') });
-    },
-  });
-}
-
 export type PhotoError = 'too_large' | 'type' | 'rate' | 'busy' | 'other';
 
 export class PhotoFailure extends Error {

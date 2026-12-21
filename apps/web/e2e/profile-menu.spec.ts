@@ -1,5 +1,5 @@
-// The profile menu of the app bar as the validated mockup, dark and light: closed, open, the status unfolded, the
-// pencil on the photo; axe on each. The screenshots go to test-results/profile-menu.
+// The foot of the left column: the plain profile menu, the one of the Messagerie (photo, name, status), and the icons
+// that never lie over one another, whatever the width. The screenshots go to test-results/profile-menu.
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -14,75 +14,61 @@ async function violations(page: Page) {
   return page.evaluate(async () => {
     const axe = (window as unknown as { axe: { run: (c: Element) => Promise<{ violations: unknown[] }> } })
       .axe;
-    const menu = document.querySelector('[data-trigger="DialogTrigger"]') as Element;
+    const menu = document.querySelector('[data-placement]') as Element;
     return (await axe.run(menu)).violations;
   });
 }
 
-for (const theme of ['dark', 'light'] as const) {
-  test.describe(theme, () => {
-    test.beforeEach(async ({ page }) => {
-      mkdirSync(outDir, { recursive: true });
-      await page.goto('/settings/general');
-      if (theme === 'light') {
-        await page.getByText('Clair', { exact: true }).click();
-        await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-      }
-      await expect(page.getByRole('dialog')).toBeVisible();
-      await page.keyboard.press('Escape');
-      await expect(page.getByRole('dialog')).toHaveCount(0);
-      await page
-        .getByRole('navigation', { name: 'Applications' })
-        .getByRole('link', { name: 'Courrier' })
-        .click();
-      await expect(page.getByRole('button', { name: PROFILE })).toBeVisible();
-      await page.evaluate(() => document.fonts.ready);
-    });
+test.beforeEach(() => mkdirSync(outDir, { recursive: true }));
 
-    test('closed, open, the status unfolded, the name edited', async ({ page }) => {
-      const bar = page.getByRole('button', { name: PROFILE });
-      await page.screenshot({
-        path: join(outDir, `${theme}-closed.png`),
-        clip: { x: 0, y: 700, width: 420, height: 200 },
-      });
-      await bar.click();
-      const menu = page.getByRole('dialog', { name: /Profil et réglages/ });
-      await expect(menu).toBeVisible();
-      // Outside the Messagerie the head wears the initials: no pencil, no photo actions.
-      await expect(menu.getByRole('button', { name: 'Modifier la photo' })).toHaveCount(0);
-      await page.mouse.move(0, 0);
-      await page.screenshot({
-        path: join(outDir, `${theme}-open.png`),
-        clip: { x: 0, y: 380, width: 420, height: 520 },
-      });
+for (const path of ['/mail', '/chat'] as const) {
+  test(`the profile menu on ${path}`, async ({ page }) => {
+    await page.goto(path);
+    await expect(page.getByRole('link', { name: /^Discussions/ })).toBeVisible();
+    if (path === '/chat') await expect(page.locator('[data-photo]')).toBeVisible();
+    await page.getByRole('button', { name: PROFILE }).click();
+    await expect(page.getByRole('menuitem', { name: 'Réglages' })).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: join(outDir, `menu${path.replace('/', '-')}.png`) });
+    expect(await violations(page)).toEqual([]);
+    if (path === '/chat') {
+      await page.getByRole('menuitem', { expanded: false }).click();
+      await page.screenshot({ path: join(outDir, 'menu-chat-status.png') });
       expect(await violations(page)).toEqual([]);
-      await menu.getByRole('menuitem', { expanded: false }).click();
-      await page.mouse.move(0, 0);
-      await page.screenshot({
-        path: join(outDir, `${theme}-status.png`),
-        clip: { x: 0, y: 230, width: 420, height: 670 },
-      });
-      expect(await violations(page)).toEqual([]);
-      await menu.getByRole('button', { name: /Modifier le nom et la fonction/ }).click();
-      await page.screenshot({
-        path: join(outDir, `${theme}-edit.png`),
-        clip: { x: 0, y: 230, width: 420, height: 670 },
-      });
-    });
+    }
   });
 }
 
-// The Messagerie is the one page with the photo: the pencil opens « Changer » and « Retirer ».
-test('the pencil on the photo, on the Messagerie only', async ({ page }) => {
-  mkdirSync(outDir, { recursive: true });
-  await page.goto('/chat');
-  await page.getByRole('button', { name: PROFILE }).click();
-  const menu = page.getByRole('dialog', { name: /Profil et réglages/ });
-  await expect(menu.getByRole('button', { name: 'Modifier la photo' })).toBeVisible();
-  await menu.getByRole('button', { name: 'Modifier la photo' }).click();
-  await page.mouse.move(0, 0);
-  await page.screenshot({
-    path: join(outDir, 'chat-photo-actions.png'),
-    clip: { x: 0, y: 230, width: 420, height: 670 },
+for (const width of [200, 260, 420]) {
+  test(`no icon lies over another with a column of ${width} px`, async ({ page }) => {
+    await page.addInitScript((w) => {
+      localStorage.setItem('plimail.sidebar.width', String(w));
+      (window as unknown as { __mockSync: string }).__mockSync = 'trouble';
+    }, width);
+    await page.goto('/mail');
+    await expect(page.getByRole('link', { name: /^Discussions/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Notifications/ })).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({
+      path: join(outDir, `bar-${width}.png`),
+      clip: { x: 0, y: 700, width: 460, height: 200 },
+    });
+    const nav = page.getByRole('navigation', { name: 'Applications' });
+    const boxes = await Promise.all(
+      [
+        page.getByRole('button', { name: PROFILE }),
+        page.getByRole('button', { name: /^Notifications/ }),
+        ...(await nav.locator('a, button').all()),
+      ].map(async (l) => (await l.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 }),
+    );
+    expect(boxes).toHaveLength(7);
+    for (const [i, a] of boxes.entries()) {
+      expect(a.x + a.width).toBeLessThanOrEqual(width);
+      for (const b of boxes.slice(i + 1)) {
+        const over =
+          a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+        expect(over).toBe(false);
+      }
+    }
   });
-});
+}

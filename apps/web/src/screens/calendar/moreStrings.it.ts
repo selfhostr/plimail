@@ -17,8 +17,8 @@ export const tc: Shape<typeof fc> = {
     const m = minutes % 60;
     return `Tra ${Math.floor(minutes / 60)} h${m ? ` ${String(m).padStart(2, '0')}` : ''}`;
   },
-  before: (time: string) => `Prima delle ${time}`,
-  after: (time: string) => `Dopo le ${time}`,
+  before: (time: string) => `Prima ${time}`,
+  after: (time: string) => `Dopo ${time}`,
   edgeUnfold: 'Mostra tutta la giornata da questo lato',
   edgeFold: 'Ripiega',
   wholeDay: 'tutto il giorno',

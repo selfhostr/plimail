@@ -1,15 +1,11 @@
-// The profile menu of the app bar (pages/ProfileMenu.tsx) for a user in an organisation, as the validated mockup:
-// the head has the photo (a pencil on hover opens « Change » and « Remove ») and the name and job title (a click
-// edits them in place); then the status in one line that
-// unfolds (automatic, online, away, do not disturb, offline, and « do not disturb during my events »), then the
-// pages. The one place the user sets their chat presence, on every page. Loaded apart from the shell (lazy in
-// shell/BottomBar.tsx) so the main bundle does not carry the chat's queries.
-import { ApiError } from '@plimail/client';
-import { CHAT_JOB_TITLE_MAX } from '@plimail/contract';
+// The profile menu of the app bar (pages/ProfileMenu.tsx) on the Messagerie, for a user in an organisation: laid out
+// as every other menu, with on top the chat photo (a click opens « Change » and « Remove ») beside the name, then the
+// status in one line that unfolds (automatic, online, away, do not disturb, offline, and « do not disturb during my
+// events »), then the pages. The one place the user sets their chat presence: elsewhere the plain menu shows. Loaded
+// apart from the shell (lazy in shell/BottomBar.tsx) so the main bundle does not carry the chat's queries.
 import { cx, IconChevronDown, IconSettings } from '@plimail/ui';
 import { useNavigate } from '@tanstack/react-router';
-import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
-import { useMe } from '../../app/api.ts';
+import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { IconLogout } from '../../pages/icons.tsx';
 import { ProfileMenu } from '../../pages/ProfileMenu.tsx';
 import { p as ps } from '../../pages/strings.ts';
@@ -23,24 +19,21 @@ import {
   useDeletePhoto,
   useMember,
   usePresenceSettings,
-  useSaveProfile,
   useUpdatePresenceSettings,
 } from './api.ts';
 import s from './Chat.module.css';
 import { PhotoDialog } from './PhotoDialog.tsx';
 import m from './ProfileMenuPanel.module.css';
 import { useChatPush } from './PushBanner.tsx';
-import { graphemes } from './profile.ts';
 import { tc } from './strings.ts';
 
 const STATUSES: readonly ChatPresenceStatus[] = ['online', 'away', 'dnd', 'offline'];
-const NAME_MAX = 100;
 
-function Pencil({ size = 14 }: { size?: number }) {
+function Pencil() {
   return (
     <svg
-      width={size}
-      height={size}
+      width={14}
+      height={14}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -56,10 +49,10 @@ function Pencil({ size = 14 }: { size?: number }) {
   );
 }
 
-/** Arrow keys, Home and End move between the entries of the panel; the fields of the in-place form keep theirs. */
+/** Arrow keys, Home and End move between the entries of the panel. */
 function moveFocus(e: KeyboardEvent<HTMLElement>) {
   const keys = ['ArrowDown', 'ArrowUp', 'Home', 'End'];
-  if (!keys.includes(e.key) || e.target instanceof HTMLInputElement) return;
+  if (!keys.includes(e.key)) return;
   const all = [...e.currentTarget.querySelectorAll<HTMLElement>('[data-nav]')].filter((x) => !x.hidden);
   if (all.length === 0) return;
   const at = all.indexOf(document.activeElement as HTMLElement);
@@ -85,43 +78,31 @@ function Panel({
   name,
   userId,
   self,
-  displayName,
   actions,
-  inChat,
 }: {
   close: () => void;
   name: string;
   userId: string;
   self: ChatMember | undefined;
-  displayName: string | null;
   actions: Actions;
-  inChat: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null);
-  const who = useRef<HTMLButtonElement>(null);
   const goTo = useNavigate();
   const signOut = useSignOut();
   const settings = usePresenceSettings();
   const update = useUpdatePresenceSettings();
-  const save = useSaveProfile();
   const push = useChatPush();
   const me = useChatMe().data;
   const [photoOpen, setPhotoOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [wasEditing, setWasEditing] = useState(false);
-  const [nameValue, setNameValue] = useState('');
-  const [jobValue, setJobValue] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  // The keyboard starts on the first entry; back from the in-place form, on the name that was edited.
+  // The keyboard starts on the first entry.
   useEffect(() => {
-    if (wasEditing && !editing) who.current?.focus();
-    else if (!wasEditing) root.current?.querySelector<HTMLElement>('[data-nav]')?.focus();
-  }, [wasEditing, editing]);
+    root.current?.querySelector<HTMLElement>('[data-nav]')?.focus();
+  }, []);
 
-  // The chat photo is the chat's: on every other page the head wears the initials and offers no photo actions.
-  const photo = inChat ? self?.photoUrl || null : null;
+  const photo = self?.photoUrl || null;
   const chosen = settings.data?.status ?? null;
   const effective = self ? statusOfMember(self) : (settings.data?.effective.status ?? 'online');
   const dnd = (me?.calendarDnd ?? settings.data?.calendarDnd) !== false;
@@ -134,127 +115,29 @@ function Panel({
     void goTo({ to } as never);
   };
 
-  const startEdit = () => {
-    setNameValue(displayName ?? name);
-    setJobValue(self?.jobTitle ?? '');
-    setError(null);
-    setWasEditing(true);
-    setEditing(true);
-  };
-  const stopEdit = () => setEditing(false);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    const nextName = nameValue.trim();
-    const nextJob = jobValue.trim();
-    if (graphemes(nextName) > NAME_MAX) return setError(tc.custom.displayNameTooLong);
-    if (graphemes(nextJob) > CHAT_JOB_TITLE_MAX) return setError(tc.custom.errors.chat_job_title_too_long);
-    const body: Parameters<typeof save.mutateAsync>[0] = {};
-    if (nextJob !== (self?.jobTitle ?? '')) body.chat = { jobTitle: nextJob === '' ? null : nextJob };
-    if (nextName !== (displayName ?? name)) body.displayName = nextName === '' ? null : nextName;
-    if (!body.chat && body.displayName === undefined) return stopEdit();
-    try {
-      await save.mutateAsync(body);
-      stopEdit();
-    } catch (err) {
-      const code = err instanceof ApiError ? err.code : undefined;
-      setError(
-        code && code in tc.custom.errors
-          ? tc.custom.errors[code as keyof typeof tc.custom.errors]
-          : tc.custom.errors.other,
-      );
-    }
-  }
-
   const label = chosen === null ? tc.statuses[effective] : tc.statuses[chosen];
   const photoLabel = photo ? tc.profile.photoChange : tc.profile.photoAdd;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys of the entries inside, which are the buttons
-    <div
-      ref={root}
-      className={m.panel}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && editing) {
-          e.stopPropagation();
-          stopEdit();
-        } else moveFocus(e);
-      }}
-    >
-      <div className={m.head}>
-        {inChat ? (
-          <button
-            type="button"
-            className={m.photo}
-            data-nav=""
-            aria-label={tc.profile.editPhoto}
-            aria-expanded={photoOpen}
-            aria-controls="profile-menu-photo"
-            onClick={() => setPhotoOpen(!photoOpen)}
-          >
-            <Avatar name={name} userId={userId} online fill />
-            <span className={m.pen} aria-hidden="true">
-              <Pencil size={18} />
-            </span>
-          </button>
-        ) : (
-          <span className={m.photo} data-plain="">
-            <Avatar name={name} userId={userId} online fill noPhoto />
-          </span>
-        )}
-        {editing ? (
-          <form className={m.edit} onSubmit={submit} noValidate>
-            <label className={m.field}>
-              {tc.custom.displayName}
-              <input
-                className={m.input}
-                value={nameValue}
-                autoComplete="name"
-                // biome-ignore lint/a11y/noAutofocus: the form replaces the name the user clicked
-                autoFocus
-                onChange={(e) => {
-                  setNameValue(e.target.value);
-                  setError(null);
-                }}
-              />
-            </label>
-            <label className={m.field}>
-              {tc.custom.jobTitle}
-              <input
-                className={m.input}
-                value={jobValue}
-                placeholder={tc.custom.jobTitlePlaceholder}
-                onChange={(e) => {
-                  setJobValue(e.target.value);
-                  setError(null);
-                }}
-              />
-            </label>
-            <span className={m.editActions}>
-              <button type="submit" className={cx(m.row, m.save)} disabled={save.isPending}>
-                {tc.save}
-              </button>
-            </span>
-          </form>
-        ) : (
-          <button
-            ref={who}
-            type="button"
-            className={m.who}
-            data-nav=""
-            aria-label={`${displayName ?? name}, ${self?.jobTitle || tc.profile.addJob}. ${tc.profile.editIdentity}`}
-            onClick={startEdit}
-          >
-            <span className={m.whoText}>
-              <span className={m.name}>{displayName ?? name}</span>
-              <span className={m.job}>{self?.jobTitle || tc.profile.addJob}</span>
-            </span>
-            <span className={m.pencil}>
-              <Pencil />
-            </span>
-          </button>
-        )}
-      </div>
-      {inChat && photoOpen && (
+    <div ref={root} className={m.panel} onKeyDown={moveFocus}>
+      <button
+        type="button"
+        className={cx(m.row, m.head)}
+        data-nav=""
+        aria-expanded={photoOpen}
+        aria-controls="profile-menu-photo"
+        onClick={() => setPhotoOpen(!photoOpen)}
+      >
+        <span className={m.photo} aria-hidden="true">
+          <Avatar name={name} userId={userId} fill plain />
+        </span>
+        <span className={cx(m.grow, m.name)}>{name}</span>
+        <span className="sr-only">{tc.profile.editPhoto}</span>
+        <span className={m.pencil}>
+          <Pencil />
+        </span>
+      </button>
+      {photoOpen && (
         <div className={m.photoActions} id="profile-menu-photo">
           <button type="button" className={m.row} data-nav="" onClick={actions.onPhoto}>
             {photoLabel}
@@ -392,24 +275,18 @@ function Panel({
   );
 }
 
-export default function ChatProfileMenu({
-  inChat = false,
-  ...props
-}: {
+export default function ChatProfileMenu(props: {
   name: string;
   label: string;
   className?: string | undefined;
   avatarClass?: string | undefined;
   nameClass?: string | undefined;
-  /** On the Messagerie page: only there does the chat photo show. */
-  inChat?: boolean | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   const me = useChatMe().data;
   const self = useMember(me?.userId);
   const removePhoto = useDeletePhoto();
-  const account = useMe().data?.user;
   const push = useChatPush();
   const [photoDialog, setPhotoDialog] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -419,7 +296,7 @@ export default function ChatProfileMenu({
     <>
       <ProfileMenu
         {...props}
-        avatar={<Avatar name={props.name} userId={me.userId} online fill noPhoto={!inChat} />}
+        avatar={<Avatar name={props.name} userId={me.userId} online fill />}
         panelClass={m.popover}
         panel={(close) => (
           <Panel
@@ -427,8 +304,6 @@ export default function ChatProfileMenu({
             name={props.name}
             userId={me.userId}
             self={self}
-            displayName={account?.displayName ?? null}
-            inChat={inChat}
             actions={{
               onPhoto: () => {
                 close();

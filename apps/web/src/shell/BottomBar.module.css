@@ -1,17 +1,22 @@
+/* One line while everything fits; in a narrow column the apps go on a second line instead of over the bell. */
 .bar {
   container-type: inline-size;
   display: flex;
   flex-shrink: 0;
+  flex-wrap: wrap;
+  align-content: center;
   align-items: center;
   gap: var(--space-2);
-  height: var(--size-bottom-bar);
-  padding: 0 var(--space-6) 0 var(--space-6);
+  min-height: var(--size-bottom-bar);
+  box-sizing: border-box;
+  padding: var(--space-4);
   border-top: 1px solid var(--c-line);
 }
 
 .who {
   display: flex;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
+  max-width: 100%;
   flex-direction: column;
   justify-content: center;
   min-width: 0;
@@ -93,15 +98,18 @@
 }
 
 .apps {
-  flex-shrink: 0;
+  flex: 1 0 auto;
   display: flex;
   gap: var(--space-2);
+  justify-content: space-between;
+  max-width: 250px;
   margin-left: auto;
 }
 
 /* The compact column (Shell.module.css): the profile and the apps stack as icons. */
 :global([data-compact]) .bar {
   flex-direction: column;
+  flex-wrap: nowrap;
   align-items: center;
   height: auto;
   padding: var(--space-4) 0;
@@ -119,6 +127,7 @@
 
 :global([data-compact]) .apps {
   flex-direction: column;
+  flex: none;
   align-items: center;
   margin-left: 0;
 }

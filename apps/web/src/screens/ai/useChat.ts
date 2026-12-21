@@ -2,7 +2,7 @@
 // closing the panel keeps it, closing Écrire drops it. In Courrier it is kept in `memory` (one conversation per
 // message), so that coming back to a message finds what was said about it.
 import { ApiError } from '@plimail/client';
-import { ai } from '@plimail/contract';
+import { type AiFoundMessage, ai } from '@plimail/contract';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../app/api.ts';
@@ -31,7 +31,8 @@ const stored = (m: ChatMessage) => ({
   content: m.content,
   ...(m.searches?.length ? { searches: m.searches } : {}),
   // The citations of the Assistant are kept as `found`; their `ref` tells them from a list of search mode.
-  ...(m.found || m.cited ? { found: m.found ?? m.cited } : {}),
+  // On a question of the user, `found` is the mail that went with it.
+  ...(m.found || m.cited || m.mail ? { found: m.found ?? m.cited ?? (m.mail ? [m.mail] : []) } : {}),
 });
 
 /** Without its empty answer: what a conversation cut short keeps. */
@@ -165,10 +166,10 @@ export function useChat(context: () => ChatContext, memory?: ChatMemory) {
   );
 
   const send = useCallback(
-    (content: string) => {
+    (content: string, mail?: AiFoundMessage) => {
       const text = content.trim();
       if (!text) return;
-      void ask([...messages.current, { role: 'user', content: text }]);
+      void ask([...messages.current, { role: 'user', content: text, ...(mail ? { mail } : {}) }]);
     },
     [ask],
   );
@@ -208,9 +209,11 @@ export function useChat(context: () => ChatContext, memory?: ChatMemory) {
       ctrl.current?.abort();
       ctrl.current = null;
       generation.current++;
-      const list: ChatMessage[] = conversation.messages.map((m) =>
-        m.found?.some((f) => f.ref) ? { role: m.role, content: m.content, cited: m.found } : { ...m },
-      );
+      const list: ChatMessage[] = conversation.messages.map((m) => {
+        const mail = m.role === 'user' ? m.found?.[0] : undefined;
+        if (mail) return { role: m.role, content: m.content, mail };
+        return m.found?.some((f) => f.ref) ? { role: m.role, content: m.content, cited: m.found } : { ...m };
+      });
       messages.current = list;
       kept.current?.save(list);
       adopt(conversation.id);

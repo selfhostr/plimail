@@ -27,6 +27,8 @@ export type ChatMessage = {
   found?: AiFoundMessage[];
   /** The Assistant of Courrier: the messages its text cites as `[m1]`, from the server's rows. */
   cited?: AiFoundMessage[];
+  /** A question of the user: the mail that went with it, shown as a tile on the turn. */
+  mail?: AiFoundMessage;
 };
 
 export type ChatContext = {
@@ -45,21 +47,25 @@ export type ChatRequest = { messages: ChatMessage[]; context: ChatContext };
 /** Longest conversation sent: the oldest messages go first. */
 export const CHAT_MAX_MESSAGES = 30;
 
+const mailLine = (f: AiFoundMessage) =>
+  [f.date?.slice(0, 10), f.fromName || f.fromEmail, f.subject].filter(Boolean).join(' · ');
+
 /** Longest message the server takes (AI_CHAT_MAX_CONTENT). */
 const MAX_CONTENT = 20_000;
 
 /**
  * A message as the server takes it: role and text. An answer of search mode carries the messages it listed
  * (subject, sender, date), so that "only the ones of 2025" can search again from there.
+ * An earlier question carries the name of the mail it was about: the server reads only the one joined now.
  */
-export function wireMessage(m: ChatMessage): { role: ChatMessage['role']; content: string } {
+export function wireMessage(m: ChatMessage, last = false): { role: ChatMessage['role']; content: string } {
+  if (m.mail && !last)
+    return { role: m.role, content: `${m.content}\n\n[Mail: ${mailLine(m.mail)}]`.slice(0, MAX_CONTENT) };
   // The refs are those of one request: sent again they would name nothing, so they go as what they stood for.
   if (m.cited?.length)
     return { role: m.role, content: spellCitations(m.content, m.cited).slice(0, MAX_CONTENT) };
   if (!m.found?.length) return { role: m.role, content: m.content };
-  const list = m.found
-    .map((f) => [f.date?.slice(0, 10), f.fromName || f.fromEmail, f.subject].filter(Boolean).join(' · '))
-    .join('\n');
+  const list = m.found.map(mailLine).join('\n');
   return { role: m.role, content: `${m.content}\n\n[Listed:\n${list}]`.slice(0, MAX_CONTENT) };
 }
 
@@ -87,7 +93,9 @@ export async function streamChat(
       },
       body: JSON.stringify({
         ...request,
-        messages: request.messages.slice(-CHAT_MAX_MESSAGES).map(wireMessage),
+        messages: request.messages
+          .slice(-CHAT_MAX_MESSAGES)
+          .map((m, i, all) => wireMessage(m, i === all.length - 1)),
       }),
       credentials: 'same-origin',
       signal: opts.signal,

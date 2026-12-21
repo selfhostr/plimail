@@ -4,12 +4,13 @@
 // foot of the left column, from Écrire's AI menu, or with Ctrl/⌘ J. This file is what the first screen needs
 // (whether the column is open, in which mode, what it talks about, the key that opens it); the column itself is a
 // chunk of its own (AssistantDock.tsx, loaded when it opens).
+import type { AiFoundMessage } from '@plimail/contract';
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import type { ChatContext, ChatMessage } from './chat.ts';
 
 /** The message open in the reading pane, as the column names it. */
-export type DockMail = { id: string; subject: string | null };
+export type DockMail = AiFoundMessage;
 
 export type DockMode = 'read' | 'compose';
 
@@ -136,8 +137,9 @@ export function useDockKeys() {
 export function usePublishDockMail(mail: DockMail | null) {
   const id = mail?.id ?? null;
   const subject = mail?.subject ?? null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new object at each render; its id and subject say when it is another mail
   useEffect(() => {
-    useAssistantDock.getState().setMail(id ? { id, subject } : null);
+    useAssistantDock.getState().setMail(mail);
   }, [id, subject]);
   useEffect(() => () => useAssistantDock.getState().setMail(null), []);
 }

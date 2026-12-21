@@ -313,7 +313,7 @@ export const part1: Pick<
     removeFromGroup: (g: string) => `Rimuovi dal gruppo ${g}`,
     addGroup: '+ Gruppo',
     addGroupName: 'Aggiungi a un gruppo',
-    pick: 'Scegli un contatto per vederne la scheda.',
+    closeDetail: 'Chiudi la scheda',
     none: 'Nessun contatto',
     noneHint: 'Aggiungi una rubrica CardDAV nelle impostazioni.',
     noMatch: 'Nessun contatto corrispondente.',

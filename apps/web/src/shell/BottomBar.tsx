@@ -42,11 +42,11 @@ export function BottomBar({ app }: { app: AppId }) {
   return (
     <div className={s.bar}>
       <div className={s.who}>
-        {/* A user in an organisation sets their chat photo and presence here, on every page: the menu with them
-            is loaded apart from the shell, the plain menu stands in until it is. */}
-        {chatOn ? (
+        {/* On the Messagerie only, a user in an organisation sets their chat photo and presence here: the menu with
+            them is loaded apart from the shell, the plain menu stands in until it is. No status anywhere else. */}
+        {chatOn && app === 'chat' ? (
           <Suspense fallback={<ProfileMenu {...profile} />}>
-            <ChatProfileMenu {...profile} inChat={app === 'chat'} />
+            <ChatProfileMenu {...profile} />
           </Suspense>
         ) : (
           <ProfileMenu {...profile} />
@@ -57,8 +57,6 @@ export function BottomBar({ app }: { app: AppId }) {
         {apps.map((a) => (
           <Fragment key={a.id}>
             <NavItem variant="app" href={a.href} aria-label={a.label} icon={a.icon} isActive={app === a.id} />
-            {/* Right of the calendar: the assistant is one click away in every app. */}
-            {a.id === 'calendar' ? <AssistantButton /> : null}
             {a.id === 'mail' && chatOn ? (
               <span className={s.appWithBadge}>
                 <NavItem
@@ -77,6 +75,8 @@ export function BottomBar({ app }: { app: AppId }) {
             ) : null}
           </Fragment>
         ))}
+        {/* Last, at the right: the assistant is one click away in every app. */}
+        <AssistantButton />
       </nav>
     </div>
   );

@@ -287,7 +287,7 @@ describe('chat photo', () => {
     await renderApp('/chat');
     await chatProfileReady();
     await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
-    await user.click(await screen.findByRole('button', { name: 'Modifier la photo' }));
+    await user.click(await screen.findByRole('button', { name: /Modifier la photo$/ }));
     await user.click(await screen.findByRole('button', { name: 'Ajouter' }));
     const dialog = await screen.findByRole('dialog', { name: 'Photo de profil' });
     // Saving waits for a picture.
@@ -305,7 +305,7 @@ describe('chat photo', () => {
     await waitFor(() => expect(document.querySelector('img[src^="/api/chat/photos/"]')).toBeTruthy());
     // The profile menu offers to change it and to remove it.
     await user.click(screen.getByRole('button', { name: /^Noé ?Profil et réglages$/ }));
-    await user.click(await screen.findByRole('button', { name: 'Modifier la photo' }));
+    await user.click(await screen.findByRole('button', { name: /Modifier la photo$/ }));
     expect(await screen.findByRole('button', { name: 'Changer' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Retirer' }));
     await waitFor(() => {
@@ -319,7 +319,7 @@ describe('chat photo', () => {
     await renderApp('/chat');
     await chatProfileReady();
     await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
-    await user.click(await screen.findByRole('button', { name: 'Modifier la photo' }));
+    await user.click(await screen.findByRole('button', { name: /Modifier la photo$/ }));
     await user.click(await screen.findByRole('button', { name: 'Ajouter' }));
     const dialog = await screen.findByRole('dialog', { name: 'Photo de profil' });
     fireEvent.change(within(dialog).getByLabelText('Choisir une image', { selector: 'input' }), {

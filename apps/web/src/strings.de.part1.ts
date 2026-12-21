@@ -314,7 +314,7 @@ export const part1: Pick<
     removeFromGroup: (g: string) => `Aus Gruppe ${g} entfernen`,
     addGroup: '+ Gruppe',
     addGroupName: 'Zu einer Gruppe hinzufügen',
-    pick: 'Einen Kontakt wählen, um die Karte zu sehen.',
+    closeDetail: 'Karte schliessen',
     none: 'Keine Kontakte',
     noneHint: 'In den Einstellungen ein CardDAV-Adressbuch hinzufügen.',
     noMatch: 'Keine passenden Kontakte.',

@@ -3,7 +3,15 @@
 // its buttons. Text is rendered as text, never as markup.
 
 import type { AiFoundMessage } from '@plimail/contract';
-import { IconButton, IconChevronLeft, IconClose, IconPlus, Button as UiButton } from '@plimail/ui';
+import {
+  IconButton,
+  IconChevronLeft,
+  IconClose,
+  IconCompose,
+  IconMail,
+  IconPlus,
+  Button as UiButton,
+} from '@plimail/ui';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button, Link } from 'react-aria-components';
 import { locale } from '../../i18n/core.ts';
@@ -33,13 +41,17 @@ export type AnswerAction = {
   run: (text: string) => void;
 };
 
+/** What goes with the next question, drawn as a joined file: the open mail, or the draft of Écrire (no `mail`). */
+export type Joined = { mail?: AiFoundMessage; title: string; onRemove?: () => void };
+
 type Applied = { index: number; how: string };
 
 export function ChatPanel({
   id,
   chat,
   title = c.title,
-  about,
+  joined,
+  starters = [],
   placeholder = c.placeholder,
   actions,
   onClose,
@@ -50,8 +62,9 @@ export function ChatPanel({
   id?: string;
   chat: ReturnType<typeof useChat>;
   title?: string;
-  /** What the conversation is about (the subject of the message open), a discreet line under the bar. */
-  about?: string;
+  joined?: Joined | undefined;
+  /** Questions offered while the conversation is empty; a press asks one. */
+  starters?: readonly string[];
   placeholder?: string;
   /** The buttons under an answer, before Copier. */
   actions: readonly AnswerAction[];
@@ -86,7 +99,7 @@ export function ChatPanel({
   const ask = (q: string) => {
     if (state.running || !q.trim()) return;
     setApplied(null);
-    send(q);
+    send(q, joined?.mail);
   };
   const submit = () => {
     if (state.running || !text.trim()) return;
@@ -151,7 +164,6 @@ export function ChatPanel({
         ) : null}
         <IconButton size="sm" aria-label={ta.panel.close} icon={<IconClose size="sm" />} onPress={onClose} />
       </div>
-      {about && !history && !blocked ? <p className={s.chatContext}>{about}</p> : null}
       {blocked ? (
         <div className={s.chatOff}>{blocked}</div>
       ) : history ? (
@@ -167,7 +179,20 @@ export function ChatPanel({
         <>
           {notice ? <p className={s.chatNotice}>{notice}</p> : null}
           <div className={s.chatLog} ref={log} role="log" aria-label={c.log} aria-live="polite">
+            {state.messages.length === 0 && starters.length > 0 ? (
+              <ul className={s.starters} aria-label={c.starters}>
+                {starters.map((q) => (
+                  <li key={q}>
+                    <Button className={s.starter} onPress={() => ask(q)}>
+                      {q}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             {state.messages.map((m, i) => {
+              // Its tile stands on the first question about a mail, not again on those that follow.
+              const before = state.messages.slice(0, i).findLast((x) => x.role === 'user')?.mail?.id;
               const last = i === state.messages.length - 1;
               const writing = last && state.running && m.role === 'assistant';
               const done = applied?.index === i ? applied.how : null;
@@ -176,6 +201,7 @@ export function ChatPanel({
                 // biome-ignore lint/suspicious/noArrayIndexKey: append-only conversation.
                 <div key={i} className={m.role === 'user' ? `${s.turn} ${s.turnUser}` : s.turn}>
                   <span className={s.turnWho}>{m.role === 'user' ? c.you : c.ai}</span>
+                  {m.mail && m.mail.id !== before ? <MailTile mail={m.mail} /> : null}
                   {m.searches?.length ? (
                     <ul className={s.searches} aria-label={ta.search.searchesLabel}>
                       {m.searches.map((q, k) => (
@@ -241,6 +267,26 @@ export function ChatPanel({
           </div>
           {/* Not a form: Entrée here asks the assistant, it must never send the message. */}
           <div className={s.chatForm}>
+            {joined ? (
+              <div className={s.tile} data-joined="">
+                {joined.mail ? <IconMail size="sm" /> : <IconCompose size="sm" />}
+                <span className={s.tileText}>
+                  <span className={s.tileTitle}>{joined.title}</span>
+                  {joined.mail ? <span className={s.tileSub}>{senderOf(joined.mail)}</span> : null}
+                </span>
+                {joined.onRemove ? (
+                  <IconButton
+                    size="sm"
+                    aria-label={c.detach}
+                    icon={<IconClose size="sm" />}
+                    onPress={() => {
+                      joined.onRemove?.();
+                      input.current?.focus();
+                    }}
+                  />
+                ) : null}
+              </div>
+            ) : null}
             <div className={s.chatField}>
               <textarea
                 ref={input}
@@ -275,6 +321,24 @@ export function ChatPanel({
         </>
       )}
     </section>
+  );
+}
+
+const senderOf = (m: AiFoundMessage) => m.fromName || m.fromEmail || ta.search.noSender;
+
+/** The mail a question was asked about, on its turn: a press opens it again. */
+function MailTile({ mail }: { mail: AiFoundMessage }) {
+  return (
+    <Link
+      className={s.tile}
+      href={`${folderHref(mail.accountId, mail.folder)}?${new URLSearchParams({ m: mail.id })}`}
+    >
+      <IconMail size="sm" />
+      <span className={s.tileText}>
+        <span className={s.tileTitle}>{mail.subject?.trim() || ta.dock.noSubject}</span>
+        <span className={s.tileSub}>{senderOf(mail)}</span>
+      </span>
+    </Link>
   );
 }
 

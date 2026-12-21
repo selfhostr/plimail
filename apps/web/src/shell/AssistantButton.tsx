@@ -1,4 +1,4 @@
-// "Assistant", the one way into the AI assistant: an icon in the app switcher, right of the calendar, so that it is
+// "Assistant", the one way into the AI assistant: the last icon of the app switcher, so that it is
 // one click away in Courrier, Agenda and Contacts alike. It opens beside what is in context (screens/ai/dock.ts,
 // toggleAssistant), also with Ctrl/⌘ J.
 import { Button } from 'react-aria-components';

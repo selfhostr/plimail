@@ -7,7 +7,7 @@ import { api } from '../app/api.ts';
 import * as fx from '../mocks/fixtures.ts';
 import { resetPreferences } from '../mocks/handlers.ts';
 import { server } from '../mocks/server.ts';
-import { chatProfileReady, expandStatus, noChat } from '../test/chatProfile.ts';
+import { chatProfileReady, noChat } from '../test/chatProfile.ts';
 import { renderApp } from '../test/renderApp.tsx';
 import { appOf } from './Shell.tsx';
 
@@ -417,54 +417,37 @@ describe('bottom bar', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/ \d{4}$/); // the week shown
   });
 
-  it('is the one place of the chat status on every page, the photo on the Messagerie only: the avatar shows the status, the menu sets it', async () => {
+  it('shows no status outside the Messagerie, on the avatar or in the menu', async () => {
     const user = userEvent.setup();
-    for (const [path, shown] of [
-      ['/mail', 'En ligne'],
-      ['/calendar', 'Absent'],
-    ] as const) {
+    for (const path of ['/mail', '/calendar', '/contacts']) {
       const { unmount } = await renderApp(path);
-      await chatProfileReady();
+      // The user is in an organisation: the Discussions icon says it is known.
+      await screen.findByRole('link', { name: /^Discussions/ });
       const profile = await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ });
-      // The avatar carries the status dot of what the user shows; the initial stands in for the photo.
-      expect(within(profile).getByRole('img', { name: shown, hidden: true })).toBeTruthy();
+      expect(profile.querySelector('[data-status]')).toBeNull();
       await user.click(profile);
       const menu = await screen.findByRole('menu');
-      const dialog = screen.getByRole('dialog', { name: /Profil et réglages/ });
-      // The photo belongs to the Messagerie: here the head has the initials and no pencil.
-      expect(within(dialog).queryByRole('button', { name: 'Modifier la photo' })).toBeNull();
-      expect(within(dialog).queryByRole('button', { name: /statut personnalisé/ })).toBeNull();
-      await expandStatus(user);
       expect(
         within(menu)
-          .getAllByRole('menuitemradio')
+          .getAllByRole('menuitem')
           .map((i) => i.textContent),
-      ).toEqual([
-        `Automatique${shown === 'En ligne' ? ' · En ligne' : ''}`,
-        'En ligne',
-        'Absent',
-        'Ne pas déranger',
-        'Hors ligne',
-      ]);
-      expect(
-        within(menu).getByRole('menuitemcheckbox', { name: 'Ne pas déranger pendant mes événements' }),
-      ).toBeTruthy();
-      // The usual pages stay below.
-      for (const name of ['Réglages', 'Se déconnecter'])
-        expect(within(menu).getByRole('menuitem', { name })).toBeTruthy();
-      // The status chosen on the first page is the one the second shows.
-      if (shown === 'En ligne') await user.click(within(menu).getByRole('menuitemradio', { name: 'Absent' }));
-      else await user.keyboard('{Escape}');
-      await waitFor(() =>
-        expect(
-          within(screen.getByRole('button', { name: /^Noé ?Profil et réglages$/, hidden: true })).getByRole(
-            'img',
-            { name: 'Absent', hidden: true },
-          ),
-        ).toBeTruthy(),
-      );
+      ).toEqual(['Réglages', 'Se déconnecter']);
       unmount();
     }
+    const { unmount } = await renderApp('/chat');
+    await chatProfileReady();
+    const profile = await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ });
+    expect(profile.querySelector('[data-status]')).toBeTruthy();
+    unmount();
+  });
+
+  it('has the assistant last, at the right of the apps', async () => {
+    await renderApp('/mail');
+    await screen.findByRole('link', { name: /^Discussions/ });
+    const nav = screen.getByRole('navigation', { name: 'Applications' });
+    const names = [...nav.querySelectorAll('a, button')].map((e) => e.getAttribute('aria-label'));
+    expect(names.at(-1)).toBe('Assistant');
+    expect(names.at(-2)).toBe('Contacts');
   });
 
   it('has no status block at the foot of the Discussions column', async () => {

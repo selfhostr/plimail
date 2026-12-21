@@ -220,8 +220,6 @@ export const tc: Shape<typeof fr> = {
     photoChange: 'Ändern',
     photoAdd: 'Hinzufügen',
     photoRemove: 'Entfernen',
-    editIdentity: 'Name und Funktion bearbeiten',
-    addJob: 'Funktion hinzufügen',
     autoHint: 'auto',
     edit: 'Profil bearbeiten',
     photo: 'Profilfoto',
@@ -252,16 +250,6 @@ export const tc: Shape<typeof fr> = {
     notConfigured:
       'Push ist auf diesem Server nicht eingerichtet: Den Administrator bitten, die VAPID-Schlüssel zu definieren.',
     menu: 'Chat-Benachrichtigungen einschalten',
-  },
-  custom: {
-    displayName: 'Anzeigename',
-    displayNameTooLong: 'Der Anzeigename ist länger als 100 Zeichen.',
-    jobTitle: 'Funktion',
-    jobTitlePlaceholder: 'Geschäftsführer',
-    errors: {
-      chat_job_title_too_long: 'Die Funktion ist zu lang (höchstens 60 Zeichen).',
-      other: 'Das Profil konnte nicht gespeichert werden.',
-    },
   },
   admin: {
     orgs: 'Organisationen',

@@ -1,10 +1,9 @@
-// The profile menu of the app bar as the validated mockup: the head (photo with its pencil, name and job title
-// edited in place), the status in one line that unfolds, then the pages.
+// The profile menu of the app bar on the Messagerie: the photo and the name, the status in one line that unfolds, then
+// the pages. Everywhere else the plain menu shows (shell/Shell.test.tsx).
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { setMyChatPhoto } from '../../mocks/chat.ts';
-import { server } from '../../mocks/server.ts';
 import { chatProfileReady, expandStatus } from '../../test/chatProfile.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
@@ -20,44 +19,21 @@ async function open(path = '/chat') {
   return { user, dialog, trigger };
 }
 
-function recordWrites() {
-  const writes: { path: string; body: unknown }[] = [];
-  server.events.on('request:start', async ({ request }) => {
-    const path = new URL(request.url).pathname;
-    if (request.method === 'PATCH' && (path === '/api/chat/profile' || path === '/api/auth/profile'))
-      writes.push({ path, body: await request.clone().json() });
-  });
-  return writes;
-}
-afterEach(() => server.events.removeAllListeners());
-
-describe('the chat photo outside the Messagerie', () => {
-  for (const path of ['/mail', '/calendar']) {
-    it(`wears the initials in the bar and the menu on ${path}, with no pencil nor photo actions`, async () => {
-      setMyChatPhoto();
-      const { dialog, trigger } = await open(path);
-      expect(trigger.querySelector('img')).toBeNull();
-      expect(dialog.querySelector('img')).toBeNull();
-      expect(within(dialog).queryByRole('button', { name: 'Modifier la photo' })).toBeNull();
-      expect(within(dialog).getByRole('button', { name: /Modifier le nom et la fonction/ })).toBeTruthy();
-      expect(dialog.querySelector('[data-status]')).toBeTruthy();
-    });
-  }
-
+describe('the profile menu', () => {
   it('shows the photo in the bar and the menu on the Messagerie', async () => {
     setMyChatPhoto();
     const { dialog, trigger } = await open('/chat');
     await waitFor(() => expect(trigger.querySelector('img')).toBeTruthy());
     expect(dialog.querySelector('img')).toBeTruthy();
   });
-});
 
-describe('the profile menu', () => {
   it('opens on the photo and the name, with the pages as menu entries and Escape closing it', async () => {
     const { user, dialog, trigger } = await open();
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
-    expect(within(dialog).getByRole('button', { name: 'Modifier la photo' })).toBeTruthy();
-    expect(within(dialog).getByRole('button', { name: /Modifier le nom et la fonction/ })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: /Modifier la photo$/ })).toBeTruthy();
+    // The name is changed in Réglages, and there is no job title.
+    expect(dialog.textContent).not.toMatch(/fonction/i);
+    expect(within(dialog).queryByRole('textbox')).toBeNull();
     const menu = within(dialog).getByRole('menu');
     for (const name of ['Réglages', 'Se déconnecter'])
       expect(within(menu).getByRole('menuitem', { name })).toBeTruthy();
@@ -85,43 +61,12 @@ describe('the profile menu', () => {
 
   it('shows « Changer » and « Retirer » on a click on the photo', async () => {
     const { user, dialog } = await open();
-    const photo = within(dialog).getByRole('button', { name: 'Modifier la photo' });
+    const photo = within(dialog).getByRole('button', { name: /Modifier la photo$/ });
     expect(photo.getAttribute('aria-expanded')).toBe('false');
     await user.click(photo);
     expect(photo.getAttribute('aria-expanded')).toBe('true');
     await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }));
     expect(await screen.findByRole('dialog', { name: 'Photo de profil' })).toBeTruthy();
-  });
-
-  it('edits the name and the job title in place, and saves them', async () => {
-    const writes = recordWrites();
-    const { user, dialog } = await open();
-    await user.click(within(dialog).getByRole('button', { name: /Modifier le nom et la fonction/ }));
-    const name = within(dialog).getByLabelText('Nom affiché');
-    await user.clear(name);
-    await user.type(name, 'Noé L.');
-    await user.type(within(dialog).getByLabelText('Fonction'), 'Développeur');
-    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
-    await waitFor(() => expect(within(dialog).queryByLabelText('Nom affiché')).toBeNull());
-    expect(writes).toEqual([
-      { path: '/api/chat/profile', body: { jobTitle: 'Développeur' } },
-      { path: '/api/auth/profile', body: { displayName: 'Noé L.' } },
-    ]);
-    expect(
-      await within(dialog).findByRole('button', { name: /Modifier le nom et la fonction/ }),
-    ).toBeTruthy();
-    expect(within(dialog).getByText('Développeur')).toBeTruthy();
-  });
-
-  it('cancels the in-place edit on Escape without closing the menu or sending anything', async () => {
-    const writes = recordWrites();
-    const { user, dialog } = await open();
-    await user.click(within(dialog).getByRole('button', { name: /Modifier le nom et la fonction/ }));
-    await user.type(within(dialog).getByLabelText('Fonction'), 'x');
-    await user.keyboard('{Escape}');
-    expect(within(dialog).queryByLabelText('Fonction')).toBeNull();
-    expect(screen.getByRole('dialog', { name: /Profil et réglages/ })).toBeTruthy();
-    expect(writes).toEqual([]);
   });
 
   it('offers no custom status', async () => {
@@ -131,12 +76,10 @@ describe('the profile menu', () => {
 
   it('moves between the entries with the arrows', async () => {
     const { user, dialog } = await open();
-    const photo = within(dialog).getByRole('button', { name: 'Modifier la photo' });
+    const photo = within(dialog).getByRole('button', { name: /Modifier la photo$/ });
     await waitFor(() => expect(document.activeElement).toBe(photo));
     await user.keyboard('{ArrowDown}');
-    expect(document.activeElement).toBe(
-      within(dialog).getByRole('button', { name: /Modifier le nom et la fonction/ }),
-    );
+    expect(document.activeElement).toBe(within(dialog).getByRole('menuitem', { expanded: false }));
     await user.keyboard('{End}');
     expect(document.activeElement).toBe(within(dialog).getByRole('menuitem', { name: 'Se déconnecter' }));
     await user.keyboard('{ArrowDown}');

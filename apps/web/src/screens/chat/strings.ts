@@ -218,8 +218,6 @@ export const tc = defineStrings('screens.chat.strings.tc', {
     photoChange: 'Changer',
     photoAdd: 'Ajouter',
     photoRemove: 'Retirer',
-    editIdentity: 'Modifier le nom et la fonction',
-    addJob: 'Ajouter une fonction',
     autoHint: 'auto',
     edit: 'Modifier le profil',
     photo: 'Photo de profil',
@@ -250,16 +248,6 @@ export const tc = defineStrings('screens.chat.strings.tc', {
     notConfigured:
       'Le push n’est pas configuré sur ce serveur : demandez à son administrateur de définir les clés VAPID.',
     menu: 'Activer les notifications de la messagerie',
-  },
-  custom: {
-    displayName: 'Nom affiché',
-    displayNameTooLong: 'Le nom affiché dépasse 100 caractères.',
-    jobTitle: 'Fonction',
-    jobTitlePlaceholder: 'Gérant',
-    errors: {
-      chat_job_title_too_long: 'La fonction est trop longue (60 caractères au plus).',
-      other: 'Le profil n’a pas pu être enregistré.',
-    },
   },
   admin: {
     orgs: 'Organisations',

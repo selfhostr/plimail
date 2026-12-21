@@ -59,7 +59,9 @@ describe('the Assistant column', () => {
   it('opens beside the reading pane, outside it, and the server reads the open message', async () => {
     const { panel } = await openOn(`/mail?m=${thread}`);
     expect(reading().contains(panel)).toBe(false);
-    expect(panel.textContent).toContain('À propos de : Re: shadow run G3');
+    // The open mail is joined like a file: its subject and its sender, above the field.
+    const joined = panel.querySelector('[data-joined]') as HTMLElement;
+    expect(joined.textContent).toContain('Re: shadow run G3');
     // Where the text goes is said in the settings, not in the panel.
     expect(panel.textContent).not.toMatch(/part chez|reste sur ce serveur/);
     await waitFor(() => expect(document.activeElement).toBe(field(panel)));
@@ -95,6 +97,52 @@ describe('the Assistant column', () => {
     expect(loadConversation()).toEqual([]);
   });
 
+  it('shows the mail on the question it went with, again after a reload, and names it in what follows', async () => {
+    const { panel, router } = await openOn(`/mail?m=${thread}`);
+    await userEvent.type(field(panel), 'Résume ce fil{Enter}');
+    await within(panel).findByText(/Je lis le message ouvert et son fil/);
+    const log = () => screen.getByRole('log', { name: 'Conversation avec l’assistant' });
+    const tiles = () => within(log()).queryAllByRole('link', { name: /shadow run G3/ });
+    expect(tiles()).toHaveLength(1);
+    expect(tiles()[0]?.getAttribute('href')).toContain(`m=${thread}`);
+    // A second question about the same mail does not repeat its tile.
+    await userEvent.type(field(panel), 'Et pour moi ?{Enter}');
+    await waitFor(() => expect(chatRequests).toHaveLength(2));
+    expect(tiles()).toHaveLength(1);
+    expect(chatRequests[1]?.messages[0]?.content).toMatch(/^Résume ce fil\n\n\[Mail: .*shadow run G3\]$/);
+    expect(chatRequests[1]?.messages.at(-1)?.content).toBe('Et pour moi ?');
+    // The saved conversation has it too.
+    await waitFor(() => expect([...savedConversations.values()][0]?.messages).toHaveLength(4));
+    await act(() => router.history.push('/contacts'));
+    const again = await dock();
+    await userEvent.click(within(again).getByRole('button', { name: 'Nouvelle conversation' }));
+    expect(tiles()).toHaveLength(0);
+    await userEvent.click(within(again).getByRole('button', { name: 'Historique' }));
+    await userEvent.click(await within(again).findByRole('button', { name: /^Résume ce fil/ }));
+    await waitFor(() => expect(tiles()).toHaveLength(1));
+  });
+
+  it('asks without the mail once its tile is removed', async () => {
+    const { panel } = await openOn(`/mail?m=${thread}`);
+    await userEvent.click(within(panel).getByRole('button', { name: 'Retirer ce mail' }));
+    expect(panel.querySelector('[data-joined]')).toBeNull();
+    await userEvent.type(field(panel), 'Bonjour{Enter}');
+    await waitFor(() => expect(chatRequests).toHaveLength(1));
+    expect(chatRequests[0]?.context.message).toBeNull();
+  });
+
+  it('offers questions while the conversation is empty, and asks the one pressed', async () => {
+    const { panel } = await openOn(`/mail?m=${thread}`);
+    const starters = within(panel).getByRole('list', { name: 'Pour commencer' });
+    await userEvent.click(within(starters).getByRole('button', { name: 'Résume ce mail' }));
+    await waitFor(() => expect(chatRequests).toHaveLength(1));
+    expect(chatRequests[0]).toMatchObject({
+      messages: [{ role: 'user', content: 'Résume ce mail' }],
+      context: { message: { messageId: thread } },
+    });
+    expect(within(panel).queryByRole('list', { name: 'Pour commencer' })).toBeNull();
+  });
+
   it('turns an answer into a reply to the open message only on its button', async () => {
     const { panel } = await openOn(`/mail?m=${thread}`);
     await userEvent.type(field(panel), 'Propose une réponse{Enter}');
@@ -111,11 +159,13 @@ describe('the Assistant column', () => {
   it('shows the mails the answer cites as links that open them, and never a link for an unknown mark', async () => {
     const { panel } = await openOn(`/mail?m=${thread}`);
     await userEvent.type(field(panel), 'Cite le mail du lancement{Enter}');
-    const link = await within(panel).findByRole('link', { name: /shadow run G3/ });
+    await within(panel).findByText(/Le lancement est validé/);
+    // The first link is the tile of the question; the other is the citation of the answer.
+    const link = within(panel).getAllByRole('link', { name: /shadow run G3/ })[1] as HTMLElement;
     expect(link.getAttribute('href')).toContain(`m=${thread}`);
     // Sender, subject and date, in the chip.
     expect(link.textContent).toMatch(/shadow run G3/);
-    expect(within(panel).getAllByRole('link')).toHaveLength(1);
+    expect(within(panel).getAllByRole('link')).toHaveLength(2);
     // The raw marks are gone: the known one became the link, the unknown one is dropped.
     expect(panel.textContent).not.toMatch(/\[m\d+\]/);
     expect(panel.textContent).toContain('Le lancement est validé');
@@ -138,8 +188,9 @@ describe('the Assistant column', () => {
     await renderApp('/contacts');
     fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
     const panel = await dock();
-    // No message open: no line about a message, no hint, no ready-made proposal.
-    expect(panel.textContent).not.toMatch(/À propos de|Aucun mail ouvert|Aide-moi|Résume ce fil|part chez/);
+    // No message open: nothing joined, and the questions offered are not about one.
+    expect(panel.querySelector('[data-joined]')).toBeNull();
+    expect(panel.textContent).not.toMatch(/ce mail|part chez/);
     await within(panel).findByRole('textbox', { name: 'Votre demande à l’assistant' });
     expect(field(panel).getAttribute('placeholder')).toBe('Écrire à l’assistant…');
     await userEvent.type(field(panel), 'Aide-moi à écrire un mail{Enter}');

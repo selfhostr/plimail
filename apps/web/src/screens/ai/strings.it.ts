@@ -44,6 +44,8 @@ export const ta: Shape<typeof fr> = {
     fix: { label: 'Correggi', hint: 'Ortografia e grammatica' },
   },
   chat: {
+    detach: 'Rimuovi questa mail',
+    starters: 'Per iniziare',
     title: 'Assistente di scrittura',
     placeholder: 'Scrivi all’assistente…',
     inputLabel: 'La tua richiesta all’assistente',
@@ -79,7 +81,13 @@ export const ta: Shape<typeof fr> = {
   },
   dock: {
     title: 'Assistente',
-    about: (subject: string) => `Riguardo a: ${subject}`,
+    mailStarters: ['Riassumi questa mail', 'Proponi una risposta', 'Che cosa devo fare?'],
+    starters: [
+      'Quali mail aspettano una risposta?',
+      'Riassumi le mie mail non lette',
+      'Aiutami a scrivere una mail',
+    ],
+    draftStarters: ['Correggi gli errori', 'Accorcia il testo', 'Rendi il tono più professionale'],
     composeAbout: (subject: string) => `Bozza «${subject}»`,
     placeholder: 'Scrivi all’assistente…',
     reply: 'Rispondi con questo testo',

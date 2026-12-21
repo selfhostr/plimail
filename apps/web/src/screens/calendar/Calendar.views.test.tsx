@@ -100,7 +100,7 @@ describe('week view, as in the mockup', () => {
     const body = document.querySelector<HTMLElement>('[data-print-body]');
     // (jsdom writes the zero as 0px)
     expect(body?.style.gridTemplateColumns.replaceAll('0px', '0')).toBe(
-      '76px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.64fr) minmax(0, 0.64fr)',
+      '104px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.64fr) minmax(0, 0.64fr)',
     );
   });
 });

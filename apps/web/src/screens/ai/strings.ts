@@ -44,6 +44,8 @@ export const ta = defineStrings('screens.ai.strings.ta', {
     fix: { label: 'Corriger', hint: 'Orthographe et grammaire' },
   },
   chat: {
+    detach: 'Retirer ce mail',
+    starters: 'Pour commencer',
     title: 'Assistant de rédaction',
     placeholder: 'Écrire à l’assistant…',
     inputLabel: 'Votre demande à l’assistant',
@@ -80,7 +82,13 @@ export const ta = defineStrings('screens.ai.strings.ta', {
   /** The Assistant of Courrier, beside the reading pane, open from any screen. */
   dock: {
     title: 'Assistant',
-    about: (subject: string) => `À propos de : ${subject}`,
+    mailStarters: ['Résume ce mail', 'Propose une réponse', 'Qu’est-ce que je dois faire ?'],
+    starters: [
+      'Quels mails attendent une réponse ?',
+      'Résume mes mails non lus',
+      'Aide-moi à écrire un mail',
+    ],
+    draftStarters: ['Corrige les fautes', 'Raccourcis le texte', 'Rends le ton plus professionnel'],
     composeAbout: (subject: string) => `Brouillon « ${subject} »`,
     placeholder: 'Écrire à l’assistant…',
     reply: 'Répondre avec ce texte',

@@ -1,4 +1,13 @@
-import { Button, IconCalendar, IconContacts, IconMail, IconSearch, IconStar } from '@plimail/ui';
+import {
+  Button,
+  IconButton,
+  IconCalendar,
+  IconClose,
+  IconContacts,
+  IconMail,
+  IconSearch,
+  IconStar,
+} from '@plimail/ui';
 import { useState } from 'react';
 import { locale } from '../../i18n/core.ts';
 import { t } from '../../strings.ts';
@@ -47,28 +56,21 @@ export function Detail({
   onEdit,
   onDelete,
   onViewMails,
+  onClose,
 }: {
-  contact: Contact | undefined;
+  contact: Contact;
   readOnly: boolean;
   allGroups: string[];
   onEdit: () => void;
   onDelete: () => void;
   onViewMails: (email: string) => void;
+  onClose: () => void;
 }) {
-  const detail = useContactDetail(contact?.id, true);
+  const detail = useContactDetail(contact.id, true);
   const save = useSetGroups();
   const local = useLocalGroups();
   const [adding, setAdding] = useState(false);
   const [value, setValue] = useState('');
-
-  if (!contact) {
-    return (
-      <aside aria-label={c.detail} className={`${s.aside} ${s.empty}`}>
-        <IconContacts />
-        <p>{c.pick}</p>
-      </aside>
-    );
-  }
 
   const name = displayName(contact) || c.unnamed;
   const email = contact.emails[0]?.value;
@@ -89,6 +91,13 @@ export function Detail({
 
   return (
     <aside aria-label={c.detail} className={s.aside}>
+      <IconButton
+        size="sm"
+        className={s.close}
+        aria-label={c.closeDetail}
+        icon={<IconClose size="sm" />}
+        onPress={onClose}
+      />
       <div className={s.head}>
         {photo ? (
           <img src={photo} alt="" className={s.photo} />

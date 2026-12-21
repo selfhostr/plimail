@@ -67,7 +67,11 @@ function useKeptChat(context: () => ChatContext) {
 }
 
 function ReadChat({ mail, autoFocus, onClose }: Common & { mail: DockMail | null }) {
-  const mailId = mail?.id ?? null;
+  // The open mail goes with each question, as a file joined to it would; its cross asks without it. Another mail
+  // opened is another column (its key): it is joined again.
+  const [detached, setDetached] = useState(false);
+  const joined = detached ? null : mail;
+  const mailId = joined?.id ?? null;
   const chat = useKeptChat(() => ({
     draft: null,
     replyTo: null,
@@ -98,7 +102,12 @@ function ReadChat({ mail, autoFocus, onClose }: Common & { mail: DockMail | null
       className={s.dock}
       chat={chat}
       title={d.title}
-      about={mail ? d.about(mail.subject?.trim() || d.noSubject) : undefined}
+      joined={
+        joined
+          ? { mail: joined, title: joined.subject?.trim() || d.noSubject, onRemove: () => setDetached(true) }
+          : undefined
+      }
+      starters={joined ? d.mailStarters : d.starters}
       placeholder={d.placeholder}
       actions={actions}
       autoFocus={autoFocus}
@@ -117,7 +126,8 @@ function ComposeChat({ compose, autoFocus, onClose }: Common & { compose: DockCo
       className={box ? s.dockAttached : s.dock}
       chat={chat}
       title={d.title}
-      about={d.composeAbout(compose.subject().trim() || d.noSubject)}
+      joined={{ title: d.composeAbout(compose.subject().trim() || d.noSubject) }}
+      starters={d.draftStarters}
       actions={[
         { id: 'replace', label: ta.chat.replace, done: ta.chat.replaced, run: compose.replace },
         { id: 'insert', label: ta.chat.insert, done: ta.chat.inserted, run: compose.insert },

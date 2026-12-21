@@ -1,24 +1,13 @@
-// A member's job title where the chat names them: under their name in the member list, in the
-// header of a direct conversation, and on the card that opens from an author's name.
+// The card that opens from an author's name.
 import { Button, Dialog, DialogTrigger, Popover } from 'react-aria-components';
 import { Avatar } from './Avatar.tsx';
-import { type ChatMember, statusOfMember, useMember } from './api.ts';
+import { statusOfMember, useMember } from './api.ts';
 import s from './Chat.module.css';
 import { tc } from './strings.ts';
 
-/** « Gérant »: what to say of a member beside the name, '' when there is nothing. */
-export function profileText(member: Pick<ChatMember, 'jobTitle'> | undefined): string {
-  return member?.jobTitle ?? '';
-}
-
-/** The job title of a member under their name. */
-export function MemberLines({ member }: { member: ChatMember }) {
-  return member.jobTitle ? <span className={s.memberSub}>{member.jobTitle}</span> : null;
-}
-
 /**
- * The author of a message. A member of the organisation opens their card (photo, name, what they show, job
- * title); a webhook or someone who left is plain text.
+ * The author of a message. A member of the organisation opens their card (photo, name, what they
+ * show); a webhook or someone who left is plain text.
  */
 export function AuthorName({ name, userId }: { name: string; userId: string | undefined }) {
   const member = useMember(userId);
@@ -32,7 +21,6 @@ export function AuthorName({ name, userId }: { name: string; userId: string | un
           <span className={s.profileText}>
             <span className={s.authorCardName}>{name}</span>
             <span className={s.profileSub}>{tc.statuses[statusOfMember(member)]}</span>
-            <MemberLines member={member} />
           </span>
         </Dialog>
       </Popover>

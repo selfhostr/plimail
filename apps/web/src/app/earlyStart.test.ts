@@ -5,6 +5,7 @@ import { hydrate } from '../offline/persist.ts';
 import type { KV } from '../offline/store.ts';
 import { authHandler } from '../screens/auth/AuthWatcher.tsx';
 import { onAuthEvent } from '../screens/auth/session.ts';
+import { rememberListChoice } from '../screens/mail/queries.ts';
 import { opensOnInbox, startEarlyQueries } from './earlyStart.ts';
 
 const urls: string[] = [];
@@ -50,12 +51,24 @@ test('a browser never signed in asks for nothing: the visitor of the sign-in pag
 
 test('a signed-in browser asks for the session, the preferences, the rest and the list at once', () => {
   localStorage.setItem('plimail-offline-user', 'u1');
+  rememberListChoice({ sort: undefined, together: true });
   startEarlyQueries(new QueryClient(), { pathname: '/mail', search: '' });
   // Before any answer: the list does not wait for the preferences.
   for (const path of ['/auth/me', '/auth/preferences', '/accounts', '/mail/unread-counts', '/labels'])
     expect(urls.some((u) => u.includes(path))).toBe(true);
   expect(urls.filter((u) => u.includes('/mail/messages?')).length).toBe(1);
   expect(urls.find((u) => u.includes('/mail/messages?'))).toContain('conversations=true');
+});
+
+test('the list is asked the way it was last shown here, and not at all before it was shown once', () => {
+  localStorage.setItem('plimail-offline-user', 'u1');
+  const list = () => urls.filter((u) => u.includes('/mail/messages?'));
+  startEarlyQueries(new QueryClient(), { pathname: '/mail', search: '' });
+  expect(list()).toEqual([]);
+  rememberListChoice({ sort: undefined, together: false });
+  startEarlyQueries(new QueryClient(), { pathname: '/mail', search: '' });
+  expect(list()).toHaveLength(1);
+  expect(list()[0]).not.toContain('conversations');
 });
 
 test('a search or another screen does not ask for the inbox list', () => {

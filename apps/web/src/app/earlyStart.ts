@@ -6,7 +6,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { isOffline, knownUser } from '../offline/offline.ts';
 import { labelsQuery } from '../screens/mail/labels/labels.ts';
-import { listOptions } from '../screens/mail/queries.ts';
+import { lastListChoice, listOptions } from '../screens/mail/queries.ts';
 import { accountsQuery, meQuery, preferencesQuery, unreadCountsQuery } from './api.ts';
 
 /** The unified inbox with nothing searched or filtered: the list the app opens on. */
@@ -32,9 +32,10 @@ export function startEarlyQueries(
     void prefs.catch(() => undefined);
     return;
   }
-  // The list of the default preferences leaves with the rest: nearly everyone has them, and asking only once they
-  // are in puts one more round trip in front of the first rows. Whoever sorts differently, or has turned the
-  // conversations off, gets the right list a moment later, as the screen asks for it (one request wasted).
-  void qc.prefetchInfiniteQuery(listOptions({ folder: 'INBOX' }, undefined, true));
+  // The list leaves with the rest, asked the way it was last shown in this browser (`rememberListChoice`): waiting
+  // for the preferences puts one more round trip in front of the first rows. Changed on another device since, the
+  // right list comes a moment later, as the screen asks for it. Never shown here: the screen asks alone.
+  const last = lastListChoice();
+  if (last) void qc.prefetchInfiniteQuery(listOptions({ folder: 'INBOX' }, last.sort, last.together));
   void prefs.catch(() => undefined);
 }

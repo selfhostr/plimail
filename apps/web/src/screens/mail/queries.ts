@@ -87,6 +87,25 @@ export function listQuery(
   };
 }
 
+const LIST_CHOICE = 'plimail-list-choice';
+type ListChoice = { sort: Parameters<typeof orderOf>[0]; together: boolean };
+
+/** How this browser last showed a folder's list, for the early start (`app/earlyStart.ts`). */
+export function lastListChoice(): ListChoice | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(LIST_CHOICE) ?? 'null') as ListChoice | null;
+    return v && typeof v.together === 'boolean' ? { sort: v.sort, together: v.together } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberListChoice(choice: ListChoice): void {
+  try {
+    localStorage.setItem(LIST_CHOICE, JSON.stringify(choice));
+  } catch {}
+}
+
 /**
  * `together`: the conversations of the list stay together (« Garder les conversations ensemble »), which a folder's list
  * does and the Snoozed and label lists do not. Pages then count conversations, not rows.

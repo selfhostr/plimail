@@ -29,6 +29,9 @@ const listMessagesRoute = route('mail.listMessages');
 const getThreadRoute = route('mail.getThread');
 const getMessageRoute = route('mail.getMessage');
 
+/** How long a mail stays in memory once left: a quick way back is instant, reading many does not pile up. */
+const KEEP_READ_MAIL_MS = 2 * 60_000;
+
 export const PAGE_SIZE = 50;
 /** The server's cap on a page (`pageOf` in apps/api). */
 export const MAX_PAGE_SIZE = 500;
@@ -163,7 +166,7 @@ export function messageQuery(id: string) {
       api.call(getMessageRoute, { params: { id } }, { signal }),
     staleTime: pushedStale,
     // A message read again soon (back to it, the list's next row) comes from the cache.
-    gcTime: 15 * 60_000,
+    gcTime: KEEP_READ_MAIL_MS,
     retry: retryUnlessGone,
   };
 }
@@ -175,7 +178,7 @@ export function bodyQuery(id: string) {
       // The contract's route with the safety fields asked on #49 (`safety/routes.ts`), which zod would drop.
       api.call(getBodyRoute, { params: { id } }, { signal }),
     staleTime: Number.POSITIVE_INFINITY,
-    gcTime: 15 * 60_000,
+    gcTime: KEEP_READ_MAIL_MS,
     retry: retryUnlessGone,
   };
 }

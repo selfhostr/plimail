@@ -59,76 +59,76 @@ export function AiFields() {
         </Group>
 
         {showProvider && (
-        <Group title={st.sections.provider}>
-          <Row
-            label={st.provider}
-            info={data.instance && data.providers.length > 0 ? st.instanceHint : undefined}
-            hint={[
-              sendsTo ? (sendsTo.local ? ta.sendsToLocal(sendsTo.label) : ta.sendsTo(sendsTo.label)) : '',
-              personal && data.hasKey ? st.providerKeyWarning : '',
-              data.providers.length === 0 ? st.instanceOnly : '',
-            ]
-              .filter(Boolean)
-              .join(' ')}
-          >
-            {(aria) =>
-              data.providers.length === 0 && data.instance ? (
-                <span>{st.instanceOption(data.instance.label)}</span>
-              ) : (
-                <Select<string>
-                  {...aria}
-                  value={personal ? (data.provider ?? '') : ''}
-                  onChange={(id) => moveAway({ provider: id || null })}
-                  options={[
-                    ...(data.instance
-                      ? [{ value: '', label: st.instanceOption(data.instance.label) }]
-                      : personal
-                        ? []
-                        : [{ value: '', label: st.chooseProvider }]),
-                    ...data.providers.map((p) => ({
-                      value: p.id,
-                      label: p.local ? `${p.label}, ${st.providerLocal}` : p.label,
-                    })),
-                  ]}
-                />
-              )
-            }
-          </Row>
-          {!personal && data.instance ? (
-            <Row label={st.model} hint={st.instanceModel}>
-              {() => <code>{data.instance?.model}</code>}
+          <Group title={st.sections.provider}>
+            <Row
+              label={st.provider}
+              info={data.instance && data.providers.length > 0 ? st.instanceHint : undefined}
+              hint={[
+                sendsTo ? (sendsTo.local ? ta.sendsToLocal(sendsTo.label) : ta.sendsTo(sendsTo.label)) : '',
+                personal && data.hasKey ? st.providerKeyWarning : '',
+                data.providers.length === 0 ? st.instanceOnly : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+            >
+              {(aria) =>
+                data.providers.length === 0 && data.instance ? (
+                  <span>{st.instanceOption(data.instance.label)}</span>
+                ) : (
+                  <Select<string>
+                    {...aria}
+                    value={personal ? (data.provider ?? '') : ''}
+                    onChange={(id) => moveAway({ provider: id || null })}
+                    options={[
+                      ...(data.instance
+                        ? [{ value: '', label: st.instanceOption(data.instance.label) }]
+                        : personal
+                          ? []
+                          : [{ value: '', label: st.chooseProvider }]),
+                      ...data.providers.map((p) => ({
+                        value: p.id,
+                        label: p.local ? `${p.label}, ${st.providerLocal}` : p.label,
+                      })),
+                    ]}
+                  />
+                )
+              }
             </Row>
-          ) : null}
-          {provider ? (
-            <Fragment key={provider.id}>
-              {provider.needsBaseUrl ? (
+            {!personal && data.instance ? (
+              <Row label={st.model} hint={st.instanceModel}>
+                {() => <code>{data.instance?.model}</code>}
+              </Row>
+            ) : null}
+            {provider ? (
+              <Fragment key={provider.id}>
+                {provider.needsBaseUrl ? (
+                  <TextRow
+                    label={st.baseUrl}
+                    info={st.baseUrlHint}
+                    value={data.baseUrl ?? ''}
+                    onSave={(v) => moveAway({ baseUrl: v || null })}
+                  />
+                ) : null}
                 <TextRow
-                  label={st.baseUrl}
-                  info={st.baseUrlHint}
-                  value={data.baseUrl ?? ''}
-                  onSave={(v) => moveAway({ baseUrl: v || null })}
+                  label={st.model}
+                  info={st.modelHint(provider.defaultModel)}
+                  value={data.model ?? ''}
+                  prefill={provider.defaultModel ?? ''}
+                  placeholder={provider.defaultModel ? undefined : st.modelRequired}
+                  onSave={(v) => update.mutate({ model: v || null })}
                 />
-              ) : null}
-              <TextRow
-                label={st.model}
-                info={st.modelHint(provider.defaultModel)}
-                value={data.model ?? ''}
-                prefill={provider.defaultModel ?? ''}
-                placeholder={provider.defaultModel ? undefined : st.modelRequired}
-                onSave={(v) => update.mutate({ model: v || null })}
-              />
-              {provider.needsKey ? (
-                <KeyRow
-                  hasKey={data.hasKey}
-                  onSave={(apiKey) => {
-                    setCleared(false);
-                    update.mutate({ apiKey });
-                  }}
-                />
-              ) : null}
-            </Fragment>
-          ) : null}
-        </Group>
+                {provider.needsKey ? (
+                  <KeyRow
+                    hasKey={data.hasKey}
+                    onSave={(apiKey) => {
+                      setCleared(false);
+                      update.mutate({ apiKey });
+                    }}
+                  />
+                ) : null}
+              </Fragment>
+            ) : null}
+          </Group>
         )}
 
         <Group title={st.sections.translation}>

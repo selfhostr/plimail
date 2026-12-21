@@ -3,8 +3,8 @@ import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../../app/api.ts';
 import { Field, FormDialog, Note, Row, TextButton } from '../kit/Kit.tsx';
-import { StateDot } from './StateDot.tsx';
 import { codeOf, statusOf } from './errors.ts';
+import { StateDot } from './StateDot.tsx';
 import { sec } from './strings.ts';
 
 const p = sec.password;

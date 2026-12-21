@@ -41,7 +41,10 @@ export function AboutPart() {
             {WEB_VERSION}
           </span>
         </Row>
-        <Row label={y.server} hint={server.data ? `${y.revision} ${server.data.sha.slice(0, 12)}` : undefined}>
+        <Row
+          label={y.server}
+          hint={server.data ? `${y.revision} ${server.data.sha.slice(0, 12)}` : undefined}
+        >
           <span className={s.mono} data-testid="server-version">
             {serverText}
           </span>

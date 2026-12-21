@@ -30,7 +30,10 @@ let checkers: (() => void)[] = [];
 
 /** Runs `go` now if it is safe, else as soon as it becomes so (re-checked on focus changes, tab hiding, and every 15 s). */
 function whenSafe(go: () => void): void {
-  if (safeToReload()) return go();
+  if (safeToReload()) {
+    go();
+    return;
+  }
   const retry = () => {
     if (!safeToReload()) return;
     off();

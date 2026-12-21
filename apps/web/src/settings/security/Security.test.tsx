@@ -474,7 +474,7 @@ describe('security: passkeys', () => {
 
   it('says so when the browser has no WebAuthn JSON API', async () => {
     setWebAuthn({ supported: () => false, create: async () => null });
-    await open();
+    const user = await open();
     await showPasskeyInfo(user);
     expect(await screen.findByText(/Ce navigateur ne sait pas créer de clé d'accès/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Ajouter' })).toHaveProperty('disabled', true);

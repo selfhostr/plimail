@@ -1,4 +1,4 @@
-import { type CSSProperties, type PointerEvent, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Calendar, Occurrence } from '../../app/api.ts';
 import type { WorkingHours } from '../../settings/calendar/calendarPrefs.ts';
 import { t } from '../../strings.ts';
@@ -55,7 +55,7 @@ function stateOf(o: Occurrence, now: Date, today: Date): { past?: true; ask?: tr
   };
 }
 
-/** The days as columns over a one-hour grid (1 px a minute), scrolled to the morning. */
+/** The days as columns over a one-hour grid (at least 1 px a minute, stretched to the screen), scrolled to the morning. */
 export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHours }: Props) {
   const { create } = useActions();
   const [gesture, setGesture] = useState<{
@@ -65,7 +65,7 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
     moved: boolean;
   } | null>(null);
   const single = days.length === 1;
-  const template = `64px ${columnWidths(days)}`;
+  const template = `76px ${columnWidths(days)}`;
   const cols = { '--cols': days.length, gridTemplateColumns: template } as CSSProperties;
   const today = wall(now, zone);
   const todayIndex = days.findIndex((d) => sameDay(d, today.day));
@@ -89,9 +89,25 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
   const nowShown = todayIndex >= 0 && today.minutes >= from && today.minutes < to;
 
   const scroller = useRef<HTMLDivElement>(null);
+  // The hours on show stretch to the height of the screen: never less than a pixel a minute, then it scrolls.
+  const [room, setRoom] = useState(0);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const pad = Number.parseFloat(getComputedStyle(el).paddingTop) || 0;
+      setRoom(el.clientHeight - pad);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const scale = Math.max(1, room / (to - from));
+  const px = (minutes: number) => minutes * scale;
   // biome-ignore lint/correctness/useExhaustiveDependencies: scrolls to the morning when the hours on show change
   useLayoutEffect(() => {
-    if (scroller.current) scroller.current.scrollTop = Math.max(FIRST_HOUR * 60 - from, 0);
+    if (scroller.current) scroller.current.scrollTop = Math.max(FIRST_HOUR * 60 - from, 0) * scale;
   }, [from]);
 
   const strip = (which: 'before' | 'after') => (
@@ -186,7 +202,11 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
 
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region has to be reachable by keyboard */}
       <section ref={scroller} className={s.scroller} tabIndex={0} aria-label={t.agenda.grid}>
-        <div className={s.body} style={{ ...cols, height: to - from }} data-print-body>
+        <div
+          className={s.body}
+          style={{ ...cols, height: px(to - from), '--hour': `${px(60)}px` } as CSSProperties}
+          data-print-body
+        >
           <div className={s.hours} aria-hidden="true">
             {hourMarks.map((h) => (
               <span key={h} className={s.hour}>
@@ -194,7 +214,7 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
               </span>
             ))}
             {nowShown && (
-              <span className={s.nowPill} data-noprint style={{ top: nowTop - 9 }}>
+              <span className={s.nowPill} data-noprint style={{ top: px(nowTop) - 9 }}>
                 {timeLabel(now, zone)}
               </span>
             )}
@@ -202,7 +222,11 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
           {perDay.map(({ day: d, inside }, index) => {
             const live =
               gesture && sameDay(gesture.day, d)
-                ? slotFromGesture(gesture.anchor + from, gesture.current + from, gesture.moved)
+                ? slotFromGesture(
+                    gesture.anchor / scale + from,
+                    gesture.current / scale + from,
+                    gesture.moved,
+                  )
                 : null;
             const shownGhost = live
               ? { start: live.start, end: live.end, label: '' }
@@ -237,27 +261,34 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
                   setGesture(null);
                   create({
                     day: d,
-                    ...slotFromGesture(gesture.anchor + from, gesture.current + from, gesture.moved),
+                    ...slotFromGesture(
+                      gesture.anchor / scale + from,
+                      gesture.current / scale + from,
+                      gesture.moved,
+                    ),
                   });
                 }}
                 onPointerCancel={() => setGesture(null)}
               >
                 {weekend ? (
-                  <div className={s.off} data-off="day" style={{ top: 0, height: to - from }} />
+                  <div className={s.off} data-off="day" style={{ top: 0, height: px(to - from) }} />
                 ) : (
                   <>
                     {workingHours.start * 60 > from && (
                       <div
                         className={s.off}
                         data-off="before"
-                        style={{ top: 0, height: workingHours.start * 60 - from }}
+                        style={{ top: 0, height: px(workingHours.start * 60 - from) }}
                       />
                     )}
                     {workingHours.end * 60 < to && (
                       <div
                         className={s.off}
                         data-off="after"
-                        style={{ top: workingHours.end * 60 - from, height: to - workingHours.end * 60 }}
+                        style={{
+                          top: px(workingHours.end * 60 - from),
+                          height: px(to - workingHours.end * 60),
+                        }}
                       />
                     )}
                   </>
@@ -267,8 +298,8 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
                     aria-hidden="true"
                     className={s.ghost}
                     style={{
-                      top: shownGhost.start - from + 2,
-                      height: Math.max(shownGhost.end - shownGhost.start - 4, 18),
+                      top: px(shownGhost.start - from) + 2,
+                      height: Math.max(px(shownGhost.end - shownGhost.start) - 4, 18),
                     }}
                   >
                     {shownGhost.label}
@@ -277,8 +308,11 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
                 {inside.map((seg) => {
                   const o = seg.occurrence;
                   const state = stateOf(o, now, today.day);
-                  const top = Math.max(seg.start, from) - from;
-                  const height = Math.max(Math.min(seg.end, to) - Math.max(seg.start, from) - 4, MIN_CARD);
+                  const top = px(Math.max(seg.start, from) - from);
+                  const height = Math.max(
+                    px(Math.min(seg.end, to) - Math.max(seg.start, from)) - 4,
+                    MIN_CARD,
+                  );
                   const style: CSSProperties = {
                     ...cardVars(o, byCalendar.get(o.calendarId)),
                     top: top + 2,
@@ -297,6 +331,7 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
                       style={style}
                       draggable
                       origin={from}
+                      scale={scale}
                       onEdge={(edge) => edges.set(edge, true)}
                       flags={{ card: true, ...state, ...(seg.lanes > 1 ? { shared: true as const } : {}) }}
                     >
@@ -321,7 +356,7 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
                     aria-label={t.agenda.now(timeLabel(now, zone))}
                     className={s.now}
                     data-noprint
-                    style={{ top: nowTop }}
+                    style={{ top: px(nowTop) }}
                   >
                     <span className={s.nowDot} />
                   </div>

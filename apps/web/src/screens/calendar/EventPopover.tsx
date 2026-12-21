@@ -38,6 +38,8 @@ type Props = {
   dayDrag?: { weekRows: boolean; isLast: boolean };
   /** The minute of the day at the top of the grid the event is in (the grid may start later than midnight). */
   origin?: number;
+  /** Pixels a minute of that grid. */
+  scale?: number;
   /** Marks of the card the stylesheet draws, as `data-` attributes (past, ask, shared…). */
   flags?: Record<string, true | undefined>;
   /** The pointer of a drag is over the strip of hours before or after the grid: the grid opens that side. */
@@ -88,6 +90,7 @@ export function EventPopover({
   draggable = false,
   dayDrag,
   origin = 0,
+  scale = 1,
   flags,
   onEdge,
 }: Props) {
@@ -133,7 +136,7 @@ export function EventPopover({
   const span = { start: segment.start ?? 0, end: segment.end ?? 0 };
 
   const previewOf = (d: Drag, e: PointerEvent): Preview => {
-    const dy = e.clientY - d.y;
+    const dy = (e.clientY - d.y) / scale;
     if (d.mode === 'resize') return { days: 0, dx: 0, ...resizeSpan(span, dy), mode: 'resize' };
     // Over the real columns when the grid has them (the weekend is narrower), else in steps of the event's own.
     const to = d.cols.length > 0 ? columnAt(d.cols, e.clientX) : d.from;
@@ -252,8 +255,8 @@ export function EventPopover({
   }
   if (preview) {
     const left = preview.mode === 'move' ? preview.dx : 0;
-    shown.top = preview.start - origin + 2;
-    shown.height = Math.max(preview.end - preview.start - 4, 18);
+    shown.top = (preview.start - origin) * scale + 2;
+    shown.height = Math.max((preview.end - preview.start) * scale - 4, 18);
     shown.transform = left ? `translateX(${left}px)` : undefined;
   }
 

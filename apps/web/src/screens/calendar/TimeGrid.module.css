@@ -49,14 +49,15 @@
 .allDay {
   display: grid;
   padding: var(--space-2) 0;
-  border-bottom: 1px solid var(--c-line);
+  border-bottom: 1px solid var(--c-line-strong);
 }
 
 .allDayLabel {
-  padding: var(--space-2) var(--space-4) 0 0;
+  align-self: center;
+  padding: 0 var(--space-6) 0 0;
   color: var(--c-ink-2);
   font-size: var(--fs-xs);
-  line-height: 14px;
+  white-space: nowrap;
   text-align: right;
 }
 
@@ -158,12 +159,12 @@
   justify-content: flex-end;
   gap: var(--space-2);
   align-self: stretch;
-  padding: 0 var(--space-4) 0 0;
+  padding: 0 var(--space-6) 0 0;
   border: 0;
   background: transparent;
   color: var(--c-ink-2);
   font: var(--fw-regular) var(--fs-xs) var(--font-ui);
-  line-height: 14px;
+  white-space: nowrap;
   text-align: right;
   cursor: pointer;
 }
@@ -213,7 +214,7 @@
 }
 
 .scroller {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-height: 0;
   padding-top: var(--space-6);
   overflow-y: auto;
@@ -231,7 +232,7 @@
 
 .hour {
   display: block;
-  height: 60px;
+  height: var(--hour, 60px);
   box-sizing: border-box;
   padding: 0 var(--space-6) 0 0;
   color: var(--c-ink-2);
@@ -265,7 +266,7 @@
     var(--c-line) 0,
     var(--c-line) 1px,
     transparent 1px,
-    transparent 60px
+    transparent var(--hour, 60px)
   );
 }
 

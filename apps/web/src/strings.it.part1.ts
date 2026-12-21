@@ -78,7 +78,7 @@ export const part1: Pick<
     search: 'Cerca',
     now: (time: string) => `Adesso, ${time}`,
     grid: 'Settimana',
-    allDay: 'Tutto il giorno',
+    allDay: 'Giornata',
     unavailable: 'Impossibile caricare il calendario.',
     untitled: '(senza titolo)',
     close: 'Chiudi',

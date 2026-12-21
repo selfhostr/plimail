@@ -40,3 +40,22 @@ test('the page and the service worker are revalidated, built files are cached fo
   expect((await app.request('/sw.js')).headers.get('cache-control')).toBe('no-cache');
   expect((await app.request('/assets/a.js')).headers.get('cache-control')).toContain('immutable');
 });
+
+test('a .br or .gz beside a built file is sent to a browser that takes it, the file itself to the others', async () => {
+  writeFileSync(join(dir, 'assets', 'b.js'), 'console.log("plain")');
+  writeFileSync(join(dir, 'assets', 'b.js.br'), 'brotli bytes');
+  writeFileSync(join(dir, 'assets', 'b.js.gz'), 'gzip bytes');
+  const app = build();
+  const br = await app.request('/assets/b.js', { headers: { 'Accept-Encoding': 'gzip, deflate, br' } });
+  expect(br.headers.get('content-encoding')).toBe('br');
+  expect(br.headers.get('content-type') ?? '').toContain('javascript');
+  expect(br.headers.get('vary')).toContain('Accept-Encoding');
+  expect(br.headers.get('cache-control')).toContain('immutable');
+  expect(await br.text()).toBe('brotli bytes');
+  const gz = await app.request('/assets/b.js', { headers: { 'Accept-Encoding': 'gzip' } });
+  expect(gz.headers.get('content-encoding')).toBe('gzip');
+  expect(await gz.text()).toBe('gzip bytes');
+  const plain = await app.request('/assets/b.js');
+  expect(plain.headers.get('content-encoding')).toBeNull();
+  expect(await plain.text()).toBe('console.log("plain")');
+});

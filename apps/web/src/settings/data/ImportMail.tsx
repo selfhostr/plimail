@@ -160,7 +160,7 @@ export function ImportMail() {
 
   return (
     <>
-      <Row label={d.mailImport} stacked>
+      <Row label={d.mailImport} info={d.importHint} stacked>
         <Controls>
           <Select
             label={d.destAccount}
@@ -234,7 +234,7 @@ export function ImportMail() {
       )}
       {phase === 'done' && (
         <Row label={d.importDone(counts.imported, counts.skipped, counts.failed)}>
-          <Status tone={counts.failed > 0 ? 'bad' : 'ok'}>
+          <Status tone={counts.failed > 0 ? 'bad' : 'ok'} text>
             {counts.failed > 0 ? d.importFailures : d.importFinished}
           </Status>
           {counts.failed > 0 && (

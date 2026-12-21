@@ -29,10 +29,21 @@ function mbox(ids: (string | null)[]): File {
 
 const perso = fx.accounts[0]?.id ?? '';
 
+/** « Exporter » or « Importer » opens a menu, whose item opens the dialog of that export or import. */
+async function openItem(
+  user: ReturnType<typeof userEvent.setup>,
+  menu: 'Exporter' | 'Importer',
+  item: string,
+) {
+  await user.click(await screen.findByRole('button', { name: menu }));
+  await user.click(await screen.findByRole('menuitem', { name: item }));
+}
+
 describe('settings data: export', () => {
   it('downloads the folder as mbox, with the account and folder asked', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/data');
+    await openItem(user, 'Exporter', 'Mails (.mbox)');
     const folder = await screen.findByRole('combobox', { name: 'Dossier à exporter' });
     await waitFor(() => expect(within(folder).getAllByRole('option').length).toBeGreaterThan(1));
     await user.click(screen.getByRole('button', { name: 'Télécharger : Mails (.mbox)' }));
@@ -46,6 +57,7 @@ describe('settings data: export', () => {
     dataMock.unavailable.add('mbox');
     const user = userEvent.setup();
     await renderApp('/settings/data');
+    await openItem(user, 'Exporter', 'Mails (.mbox)');
     const folder = await screen.findByRole('combobox', { name: 'Dossier à exporter' });
     await waitFor(() => expect(within(folder).getAllByRole('option').length).toBeGreaterThan(1));
     await user.click(screen.getByRole('button', { name: 'Télécharger : Mails (.mbox)' }));
@@ -56,9 +68,11 @@ describe('settings data: export', () => {
     const user = userEvent.setup();
     await renderApp('/settings/data');
     for (const label of ['Agenda (.ics)', 'Contacts (.vcf)', 'Tâches (.ics)']) {
+      await openItem(user, 'Exporter', label);
       const button = await screen.findByRole('button', { name: `Télécharger : ${label}` });
       await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false));
       await user.click(button);
+      await user.click(await screen.findByRole('button', { name: 'Fermer' }));
     }
     await waitFor(() =>
       expect(dataMock.downloads.map((x) => x.split(':')[0])).toEqual(['ics', 'vcf', 'tasks']),
@@ -68,6 +82,7 @@ describe('settings data: export', () => {
   it('exports the settings as JSON without a server route', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/data');
+    await openItem(user, 'Exporter', 'Réglages (.json)');
     const button = await screen.findByRole('button', { name: 'Télécharger : Réglages (.json)' });
     await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false));
     await user.click(button);
@@ -80,6 +95,7 @@ describe('settings data: export', () => {
   it('prepares the full archive with a real progress, then offers the download', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/data');
+    await openItem(user, 'Exporter', 'Tout exporter');
     await user.click(await screen.findByRole('button', { name: "Préparer l'archive" }));
     expect(await screen.findByRole('progressbar', { name: "Progression de l'archive" })).toBeTruthy();
     expect(await screen.findByText(/Archive prête \(5.0 Mo\)/, undefined, { timeout: 6000 })).toBeTruthy();
@@ -91,6 +107,8 @@ describe('settings data: export', () => {
   it('asks for the data Plimail holds, not for mail, and says the mail stays at the provider', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/data');
+    await openItem(user, 'Exporter', 'Tout exporter');
+    await user.hover(await screen.findByRole('button', { name: 'Plus d’informations' }));
     expect(
       await screen.findByText(/Vos mails restent chez votre fournisseur : utilisez l’export \.mbox/),
     ).toBeTruthy();
@@ -101,7 +119,9 @@ describe('settings data: export', () => {
   it('finds the job again after a reload', async () => {
     dataMock.jobs.set('job-1', { id: 'job-1', status: 'ready', progress: 100, size: 2048, error: null });
     localStorage.setItem('plimail.exportJob', 'job-1');
+    const user = userEvent.setup();
     await renderApp('/settings/data');
+    await openItem(user, 'Exporter', 'Tout exporter');
     expect(await screen.findByText('Archive prête (2 Ko)')).toBeTruthy();
   });
 });
@@ -110,6 +130,7 @@ describe('settings data: import mbox', () => {
   async function pick(file: File) {
     const user = userEvent.setup();
     await renderApp('/settings/data');
+    await openItem(user, 'Importer', 'Mails (.mbox)');
     const input = await screen.findByLabelText('Fichier : Mails (.mbox)');
     const folder = await screen.findByRole('combobox', { name: 'Dossier de destination' });
     await waitFor(() => expect(within(folder).getAllByRole('option').length).toBeGreaterThan(1));
@@ -207,6 +228,7 @@ describe('settings data: import ics and vcf', () => {
   it('imports an .ics into the chosen calendar and lists what failed', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/data');
+    await openItem(user, 'Importer', 'Agenda (.ics)');
     await user.upload(
       await screen.findByLabelText('Fichier : Agenda (.ics)'),
       new File(['BEGIN:VCALENDAR\r\nEND:VCALENDAR'], 'a.ics'),
@@ -220,6 +242,7 @@ describe('settings data: import ics and vcf', () => {
   it('refuses a file that is not an iCalendar, before sending anything', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/data');
+    await openItem(user, 'Importer', 'Agenda (.ics)');
     await user.upload(await screen.findByLabelText('Fichier : Agenda (.ics)'), new File(['hello'], 'a.ics'));
     expect((await screen.findByRole('alert')).textContent).toMatch(/n'est pas un agenda/);
     expect(dataMock.davImports).toEqual([]);
@@ -228,6 +251,7 @@ describe('settings data: import ics and vcf', () => {
   it('imports a .vcf into a writable address book', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/data');
+    await openItem(user, 'Importer', 'Contacts (.vcf)');
     await user.upload(
       await screen.findByLabelText('Fichier : Contacts (.vcf)'),
       new File(['BEGIN:VCARD\r\nEND:VCARD'], 'c.vcf'),
@@ -238,22 +262,11 @@ describe('settings data: import ics and vcf', () => {
 });
 
 describe('settings data: leaving', () => {
-  it('removes a mail account from Plimail only, and says the mails stay on the server', async () => {
-    const calls: string[] = [];
-    server.use(
-      http.delete('*/api/accounts/:id', ({ params }) => {
-        calls.push(String(params.id));
-        return HttpResponse.json({ ok: true });
-      }),
-    );
-    const user = userEvent.setup();
+  it('no longer offers to remove a mail account here: the account list does it', async () => {
     await renderApp('/settings/data');
-    await user.click(await screen.findByRole('button', { name: 'Retirer de Plimail : Perso' }));
-    const dialog = await screen.findByRole('alertdialog');
-    expect(within(dialog).getByText(/Rien n'est supprimé chez votre fournisseur/)).toBeTruthy();
-    expect(calls).toEqual([]);
-    await user.click(within(dialog).getByRole('button', { name: 'Retirer le compte' }));
-    await waitFor(() => expect(calls).toEqual([perso]));
+    await screen.findByRole('button', { name: 'Exporter' });
+    expect(screen.queryByText('Retirer un compte mail')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retirer de Plimail : Perso' })).toBeNull();
   });
 
   async function openDelete() {

@@ -1,73 +1,11 @@
 import { ApiError, route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { api, useAccounts, useMe } from '../../app/api.ts';
+import { api, useMe } from '../../app/api.ts';
 import { formatDate } from '../../i18n/core.ts';
-import {
-  ConfirmDialog,
-  Empty,
-  ErrorText,
-  Field,
-  FormDialog,
-  Group,
-  List,
-  Loading,
-  Row,
-  TextButton,
-} from '../kit/Kit.tsx';
+import { ErrorText, Field, FormDialog, kit, Row, TextButton } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
 import { d } from './strings.ts';
-
-/** « Retirer un compte mail »: deletes the account in Plimail only; the IMAP mailbox is not touched. */
-export function RemoveMailAccount() {
-  const accounts = useAccounts();
-  const qc = useQueryClient();
-  const [asking, setAsking] = useState<{ id: string; name: string; email: string } | null>(null);
-  const remove = useMutation({
-    mutationFn: (id: string) => api.call(route('accounts.delete'), { params: { id } }),
-    onSuccess: () => {
-      setAsking(null);
-      void qc.invalidateQueries({ queryKey: ['accounts.list'] });
-    },
-  });
-  return (
-    <Group title={d.removeTitle} info={d.removeHint} wide>
-      {accounts.isPending && <Loading />}
-      {accounts.isError && <ErrorText>{k.loadError}</ErrorText>}
-      {accounts.data?.length === 0 && <Empty>{d.removeEmpty}</Empty>}
-      {accounts.data && accounts.data.length > 0 && (
-        <List label={d.removeListLabel}>
-          {accounts.data.map((acc) => (
-            <li key={acc.id}>
-              <Row label={acc.name} hint={acc.email_address}>
-                <TextButton
-                  danger
-                  aria-label={d.removeLabel(acc.name)}
-                  onPress={() => {
-                    remove.reset();
-                    setAsking({ id: acc.id, name: acc.name, email: acc.email_address });
-                  }}
-                >
-                  {d.remove}
-                </TextButton>
-              </Row>
-            </li>
-          ))}
-        </List>
-      )}
-      <ConfirmDialog
-        open={asking !== null}
-        title={d.removeConfirmTitle(asking?.name ?? '')}
-        body={d.removeConfirmBody(asking?.name ?? '', asking?.email ?? '')}
-        confirmLabel={d.removeConfirm}
-        pending={remove.isPending}
-        error={remove.isError ? d.removeError : null}
-        onConfirm={() => asking && remove.mutate(asking.id)}
-        onCancel={() => setAsking(null)}
-      />
-    </Group>
-  );
-}
 
 function dateOf(iso: string): string {
   const t = Date.parse(iso);
@@ -128,10 +66,10 @@ export function DeleteAccount() {
   };
 
   return (
-    <Group title={d.deleteTitle} info={d.deleteHint} wide>
+    <div className={kit.card}>
       <Row
         label={scheduledFor ? d.scheduled(dateOf(scheduledFor)) : d.deleteRow}
-        hint={scheduledFor ? d.scheduledHint : undefined}
+        info={scheduledFor ? d.scheduledHint : d.deleteHint}
       >
         {scheduledFor ? (
           <TextButton isDisabled={cancel.isPending} onPress={() => cancel.mutate()}>
@@ -169,6 +107,6 @@ export function DeleteAccount() {
         {totp && <Field label={d.codeLabel} value={code} onChange={setCode} autoComplete="one-time-code" />}
         <Field label={d.typeLabel} value={word} onChange={setWord} autoComplete="off" />
       </FormDialog>
-    </Group>
+    </div>
   );
 }

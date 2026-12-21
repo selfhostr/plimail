@@ -10,7 +10,7 @@ export function AppBadge() {
   const patch = usePatchPreferences();
   return (
     <Group title={p.badgeTitle}>
-      <Row label={p.badgeRow} hint={p.badgeHint}>
+      <Row label={p.badgeRow} info={p.badgeHint}>
         <Toggle
           aria-label={p.badgeRow}
           checked={query.data?.showAppBadge !== false}

@@ -1,7 +1,6 @@
-import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Select } from '../Controls.tsx';
-import { Empty, ErrorText, Grid, Group, Loading, Note, Row } from '../kit/Kit.tsx';
+import { Empty, ErrorText, Grid, Group, Loading, Row } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
 import { BlockList } from './BlockList.tsx';
 import { PlimailRules } from './PlimailRules.tsx';
@@ -47,14 +46,6 @@ export function RulesSection() {
               <ServerFiltersBody accountId={accountId} query={status} />
             </>
           )}
-        </Group>
-        <Group title={rt.vacation}>
-          <Note>
-            {rt.vacationMoved}{' '}
-            <Link to="/settings/$section" params={{ section: 'mail' }} hash="autoreply">
-              {rt.vacationMovedLink}
-            </Link>
-          </Note>
         </Group>
       </Grid>
     </>

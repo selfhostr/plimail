@@ -9,7 +9,6 @@ import { t } from '../strings.ts';
 import { backgroundView } from './background.ts';
 import { type Part, sectionContent } from './content.tsx';
 import { Loading } from './kit/Kit.tsx';
-import { k } from './kit/strings.ts';
 import { SettingsNav } from './SettingsNav.tsx';
 import s from './SettingsPage.module.css';
 import { type PartId, type SectionId, sectionName } from './sections.tsx';
@@ -114,12 +113,9 @@ export function SettingsPage({
                     {parts?.map(({ id, Content }) => (
                       <section key={id} id={`settings-${id}`} aria-label={t.parts[id]} className={s.part}>
                         {parts.length > 1 && (
-                          <>
-                            <h2 id={`settings-${id}-title`} className={s.partTitle}>
-                              {t.parts[id]}
-                            </h2>
-                            <p className={s.partSub}>{k.partHints[id]}</p>
-                          </>
+                          <h2 id={`settings-${id}-title`} className={s.partTitle}>
+                            {t.parts[id]}
+                          </h2>
                         )}
                         <Content />
                       </section>

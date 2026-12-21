@@ -3,12 +3,12 @@ import { customizable, keyOf, refusal } from '../shortcuts/custom.ts';
 import { t } from '../strings.ts';
 import { Row } from './Controls.tsx';
 import s from './Fields.module.css';
-import { kit } from './kit/Kit.tsx';
+import { Group } from './kit/Kit.tsx';
 import { usePatchPreferences, usePreferencesQuery } from './prefs.ts';
 
 const c = t.keyChoice;
 
-/** Courrier > Raccourcis clavier: the key of each action of the mail list. */
+/** Courrier > Lecture et rédaction, the shortcuts group (folded): the key of each action of the mail list. */
 export function ShortcutsPart() {
   const query = usePreferencesQuery();
   const patch = usePatchPreferences();
@@ -33,7 +33,7 @@ export function ShortcutsPart() {
   const changed = customizable.filter((x) => x.id in stored);
 
   return (
-    <div className={kit.card}>
+    <Group title={t.parts.shortcuts} fold={{}} wide>
       {customizable.map((x) => {
         const label = c.actions[x.id] ?? x.id;
         const key = keyOf(x.id);
@@ -92,6 +92,6 @@ export function ShortcutsPart() {
           {c.resetAll}
         </button>
       )}
-    </div>
+    </Group>
   );
 }

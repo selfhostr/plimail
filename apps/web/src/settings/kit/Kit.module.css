@@ -181,10 +181,28 @@
 .status::before {
   content: "";
   flex-shrink: 0;
-  width: 7px;
-  height: 7px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   background: currentColor;
+}
+
+.dotOnly {
+  display: inline-block;
+  padding: 4px;
+  cursor: default;
+}
+
+.tip {
+  max-width: 280px;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-float);
+  color: var(--c-ink);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
 }
 
 .ok::before {

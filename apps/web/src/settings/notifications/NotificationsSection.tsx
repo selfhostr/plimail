@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../app/api.ts';
 import { AppBadge } from '../../pwa/AppBadge.tsx';
 import { HideContent } from '../../pwa/HideContent.tsx';
-import { ErrorText, Grid, Group, Note, PrimaryButton, Row, Status, TextButton } from '../kit/Kit.tsx';
+import { ErrorText, Grid, Group, PrimaryButton, Row, Status, TextButton } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
 import { type BrowserPushState, enableBrowserPush, pushFailure, readBrowserPush } from './browserPush.ts';
 import { pushEnv } from './pushEnv.ts';
@@ -48,11 +48,21 @@ function BrowserPush() {
   });
 
   const tone = state.kind === 'on' ? 'ok' : state.kind === 'denied' ? 'warn' : 'muted';
+  const help =
+    state.kind === 'ask' || state.kind === 'off'
+      ? n.offHelp
+      : state.kind === 'on'
+        ? n.onHelp
+        : state.kind === 'denied'
+          ? n.deniedHelp
+          : state.kind === 'unsupported'
+            ? n.unsupported
+            : undefined;
   const word = state.kind === 'loading' ? k.loading : n.states[state.kind];
 
   return (
     <Group title={n.browserTitle}>
-      <Row label={n.pushLabel}>
+      <Row label={n.pushLabel} info={help}>
         <Status tone={tone}>{word}</Status>
         {(state.kind === 'ask' || state.kind === 'off') && (
           <PrimaryButton onPress={() => enable.mutate()} isDisabled={enable.isPending}>
@@ -65,10 +75,6 @@ function BrowserPush() {
           </TextButton>
         )}
       </Row>
-      {(state.kind === 'ask' || state.kind === 'off') && <Note>{n.offHelp}</Note>}
-      {state.kind === 'on' && <Note>{n.onHelp}</Note>}
-      {state.kind === 'denied' && <Note>{n.deniedHelp}</Note>}
-      {state.kind === 'unsupported' && <Note>{n.unsupported}</Note>}
       {error && <ErrorText>{error}</ErrorText>}
     </Group>
   );

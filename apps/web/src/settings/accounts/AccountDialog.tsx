@@ -287,7 +287,7 @@ function MailAccountDialog({
 function probeLine(label: string, probe: Probe, okText?: string) {
   return (
     <li key={label} className={s.probe}>
-      <Status tone={probe.ok ? 'ok' : 'bad'}>
+      <Status tone={probe.ok ? 'ok' : 'bad'} text>
         {probe.ok
           ? okText
             ? `${label} : ${okText}`

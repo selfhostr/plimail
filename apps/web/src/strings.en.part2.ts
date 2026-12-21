@@ -328,6 +328,7 @@ export const part2: Pick<
     allowed: (what: string) => `Content from ${what} will always be shown.`,
     allowError: 'The sender could not be added to trusted senders.',
     trusted: 'Trusted senders',
+    trustedInfo: "Senders and domains whose remote images always show.",
     trustedAddress: 'Trusted sender',
     trustedDomain: 'Trusted domain',
     remove: (what: string) => `Remove ${what}`,

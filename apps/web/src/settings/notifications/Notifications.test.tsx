@@ -57,19 +57,29 @@ function fakeEnv(
 beforeEach(() => resetNotificationsMocks());
 afterEach(() => setPushEnv(browserPushEnv));
 
+/** The (i) tips open on hover: hover them one by one until the text shows. */
+async function tipShows(user: ReturnType<typeof userEvent.setup>, text: RegExp) {
+  for (const b of screen.getAllByRole('button', { name: 'Plus d’informations' })) {
+    await user.hover(b);
+    if (screen.queryByText(text)) return true;
+  }
+  return false;
+}
+
 describe('settings notifications, this browser', () => {
   it('explains how to unblock when the permission is denied', async () => {
     fakeEnv({ permission: 'denied' });
     await renderApp('/settings/notifications');
     expect(await screen.findByText('Bloquées par le navigateur')).toBeTruthy();
-    expect(screen.getByText(/Autorisez-les dans les réglages du site/)).toBeTruthy();
+    expect(await tipShows(userEvent.setup(), /Autorisez-les dans les réglages du site/)).toBe(true);
     expect(screen.queryByRole('button', { name: 'Activer' })).toBeNull();
   });
 
   it('says so when the browser has no push', async () => {
     fakeEnv({ supported: false });
     await renderApp('/settings/notifications');
-    expect(await screen.findByText(/ne gère pas les notifications push/)).toBeTruthy();
+    await screen.findByText('Indisponibles');
+    expect(await tipShows(userEvent.setup(), /ne gère pas les notifications push/)).toBe(true);
   });
 
   it('asks the permission, subscribes and sends the subscription to the server', async () => {

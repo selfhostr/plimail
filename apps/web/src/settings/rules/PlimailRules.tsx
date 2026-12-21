@@ -175,7 +175,9 @@ export function PlimailRules() {
             return (
               <li key={row.id}>
                 <Row label={name} hint={hint}>
-                  <Status tone="muted">{accountName(row.account_id)}</Status>
+                  <Status tone="muted" text>
+                    {accountName(row.account_id)}
+                  </Status>
                   <Toggle
                     aria-label={rt.enable(name)}
                     checked={row.enabled}

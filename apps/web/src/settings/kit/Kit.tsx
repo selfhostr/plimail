@@ -7,6 +7,7 @@ import {
   type ButtonProps as AriaButtonProps,
   Dialog,
   FieldError,
+  Focusable,
   Heading,
   Input,
   Label,
@@ -19,6 +20,8 @@ import {
   Text,
   TextArea,
   TextField,
+  Tooltip,
+  TooltipTrigger,
 } from 'react-aria-components';
 import { useAnnounce } from '../../a11y/announce.ts';
 import { InfoLabel, InfoTip } from './InfoTip.tsx';
@@ -152,11 +155,37 @@ export function List({ label, children }: { label: string; children: ReactNode }
 
 export type Tone = 'ok' | 'busy' | 'warn' | 'bad' | 'muted';
 
-/** A state as a dot plus a word (never colour alone). */
-/** `live`: the status is the result of an action, read out when it appears or changes. */
-export function Status({ tone, children, live }: { tone: Tone; children: ReactNode; live?: boolean }) {
+/**
+ * A state as a coloured dot; the word is its tooltip on hover and focus, and its accessible name, so colour
+ * is never alone. `text` (or `live`, or a `bad` state) keeps the word visible beside the dot: the result of an
+ * action, an error, a count.
+ * `live`: the status is the result of an action, read out when it appears or changes.
+ */
+export function Status({
+  tone,
+  children,
+  live,
+  text,
+}: {
+  tone: Tone;
+  children: ReactNode;
+  live?: boolean;
+  text?: boolean;
+}) {
   useAnnounce(live && typeof children === 'string' ? children : null);
-  return <span className={cx(s.status, s[tone])}>{children}</span>;
+  if (live || text || tone === 'bad') return <span className={cx(s.status, s[tone])}>{children}</span>;
+  return (
+    <TooltipTrigger delay={250} closeDelay={0}>
+      <Focusable>
+        <span className={cx(s.status, s.dotOnly, s[tone])}>
+          <span className="sr-only">{children}</span>
+        </span>
+      </Focusable>
+      <Tooltip placement="top" offset={6} className={s.tip}>
+        {children}
+      </Tooltip>
+    </TooltipTrigger>
+  );
 }
 
 export function Swatch({ color }: { color: string }) {
@@ -246,6 +275,81 @@ export function RowMenu({ label, actions }: { label: string; actions: readonly M
         </Menu>
       </Popover>
     </MenuTrigger>
+  );
+}
+
+/** A text button that opens a menu: « Exporter ▾ ». */
+export function MenuButton({ label, actions }: { label: string; actions: readonly MenuAction[] }) {
+  return (
+    <MenuTrigger>
+      <AriaButton className={s.textBtn}>
+        {label}
+        <svg
+          viewBox="0 0 24 24"
+          width={14}
+          height={14}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.8}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </AriaButton>
+      <Popover placement="bottom end" offset={4}>
+        <Menu
+          aria-label={label}
+          className={s.menu}
+          disabledKeys={actions.filter((a) => a.disabled).map((a) => a.id)}
+          onAction={(key) => actions.find((a) => a.id === key)?.onAction()}
+        >
+          {actions.map((a) => (
+            <MenuItem key={a.id} id={a.id} textValue={a.label} className={s.menuItem}>
+              <Text slot="label">{a.label}</Text>
+            </MenuItem>
+          ))}
+        </Menu>
+      </Popover>
+    </MenuTrigger>
+  );
+}
+
+/** A dialog that only holds content (rows, a list) and a Fermer button. */
+export function Panel({
+  open,
+  title,
+  onClose,
+  children,
+}: {
+  open: boolean;
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <ModalOverlay
+      className={s.overlay}
+      isOpen={open}
+      isDismissable
+      onOpenChange={(isOpen) => {
+        if (!isOpen) onClose();
+      }}
+    >
+      <Modal className={cx(s.modal, s.modalWide)}>
+        <Dialog className={s.dialog}>
+          <Heading slot="title" className={s.dialogTitle}>
+            {title}
+          </Heading>
+          <div className={s.card}>{children}</div>
+          <div className={s.formActions}>
+            <TextButton onPress={onClose}>{k.close}</TextButton>
+          </div>
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
   );
 }
 

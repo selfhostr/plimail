@@ -1,5 +1,5 @@
 import { route } from '@plimail/client';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -95,11 +95,13 @@ describe('settings saving', () => {
       },
     });
     preferencePatches.length = 0;
-    const { user } = await openGeneral();
-    const box = await screen.findByRole('region', { name: 'Expéditeurs de confiance' });
+    const user = userEvent.setup();
+    await renderApp('/settings/mail');
+    await user.click(await screen.findByRole('button', { name: 'Expéditeurs de confiance (3)' }));
+    const box = await screen.findByRole('dialog', { name: 'Expéditeurs de confiance' });
     expect(
       within(box)
-        .getAllByRole('button')
+        .getAllByRole('button', { name: /^Retirer / })
         .map((b) => b.getAttribute('aria-label')),
     ).toEqual(['Retirer bob@news.example', 'Retirer shop.example', 'Retirer cdn.example']);
     expect(within(box).getAllByText('Domaine de confiance')).toHaveLength(2);
@@ -114,10 +116,14 @@ describe('settings saving', () => {
     expect(preferencePatches[1]).toEqual({ imageWhitelist: { addresses: [], domains: ['cdn.example'] } });
   });
 
-  it('shows no list while no sender is trusted', async () => {
+  it('keeps the trusted senders out of Général, and the button disabled while none is trusted', async () => {
     await openGeneral();
     await screen.findByRole('combobox', { name: 'Images distantes' });
-    expect(screen.queryByRole('region', { name: 'Expéditeurs de confiance' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Expéditeurs de confiance/ })).toBeNull();
+    cleanup();
+    await renderApp('/settings/mail');
+    const button = await screen.findByRole('button', { name: 'Expéditeurs de confiance (0)' });
+    expect(button.hasAttribute('disabled')).toBe(true);
   });
 
   it('turns the keyboard shortcuts off for real, and back on', async () => {

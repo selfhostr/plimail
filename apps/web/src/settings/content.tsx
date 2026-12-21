@@ -6,7 +6,6 @@ import { AccountsSection } from './accounts/AccountsSection.tsx';
 import { AdvancedSection } from './advanced/AdvancedSection.tsx';
 import { AutoreplySection } from './autoreply/AutoreplySection.tsx';
 import { BehaviourPart } from './BehaviourPart.tsx';
-import { ComposePart } from './ComposePart.tsx';
 import { CalendarSection } from './calendar/CalendarSection.tsx';
 import { ContactsSection } from './contacts/ContactsSection.tsx';
 import { DataSection } from './data/DataSection.tsx';
@@ -14,7 +13,6 @@ import { GeneralFields } from './GeneralFields.tsx';
 import { LabelsSection } from './labels/LabelsSection.tsx';
 import { NotificationsSection } from './notifications/NotificationsSection.tsx';
 import { RulesSection } from './rules/RulesSection.tsx';
-import { ShortcutsPart } from './ShortcutsPart.tsx';
 import type { PartId, SectionId } from './sections.tsx';
 import { SecuritySection } from './security/SecuritySection.tsx';
 import { SignaturesSection } from './signatures/SignaturesSection.tsx';
@@ -32,8 +30,6 @@ export const sectionContent: Record<SectionId, ComponentType | Part[]> = {
   ],
   mail: [
     { id: 'behaviour', Content: BehaviourPart },
-    { id: 'compose', Content: ComposePart },
-    { id: 'shortcuts', Content: ShortcutsPart },
     { id: 'rules', Content: RulesSection },
     { id: 'autoreply', Content: AutoreplySection },
     { id: 'signatures', Content: SignaturesSection },

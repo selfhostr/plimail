@@ -83,7 +83,7 @@ function DavImport({
       {run.isError && <ErrorText>{whyFailed(run.error)}</ErrorText>}
       {r && (
         <>
-          <Status tone={r.failed.length > 0 ? 'bad' : 'ok'}>
+          <Status tone={r.failed.length > 0 ? 'bad' : 'ok'} text>
             {d.davResult(r.imported, r.skipped, r.failed.length)}
           </Status>
           {r.failed.length > 0 && (

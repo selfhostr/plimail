@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { api, useCalendars } from '../../app/api.ts';
 import { useTaskLists } from '../../screens/tasks/api.ts';
 import { useAddressBooks } from '../kit/addressBooks.ts';
-import { ErrorText, Group, Row, Status, TextButton } from '../kit/Kit.tsx';
+import { ErrorText, Row, Status, TextButton } from '../kit/Kit.tsx';
 import { DownloadError, downloadFile, saveBlob } from './download.ts';
 import { Controls, pick, Select, useAccountFolders } from './parts.tsx';
 import { downloadPaths } from './routes.ts';
@@ -66,7 +66,7 @@ function ExportRow({
   );
 }
 
-function MailExport() {
+export function MailExport() {
   const [acc, setAcc] = useState('');
   const [folder, setFolder] = useState('');
   const f = useAccountFolders(acc);
@@ -87,7 +87,7 @@ function MailExport() {
   );
 }
 
-function CalendarExport() {
+export function CalendarExport() {
   const [cal, setCal] = useState('');
   const calendars = useCalendars();
   const options = (calendars.data ?? []).map((c) => ({ value: c.id, label: c.name }));
@@ -103,7 +103,7 @@ function CalendarExport() {
   );
 }
 
-function ContactsExport() {
+export function ContactsExport() {
   const [book, setBook] = useState('');
   const books = useAddressBooks();
   const options = (books.data ?? []).map((b) => ({ value: b.id, label: b.name }));
@@ -119,7 +119,7 @@ function ContactsExport() {
   );
 }
 
-function TasksExport() {
+export function TasksExport() {
   const [list, setList] = useState('');
   const lists = useTaskLists();
   const options = (lists.data?.lists ?? []).map((l) => ({ value: l.id, label: l.name }));
@@ -135,7 +135,7 @@ function TasksExport() {
   );
 }
 
-function SettingsExport() {
+export function SettingsExport() {
   // Built here from the routes that exist: nothing secret is in these answers (no password, no token).
   const prefs = useQuery({
     queryKey: ['auth.getPreferences'],
@@ -160,17 +160,5 @@ function SettingsExport() {
         saveBlob(new Blob([json], { type: 'application/json' }), 'plimail-reglages.json');
       }}
     />
-  );
-}
-
-export function ExportGroup() {
-  return (
-    <Group title={d.exportTitle} wide>
-      <MailExport />
-      <CalendarExport />
-      <ContactsExport />
-      <TasksExport />
-      <SettingsExport />
-    </Group>
   );
 }

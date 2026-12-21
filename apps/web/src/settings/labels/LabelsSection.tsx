@@ -14,7 +14,6 @@ import {
   Group,
   List,
   Loading,
-  Note,
   Row,
   RowMenu,
   Swatch,
@@ -38,7 +37,7 @@ export function LabelsSection() {
       <Grid>
         <Group
           title={lb.settings.group}
-          info={lb.settings.intro}
+          info={`${lb.settings.intro} ${lb.settings.note}`}
           action={<TextButton onPress={() => setDialog({ kind: 'new' })}>{lb.settings.new}</TextButton>}
         >
           {labels.isPending ? (
@@ -74,7 +73,6 @@ export function LabelsSection() {
             </List>
           )}
         </Group>
-        <Note>{lb.settings.note}</Note>
       </Grid>
       {dialog?.kind === 'new' && <LabelFormDialog key="new" onClose={close} />}
       {dialog?.kind === 'edit' && (

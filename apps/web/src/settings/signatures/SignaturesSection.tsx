@@ -92,7 +92,9 @@ export function SignaturesSection() {
                         </>
                       }
                     >
-                      <Status tone="muted">{users.length ? sg.usedBy(users.length) : sg.unused}</Status>
+                      <Status tone="muted" text>
+                        {users.length ? sg.usedBy(users.length) : sg.unused}
+                      </Status>
                       <RowMenu
                         label={sg.menu(sig.name)}
                         actions={[

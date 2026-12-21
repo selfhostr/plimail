@@ -9,6 +9,10 @@ export const c: Shape<typeof fr> = {
   subscriptionFailed: (error: string) =>
     `Abonnement, nur lesbar. Letzte Aktualisierung fehlgeschlagen: ${error}`,
   reminders: 'Erinnerungen',
+  remindersOn: 'Erinnerungen an',
+  remindersOff: 'Erinnerungen aus',
+  turnRemindersOn: 'Erinnerungen einschalten',
+  turnRemindersOff: 'Erinnerungen ausschalten',
   remindersOf: (name: string) => `Erinnerungen für ${name}`,
   accountReminders: (account: string) => `Erinnerungen des Kontos ${account}`,
   accountRemindersHint: 'Schaltet die Erinnerungen aller Kalender dieses Kontos aus oder ein.',

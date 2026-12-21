@@ -174,10 +174,15 @@ const effects: { [T in WsServerEventType]: (event: Event<T>, own: boolean) => Ef
   chat: (e) => {
     const counters = [{ queryKey: ['chat.conversations'] }, { queryKey: ['chat.me'] }];
     const histories = (conversationId: string) => ({ queryKey: ['chat.messages', { id: conversationId }] });
+    // A posts channel's list and its open post: read again (a message of a post changes its count and activity).
+    const posts = (conversationId: string) => [
+      { queryKey: ['chat.posts', { id: conversationId }] },
+      { queryKey: ['chat.post', { id: conversationId }] },
+    ];
     if (e.kind === 'message' && e.conversationId && e.message) {
       const { conversationId, message } = { conversationId: e.conversationId, message: e.message };
       return {
-        invalidate: counters,
+        invalidate: [...counters, ...posts(conversationId)],
         write: (cache) =>
           cache.setQueriesData(histories(conversationId), (old: unknown) => appendChatMessage(old, message)),
       };
@@ -186,7 +191,10 @@ const effects: { [T in WsServerEventType]: (event: Event<T>, own: boolean) => Ef
     if ((e.kind === 'edit' || e.kind === 'delete') && e.conversationId && e.message) {
       const { conversationId, message } = { conversationId: e.conversationId, message: e.message };
       return {
-        invalidate: e.kind === 'delete' ? counters : [{ queryKey: ['chat.conversations'] }],
+        invalidate: [
+          ...(e.kind === 'delete' ? counters : [{ queryKey: ['chat.conversations'] }]),
+          ...posts(conversationId),
+        ],
         write: (cache) =>
           cache.setQueriesData(histories(conversationId), (old: unknown) => replaceChatMessage(old, message)),
       };
@@ -194,6 +202,7 @@ const effects: { [T in WsServerEventType]: (event: Event<T>, own: boolean) => Ef
     if (e.kind === 'reaction' && e.conversationId && e.messageId && e.reactions) {
       const { conversationId, messageId, reactions } = e;
       return {
+        invalidate: [{ queryKey: ['chat.post', { id: conversationId }] }],
         write: (cache) =>
           cache.setQueriesData(histories(conversationId), (old: unknown) =>
             setChatReactions(old, messageId, reactions),

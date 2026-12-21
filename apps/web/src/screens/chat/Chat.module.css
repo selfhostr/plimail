@@ -2530,3 +2530,239 @@
   color: var(--c-ink-3);
   cursor: default;
 }
+
+/* Posts channels */
+
+.checkRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+}
+
+.postsPane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.postsBar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-8) var(--space-4) var(--space-12);
+  border-bottom: 1px solid var(--c-line);
+}
+
+.postsBarTitle {
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+
+.postsScroll {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-4) var(--space-8) var(--space-4) var(--space-12);
+  overflow-y: auto;
+}
+
+.postList,
+.replyList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.postRow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: var(--space-4) var(--space-4);
+  border: 0;
+  border-bottom: 1px solid var(--c-line);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.postRow:hover {
+  background: var(--c-surface-2);
+}
+
+.postTitle {
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  overflow-wrap: anywhere;
+}
+
+.postMeta {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+
+.postForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 760px;
+}
+
+.postTabs {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.postTab {
+  padding: var(--space-2) var(--space-6);
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-chip);
+  background: transparent;
+  color: var(--c-ink-2);
+  font: var(--fs-sm) var(--font-ui);
+  cursor: pointer;
+}
+
+.postTab[aria-pressed="true"] {
+  background: var(--c-selected);
+  color: var(--c-ink);
+}
+
+.postBody {
+  min-height: 220px;
+  padding: var(--space-4) var(--space-6);
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-control);
+  background: var(--c-canvas);
+  color: var(--c-ink);
+  font: var(--fs-md) / 1.5 var(--font-ui);
+  resize: vertical;
+}
+
+.postPreview {
+  min-height: 220px;
+  padding: var(--space-4) var(--space-6);
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-control);
+}
+
+.postFull {
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--c-line);
+}
+
+.postHeading {
+  margin: 0 0 var(--space-4);
+  color: var(--c-ink);
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-semibold);
+  overflow-wrap: anywhere;
+}
+
+.reply {
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--c-line);
+}
+
+.postMessage {
+  display: flex;
+  gap: var(--space-6);
+}
+
+.postMessageBody {
+  flex: 1;
+  min-width: 0;
+}
+
+.postTools {
+  margin-left: auto;
+}
+
+/* Markdown of a post or a reply */
+
+.markdown {
+  color: var(--c-ink-body);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.markdown > :first-child {
+  margin-top: 0;
+}
+
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown p,
+.markdown .mdList,
+.markdown .mdQuote,
+.markdown .mdPre {
+  margin: 0 0 var(--space-4);
+}
+
+.mdHeading {
+  margin: var(--space-6) 0 var(--space-2);
+  color: var(--c-ink);
+  font-weight: var(--fw-semibold);
+  line-height: 1.3;
+}
+
+.mdHeading[data-level="1"] {
+  font-size: 1.35em;
+}
+
+.mdHeading[data-level="2"] {
+  font-size: 1.2em;
+}
+
+.mdHeading[data-level="3"] {
+  font-size: 1.1em;
+}
+
+.mdCode {
+  padding: 1px 5px;
+  border-radius: var(--radius-item);
+  background: var(--c-selected);
+  font-family: var(--font-code);
+  font-size: 0.9em;
+}
+
+.mdPre {
+  padding: var(--space-4) var(--space-6);
+  overflow-x: auto;
+  border-radius: var(--radius-control);
+  background: var(--c-surface);
+  font-family: var(--font-code);
+  font-size: 0.9em;
+  white-space: pre;
+}
+
+.mdQuote {
+  padding-left: var(--space-6);
+  border-left: 3px solid var(--c-line-strong);
+  color: var(--c-ink-2);
+}
+
+.mdList {
+  padding-left: var(--space-12);
+}
+
+.mdLink {
+  color: var(--c-ink);
+  text-decoration: underline;
+}
+
+.mdRule {
+  border: 0;
+  border-top: 1px solid var(--c-line);
+}

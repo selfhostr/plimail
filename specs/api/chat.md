@@ -138,7 +138,7 @@ its members, by name, whether the admin is in it or not. No message is ever read
 ## chat.createTeam
 
 `POST /api/chat/teams`. Any member of the organisation. Body `{ "name": string (1 to 80 characters, trimmed, a leading `#`
-dropped), "memberIds": uuid[] (0 to 500) }`. Every id must be a member of the organisation (`404
+dropped), "memberIds": uuid[] (0 to 500), "posts"?: boolean }`. `posts: true` makes the team a [posts channel](#posts-channels). Every id must be a member of the organisation (`404
 chat_not_found` otherwise). A team with the same name (case-insensitive) answers `409 { "error": "A team with
 this name already exists", "code": "chat_team_exists" }`. A member who is not an organisation admin is always a
 member of the team they create (added when left out); an admin may create a team without being in it. The caller
@@ -148,7 +148,7 @@ is the team's creator (`createdBy`).
 
 ## chat.updateTeam
 
-`PATCH /api/chat/teams/:id`. The team's creator or an organisation admin. Body `{ "name"?: string, "memberIds"?: uuid[] }`, same rules.
+`PATCH /api/chat/teams/:id`. The team's creator or an organisation admin. Body `{ "name"?: string, "memberIds"?: uuid[], "posts"?: boolean }`, same rules (`posts` switches the channel; its messages stay).
 `memberIds` replaces the member list: who leaves keeps nothing of the conversation (no history, no unread); who joins sees the
 history, already read.
 
@@ -197,6 +197,35 @@ given. The sender's read
 mark moves to it. Each member gets a `chat` event `message`.
 In a direct message whose other member left the organisation, `409 { "error": "The other person is no longer in
 this conversation", "code": "chat_direct_closed" }` and nothing is stored.
+
+## Posts channels
+
+A team with `posts: true` (`ChatConversation.posts`, `ChatTeam.posts`, migration 0084) is a posts channel, like a forum
+channel: its main view is a list of posts. A post is a message with an optional `title` (1 to 200 characters) and no
+`parentId`; its `text` is Markdown. A reply is a message whose `parentId` is a post of the same channel; replies are
+Markdown too. Both travel in the ordinary `chat` events and in [chat.messages](#chatmessages), so a client that knows
+nothing of posts shows them as plain messages (the title is not in `text`; the last-message excerpt of the conversation
+uses the title). A post sent without a title (an old client, a webhook) is listed by the start of its text. A deleted
+post (chat.deleteMessage) loses its title and stays in the list as deleted.
+
+### chat.send in a posts channel
+
+`title` starts a post, `parentId` answers one (the post must be a post of this channel: `400 chat_post_invalid`; a
+reply has no title: `400 chat_reply_title`; replies to replies are not posts: `400 chat_post_invalid`). In a channel
+that is not a posts channel both are `400 { "code": "chat_not_posts" }` and nothing is stored.
+
+## chat.posts
+
+`GET /api/chat/conversations/:id/posts?before=<ISO date>&limit=<1..50, default 30>`. The posts of a posts channel
+(`400 chat_not_posts` otherwise), the newest activity first (the newest reply, else the post). `before` is the
+`lastActivityAt` of the last post of the previous page. 200 `{ "posts": ChatPostSummary[], "hasMore": boolean }`,
+a summary being `{ id, title | null, authorId, authorName, createdAt, lastActivityAt, replyCount (replies not
+deleted), excerpt, deleted }`.
+
+## chat.post
+
+`GET /api/chat/conversations/:id/posts/:postId`. 200 `{ "post": ChatMessage, "replies": ChatMessage[] }`, the replies
+oldest first (up to 500). A message that is not a post of a conversation of the caller is `404 chat_not_found`.
 
 ## chat.editMessage
 

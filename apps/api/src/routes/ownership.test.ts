@@ -1300,6 +1300,8 @@ const EXEMPT: Record<string, string> = {
   'chat.messages': 'not a member of the conversation: 404 (chat.test.ts, chat: security)',
   'chat.send': 'not a member of the conversation: 404, nothing stored (chat.test.ts, chat: security)',
   'chat.markRead': 'not a member of the conversation: 404 (chat.test.ts, chat: security)',
+  'chat.posts': 'not a member of the conversation: 404 (chatPosts.test.ts)',
+  'chat.post': 'not a member, another org, or a post of another conversation: 404 (chatPosts.test.ts)',
   'chat.editMessage':
     'not a member, another org, or a message of another conversation: 404; not the author: 403; nothing changed (chatV21.test.ts)',
   'chat.deleteMessage':

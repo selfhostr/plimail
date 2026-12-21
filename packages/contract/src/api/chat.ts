@@ -93,6 +93,8 @@ export const ChatConversation = z.object({
   lastMessage: ChatLastMessage.nullable(),
   /** A team's creator (null: a direct conversation, or the creator was deleted). Always sent. */
   createdBy: z.string().nullable().optional(),
+  /** A posts channel (specs/api/chat.md#posts-channels): a list of titled posts with replies. Since v2.3. */
+  posts: z.boolean().optional(),
 });
 export type ChatConversation = z.infer<typeof ChatConversation>;
 
@@ -173,8 +175,34 @@ export const ChatMessage = z.object({
    * `createdAt`) and loses the rest: `text` empty, no files, reactions, mentions nor GIFs. Since v2.1.
    */
   deletedAt: IsoInstant.nullable().optional(),
+  /** The title of a post of a posts channel; null: not a post (or a deleted one). Since v2.3. */
+  title: z.string().nullable().optional(),
+  /** The post a reply answers; null: not a reply. Since v2.3. */
+  parentId: z.string().nullable().optional(),
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;
+
+/** Longest post title, once trimmed. */
+export const CHAT_POST_TITLE_MAX = 200;
+export const CHAT_POSTS_PAGE_MAX = 50;
+export const CHAT_REPLIES_MAX = 500;
+
+/** A post in the list of a posts channel (chat.posts): newest activity first. */
+export const ChatPostSummary = z.object({
+  id: z.string(),
+  /** Null once the post is deleted. */
+  title: z.string().nullable(),
+  authorId: z.string().nullable(),
+  authorName: z.string(),
+  createdAt: IsoInstant,
+  /** The newest reply's date, else the post's own. */
+  lastActivityAt: IsoInstant,
+  replyCount: z.number().int().nonnegative(),
+  /** The start of the body as plain text, a few words. */
+  excerpt: z.string(),
+  deleted: z.boolean(),
+});
+export type ChatPostSummary = z.infer<typeof ChatPostSummary>;
 
 /** A result of chat.gifSearch. `url` goes in a message's text; `src` and `previewSrc` load through the proxy. */
 export const ChatGif = z.object({
@@ -203,6 +231,8 @@ export const ChatTeam = z.object({
   memberIds: z.array(z.string()),
   /** Who created the team (null: that user was deleted). With the org admins, the only one who may manage it. */
   createdBy: z.string().nullable().optional(),
+  /** Whether the team is a posts channel. Since v2.3; optional for older servers. */
+  posts: z.boolean().optional(),
 });
 export type ChatTeam = z.infer<typeof ChatTeam>;
 
@@ -268,6 +298,10 @@ export const ChatSendBody = z
       .pipe(z.string().max(CHAT_TEXT_MAX))
       .default(''),
     attachmentIds: z.array(uuid).max(CHAT_ATTACHMENTS_MAX).optional(),
+    /** The title of a new post of a posts channel (a post may come without one from an old client); 400 `chat_not_posts` elsewhere. */
+    title: z.string().trim().min(1).max(CHAT_POST_TITLE_MAX).optional(),
+    /** A reply: the post it answers (a posts channel only). */
+    parentId: uuid.optional(),
   })
   .refine((b) => b.text.trim().length > 0 || (b.attachmentIds?.length ?? 0) > 0, {
     message: 'Message is empty',
@@ -396,7 +430,7 @@ export const chatRoutes = defineRoutes([
     method: 'POST',
     path: '/api/chat/teams',
     auth: 'session',
-    body: z.object({ name: TeamName, memberIds: MemberIds }),
+    body: z.object({ name: TeamName, memberIds: MemberIds, posts: z.boolean().optional() }),
     responses: {
       201: z.object({ team: ChatTeam }),
       400: ErrorBody,
@@ -412,7 +446,11 @@ export const chatRoutes = defineRoutes([
     path: '/api/chat/teams/:id',
     auth: 'session',
     params: IdParams,
-    body: z.object({ name: TeamName.optional(), memberIds: MemberIds.optional() }),
+    body: z.object({
+      name: TeamName.optional(),
+      memberIds: MemberIds.optional(),
+      posts: z.boolean().optional(),
+    }),
     responses: {
       200: z.object({ team: ChatTeam }),
       400: ErrorBody,
@@ -509,6 +547,39 @@ export const chatRoutes = defineRoutes([
       409: CodedErrorBody,
     },
     spec: `${SPEC}#chatsend`,
+  },
+  {
+    id: 'chat.posts',
+    method: 'GET',
+    path: '/api/chat/conversations/:id/posts',
+    auth: 'session',
+    params: IdParams,
+    /** `before`: the `lastActivityAt` of the last post of the previous page. */
+    query: z.object({
+      before: IsoInstant.optional(),
+      limit: queryInt(z.string().regex(/^\d{1,3}$/)).optional(),
+    }),
+    responses: {
+      200: z.object({ posts: z.array(ChatPostSummary), hasMore: z.boolean() }),
+      400: CodedErrorBody,
+      401: ErrorBody,
+      404: NotFound,
+    },
+    spec: `${SPEC}#chatposts`,
+  },
+  {
+    id: 'chat.post',
+    method: 'GET',
+    path: '/api/chat/conversations/:id/posts/:postId',
+    auth: 'session',
+    params: z.object({ id: uuid, postId: uuid }),
+    responses: {
+      200: z.object({ post: ChatMessage, replies: z.array(ChatMessage) }),
+      400: CodedErrorBody,
+      401: ErrorBody,
+      404: NotFound,
+    },
+    spec: `${SPEC}#chatpost`,
   },
   {
     id: 'chat.editMessage',

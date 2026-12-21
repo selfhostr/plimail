@@ -55,6 +55,8 @@ type Conv = {
   read: Map<string, bigint>;
   /** A team's creator (the caller, a colleague, or none). */
   createdBy?: string | null;
+  /** A posts channel. */
+  posts?: boolean;
 };
 type Hook = ChatWebhook & { conversationId: string };
 
@@ -465,12 +467,13 @@ function summary(c: Conv): ChatConversation {
     lastMessageAt: last.at(-1)?.createdAt ?? null,
     lastReadSeq: String(read),
     createdBy: c.kind === 'team' ? (c.createdBy ?? null) : null,
+    posts: c.kind === 'team' && !!c.posts,
     lastMessage: newest
       ? {
           seq: newest.seq,
           authorId: newest.authorId,
           authorName: newest.authorName,
-          excerpt: excerptOf(newest).slice(0, 140),
+          excerpt: (newest.title || excerptOf(newest)).slice(0, 140),
           createdAt: newest.createdAt,
         }
       : null,
@@ -509,7 +512,13 @@ function queueTranscripts(message: ChatMessage) {
   }
 }
 
-function post(c: Conv, author: Person | null, text: string, attachmentIds: string[] = []): ChatMessage {
+function post(
+  c: Conv,
+  author: Person | null,
+  text: string,
+  attachmentIds: string[] = [],
+  extra: { title?: string; parentId?: string } = {},
+): ChatMessage {
   const s = db();
   seq += 1n;
   const mentions = s.people
@@ -534,6 +543,8 @@ function post(c: Conv, author: Person | null, text: string, attachmentIds: strin
     reactions: [],
     editedAt: null,
     deletedAt: null,
+    title: extra.title ?? null,
+    parentId: extra.parentId ?? null,
     gifs: [...text.matchAll(/https?:\/\/\S+\.gif\b/g)].map((m) => ({
       url: m[0],
       src: `/api/chat/gifs/media?u=${encodeURIComponent(m[0])}`,
@@ -630,6 +641,7 @@ const teamOf = (c: Conv) => ({
   name: c.name ?? '',
   memberIds: [...c.members],
   createdBy: c.createdBy ?? null,
+  posts: !!c.posts,
 });
 
 const managerRequired = () =>
@@ -690,7 +702,7 @@ export const chatHandlers = [
       : fail(403, 'Organisation admin required', { code: 'chat_admin_required' }),
   ),
   mockRoute(route('chat.createTeam'), async ({ request }) => {
-    const b = await body<{ name: string; memberIds: string[] }>(request);
+    const b = await body<{ name: string; memberIds: string[]; posts?: boolean }>(request);
     const name = b.name.trim().replace(/^#+/, '').trim();
     if (db().convs.some((c) => c.kind === 'team' && c.name?.toLowerCase() === name.toLowerCase()))
       return fail(409, 'A team with this name already exists', { code: 'chat_team_exists' });
@@ -704,6 +716,7 @@ export const chatHandlers = [
       ),
       read: new Map(),
       createdBy: fx.me.id,
+      posts: b.posts ?? false,
     };
     db().convs.push(c);
     return HttpResponse.json({ team: teamOf(c) }, { status: 201 });
@@ -712,7 +725,8 @@ export const chatHandlers = [
     const c = db().convs.find((x) => x.id === params.id && x.kind === 'team');
     if (!c) return notFound();
     if (!mayManage(c)) return managerRequired();
-    const b = await body<{ name?: string; memberIds?: string[] }>(request);
+    const b = await body<{ name?: string; memberIds?: string[]; posts?: boolean }>(request);
+    if (b.posts !== undefined) c.posts = b.posts;
     if (b.name) c.name = b.name.trim().replace(/^#+/, '').trim();
     if (b.memberIds) c.members = new Set(b.memberIds);
     return { team: teamOf(c) };
@@ -818,19 +832,66 @@ export const chatHandlers = [
   mockRoute(route('chat.send'), async ({ request, params }) => {
     const c = mine(params.id);
     if (!c) return notFound();
-    const { text = '', attachmentIds = [] } = await body<{ text?: string; attachmentIds?: string[] }>(
-      request,
-    );
+    const {
+      text = '',
+      attachmentIds = [],
+      title,
+      parentId,
+    } = await body<{ text?: string; attachmentIds?: string[]; title?: string; parentId?: string }>(request);
     if (text.trim() === '' && attachmentIds.length === 0) return fail(400, 'Message is empty');
+    if ((title !== undefined || parentId !== undefined) && !c.posts)
+      return fail(400, 'This channel has no posts', { code: 'chat_not_posts' });
+    if (parentId && !db().messages.some((m) => m.id === parentId && m.conversationId === c.id && !m.parentId))
+      return fail(400, 'Unknown post', { code: 'chat_post_invalid' });
     const message = post(
       c,
       db().people.find((p) => p.id === fx.me.id) ?? null,
       text.replace(/^\s*\n/, '').trimEnd(),
       attachmentIds,
+      { title, parentId },
     );
     c.read.set(fx.me.id, BigInt(message.seq));
     queueTranscripts(message);
     return HttpResponse.json({ message: render(message) }, { status: 201 });
+  }),
+  mockRoute(route('chat.posts'), ({ request, params }) => {
+    const c = mine(params.id);
+    if (!c) return notFound();
+    if (!c.posts) return fail(400, 'This channel has no posts', { code: 'chat_not_posts' });
+    const q = new URL(request.url).searchParams;
+    const before = q.get('before');
+    const limit = Number(q.get('limit') ?? 30);
+    const all = db().messages.filter((m) => m.conversationId === c.id);
+    const rows = all
+      .filter((m) => !m.parentId)
+      .map((p) => {
+        const replies = all.filter((r) => r.parentId === p.id);
+        const last = [p, ...replies]
+          .map((m) => m.createdAt)
+          .sort()
+          .at(-1) as string;
+        return {
+          id: p.id,
+          title: p.deletedAt ? null : (p.title ?? null),
+          authorId: p.authorId,
+          authorName: p.authorName,
+          createdAt: p.createdAt,
+          lastActivityAt: last,
+          replyCount: replies.filter((r) => !r.deletedAt).length,
+          excerpt: p.deletedAt ? '' : p.text.replace(/\s+/g, ' ').trim().slice(0, 140),
+          deleted: !!p.deletedAt,
+        };
+      })
+      .filter((p) => before === null || p.lastActivityAt < before)
+      .sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));
+    return { posts: rows.slice(0, limit), hasMore: rows.length > limit };
+  }),
+  mockRoute(route('chat.post'), ({ params }) => {
+    const c = mine(params.id);
+    const all = db().messages.filter((m) => m.conversationId === c?.id);
+    const post = all.find((m) => m.id === params.postId && !m.parentId);
+    if (!c || !post) return notFound();
+    return { post: render(post), replies: all.filter((m) => m.parentId === post.id).map(render) };
   }),
   mockRoute(route('chat.summarizeVoice'), ({ params }) => {
     const c = mine(params.id);

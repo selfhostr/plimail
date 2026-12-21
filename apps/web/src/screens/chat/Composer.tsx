@@ -49,8 +49,11 @@ export function Composer(props: {
   onSent: () => void;
   /** A message to answer: its quote goes at the start of the text each time `key` changes. */
   reply?: { key: number; text: string } | undefined;
+  /** An answer to this post (a posts channel): the message is sent as its reply, in Markdown. */
+  parentId?: string;
 }) {
-  const [text, setTextState] = useState(() => drafts.get(props.conversationId) ?? '');
+  const draftKey = props.parentId ? `${props.conversationId}:${props.parentId}` : props.conversationId;
+  const [text, setTextState] = useState(() => drafts.get(draftKey) ?? '');
   const [caret, setCaret] = useState(0);
   const [active, setActive] = useState(0);
   const [dismissed, setDismissed] = useState<number | null>(null);
@@ -73,7 +76,7 @@ export function Composer(props: {
 
   const setText = (value: string) => {
     setTextState(value);
-    drafts.set(props.conversationId, value);
+    drafts.set(draftKey, value);
     setError(null);
   };
 
@@ -144,7 +147,7 @@ export function Composer(props: {
     if (!canSend) return;
     if (value.length > CHAT_TEXT_MAX) return setError(tc.tooLong(CHAT_TEXT_MAX));
     send.mutate(
-      { text: value, attachmentIds: ready.map((a) => a.id) },
+      { text: value, attachmentIds: ready.map((a) => a.id), parentId: props.parentId },
       {
         onSuccess: () => {
           setText('');
@@ -429,7 +432,7 @@ export function Composer(props: {
               }}
             />
             <EmojiButton onPick={putEmoji} />
-            {canRecord() && (
+            {canRecord() && !props.parentId && (
               <button
                 type="button"
                 className={s.toolButton}
@@ -439,7 +442,7 @@ export function Composer(props: {
                 <IconMic />
               </button>
             )}
-            {features.gifs && (
+            {features.gifs && !props.parentId && (
               <GifButton
                 onPick={(gif) =>
                   send.mutate(

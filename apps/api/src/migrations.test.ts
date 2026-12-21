@@ -690,6 +690,8 @@ describe('applying to a database in each state', () => {
       'chat_messages',
       'chat_org_members',
       'chat_orgs',
+      'chat_post_meta',
+      'chat_posts_channels',
       'chat_presence_settings',
       'chat_profile_details',
       'chat_profile_photos',
@@ -1451,5 +1453,52 @@ describe('0083_chat_voice_notes', () => {
     expect((await q('SELECT status FROM chat_voice_notes')).rows[0]?.status).toBe('pending');
     await q('DELETE FROM chat_attachments WHERE id = $1', [file]);
     expect((await q('SELECT count(*)::int AS n FROM chat_voice_notes')).rows[0]?.n).toBe(0);
+  });
+});
+
+describe('0084_chat_posts', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('keeps a posts flag per channel and a title or parent per message, and lets them go with their rows', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const [a, b] = [
+      (await q("INSERT INTO chat_orgs (name) VALUES ('A') RETURNING id")).rows[0]?.id,
+      (await q("INSERT INTO chat_orgs (name) VALUES ('B') RETURNING id")).rows[0]?.id,
+    ];
+    const team = (
+      await q("INSERT INTO chat_conversations (org_id, kind, name) VALUES ($1, 'team', 't') RETURNING id", [
+        a,
+      ])
+    ).rows[0]?.id;
+    await expect(
+      q('INSERT INTO chat_posts_channels (conversation_id, org_id) VALUES ($1, $2)', [team, b]),
+    ).rejects.toThrow();
+    await q('INSERT INTO chat_posts_channels (conversation_id, org_id) VALUES ($1, $2)', [team, a]);
+    const msg = async () =>
+      (
+        await q(
+          "INSERT INTO chat_messages (org_id, conversation_id, author_name, body) VALUES ($1, $2, 'x', 'b') RETURNING id",
+          [a, team],
+        )
+      ).rows[0]?.id;
+    const [post, reply] = [await msg(), await msg()];
+    const meta = (id: unknown, title: string | null, parent: unknown, org: unknown = a) =>
+      q(
+        'INSERT INTO chat_post_meta (message_id, org_id, conversation_id, title, parent_id) VALUES ($1, $2, $3, $4, $5)',
+        [id, org, team, title, parent],
+      );
+    await expect(meta(post, '', null)).rejects.toThrow();
+    await expect(meta(post, 't', reply)).rejects.toThrow();
+    await expect(meta(post, 't', null, b)).rejects.toThrow();
+    await meta(post, 'Hello', null);
+    await meta(reply, null, post);
+    await applyMigrations(t.db);
+    expect((await q('SELECT count(*)::int AS n FROM chat_post_meta')).rows[0]?.n).toBe(2);
+    await q('DELETE FROM chat_messages WHERE id = $1', [post]);
+    expect((await q('SELECT count(*)::int AS n FROM chat_post_meta')).rows[0]?.n).toBe(0);
+    await q('DELETE FROM chat_conversations WHERE id = $1', [team]);
+    expect((await q('SELECT count(*)::int AS n FROM chat_posts_channels')).rows[0]?.n).toBe(0);
   });
 });

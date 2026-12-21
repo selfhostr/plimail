@@ -6,14 +6,14 @@ import { useCallback, useEffect, useState } from 'react';
 // `prefs.test.ts` fails when they differ.
 export const PREFS_CACHE = 'plimail-prefs';
 export const PREFS_KEY = '/__prefs.json';
-export type NotifyPrefs = { hideContent: boolean };
+/** `noBadge`: the app icon shows no unread count (the account preference `showAppBadge: false`, mirrored here). */
+export type NotifyPrefs = { hideContent: boolean; noBadge?: boolean };
 export const defaultPrefs: NotifyPrefs = { hideContent: false };
 
 function parsePrefs(text: string | null): NotifyPrefs {
   try {
-    return {
-      hideContent: text !== null && (JSON.parse(text) as { hideContent?: unknown }).hideContent === true,
-    };
+    const data = (text === null ? {} : JSON.parse(text)) as { hideContent?: unknown; noBadge?: unknown };
+    return { hideContent: data.hideContent === true, ...(data.noBadge === true ? { noBadge: true } : {}) };
   } catch {
     return defaultPrefs;
   }
@@ -43,7 +43,8 @@ export function useNotifyPrefs() {
   useEffect(() => {
     void readPrefs().then(setPrefs);
   }, []);
-  const update = useCallback(async (next: NotifyPrefs) => {
+  const update = useCallback(async (patch: Partial<NotifyPrefs>) => {
+    const next = { ...(await readPrefs()), ...patch };
     setPrefs(next);
     try {
       await writePrefs(next);

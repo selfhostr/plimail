@@ -464,6 +464,27 @@ function CompactAccounts(props: {
   );
 }
 
+/** The account's notifications are off (its menu turns them back on). */
+function MutedMark() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={13}
+      height={13}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      role="img"
+      aria-label={t.folderActions.mutedMark}
+      style={{ flexShrink: 0, opacity: 0.55 }}
+    >
+      <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0M4 4l16 16" />
+    </svg>
+  );
+}
+
 function AccountChip(props: {
   account: Account;
   unread: AccountUnread;
@@ -542,6 +563,7 @@ function AccountFolders(props: {
       <IconChevronDown aria-hidden="true" className={cx(s.chevron, !isOpen && s.chevronClosed)} />
       {showColor ? <AccountDot color={accountColor(account)} /> : null}
       <span className={s.accountName}>{account.name}</span>
+      {account.notifications_muted ? <MutedMark /> : null}
       {health?.level === 'error' && <SyncDot level="error" title={health.label} />}
       {badge ? (
         <Badge

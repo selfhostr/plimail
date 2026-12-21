@@ -147,12 +147,14 @@ sw.addEventListener('push', ((event: { data: { text(): string } | null } & Ev) =
     (async () => {
       const data = parsePush(event.data ? event.data.text() : null);
       const unread = unreadCountOf(data);
-      if (unread !== null && sw.navigator.setAppBadge) {
+      const prefs = await readPrefs();
+      if (prefs.noBadge) await sw.navigator.clearAppBadge?.();
+      else if (unread !== null && sw.navigator.setAppBadge) {
         await (unread > 0 ? sw.navigator.setAppBadge(unread) : sw.navigator.clearAppBadge?.());
       }
       const windows = await sw.clients.matchAll({ type: 'window', includeUncontrolled: true });
       if (appIsInForeground(windows)) return;
-      const card = cardFor(data, await readPrefs(), { now: new Date(), locale: sw.navigator.language });
+      const card = cardFor(data, prefs, { now: new Date(), locale: sw.navigator.language });
       await sw.registration.showNotification(card.title, card.options);
     })().catch((err) => console.error('push: not shown', err)),
   );

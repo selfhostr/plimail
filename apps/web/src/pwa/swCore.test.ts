@@ -134,6 +134,7 @@ describe('when to stay quiet', () => {
   it('reads the preferences, with a broken value meaning the default', () => {
     expect(parsePrefs('{"hideContent":true}')).toEqual({ hideContent: true });
     expect(parsePrefs('{')).toEqual({ hideContent: false });
+    expect(parsePrefs('{"hideContent":false,"noBadge":true}')).toEqual({ hideContent: false, noBadge: true });
     expect(parsePrefs(null)).toEqual({ hideContent: false });
   });
 });

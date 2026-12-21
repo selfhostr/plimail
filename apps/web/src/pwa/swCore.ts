@@ -7,7 +7,7 @@ export const SHELL_CACHE = 'plimail-shell-v1';
 export const PREFS_CACHE = 'plimail-prefs';
 export const PREFS_KEY = '/__prefs.json';
 
-export type NotifyPrefs = { hideContent: boolean };
+export type NotifyPrefs = { hideContent: boolean; noBadge?: boolean };
 export const defaultPrefs: NotifyPrefs = { hideContent: false };
 
 /** Paths the backend answers itself; they are never cached, whatever the method or the destination. */
@@ -269,8 +269,8 @@ export function unreadCountOf(data: PushData): number | null {
 export function parsePrefs(text: string | null): NotifyPrefs {
   if (!text) return defaultPrefs;
   try {
-    const data = JSON.parse(text) as { hideContent?: unknown };
-    return { hideContent: data.hideContent === true };
+    const data = JSON.parse(text) as { hideContent?: unknown; noBadge?: unknown };
+    return { hideContent: data.hideContent === true, ...(data.noBadge === true ? { noBadge: true } : {}) };
   } catch {
     return defaultPrefs;
   }

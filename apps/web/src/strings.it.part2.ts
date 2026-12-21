@@ -215,6 +215,9 @@ export const part2: Pick<
   folderActions: {
     menu: (folder: string) => `Azioni per la cartella ${folder}`,
     accountMenu: (account: string) => `Azioni per l’account ${account}`,
+    notifyOff: 'Disattiva le notifiche',
+    mutedMark: 'Notifiche disattivate',
+    notifyOn: 'Riattiva le notifiche',
     newFolder: 'Nuova cartella…',
     newFolderTitle: (account: string) => `Nuova cartella in ${account}`,
     newSubfolder: 'Nuova sottocartella…',
@@ -261,6 +264,8 @@ export const part2: Pick<
         : `${n === null || n === 0 ? 'Tutti i messaggi' : `Tutti i ${n} messaggi`} in questa cartella verranno cancellati dal server, senza possibilità di recupero.`,
     emptyConfirm: 'Svuota',
     done: {
+      notifyOff: (name: string) => `Notifiche disattivate per ${name}.`,
+      notifyOn: (name: string) => `Notifiche riattivate per ${name}.`,
       moved: (name: string, where: string) => `“${name}” spostata in ${where}.`,
       movedRoot: (name: string) => `“${name}” spostata nella radice.`,
       created: (name: string) => `Cartella “${name}” creata.`,
@@ -268,6 +273,7 @@ export const part2: Pick<
       emptying: (name: string) => `“${name}” è in fase di svuotamento.`,
     },
     errors: {
+      notify: 'L’impostazione non è stata modificata.',
       create: 'Impossibile creare la cartella.',
       rename: 'Impossibile rinominare la cartella.',
       delete: 'Impossibile eliminare la cartella.',

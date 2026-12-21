@@ -7,4 +7,7 @@ export const p: Shape<typeof fr> = {
   reload: 'Reload',
   hideContentHint: 'The notification only says a message arrived, without the sender or the subject.',
   hideContentRow: 'Hide notification content',
+  badgeTitle: 'Badge',
+  badgeRow: 'Unread count on the app icon',
+  badgeHint: 'In the taskbar or the dock, when Plimail is installed.',
 };

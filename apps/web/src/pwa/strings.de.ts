@@ -8,4 +8,7 @@ export const p: Shape<typeof fr> = {
   hideContentHint:
     'Die Benachrichtigung meldet nur, dass eine Nachricht eingetroffen ist, ohne Absender und Betreff.',
   hideContentRow: 'Inhalt der Benachrichtigungen ausblenden',
+  badgeTitle: 'Badge',
+  badgeRow: 'Anzahl ungelesener Nachrichten auf dem App-Symbol',
+  badgeHint: 'In der Taskleiste oder im Dock, wenn Plimail installiert ist.',
 };

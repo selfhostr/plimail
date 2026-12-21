@@ -560,6 +560,9 @@ export const t = defineStrings('shell', {
   folderActions: {
     menu: (folder: string) => `Actions du dossier ${folder}`,
     accountMenu: (account: string) => `Actions du compte ${account}`,
+    notifyOff: 'Couper les notifications',
+    mutedMark: 'Notifications coupées',
+    notifyOn: 'Réactiver les notifications',
     newFolder: 'Nouveau dossier…',
     newFolderTitle: (account: string) => `Nouveau dossier dans ${account}`,
     newSubfolder: 'Nouveau sous-dossier…',
@@ -604,6 +607,8 @@ export const t = defineStrings('shell', {
       `${n === null ? 'Tous les mails' : n > 1 ? `Les ${n} mails` : n === 1 ? 'Le mail' : 'Tous les mails'} de ce dossier seront effacés du serveur, sans retour possible.`,
     emptyConfirm: 'Vider',
     done: {
+      notifyOff: (name: string) => `Notifications coupées pour ${name}.`,
+      notifyOn: (name: string) => `Notifications réactivées pour ${name}.`,
       moved: (name: string, where: string) => `« ${name} » déplacé dans ${where}.`,
       movedRoot: (name: string) => `« ${name} » remonté à la racine.`,
       created: (name: string) => `Dossier « ${name} » créé.`,
@@ -611,6 +616,7 @@ export const t = defineStrings('shell', {
       emptying: (name: string) => `« ${name} » est en train d’être vidé.`,
     },
     errors: {
+      notify: "Le réglage n'a pas pu être changé.",
       create: "Le dossier n'a pas pu être créé.",
       rename: "Le dossier n'a pas pu être renommé.",
       delete: "Le dossier n'a pas pu être supprimé.",

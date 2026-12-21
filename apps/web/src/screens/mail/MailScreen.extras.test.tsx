@@ -435,6 +435,17 @@ describe('folders', () => {
     expect(await within(nav()).findByRole('link', { name: 'Archives' })).toBeTruthy();
   });
 
+  it('turns an account\'s notifications off and on from its menu', async () => {
+    await renderApp('/mail');
+    const user = userEvent.setup();
+    await user.click(await within(nav()).findByRole('button', { name: 'Actions du compte Perso' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Couper les notifications' }));
+    expect(await within(nav()).findByRole('img', { name: 'Notifications coupées' })).toBeTruthy();
+    await user.click(await within(nav()).findByRole('button', { name: 'Actions du compte Perso' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Réactiver les notifications' }));
+    await waitFor(() => expect(within(nav()).queryByRole('img', { name: 'Notifications coupées' })).toBeNull());
+  });
+
   it('creates a folder at the top of an account from its menu', async () => {
     await renderApp('/mail');
     const user = userEvent.setup();

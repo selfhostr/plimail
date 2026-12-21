@@ -7,4 +7,7 @@ export const p: Shape<typeof fr> = {
   reload: 'Ricarica',
   hideContentHint: 'La notifica indica solo che è arrivato un messaggio, senza mittente né oggetto.',
   hideContentRow: 'Nascondi il contenuto delle notifiche',
+  badgeTitle: 'Badge',
+  badgeRow: 'Numero di non letti sull’icona dell’app',
+  badgeHint: 'Nella barra delle applicazioni o nel dock, quando Plimail è installato.',
 };

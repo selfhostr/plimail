@@ -1,7 +1,7 @@
 import { defineStrings } from '../../i18n/core.ts';
 export const sec = defineStrings('settings.security.strings.sec', {
+  login: { title: 'Connexion' },
   password: {
-    title: 'Mot de passe',
     label: 'Mot de passe',
     hint: 'Les autres appareils sont déconnectés quand vous le changez.',
     change: 'Changer',
@@ -23,7 +23,6 @@ export const sec = defineStrings('settings.security.strings.sec', {
     },
   },
   totp: {
-    title: 'Double authentification',
     label: "Application d'authentification",
     on: 'Activée',
     off: 'Désactivée',
@@ -76,9 +75,7 @@ export const sec = defineStrings('settings.security.strings.sec', {
   },
   passkeys: {
     title: "Clés d'accès",
-    hint: 'Se connecter avec votre appareil (empreinte, visage ou clé de sécurité), sans taper de mot de passe.',
     add: 'Ajouter',
-    empty: "Aucune clé d'accès pour l'instant.",
     listLabel: "Clés d'accès",
     menu: (name: string) => name,
     created: (when: string) => `Créée ${when}`,

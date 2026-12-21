@@ -5,6 +5,7 @@
 import { ApiError } from '@plimail/client';
 import { Button } from '@plimail/ui';
 import { Fragment, useState } from 'react';
+import { useMe } from '../app/api.ts';
 import a from '../screens/ai/Ai.module.css';
 import { isAvailable, providerOf, useAiSettings, useUpdateAiSettings } from '../screens/ai/queries.ts';
 import { languages, ta } from '../screens/ai/strings.ts';
@@ -16,6 +17,7 @@ const st = ta.settings;
 export function AiFields() {
   const query = useAiSettings();
   const update = useUpdateAiSettings();
+  const me = useMe();
   const [cleared, setCleared] = useState(false);
 
   if (query.isPending) return null;
@@ -33,6 +35,9 @@ export function AiFields() {
     );
   }
 
+  // The instance's provider, model and keys belong to its administrators: the others only switch the assistant
+  // on or off for themselves and pick the translation language.
+  const showProvider = !(data.instance && me.data?.user.isAdmin !== true);
   const personal = data.source === 'personal';
   const provider = personal ? (data.providers.find((p) => p.id === data.provider) ?? null) : null;
   const sendsTo = providerOf(data);
@@ -53,6 +58,7 @@ export function AiFields() {
           </Row>
         </Group>
 
+        {showProvider && (
         <Group title={st.sections.provider}>
           <Row
             label={st.provider}
@@ -123,6 +129,7 @@ export function AiFields() {
             </Fragment>
           ) : null}
         </Group>
+        )}
 
         <Group title={st.sections.translation}>
           <Row label={st.translateTo}>

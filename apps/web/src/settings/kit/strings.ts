@@ -48,7 +48,6 @@ export const k = defineStrings('settings.kit.strings.k', {
     calendar: 'Les agendas affichés, le fuseau horaire et le premier jour de la semaine.',
     contacts: "Les carnets d'adresses synchronisés et ce qu'ils contiennent.",
     about: 'La version, les licences et le code source.',
-    'whats-new': 'Les nouveautés des dernières versions.',
     advanced: "La version du serveur, la synchronisation et l'index de recherche.",
   } satisfies Record<PartId, string>,
 });

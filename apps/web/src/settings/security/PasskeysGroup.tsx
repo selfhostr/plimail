@@ -4,14 +4,11 @@ import { useState } from 'react';
 import { api } from '../../app/api.ts';
 import {
   ConfirmDialog,
-  Empty,
   ErrorText,
   Field,
   FormDialog,
-  Group,
   List,
   Loading,
-  Note,
   Row,
   RowMenu,
   TextButton,
@@ -187,7 +184,7 @@ function details(p: PasskeyItem): string {
   ].join(' · ');
 }
 
-export function PasskeysGroup({ hasPassword }: { hasPassword: boolean }) {
+export function PasskeyRows({ hasPassword }: { hasPassword: boolean }) {
   const status = useQuery({
     queryKey: ['passkeys.status'],
     queryFn: ({ signal }) => api.call(route('passkeys.status'), {}, { signal }),
@@ -210,26 +207,19 @@ export function PasskeysGroup({ hasPassword }: { hasPassword: boolean }) {
         : !hasPassword
           ? t.noPassword
           : null;
+  const disabled = !available || !browserOk || !hasPassword;
   return (
-    <Group
-      title={t.title}
-      action={
-        <TextButton
-          isDisabled={!available || !browserOk || !hasPassword}
-          onPress={() => setDialog({ kind: 'add' })}
-        >
+    <>
+      <Row label={t.title} info={blocker ?? undefined}>
+        <TextButton isDisabled={disabled} onPress={() => setDialog({ kind: 'add' })}>
           {t.add}
         </TextButton>
-      }
-    >
-      {blocker && <Note>{blocker}</Note>}
+      </Row>
       {list.isPending ? (
         <Loading />
       ) : list.isError ? (
         <ErrorText>{k.loadError}</ErrorText>
-      ) : list.data.passkeys.length === 0 ? (
-        <Empty>{t.empty}</Empty>
-      ) : (
+      ) : list.data.passkeys.length === 0 ? null : (
         <List label={t.listLabel}>
           {list.data.passkeys.map((p) => (
             <li key={p.id}>
@@ -258,6 +248,6 @@ export function PasskeysGroup({ hasPassword }: { hasPassword: boolean }) {
       {dialog?.kind === 'add' && <AddDialog onClose={close} />}
       {dialog?.kind === 'rename' && <RenameDialog passkey={dialog.passkey} onClose={close} />}
       {dialog?.kind === 'remove' && <RemoveDialog passkey={dialog.passkey} onClose={close} />}
-    </Group>
+    </>
   );
 }

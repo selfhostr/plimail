@@ -12,24 +12,19 @@ export const y = defineStrings('settings.system.strings.y', {
   versions: 'Versions',
   web: 'Application web',
   server: 'Serveur',
-  serverHint: 'La version qui tourne sur votre instance.',
   revision: 'Révision',
   loading: 'Chargement…',
   unavailable: 'Indisponible',
   links: 'Liens',
   source: 'Code source',
   docs: 'Documentation',
-  docsHint: 'Installation, configuration et réponses aux questions fréquentes.',
   issues: 'Signaler un problème',
   open: 'Ouvrir',
   licenses: 'Licences',
   ownLicense: 'Plimail',
-  ownLicenseText:
-    "Publié sous licence MIT : libre d'usage, de copie et de modification, sans édition payante.",
   thirdParty: 'Bibliothèques et ressources utilisées',
   credits: "Écrit par @laupernoe et @Theroxat, avec l'aide de Claude.",
-  newsIntro: (v: string) => `Version ${v} de l'application web.`,
-  newsEmpty: 'Aucune nouveauté à afficher.',
+  help: 'Aide',
 });
 
 /** What Plimail is built with, and under which licence each piece is distributed. */

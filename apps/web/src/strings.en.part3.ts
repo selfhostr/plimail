@@ -109,7 +109,6 @@ export const part3: Pick<
     calendar: 'Calendar',
     contacts: 'Contacts',
     about: 'About',
-    'whats-new': 'What’s new',
     advanced: 'Advanced',
   },
   admin: {

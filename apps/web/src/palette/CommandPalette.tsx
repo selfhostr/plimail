@@ -40,7 +40,7 @@ import { t } from '../strings.ts';
 import { emitCommand } from './bus.ts';
 import { buildCommands, type Command, type Group, matches } from './commands.ts';
 import { GlobalHits, globalTarget, isGlobalId } from './GlobalHits.tsx';
-import { closeLayer, useLayer } from './openState.ts';
+import { closeLayer, showLayer, useLayer } from './openState.ts';
 import s from './Palette.module.css';
 
 const HITS = 5;
@@ -142,6 +142,10 @@ function Body() {
     }
     const command = commands.find((c) => c.id === id);
     if (!command) return;
+    if (command.id === 'whatsnew') {
+      showLayer('whatsnew');
+      return;
+    }
     void navigate({ to: command.to as never });
     if ('run' in command) requestAnimationFrame(() => emitCommand(command.run));
     if (command.id === 'newTask') focusWhenThere(TASK_FIELD);

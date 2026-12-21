@@ -2,7 +2,8 @@ import { route } from '@plimail/client';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../../app/api.ts';
-import { Field, FormDialog, Group, Note, Row, TextButton } from '../kit/Kit.tsx';
+import { Field, FormDialog, Note, Row, TextButton } from '../kit/Kit.tsx';
+import { StateDot } from './StateDot.tsx';
 import { codeOf, statusOf } from './errors.ts';
 import { sec } from './strings.ts';
 
@@ -60,13 +61,13 @@ function ChangePasswordDialog({ onClose, onDone }: { onClose: () => void; onDone
   );
 }
 
-export function PasswordGroup({ hasPassword }: { hasPassword: boolean }) {
+export function PasswordRows({ hasPassword }: { hasPassword: boolean }) {
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState(false);
   return (
-    <Group title={p.title}>
-      {hasPassword ? (
-        <Row label={p.label}>
+    <>
+      <Row label={p.label} info={hasPassword ? p.hint : undefined}>
+        {hasPassword ? (
           <TextButton
             onPress={() => {
               setDone(false);
@@ -75,10 +76,10 @@ export function PasswordGroup({ hasPassword }: { hasPassword: boolean }) {
           >
             {p.change}
           </TextButton>
-        </Row>
-      ) : (
-        <Note>{p.none}</Note>
-      )}
+        ) : (
+          <StateDot tone="muted" label={p.none} />
+        )}
+      </Row>
       <div role="status">{done && <Note>{p.done}</Note>}</div>
       {open && (
         <ChangePasswordDialog
@@ -89,6 +90,6 @@ export function PasswordGroup({ hasPassword }: { hasPassword: boolean }) {
           }}
         />
       )}
-    </Group>
+    </>
   );
 }

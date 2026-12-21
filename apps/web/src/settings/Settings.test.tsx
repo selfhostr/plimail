@@ -349,7 +349,7 @@ describe('settings page', () => {
     }
   });
 
-  it('opens À propos and Quoi de neuf as pages of Système', async () => {
+  it('opens À propos as a page of Système', async () => {
     const { router, unmount } = await renderApp('/settings/about');
     expect(await screen.findByRole('heading', { level: 1, name: 'Système' })).toBeTruthy();
     expect(router.state.location.pathname).toBe('/settings/about');
@@ -361,9 +361,6 @@ describe('settings page', () => {
         .getAttribute('aria-current'),
     ).toBe('page');
     unmount();
-    await renderApp('/settings/whats-new');
-    expect(await screen.findByRole('heading', { level: 2, name: 'Quoi de neuf' })).toBeTruthy();
-    expect(screen.getByText('Palette de commandes')).toBeTruthy();
   });
 
   it('redirects /about to the About page of Réglages', async () => {

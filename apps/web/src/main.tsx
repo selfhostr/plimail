@@ -13,7 +13,8 @@ import { LanguageRoot } from './i18n/react.tsx';
 import { prepareOffline } from './offline/offline.ts';
 import { ErrorBoundary } from './pages/ErrorBoundary.tsx';
 import { listenEarlyPaletteKey } from './palette/openState.ts';
-import { registerAppWorker, workerWanted } from './pwa/register.ts';
+import { recheckReload, registerAppWorker, setReloadGuard, workerWanted } from './pwa/register.ts';
+import { useCompose } from './screens/compose/store.ts';
 import './styles/global.css';
 
 async function main() {
@@ -27,6 +28,12 @@ async function main() {
     await startMockApi();
   }
   if (workerWanted(import.meta.env.MODE, 'serviceWorker' in navigator)) {
+    // Never reload under a compose window (or a send that can still be undone): the update waits for it to close.
+    setReloadGuard(() => {
+      const { sessions, toast } = useCompose.getState();
+      return sessions.length === 0 && !(toast?.undo && toast.undo.until > Date.now());
+    });
+    useCompose.subscribe(recheckReload);
     registerAppWorker().catch((err) => console.warn('service worker: not registered', err));
   }
   const root = document.getElementById('root');

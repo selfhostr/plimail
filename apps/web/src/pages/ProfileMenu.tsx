@@ -16,7 +16,7 @@ import {
 } from 'react-aria-components';
 import { useSignOut } from '../screens/auth/queries.ts';
 import p from '../screens/mail/Popover.module.css';
-import { IconHelp, IconLogout } from './icons.tsx';
+import { IconLogout } from './icons.tsx';
 import { p as ps } from './strings.ts';
 
 const VISUALLY_HIDDEN = {
@@ -105,7 +105,7 @@ export function ProfileMenu({
           className={p.menu}
           onAction={(key) => {
             if (key === 'logout') void signOut();
-            else if (key === 'settings' || key === 'contacts' || key === 'help') go(`/${key}`);
+            else if (key === 'settings' || key === 'contacts') go(`/${key}`);
           }}
         >
           <MenuItem id="settings" className={p.item}>
@@ -115,10 +115,6 @@ export function ProfileMenu({
           <MenuItem id="contacts" className={p.item}>
             <IconContacts />
             {ps.menu.contacts}
-          </MenuItem>
-          <MenuItem id="help" className={p.item}>
-            <IconHelp />
-            {ps.menu.help}
           </MenuItem>
           <Separator className={p.separator} />
           <MenuSection aria-label={ps.menu.account}>

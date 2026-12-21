@@ -1,11 +1,12 @@
 import { route } from '@plimail/client';
 import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { Link } from 'react-aria-components';
 import { api } from '../../app/api.ts';
 import { DOCS_URL, SOURCE_URL } from '../../pages/strings.ts';
 import { WEB_VERSION } from '../../pages/version.ts';
 import s from '../advanced/Advanced.module.css';
-import { Grid, Group, kit, Row } from '../kit/Kit.tsx';
+import { Grid, Group, kit, Row, TextButton } from '../kit/Kit.tsx';
 import { DiagnosticsGroup } from './DiagnosticsGroup.tsx';
 import { thirdParty, y } from './strings.ts';
 
@@ -25,6 +26,7 @@ function External({ href, name, children }: { href: string; name: string; childr
 
 /** Réglages > Système > À propos: the versions, the links, the licences. */
 export function AboutPart() {
+  const navigate = useNavigate();
   const server = useQuery({
     queryKey: ['system.version'],
     queryFn: ({ signal }) => api.call(route('system.version'), {}, { signal }),
@@ -39,26 +41,23 @@ export function AboutPart() {
             {WEB_VERSION}
           </span>
         </Row>
-        <Row label={y.server}>
+        <Row label={y.server} hint={server.data ? `${y.revision} ${server.data.sha.slice(0, 12)}` : undefined}>
           <span className={s.mono} data-testid="server-version">
             {serverText}
           </span>
         </Row>
-        {server.data && (
-          <Row label={y.revision}>
-            <span className={s.mono}>{server.data.sha.slice(0, 12)}</span>
-          </Row>
-        )}
       </Group>
-      <DiagnosticsGroup />
       <Group title={y.links}>
-        <Row label={y.source}>
-          <External href={SOURCE_URL} name={y.source}>
-            {y.open}
-          </External>
+        <Row label={y.help}>
+          <TextButton onPress={() => void navigate({ to: '/help' })}>{y.open}</TextButton>
         </Row>
         <Row label={y.docs}>
           <External href={DOCS_URL} name={y.docs}>
+            {y.open}
+          </External>
+        </Row>
+        <Row label={y.source}>
+          <External href={SOURCE_URL} name={y.source}>
             {y.open}
           </External>
         </Row>
@@ -68,8 +67,9 @@ export function AboutPart() {
           </External>
         </Row>
       </Group>
-      <Group title={y.licenses} hint={y.credits} wide>
-        <Row label={y.ownLicense} hint={y.ownLicenseText}>
+      <DiagnosticsGroup />
+      <Group title={y.licenses} hint={y.credits} wide fold={{ count: thirdParty.length + 1 }}>
+        <Row label={y.ownLicense}>
           <span className={s.mono}>MIT</span>
         </Row>
         {thirdParty.map((d) => (

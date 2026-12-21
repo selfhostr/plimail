@@ -19,10 +19,6 @@ import s from './Advanced.module.css';
 import { a } from './strings.ts';
 
 function Version() {
-  const version = useQuery({
-    queryKey: ['system.version'],
-    queryFn: ({ signal }) => api.call(route('system.version'), {}, { signal }),
-  });
   const update = useQuery({
     queryKey: ['system.update'],
     queryFn: ({ signal }) => api.call(route('system.update'), {}, { signal }),
@@ -32,15 +28,6 @@ function Version() {
   const safeUrl = u?.url?.startsWith('https://') ? u.url : null;
   return (
     <Group title={a.versionTitle}>
-      <Row label={a.version}>
-        <span className={s.mono}>
-          {version.data
-            ? `${version.data.version} (${version.data.sha})`
-            : version.isError
-              ? a.versionUnknown
-              : k.loading}
-        </span>
-      </Row>
       <Row label={a.update}>
         {u && (
           <Status tone={u.updateAvailable ? 'warn' : u.disabled || u.latest === null ? 'muted' : 'ok'}>

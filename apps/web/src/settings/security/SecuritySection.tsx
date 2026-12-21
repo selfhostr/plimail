@@ -4,13 +4,11 @@ import { k } from '../kit/strings.ts';
 import { DevicesGroup } from './DevicesGroup.tsx';
 import { JournalGroup } from './JournalGroup.tsx';
 import { LockGroup } from './LockGroup.tsx';
-import { PasskeysGroup } from './PasskeysGroup.tsx';
-import { PasswordGroup } from './PasswordGroup.tsx';
+import { LoginGroup } from './LoginGroup.tsx';
 import { PgpGroup } from './PgpGroup.tsx';
 import { PhonesGroup } from './PhonesGroup.tsx';
 import { SessionsGroup } from './SessionsGroup.tsx';
 import { TokensGroup } from './TokensGroup.tsx';
-import { TotpGroup } from './TotpGroup.tsx';
 
 /** Réglages > Sécurité: password, two-factor, passkeys, active sessions, the mobile apps, OpenPGP keys, the security log and API tokens. */
 export function SecuritySection() {
@@ -21,9 +19,7 @@ export function SecuritySection() {
   return (
     <Grid>
       <PhonesGroup />
-      <PasswordGroup hasPassword={hasPassword} />
-      <TotpGroup enabled={totpEnabled} />
-      <PasskeysGroup hasPassword={hasPassword} />
+      <LoginGroup hasPassword={hasPassword} totpEnabled={totpEnabled} />
       <LockGroup hasPin={hasLockPin} />
       <TokensGroup />
       <PgpGroup />

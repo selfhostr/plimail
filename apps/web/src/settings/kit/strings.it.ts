@@ -45,7 +45,6 @@ export const k: Shape<typeof frK> = {
     calendar: 'I calendari mostrati, il fuso orario e il primo giorno della settimana.',
     contacts: 'Le rubriche sincronizzate e il loro contenuto.',
     about: 'La versione, le licenze e il codice sorgente.',
-    'whats-new': 'Le novità delle ultime versioni.',
     advanced: 'La versione del server, la sincronizzazione e l’indice di ricerca.',
   },
 };

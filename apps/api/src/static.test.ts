@@ -30,3 +30,13 @@ test('a built file that is not there is a 404, not the page', async () => {
   expect(res.status).toBe(404);
   expect(res.headers.get('content-type') ?? '').not.toContain('text/html');
 });
+
+test('the page and the service worker are revalidated, built files are cached for good', async () => {
+  writeFileSync(join(dir, 'sw.js'), 'self');
+  const app = build();
+  expect((await app.request('/')).headers.get('cache-control')).toBe('no-cache');
+  expect((await app.request('/inbox/42')).headers.get('cache-control')).toBe('no-cache');
+  expect((await app.request('/index.html')).headers.get('cache-control')).toBe('no-cache');
+  expect((await app.request('/sw.js')).headers.get('cache-control')).toBe('no-cache');
+  expect((await app.request('/assets/a.js')).headers.get('cache-control')).toContain('immutable');
+});

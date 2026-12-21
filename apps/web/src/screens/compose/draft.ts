@@ -197,6 +197,19 @@ export function isBlank(d: ComposeDraft): boolean {
   );
 }
 
+/**
+ * Without the NUL characters some apps put in copied text: the server refuses any input holding one (Postgres
+ * cannot store it), so a draft with one would never save and a message never go.
+ */
+export function withoutNul<T>(v: T): T {
+  if (typeof v === 'string') return v.replaceAll('\0', '') as T;
+  if (Array.isArray(v)) return v.map(withoutNul) as T;
+  if (v && typeof v === 'object') {
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, withoutNul(x)])) as T;
+  }
+  return v;
+}
+
 function replyFields(d: ComposeDraft) {
   const r = d.reply;
   return {
@@ -239,7 +252,7 @@ function sendInput(d: ComposeDraft) {
 
 /** `undoSeconds > 0` holds the message on the server for that long; the server deletes the draft once sent. */
 export function sendBody(d: ComposeDraft, undoSeconds: number): SendBody {
-  return { ...sendInput(d), undoSeconds, ...(d.pointer ? { draft: d.pointer } : {}) };
+  return withoutNul({ ...sendInput(d), undoSeconds, ...(d.pointer ? { draft: d.pointer } : {}) });
 }
 
 export function scheduledBody(
@@ -248,13 +261,13 @@ export function scheduledBody(
   timeZone: string,
   clientKey: string,
 ): CreateScheduledBody {
-  return {
+  return withoutNul({
     ...sendInput(d),
     sendAt: sendAt.toISOString(),
     timeZone,
     clientKey,
     ...(d.pointer ? { draft: d.pointer } : {}),
-  };
+  });
 }
 
 /** Files go with the draft while the server takes them; otherwise the draft is saved without them. */
@@ -268,7 +281,7 @@ export function draftKeepsFiles(d: ComposeDraft): boolean {
 export function draftBody(d: ComposeDraft): SaveDraftBody {
   const sender = senderOf(d.from);
   const files = d.attachments.length > 0 && draftKeepsFiles(d);
-  return {
+  return withoutNul({
     ...sender,
     to: d.to.map(formatAddress),
     cc: d.cc.map(formatAddress),
@@ -296,7 +309,7 @@ export function draftBody(d: ComposeDraft): SaveDraftBody {
       : {}),
     // A forward kept as a draft keeps the original's files and the quote's images: the server fetches them.
     ...forwardedParts(d),
-  };
+  });
 }
 
 /** `Re: ` or `Fwd: ` once, whatever the case of the prefix already there. */

@@ -324,9 +324,6 @@ function Display() {
           )}
         </ControlRow>
       )}
-      <ControlRow label={c.tasks}>
-        {(aria) => <Toggle {...aria} checked={prefs.tasksEnabled} onChange={save.setTasks} />}
-      </ControlRow>
       {save.error && <ErrorText>{k.saveError}</ErrorText>}
     </Group>
   );

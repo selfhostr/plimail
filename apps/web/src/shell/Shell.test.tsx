@@ -334,7 +334,7 @@ describe('upcoming', () => {
 });
 
 describe('bottom bar', () => {
-  it('shows the profile menu and the apps (Contacts is in the profile menu) with the current one marked', async () => {
+  it('shows the profile menu and the apps, Contacts among them, with the current one marked', async () => {
     await renderApp('/mail');
     const profile = await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ });
     expect(profile.textContent).toContain('NNoé');
@@ -351,8 +351,18 @@ describe('bottom bar', () => {
       ['Courrier', 'page'],
       ['Discussions, 8 messages non lus', null],
       ['Agenda', null],
-      ['Tâches', null],
+      ['Contacts', null],
     ]);
+  });
+
+  it('opens the contacts from their icon in the bar, which is then the current one', async () => {
+    const user = userEvent.setup();
+    noChat();
+    const { router } = await renderApp('/mail');
+    const nav = await screen.findByRole('navigation', { name: 'Applications' });
+    await user.click(within(nav).getByRole('link', { name: 'Contacts' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/contacts'));
+    expect(within(nav).getByRole('link', { name: 'Contacts' }).getAttribute('aria-current')).toBe('page');
   });
 
   it('puts the unread total of the chat on the Discussions icon as a badge', async () => {
@@ -387,7 +397,7 @@ describe('bottom bar', () => {
       // Long enough for `chat.me` to have answered.
       await new Promise((r) => setTimeout(r, 300));
       const apps = within(screen.getByRole('navigation', { name: 'Applications' })).getAllByRole('link');
-      expect(apps.map((a) => a.getAttribute('aria-label'))).toEqual(['Courrier', 'Agenda', 'Tâches']);
+      expect(apps.map((a) => a.getAttribute('aria-label'))).toEqual(['Courrier', 'Agenda', 'Contacts']);
     } finally {
       (globalThis as { __mockNoChat?: boolean }).__mockNoChat = false;
     }
@@ -423,7 +433,7 @@ describe('bottom bar', () => {
       const dialog = screen.getByRole('dialog', { name: /Profil et réglages/ });
       // The photo belongs to the Messagerie: here the head has the initials and no pencil.
       expect(within(dialog).queryByRole('button', { name: 'Modifier la photo' })).toBeNull();
-      expect(within(dialog).getByRole('button', { name: 'Définir un statut personnalisé' })).toBeTruthy();
+      expect(within(dialog).queryByRole('button', { name: /statut personnalisé/ })).toBeNull();
       await expandStatus(user);
       expect(
         within(menu)
@@ -455,16 +465,6 @@ describe('bottom bar', () => {
       );
       unmount();
     }
-  });
-
-  it('opens the profile dialog from « Définir un statut personnalisé »', async () => {
-    const user = userEvent.setup();
-    await renderApp('/mail');
-    await chatProfileReady();
-    await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
-    await user.click(await screen.findByRole('button', { name: 'Définir un statut personnalisé' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Modifier le profil' });
-    expect(within(dialog).getByText('Statut personnalisé')).toBeTruthy();
   });
 
   it('has no status block at the foot of the Discussions column', async () => {
@@ -520,8 +520,13 @@ describe('routing', () => {
   });
 
   it('maps a path to its app', () => {
-    expect(
-      ['/mail', '/mail/a/b', '/calendar', '/contacts/x', '/tasks', '/settings', '/nope'].map(appOf),
-    ).toEqual(['mail', 'mail', 'calendar', 'contacts', 'tasks', 'settings', 'mail']);
+    expect(['/mail', '/mail/a/b', '/calendar', '/contacts/x', '/settings', '/nope'].map(appOf)).toEqual([
+      'mail',
+      'mail',
+      'calendar',
+      'contacts',
+      'settings',
+      'mail',
+    ]);
   });
 });

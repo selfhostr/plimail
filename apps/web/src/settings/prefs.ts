@@ -16,7 +16,7 @@ import {
 import { type Language, toLanguage } from '../i18n/languages.ts';
 import { setUndoNotices } from '../screens/mail/undo.ts';
 import { setCustomKeys } from '../shortcuts/custom.ts';
-import { setShortcutsEnabled, setTasksEnabled } from '../shortcuts/enabled.ts';
+import { setShortcutsEnabled } from '../shortcuts/enabled.ts';
 import { type Theme, toTheme } from '../theme.ts';
 import { type Density, densityOf, layoutValue, type TextSize, textSizeOf } from './appearance.ts';
 
@@ -55,8 +55,6 @@ export function usePreferencesQuery() {
   }, [shortcuts]);
   const custom = query.data?.shortcuts;
   useEffect(() => setCustomKeys(custom), [custom]);
-  const tasks = query.data?.tasksEnabled === true;
-  useEffect(() => setTasksEnabled(tasks), [tasks]);
   // The language chosen on another device or browser follows the account; none chosen keeps the browser's.
   const language = toLanguage(query.data?.language);
   useEffect(() => {
@@ -73,11 +71,6 @@ export function usePreferencesQuery() {
     if (undoNotices !== undefined) setUndoNotices(undoNotices);
   }, [undoNotices]);
   return query;
-}
-
-/** Whether the Tâches screen is on; off by default. */
-export function useTasksEnabled(): boolean {
-  return usePreferencesQuery().data?.tasksEnabled === true;
 }
 
 /** The `theme` value the server keeps for each theme: it stores `system`, `selfhostr` and `selfhostr-light` only. */

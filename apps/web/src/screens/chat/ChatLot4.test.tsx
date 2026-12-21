@@ -57,6 +57,7 @@ beforeEach(() => {
   window.localStorage.clear();
 });
 afterEach(() => {
+  server.events.removeAllListeners();
   setPushEnv(browserPushEnv);
   window.localStorage.clear();
 });
@@ -153,150 +154,16 @@ describe('Réglages > Notifications, the state of this browser', () => {
   });
 });
 
-async function openProfile() {
-  const user = userEvent.setup();
-  await renderApp(`/chat?c=${SUPPORT}`);
-  await chatProfileReady();
-  await user.click(await screen.findByRole('button', { name: PROFILE }));
-  await user.click(await screen.findByRole('button', { name: 'Définir un statut personnalisé' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Modifier le profil' });
-  return { user, dialog };
-}
-
-/** What chat.updateProfile and auth.updateProfile were asked, in order. */
-function recordWrites() {
-  const writes: { path: string; body: unknown }[] = [];
-  server.events.on('request:start', async ({ request }) => {
-    const path = new URL(request.url).pathname;
-    if (request.method === 'PATCH' && (path === '/api/chat/profile' || path === '/api/auth/profile'))
-      writes.push({ path, body: await request.clone().json() });
-  });
-  return writes;
-}
-afterEach(() => server.events.removeAllListeners());
-
-describe('the profile dialog', () => {
-  it('sets the status with its emoji, text and end, the job title and the name, and shows them', async () => {
-    const writes = recordWrites();
-    const { user, dialog } = await openProfile();
-    expect((within(dialog).getByLabelText('Nom affiché') as HTMLInputElement).value).toBe('Noé');
-    await user.type(within(dialog).getByLabelText('Fonction'), 'Gérant de l’atelier');
-    await user.click(within(dialog).getByRole('button', { name: 'Emoji : 🏖️' }));
-    await user.type(within(dialog).getByLabelText('Texte du statut'), 'En vacances');
-    await user.selectOptions(within(dialog).getByLabelText('Effacer le statut'), 'Dans 1 heure');
-    const name = within(dialog).getByLabelText('Nom affiché');
-    await user.clear(name);
-    await user.type(name, 'Noé L.');
-    const before = Date.now();
-    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Modifier le profil' })).toBeNull());
-    expect(writes).toHaveLength(2);
-    const chat = writes[0]?.body as {
-      customStatus: { text: string; emoji: string; expiresAt: string };
-      jobTitle: string;
-    };
-    expect(writes[0]?.path).toBe('/api/chat/profile');
-    expect(chat.jobTitle).toBe('Gérant de l’atelier');
-    expect(chat.customStatus).toMatchObject({ text: 'En vacances', emoji: '🏖️' });
-    expect(Date.parse(chat.customStatus.expiresAt) - before).toBeGreaterThan(3_590_000);
-    expect(Date.parse(chat.customStatus.expiresAt) - before).toBeLessThan(3_610_000);
-    expect(writes[1]).toEqual({ path: '/api/auth/profile', body: { displayName: 'Noé L.' } });
-    // The member list shows the job title and the status of the user.
-    await waitFor(() => {
-      const row = screen.getByText(/\(vous\)/).closest('li') as HTMLElement;
-      expect(within(row).getByText('Gérant de l’atelier')).toBeTruthy();
-      expect(within(row).getByText('🏖️ En vacances')).toBeTruthy();
-    });
-  });
-
-  it('sends nothing when nothing changed', async () => {
-    const writes = recordWrites();
-    const { user, dialog } = await openProfile();
-    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Modifier le profil' })).toBeNull());
-    expect(writes).toEqual([]);
-  });
-
-  it('offers the five ends, a date among them with the limits of a year, and clears the status', async () => {
-    const writes = recordWrites();
-    const { user, dialog } = await openProfile();
-    const select = within(dialog).getByLabelText('Effacer le statut') as HTMLSelectElement;
-    expect([...select.options].map((o) => o.textContent)).toEqual([
-      'Ne pas effacer',
-      'Dans 1 heure',
-      'Aujourd’hui',
-      'Cette semaine',
-      'Date…',
-    ]);
-    expect(within(dialog).queryByLabelText('Date de fin')).toBeNull();
-    await user.selectOptions(select, 'Date…');
-    const date = within(dialog).getByLabelText('Date de fin') as HTMLInputElement;
-    expect(date.min).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    expect(date.max > date.min).toBe(true);
-    await user.click(within(dialog).getByRole('button', { name: 'Emoji : 🏠' }));
-    await user.type(within(dialog).getByLabelText('Texte du statut'), 'Télétravail');
-    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
-    await waitFor(() => expect(writes).toHaveLength(1));
-    const body = writes[0]?.body as { customStatus: { expiresAt: string } };
-    const sent = body.customStatus;
-    expect(new Date(sent.expiresAt).getHours()).toBe(23);
-    // Back in the dialog, the status can be cleared altogether.
-    await user.click(await screen.findByRole('button', { name: PROFILE }));
-    await user.click(await screen.findByRole('button', { name: /Télétravail/ }));
-    const again = await screen.findByRole('dialog', { name: 'Modifier le profil' });
-    expect((within(again).getByLabelText('Texte du statut') as HTMLInputElement).value).toBe('Télétravail');
-    await user.click(within(again).getByRole('button', { name: 'Effacer le statut' }));
-    await user.click(within(again).getByRole('button', { name: 'Enregistrer' }));
-    await waitFor(() => expect(writes).toHaveLength(2));
-    expect(writes[1]?.body).toEqual({ customStatus: null });
-  });
-
-  it('gives each 400 code of the contract its own message, and keeps the dialog open', async () => {
-    const messages: Record<string, RegExp> = {
-      chat_status_too_long: /statut est trop long/,
-      chat_status_emoji_invalid: /un seul emoji/,
-      chat_status_empty: /texte ou d’un emoji/,
-      chat_status_expired: /dans le futur/,
-      chat_status_expiry_too_far: /un an/,
-      chat_job_title_too_long: /fonction est trop longue/,
-      unknown_code: /n’a pas pu être enregistré/,
-    };
-    for (const [code, expected] of Object.entries(messages)) {
-      server.use(
-        http.patch(`*${route('chat.updateProfile').path}`, () =>
-          HttpResponse.json({ error: 'refused', code }, { status: 400 }),
-        ),
-      );
-      const { user, dialog } = await openProfile();
-      await user.type(within(dialog).getByLabelText('Texte du statut'), 'x');
-      await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
-      expect((await within(dialog).findByRole('alert')).textContent).toMatch(expected);
-      expect(screen.getByRole('dialog', { name: 'Modifier le profil' })).toBeTruthy();
-      cleanup();
-    }
-  });
-
-  it('counts the characters of the status and of the job title, and reports the server’s limit', async () => {
-    const { user, dialog } = await openProfile();
-    await user.type(within(dialog).getByLabelText('Fonction'), 'Gérant');
-    expect(within(dialog).getByText('6 / 60')).toBeTruthy();
-    await user.click(within(dialog).getByLabelText('Texte du statut'));
-    await user.paste('a'.repeat(101));
-    expect(within(dialog).getByText('101 / 100')).toBeTruthy();
-    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
-    expect((await within(dialog).findByRole('alert')).textContent).toMatch(/statut est trop long/);
-  });
-});
-
 describe('what the chat shows of a profile', () => {
-  it('shows the job title and the status of the other person in the header of a direct message', async () => {
+  it('shows the job title of the other person, not a status, in the header of a direct message', async () => {
     await renderApp(`/chat?c=${DM_CLAIRE}`);
     const title = await screen.findByRole('heading', { level: 1, name: 'Claire Dubois' });
     const head = title.closest('header') as HTMLElement;
-    await waitFor(() => expect(head.textContent).toMatch(/Comptable · 🏖️ En vacances/));
+    await waitFor(() => expect(head.textContent).toMatch(/Comptable/));
+    expect(head.textContent).not.toMatch(/En vacances/);
   });
 
-  it('hides a status whose end is past, keeping the job title', async () => {
+  it('never shows the status that the server still sends, keeping the job title', async () => {
     server.use(
       http.get(`*${route('chat.conversationMembers').path}`, () =>
         HttpResponse.json({
@@ -308,7 +175,7 @@ describe('what the chat shows of a profile', () => {
               role: 'member',
               online: true,
               jobTitle: 'Comptable',
-              customStatus: { text: 'En vacances', emoji: '🏖️', expiresAt: '2020-01-01T00:00:00.000Z' },
+              customStatus: { text: 'En vacances', emoji: '🏖️', expiresAt: null },
             },
           ],
         }),
@@ -320,12 +187,12 @@ describe('what the chat shows of a profile', () => {
     expect(within(aside).queryByText(/En vacances/)).toBeNull();
   });
 
-  it('lists the job title and the status of the members', async () => {
+  it('lists the job title of the members, without a status', async () => {
     await renderApp(`/chat?c=${SUPPORT}`);
     const aside = await screen.findByRole('complementary', { name: 'Détails de la discussion' });
     const claire = (await within(aside).findByText('Claire Dubois')).closest('li') as HTMLElement;
     expect(within(claire).getByText('Comptable')).toBeTruthy();
-    expect(within(claire).getByText('🏖️ En vacances')).toBeTruthy();
+    expect(within(claire).queryByText(/En vacances/)).toBeNull();
     const theo = within(aside).getByText('Théo Rossier').closest('li') as HTMLElement;
     expect(within(theo).getByText('Gérant')).toBeTruthy();
     expect(within(theo).queryByText(/En vacances/)).toBeNull();
@@ -340,19 +207,6 @@ describe('what the chat shows of a profile', () => {
     const card = await screen.findByRole('dialog', { name: 'Théo Rossier' });
     expect(within(card).getByText('Gérant')).toBeTruthy();
     expect(within(card).getByText('En ligne')).toBeTruthy();
-  });
-
-  it('shows the user’s own job title and status in the avatar menu', async () => {
-    const { user, dialog } = await openProfile();
-    await user.type(within(dialog).getByLabelText('Fonction'), 'Gérant');
-    await user.click(within(dialog).getByRole('button', { name: 'Emoji : ☕' }));
-    await user.type(within(dialog).getByLabelText('Texte du statut'), 'Pause');
-    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Modifier le profil' })).toBeNull());
-    await user.click(await screen.findByRole('button', { name: PROFILE }));
-    const menu = await screen.findByRole('dialog', { name: /Profil et réglages/ });
-    await waitFor(() => expect(within(menu).getByText('Gérant')).toBeTruthy());
-    expect(within(menu).getByRole('button', { name: '☕ Pause' })).toBeTruthy();
   });
 });
 

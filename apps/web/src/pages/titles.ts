@@ -14,8 +14,6 @@ export function pageOf(pathname: string): string | null {
       return t.calendar;
     case 'contacts':
       return t.contacts;
-    case 'tasks':
-      return t.tasks;
     case 'help':
       return p.help.title;
     case 'about':

@@ -18,7 +18,6 @@ import {
   ContactsNav,
   OAuthResultNotice,
   ReminderToasts,
-  TasksNav,
 } from '../app/lazy.ts';
 import { SLOW_MS } from '../motion/reduced.ts';
 import { TitleSync } from '../pages/TitleSync.tsx';
@@ -58,11 +57,7 @@ import { Upcoming } from './Upcoming.tsx';
 
 export function appOf(pathname: string): AppId {
   const first = pathname.split('/')[1];
-  return first === 'calendar' ||
-    first === 'contacts' ||
-    first === 'tasks' ||
-    first === 'chat' ||
-    first === 'settings'
+  return first === 'calendar' || first === 'contacts' || first === 'chat' || first === 'settings'
     ? first
     : 'mail';
 }
@@ -207,11 +202,6 @@ export function Shell() {
             >
               {pathname.split('/')[1] === 'help' ? t.help.page : ts.title}
             </NavItem>
-          )}
-          {app === 'tasks' && (
-            <Suspense fallback={null}>
-              <TasksNav />
-            </Suspense>
           )}
           {app === 'chat' && (
             <Suspense fallback={null}>

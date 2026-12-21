@@ -21,7 +21,6 @@ export type CalendarPrefs = {
   timezone: string;
   weekStart: WeekStart;
   defaultCalendarId: string;
-  tasksEnabled: boolean;
   upcomingEnabled: boolean;
   upcomingCalendarId: string;
   /** Minutes before every event (`eventReminderMinutes`), 0 off; the server answers 60 when never set. */
@@ -44,7 +43,6 @@ export function useCalendarPrefs(): CalendarPrefs {
     weekStart: p?.weekStart ?? 'monday',
     workingHours: workingHoursOf(p?.workingHours),
     defaultCalendarId: p?.defaultCalendarId ?? '',
-    tasksEnabled: p?.tasksEnabled === true,
     upcomingEnabled: p?.upcomingEnabled !== false,
     upcomingCalendarId: p?.upcomingCalendarId ?? '',
     eventReminderMinutes: (EVENT_REMINDER_MINUTES as readonly number[]).includes(
@@ -63,7 +61,6 @@ export function useSetCalendarPref() {
     setTimezone: (calendarTimezone: string) => patch.mutate({ calendarTimezone }),
     setUpcoming: (upcomingEnabled: boolean) => patch.mutate({ upcomingEnabled }),
     setUpcomingCalendar: (upcomingCalendarId: string) => patch.mutate({ upcomingCalendarId }),
-    setTasks: (tasksEnabled: boolean) => patch.mutate({ tasksEnabled }),
     setWeekStart: (weekStart: WeekStart) => patch.mutate({ weekStart }),
     setWorkingHours: (workingHours: WorkingHours) => patch.mutate({ workingHours }),
     setEventReminder: (eventReminderMinutes: number) => patch.mutate({ eventReminderMinutes }),

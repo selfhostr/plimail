@@ -25,7 +25,6 @@ describe('g then a letter', () => {
     for (const [keys, path] of [
       ['ga', '/calendar'],
       ['gc', '/contacts'],
-      ['gt', '/tasks'],
       ['gm', '/mail'],
     ] as const) {
       await user.keyboard(keys);
@@ -37,10 +36,10 @@ describe('g then a letter', () => {
 
   it('forgets a lone g, and a g followed by a key that goes nowhere', async () => {
     const user = userEvent.setup();
-    const { router } = await renderApp('/tasks');
+    const { router } = await renderApp('/contacts');
     await user.keyboard('gz');
     await user.keyboard('t');
-    expect(router.state.location.pathname).toBe('/tasks');
+    expect(router.state.location.pathname).toBe('/contacts');
   });
 });
 
@@ -63,20 +62,16 @@ describe('the same keys on every screen', () => {
     expect(await screen.findByRole('searchbox', { name: "Rechercher dans l'agenda" })).toBeTruthy();
   });
 
-  it('c creates: an event in the agenda, a task on the tasks screen', async () => {
+  it('c creates an event in the agenda', async () => {
     const user = userEvent.setup();
     await renderApp('/calendar');
     await user.keyboard('c');
     await screen.findByRole('dialog', { name: 'Nouvel événement' });
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Nouvel événement' })).toBeNull());
-    await user.keyboard('gt');
-    await waitFor(() => expect(document.querySelector('#task-quick-add')).not.toBeNull());
-    await user.keyboard('c');
-    await waitFor(() => expect(document.activeElement?.id).toBe('task-quick-add'));
   });
 
-  it('j and k move through the contacts and the tasks', async () => {
+  it('j and k move through the contacts', async () => {
     const user = userEvent.setup();
     await renderApp('/contacts');
     const rows = await screen.findAllByRole('link', { name: /@/ });
@@ -86,10 +81,6 @@ describe('the same keys on every screen', () => {
     expect(document.activeElement).toBe(rows[1]);
     await user.keyboard('k');
     expect(document.activeElement).toBe(rows[0]);
-    await user.keyboard('gt');
-    const boxes = await screen.findAllByRole('button', { name: /^Terminer : / });
-    await user.keyboard('jj');
-    expect(document.activeElement).toBe(boxes[1]);
   });
 
   it('does nothing while typing in a field', async () => {
@@ -147,7 +138,7 @@ describe('the help window follows the screen', () => {
 describe('g then a digit', () => {
   it('still reaches the account jump: g is not swallowed', async () => {
     const user = userEvent.setup();
-    const { router } = await renderApp('/tasks');
+    const { router } = await renderApp('/contacts');
     await user.keyboard('g1');
     await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/mail\/.+\/INBOX$/));
   });

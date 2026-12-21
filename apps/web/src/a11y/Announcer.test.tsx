@@ -28,7 +28,7 @@ describe('the page announcer', () => {
   });
 
   it('reads the same message out again', async () => {
-    await renderApp('/tasks');
+    await renderApp('/contacts');
     act(() => announce('Lancée'));
     const first = region()?.firstElementChild;
     act(() => announce('Lancée'));

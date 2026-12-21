@@ -34,7 +34,7 @@ function Listener({ seen }: { seen: string[] }) {
 describe('the command palette', () => {
   it('opens on Ctrl+K from anywhere, even in a text field, and Échap closes it', async () => {
     const user = userEvent.setup();
-    await renderApp('/tasks');
+    await renderApp('/contacts');
     await user.keyboard('{Control>}k{/Control}');
     expect(await input()).toBe(document.activeElement);
     await user.keyboard('{Escape}');
@@ -108,7 +108,7 @@ describe('the command palette', () => {
 
   it('searches the mail: a choice to search for it, then the best results', async () => {
     const user = userEvent.setup();
-    const { router } = await renderApp('/tasks');
+    const { router } = await renderApp('/contacts');
     await user.keyboard('{Control>}k{/Control}');
     await user.type(await input(), 'raiffeisen');
     const menu = within(await palette()).getByRole('menu', { name: 'Commandes' });
@@ -121,7 +121,7 @@ describe('the command palette', () => {
 
   it('opens a mail found from the palette', async () => {
     const user = userEvent.setup();
-    const { router } = await renderApp('/tasks');
+    const { router } = await renderApp('/contacts');
     await user.keyboard('{Control>}k{/Control}');
     await user.type(await input(), 'raiffeisen');
     await user.click(await within(await palette()).findByRole('menuitem', { name: /Calendrier de l'Avent/ }));
@@ -132,7 +132,7 @@ describe('the command palette', () => {
   it('says why the mail search failed, without losing the commands', async () => {
     server.use(http.get('*/api/search', () => HttpResponse.json({ error: 'timeout' }, { status: 503 })));
     const user = userEvent.setup();
-    await renderApp('/tasks');
+    await renderApp('/contacts');
     await user.keyboard('{Control>}k{/Control}');
     await user.type(await input(), 'agenda');
     expect((await within(await palette()).findByRole('alert')).textContent).toMatch(/trop de temps/);
@@ -154,8 +154,6 @@ describe('commands', () => {
     expect(ids).toEqual(
       expect.arrayContaining([
         'compose',
-        'newTask',
-        'newList',
         'newEvent',
         'go:unified',
         'go:calendar',

@@ -32,8 +32,6 @@ export const ContactsNav = lazyRouteComponent(
   () => import('../screens/contacts/ContactsNav.tsx'),
   'ContactsNav',
 );
-export const TasksPage = lazyRouteComponent(() => import('../screens/tasks/TasksPage.tsx'), 'TasksPage');
-export const TasksNav = lazyRouteComponent(() => import('../screens/tasks/TasksNav.tsx'), 'TasksNav');
 export const ChatPage = lazyRouteComponent(() => import('../screens/chat/ChatPage.tsx'), 'ChatPage');
 export const ChatNav = lazyRouteComponent(() => import('../screens/chat/ChatNav.tsx'), 'ChatNav');
 export const SettingsPage = lazyRouteComponent(() => import('../settings/SettingsPage.tsx'), 'SettingsPage');
@@ -152,8 +150,6 @@ const all: Lazy[] = [
   CalendarNav,
   ContactsPage,
   ContactsNav,
-  TasksPage,
-  TasksNav,
   ChatPage,
   ChatNav,
   SettingsPage,

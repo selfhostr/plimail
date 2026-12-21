@@ -1,12 +1,12 @@
 // The one listener for the shortcuts that belong to the app and not to a screen (see registry.ts): `?`, `/`,
-// `c`, `g` then a letter, and j / k on the contacts and tasks lists. The mail list and the agenda keep their
+// `c`, `g` then a letter, and j / k on the contacts list. The mail list and the agenda keep their
 // own hooks for their own keys. Nothing here runs while the user types, or when the setting is off.
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { useEffect, useEffectEvent, useRef } from 'react';
 import { emitCommand } from '../palette/bus.ts';
 import { toggleLayer } from '../palette/openState.ts';
 import { typingIn } from '../screens/mail/keyboard.ts';
-import { shortcutsEnabled, tasksEnabled } from './enabled.ts';
+import { shortcutsEnabled } from './enabled.ts';
 import { lookup, type Scope, scopeOf } from './registry.ts';
 
 /** How long `g` waits for its letter. */
@@ -14,13 +14,11 @@ const SEQUENCE_MS = 1200;
 
 const SEARCH_FIELD =
   'main input[type="search"], main [role="searchbox"], main input[placeholder*="echerch" i]';
-const TASK_FIELD = 'task-quick-add';
 
 const GO: Record<string, string> = {
   'go.mail': '/mail',
   'go.calendar': '/calendar',
   'go.contacts': '/contacts',
-  'go.tasks': '/tasks',
   'go.settings': '/settings',
 };
 
@@ -62,12 +60,10 @@ export function GlobalKeys() {
   const run = useEffectEvent((id: string, scope: Scope) => {
     if (id === 'help') return toggleLayer('help');
     if (id === 'search') return focusSearch();
-    if (GO[id])
-      return id === 'go.tasks' && !tasksEnabled() ? undefined : void navigate({ to: GO[id] as never });
+    if (GO[id]) return void navigate({ to: GO[id] as never });
     if (id.endsWith('.next') || id.endsWith('.previous')) return moveFocus(id.endsWith('.next') ? 1 : -1);
     if (id === 'create') {
       if (scope === 'mail') return emitCommand('compose');
-      if (scope === 'tasks') return void document.getElementById(TASK_FIELD)?.focus();
       return void document.querySelector<HTMLElement>('[data-create]')?.click();
     }
   });

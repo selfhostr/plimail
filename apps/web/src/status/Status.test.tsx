@@ -50,7 +50,7 @@ describe('account in error', () => {
       }),
     );
     const user = userEvent.setup();
-    await renderApp('/tasks');
+    await renderApp('/contacts');
     const region = await screen.findByRole('region', { name: 'Comptes en erreur' });
     expect(region.textContent).toContain('selfhostr : Mot de passe refusé');
     expect(screen.getByRole('link', { name: 'Ouvrir les réglages' }).getAttribute('href')).toBe(

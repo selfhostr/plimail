@@ -32,11 +32,4 @@ describe('SyncButton', () => {
       expect(screen.queryByRole('alert')).toBeNull();
     },
   );
-
-  it('is on the tasks and only refetches them', async () => {
-    const user = userEvent.setup();
-    await renderApp('/tasks');
-    await user.click(await button());
-    expect(advancedMock.syncNowButton).toHaveLength(0);
-  });
 });

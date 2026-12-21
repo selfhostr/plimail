@@ -12,7 +12,8 @@ import type { AccountsDeps } from './deps.ts';
 import type { AccountRow } from './store.ts';
 
 /** A Message-ID no other mail can carry: 128 random bits. Without angle brackets. */
-export const newVerificationMessageId = (): string => `plimail-verify-${randomBytes(16).toString('hex')}@verify.invalid`;
+export const newVerificationMessageId = (): string =>
+  `plimail-verify-${randomBytes(16).toString('hex')}@verify.invalid`;
 
 const CODE_LINE = /^Code: (\d{8})\s*$/m;
 
@@ -42,7 +43,10 @@ export async function autoVerify(env: AutoVerifyEnv, input: AutoVerifyInput): Pr
   const { account, address, pendingHash, messageId } = input;
   const { attempts, pollMs, sleep } = env.deps.autoVerify;
   const warn = (reason: string, err?: unknown) =>
-    env.log.warn({ err, accountId: account.id, reason }, 'address auto-verification failed, code stays manual');
+    env.log.warn(
+      { err, accountId: account.id, reason },
+      'address auto-verification failed, code stays manual',
+    );
   if (attempts <= 0) return false;
   if (account.protocol !== 'imap' || account.enabled === false) {
     warn('account not on IMAP or disabled');

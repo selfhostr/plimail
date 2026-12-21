@@ -7,7 +7,6 @@ import { decrypt, encrypt } from '@plimail/core';
 import { SmtpDisabledError } from '@plimail/smtp';
 import type { Context } from 'hono';
 import type { z } from 'zod';
-import { autoVerify, newVerificationMessageId } from '../accounts/autoVerify.ts';
 import {
   CODE_TTL_MS,
   cleanCode,
@@ -22,6 +21,7 @@ import {
   verificationKey,
 } from '../accounts/addressVerification.ts';
 import { discoverAccountSettings } from '../accounts/autodiscover.ts';
+import { autoVerify, newVerificationMessageId } from '../accounts/autoVerify.ts';
 import { classifyAccountError } from '../accounts/errorCodes.ts';
 import { IMAP_PORTS, SMTP_PORTS, validateHost, validatePort } from '../accounts/hosts.ts';
 import type { ProbeResult } from '../accounts/probe.ts';
@@ -51,8 +51,8 @@ import type { AppEnv } from '../env.ts';
 import type { EngineExtras } from '../mail/engine.ts';
 import { protocolRefusal } from '../mail/protocolEngine.ts';
 import type { InputPart, RouteModule } from '../route.ts';
-import { byId } from './helpers.ts';
 import { sanitizeSignatureHtml } from '../signatureHtml.ts';
+import { byId } from './helpers.ts';
 
 const [
   list,
@@ -1307,7 +1307,8 @@ export const registerAccountRoutes: RouteModule = (api) => {
   api.route(
     byId(adminRoutes)['admin.verifyAllAddresses'],
     async (c) => {
-      if (verifyAllRunning) return c.json({ error: 'A run is already going', code: 'verification_run_active' }, 409);
+      if (verifyAllRunning)
+        return c.json({ error: 'A run is already going', code: 'verification_run_active' }, 409);
       try {
         await deps.auth.mailer.verify();
       } catch (err) {

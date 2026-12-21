@@ -5308,6 +5308,90 @@
         }
       }
     },
+    "/api/admin/accounts/verify-addresses": {
+      "post": {
+        "operationId": "admin_verifyAllAddresses",
+        "tags": [
+          "admin"
+        ],
+        "description": "specs/api/admin.md#adminverifyalladdresses",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "started": {
+                      "type": "boolean",
+                      "description": "Always `true`."
+                    },
+                    "accounts": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "started",
+                    "accounts"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ai/settings": {
       "get": {
         "operationId": "ai_getSettings",
@@ -47376,6 +47460,9 @@
             "type": "boolean"
           },
           "tasksEnabled": {
+            "type": "boolean"
+          },
+          "showAppBadge": {
             "type": "boolean"
           },
           "soundsEnabled": {

@@ -65,12 +65,21 @@ async function setup(attempts = 3) {
 describe('address verification read back from the INBOX', () => {
   it('sends the mail under a Message-ID, verifies from the INBOX copy and deletes only that mail', async () => {
     const { call, id, engine, sentMail, code, settle, looks } = await setup();
-    const other = engine.seed(id, 'INBOX', { messageId: 'someone-else@example.net', raw: rawMail('x', '00000000') });
+    const other = engine.seed(id, 'INBOX', {
+      messageId: 'someone-else@example.net',
+      raw: rawMail('x', '00000000'),
+    });
     // Mail with the same code but another Message-ID is not ours either.
-    const lookalike = engine.seed(id, 'INBOX', { messageId: 'plimail-verify-fake@verify.invalid', raw: rawMail('f', '11111111') });
+    const lookalike = engine.seed(id, 'INBOX', {
+      messageId: 'plimail-verify-fake@verify.invalid',
+      raw: rawMail('f', '11111111'),
+    });
     looks.onLook = (n) => {
       if (n === 1) {
-        engine.seed(id, 'INBOX', { messageId: sentMail().messageId as string, raw: rawMail(sentMail().messageId as string, code()) });
+        engine.seed(id, 'INBOX', {
+          messageId: sentMail().messageId as string,
+          raw: rawMail(sentMail().messageId as string, code()),
+        });
       }
     };
     expect((await call('POST', `/api/accounts/${id}/verification`)).status).toBe(200);
@@ -85,7 +94,10 @@ describe('address verification read back from the INBOX', () => {
 
   it('leaves the manual code in place when the mail never shows up, and does not delete anything', async () => {
     const { call, id, engine, code, settle } = await setup();
-    const keep = engine.seed(id, 'INBOX', { messageId: 'someone-else@example.net', raw: rawMail('x', '00000000') });
+    const keep = engine.seed(id, 'INBOX', {
+      messageId: 'someone-else@example.net',
+      raw: rawMail('x', '00000000'),
+    });
     await call('POST', `/api/accounts/${id}/verification`);
     await settle();
     expect((await call('GET', '/api/accounts')).json[0].verified).toBe(false);
@@ -98,7 +110,11 @@ describe('address verification read back from the INBOX', () => {
   it('does not verify, nor delete, a mail carrying another code', async () => {
     const { call, id, engine, sentMail, settle, looks } = await setup();
     looks.onLook = (n) => {
-      if (n === 1) engine.seed(id, 'INBOX', { messageId: sentMail().messageId as string, raw: rawMail('m', '99999999') });
+      if (n === 1)
+        engine.seed(id, 'INBOX', {
+          messageId: sentMail().messageId as string,
+          raw: rawMail('m', '99999999'),
+        });
     };
     await call('POST', `/api/accounts/${id}/verification`);
     await settle();

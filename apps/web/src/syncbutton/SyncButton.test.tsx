@@ -32,5 +32,4 @@ describe('SyncButton', () => {
       expect(screen.queryByRole('alert')).toBeNull();
     },
   );
-
 });

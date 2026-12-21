@@ -57,10 +57,7 @@ import { Upcoming } from './Upcoming.tsx';
 
 export function appOf(pathname: string): AppId {
   const first = pathname.split('/')[1];
-  return first === 'calendar' ||
-    first === 'contacts' ||
-    first === 'chat' ||
-    first === 'settings'
+  return first === 'calendar' || first === 'contacts' || first === 'chat' || first === 'settings'
     ? first
     : 'mail';
 }

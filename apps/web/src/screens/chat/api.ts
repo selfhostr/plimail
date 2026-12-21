@@ -453,12 +453,8 @@ function usePhotoChanged() {
 export function useSaveProfile() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (v: {
-      chat?: { jobTitle?: string | null };
-      displayName?: string | null;
-    }) => {
-      if (v.chat?.jobTitle !== undefined)
-        await api.call(route('chat.updateProfile'), { body: v.chat });
+    mutationFn: async (v: { chat?: { jobTitle?: string | null }; displayName?: string | null }) => {
+      if (v.chat?.jobTitle !== undefined) await api.call(route('chat.updateProfile'), { body: v.chat });
       if (v.displayName !== undefined)
         await api.call(route('auth.updateProfile'), { body: { displayName: v.displayName } });
     },

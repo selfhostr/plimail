@@ -198,7 +198,6 @@ describe('what the chat shows of a profile', () => {
     expect(within(card).getByText('Gérant')).toBeTruthy();
     expect(within(card).getByText('En ligne')).toBeTruthy();
   });
-
 });
 
 describe('who manages a team', () => {

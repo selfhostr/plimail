@@ -55,34 +55,28 @@ export function BottomBar({ app }: { app: AppId }) {
       <NotificationBell />
       <nav aria-label={t.apps} className={s.apps} data-crowded={chatOn ? '' : undefined}>
         {apps.map((a) => (
-            <Fragment key={a.id}>
-              <NavItem
-                variant="app"
-                href={a.href}
-                aria-label={a.label}
-                icon={a.icon}
-                isActive={app === a.id}
-              />
-              {/* Right of the calendar: the assistant is one click away in every app. */}
-              {a.id === 'calendar' ? <AssistantButton /> : null}
-              {a.id === 'mail' && chatOn ? (
-                <span className={s.appWithBadge}>
-                  <NavItem
-                    variant="app"
-                    href="/chat"
-                    aria-label={unread > 0 ? `${tc.app}, ${tc.unreadTotal(unread)}` : tc.app}
-                    icon={<IconChat />}
-                    isActive={app === 'chat'}
-                  />
-                  {unread > 0 && (
-                    <span className={s.appBadge} aria-hidden="true" data-chat-badge>
-                      {unread > 99 ? '99+' : unread}
-                    </span>
-                  )}
-                </span>
-              ) : null}
-            </Fragment>
-          ))}
+          <Fragment key={a.id}>
+            <NavItem variant="app" href={a.href} aria-label={a.label} icon={a.icon} isActive={app === a.id} />
+            {/* Right of the calendar: the assistant is one click away in every app. */}
+            {a.id === 'calendar' ? <AssistantButton /> : null}
+            {a.id === 'mail' && chatOn ? (
+              <span className={s.appWithBadge}>
+                <NavItem
+                  variant="app"
+                  href="/chat"
+                  aria-label={unread > 0 ? `${tc.app}, ${tc.unreadTotal(unread)}` : tc.app}
+                  icon={<IconChat />}
+                  isActive={app === 'chat'}
+                />
+                {unread > 0 && (
+                  <span className={s.appBadge} aria-hidden="true" data-chat-badge>
+                    {unread > 99 ? '99+' : unread}
+                  </span>
+                )}
+              </span>
+            ) : null}
+          </Fragment>
+        ))}
       </nav>
     </div>
   );

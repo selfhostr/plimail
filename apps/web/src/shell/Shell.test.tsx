@@ -520,8 +520,13 @@ describe('routing', () => {
   });
 
   it('maps a path to its app', () => {
-    expect(
-      ['/mail', '/mail/a/b', '/calendar', '/contacts/x', '/settings', '/nope'].map(appOf),
-    ).toEqual(['mail', 'mail', 'calendar', 'contacts', 'settings', 'mail']);
+    expect(['/mail', '/mail/a/b', '/calendar', '/contacts/x', '/settings', '/nope'].map(appOf)).toEqual([
+      'mail',
+      'mail',
+      'calendar',
+      'contacts',
+      'settings',
+      'mail',
+    ]);
   });
 });

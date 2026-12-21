@@ -310,6 +310,23 @@ describe('catch-up', () => {
     expect((await list()).map((i) => i.uid)).toEqual(['small-1']);
   });
 
+  it('counts the size of a body in bytes, not characters', async () => {
+    const acc = await setup();
+    const wide = await seedMail(acc, {
+      ical: invite('REQUEST', 'wide-1'),
+      partId: '2',
+      raw: rawInvite(invite('REQUEST', 'wide-1')),
+    });
+    // 2 000 000 characters, 4 000 000 bytes: over the 2 MB limit only when counted in bytes
+    await kit.pg.db
+      .updateTable('messages')
+      .set({ body_text: 'é'.repeat(1_000_000), body_html: 'é'.repeat(1_000_000) })
+      .where('id', '=', wide.rowId)
+      .execute();
+    expect(await catchUpInvites(deps())).toEqual({ recorded: 0, probed: 0, failed: 0 });
+    expect(kit.deps.engine.calls.filter((c) => c.method === 'fetchRaw')).toHaveLength(0);
+  });
+
   it('leaves a message the engine cannot read for the next run', async () => {
     const acc = await setup();
     const m = await seedMail(acc, { ical: invite('REQUEST') });

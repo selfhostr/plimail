@@ -175,14 +175,16 @@ export async function catchUpInvites(
     const days = opts.days ?? 30;
     const maxProbes = opts.maxProbes ?? 100;
     const maxRawBytes = opts.maxRawBytes ?? 2 * 1024 * 1024;
+    // octet_length, not length: it reads the size from the TOAST pointer, while length() decompresses the whole
+    // body to count its characters (bodies reach several MB with inline images).
     const rows = (await deps.db
       .selectFrom('messages as m')
       .innerJoin('email_accounts as a', 'a.id', 'm.account_id')
       .leftJoin('mail_invites as i', 'i.message_id', 'm.id')
       .select(['m.id', 'm.account_id', 'm.folder', 'm.uid', 'm.message_id', 'm.attachments'])
       .select([
-        sql<number | null>`length(m.body_text)`.as('text_len'),
-        sql<number | null>`length(m.body_html)`.as('html_len'),
+        sql<number | null>`octet_length(m.body_text)`.as('text_len'),
+        sql<number | null>`octet_length(m.body_html)`.as('html_len'),
         FOLDER_UID_VALIDITY.as('uid_validity'),
       ])
       .where('i.message_id', 'is', null)

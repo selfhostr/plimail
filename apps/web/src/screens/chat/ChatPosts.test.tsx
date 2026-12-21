@@ -3,6 +3,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import * as fx from '../../mocks/fixtures.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 const GENERAL = '00000000-0000-4000-8000-000000007102';
@@ -11,7 +12,7 @@ async function makeChannel(name: string): Promise<string> {
   const res = await fetch('/api/chat/teams', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name, memberIds: [], posts: true }),
+    body: JSON.stringify({ name, memberIds: [fx.me.id], posts: true }),
   });
   return ((await res.json()) as { team: { id: string } }).team.id;
 }

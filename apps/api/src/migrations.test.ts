@@ -690,6 +690,8 @@ describe('applying to a database in each state', () => {
       'chat_messages',
       'chat_org_members',
       'chat_orgs',
+      'chat_post_meta',
+      'chat_posts_channels',
       'chat_presence_settings',
       'chat_profile_details',
       'chat_profile_photos',

@@ -222,7 +222,11 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
           {perDay.map(({ day: d, inside }, index) => {
             const live =
               gesture && sameDay(gesture.day, d)
-                ? slotFromGesture(gesture.anchor / scale + from, gesture.current / scale + from, gesture.moved)
+                ? slotFromGesture(
+                    gesture.anchor / scale + from,
+                    gesture.current / scale + from,
+                    gesture.moved,
+                  )
                 : null;
             const shownGhost = live
               ? { start: live.start, end: live.end, label: '' }
@@ -257,7 +261,11 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
                   setGesture(null);
                   create({
                     day: d,
-                    ...slotFromGesture(gesture.anchor / scale + from, gesture.current / scale + from, gesture.moved),
+                    ...slotFromGesture(
+                      gesture.anchor / scale + from,
+                      gesture.current / scale + from,
+                      gesture.moved,
+                    ),
                   });
                 }}
                 onPointerCancel={() => setGesture(null)}
@@ -277,7 +285,10 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
                       <div
                         className={s.off}
                         data-off="after"
-                        style={{ top: px(workingHours.end * 60 - from), height: px(to - workingHours.end * 60) }}
+                        style={{
+                          top: px(workingHours.end * 60 - from),
+                          height: px(to - workingHours.end * 60),
+                        }}
                       />
                     )}
                   </>
@@ -298,7 +309,10 @@ export function TimeGrid({ days, now, zone, events, calendars, ghost, workingHou
                   const o = seg.occurrence;
                   const state = stateOf(o, now, today.day);
                   const top = px(Math.max(seg.start, from) - from);
-                  const height = Math.max(px(Math.min(seg.end, to) - Math.max(seg.start, from)) - 4, MIN_CARD);
+                  const height = Math.max(
+                    px(Math.min(seg.end, to) - Math.max(seg.start, from)) - 4,
+                    MIN_CARD,
+                  );
                   const style: CSSProperties = {
                     ...cardVars(o, byCalendar.get(o.calendarId)),
                     top: top + 2,

@@ -1,6 +1,6 @@
 // The profile menu of the app bar (pages/ProfileMenu.tsx) for a user in an organisation, as the validated mockup:
 // the head has the photo (a pencil on hover opens « Change » and « Remove ») and the name and job title (a click
-// edits them in place); then « Set a custom status » (the editor of ProfileDialog), the status in one line that
+// edits them in place); then the status in one line that
 // unfolds (automatic, online, away, do not disturb, offline, and « do not disturb during my events »), then the
 // pages. The one place the user sets their chat presence, on every page. Loaded apart from the shell (lazy in
 // shell/BottomBar.tsx) so the main bundle does not carry the chat's queries.
@@ -28,10 +28,9 @@ import {
 } from './api.ts';
 import s from './Chat.module.css';
 import { PhotoDialog } from './PhotoDialog.tsx';
-import { ProfileDialog } from './ProfileDialog.tsx';
 import m from './ProfileMenuPanel.module.css';
 import { useChatPush } from './PushBanner.tsx';
-import { activeStatus, graphemes } from './profile.ts';
+import { graphemes } from './profile.ts';
 import { tc } from './strings.ts';
 
 const STATUSES: readonly ChatPresenceStatus[] = ['online', 'away', 'dnd', 'offline'];
@@ -53,27 +52,6 @@ function Pencil({ size = 14 }: { size?: number }) {
     >
       <path d="M12 20h9" />
       <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
-    </svg>
-  );
-}
-
-function IconSmile() {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <circle cx="12" cy="12" r="9" />
-      <path d="M8.5 14a4 4 0 0 0 7 0" />
-      <path d="M9 9.5h.01M15 9.5h.01" />
     </svg>
   );
 }
@@ -100,7 +78,6 @@ function moveFocus(e: KeyboardEvent<HTMLElement>) {
 type Actions = {
   onPhoto: () => void;
   onRemove: () => void;
-  onCustom: () => void;
 };
 
 function Panel({
@@ -145,7 +122,6 @@ function Panel({
 
   // The chat photo is the chat's: on every other page the head wears the initials and offers no photo actions.
   const photo = inChat ? self?.photoUrl || null : null;
-  const custom = activeStatus(self);
   const chosen = settings.data?.status ?? null;
   const effective = self ? statusOfMember(self) : (settings.data?.effective.status ?? 'online');
   const dnd = (me?.calendarDnd ?? settings.data?.calendarDnd) !== false;
@@ -290,19 +266,6 @@ function Panel({
           )}
         </div>
       )}
-      <button
-        type="button"
-        className={cx(m.row, m.custom, custom && m.customSet)}
-        data-nav=""
-        onClick={actions.onCustom}
-      >
-        <IconSmile />
-        <span className={m.grow}>
-          {custom
-            ? `${custom.emoji ? `${custom.emoji} ` : ''}${custom.text}`.trim()
-            : tc.profile.customStatus}
-        </span>
-      </button>
       <div role="menu" aria-label={ps.menu.label} className={m.menu}>
         <button
           type="button"
@@ -457,7 +420,6 @@ export default function ChatProfileMenu({
   const account = useMe().data?.user;
   const push = useChatPush();
   const [photoDialog, setPhotoDialog] = useState(false);
-  const [custom, setCustom] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!me?.org) return <ProfileMenu {...props} />;
 
@@ -484,10 +446,6 @@ export default function ChatProfileMenu({
                 close();
                 removePhoto.mutate(undefined, { onError: () => setError(tc.profile.errors.other) });
               },
-              onCustom: () => {
-                close();
-                setCustom(true);
-              },
             }}
           />
         )}
@@ -496,13 +454,6 @@ export default function ChatProfileMenu({
         <p className={s.selfError} role="alert">
           {error ?? push.error}
         </p>
-      )}
-      {custom && (
-        <ProfileDialog
-          member={self}
-          displayName={account?.displayName ?? null}
-          onClose={() => setCustom(false)}
-        />
       )}
       {photoDialog && (
         <PhotoDialog

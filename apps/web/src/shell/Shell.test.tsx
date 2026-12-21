@@ -334,7 +334,7 @@ describe('upcoming', () => {
 });
 
 describe('bottom bar', () => {
-  it('shows the profile menu and the apps (Contacts is in the profile menu) with the current one marked', async () => {
+  it('shows the profile menu and the apps, Contacts among them, with the current one marked', async () => {
     await renderApp('/mail');
     const profile = await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ });
     expect(profile.textContent).toContain('NNoé');
@@ -342,7 +342,7 @@ describe('bottom bar', () => {
     await waitFor(() =>
       expect(
         within(screen.getByRole('navigation', { name: 'Applications' })).getAllByRole('link'),
-      ).toHaveLength(4),
+      ).toHaveLength(5),
     );
     // The mock's unread counters add up to 8 (`unreadTotal` of chat.me), said in the icon's name.
     await screen.findByRole('link', { name: 'Discussions, 8 messages non lus' });
@@ -351,8 +351,19 @@ describe('bottom bar', () => {
       ['Courrier', 'page'],
       ['Discussions, 8 messages non lus', null],
       ['Agenda', null],
+      ['Contacts', null],
       ['Tâches', null],
     ]);
+  });
+
+  it('opens the contacts from their icon in the bar, which is then the current one', async () => {
+    const user = userEvent.setup();
+    noChat();
+    const { router } = await renderApp('/mail');
+    const nav = await screen.findByRole('navigation', { name: 'Applications' });
+    await user.click(within(nav).getByRole('link', { name: 'Contacts' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/contacts'));
+    expect(within(nav).getByRole('link', { name: 'Contacts' }).getAttribute('aria-current')).toBe('page');
   });
 
   it('puts the unread total of the chat on the Discussions icon as a badge', async () => {

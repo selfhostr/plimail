@@ -212,16 +212,6 @@
   color: var(--c-ink-2);
 }
 
-.custom {
-  margin-bottom: var(--space-2);
-  border: 1px solid var(--c-line-strong);
-  color: var(--c-ink-3);
-}
-
-.customSet {
-  color: var(--c-ink);
-}
-
 .grow {
   flex: 1;
   min-width: 0;

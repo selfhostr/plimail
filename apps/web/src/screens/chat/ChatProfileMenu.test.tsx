@@ -1,5 +1,5 @@
 // The profile menu of the app bar as the validated mockup: the head (photo with its pencil, name and job title
-// edited in place), the custom status, the status in one line that unfolds, then the pages.
+// edited in place), the status in one line that unfolds, then the pages.
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -124,11 +124,9 @@ describe('the profile menu', () => {
     expect(writes).toEqual([]);
   });
 
-  it('opens the custom status editor, and closes the menu behind it', async () => {
-    const { user, dialog } = await open();
-    await user.click(within(dialog).getByRole('button', { name: 'Définir un statut personnalisé' }));
-    expect(await screen.findByRole('dialog', { name: 'Modifier le profil' })).toBeTruthy();
-    expect(screen.queryByRole('dialog', { name: /Profil et réglages/ })).toBeNull();
+  it('offers no custom status', async () => {
+    const { dialog } = await open();
+    expect(within(dialog).queryByRole('button', { name: /statut personnalisé/ })).toBeNull();
   });
 
   it('moves between the entries with the arrows', async () => {

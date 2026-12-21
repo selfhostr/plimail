@@ -49,6 +49,31 @@ describe('agenda, week view', () => {
     expect(now.style.top).toBe('380px');
   });
 
+  it('stretches the hours to the height the screen gives the grid', async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.tagName === 'SECTION' ? 1200 : 0;
+    });
+    try {
+      await renderApp(week);
+      // 08:00 to 18:00 over 1200 px: two pixels a minute, so 14:20 is 760 px down.
+      await waitFor(() =>
+        expect(screen.getByRole('img', { name: 'Maintenant, 14:20' }).style.top).toBe('760px'),
+      );
+    } finally {
+      height.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('draws no current time on another week', async () => {
     await renderApp('/calendar?week=2026-12-07');
     expect(screen.queryByRole('img', { name: /Maintenant/ })).toBeNull();

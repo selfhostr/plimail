@@ -685,11 +685,10 @@ describe('reply and forward', () => {
     expect((within(pane).getByRole('textbox', { name: 'Objet' }) as HTMLInputElement).value).toBe(
       'Re: shadow run G3',
     );
-    // The original is folded under the text, and opens as text.
+    // The original is folded under the text, and opens as the reading pane shows it, images included.
     await userEvent.click(within(pane).getByRole('button', { name: "Afficher le message d'origine" }));
-    expect(within(pane).getByRole('region', { name: "Message d'origine" }).textContent).toContain(
-      "> J'ai relu la PR du shadow run, deux remarques.",
-    );
+    const original = within(pane).getByRole('region', { name: "Message d'origine" });
+    expect(original.querySelector('iframe')?.getAttribute('src')).toContain(encodeURIComponent(message.id));
     await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
     await waitFor(() => expect(composeState.sends).toHaveLength(1));
     const sent = composeState.sends[0] as Sent;

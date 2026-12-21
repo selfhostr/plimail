@@ -111,6 +111,12 @@ function usePreferences() {
 }
 
 /** The original's files a forward carries, as chips: not the inline images of the quote. */
+/** The one mail a reply or a forward quotes; none for a forwarded conversation, which quotes several. */
+const singleOriginal = (d: ComposeDraft): string | undefined => {
+  const files = d.reply?.forwardedAttachments ?? [];
+  const id = d.reply?.handled?.messageId;
+  return id && files.every((f) => f.messageId === id) ? id : undefined;
+};
 const forwardedFiles = (d: ComposeDraft) => (d.reply?.forwardedAttachments ?? []).filter((f) => !f.contentId);
 
 export function ComposePane({ session }: { session: ComposeSession }) {
@@ -1094,7 +1100,11 @@ export function ComposeForm(props: {
                 onToggle={(off) => update({ signature: off ? 'off' : 'auto' })}
               />
             ) : null}
-            <QuoteFold text={draft.reply?.quotedBody} />
+            <QuoteFold
+              text={draft.reply?.quotedBody}
+              messageId={singleOriginal(draft)}
+              kind={draft.reply?.handled?.kind === 'forward' ? 'forward' : 'reply'}
+            />
             <Attachments
               files={draft.attachments}
               uploads={uploads}

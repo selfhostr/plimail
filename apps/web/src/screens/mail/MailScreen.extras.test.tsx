@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { accounts, id } from '../../mocks/fixtures.ts';
 import * as mail from '../../mocks/mailFixtures.ts';
 import { server } from '../../mocks/server.ts';
+import { notificationsHandlers, resetNotificationsMocks } from '../../mocks/settings/notifications.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { resetFaviconCache } from './Favicon.tsx';
 import { flushHeld } from './undo.ts';
@@ -435,15 +436,19 @@ describe('folders', () => {
     expect(await within(nav()).findByRole('link', { name: 'Archives' })).toBeTruthy();
   });
 
-  it('turns an account\'s notifications off and on from its menu', async () => {
+  it("turns an account's notifications off and on from its menu", async () => {
+    resetNotificationsMocks();
+    server.use(...notificationsHandlers);
     await renderApp('/mail');
     const user = userEvent.setup();
     await user.click(await within(nav()).findByRole('button', { name: 'Actions du compte Perso' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Couper les notifications' }));
-    expect(await within(nav()).findByRole('img', { name: 'Notifications coupées' })).toBeTruthy();
+    expect(await within(nav()).findByRole('button', { name: /Perso.*Notifications coupées/ })).toBeTruthy();
     await user.click(await within(nav()).findByRole('button', { name: 'Actions du compte Perso' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Réactiver les notifications' }));
-    await waitFor(() => expect(within(nav()).queryByRole('img', { name: 'Notifications coupées' })).toBeNull());
+    await waitFor(() =>
+      expect(within(nav()).queryByRole('button', { name: /Notifications coupées/ })).toBeNull(),
+    );
   });
 
   it('creates a folder at the top of an account from its menu', async () => {

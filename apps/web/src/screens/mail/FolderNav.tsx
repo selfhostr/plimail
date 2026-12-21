@@ -524,7 +524,10 @@ export function AccountRow({
   const a = t.folderActions;
   const setMuted = async (next: boolean) => {
     try {
-      await api.call(route('accounts.update'), { params: { id: accountId }, body: { notifications_muted: next } });
+      await api.call(route('accounts.update'), {
+        params: { id: accountId },
+        body: { notifications_muted: next },
+      });
       notify(next ? a.done.notifyOff(accountName) : a.done.notifyOn(accountName), 'info');
     } catch {
       notify(a.errors.notify);

@@ -1,7 +1,7 @@
-import { usePatchPreferences, usePreferencesQuery } from '../settings/prefs.ts';
 import { Toggle } from '../settings/Controls.tsx';
 import { ErrorText, Group, Row } from '../settings/kit/Kit.tsx';
 import { k } from '../settings/kit/strings.ts';
+import { usePatchPreferences, usePreferencesQuery } from '../settings/prefs.ts';
 import { p } from './strings.ts';
 
 /** Réglages › Notifications: the unread count on the app icon (installed app), `showAppBadge`. */

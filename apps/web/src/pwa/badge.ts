@@ -23,10 +23,15 @@ export function useUnreadBadge(): void {
   useEffect(() => {
     if (shown === undefined && total === undefined) return;
     const off = shown === false;
-    if (off || total !== undefined) applyBadge(off ? 0 : (total ?? 0), navigator as unknown as BadgeNavigator);
+    if (off || total !== undefined)
+      applyBadge(off ? 0 : (total ?? 0), navigator as unknown as BadgeNavigator);
     if (typeof caches === 'undefined') return;
     void readPrefs()
-      .then((p) => (!!p.noBadge === off ? undefined : writePrefs({ hideContent: p.hideContent, ...(off ? { noBadge: true } : {}) })))
+      .then((p) =>
+        !!p.noBadge === off
+          ? undefined
+          : writePrefs({ hideContent: p.hideContent, ...(off ? { noBadge: true } : {}) }),
+      )
       .catch(() => undefined);
   }, [total, shown]);
 }

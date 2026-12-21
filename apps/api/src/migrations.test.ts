@@ -367,6 +367,39 @@ describe('idx_messages_inbox_category_counts (0020)', () => {
   });
 });
 
+describe('0085_drop_unused_message_indexes', () => {
+  let t: TestDb;
+  afterEach(() => t.close());
+  const indexes = async () =>
+    (
+      await t.pool.query("SELECT indexname FROM pg_indexes WHERE tablename = 'messages' ORDER BY indexname")
+    ).rows.map((r) => r.indexname as string);
+
+  it('removes the unused indexes, keeps the ones the reads use, and a restart changes nothing', async () => {
+    t = await createTestDb();
+    const after = await indexes();
+    for (const gone of [
+      'idx_messages_body',
+      'idx_messages_search_vector',
+      'idx_messages_read',
+    ])
+      expect(after).not.toContain(gone);
+    for (const kept of [
+      'idx_messages_list',
+      'idx_messages_list_unread',
+      'idx_messages_thread_page',
+      'idx_messages_thread_key_lookup',
+      'idx_messages_account_message_id_lower',
+      'idx_messages_category',
+      'idx_messages_thread_count',
+      'idx_messages_inbox_category_counts',
+    ])
+      expect(after).toContain(kept);
+    await applyMigrations(t.db);
+    expect(await indexes()).toEqual(after);
+  });
+});
+
 describe('0060_device_token_rotation', () => {
   let t: TestDb;
   afterEach(() => t.close());
@@ -585,7 +618,8 @@ describe('MIGRATIONS', () => {
     // are the audit 5 data fixes (items 21 and 29), approved on 2026-12-06: a DELETE of wrong bindings and the
     // token hash column of calendar_public_links, both idempotent and run under the migrations' lock_timeout.
     // 0066 adds a nullable column to push_devices, a table of this backend (0054) that the old one never had.
-    for (const m of MIGRATIONS.filter((x) => !/^(000[34]|0063|0064|0066)_/.test(x.name))) {
+    // 0085 drops three indexes of `messages` that nothing in this backend reads (the only DROPs, by name).
+    for (const m of MIGRATIONS.filter((x) => !/^(000[34]|0063|0064|0066|0085)_/.test(x.name))) {
       for (const s of m.statements) expect(isAllowedStatement(s), s).toBe(true);
     }
   });

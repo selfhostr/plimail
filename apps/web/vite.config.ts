@@ -45,7 +45,14 @@ const webVersion =
     .version ?? 'dev';
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), babel({ presets: [reactCompilerPreset()] }), themeInit, renderBodyFont(), pwaFiles(), precompress()],
+  plugins: [
+    react(),
+    babel({ presets: [reactCompilerPreset()] }),
+    themeInit,
+    renderBodyFont(),
+    pwaFiles(),
+    precompress(),
+  ],
   // `--mode mock` serves the API from MSW fixtures; its service worker must never ship in a real build.
   publicDir: mode === 'mock' ? 'mock-public' : false,
   define: {

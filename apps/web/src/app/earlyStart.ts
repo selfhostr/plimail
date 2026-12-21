@@ -4,7 +4,7 @@
 // queries are the screens' own (same keys), so nothing is asked twice.
 // Only for a browser that has been signed in: a visitor on the sign-in page costs the server nothing.
 import type { QueryClient } from '@tanstack/react-query';
-import { knownUser } from '../offline/offline.ts';
+import { isOffline, knownUser } from '../offline/offline.ts';
 import { labelsQuery } from '../screens/mail/labels/labels.ts';
 import { listOptions } from '../screens/mail/queries.ts';
 import { accountsQuery, meQuery, preferencesQuery, unreadCountsQuery } from './api.ts';
@@ -21,7 +21,8 @@ export function startEarlyQueries(
   qc: QueryClient,
   where: Pick<Location, 'pathname' | 'search'> = location,
 ): void {
-  if (!knownUser()) return;
+  // Offline the calls would only fail, after their retries: the stored copy (`prepareOffline`) is what the app shows.
+  if (!knownUser() || isOffline()) return;
   void qc.prefetchQuery(meQuery());
   void qc.prefetchQuery(accountsQuery());
   void qc.prefetchQuery(unreadCountsQuery());

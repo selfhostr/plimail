@@ -2656,23 +2656,23 @@
 }
 
 .mdHeading[data-level="1"] {
-  font-size: 1.35em;
+  font-size: var(--fs-xl);
 }
 
 .mdHeading[data-level="2"] {
-  font-size: 1.2em;
+  font-size: var(--fs-xl);
 }
 
 .mdHeading[data-level="3"] {
-  font-size: 1.1em;
+  font-size: var(--fs-lg);
 }
 
 .mdCode {
-  padding: 1px 5px;
+  padding: 0 var(--space-2);
   border-radius: var(--radius-item);
   background: var(--c-selected);
   font-family: var(--font-code);
-  font-size: 0.9em;
+  font-size: var(--fs-sm);
 }
 
 .mdPre {
@@ -2681,7 +2681,7 @@
   border-radius: var(--radius-control);
   background: var(--c-surface);
   font-family: var(--font-code);
-  font-size: 0.9em;
+  font-size: var(--fs-sm);
   white-space: pre;
 }
 

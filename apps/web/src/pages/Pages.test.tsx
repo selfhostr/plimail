@@ -90,12 +90,12 @@ describe('pages', () => {
 });
 
 describe('profile menu', () => {
-  it('lists Réglages, Contacts and Se déconnecter, no account switching, with an icon each, and nothing that lives in Réglages', async () => {
+  it('lists Réglages and Se déconnecter, no account switching, with an icon each, and nothing that lives in Réglages', async () => {
     noChat();
     await renderApp('/mail');
     await userEvent.click(await screen.findByRole('button', { name: /Profil et réglages/ }));
     const items = await screen.findAllByRole('menuitem');
-    expect(items.map((i) => i.textContent)).toEqual(['Réglages', 'Contacts', 'Se déconnecter']);
+    expect(items.map((i) => i.textContent)).toEqual(['Réglages', 'Se déconnecter']);
     for (const i of items) expect(i.querySelector('svg')).toBeTruthy();
   });
   it('marks « Se déconnecter » as the one destructive entry, with the shared menu item', async () => {

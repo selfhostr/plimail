@@ -64,10 +64,10 @@ describe('settings data: export', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(/Pas encore disponible/);
   });
 
-  it('exports the calendar, the contacts and the tasks lists', async () => {
+  it('exports the calendar and the contacts', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/data');
-    for (const label of ['Agenda (.ics)', 'Contacts (.vcf)', 'Tâches (.ics)']) {
+    for (const label of ['Agenda (.ics)', 'Contacts (.vcf)']) {
       await openItem(user, 'Exporter', label);
       const button = await screen.findByRole('button', { name: `Télécharger : ${label}` });
       await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false));
@@ -75,7 +75,7 @@ describe('settings data: export', () => {
       await user.click(await screen.findByRole('button', { name: 'Fermer' }));
     }
     await waitFor(() =>
-      expect(dataMock.downloads.map((x) => x.split(':')[0])).toEqual(['ics', 'vcf', 'tasks']),
+      expect(dataMock.downloads.map((x) => x.split(':')[0])).toEqual(['ics', 'vcf']),
     );
   });
 

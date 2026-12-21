@@ -474,15 +474,6 @@ describe('bottom bar', () => {
     expect(screen.getAllByRole('button', { name: /Profil et réglages/ })).toHaveLength(1);
   });
 
-  it('opens the contacts from the profile menu, which then shows as the current place', async () => {
-    const user = userEvent.setup();
-    noChat();
-    const { router } = await renderApp('/mail');
-    await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Contacts' }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/contacts'));
-  });
-
   it('opens the settings page from the profile', async () => {
     const user = userEvent.setup();
     noChat();

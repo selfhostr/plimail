@@ -15,6 +15,7 @@ import {
 } from 'kysely';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestApp, createTestDeps, jsonOf, loginCookie } from '../testing.ts';
+import { registerAccountRoutes } from './accounts.ts';
 import { registerAdminBackupRoutes } from './adminBackup.ts';
 import { BACKUP_MAIL_REFUSED, inviteEmailError, registerAdminSettingsRoutes } from './adminSettings.ts';
 import { registerAdminUserRoutes } from './adminUsers.ts';
@@ -44,7 +45,7 @@ describe('adminRoutes', () => {
     const deps = createTestDeps();
     deps.users.add(USER, false);
     const { app } = createTestApp(deps, {
-      routes: [registerAdminUserRoutes, registerAdminSettingsRoutes, registerAdminBackupRoutes],
+      routes: [registerAdminUserRoutes, registerAdminSettingsRoutes, registerAdminBackupRoutes, registerAccountRoutes],
     });
     const cookie = await loginCookie(deps, { userId: USER });
     for (const route of adminRoutes) {

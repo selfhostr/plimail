@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createLogger } from '@plimail/core';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SearchSession } from '../ai/search.ts';
 import { searchMessages } from '../mail/search.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
@@ -432,5 +432,40 @@ describe.skipIf(!modelDir || !existsSync(`${modelDir}/tokenizer.json`))('real mo
     expect(await find(w, 'when does my plane leave', s)).toContain('Flight confirmation');
     expect(await find(w, 'recipe for chocolate cake', s)).toEqual([]);
     await s.stop();
+  }, 120_000);
+});
+
+// The runtime and the model weigh some 700 MB together; they run in a worker thread so that ending it gives the
+// memory back (a WebAssembly memory never shrinks, and the tokenizer's vocabulary stayed in the heap).
+describe.skipIf(!modelDir || !existsSync(`${modelDir}/tokenizer.json`))('real model memory', () => {
+  const mb = () => process.memoryUsage().rss / 1048576;
+  // these tests use no database: the afterEach above must not close the previous test's one again
+  beforeEach(() => {
+    t = undefined as unknown as TestDb;
+  });
+
+  it('gives its memory back when the model is released, and starts again for the next text', async () => {
+    const embedder = new OnnxEmbedder(semanticConfig({ PLIMAIL_SEMANTIC_MODEL_DIR: modelDir }));
+    const before = mb();
+    const [v] = await embedder.embed(['quote for the kitchen'], 'query');
+    const loaded = mb();
+    expect(loaded - before).toBeGreaterThan(200);
+    await embedder.close();
+    await new Promise((r) => setTimeout(r, 500));
+    expect(loaded - mb()).toBeGreaterThan(200);
+    const [again] = await embedder.embed(['quote for the kitchen'], 'query');
+    expect(scoreVector(again!, encodeVector(v!))).toBeGreaterThan(0.99);
+    await embedder.close();
+  }, 120_000);
+
+  it('starts a new worker for the next text when the first one died', async () => {
+    const embedder = new OnnxEmbedder(semanticConfig({ PLIMAIL_SEMANTIC_MODEL_DIR: modelDir }));
+    await embedder.embed(['one'], 'query');
+    const dying = embedder.embed(['a longer text '.repeat(40)], 'passage');
+    await (embedder as unknown as { worker: { terminate(): Promise<number> } }).worker.terminate();
+    await expect(dying).rejects.toThrow();
+    const [v] = await embedder.embed(['two'], 'query');
+    expect(v).toHaveLength(384);
+    await embedder.close();
   }, 120_000);
 });

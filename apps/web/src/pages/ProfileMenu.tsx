@@ -1,7 +1,7 @@
-// The profile at the foot of the left column opens a small menu: Réglages, Contacts, Aide, then Se déconnecter.
+// The profile at the foot of the left column opens a small menu: Réglages, then Se déconnecter.
 // About and What's new live in Réglages > Système.
 
-import { IconContacts, IconSettings } from '@plimail/ui';
+import { IconSettings } from '@plimail/ui';
 import { useNavigate } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import {
@@ -105,16 +105,12 @@ export function ProfileMenu({
           className={p.menu}
           onAction={(key) => {
             if (key === 'logout') void signOut();
-            else if (key === 'settings' || key === 'contacts') go(`/${key}`);
+            else if (key === 'settings') go(`/${key}`);
           }}
         >
           <MenuItem id="settings" className={p.item}>
             <IconSettings />
             {ps.menu.settings}
-          </MenuItem>
-          <MenuItem id="contacts" className={p.item}>
-            <IconContacts />
-            {ps.menu.contacts}
           </MenuItem>
           <Separator className={p.separator} />
           <MenuSection aria-label={ps.menu.account}>

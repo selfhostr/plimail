@@ -2,7 +2,6 @@ import { route } from '@plimail/client';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, useCalendars } from '../../app/api.ts';
-import { useTaskLists } from '../../screens/tasks/api.ts';
 import { useAddressBooks } from '../kit/addressBooks.ts';
 import { ErrorText, Row, Status, TextButton } from '../kit/Kit.tsx';
 import { DownloadError, downloadFile, saveBlob } from './download.ts';
@@ -115,22 +114,6 @@ export function ContactsExport() {
       disabled={id === ''}
       controls={<Select label={d.book} value={id} onChange={setBook} options={options} />}
       job={() => downloadFile(downloadPaths.vcf(id), undefined, 'contacts.vcf')}
-    />
-  );
-}
-
-export function TasksExport() {
-  const [list, setList] = useState('');
-  const lists = useTaskLists();
-  const options = (lists.data?.lists ?? []).map((l) => ({ value: l.id, label: l.name }));
-  const id = pick(list, options);
-  return (
-    <ExportRow
-      label={d.tasksExport}
-      what={d.tasksExport}
-      disabled={id === ''}
-      controls={<Select label={d.list} value={id} onChange={setList} options={options} />}
-      job={() => downloadFile(downloadPaths.tasks(id), undefined, 'taches.ics')}
     />
   );
 }

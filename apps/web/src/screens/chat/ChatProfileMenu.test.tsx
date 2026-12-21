@@ -59,7 +59,7 @@ describe('the profile menu', () => {
     expect(within(dialog).getByRole('button', { name: 'Modifier la photo' })).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: /Modifier le nom et la fonction/ })).toBeTruthy();
     const menu = within(dialog).getByRole('menu');
-    for (const name of ['Réglages', 'Contacts', 'Se déconnecter'])
+    for (const name of ['Réglages', 'Se déconnecter'])
       expect(within(menu).getByRole('menuitem', { name })).toBeTruthy();
     // The rest of the menu is text: one avatar only, in the head.
     expect(dialog.querySelectorAll('[class*="_avatar_"]')).toHaveLength(1);

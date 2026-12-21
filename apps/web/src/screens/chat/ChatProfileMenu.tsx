@@ -6,7 +6,7 @@
 // shell/BottomBar.tsx) so the main bundle does not carry the chat's queries.
 import { ApiError } from '@plimail/client';
 import { CHAT_JOB_TITLE_MAX } from '@plimail/contract';
-import { cx, IconChevronDown, IconContacts, IconSettings } from '@plimail/ui';
+import { cx, IconChevronDown, IconSettings } from '@plimail/ui';
 import { useNavigate } from '@tanstack/react-router';
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useMe } from '../../app/api.ts';
@@ -353,10 +353,6 @@ function Panel({
         <button type="button" role="menuitem" className={m.row} data-nav="" onClick={() => go('/settings')}>
           <IconSettings />
           {ps.menu.settings}
-        </button>
-        <button type="button" role="menuitem" className={m.row} data-nav="" onClick={() => go('/contacts')}>
-          <IconContacts />
-          {ps.menu.contacts}
         </button>
         {push.canEnable && (
           <button

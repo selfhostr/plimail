@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { kit, MenuButton, Panel, Row } from '../kit/Kit.tsx';
 import { DeleteAccount } from './Accounts.tsx';
-import { CalendarExport, ContactsExport, MailExport, SettingsExport, TasksExport } from './Export.tsx';
+import { CalendarExport, ContactsExport, MailExport, SettingsExport } from './Export.tsx';
 import { FullExport } from './FullExport.tsx';
 import { ImportIcs, ImportVcf } from './ImportDav.tsx';
 import { ImportMail } from './ImportMail.tsx';
@@ -12,7 +12,6 @@ const exports = {
   mail: { label: d.mailExport, Body: MailExport },
   calendar: { label: d.calendarExport, Body: CalendarExport },
   contacts: { label: d.contactsExport, Body: ContactsExport },
-  tasks: { label: d.tasksExport, Body: TasksExport },
   settings: { label: d.settingsExport, Body: SettingsExport },
 };
 const imports = {

@@ -138,7 +138,11 @@ export async function bodyIndexCandidates(
     .where('is_deleted', '=', false)
     .where(NO_BODY)
     .where(NOT_DRAFT_TRASH_JUNK)
-    .where(sql<boolean>`NOT EXISTS (SELECT 1 FROM body_index_skips s WHERE s.message_id = messages.id)`);
+    // NOT IN over the account's own skips: the planner hashes that short list once. NOT EXISTS was probed once per
+    // message of the account (message_id is the primary key, so no NULL can change the answer).
+    .where(
+      sql<boolean>`messages.id NOT IN (SELECT s.message_id FROM body_index_skips s WHERE s.account_id = ${accountId})`,
+    );
   if (tried.size > 0) q = q.where('id', 'not in', [...tried]);
   const rows = await q
     .orderBy('date', (ob) => ob.desc().nullsLast())

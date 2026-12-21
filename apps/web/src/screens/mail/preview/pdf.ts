@@ -18,8 +18,12 @@ export async function openPdf(bytes: Uint8Array): Promise<PdfHandle> {
     useWorkerFetch: false,
     isOffscreenCanvasSupported: false,
   });
-  const doc = await task.promise;
-  return { doc, destroy: () => void task.destroy() };
+  // A file pdf.js cannot read leaves its worker (a thread and a few MB of heap) running for good unless the task is destroyed.
+  const doc = await task.promise.catch((err: unknown) => {
+    void task.destroy().catch(() => {});
+    throw err;
+  });
+  return { doc, destroy: () => void task.destroy().catch(() => {}) };
 }
 
 /** Draws a page at `scale` CSS pixels per PDF point, sharp on dense screens. */

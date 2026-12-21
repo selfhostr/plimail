@@ -378,11 +378,7 @@ describe('0085_drop_unused_message_indexes', () => {
   it('removes the unused indexes, keeps the ones the reads use, and a restart changes nothing', async () => {
     t = await createTestDb();
     const after = await indexes();
-    for (const gone of [
-      'idx_messages_body',
-      'idx_messages_search_vector',
-      'idx_messages_read',
-    ])
+    for (const gone of ['idx_messages_body', 'idx_messages_search_vector', 'idx_messages_read'])
       expect(after).not.toContain(gone);
     for (const kept of [
       'idx_messages_list',

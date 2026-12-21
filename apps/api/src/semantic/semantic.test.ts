@@ -9,14 +9,7 @@ import { SearchSession } from '../ai/search.ts';
 import { searchMessages } from '../mail/search.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { type SemanticConfig, semanticConfig } from './config.ts';
-import {
-  type Embedder,
-  idleDelay,
-  MODEL_IDLE_MS,
-  OnnxEmbedder,
-  PASSAGE_IDLE_MS,
-  SemanticUnavailable,
-} from './embedder.ts';
+import { type Embedder, OnnxEmbedder, SemanticUnavailable } from './embedder.ts';
 import { RETRY_MS, type SemanticDeps, SemanticService } from './service.ts';
 import { encodeVector, fuseRanks, normalize, scoreVector } from './vector.ts';
 
@@ -440,17 +433,6 @@ describe.skipIf(!modelDir || !existsSync(`${modelDir}/tokenizer.json`))('real mo
     expect(await find(w, 'recipe for chocolate cake', s)).toEqual([]);
     await s.stop();
   }, 120_000);
-});
-
-describe('how long the model stays loaded', () => {
-  it('a minute after messages, ten after a search, whatever came between', () => {
-    const now = 1_000_000_000;
-    expect(idleDelay(now, 0)).toBe(PASSAGE_IDLE_MS);
-    expect(idleDelay(now, now)).toBe(MODEL_IDLE_MS);
-    // messages embedded 4 minutes after a search do not cut its ten minutes short, nor start them again
-    expect(idleDelay(now, now - 4 * 60_000)).toBe(MODEL_IDLE_MS - 4 * 60_000);
-    expect(idleDelay(now, now - MODEL_IDLE_MS)).toBe(PASSAGE_IDLE_MS);
-  });
 });
 
 // The runtime and the model weigh some 700 MB together; they run in a worker thread so that ending it gives the

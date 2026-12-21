@@ -517,15 +517,35 @@ export function AccountRow({
   children: ReactNode;
 }) {
   const actions = useFolderActions(accountId);
+  const qc = useQueryClient();
+  const muted = useAccounts().data?.find((x) => x.id === accountId)?.notifications_muted === true;
   const [opening, setOpening] = useState(0);
   const [creating, setCreating] = useState(false);
   const a = t.folderActions;
+  const setMuted = async (next: boolean) => {
+    try {
+      await api.call(route('accounts.update'), {
+        params: { id: accountId },
+        body: { notifications_muted: next },
+      });
+      notify(next ? a.done.notifyOff(accountName) : a.done.notifyOn(accountName), 'info');
+    } catch {
+      notify(a.errors.notify);
+    }
+    void qc.invalidateQueries({ queryKey: ['accounts.list'] });
+  };
   return (
     <>
       <ActionsMenu
         label={a.accountMenu(accountName)}
-        items={[{ id: 'create', text: a.newFolder, icon: 'newFolder' }]}
-        onAction={() => {
+        items={[
+          { id: 'create', text: a.newFolder, icon: 'newFolder' },
+          muted
+            ? { id: 'notify', text: a.notifyOn, icon: 'notifyOn' }
+            : { id: 'notify', text: a.notifyOff, icon: 'notifyOff' },
+        ]}
+        onAction={(id) => {
+          if (id === 'notify') return void setMuted(!muted);
           setOpening((n) => n + 1);
           setCreating(true);
         }}

@@ -13,7 +13,9 @@ export type FolderIconName =
   | 'empty'
   | 'delete'
   | 'hide'
-  | 'show';
+  | 'show'
+  | 'notifyOff'
+  | 'notifyOn';
 
 const FOLDER = 'M3 7.5V18a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V9a1 1 0 0 0-1-1h-8L10 5.5H4a1 1 0 0 0-1 1z';
 const STAR = 'm12 4 2.4 5 5.4.7-4 3.7 1 5.4-4.8-2.7-4.8 2.7 1-5.4-4-3.7 5.4-.7z';
@@ -36,6 +38,13 @@ const paths: Record<FolderIconName, ReactNode> = {
   delete: <path d="M5 7h14M10 4h4M7 7l1 12a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1l1-12M10.5 11v5M13.5 11v5" />,
   hide: (
     <path d="M3 12s3.5-6 9-6c1.6 0 3 .5 4.2 1.2M21 12s-3.5 6-9 6c-1.6 0-3-.5-4.2-1.2M10 10a3 3 0 0 0 4 4M4 4l16 16" />
+  ),
+  notifyOn: <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0" />,
+  notifyOff: (
+    <>
+      <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0" />
+      <path d="M4 4l16 16" />
+    </>
   ),
   show: (
     <>

@@ -210,6 +210,9 @@ export const part2: Pick<
   folderActions: {
     menu: (folder: string) => `Actions for folder ${folder}`,
     accountMenu: (account: string) => `Actions for account ${account}`,
+    notifyOff: 'Turn off notifications',
+    mutedMark: 'Notifications off',
+    notifyOn: 'Turn on notifications',
     newFolder: 'New folder…',
     newFolderTitle: (account: string) => `New folder in ${account}`,
     newSubfolder: 'New subfolder…',
@@ -254,6 +257,8 @@ export const part2: Pick<
       `${n === null ? 'All messages' : n > 1 ? `All ${n} messages` : n === 1 ? 'The message' : 'All messages'} in this folder will be erased from the server, with no way back.`,
     emptyConfirm: 'Empty',
     done: {
+      notifyOff: (name: string) => `Notifications off for ${name}.`,
+      notifyOn: (name: string) => `Notifications on for ${name}.`,
       moved: (name: string, where: string) => `“${name}” moved to ${where}.`,
       movedRoot: (name: string) => `“${name}” moved to the root.`,
       created: (name: string) => `Folder “${name}” created.`,
@@ -261,6 +266,7 @@ export const part2: Pick<
       emptying: (name: string) => `“${name}” is being emptied.`,
     },
     errors: {
+      notify: 'The setting could not be changed.',
       create: 'The folder could not be created.',
       rename: 'The folder could not be renamed.',
       delete: 'The folder could not be deleted.',

@@ -216,6 +216,9 @@ export const part2: Pick<
   folderActions: {
     menu: (folder: string) => `Aktionen für Ordner ${folder}`,
     accountMenu: (account: string) => `Aktionen für Konto ${account}`,
+    notifyOff: 'Benachrichtigungen aus',
+    mutedMark: 'Benachrichtigungen aus',
+    notifyOn: 'Benachrichtigungen ein',
     newFolder: 'Neuer Ordner…',
     newFolderTitle: (account: string) => `Neuer Ordner in ${account}`,
     newSubfolder: 'Neuer Unterordner…',
@@ -263,6 +266,8 @@ export const part2: Pick<
         : `${n === null || n === 0 ? 'Alle Nachrichten' : `Alle ${n} Nachrichten`} in diesem Ordner werden vom Server gelöscht, unwiderruflich.`,
     emptyConfirm: 'Leeren',
     done: {
+      notifyOff: (name: string) => `Benachrichtigungen für ${name} aus.`,
+      notifyOn: (name: string) => `Benachrichtigungen für ${name} ein.`,
       moved: (name: string, where: string) => `„${name}“ nach ${where} verschoben.`,
       movedRoot: (name: string) => `„${name}“ in die Wurzel verschoben.`,
       created: (name: string) => `Ordner „${name}“ erstellt.`,
@@ -270,6 +275,7 @@ export const part2: Pick<
       emptying: (name: string) => `„${name}“ wird geleert.`,
     },
     errors: {
+      notify: 'Die Einstellung konnte nicht geändert werden.',
       create: 'Der Ordner konnte nicht erstellt werden.',
       rename: 'Der Ordner konnte nicht umbenannt werden.',
       delete: 'Der Ordner konnte nicht gelöscht werden.',

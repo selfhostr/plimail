@@ -2,6 +2,7 @@ import { route } from '@plimail/client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../app/api.ts';
+import { AppBadge } from '../../pwa/AppBadge.tsx';
 import { HideContent } from '../../pwa/HideContent.tsx';
 import { ErrorText, Grid, Group, Note, PrimaryButton, Row, Status, TextButton } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
@@ -91,6 +92,7 @@ export function NotificationsSection() {
       <BrowserPush />
       <SoundGroup />
       <HideContent />
+      <AppBadge />
       <PerAccount />
       <Vips />
       <QuietHoursGroup />

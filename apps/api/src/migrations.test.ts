@@ -1453,3 +1453,33 @@ describe('0083_chat_voice_notes', () => {
     expect((await q('SELECT count(*)::int AS n FROM chat_voice_notes')).rows[0]?.n).toBe(0);
   });
 });
+
+describe('0084_chat_posts', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('adds the posts flag, a title and a parent that goes with its post', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const org = (await q("INSERT INTO chat_orgs (name) VALUES ('A') RETURNING id")).rows[0]?.id;
+    const team = (
+      await q("INSERT INTO chat_conversations (org_id, kind, name) VALUES ($1, 'team', 't') RETURNING id", [
+        org,
+      ])
+    ).rows[0];
+    expect((await q('SELECT posts FROM chat_conversations')).rows[0]?.posts).toBe(false);
+    const msg = (title: string | null, parent: unknown) =>
+      q(
+        `INSERT INTO chat_messages (org_id, conversation_id, author_name, body, title, parent_id)
+         VALUES ($1, $2, 'x', 'b', $3, $4) RETURNING id`,
+        [org, team?.id, title, parent],
+      );
+    await expect(msg('', null)).rejects.toThrow();
+    const post = (await msg('Hello', null)).rows[0]?.id;
+    await msg(null, post);
+    await applyMigrations(t.db);
+    expect((await q('SELECT count(*)::int AS n FROM chat_messages')).rows[0]?.n).toBe(2);
+    await q('DELETE FROM chat_messages WHERE id = $1', [post]);
+    expect((await q('SELECT count(*)::int AS n FROM chat_messages')).rows[0]?.n).toBe(0);
+  });
+});

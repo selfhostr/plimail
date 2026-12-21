@@ -1164,6 +1164,22 @@ const APP_MIGRATIONS: Migration[] = [
       'CREATE INDEX IF NOT EXISTS chat_voice_notes_conversation_idx ON chat_voice_notes (org_id, conversation_id)',
     ],
   },
+  {
+    // specs/api/chat.md#posts-channels: a team can be a posts channel (`chat_conversations.posts`). A post is a
+    // message with a `title` and no parent; a reply is a message whose `parent_id` is that post. Columns only
+    // (nullable or defaulted): the old backend and the mobile apps still read every row, a post and its replies
+    // showing as ordinary messages. Replies go with their post (ON DELETE CASCADE).
+    name: '0084_chat_posts',
+    statements: [
+      `ALTER TABLE chat_conversations
+         ADD COLUMN IF NOT EXISTS posts BOOLEAN NOT NULL DEFAULT false`,
+      `ALTER TABLE chat_messages
+         ADD COLUMN IF NOT EXISTS title TEXT CHECK (length(title) BETWEEN 1 AND 200),
+         ADD COLUMN IF NOT EXISTS parent_id UUID REFERENCES chat_messages(id) ON DELETE CASCADE`,
+      `CREATE INDEX IF NOT EXISTS chat_messages_parent_idx ON chat_messages (parent_id, seq)
+         WHERE parent_id IS NOT NULL`,
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

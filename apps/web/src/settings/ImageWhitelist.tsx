@@ -1,7 +1,8 @@
 import { IconClose } from '@plimail/ui';
+import { useState } from 'react';
 import { t } from '../strings.ts';
-import s from './ImageWhitelist.module.css';
-import { ErrorText, IconButton, Row } from './kit/Kit.tsx';
+import { ErrorText, IconButton, Panel, Row, TextButton } from './kit/Kit.tsx';
+import { k } from './kit/strings.ts';
 import { type Prefs, usePatchPreferences, usePreferencesQuery } from './prefs.ts';
 
 type Whitelist = NonNullable<Prefs['imageWhitelist']>;
@@ -19,8 +20,9 @@ function clean(list: string[] | undefined, domain: boolean): string[] {
   return [...seen];
 }
 
-/** The senders and domains whose images always show (`imageWhitelist`), each one removable. */
+/** The senders and domains whose images always show (`imageWhitelist`): a button opens the list, each entry removable. */
 export function ImageWhitelist() {
+  const [open, setOpen] = useState(false);
   const prefs = usePreferencesQuery();
   const patch = usePatchPreferences();
   const stored = prefs.data?.imageWhitelist;
@@ -36,24 +38,33 @@ export function ImageWhitelist() {
     next[kind] = (next[kind] ?? []).filter((v) => v !== value);
     patch.mutate({ imageWhitelist: next });
   };
-  if (entries.length === 0 && !patch.isError) return null;
-  // One row per entry, in the card of « Lecture » next to « Images distantes », which they belong to.
   return (
-    <section aria-label={t.images.trusted} className={s.entries}>
-      {entries.map((e) => (
-        <Row
-          key={`${e.kind}:${e.value}`}
-          label={e.value}
-          hint={e.kind === 'domains' ? t.images.trustedDomain : t.images.trustedAddress}
+    <>
+      <Row label={t.images.trusted} info={t.images.trustedInfo}>
+        <TextButton
+          aria-label={`${t.images.trusted} (${entries.length})`}
+          isDisabled={entries.length === 0}
+          onPress={() => setOpen(true)}
         >
-          <IconButton
-            aria-label={t.images.remove(e.value)}
-            icon={<IconClose size="sm" />}
-            onPress={() => remove(e.kind, e.value)}
-          />
-        </Row>
-      ))}
-      {patch.isError ? <ErrorText>{t.images.removeError}</ErrorText> : null}
-    </section>
+          {k.foldShow(entries.length)}
+        </TextButton>
+      </Row>
+      <Panel open={open && entries.length > 0} title={t.images.trusted} onClose={() => setOpen(false)}>
+        {entries.map((e) => (
+          <Row
+            key={`${e.kind}:${e.value}`}
+            label={e.value}
+            hint={e.kind === 'domains' ? t.images.trustedDomain : t.images.trustedAddress}
+          >
+            <IconButton
+              aria-label={t.images.remove(e.value)}
+              icon={<IconClose size="sm" />}
+              onPress={() => remove(e.kind, e.value)}
+            />
+          </Row>
+        ))}
+        {patch.isError ? <ErrorText>{t.images.removeError}</ErrorText> : null}
+      </Panel>
+    </>
   );
 }

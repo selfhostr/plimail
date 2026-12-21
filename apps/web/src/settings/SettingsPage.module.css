@@ -238,12 +238,6 @@
   font-weight: var(--fw-semibold);
 }
 
-.partSub {
-  margin: 0 0 var(--space-6);
-  color: var(--c-ink-2);
-  font-size: var(--fs-md);
-}
-
 .back {
   display: inline-flex;
   align-items: center;

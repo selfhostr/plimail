@@ -16,7 +16,6 @@ import {
   Group,
   List,
   Loading,
-  Note,
   PrimaryButton,
   Row,
   RowMenu,
@@ -159,7 +158,7 @@ function Calendars() {
           <List label={c.listLabel(g.name)}>
             {accountSwitch(g.items) && (
               <li>
-                <Row label={c.accountReminders(g.name)} hint={c.accountRemindersHint}>
+                <Row label={c.accountReminders(g.name)} info={c.accountRemindersHint}>
                   <Toggle
                     aria-label={c.accountReminders(g.name)}
                     checked={accountSwitch(g.items)?.on ?? true}
@@ -186,14 +185,9 @@ function Calendars() {
                     (cal.accountReminders === false ? (
                       <Status tone="muted">{c.accountRemindersOff}</Status>
                     ) : (
-                      <>
-                        <Status tone={cal.reminders ? 'ok' : 'muted'}>{c.reminders}</Status>
-                        <Toggle
-                          aria-label={c.remindersOf(cal.name)}
-                          checked={cal.reminders}
-                          onChange={(reminders) => update.mutate({ id: cal.id, patch: { reminders } })}
-                        />
-                      </>
+                      <Status tone={cal.reminders ? 'ok' : 'muted'}>
+                        {cal.reminders ? c.remindersOn : c.remindersOff}
+                      </Status>
                     ))}
                   {cal.ignored ? (
                     <Status tone="muted">{c.ignored}</Status>
@@ -210,6 +204,16 @@ function Calendars() {
                       ...(cal.ignored
                         ? []
                         : [{ id: 'edit', label: c.rename, onAction: () => setEditing(cal) }]),
+                      ...(cal.ignored || cal.reminders === undefined || cal.accountReminders === false
+                        ? []
+                        : [
+                            {
+                              id: 'reminders',
+                              label: cal.reminders ? c.turnRemindersOff : c.turnRemindersOn,
+                              onAction: () =>
+                                update.mutate({ id: cal.id, patch: { reminders: !cal.reminders } }),
+                            },
+                          ]),
                       {
                         id: 'ignore',
                         label: cal.ignored ? c.unignore : c.ignore,
@@ -352,7 +356,7 @@ function Reminders() {
           />
         )}
       </ControlRow>
-      <Row label={c.desktop} info={c.desktopHint}>
+      <Row label={c.desktop} info={desktop === 'denied' ? c.desktopDeniedHelp : c.desktopHint}>
         <Status tone={desktop === 'granted' ? 'ok' : desktop === 'denied' ? 'warn' : 'muted'}>
           {c.desktopStates[desktop]}
         </Status>
@@ -369,7 +373,6 @@ function Reminders() {
           </PrimaryButton>
         )}
       </Row>
-      {desktop === 'denied' && <Note>{c.desktopDeniedHelp}</Note>}
       {save.error && <ErrorText>{k.saveError}</ErrorText>}
     </Group>
   );

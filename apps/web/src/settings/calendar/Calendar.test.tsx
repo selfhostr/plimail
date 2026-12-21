@@ -15,6 +15,15 @@ beforeEach(() => {
   resetPreferences();
 });
 
+/** The (i) tips open on hover: hover them one by one until the text shows. */
+async function tipShows(user: ReturnType<typeof userEvent.setup>, text: RegExp) {
+  for (const b of screen.getAllByRole('button', { name: 'Plus d’informations' })) {
+    await user.hover(b);
+    if (screen.queryByText(text)) return true;
+  }
+  return false;
+}
+
 describe('settings calendar', () => {
   it('lists the calendars grouped by account, with the read only mark', async () => {
     await renderApp('/settings/calendar');
@@ -38,23 +47,19 @@ describe('settings calendar', () => {
     );
   });
 
-  it('switches the reminders of one calendar off and on', async () => {
+  it('switches the reminders of one calendar off and on, from its menu', async () => {
     const user = userEvent.setup();
     await renderApp('/settings/calendar');
-    const sw = await screen.findByRole('switch', { name: 'Rappels de Travail' });
-    expect(sw).toHaveProperty('checked', true);
-    await user.click(sw);
+    await user.click(await screen.findByRole('button', { name: "Plus d'actions : Travail" }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Couper les rappels' }));
     await waitFor(() =>
       expect(calendarMock.patches).toEqual([{ id: expect.any(String), patch: { reminders: false } }]),
     );
-    await waitFor(() =>
-      expect(screen.getByRole('switch', { name: 'Rappels de Travail' })).toHaveProperty('checked', false),
-    );
     // The other calendars are not touched, and the visibility switch is a separate one.
-    expect(screen.getByRole('switch', { name: 'Rappels de Perso' })).toHaveProperty('checked', true);
-    expect(screen.getByRole('switch', { name: 'Afficher Travail' })).toHaveProperty('checked', true);
-    await user.click(screen.getByRole('switch', { name: 'Rappels de Travail' }));
+    await user.click(await screen.findByRole('button', { name: "Plus d'actions : Travail" }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Activer les rappels' }));
     await waitFor(() => expect(calendarMock.patches[1]?.patch).toEqual({ reminders: true }));
+    expect(screen.getByRole('switch', { name: 'Afficher Travail' })).toHaveProperty('checked', true);
   });
 
   it('switches the reminders of a whole account, and shows its calendars as off', async () => {
@@ -64,12 +69,11 @@ describe('settings calendar', () => {
     await waitFor(() =>
       expect(calendarMock.accountPatches).toEqual([{ id: expect.any(String), reminders: false }]),
     );
-    await waitFor(() => expect(screen.queryByRole('switch', { name: 'Rappels de Travail' })).toBeNull());
-    expect(screen.getAllByText('Rappels coupés pour ce compte')).toHaveLength(2);
-    // The other account keeps its own switches.
-    expect(screen.getByRole('switch', { name: 'Rappels de Famille' })).toHaveProperty('checked', true);
+    await waitFor(() => expect(screen.getAllByText('Rappels coupés pour ce compte')).toHaveLength(2));
+    // The other account keeps its own reminders.
+    expect(screen.getAllByText('Rappels activés').length).toBeGreaterThan(0);
     await user.click(screen.getByRole('switch', { name: 'Rappels du compte Radicale' }));
-    expect(await screen.findByRole('switch', { name: 'Rappels de Travail' })).toHaveProperty('checked', true);
+    await waitFor(() => expect(screen.queryAllByText('Rappels coupés pour ce compte')).toHaveLength(0));
   });
 
   it('has no reminders switch on a calendar that is not from a CalDAV account', async () => {
@@ -226,7 +230,7 @@ describe('settings calendar', () => {
       expect(await screen.findByText('Pas encore autorisées')).toBeTruthy();
       await user.click(screen.getByRole('button', { name: 'Autoriser' }));
       expect(await screen.findByText('Bloquées par le navigateur')).toBeTruthy();
-      expect(screen.getByText(/autorisez-les dans les réglages du site/)).toBeTruthy();
+      expect(await tipShows(user, /autorisez-les dans les réglages du site/)).toBe(true);
       expect(screen.queryByRole('button', { name: 'Autoriser' })).toBeNull();
     } finally {
       setNotifyEnv(browserNotifyEnv);

@@ -339,6 +339,7 @@ export const part2: Pick<
     allowed: (what: string) => `I contenuti di ${what} verranno sempre mostrati.`,
     allowError: 'Impossibile aggiungere il mittente ai mittenti attendibili.',
     trusted: 'Mittenti attendibili',
+    trustedInfo: "Mittenti e domini le cui immagini remote vengono sempre mostrate.",
     trustedAddress: 'Mittente attendibile',
     trustedDomain: 'Dominio attendibile',
     remove: (what: string) => `Rimuovi ${what}`,

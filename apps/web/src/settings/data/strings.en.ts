@@ -5,6 +5,7 @@ export const d: Shape<typeof fr> = {
   unavailable: 'Not available on this server yet.',
   networkError: 'The server isn’t responding. Try again in a moment.',
   exportTitle: 'Export',
+  dataTitle: 'Your data',
   download: 'Download',
   downloading: 'Preparing…',
   downloadFailed: (what: string) => `Couldn’t export ${what}.`,
@@ -72,18 +73,6 @@ export const d: Shape<typeof fr> = {
   notIcs: "This file isn't an iCalendar (.ics) calendar.",
   notVcf: "This file isn't a vCard (.vcf).",
   tooBig: 'This file is over 25 MB. Split it or use an mbox import.',
-  removeTitle: 'Remove a mail account',
-  removeHint:
-    'This removes the account from Plimail, not from the server: your mailbox and messages stay with your provider.',
-  removeListLabel: 'Accounts to remove',
-  removeEmpty: 'No mail accounts yet.',
-  remove: 'Remove from Plimail',
-  removeLabel: (name: string) => `Remove from Plimail: ${name}`,
-  removeConfirmTitle: (name: string) => `Remove ${name} from Plimail?`,
-  removeConfirmBody: (name: string, email: string) =>
-    `${name} (${email}) disappears from Plimail along with its synced folders. Nothing is deleted at your provider: your messages stay on its IMAP server and you can add the account again whenever you like.`,
-  removeConfirm: 'Remove the account',
-  removeError: "The account couldn't be removed. Try again in a moment.",
   deleteTitle: 'Delete my Plimail account',
   deleteHint:
     'This erases your Plimail account and everything in it: settings, rules, signatures, mail cache, synced calendars and contacts. Your mailboxes at your provider are not touched.',

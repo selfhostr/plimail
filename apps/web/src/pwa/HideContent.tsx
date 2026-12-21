@@ -8,8 +8,8 @@ import { p } from './strings.ts';
 export function HideContent() {
   const { prefs, update, error } = useNotifyPrefs();
   return (
-    <Group title={p.contentTitle} hint={p.contentHint}>
-      <Row label={p.hideContentRow} hint={p.hideContentHint}>
+    <Group title={p.contentTitle}>
+      <Row label={p.hideContentRow} info={p.hideContentHint}>
         <Toggle
           aria-label={p.hideContentRow}
           checked={prefs.hideContent}

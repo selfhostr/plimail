@@ -36,7 +36,9 @@ function SyncButton({ accountId, name }: { accountId: string; name: string }) {
       </TextButton>
       {message &&
         (message.tone === 'ok' ? (
-          <Status tone="ok">{message.text}</Status>
+          <Status tone="ok" text>
+            {message.text}
+          </Status>
         ) : (
           <ErrorText>{message.text}</ErrorText>
         ))}

@@ -1,7 +1,7 @@
 import { composeStyleOf, FONT_SIZES, FONT_STACKS, TEXT_COLORS } from '../screens/compose/defaults.ts';
 import { t } from '../strings.ts';
 import { Row, Select, Toggle } from './Controls.tsx';
-import { Row as KitRow, kit } from './kit/Kit.tsx';
+import { Group, Row as KitRow } from './kit/Kit.tsx';
 import { usePatchPreferences, usePreferencesQuery } from './prefs.ts';
 
 /** The options of a select with `''` for the default, plus the stored value when the list does not know it. */
@@ -14,7 +14,7 @@ function withStored(
     : [...base, { value: stored, label: stored }];
 }
 
-/** Courrier > Rédaction: what every new message, reply and forward starts with. */
+/** Courrier > Lecture et rédaction, the writing group: what every new message, reply and forward starts with. */
 export function ComposePart() {
   const prefs = usePreferencesQuery().data;
   const patch = usePatchPreferences();
@@ -27,7 +27,7 @@ export function ComposePart() {
     ...(color ? { color } : {}),
   });
   return (
-    <div className={kit.card}>
+    <Group title={t.parts.compose}>
       <Row label={t.general.composeFont} info={t.general.composeFontInfo}>
         {(aria) => (
           <Select<string>
@@ -91,6 +91,6 @@ export function ComposePart() {
           />
         )}
       </Row>
-    </div>
+    </Group>
   );
 }

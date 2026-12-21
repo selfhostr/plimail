@@ -9,6 +9,10 @@ export const c: Shape<typeof fr> = {
   subscriptionFailed: (error: string) =>
     `Iscrizione in sola lettura. Ultimo aggiornamento non riuscito: ${error}`,
   reminders: 'Promemoria',
+  remindersOn: 'Promemoria attivi',
+  remindersOff: 'Promemoria disattivati',
+  turnRemindersOn: 'Attiva i promemoria',
+  turnRemindersOff: 'Disattiva i promemoria',
   remindersOf: (name: string) => `Promemoria di ${name}`,
   accountReminders: (account: string) => `Promemoria dell'account ${account}`,
   accountRemindersHint: 'Disattiva o riattiva i promemoria di tutti i calendari di questo account.',

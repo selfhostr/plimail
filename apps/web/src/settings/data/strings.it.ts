@@ -5,6 +5,7 @@ export const d: Shape<typeof fr> = {
   unavailable: 'Non ancora disponibile su questo server.',
   networkError: 'Il server non risponde. Riprova tra un attimo.',
   exportTitle: 'Esporta',
+  dataTitle: 'I tuoi dati',
   download: 'Scarica',
   downloading: 'Preparazione…',
   downloadFailed: (what: string) => `Impossibile esportare ${what}.`,
@@ -73,18 +74,6 @@ export const d: Shape<typeof fr> = {
   notIcs: 'Questo file non è un calendario iCalendar (.ics).',
   notVcf: 'Questo file non è una vCard (.vcf).',
   tooBig: 'Questo file supera i 25 MB. Dividilo o usa un’importazione mbox.',
-  removeTitle: 'Rimuovi un account di posta',
-  removeHint:
-    'Questo rimuove l’account da Plimail, non dal server: la tua casella e i tuoi messaggi restano presso il tuo provider.',
-  removeListLabel: 'Account da rimuovere',
-  removeEmpty: 'Ancora nessun account di posta.',
-  remove: 'Rimuovi da Plimail',
-  removeLabel: (name: string) => `Rimuovi da Plimail: ${name}`,
-  removeConfirmTitle: (name: string) => `Rimuovere ${name} da Plimail?`,
-  removeConfirmBody: (name: string, email: string) =>
-    `${name} (${email}) scompare da Plimail insieme alle sue cartelle sincronizzate. Presso il tuo provider non viene eliminato nulla: i tuoi messaggi restano sul suo server IMAP e puoi aggiungere di nuovo l’account quando vuoi.`,
-  removeConfirm: 'Rimuovi l’account',
-  removeError: 'Impossibile rimuovere l’account. Riprova tra un attimo.',
   deleteTitle: 'Elimina il mio account Plimail',
   deleteHint:
     'Questo cancella il tuo account Plimail e tutto ciò che contiene: impostazioni, regole, firme, cache della posta, calendari e contatti sincronizzati. Le tue caselle presso il tuo provider non vengono toccate.',

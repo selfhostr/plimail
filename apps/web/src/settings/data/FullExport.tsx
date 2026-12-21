@@ -2,7 +2,7 @@ import { route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../../app/api.ts';
-import { ErrorText, Group, Row, Status, TextButton } from '../kit/Kit.tsx';
+import { ErrorText, Row, Status, TextButton } from '../kit/Kit.tsx';
 import { downloadFile } from './download.ts';
 import { Controls, Progress, whyFailed } from './parts.tsx';
 import { downloadPaths } from './routes.ts';
@@ -68,8 +68,8 @@ export function FullExport() {
   };
 
   return (
-    <Group title={d.allTitle} hint={d.allHint} wide>
-      <Row label={d.allTitle}>
+    <>
+      <Row label={d.allTitle} info={d.allHint}>
         <Controls>
           {(!jobId || gone) && (
             <TextButton isDisabled={start.isPending} onPress={() => start.mutate()}>
@@ -81,7 +81,11 @@ export function FullExport() {
               {d.allQueued}
             </Status>
           )}
-          {j?.status === 'running' && <Status tone="busy">{d.allRunning(j.progress)}</Status>}
+          {j?.status === 'running' && (
+            <Status tone="busy" text>
+              {d.allRunning(j.progress)}
+            </Status>
+          )}
           {j?.status === 'ready' && (
             <Status tone="ok" live>
               {d.allReady(size(j.size))}
@@ -115,6 +119,6 @@ export function FullExport() {
       {start.isError && <ErrorText>{whyFailed(start.error)}</ErrorText>}
       {downloadError && <ErrorText>{downloadError}</ErrorText>}
       {gone && <ErrorText>{d.allFailed('')}</ErrorText>}
-    </Group>
+    </>
   );
 }

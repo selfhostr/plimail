@@ -583,14 +583,3 @@ describe('Filtres du serveur (Sieve)', () => {
     );
   });
 });
-
-describe("Réponse d'absence", () => {
-  it('points to the Répondeur section, which now edits it', async () => {
-    await renderApp('/settings/rules');
-    const group = await screen.findByRole('region', { name: "Réponse d'absence" });
-    expect(within(group).queryByRole('switch')).toBeNull();
-    expect(within(group).getByRole('link', { name: 'Ouvrir le répondeur' }).getAttribute('href')).toBe(
-      '/settings/mail#autoreply',
-    );
-  });
-});

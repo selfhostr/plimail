@@ -8,6 +8,10 @@ export const c = defineStrings('settings.calendar.strings.c', {
   subscriptionFailed: (error: string) =>
     `Abonnement en lecture seule. Dernière mise à jour échouée : ${error}`,
   reminders: 'Rappels',
+  remindersOn: 'Rappels activés',
+  remindersOff: 'Rappels coupés',
+  turnRemindersOn: 'Activer les rappels',
+  turnRemindersOff: 'Couper les rappels',
   remindersOf: (name: string) => `Rappels de ${name}`,
   accountReminders: (account: string) => `Rappels du compte ${account}`,
   accountRemindersHint: 'Coupe ou rétablit les rappels de tous les agendas de ce compte.',

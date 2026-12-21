@@ -681,6 +681,7 @@ export const t = defineStrings('shell', {
     allowed: (what: string) => `Le contenu de ${what} s'affichera toujours.`,
     allowError: "L'expéditeur n'a pas pu être ajouté aux expéditeurs de confiance.",
     trusted: 'Expéditeurs de confiance',
+    trustedInfo: "Expéditeurs et domaines dont les images distantes s’affichent toujours.",
     trustedAddress: 'Expéditeur de confiance',
     trustedDomain: 'Domaine de confiance',
     remove: (what: string) => `Retirer ${what}`,
@@ -1070,7 +1071,7 @@ export const t = defineStrings('shell', {
   },
   /** The pages a tab stacks, under their own titles. */
   parts: {
-    behaviour: 'Comportement',
+    behaviour: 'Lecture et rédaction',
     compose: 'Rédaction',
     shortcuts: 'Raccourcis clavier',
     accounts: 'Comptes',

@@ -3,6 +3,7 @@ export const d = defineStrings('settings.data.strings.d', {
   unavailable: 'Pas encore disponible sur ce serveur.',
   networkError: 'Le serveur ne répond pas. Réessayez dans un instant.',
   exportTitle: 'Exporter',
+  dataTitle: 'Vos données',
   download: 'Télécharger',
   downloading: 'Préparation…',
   downloadFailed: (what: string) => `Export de ${what} impossible.`,
@@ -69,18 +70,6 @@ export const d = defineStrings('settings.data.strings.d', {
   notIcs: "Ce fichier n'est pas un agenda iCalendar (.ics).",
   notVcf: "Ce fichier n'est pas une vCard (.vcf).",
   tooBig: 'Ce fichier dépasse 25 Mo. Découpez-le ou utilisez un import mbox.',
-  removeTitle: 'Retirer un compte mail',
-  removeHint:
-    'Cela retire le compte de Plimail, pas du serveur : votre boîte et vos mails restent chez votre fournisseur.',
-  removeListLabel: 'Comptes à retirer',
-  removeEmpty: "Aucun compte mail pour l'instant.",
-  remove: 'Retirer de Plimail',
-  removeLabel: (name: string) => `Retirer de Plimail : ${name}`,
-  removeConfirmTitle: (name: string) => `Retirer ${name} de Plimail ?`,
-  removeConfirmBody: (name: string, email: string) =>
-    `${name} (${email}) disparaît de Plimail avec ses dossiers synchronisés. Rien n'est supprimé chez votre fournisseur : vos mails restent sur son serveur IMAP et vous pourrez réajouter le compte quand vous voulez.`,
-  removeConfirm: 'Retirer le compte',
-  removeError: "Le compte n'a pas pu être retiré. Réessayez dans un instant.",
   deleteTitle: 'Supprimer mon compte Plimail',
   deleteHint:
     'Cela efface votre compte Plimail et tout ce qu’il contient : réglages, règles, signatures, cache de courrier, agendas et contacts synchronisés. Vos boîtes mail chez votre fournisseur ne sont pas touchées.',

@@ -5,6 +5,7 @@ export const d: Shape<typeof fr> = {
   unavailable: 'Auf diesem Server noch nicht verfügbar.',
   networkError: 'Der Server antwortet nicht. Versuchen Sie es gleich noch einmal.',
   exportTitle: 'Exportieren',
+  dataTitle: 'Ihre Daten',
   download: 'Herunterladen',
   downloading: 'Wird vorbereitet…',
   downloadFailed: (what: string) => `${what} konnte nicht exportiert werden.`,
@@ -73,18 +74,6 @@ export const d: Shape<typeof fr> = {
   notIcs: 'Diese Datei ist kein iCalendar-Kalender (.ics).',
   notVcf: 'Diese Datei ist keine vCard (.vcf).',
   tooBig: 'Diese Datei ist grösser als 25 MB. Teilen Sie sie auf oder nutzen Sie einen mbox-Import.',
-  removeTitle: 'E-Mail-Konto entfernen',
-  removeHint:
-    'Dadurch wird das Konto aus Plimail entfernt, nicht vom Server: Ihr Postfach und Ihre Nachrichten bleiben bei Ihrem Anbieter.',
-  removeListLabel: 'Zu entfernende Konten',
-  removeEmpty: 'Noch keine E-Mail-Konten.',
-  remove: 'Aus Plimail entfernen',
-  removeLabel: (name: string) => `Aus Plimail entfernen: ${name}`,
-  removeConfirmTitle: (name: string) => `${name} aus Plimail entfernen?`,
-  removeConfirmBody: (name: string, email: string) =>
-    `${name} (${email}) verschwindet samt seinen synchronisierten Ordnern aus Plimail. Bei Ihrem Anbieter wird nichts gelöscht: Ihre Nachrichten bleiben auf dessen IMAP-Server und Sie können das Konto jederzeit wieder hinzufügen.`,
-  removeConfirm: 'Konto entfernen',
-  removeError: 'Das Konto konnte nicht entfernt werden. Versuchen Sie es gleich noch einmal.',
   deleteTitle: 'Mein Plimail-Konto löschen',
   deleteHint:
     'Dadurch werden Ihr Plimail-Konto und alles darin gelöscht: Einstellungen, Regeln, Signaturen, E-Mail-Cache, synchronisierte Kalender und Kontakte. Ihre Postfächer bei Ihrem Anbieter bleiben unberührt.',

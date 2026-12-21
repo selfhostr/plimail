@@ -5,7 +5,6 @@ import { LoadError } from '../status/StateViews.tsx';
 import { t } from '../strings.ts';
 import type { Density, TextSize } from './appearance.ts';
 import { Row, Segmented, Select, Toggle } from './Controls.tsx';
-import { ImageWhitelist } from './ImageWhitelist.tsx';
 import { ErrorText, Grid, Group } from './kit/Kit.tsx';
 import {
   type ImagesMode,
@@ -174,7 +173,6 @@ const groups: Record<GroupId, (h: ReturnType<typeof useGeneral>) => ReactNode> =
           />
         )}
       </Row>
-      <ImageWhitelist />
       <Row label={t.general.receipt}>
         {(aria) => (
           <Select<ReceiptMode>

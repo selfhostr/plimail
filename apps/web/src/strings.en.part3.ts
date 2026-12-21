@@ -96,7 +96,7 @@ export const part3: Pick<
   },
   /** The pages a tab stacks, under their own titles. */
   parts: {
-    behaviour: 'Behavior',
+    behaviour: 'Reading and writing',
     compose: 'Composing',
     shortcuts: 'Keyboard shortcuts',
     accounts: 'Accounts',

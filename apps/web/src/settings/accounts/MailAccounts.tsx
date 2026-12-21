@@ -114,7 +114,7 @@ export function MailAccounts() {
                     <>
                       {acc.email_address} · {server}
                       {acc.protocol === 'jmap' && <span className={s.noteLine}>{a.mail.readOnlyHint}</span>}
-                      {acc.verified === false && <span className={s.noteLine}>{a.mail.unverified}</span>}
+                      {acc.verified === false && <span className={s.warnLine}>{a.mail.unverified}</span>}
                       {lines && (
                         <>
                           <span className={s.errLine}>{lines.error}</span>
@@ -129,14 +129,6 @@ export function MailAccounts() {
                     </>
                   }
                 >
-                  {acc.verified === false && (
-                    <TextButton
-                      aria-label={a.mail.verifyNowLabel(acc.email_address)}
-                      onPress={() => setVerifying(acc)}
-                    >
-                      {a.mail.verifyNow}
-                    </TextButton>
-                  )}
                   {acc.protocol === 'jmap' && (
                     <span className={s.readOnly} title={a.mail.readOnlyHint}>
                       {a.mail.readOnly}

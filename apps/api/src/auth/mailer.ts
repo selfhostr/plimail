@@ -16,7 +16,14 @@ import type SMTPTransport from 'nodemailer/lib/smtp-transport/index.js';
 import { publicAddresses, type Resolver } from './hosts.ts';
 import { readSettings } from './settings.ts';
 
-export type SystemMail = { to: string; subject: string; text: string; html?: string };
+export type SystemMail = {
+  to: string;
+  subject: string;
+  text: string;
+  html?: string;
+  /** The Message-ID to send under, without angle brackets (a mail the sender must find again). */
+  messageId?: string;
+};
 
 export type SendOptions = {
   /**
@@ -193,6 +200,7 @@ export class SettingsMailer implements SystemMailer {
         subject: mail.subject,
         text: mail.text,
         html: mail.html,
+        ...(mail.messageId ? { messageId: `<${mail.messageId}>` } : {}),
       });
     } finally {
       transport.close();

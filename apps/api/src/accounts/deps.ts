@@ -26,6 +26,17 @@ export type AccountsDeps = {
   prober: AccountProber;
   /** `accounts.test`: the whole test is bounded by this (both servers are tried in parallel). */
   testTimeoutMs: number;
+  /**
+   * Address verification reads its own code back from the account's INBOX (accounts/autoVerify.ts): how many
+   * times to look and how long to wait between looks. `attempts: 0` turns it off (manual code only).
+   * `track` receives each background run (tests await them).
+   */
+  autoVerify: {
+    attempts: number;
+    pollMs: number;
+    sleep: (ms: number) => Promise<void>;
+    track?: (run: Promise<unknown>) => void;
+  };
 };
 
 /**
@@ -75,5 +86,6 @@ export function createAccountsDeps(opts: {
     reconnect: { waitMs: 20_000, pollMs: 250 },
     prober: createAccountProber(),
     testTimeoutMs: 20_000,
+    autoVerify: { attempts: 15, pollMs: 8_000, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) },
   };
 }

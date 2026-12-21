@@ -95,7 +95,7 @@ describe('mail accounts list', () => {
     expect(within(old).getByText(/Invalid credentials/).textContent).toMatch(/Identifiants refusés/);
   });
 
-  it('says why an address is unverified and offers a Vérifier button next to it', async () => {
+  it('flags an unverified address in one short line and verifies from the row menu only', async () => {
     const first = fx.accounts[0];
     if (!first) throw new Error('fixture');
     server.use(
@@ -105,9 +105,10 @@ describe('mail accounts list', () => {
     );
     const { user, list } = await open();
     const row = rowOf(list, first.name);
-    expect(within(row).getByText(/non vérifiée.*partage d'agendas/)).toBeTruthy();
+    expect(within(row).getByText("Adresse non vérifiée : partage d'agendas désactivé.")).toBeTruthy();
     expect(within(rowOf(list, fx.accounts[1]?.name ?? '')).queryByText(/non vérifiée/)).toBeNull();
-    await user.click(within(row).getByRole('button', { name: `Vérifier l'adresse ${first.email_address}` }));
+    expect(within(row).queryByRole('button', { name: /^Vérifier l'adresse / })).toBeNull();
+    await pick(user, row, first.name, "Vérifier l'adresse");
     expect(await screen.findByRole('dialog', { name: `Vérifier ${first.email_address}` })).toBeTruthy();
   });
 

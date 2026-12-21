@@ -569,4 +569,18 @@ export const adminRoutes = defineRoutes([
     },
     spec: `${SPEC}#adminbackuprestore`,
   },
+  {
+    id: 'admin.verifyAllAddresses',
+    method: 'POST',
+    path: '/api/admin/accounts/verify-addresses',
+    auth: 'session',
+    responses: {
+      200: z.object({ started: z.literal(true), accounts: z.number().int() }),
+      401: ErrorBody,
+      403: ErrorBody,
+      409: CodedErrorBody,
+      503: CodedErrorBody,
+    },
+    spec: `${SPEC}#adminverifyalladdresses`,
+  },
 ]);

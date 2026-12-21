@@ -8,6 +8,12 @@
   color: var(--c-ink-2);
 }
 
+.warnLine {
+  display: block;
+  color: var(--c-warning-ink);
+  font-weight: 500;
+}
+
 .fieldGroup {
   display: flex;
   flex-direction: column;

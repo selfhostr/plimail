@@ -2,7 +2,7 @@
 // through the instance's own email (never the account's SMTP server); the user types it back here.
 import { route } from '@plimail/client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Account } from '../../app/api.ts';
 import { api } from '../../app/api.ts';
 import { Field, FormDialog, TextButton } from '../kit/Kit.tsx';
@@ -40,6 +40,23 @@ export function VerifyAddressDialog({ account, onClose }: { account: Account; on
       setError(sendError(err));
     },
   });
+
+  // The server may read the code from the mailbox itself: once the address is verified, the dialog closes.
+  useEffect(() => {
+    if (!sent) return;
+    const timer = setInterval(() => {
+      api
+        .call(route('accounts.list'), {})
+        .then((list) => {
+          if (list.find((x) => x.id === account.id)?.verified) {
+            void qc.invalidateQueries({ queryKey: ['accounts.list'] });
+            onClose();
+          }
+        })
+        .catch(() => {});
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [sent, account.id, qc, onClose]);
 
   return (
     <FormDialog

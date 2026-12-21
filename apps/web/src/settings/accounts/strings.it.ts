@@ -70,10 +70,7 @@ export const a: Shape<typeof fr> = {
       remove: 'Elimina',
       verify: 'Verifica l’indirizzo',
     },
-    unverified:
-      'Indirizzo non verificato: la condivisione dei calendari con questo indirizzo resta disattivata finché non lo verifichi.',
-    verifyNow: 'Verifica',
-    verifyNowLabel: (email: string) => `Verifica l'indirizzo ${email}`,
+    unverified: 'Indirizzo non verificato: condivisione calendari disattivata.',
     reconnecting: (name: string) => `Riconnessione di ${name}…`,
     reconnected: (name: string) => `${name}: connesso.`,
     reconnectBusy: (name: string) => `${name}: connessione in corso, il server non ha ancora risposto.`,

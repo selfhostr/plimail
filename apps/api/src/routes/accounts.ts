@@ -2,11 +2,12 @@
 // choice of synced folders.
 // The password is encrypted here (`enc:v1:` of @plimail/core) and never leaves the API; the mail connection
 // itself belongs to the MailEngine, which this module starts, stops and asks about.
-import { accountsRoutes } from '@plimail/contract';
+import { accountsRoutes, adminRoutes } from '@plimail/contract';
 import { decrypt, encrypt } from '@plimail/core';
 import { SmtpDisabledError } from '@plimail/smtp';
 import type { Context } from 'hono';
 import type { z } from 'zod';
+import { autoVerify, newVerificationMessageId } from '../accounts/autoVerify.ts';
 import {
   CODE_TTL_MS,
   cleanCode,
@@ -50,6 +51,7 @@ import type { AppEnv } from '../env.ts';
 import type { EngineExtras } from '../mail/engine.ts';
 import { protocolRefusal } from '../mail/protocolEngine.ts';
 import type { InputPart, RouteModule } from '../route.ts';
+import { byId } from './helpers.ts';
 import { sanitizeSignatureHtml } from '../signatureHtml.ts';
 
 const [
@@ -1130,6 +1132,45 @@ export const registerAccountRoutes: RouteModule = (api) => {
   // read (a try is taken before the comparison), so parallel requests cannot get past MAX_ATTEMPTS.
 
   const verifyKey = verificationKey(acc.encryptionKey);
+  const autoEnv = {
+    engine,
+    deps: acc,
+    log,
+    onVerified: (address: string) => syncShareBindings(deps.db, [address]),
+  };
+
+  /** Sends the code through the system email, under a Message-ID the server can find in the INBOX. */
+  const deliverCode = (account: AccountRow, code: string, messageId: string) => {
+    const to = account.email_address.trim();
+    return deps.auth.mailer.send({
+      to,
+      messageId,
+      subject: `Your Plimail verification code: ${code}`,
+      text: [
+        `Someone asked to use ${to} in Plimail.`,
+        '',
+        `Code: ${code}`,
+        '',
+        `It is valid for ${CODE_TTL_MS / 60_000} minutes. If you did not ask for it, ignore this message.`,
+      ].join('\n'),
+    });
+  };
+
+  async function saveCode(account: AccountRow, address: string, code: string, now: Date) {
+    const expires = new Date(now.getTime() + CODE_TTL_MS);
+    const pendingHash = codeHash(verifyKey, account.id, address, code);
+    await store.saveSentCode({
+      account_id: account.id,
+      user_id: account.user_id,
+      address,
+      account_email: account.email_address,
+      verified_at: null,
+      code_hash: pendingHash,
+      code_expires_at: expires,
+      attempts: 0,
+    });
+    return { expires, pendingHash };
+  }
 
   api.route(
     sendVerification,
@@ -1168,19 +1209,9 @@ export const registerAccountRoutes: RouteModule = (api) => {
         );
       }
       const code = newCode();
-      const to = account.email_address.trim();
+      const messageId = newVerificationMessageId();
       try {
-        await deps.auth.mailer.send({
-          to,
-          subject: `Your Plimail verification code: ${code}`,
-          text: [
-            `Someone asked to use ${to} in Plimail.`,
-            '',
-            `Code: ${code}`,
-            '',
-            `It is valid for ${CODE_TTL_MS / 60_000} minutes. If you did not ask for it, ignore this message.`,
-          ].join('\n'),
-        });
+        await deliverCode(account, code, messageId);
       } catch (err) {
         if (err instanceof SystemEmailNotConfigured || err instanceof SmtpDisabledError) {
           await store.releaseVerificationSend(reserved);
@@ -1195,17 +1226,9 @@ export const registerAccountRoutes: RouteModule = (api) => {
         log.warn({ err, accountId: account.id }, 'address verification code not sent');
         return c.json({ error: 'The code could not be sent', code: 'verification_send_failed' }, 502);
       }
-      const expires = new Date(now.getTime() + CODE_TTL_MS);
-      await store.saveSentCode({
-        account_id: account.id,
-        user_id: userId,
-        address,
-        account_email: account.email_address,
-        verified_at: null,
-        code_hash: codeHash(verifyKey, account.id, address, code),
-        code_expires_at: expires,
-        attempts: 0,
-      });
+      const { expires, pendingHash } = await saveCode(account, address, code, now);
+      // The server reads the code back from the mailbox itself; the typed code stays the fallback.
+      acc.autoVerify.track?.(autoVerify(autoEnv, { account, address, pendingHash, messageId }));
       return c.json({ sent: true as const, expires_at: expires.toISOString() }, 200);
     },
     { onInvalid: badId },
@@ -1277,6 +1300,63 @@ export const registerAccountRoutes: RouteModule = (api) => {
           ? badId(c, part, error)
           : c.json({ error: `Invalid body: ${error.issues[0]?.message}` }, 400),
     },
+  );
+
+  // One run at a time: it walks every account of the instance.
+  let verifyAllRunning = false;
+  api.route(
+    byId(adminRoutes)['admin.verifyAllAddresses'],
+    async (c) => {
+      if (verifyAllRunning) return c.json({ error: 'A run is already going', code: 'verification_run_active' }, 409);
+      try {
+        await deps.auth.mailer.verify();
+      } catch (err) {
+        if (err instanceof SystemEmailNotConfigured || err instanceof SmtpDisabledError) {
+          return c.json({ error: 'The system email is not set up', code: 'system_email_unavailable' }, 503);
+        }
+        // A server that refuses the test may still send: go on, the sends report their own errors.
+      }
+      const rows = await deps.db
+        .selectFrom('email_accounts')
+        .select(['id', 'user_id'])
+        .where('protocol', '=', 'imap')
+        .where('enabled', 'is not', false)
+        .orderBy('created_at')
+        .execute();
+      verifyAllRunning = true;
+      const run = (async () => {
+        let verified = 0;
+        let skipped = 0;
+        for (const r of rows) {
+          try {
+            const account = await store.find(r.user_id, r.id);
+            const address = account && normalizeAddress(account.email_address);
+            if (!account || !address) {
+              skipped++;
+              continue;
+            }
+            const [previous] = await store.addressVerifications([account.id]);
+            if (provesAddress(previous, account.email_address)) {
+              skipped++;
+              continue;
+            }
+            const code = newCode();
+            const messageId = newVerificationMessageId();
+            await deliverCode(account, code, messageId);
+            const { pendingHash } = await saveCode(account, address, code, new Date());
+            if (await autoVerify(autoEnv, { account, address, pendingHash, messageId })) verified++;
+          } catch (err) {
+            log.warn({ err, accountId: r.id }, 'address auto-verification failed');
+          }
+        }
+        log.info({ total: rows.length, verified, skipped }, 'verify-all-addresses finished');
+      })().finally(() => {
+        verifyAllRunning = false;
+      });
+      acc.autoVerify.track?.(run);
+      return c.json({ started: true as const, accounts: rows.length }, 200);
+    },
+    { guard: 'admin' },
   );
 
   async function invalidUpdate(c: Context<AppEnv>, error: z.ZodError) {

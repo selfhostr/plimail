@@ -222,6 +222,8 @@ export function testAccountsDeps(): AccountsDeps & { store: MemoryAccountStore }
       resolve6: refuse,
     },
     fetchText: refuse,
+    // Reading the code back from the INBOX is off unless a test turns it on.
+    autoVerify: { attempts: 0, pollMs: 1, sleep: async () => {} },
     reconnect: { waitMs: 500, pollMs: 5 },
     prober: { imap: refuse, smtp: refuse, jmap: refuse },
   };

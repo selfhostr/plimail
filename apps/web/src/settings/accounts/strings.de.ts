@@ -69,10 +69,7 @@ export const a: Shape<typeof fr> = {
       remove: 'Löschen',
       verify: 'Adresse verifizieren',
     },
-    unverified:
-      'Nicht verifizierte Adresse: Kalenderfreigaben mit dieser Adresse sind bis zur Bestätigung aus.',
-    verifyNow: 'Bestätigen',
-    verifyNowLabel: (email: string) => `Adresse ${email} bestätigen`,
+    unverified: 'Nicht verifizierte Adresse: Kalenderfreigabe aus.',
     reconnecting: (name: string) => `${name} wird neu verbunden…`,
     reconnected: (name: string) => `${name}: verbunden.`,
     reconnectBusy: (name: string) =>

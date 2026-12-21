@@ -530,3 +530,15 @@ deleted in the same transaction as the epoch move, and so are the user's API tok
 epoch), and the user's WebSockets are closed. **200** `{ ok: true, revoked }`, the number of
 sessions removed. **400** `Invalid id` for an id that is not a uuid, and `Use your account settings to end
 your own sessions.` for the admin's own id; **404** `User not found`. Logged as `admin_sessions_revoke`.
+
+## admin.verifyAllAddresses
+
+`POST /api/admin/accounts/verify-addresses`. Admin only. For every enabled IMAP account of every user whose
+address is not currently verified, sends the verification code through the system email and reads it back
+from the account's INBOX (see [accounts](accounts.md#address-verification)), one account at a time, without the
+per-user send limits. The verification mail is deleted from the INBOX once the address is verified.
+
+- `200 { started: true, accounts }`: the run goes on in the background; `accounts` is how many it will try.
+  Each failure is a warning in the log (`address auto-verification failed`), the end a summary line.
+- A run already going: `409 { code: "verification_run_active" }`.
+- No system email: `503 { code: "system_email_unavailable" }`.

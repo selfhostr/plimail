@@ -681,7 +681,7 @@ export const t = defineStrings('shell', {
     allowed: (what: string) => `Le contenu de ${what} s'affichera toujours.`,
     allowError: "L'expéditeur n'a pas pu être ajouté aux expéditeurs de confiance.",
     trusted: 'Expéditeurs de confiance',
-    trustedInfo: "Expéditeurs et domaines dont les images distantes s’affichent toujours.",
+    trustedInfo: 'Expéditeurs et domaines dont les images distantes s’affichent toujours.',
     trustedAddress: 'Expéditeur de confiance',
     trustedDomain: 'Domaine de confiance',
     remove: (what: string) => `Retirer ${what}`,

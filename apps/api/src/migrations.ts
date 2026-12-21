@@ -1192,6 +1192,33 @@ const APP_MIGRATIONS: Migration[] = [
       'CREATE INDEX IF NOT EXISTS chat_post_meta_conversation_idx ON chat_post_meta (org_id, conversation_id)',
     ],
   },
+  {
+    // Three indexes of `messages` that nothing in this backend can use, left over from the old backend's schema
+    // (0 scans in production since the counters began on 2026-12-19). Each is paid for on every insert and on
+    // every non-HOT update of a message (every body fill), about 28 MB together:
+    // - `idx_messages_body`: GIN on to_tsvector('english', body_text). Search is plimail_search_text with
+    //   pg_trgm now; no query calls to_tsvector or uses `@@`.
+    // - `idx_messages_search_vector`: GIN on the generated column `search_vector`, read by nothing. (The column
+    //   itself stays: it is computed on each insert, and dropping it is a separate decision.)
+    // - `idx_messages_read` (is_read alone): the unread reads use the partial indexes `idx_messages_list_unread`
+    //   and `idx_messages_thread_page`; the one plan that named it (the search `is:unread`) is not slower without.
+    // Kept although also at 0 scans: `idx_messages_category` (a category tab reads 3x faster with it),
+    // `idx_messages_thread_count` (the `in_threads` step of the conversations list matches its predicate),
+    // `idx_messages_account_message_id_lower` (0012, a miss of messageByMessageId) and the search indexes.
+    // Lock: DROP INDEX takes ACCESS EXCLUSIVE on `messages` for the instant of the catalog change, after waiting
+    // for the transactions that use the table (the migrations' lock_timeout and retries apply, as for 0012).
+    // The old backend does not need them to run, but a rollback to it searches slower. To put one back, on a
+    // running instance with CONCURRENTLY:
+    //   CREATE INDEX idx_messages_body ON messages USING gin (to_tsvector('english', COALESCE(body_text, '')));
+    //   CREATE INDEX idx_messages_search_vector ON messages USING gin (search_vector);
+    //   CREATE INDEX idx_messages_read ON messages (is_read);
+    name: '0085_drop_unused_message_indexes',
+    statements: [
+      'DROP INDEX IF EXISTS idx_messages_body',
+      'DROP INDEX IF EXISTS idx_messages_search_vector',
+      'DROP INDEX IF EXISTS idx_messages_read',
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

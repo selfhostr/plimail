@@ -115,11 +115,9 @@ describe('a message being written', () => {
     const { pane } = await openNew();
     await userEvent.type(within(pane).getByRole('textbox', { name: 'Objet' }), 'Devis');
     expect(
-      await within(pane).findByText(
-        'Non enregistré, nouvel essai…',
-        undefined,
-        { timeout: AUTOSAVE_MS + 2000 },
-      ),
+      await within(pane).findByText('Non enregistré, nouvel essai…', undefined, {
+        timeout: AUTOSAVE_MS + 2000,
+      }),
     ).toBeTruthy();
     expect(kept()[0]?.entry.draft.subject).toBe('Devis');
   });

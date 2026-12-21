@@ -62,8 +62,7 @@ export const tc = defineStrings('screens.compose.strings.tc', {
   encrypted: 'Chiffré',
   formatBar: 'Barre de mise en forme',
   restored: 'Brouillon restauré.',
-  restoredWithoutFiles: (names: string) =>
-    `Brouillon restauré, sans : ${names}.`,
+  restoredWithoutFiles: (names: string) => `Brouillon restauré, sans : ${names}.`,
   saveFailedKept: 'Non enregistré, nouvel essai…',
 });
 

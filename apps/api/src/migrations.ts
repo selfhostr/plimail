@@ -1165,19 +1165,31 @@ const APP_MIGRATIONS: Migration[] = [
     ],
   },
   {
-    // specs/api/chat.md#posts-channels: a team can be a posts channel (`chat_conversations.posts`). A post is a
-    // message with a `title` and no parent; a reply is a message whose `parent_id` is that post. Columns only
-    // (nullable or defaulted): the old backend and the mobile apps still read every row, a post and its replies
-    // showing as ordinary messages. Replies go with their post (ON DELETE CASCADE).
+    // specs/api/chat.md#posts-channels: a team can be a posts channel, and a message can be a post (a title) or a
+    // reply to one. New tables only (0074 and 0078 are untouched; the old backend and the mobile apps ignore them
+    // and show posts and replies as ordinary messages). `chat_posts_channels` holds one row per posts channel.
+    // `chat_post_meta` holds one row per message that carries a title or answers a post: a message of a posts
+    // channel without a parent is a post, with or without a row (an old client posts without a title). Rows go
+    // with their message and their conversation (ON DELETE CASCADE).
     name: '0084_chat_posts',
     statements: [
-      `ALTER TABLE chat_conversations
-         ADD COLUMN IF NOT EXISTS posts BOOLEAN NOT NULL DEFAULT false`,
-      `ALTER TABLE chat_messages
-         ADD COLUMN IF NOT EXISTS title TEXT CHECK (length(title) BETWEEN 1 AND 200),
-         ADD COLUMN IF NOT EXISTS parent_id UUID REFERENCES chat_messages(id) ON DELETE CASCADE`,
-      `CREATE INDEX IF NOT EXISTS chat_messages_parent_idx ON chat_messages (parent_id, seq)
-         WHERE parent_id IS NOT NULL`,
+      `CREATE TABLE IF NOT EXISTS chat_posts_channels (
+        conversation_id  UUID PRIMARY KEY,
+        org_id           UUID NOT NULL,
+        created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        FOREIGN KEY (conversation_id, org_id) REFERENCES chat_conversations(id, org_id) ON DELETE CASCADE
+      )`,
+      `CREATE TABLE IF NOT EXISTS chat_post_meta (
+        message_id       UUID PRIMARY KEY REFERENCES chat_messages(id) ON DELETE CASCADE,
+        org_id           UUID NOT NULL,
+        conversation_id  UUID NOT NULL,
+        title            TEXT CHECK (length(title) BETWEEN 1 AND 200),
+        parent_id        UUID REFERENCES chat_messages(id) ON DELETE CASCADE,
+        FOREIGN KEY (conversation_id, org_id) REFERENCES chat_conversations(id, org_id) ON DELETE CASCADE,
+        CHECK (title IS NULL OR parent_id IS NULL)
+      )`,
+      'CREATE INDEX IF NOT EXISTS chat_post_meta_parent_idx ON chat_post_meta (parent_id) WHERE parent_id IS NOT NULL',
+      'CREATE INDEX IF NOT EXISTS chat_post_meta_conversation_idx ON chat_post_meta (org_id, conversation_id)',
     ],
   },
 ];

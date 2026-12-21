@@ -9,6 +9,51 @@ export type WorkerEnv = {
   reload(): void;
 };
 
+// A new version is applied by itself, but only when nothing can be lost: no compose window is open and no field
+// holds something typed. The app sets the first condition (`setReloadGuard`); the second is checked here.
+let guard: () => boolean = () => true;
+export function setReloadGuard(fn: () => boolean): void {
+  guard = fn;
+}
+
+/** Whether a field of the page holds text that a reload would drop. */
+function typing(): boolean {
+  const el = document.activeElement as HTMLElement | null;
+  if (!el) return false;
+  if (el.isContentEditable) return (el.textContent ?? '').trim() !== '';
+  return (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.value.trim() !== '';
+}
+
+export const safeToReload = (): boolean => guard() && !typing();
+
+let checkers: (() => void)[] = [];
+
+/** Runs `go` now if it is safe, else as soon as it becomes so (re-checked on focus changes, tab hiding, and every 15 s). */
+function whenSafe(go: () => void): void {
+  if (safeToReload()) {
+    go();
+    return;
+  }
+  const retry = () => {
+    if (!safeToReload()) return;
+    off();
+    go();
+  };
+  const timer = setInterval(retry, 15_000);
+  document.addEventListener('visibilitychange', retry);
+  const off = () => {
+    clearInterval(timer);
+    document.removeEventListener('visibilitychange', retry);
+    checkers = checkers.filter((c) => c !== retry);
+  };
+  checkers.push(retry);
+}
+
+/** The app calls this when something that made a reload unsafe ends (a compose window closed). */
+export function recheckReload(): void {
+  for (const c of [...checkers]) c();
+}
+
 let waiting: ServiceWorker | null = null;
 const listeners = new Set<Listener>();
 const notify = () => {
@@ -27,6 +72,8 @@ export function watchRegistration(
     if (!worker || !hadController) return;
     waiting = worker;
     notify();
+    // The banner stays as a manual way; the update is applied by itself at the first safe moment.
+    whenSafe(applyUpdate);
   };
   offer(reg.waiting);
   reg.addEventListener('updatefound', () => {
@@ -47,10 +94,19 @@ export async function registerAppWorker(env: WorkerEnv = browserEnv()): Promise<
     // The first claim of a fresh install is not an update, and one reload is enough.
     if (!hadController || reloading) return;
     reloading = true;
-    env.reload();
+    // Another tab may have applied the update: this one reloads when it is safe too.
+    whenSafe(env.reload);
   });
-  // A tab left open for days still looks for a new version now and then.
-  setInterval(() => void reg.update().catch(() => undefined), 60 * 60 * 1000);
+  // A tab left open for days still looks for a new version now and then, and when it comes back into view.
+  let lastCheck = Date.now();
+  const check = () => {
+    lastCheck = Date.now();
+    void reg.update().catch(() => undefined);
+  };
+  setInterval(check, 15 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && Date.now() - lastCheck > 60 * 1000) check();
+  });
 }
 
 function browserEnv(): WorkerEnv {

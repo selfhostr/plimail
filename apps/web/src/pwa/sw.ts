@@ -127,10 +127,13 @@ sw.addEventListener('fetch', ((event: FetchEv) => {
       const key = strategy === 'shell-page' ? '/' : request;
       const cached = await cache.match(key);
       if (strategy === 'immutable' && cached) return cached;
-      const fresh = fetch(strategy === 'shell-page' ? '/' : request).then((response) => {
-        if (response.ok && response.type === 'basic') void cache.put(key, response.clone());
-        return response;
-      });
+      // `no-cache`: the page is revalidated with the server, never answered from the browser's HTTP cache.
+      const fresh = (strategy === 'shell-page' ? fetch('/', { cache: 'no-cache' }) : fetch(request)).then(
+        (response) => {
+          if (response.ok && response.type === 'basic') void cache.put(key, response.clone());
+          return response;
+        },
+      );
       if (strategy === 'shell-page') return shellPage(fresh, cached);
       if (cached) {
         // A shell file starts from the cached copy now; the next start has the fresh one.

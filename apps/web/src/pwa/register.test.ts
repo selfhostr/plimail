@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { registerAppWorker, updateWaiting, watchRegistration, workerWanted } from './register.ts';
+import {
+  recheckReload,
+  registerAppWorker,
+  setReloadGuard,
+  updateWaiting,
+  watchRegistration,
+  workerWanted,
+} from './register.ts';
 
 function fakeReg(waiting: ServiceWorker | null = null) {
   const handlers: Record<string, () => void> = {};
@@ -17,6 +24,7 @@ function fakeReg(waiting: ServiceWorker | null = null) {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  setReloadGuard(() => true);
 });
 
 describe('update banner', () => {
@@ -32,7 +40,11 @@ describe('update banner', () => {
   });
 
   it('is offered when a new worker finishes installing under a controlling one', () => {
-    const w = { state: 'installing', addEventListener: vi.fn() } as unknown as ServiceWorker;
+    const w = {
+      state: 'installing',
+      addEventListener: vi.fn(),
+      postMessage: vi.fn(),
+    } as unknown as ServiceWorker;
     const { reg, handlers } = fakeReg();
     watchRegistration(reg as unknown as ServiceWorkerRegistration, true);
     reg.installing = w;
@@ -62,6 +74,52 @@ describe('update banner', () => {
     await registerAppWorker({ container: container({}) as never, reload });
     listeners.controllerchange?.();
     listeners.controllerchange?.();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies a waiting version by itself when nothing can be lost', () => {
+    const postMessage = vi.fn();
+    const worker = { postMessage } as unknown as ServiceWorker;
+    const { reg } = fakeReg(worker);
+    watchRegistration(reg as unknown as ServiceWorkerRegistration, true);
+    expect(postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+  });
+
+  it('holds a waiting version while a compose window is open, and applies it once it is closed', () => {
+    let open = true;
+    setReloadGuard(() => !open);
+    const postMessage = vi.fn();
+    const worker = { postMessage } as unknown as ServiceWorker;
+    const { reg } = fakeReg(worker);
+    watchRegistration(reg as unknown as ServiceWorkerRegistration, true);
+    recheckReload();
+    expect(postMessage).not.toHaveBeenCalled();
+    open = false;
+    recheckReload();
+    expect(postMessage).toHaveBeenCalledTimes(1);
+    recheckReload();
+    expect(postMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds the reload of a takeover started elsewhere while a window is open', async () => {
+    let open = true;
+    setReloadGuard(() => !open);
+    const listeners: Record<string, () => void> = {};
+    const reload = vi.fn();
+    await registerAppWorker({
+      container: {
+        controller: {},
+        register: vi.fn().mockResolvedValue(fakeReg().reg),
+        addEventListener: (type: string, fn: () => void) => {
+          listeners[type] = fn;
+        },
+      } as never,
+      reload,
+    });
+    listeners.controllerchange?.();
+    expect(reload).not.toHaveBeenCalled();
+    open = false;
+    recheckReload();
     expect(reload).toHaveBeenCalledTimes(1);
   });
 

@@ -144,7 +144,7 @@ export function buildCommands(
       group: 'go',
       label: pg.menu.news,
       keywords: k.whatsnew,
-      to: '/settings/whats-new',
+      to: '/settings/about',
     },
   );
   for (const s of settingSections) {

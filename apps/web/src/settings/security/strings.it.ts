@@ -2,8 +2,8 @@ import type { Shape } from '../../i18n/core.ts';
 import type { sec as fr } from './strings.ts';
 
 export const sec: Shape<typeof fr> = {
+  login: { title: 'Accesso' },
   password: {
-    title: 'Password',
     label: 'Password',
     hint: 'Gli altri dispositivi vengono disconnessi quando la cambi.',
     change: 'Cambia',
@@ -25,7 +25,6 @@ export const sec: Shape<typeof fr> = {
     },
   },
   totp: {
-    title: 'Autenticazione a due fattori',
     label: 'App di autenticazione',
     on: 'Attiva',
     off: 'Disattivata',
@@ -78,9 +77,7 @@ export const sec: Shape<typeof fr> = {
   },
   passkeys: {
     title: 'Passkey',
-    hint: 'Accedi con il tuo dispositivo (impronta, volto o chiave di sicurezza), senza digitare una password.',
     add: 'Aggiungi',
-    empty: 'Nessuna passkey.',
     listLabel: 'Passkey',
     menu: (name: string) => name,
     created: (when: string) => `Creata ${when}`,

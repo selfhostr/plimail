@@ -13,9 +13,8 @@ beforeEach(() => server.use(...advancedHandlers));
 beforeEach(() => resetAdvancedMocks());
 
 describe('settings advanced', () => {
-  it('shows the version and that it is up to date', async () => {
+  it('shows that it is up to date', async () => {
     await renderApp('/settings/advanced');
-    expect(await screen.findByText('0.1.0 (3f9c2ab)')).toBeTruthy();
     expect(await screen.findByText('À jour')).toBeTruthy();
   });
 

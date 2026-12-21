@@ -108,7 +108,6 @@ export const part3: Pick<
     calendar: 'Kalender',
     contacts: 'Kontakte',
     about: 'Info',
-    'whats-new': 'Neuigkeiten',
     advanced: 'Erweitert',
   },
   admin: {

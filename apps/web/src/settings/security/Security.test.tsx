@@ -28,7 +28,7 @@ afterEach(() => setWebAuthn());
 async function open() {
   const user = userEvent.setup();
   await renderApp('/settings/security');
-  await screen.findByRole('heading', { name: 'Mot de passe' });
+  await screen.findByRole('heading', { name: 'Connexion' });
   return user;
 }
 
@@ -39,17 +39,22 @@ async function openSessions() {
   return user;
 }
 
+/** The reason a passkey cannot be added sits in the (i) of its row. */
+async function showPasskeyInfo(user: Awaited<ReturnType<typeof open>>) {
+  const label = screen.getAllByText("Clés d'accès").find((e) => e.closest('[data-info]'));
+  const row = label?.closest('[data-info]') as HTMLElement;
+  await user.click(within(row).getByRole('button'));
+}
+
 const dialog = (name: string | RegExp) => screen.findByRole('dialog', { name });
 const alertDialog = (name: string | RegExp) => screen.findByRole('alertdialog', { name });
 
 describe('security: overview', () => {
-  it('shows the seven groups and the API tokens as not enabled', async () => {
+  it('shows the groups and the API tokens as not enabled', async () => {
     security.isAdmin = false;
     await open();
     for (const name of [
-      'Mot de passe',
-      'Double authentification',
-      "Clés d'accès",
+      'Connexion',
       'Verrouillage',
       'Sessions actives',
       'Connecter l’application mobile',
@@ -165,9 +170,9 @@ describe('security: log', () => {
     await user.click(screen.getByRole('button', { name: 'Ouvrir le journal de sécurité' }));
     expect(await screen.findByRole('list', { name: 'Journal de sécurité' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: 'Journal de sécurité' })).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Mot de passe' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Connexion' })).toBeNull();
     await user.click(screen.getByRole('link', { name: 'Retour à la sécurité' }));
-    expect(await screen.findByRole('heading', { name: 'Mot de passe' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Connexion' })).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'Journal de sécurité' })).toBeNull();
   });
 
@@ -272,7 +277,7 @@ describe('security: password', () => {
   it('says so when the account has no password', async () => {
     security.hasPassword = false;
     await open();
-    expect(await screen.findByText(/se connecte sans mot de passe/)).toBeTruthy();
+    expect(await screen.findByRole('img', { name: /se connecte sans mot de passe/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Changer' })).toBeNull();
   });
 });
@@ -304,7 +309,7 @@ describe('security: two-factor', () => {
       .map((li) => li.textContent);
     expect(codes).toEqual(RECOVERY_CODES);
     await user.click(within(shown).getByRole('button', { name: "J'ai noté mes codes" }));
-    expect(await screen.findByText('Activée')).toBeTruthy();
+    expect(await screen.findByRole('img', { name: 'Activée' })).toBeTruthy();
     expect(nestedDialog()).toBeNull();
     expect(security.calls.cancelled).toBe(0);
   });
@@ -361,7 +366,7 @@ describe('security: two-factor', () => {
     await user.clear(codeField);
     await user.type(codeField, RECOVERY_CODES[0] as string);
     await user.click(within(d2).getByRole('button', { name: 'Désactiver' }));
-    expect(await screen.findByText('Désactivée')).toBeTruthy();
+    expect(await screen.findByRole('img', { name: 'Désactivée' })).toBeTruthy();
     expect(security.totpEnabled).toBe(false);
   });
 });
@@ -374,7 +379,7 @@ describe('security: recovery codes', () => {
     Object.assign(URL, { createObjectURL, revokeObjectURL });
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     const user = await open();
-    expect(await screen.findByText('7 restants')).toBeTruthy();
+    expect(await screen.findByRole('img', { name: '7 restants' })).toBeTruthy();
     await user.click(await screen.findByRole('button', { name: 'Régénérer' }));
     const d = await dialog('Régénérer les codes de secours');
     await user.type(within(d).getByLabelText('Mot de passe'), PASSWORD);
@@ -469,14 +474,16 @@ describe('security: passkeys', () => {
 
   it('says so when the browser has no WebAuthn JSON API', async () => {
     setWebAuthn({ supported: () => false, create: async () => null });
-    await open();
+    const user = await open();
+    await showPasskeyInfo(user);
     expect(await screen.findByText(/Ce navigateur ne sait pas créer de clé d'accès/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Ajouter' })).toHaveProperty('disabled', true);
   });
 
   it('gives the reason when the server cannot do passkeys', async () => {
     security.passkeyStatus = { available: false, reason: 'insecure' };
-    await open();
+    const user = await open();
+    await showPasskeyInfo(user);
     expect(await screen.findByText("Les clés d'accès demandent une connexion HTTPS.")).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Ajouter' })).toHaveProperty('disabled', true);
   });

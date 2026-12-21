@@ -1083,7 +1083,6 @@ export const t = defineStrings('shell', {
     calendar: 'Agenda',
     contacts: 'Contacts',
     about: 'À propos',
-    'whats-new': 'Quoi de neuf',
     advanced: 'Avancé',
   },
   /** The Administration group of the left column, shown to an admin, and the titles of its pages. */

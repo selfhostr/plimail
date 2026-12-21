@@ -48,3 +48,45 @@
   flex-direction: column;
   gap: var(--space-4);
 }
+
+.dot {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin: 0 var(--space-2);
+  border-radius: 50%;
+  cursor: help;
+  outline-offset: 3px;
+}
+
+.dot:focus-visible {
+  outline: 2px solid var(--c-ink);
+}
+
+.ok {
+  background: var(--c-signal);
+}
+
+.warn {
+  background: var(--c-advisory);
+}
+
+.bad {
+  background: var(--c-warning-ink);
+}
+
+.muted {
+  background: var(--c-ink-3);
+}
+
+.tip {
+  max-width: 280px;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-float);
+  color: var(--c-ink);
+  font-size: var(--fs-sm);
+}

@@ -2,12 +2,13 @@ import { route } from '@plimail/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { api } from '../../app/api.ts';
-import { ConfirmDialog, Field, FormDialog, Group, Row, Status, TextButton } from '../kit/Kit.tsx';
+import { ConfirmDialog, Field, FormDialog, Row, TextButton } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
 import { isMissing, statusOf } from './errors.ts';
 import { InfoDialog } from './InfoDialog.tsx';
 import { CopyButton, RecoveryCodesView } from './RecoveryCodes.tsx';
 import s from './Security.module.css';
+import { StateDot } from './StateDot.tsx';
 import { sec } from './strings.ts';
 
 const t = sec.totp;
@@ -178,7 +179,7 @@ function RecoveryDialog({ onClose, onCodes }: { onClose: () => void; onCodes: (c
   );
 }
 
-export function TotpGroup({ enabled }: { enabled: boolean }) {
+export function TotpRows({ enabled }: { enabled: boolean }) {
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<'setup' | 'disable' | 'recovery' | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
@@ -197,10 +198,11 @@ export function TotpGroup({ enabled }: { enabled: boolean }) {
     setCodes(list);
     refresh();
   };
+  const left = status.data?.remaining;
   return (
-    <Group title={t.title}>
+    <>
       <Row label={t.label} info={enabled ? undefined : t.infoOff}>
-        <Status tone={enabled ? 'ok' : 'muted'}>{enabled ? t.on : t.off}</Status>
+        <StateDot tone={enabled ? 'ok' : 'muted'} label={enabled ? t.on : t.off} />
         {enabled ? (
           <TextButton danger onPress={() => setDialog('disable')}>
             {t.disable}
@@ -211,10 +213,8 @@ export function TotpGroup({ enabled }: { enabled: boolean }) {
       </Row>
       {enabled && (
         <Row label={r.label} info={r.info}>
-          {status.data && (
-            <Status tone={status.data.remaining > 2 ? 'muted' : 'warn'}>
-              {r.remaining(status.data.remaining)}
-            </Status>
+          {left !== undefined && (
+            <StateDot tone={left === 0 ? 'bad' : left > 2 ? 'ok' : 'warn'} label={r.remaining(left)} />
           )}
           <TextButton onPress={() => setDialog('recovery')}>{r.generate}</TextButton>
         </Row>
@@ -231,6 +231,6 @@ export function TotpGroup({ enabled }: { enabled: boolean }) {
       )}
       {dialog === 'recovery' && <RecoveryDialog onClose={close} onCodes={shown} />}
       {codes && <CodesDialog codes={codes} onDone={() => setCodes(null)} />}
-    </Group>
+    </>
   );
 }

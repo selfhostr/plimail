@@ -440,7 +440,7 @@ describe('bottom bar', () => {
         within(menu).getByRole('menuitemcheckbox', { name: 'Ne pas déranger pendant mes événements' }),
       ).toBeTruthy();
       // The usual pages stay below.
-      for (const name of ['Réglages', 'Contacts', 'Aide', 'Se déconnecter'])
+      for (const name of ['Réglages', 'Contacts', 'Se déconnecter'])
         expect(within(menu).getByRole('menuitem', { name })).toBeTruthy();
       // The status chosen on the first page is the one the second shows.
       if (shown === 'En ligne') await user.click(within(menu).getByRole('menuitemradio', { name: 'Absent' }));

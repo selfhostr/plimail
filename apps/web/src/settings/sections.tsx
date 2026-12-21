@@ -35,12 +35,11 @@ export type PartId =
   | 'calendar'
   | 'contacts'
   | 'about'
-  | 'whats-new'
   | 'advanced';
 
 /**
  * The addresses of the pages that used to be sections of their own. All of them redirect to the tab that now
- * holds them (`/settings/rules` becomes `/settings/mail#rules`), except `about` and `whats-new`, which are
+ * holds them (`/settings/rules` becomes `/settings/mail#rules`), except `about`, which is
  * addresses in their own right and open the System tab on their page.
  */
 export const legacySections: Record<string, { tab: SectionId; part: PartId; redirect: boolean }> = {
@@ -52,7 +51,6 @@ export const legacySections: Record<string, { tab: SectionId; part: PartId; redi
   data: { tab: 'accounts', part: 'data', redirect: true },
   advanced: { tab: 'system', part: 'advanced', redirect: true },
   about: { tab: 'system', part: 'about', redirect: false },
-  'whats-new': { tab: 'system', part: 'whats-new', redirect: false },
 };
 
 /** The tab an address names, and the page to bring into view in it. `null` for an address that is neither. */

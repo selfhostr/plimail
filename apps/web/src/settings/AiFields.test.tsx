@@ -162,6 +162,20 @@ describe('Réglages › Assistant IA', () => {
       expect(puts).toEqual([{ provider: 'mistral' }, { provider: null }]);
     });
 
+    it('shows a non-administrator only the switch and the translation language', async () => {
+      resetAiMock({ provider: null, hasKey: false, instance: instanceAccount }, 0);
+      (globalThis as { __mockNotAdmin?: boolean }).__mockNotAdmin = true;
+      try {
+        const { main } = await open();
+        expect(within(main).getByRole('combobox', { name: 'Traduire vers' })).toBeTruthy();
+        expect(within(main).queryByRole('combobox', { name: 'Fournisseur' })).toBeNull();
+        expect(within(main).queryByText('mistralai/mistral-small-3.2-24b-instruct')).toBeNull();
+        expect(within(main).queryByLabelText('Clé API')).toBeNull();
+      } finally {
+        (globalThis as { __mockNotAdmin?: boolean }).__mockNotAdmin = false;
+      }
+    });
+
     it('is the only choice when the administrator does not allow personal accounts', async () => {
       resetAiMock({ provider: null, hasKey: false, instance: instanceAccount, providers: [] }, 0);
       const { main } = await open();

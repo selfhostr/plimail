@@ -82,22 +82,20 @@ describe('pages', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/mail'));
   });
 
-  it('opens Aide from the profile menu', async () => {
-    noChat();
-    const { router } = await renderApp('/mail');
-    await userEvent.click(await screen.findByRole('button', { name: /Profil et réglages/ }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Aide' }));
+  it('opens Aide from Réglages > Système', async () => {
+    const { router } = await renderApp('/settings/about');
+    await userEvent.click(await screen.findByRole('button', { name: 'Ouvrir' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/help'));
   });
 });
 
 describe('profile menu', () => {
-  it('lists Réglages, Contacts, Aide and Se déconnecter, no account switching, with an icon each, and nothing that lives in Réglages', async () => {
+  it('lists Réglages, Contacts and Se déconnecter, no account switching, with an icon each, and nothing that lives in Réglages', async () => {
     noChat();
     await renderApp('/mail');
     await userEvent.click(await screen.findByRole('button', { name: /Profil et réglages/ }));
     const items = await screen.findAllByRole('menuitem');
-    expect(items.map((i) => i.textContent)).toEqual(['Réglages', 'Contacts', 'Aide', 'Se déconnecter']);
+    expect(items.map((i) => i.textContent)).toEqual(['Réglages', 'Contacts', 'Se déconnecter']);
     for (const i of items) expect(i.querySelector('svg')).toBeTruthy();
   });
   it('marks « Se déconnecter » as the one destructive entry, with the shared menu item', async () => {

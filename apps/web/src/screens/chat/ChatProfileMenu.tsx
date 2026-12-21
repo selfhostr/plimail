@@ -10,7 +10,7 @@ import { cx, IconChevronDown, IconContacts, IconSettings } from '@plimail/ui';
 import { useNavigate } from '@tanstack/react-router';
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useMe } from '../../app/api.ts';
-import { IconHelp, IconLogout } from '../../pages/icons.tsx';
+import { IconLogout } from '../../pages/icons.tsx';
 import { ProfileMenu } from '../../pages/ProfileMenu.tsx';
 import { p as ps } from '../../pages/strings.ts';
 import { useSignOut } from '../auth/queries.ts';
@@ -394,10 +394,6 @@ function Panel({
         <button type="button" role="menuitem" className={m.row} data-nav="" onClick={() => go('/contacts')}>
           <IconContacts />
           {ps.menu.contacts}
-        </button>
-        <button type="button" role="menuitem" className={m.row} data-nav="" onClick={() => go('/help')}>
-          <IconHelp />
-          {ps.menu.help}
         </button>
         {push.canEnable && (
           <button

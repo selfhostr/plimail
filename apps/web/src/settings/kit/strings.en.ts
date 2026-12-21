@@ -44,7 +44,6 @@ export const k: Shape<typeof frK> = {
     calendar: 'The calendars shown, the time zone and the first day of the week.',
     contacts: 'The synced address books and what they contain.',
     about: 'The version, licenses and source code.',
-    'whats-new': 'What is new in recent versions.',
     advanced: 'The server version, sync and the search index.',
   },
 };

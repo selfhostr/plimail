@@ -339,6 +339,12 @@ export default defineFixtures({
     }),
     unknown(),
   ],
+  'chat.posts': [
+    w({ name: 'not a posts channel', params: (ctx) => ({ id: teamId(ctx) }), expectStatus: 400 }),
+    malformed(),
+    unknown(),
+  ],
+  'chat.post': [malformed(undefined, { postId: NO_ID }), unknown(undefined, { postId: NO_ID })],
   'chat.editMessage': [
     w({
       name: 'ok',

@@ -110,9 +110,11 @@ characters, 256 tokens max, batches of 8, int8 model:
 
 - CPU: WASM, 1 thread: 0.7 s per mail, 20 000 mails in about 3.9 h of one core (the default: one core at the
   pace above, plus the 250 ms pauses, so roughly 4.3 h); 2 threads 2.3 h. One mail more costs 0.7 s, so an
-  active mailbox is never behind. A query costs about 20 ms (a short text). Loading the model takes 4 s.
-- RAM: about 350 MB resident while the model is loaded (one thread), 660 MB with two. The session is released
-  after 10 minutes without work (the worker loads it again when a mail arrives, a search loads it on demand).
+  active mailbox is at most 15 minutes behind. A query costs about 20 ms (a short text). Loading the model takes 4 s.
+- RAM: some 600 MB while the model is loaded (weights, WASM memory, tokenizer), in a worker thread that is ended
+  10 minutes after the last search, or 1 minute after the last mail embedded: all of it goes back to the system.
+  New mail is embedded in groups, every 15 minutes, so that a mail now and then does not keep the model loaded;
+  the words of a new mail are found at once. A search loads the model on demand.
 - Disk: 388 bytes of vector per mail, about 450 bytes with the row and the primary key: 20 000 mails = 9 MB
   (a float32 table would be 34 MB). No other index.
 - Image: model 118 MB + tokenizer 17 MB + WASM runtime 11 MB + JS: about +150 MB on the 251 MB image.

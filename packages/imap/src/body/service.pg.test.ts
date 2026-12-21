@@ -3,6 +3,7 @@ import { CIDS_SETTLED, PGP_ENCRYPTED_SNIPPET } from '@plimail/mime';
 import type { ImapFlow } from 'imapflow';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fakeBodyClient } from './fakeBodyClient.testkit.ts';
+import { bodyIndexCandidates } from './indexer.ts';
 import { missingBodies, prefetchRecentBodies } from './prefetch.ts';
 import { type BodyRef, BodyUidValidityError, createBodyService } from './service.ts';
 import type { StructNode } from './structure.ts';
@@ -123,6 +124,42 @@ describe.skipIf(!url)('body service (postgres)', () => {
     const got = await missingBodies(db, acc, 10, new Set());
     expect(got.map((r) => r.id)).toEqual([recent, old]);
     expect((await missingBodies(db, acc, 10, new Set([recent]))).map((r) => r.id)).toEqual([old]);
+  });
+
+  it('the body indexer takes the empty bodies of the account newest first, not the left out ones, nor the tried ones', async () => {
+    const mk = async (name: string) =>
+      (
+        await pool.query(
+          `INSERT INTO email_accounts (user_id, name, email_address) SELECT user_id, $1::text, $1::text || '@example.org' FROM email_accounts WHERE id = $2 RETURNING id`,
+          [name, accountId],
+        )
+      ).rows[0].id as string;
+    const [a, other] = [await mk('bi-a'), await mk('bi-b')];
+    let uid = 0;
+    const put = async (acc: string, date: string, body = false) =>
+      (
+        await pool.query(
+          `INSERT INTO messages (account_id, uid, folder, subject, snippet, date, flags${body ? ', body_text' : ''}) VALUES ($1, $2, 'INBOX', 's', '', $3, '[]'${body ? ", 'x'" : ''}) RETURNING id`,
+          [acc, ++uid, date],
+        )
+      ).rows[0].id as string;
+    const [newest, middle, oldest, left] = [
+      await put(a, '2025-03-01'),
+      await put(a, '2025-02-01'),
+      await put(a, '2025-01-01'),
+      await put(a, '2025-04-01'),
+    ];
+    await put(a, '2025-05-01', true);
+    const foreign = await put(other, '2025-06-01');
+    // a message of another account that is left out must not hide one of this account
+    await pool.query(
+      `INSERT INTO body_index_skips (message_id, account_id, reason) VALUES ($1, $2, 'gone'), ($3, $4, 'gone')`,
+      [left, a, foreign, other],
+    );
+    const ids = async (tried: string[] = []) =>
+      (await bodyIndexCandidates(db, a, 10, new Set(tried))).map((r) => r.id);
+    expect(await ids()).toEqual([newest, middle, oldest]);
+    expect(await ids([newest])).toEqual([middle, oldest]);
   });
 
   it('downloads, sanitizes before storing, derives a snippet, and the second open never touches IMAP', async () => {

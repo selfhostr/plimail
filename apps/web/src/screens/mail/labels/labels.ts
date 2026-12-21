@@ -25,13 +25,14 @@ export const LABEL_COLORS = [
   '#ec4899',
 ] as const;
 
+export const labelsQuery = () => ({
+  queryKey: labelsKey,
+  queryFn: ({ signal }: { signal: AbortSignal }) => api.call(route('labels.list'), {}, { signal }),
+  staleTime: 60_000,
+});
+
 export function useLabels() {
-  return useQuery({
-    queryKey: labelsKey,
-    queryFn: ({ signal }) => api.call(route('labels.list'), {}, { signal }),
-    select: (d): MailLabel[] => d.labels,
-    staleTime: 60_000,
-  });
+  return useQuery({ ...labelsQuery(), select: (d): MailLabel[] => d.labels });
 }
 
 /** The labels by id, for the chips. Empty until they load. */

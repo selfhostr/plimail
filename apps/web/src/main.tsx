@@ -4,6 +4,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { installInputModality } from './a11y/inputModality.ts';
 import { createQueryClient } from './app/api.ts';
+import { startEarlyQueries } from './app/earlyStart.ts';
 import { startFirstScreenClock, whenFirstScreenReady } from './app/firstScreen.ts';
 import { load, ReadingPane } from './app/lazy.ts';
 import { installPageErrors } from './app/pageErrors.ts';
@@ -19,6 +20,9 @@ import './styles/global.css';
 
 async function main() {
   installPageErrors();
+  // The calls of the first screen leave now, beside the language and the first draw (see earlyStart.ts).
+  const queryClient = createQueryClient();
+  if (import.meta.env.MODE !== 'mock') startEarlyQueries(queryClient);
   // Before anything is drawn: the first screen is in the language of the browser, not French then redrawn.
   await initLanguage();
   installInputModality();
@@ -38,7 +42,6 @@ async function main() {
   }
   const root = document.getElementById('root');
   if (!root) throw new Error('#root is missing');
-  const queryClient = createQueryClient();
   const router = makeRouter();
   await prepareOffline(queryClient);
   createRoot(root).render(

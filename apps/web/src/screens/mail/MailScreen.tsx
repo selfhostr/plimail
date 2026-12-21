@@ -45,6 +45,7 @@ import {
   foldersQuery,
   PREFETCH_DELAY_MS,
   prefetchMessage,
+  rememberListChoice,
   requireNetwork,
   type Scope,
   type ThreadTarget,
@@ -177,6 +178,11 @@ export function MailScreen({
     !searching && (unified || !folders.isPending),
     together,
   );
+  const listSort = preferences?.listSort;
+  const known = preferences !== undefined;
+  useEffect(() => {
+    if (known) rememberListChoice({ sort: listSort, together: keepTogether });
+  }, [known, listSort, keepTogether]);
   const found = useSearchResults(q, scope, acc, folder ? folderRole(folder) === 'trash' : false);
   const list = searching ? found : folderList;
   const pages: ListPage[] | undefined = list.data?.pages;

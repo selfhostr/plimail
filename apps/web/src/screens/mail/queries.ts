@@ -8,14 +8,14 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { type Account, api, type Folder } from '../../app/api.ts';
+import { type Account, api, type Folder, preferencesQuery } from '../../app/api.ts';
 import { isPushUp, pushedStale } from '../../app/push.ts';
 import { flagQueue, isOffline } from '../../offline/offline.ts';
 import { ot } from '../../offline/strings.ts';
 import { folderRole } from '../../shell/folders.ts';
 import { t } from '../../strings.ts';
 import { showToast, TOAST_MS, updateToast } from '../../toast/store.ts';
-import { type Flags, keys, patchFlags, removeMessage } from './cache.ts';
+import { type Flags, keys, type ListPage, patchFlags, removeMessage } from './cache.ts';
 import { type MoveTarget, sendInChunks, summary } from './crossMove/crossMove.ts';
 import { cm } from './crossMove/strings.ts';
 import type { Entry } from './items.ts';
@@ -87,18 +87,35 @@ export function listQuery(
   };
 }
 
+const LIST_CHOICE = 'plimail-list-choice';
+type ListChoice = { sort: Parameters<typeof orderOf>[0]; together: boolean };
+
+/** How this browser last showed a folder's list, for the early start (`app/earlyStart.ts`). */
+export function lastListChoice(): ListChoice | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(LIST_CHOICE) ?? 'null') as ListChoice | null;
+    return v && typeof v.together === 'boolean' ? { sort: v.sort, together: v.together } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberListChoice(choice: ListChoice): void {
+  try {
+    localStorage.setItem(LIST_CHOICE, JSON.stringify(choice));
+  } catch {}
+}
+
 /**
  * `together`: the conversations of the list stay together (« Garder les conversations ensemble »), which a folder's list
  * does and the Snoozed and label lists do not. Pages then count conversations, not rows.
  */
-export function useMessageList(scope: Scope, enabled = true, together = false) {
-  // The list waits for the preferences, so that it is not asked one way and then again the other.
-  const prefs = usePreferences();
+export function listOptions(scope: Scope, listSort: Parameters<typeof orderOf>[0], together: boolean) {
   // Off is always the flat list, one row per mail, whatever the apps' « Regrouper par conversation » says.
-  const query = listQuery(scope, false, orderOf(prefs.data?.listSort, scope), together);
-  return useInfiniteQuery({
+  const query = listQuery(scope, false, orderOf(listSort, scope), together);
+  return {
     queryKey: [...keys.lists, query],
-    queryFn: ({ pageParam, signal }) =>
+    queryFn: ({ pageParam, signal }: { pageParam: number; signal: AbortSignal }) =>
       api.call(
         listMessagesRoute,
         { query: { ...query, limit: String(pageSize(pageParam)), offset: String(pageParam) } },
@@ -106,8 +123,7 @@ export function useMessageList(scope: Scope, enabled = true, together = false) {
       ),
     initialPageParam: 0,
     staleTime: pushedStale,
-    enabled: enabled && !prefs.isPending,
-    getNextPageParam: (last, pages) => {
+    getNextPageParam: (last: ListPage, pages: ListPage[]) => {
       // A conversation list pages by conversation (`groups`), its rows being the mails of those.
       const loaded = pages.reduce(
         (n, p) => n + ('groups' in p && p.groups !== undefined ? p.groups : p.messages.length),
@@ -115,6 +131,15 @@ export function useMessageList(scope: Scope, enabled = true, together = false) {
       );
       return last.messages.length > 0 && loaded < last.total ? loaded : undefined;
     },
+  };
+}
+
+export function useMessageList(scope: Scope, enabled = true, together = false) {
+  // The list waits for the preferences, so that it is not asked one way and then again the other.
+  const prefs = usePreferences();
+  return useInfiniteQuery({
+    ...listOptions(scope, prefs.data?.listSort, together),
+    enabled: enabled && !prefs.isPending,
   });
 }
 
@@ -184,11 +209,7 @@ export function useThread(threadId: string | null, unified: boolean) {
 export type RemoteImagesMode = 'ask' | 'always' | 'never';
 
 export function usePreferences() {
-  return useQuery({
-    queryKey: ['auth.getPreferences'],
-    queryFn: ({ signal }) => api.call(route('auth.getPreferences'), {}, { signal }),
-    staleTime: 5 * 60_000,
-  });
+  return useQuery(preferencesQuery());
 }
 
 export function remoteImagesMode(prefs: Record<string, unknown> | undefined): RemoteImagesMode {

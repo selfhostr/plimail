@@ -46,29 +46,44 @@ export type Folder = CallResult<RouteById<'mail.listFolders'>>[number];
 export type Calendar = CallResult<RouteById<'calendar.listCalendars'>>[number];
 export type Occurrence = CallResult<RouteById<'calendar.listEvents'>>['events'][number];
 
+// The options of the queries the first screen waits for are functions, so that `earlyStart.ts` can ask for them
+// before the app is drawn, under the very keys the screens read.
+export const meQuery = () => ({
+  queryKey: ['auth.me'] as const,
+  queryFn: ({ signal }: { signal: AbortSignal }) => api.call(route('auth.me'), {}, { signal }),
+  // The lock and second factor settings that change it invalidate it.
+  staleTime: 5 * 60_000,
+});
+
+export const accountsQuery = () => ({
+  queryKey: ['accounts.list'] as const,
+  queryFn: ({ signal }: { signal: AbortSignal }) => api.call(route('accounts.list'), {}, { signal }),
+  staleTime: pushedStale,
+});
+
+export const unreadCountsQuery = () => ({
+  queryKey: ['mail.unreadCounts'] as const,
+  queryFn: ({ signal }: { signal: AbortSignal }) => api.call(route('mail.unreadCounts'), {}, { signal }),
+  staleTime: pushedStale,
+});
+
+export const preferencesQuery = () => ({
+  queryKey: ['auth.getPreferences'] as const,
+  queryFn: ({ signal }: { signal: AbortSignal }) => api.call(route('auth.getPreferences'), {}, { signal }),
+  // Every write of a preference refetches it: the same key is read from three places, with one stale time.
+  staleTime: 5 * 60_000,
+});
+
 export function useMe() {
-  return useQuery({
-    queryKey: ['auth.me'],
-    queryFn: ({ signal }) => api.call(route('auth.me'), {}, { signal }),
-    // The lock and second factor settings that change it invalidate it.
-    staleTime: 5 * 60_000,
-  });
+  return useQuery(meQuery());
 }
 
 export function useAccounts() {
-  return useQuery({
-    queryKey: ['accounts.list'],
-    queryFn: ({ signal }) => api.call(route('accounts.list'), {}, { signal }),
-    staleTime: pushedStale,
-  });
+  return useQuery(accountsQuery());
 }
 
 export function useUnreadCounts() {
-  return useQuery({
-    queryKey: ['mail.unreadCounts'],
-    queryFn: ({ signal }) => api.call(route('mail.unreadCounts'), {}, { signal }),
-    staleTime: pushedStale,
-  });
+  return useQuery(unreadCountsQuery());
 }
 
 export function useFolders(accountId: string, enabled: boolean) {

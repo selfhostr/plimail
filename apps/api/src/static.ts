@@ -12,7 +12,8 @@ const ASSET_PATH = /^\/assets\//;
 // (a stale one never learns of a new build) and the manifest. Built files carry a hash in their name.
 const REVALIDATE = /^\/(?:index\.html|sw\.js|manifest\.webmanifest|manifest\.json)?$/;
 
-// Serves the built frontend from `root` (relative to the working directory) and falls back to index.html.
+// Serves the built frontend from `root` (relative to the working directory) and falls back to index.html. A `.br` or
+// `.gz` file beside the one asked for is sent when the browser takes it: `apps/web/build/precompress.ts` writes them.
 // A missing built file is a 404: a page loaded before a deploy asks for chunks the new build does not have,
 // and index.html in their place fails as a script with a bare TypeError, which a service worker would also
 // keep as if it were the file.
@@ -22,7 +23,7 @@ export function mountStatic<E extends Env>(
 ): void {
   app.use('*', async (c, next) => {
     if (BACKEND_PATH.test(c.req.path)) return next();
-    const res = await serveStatic({ root })(c, next);
+    const res = await serveStatic({ root, precompressed: true })(c, next);
     if (res?.status === 200 && !res.headers.has('Cache-Control')) {
       if (REVALIDATE.test(c.req.path)) res.headers.set('Cache-Control', 'no-cache');
       else if (ASSET_PATH.test(c.req.path))

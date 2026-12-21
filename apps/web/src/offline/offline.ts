@@ -36,6 +36,11 @@ function lastUser(): string | null {
   }
 }
 
+/** True when this browser has been signed in: the app opens with a session, so its first calls can start at once. */
+export function knownUser(): boolean {
+  return lastUser() !== null;
+}
+
 /** Before the first render: an app opened without a network starts from its stored copy. */
 export async function prepareOffline(qc: QueryClient, kv: KV = offlineStore()) {
   const user = lastUser();

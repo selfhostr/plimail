@@ -1,33 +1,52 @@
 // Turns a 401 or a 423 from any API call into a page: the sign-in page (then back to where the user was)
 // or the lock screen. Mounted once, at the root of the router.
-import { useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import type { Me } from '../../app/api.ts';
-import { isAuthPath, onAuthEvent } from './session.ts';
+import { type AuthEvent, isAuthPath, onAuthEvent } from './session.ts';
+
+type Nav = {
+  state: { location: { pathname: string; href: string } };
+  navigate(options: object): Promise<unknown>;
+};
+type Cache = Pick<QueryClient, 'setQueryData' | 'invalidateQueries' | 'clear'>;
+
+/**
+ * The listener of one mount. Several calls of the first screen leave together (`earlyStart.ts`), so a dead session
+ * or a lock reports once per call: only the first one acts, and the sign-in page is navigated to once.
+ */
+export function authHandler(router: Nav, queryClient: Cache): (event: AuthEvent) => void {
+  let leaving = false;
+  return (event) => {
+    const location = router.state.location;
+    if (isAuthPath(location.pathname)) return;
+    if (event === 'locked') {
+      let already = false;
+      queryClient.setQueryData<{ user: Me }>(['auth.me'], (old) => {
+        already = old?.user.locked === true;
+        return old ? { user: { ...old.user, locked: true } } : old;
+      });
+      if (already) return;
+      // `auth.me` still answers while locked: whether a PIN exists may have changed since it was read.
+      void queryClient.invalidateQueries({ queryKey: ['auth.me'] });
+      return;
+    }
+    if (leaving) return;
+    leaving = true;
+    // Leave first, then forget the session's data: the page behind must not refetch it as a 401 storm.
+    void router
+      .navigate({ to: '/login', search: { redirect: location.href, notice: 'expired' }, replace: true })
+      .then(() => queryClient.clear())
+      .finally(() => {
+        leaving = false;
+      });
+  };
+}
 
 export function AuthWatcher() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  useEffect(
-    () =>
-      onAuthEvent((event) => {
-        const location = router.state.location;
-        if (isAuthPath(location.pathname)) return;
-        if (event === 'locked') {
-          queryClient.setQueryData<{ user: Me }>(['auth.me'], (old) =>
-            old ? { user: { ...old.user, locked: true } } : old,
-          );
-          // `auth.me` still answers while locked: whether a PIN exists may have changed since it was read.
-          void queryClient.invalidateQueries({ queryKey: ['auth.me'] });
-          return;
-        }
-        // Leave first, then forget the session's data: the page behind must not refetch it as a 401 storm.
-        void router
-          .navigate({ to: '/login', search: { redirect: location.href, notice: 'expired' }, replace: true })
-          .then(() => queryClient.clear());
-      }),
-    [router, queryClient],
-  );
+  useEffect(() => onAuthEvent(authHandler(router as unknown as Nav, queryClient)), [router, queryClient]);
   return null;
 }

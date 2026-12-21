@@ -398,7 +398,7 @@ describe('bottom bar', () => {
       // Long enough for `chat.me` to have answered.
       await new Promise((r) => setTimeout(r, 300));
       const apps = within(screen.getByRole('navigation', { name: 'Applications' })).getAllByRole('link');
-      expect(apps.map((a) => a.getAttribute('aria-label'))).toEqual(['Courrier', 'Agenda', 'Tâches']);
+      expect(apps.map((a) => a.getAttribute('aria-label'))).toEqual(['Courrier', 'Agenda', 'Contacts', 'Tâches']);
     } finally {
       (globalThis as { __mockNoChat?: boolean }).__mockNoChat = false;
     }
@@ -434,7 +434,7 @@ describe('bottom bar', () => {
       const dialog = screen.getByRole('dialog', { name: /Profil et réglages/ });
       // The photo belongs to the Messagerie: here the head has the initials and no pencil.
       expect(within(dialog).queryByRole('button', { name: 'Modifier la photo' })).toBeNull();
-      expect(within(dialog).getByRole('button', { name: 'Définir un statut personnalisé' })).toBeTruthy();
+      expect(within(dialog).queryByRole('button', { name: /statut personnalisé/ })).toBeNull();
       await expandStatus(user);
       expect(
         within(menu)
@@ -466,16 +466,6 @@ describe('bottom bar', () => {
       );
       unmount();
     }
-  });
-
-  it('opens the profile dialog from « Définir un statut personnalisé »', async () => {
-    const user = userEvent.setup();
-    await renderApp('/mail');
-    await chatProfileReady();
-    await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
-    await user.click(await screen.findByRole('button', { name: 'Définir un statut personnalisé' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Modifier le profil' });
-    expect(within(dialog).getByText('Statut personnalisé')).toBeTruthy();
   });
 
   it('has no status block at the foot of the Discussions column', async () => {

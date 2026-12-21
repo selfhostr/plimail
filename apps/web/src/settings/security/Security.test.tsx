@@ -39,6 +39,13 @@ async function openSessions() {
   return user;
 }
 
+/** The reason a passkey cannot be added sits in the (i) of its row. */
+async function showPasskeyInfo(user: Awaited<ReturnType<typeof open>>) {
+  const label = screen.getAllByText("Clés d'accès").find((e) => e.closest('[data-info]'));
+  const row = label?.closest('[data-info]') as HTMLElement;
+  await user.click(within(row).getByRole('button'));
+}
+
 const dialog = (name: string | RegExp) => screen.findByRole('dialog', { name });
 const alertDialog = (name: string | RegExp) => screen.findByRole('alertdialog', { name });
 
@@ -163,9 +170,9 @@ describe('security: log', () => {
     await user.click(screen.getByRole('button', { name: 'Ouvrir le journal de sécurité' }));
     expect(await screen.findByRole('list', { name: 'Journal de sécurité' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: 'Journal de sécurité' })).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Mot de passe' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Connexion' })).toBeNull();
     await user.click(screen.getByRole('link', { name: 'Retour à la sécurité' }));
-    expect(await screen.findByRole('heading', { name: 'Mot de passe' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Connexion' })).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'Journal de sécurité' })).toBeNull();
   });
 
@@ -468,13 +475,15 @@ describe('security: passkeys', () => {
   it('says so when the browser has no WebAuthn JSON API', async () => {
     setWebAuthn({ supported: () => false, create: async () => null });
     await open();
+    await showPasskeyInfo(user);
     expect(await screen.findByText(/Ce navigateur ne sait pas créer de clé d'accès/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Ajouter' })).toHaveProperty('disabled', true);
   });
 
   it('gives the reason when the server cannot do passkeys', async () => {
     security.passkeyStatus = { available: false, reason: 'insecure' };
-    await open();
+    const user = await open();
+    await showPasskeyInfo(user);
     expect(await screen.findByText("Les clés d'accès demandent une connexion HTTPS.")).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Ajouter' })).toHaveProperty('disabled', true);
   });

@@ -40,7 +40,7 @@ describe('update banner', () => {
   });
 
   it('is offered when a new worker finishes installing under a controlling one', () => {
-    const w = { state: 'installing', addEventListener: vi.fn() } as unknown as ServiceWorker;
+    const w = { state: 'installing', addEventListener: vi.fn(), postMessage: vi.fn() } as unknown as ServiceWorker;
     const { reg, handlers } = fakeReg();
     watchRegistration(reg as unknown as ServiceWorkerRegistration, true);
     reg.installing = w;

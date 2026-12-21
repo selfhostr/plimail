@@ -242,6 +242,17 @@ export default defineFixtures({
     }),
     w({ name: 'empty name', body: { name: '#', memberIds: [] }, invalidInput: true, expectStatus: 400 }),
     w({ name: 'a user outside the org', body: { name: 'x', memberIds: [NO_ID] }, expectStatus: 404 }),
+    w({
+      name: 'a posts channel',
+      body: async (ctx) => ({
+        name: `posts-${ctx.runId}`,
+        memberIds: [String(ctx.admin.id), (await member(ctx)).id],
+        posts: true,
+      }),
+      after: (ctx, body) => {
+        ctx.store.set('chat:posts-team', (body as { team: { id: string } }).team.id);
+      },
+    }),
     // Open to every member: the member is in the team they create and is its creator.
     w({
       name: 'by a member',
@@ -340,11 +351,27 @@ export default defineFixtures({
     unknown(),
   ],
   'chat.posts': [
+    w({ name: 'ok', params: (ctx) => ({ id: stored<string>(ctx, 'chat:posts-team') }) }),
     w({ name: 'not a posts channel', params: (ctx) => ({ id: teamId(ctx) }), expectStatus: 400 }),
     malformed(),
     unknown(),
   ],
-  'chat.post': [malformed(undefined, { postId: NO_ID }), unknown(undefined, { postId: NO_ID })],
+  'chat.post': [
+    w({
+      name: 'ok',
+      before: async (ctx) => {
+        const id = stored<string>(ctx, 'chat:posts-team');
+        const res = await ctx.http.post(`/api/chat/conversations/${id}/messages`, {
+          title: 'Contract post',
+          text: 'A **post** of the contract run',
+        });
+        if (res.status !== 201) throw new Error(`post answered ${res.status}`);
+        ctx.store.set('chat:post', (res.body as { message: { id: string } }).message.id);
+      },
+      params: (ctx) => ({ id: stored<string>(ctx, 'chat:posts-team'), postId: stored<string>(ctx, 'chat:post') }),
+    }),
+    malformed(undefined, { postId: NO_ID }), unknown(undefined, { postId: NO_ID }),
+  ],
   'chat.editMessage': [
     w({
       name: 'ok',

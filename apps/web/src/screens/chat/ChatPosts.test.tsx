@@ -61,7 +61,7 @@ describe('posts channels', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('Donnez un titre au post.');
     await user.type(screen.getByLabelText('Titre'), 'Bienvenue');
     await user.type(
-      screen.getByLabelText('Texte (Markdown)'),
+      screen.getByRole('textbox', { name: 'Texte (Markdown)' }),
       'Un **gras** et <script>alert(1)</script> [x](javascript:alert(1))',
     );
     await user.click(screen.getByRole('button', { name: 'Aperçu' }));

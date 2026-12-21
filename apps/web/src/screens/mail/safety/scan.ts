@@ -21,7 +21,7 @@ export function useAttachmentScan(messageId: string | undefined, enabled = true)
     enabled: !!messageId && enabled,
     // A message's attachments never change; a part not read this time is read again on the next opening.
     staleTime: 10 * 60_000,
-    gcTime: 15 * 60_000,
+    gcTime: 2 * 60_000,
     retry: 1,
   });
 }

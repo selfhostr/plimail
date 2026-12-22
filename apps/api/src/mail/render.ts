@@ -83,8 +83,9 @@ export function tidyText(text: string): string {
  * The whole document. `darkCss` is used with the dark theme only, and never when it could close its tag.
  * A dark request for an email that has colours of its own and no dark design inverts the light page: the
  * toggle of the reading pane must always be able to show an email dark, whatever colours it imposes.
+ * `imageRoom`: the rules of `imageRoomCss`, ahead of the email's own.
  */
-export function renderDocument(body: RenderInput, requested: RenderTheme): string {
+export function renderDocument(body: RenderInput, requested: RenderTheme, imageRoom = ''): string {
   const inverts =
     requested === 'dark' && !body.darkCss && body.html !== null && paintsItsOwnColors(body.html);
   const theme: RenderTheme = inverts ? 'light' : requested;
@@ -99,6 +100,7 @@ export function renderDocument(body: RenderInput, requested: RenderTheme): strin
     '<!doctype html><html><head><meta charset="utf-8">',
     `<meta name="color-scheme" content="${requested}"><meta name="referrer" content="no-referrer">`,
     `<style>${baseStyle(theme, requested, theme === 'dark')}${inverts ? `\n${INVERTED_PAGE}` : ''}</style>`,
+    imageRoom ? `<style>${imageRoom}</style>` : '',
     darkCss ? `<style>${darkCss}</style>` : '',
     `</head><body>${content}</body></html>`,
   ].join('');

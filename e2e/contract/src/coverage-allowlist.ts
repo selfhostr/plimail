@@ -424,6 +424,12 @@ const justified: readonly Exemption[] = [
   },
   { route: 'mail.getImage', want: 'success', reason: 'proxies a remote image from the internet' },
   {
+    route: 'mail.getInlineImage',
+    want: 'success',
+    reason:
+      'needs the URL a body gives, and no seeded mail holds an image over 2 KB (apps/api mail/inlineImageUrls.test.ts covers it)',
+  },
+  {
     route: 'calendar.subscribeIcs',
     want: 'success',
     reason:

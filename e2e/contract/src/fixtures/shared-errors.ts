@@ -114,6 +114,7 @@ export const ID_ERRORS: Record<string, IdErrorSetup> = {
   'mail.getAttachmentScan': {},
   'mail.getAttachmentsZip': {},
   'mail.getImage': { only: 'malformed', query: { u: 'https://example.com/x.png' } },
+  'mail.getInlineImage': {},
   'mail.getRawMessage': {},
   'mailSend.sendStatus': { only: 'malformed' },
   'mailSend.cancelSend': { only: 'malformed' },

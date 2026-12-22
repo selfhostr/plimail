@@ -3,6 +3,7 @@
 // one-click unsubscribe reach third parties through the outbound guard (mail/outbound.ts).
 import { MailCategory, mailActionsRoutes, mailReadRoutes } from '@plimail/contract';
 import { isConnectionRefusal } from '@plimail/imap';
+import { loadInlineImages, sniffImageType } from '@plimail/mime';
 import { smtpDisabled } from '@plimail/smtp';
 import type { Context } from 'hono';
 import type { z } from 'zod';
@@ -75,6 +76,13 @@ import {
   imageSigner,
   proxyWidth,
 } from '../mail/imageProxy.ts';
+import {
+  type InlineImageSigner,
+  imageRoomCss,
+  inlineImageHeaders,
+  inlineImageSigner,
+  inlineSignatureValid,
+} from '../mail/inlineImageUrls.ts';
 import { categoryCounts, cursorPageable, decodeCursor, listMessages, pageOf } from '../mail/lists.ts';
 import { moveToAccount } from '../mail/moveToAccount.ts';
 import { type Outbound, systemOutbound } from '../mail/outbound.ts';
@@ -476,17 +484,21 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
     | { decline: 'later' | 'repair' }
     | { status: 500 | 503 | 504; error: string; flag?: Record<string, true> };
 
-  const withImages = async (row: StoredRow) => {
-    const read = await withBodyImages(db, row);
+  const withImages = async (row: StoredRow, sign?: InlineImageSigner) => {
+    const read = await withBodyImages(db, row, sign);
     if (read.missing > 0)
       ctx.log.warn({ messageId: row.id, missing: read.missing }, 'stored body without its images');
     return read;
   };
 
+  /** The signer `inlineImages=url` asks for; none, the images are put back in the body. */
+  const inlineSigner = (userId: string, inlineImages?: 'url') =>
+    inlineImages === 'url' ? inlineImageSigner(api.deps.config.encryptionKey, userId) : undefined;
+
   /** The body to serve for a row, as mail.getBody loads it (stored, repaired or fetched). */
-  const loadBody = async (row: StoredRow, prefetch: boolean): Promise<BodyLoad> => {
+  const loadBody = async (row: StoredRow, prefetch: boolean, sign?: InlineImageSigner): Promise<BodyLoad> => {
     if (hasStoredBody(row)) {
-      const stored = await withImages(row);
+      const stored = await withImages(row, sign);
       // Lost images repair a draft too: shown without them, its next save would lose them for good.
       const lostImages = stored.missing > 0;
       if (!lostImages && !needsRepair(row)) return { row: stored.row };
@@ -496,7 +508,7 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
       const repair = fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS, { lostImages });
       repair.catch(() => {});
       try {
-        const repaired = await withImages(await withTimeout(repair, BODY_REPAIR_TIMEOUT_MS));
+        const repaired = await withImages(await withTimeout(repair, BODY_REPAIR_TIMEOUT_MS), sign);
         if (repaired.missing > 0) ctx.runtime.noteRepairFailed(row.id);
         return { row: repaired.row };
       } catch (err) {
@@ -508,7 +520,7 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
     if (prefetch && ctx.ops.prefetchVerdict(row.account_id) !== 'yes') return { decline: 'later' };
     try {
       const fetched = await fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS, { background: prefetch });
-      return { row: (await withImages(fetched)).row };
+      return { row: (await withImages(fetched, sign)).row };
     } catch (err) {
       const refused = bodyFetchRefusal(err);
       if (refused) return refused;
@@ -522,7 +534,7 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
       const userId = c.get('userId');
       const row = await bodyRow(db, userId, params.id);
       if (!row) return fail(c, 404, 'Message not found');
-      const loaded = await loadBody(row, query.prefetch === '1');
+      const loaded = await loadBody(row, query.prefetch === '1', inlineSigner(userId, query.inlineImages));
       // A prefetch that will not fetch: 204, nothing fetched or stored, and why.
       if ('decline' in loaded)
         return c.body(null, 204, { 'X-Prefetch': loaded.decline }) as unknown as Response;
@@ -547,7 +559,7 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
       const userId = c.get('userId');
       const row = await bodyRow(db, userId, params.id);
       if (!row) return fail(c, 404, 'Message not found');
-      const loaded = await loadBody(row, false);
+      const loaded = await loadBody(row, false, inlineSigner(userId, query.inlineImages));
       if ('decline' in loaded) throw new Error('renderBody: a body load without prefetch declined');
       if (!('row' in loaded)) return fail(c, loaded.status, loaded.error, loaded.flag);
       const forceShow = query.remoteImages === '1';
@@ -558,7 +570,8 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
         sign: imageSigner(api.deps.config.encryptionKey, userId),
         senderKnown: images.senderKnown,
       });
-      return c.body(renderDocument(served, query.theme ?? 'dark'), 200, RENDER_HEADERS);
+      const room = loaded.row.inline_urls ? imageRoomCss(served.html, loaded.row.inline_urls) : '';
+      return c.body(renderDocument(served, query.theme ?? 'dark', room), 200, RENDER_HEADERS);
     },
     { onInvalid: idOrQuery('Invalid message id') },
   );
@@ -697,6 +710,27 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
       }
     },
     { onInvalid: (c) => noBody(c, 400) },
+  );
+
+  const noInlineImage = (c: Context<AppEnv>) => noBody(c, 404, { 'Cache-Control': 'no-store' });
+
+  api.route(
+    readRoute('mail.getInlineImage'),
+    async (c, { params: { hash }, query }) => {
+      const sign = inlineImageSigner(api.deps.config.encryptionKey, c.get('userId'));
+      if (!inlineSignatureValid(sign, hash, query.s)) return noInlineImage(c);
+      const headers = inlineImageHeaders(hash);
+      if (c.req.header('if-none-match') === headers.ETag)
+        return c.body(null, 304, headers) as unknown as Response;
+      const image = (await loadInlineImages(db, [hash])).get(hash);
+      const type = image && sniffImageType(image.content);
+      if (!type) return noInlineImage(c);
+      return new Response(image.content, {
+        status: 200,
+        headers: { ...headers, 'Content-Type': type, 'Content-Length': String(image.content.byteLength) },
+      });
+    },
+    { onInvalid: noInlineImage },
   );
 
   api.route(

@@ -1240,6 +1240,37 @@ const APP_MIGRATIONS: Migration[] = [
       )`,
     ],
   },
+  {
+    // specs/api/chat-rooms.md: the voice rooms of the team chat. New tables only. A room is not a conversation.
+    // As in 0074, every row carries its org and the composite foreign keys hold it there: a room member must be
+    // a member of the room's org (leaving the org removes the membership). `access` is org, members or hidden;
+    // `max_participants` is the optional limit (null: the contract's maximum). Names are unique per org, case
+    // insensitive. A room goes with its org; its creator is kept as null when the account goes.
+    name: '0087_chat_rooms',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS chat_rooms (
+        id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        org_id            UUID NOT NULL REFERENCES chat_orgs(id) ON DELETE CASCADE,
+        name              TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
+        access            TEXT NOT NULL DEFAULT 'org' CHECK (access IN ('org', 'members', 'hidden')),
+        max_participants  INTEGER CHECK (max_participants BETWEEN 2 AND 50),
+        created_by        UUID REFERENCES users(id) ON DELETE SET NULL,
+        created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (id, org_id)
+      )`,
+      'CREATE UNIQUE INDEX IF NOT EXISTS chat_rooms_name_key ON chat_rooms (org_id, lower(name))',
+      `CREATE TABLE IF NOT EXISTS chat_room_members (
+        org_id     UUID NOT NULL,
+        room_id    UUID NOT NULL,
+        user_id    UUID NOT NULL,
+        joined_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (room_id, user_id),
+        FOREIGN KEY (room_id, org_id) REFERENCES chat_rooms(id, org_id) ON DELETE CASCADE,
+        FOREIGN KEY (org_id, user_id) REFERENCES chat_org_members(org_id, user_id) ON DELETE CASCADE
+      )`,
+      'CREATE INDEX IF NOT EXISTS chat_room_members_user_idx ON chat_room_members (user_id)',
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

@@ -164,3 +164,32 @@ describe('secretFindings', () => {
     expect(r.warnings.join()).not.toMatch(/zzz|000/);
   });
 });
+
+describe('LIVEKIT_API_SECRET', () => {
+  it('is no placeholder, and not the session secret or the encryption key', () => {
+    const session = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
+    expect(secretFindings({ LIVEKIT_API_SECRET: 'changeme'.repeat(5) }, true).issues[0]).toMatch(
+      /LIVEKIT_API_SECRET is not a random/,
+    );
+    expect(
+      secretFindings({ LIVEKIT_API_SECRET: 'aaaaaaaabbbbbbbbaaaaaaaabbbbbbbb' }, false).warnings[0],
+    ).toMatch(/LIVEKIT_API_SECRET/);
+    expect(
+      secretFindings({ SESSION_SECRET: session, LIVEKIT_API_SECRET: session }, true).issues.join(),
+    ).toMatch(/LIVEKIT_API_SECRET is the same value/);
+    expect(secretFindings({ LIVEKIT_API_SECRET: 'q7Xv2LmP9sRt4WzK8nBd3FhJ6cYe1GaU' }, true).issues).toEqual(
+      [],
+    );
+  });
+});
+
+describe('LIVEKIT_PUBLIC_URL', () => {
+  it('warns of plain ws:// outside a loopback or private host, and of nothing else', () => {
+    const warn = (url: string) => optionalFindings({ LIVEKIT_PUBLIC_URL: url }).warnings.join();
+    expect(warn('ws://rtc.example.com')).toMatch(/LIVEKIT_PUBLIC_URL is plain ws/);
+    expect(warn('ws://localhost:7880')).toBe('');
+    expect(warn('ws://192.168.1.20:7880')).toBe('');
+    expect(warn('ws://10.0.0.5')).toBe('');
+    expect(warn('wss://rtc.example.com')).toBe('');
+  });
+});

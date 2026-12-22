@@ -350,6 +350,8 @@ export function registerAdminUserRoutes(api: Api): void {
       });
       const gone = await deps.sessions.destroyUser(id);
       deps.hub.closeUser(id);
+      // No session left: nor a place in a voice room.
+      void deps.rooms?.evictUser(id).catch((err) => deps.log.warn({ err }, 'voice rooms not left'));
       await logAdminChange(c, 'admin_sessions_revoke', { id, username: before.username });
       return c.json({ ok: true as const, revoked: gone.length });
     },

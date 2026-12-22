@@ -1,5 +1,6 @@
 import { isIP } from 'node:net';
 import { deviceLifetimesFromEnv } from './auth/deviceTokens.ts';
+import type { LiveKitConfig } from './chat/livekit.ts';
 import type { ApiConfig } from './env.ts';
 
 /**
@@ -143,6 +144,7 @@ export function apiConfigFromEnv(
     () => chatAttachmentMaxBytes(env.CHAT_ATTACHMENT_MAX_BYTES),
     CHAT_ATTACHMENT_MAX_BYTES_DEFAULT,
   );
+  const livekit = read(() => liveKitFromEnv(env), null);
   if (issues.length > 0 || !deviceLifetimes) throw new ApiConfigError(issues);
   // Trimmed like packages/push `loadVapid`, so a blank value does not count as a key.
   const vapidPublic = env.VAPID_PUBLIC_KEY?.trim();
@@ -163,6 +165,7 @@ export function apiConfigFromEnv(
     backupMaxBytes: backupMax,
     chatAttachmentMaxBytes: chatMax,
     giphyApiKey: env.GIPHY_API_KEY?.trim() || null,
+    livekit,
   };
 }
 
@@ -208,4 +211,76 @@ export function backupMaxBytes(raw: string | undefined): number {
     );
   }
   return n;
+}
+
+/** The shortest `LIVEKIT_API_SECRET`: LiveKit itself warns below this. */
+export const LIVEKIT_SECRET_MIN = 32;
+const LIVEKIT_VARIABLES = [
+  'LIVEKIT_URL',
+  'LIVEKIT_PUBLIC_URL',
+  'LIVEKIT_API_KEY',
+  'LIVEKIT_API_SECRET',
+] as const;
+
+/** An origin written with one of `schemes`, as `parseOriginUrl` reads it (no credentials, path, query nor fragment). */
+function livekitOrigin(name: string, raw: string, schemes: readonly string[], shape: string): URL {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(`${name} must be ${shape}`);
+  }
+  if (!schemes.includes(url.protocol)) throw new Error(`${name} must be ${shape}`);
+  if (url.username || url.password) throw new Error(`${name} must not hold a user name or password`);
+  if (url.pathname !== '/' || url.search !== '' || url.hash !== '' || /[?#]/.test(raw)) {
+    throw new Error(
+      `${name} must be an origin only (scheme, host, optional port), with no path, query or fragment`,
+    );
+  }
+  return url;
+}
+
+/**
+ * `LIVEKIT_URL`, `LIVEKIT_PUBLIC_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` (specs/api/chat-rooms.md): all
+ * four or none. None is null (no voice rooms); a part of them, or a value that does not fit, is refused. Messages
+ * name the variable, never the value. A plain `ws:` public address is warned about at boot (envChecks.ts) unless the host is
+ * loopback or private.
+ */
+export function liveKitFromEnv(
+  env: Record<string, string | undefined>,
+  production = false,
+): LiveKitConfig | null {
+  const values = LIVEKIT_VARIABLES.map((name) => (env[name] ?? '').trim());
+  const set = LIVEKIT_VARIABLES.filter((_, i) => values[i] !== '');
+  if (set.length === 0) return null;
+  if (set.length < LIVEKIT_VARIABLES.length) {
+    const missing = LIVEKIT_VARIABLES.filter((n) => !set.includes(n));
+    throw new Error(
+      `LIVEKIT_URL, LIVEKIT_PUBLIC_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET go together: ${missing.join(', ')} ${missing.length > 1 ? 'are' : 'is'} missing`,
+    );
+  }
+  const [url, publicUrl, apiKey, apiSecret] = values as [string, string, string, string];
+  const api = livekitOrigin(
+    'LIVEKIT_URL',
+    url,
+    ['http:', 'https:', 'ws:', 'wss:'],
+    'an address such as http://livekit:7880',
+  );
+  const pub = livekitOrigin(
+    'LIVEKIT_PUBLIC_URL',
+    publicUrl,
+    ['http:', 'https:', 'ws:', 'wss:'],
+    'an address such as wss://rtc.example.com',
+  );
+  const secure = pub.protocol === 'wss:' || pub.protocol === 'https:';
+  if (/\s/.test(apiKey)) throw new Error('LIVEKIT_API_KEY must not hold spaces');
+  if (apiSecret.length < LIVEKIT_SECRET_MIN) {
+    throw new Error(`LIVEKIT_API_SECRET must be ${LIVEKIT_SECRET_MIN} characters or more`);
+  }
+  return {
+    url: `${api.protocol === 'wss:' || api.protocol === 'https:' ? 'https' : 'http'}://${api.host}`,
+    publicUrl: `${secure ? 'wss' : 'ws'}://${pub.host}`,
+    apiKey,
+    apiSecret,
+  };
 }

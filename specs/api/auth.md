@@ -16,7 +16,7 @@ Every `/api` request goes through these steps, in this order
 1. CORS: origin `FRONTEND_URL`, else `APP_URL`, else `http://localhost:5173`, with credentials. Both are
    read as origins (no trailing slash; a path stops the start, see `specs/ws.md`).
 2. Security headers on every response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
-   `Referrer-Policy: same-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`, a
+   `Referrer-Policy: same-origin`, `Permissions-Policy: camera=(), microphone=(self), geolocation=()`, a
    `Content-Security-Policy`, and `Strict-Transport-Security: max-age=63072000` when the request
    arrived over HTTPS through the proxy. (Source: `backend/src/middleware/webApp.js:29-41`)
 3. JSON body parser, limit 1 MB on every auth route. A larger body answers

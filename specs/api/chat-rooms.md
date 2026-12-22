@@ -17,7 +17,9 @@ Plimail; no media passes through the API. Environment, all four or none (a part 
 Without them `chat.me` says `features.rooms: false`, the web shows no room, and every route here answers
 `404 { "error": "Voice rooms are not set up", "code": "chat_rooms_unavailable" }`.
 
-`connect-src` of the Content-Security-Policy gains the public address (`wss:` and `https:` forms) when set.
+`connect-src` of the Content-Security-Policy gains the public address when set, following its scheme: `wss://host`
+gives `wss://host https://host`, `ws://host` (labs, local tests) gives `ws://host http://host`. Any other scheme is a boot
+config error. A plain `ws://` address on a host that is not loopback or private is warned about at boot.
 `Permissions-Policy` allows `microphone=(self)` and `display-capture=(self)`.
 
 ## Access
@@ -42,7 +44,8 @@ An access token of LiveKit (JWT, HS256) valid 60 seconds, for one LiveKit room (
 user's id as identity and their display name, granting `roomJoin`, `canSubscribe`, `canPublish` limited to the
 microphone, the screen and its sound (no camera), and no admin grant. LiveKit renews the token of a connected client by
 itself, so a removed person could come back on a renewed one: the server checks the access again on every
-`participant_joined` it is told of, and removes who has none.
+`participant_joined` it is told of, and removes who has none. A manager's plain removal (access unchanged) does not
+block a rejoin. A manager sees `memberIds` of a room they manage even when they may not enter it.
 
 ## Shapes
 

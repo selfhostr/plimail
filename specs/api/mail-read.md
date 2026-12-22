@@ -435,6 +435,8 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
   - `remoteImages=1`: show remote images for this view whatever the user's preference.
   - `original=1`: do not shrink large inline images (for forwarding).
   - `prefetch=1`: a hover prefetch (see below).
+  - `inlineImages=url`: the images kept apart from the body (see **Inline (cid) images**) are URLs of
+    `mail.getInlineImage` instead of `data:` URIs. Absent, the answer is what it was before the parameter.
 - **Remote images.** Blocked by default. Not blocked when the user's preference
   `blockRemoteImages` is `false`, when the sender address is in `imageWhitelist.addresses`, or when
   the sender domain (or a parent domain) is in `imageWhitelist.domains` (preferences of `users`,
@@ -464,10 +466,16 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
   library), so `inlineImagesFitted` is always `false`; inline images over 10 MiB (30 MiB per body) and
   non-raster parts (SVG included) are not embedded and keep their `cid:` reference; a part that is not
   embedded stays in `attachments` (the old backend embedded SVG parts and left them out of the list).
-  In the database these images are not in the body: `messages.body_html` holds `plimail-inline:<sha256>`
-  and `mail_inline_images` each image once (base64 under 2 KB stays in the body; a body stored before
-  that, images inside, is still valid). They are put back as `data:` URIs in the answer, which never
-  shows a reference: an image that could not be found again is `data:,`.
+  In the database these images are not in the body: `mail_inline_images` holds each once, and
+  `messages.body_html` starts with `<!--plimail-inline:1-->` and names them (`plimail-inline:<sha256>`).
+  A body without that start is whole and names nothing, whatever its text says: one stored before, one
+  without an image of 2 KB of base64 or more, one over 64 M characters. The images are put back as
+  `data:` URIs in the answer, which never shows the marker nor a reference of ours: an image that could
+  not be found again is `data:,`, and so are all those of a body that names more than 64 M characters.
+  With `inlineImages=url` each becomes `/api/mail/inline/<sha256>?s=<signature>`, wherever the body holds
+  it (attribute, `srcset`, CSS), and its bytes are not read. These keep a `data:` URI: base64 that stayed
+  in the body, an image that is not a raster one by its bytes (SVG), one just fetched whose storing
+  failed, and every image of a mail that has both such a one and a CSS `@import`.
 - **Dark mode.** Dark-scheme CSS found in the email is split out of the HTML into `darkCss`;
   `lightOnly` is true when the email declares itself light only (then `darkCss` is null).
 - **Where the body comes from.**
@@ -560,8 +568,8 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
   `timed out`: the front retries a body error matching that (`utils/messageBody.js`), up to 3 x 40 s.
 - **500.** `{ "error": <raw error message> }` for any other fetch failure.
 - **Side effects.** IMAP FETCH of the body (marks user activity so background sync backs off), DB
-  write of `body_html`, `body_text`, `attachments`, `snippet`, in one transaction with the images of the
-  body (`mail_inline_images`). Does not set `\Seen` (marking read is a separate PATCH in mail-actions).
+  write of `body_html`, `body_text`, `attachments`, `snippet`, after the images of the body
+  (`mail_inline_images`), which are saved first and apart. Does not set `\Seen` (marking read is a separate PATCH in mail-actions).
   No WS event.
 
 Source: `backend/src/routes/mail.js:273-286,443-747`, `backend/src/services/messageBodyStore.js:22-49`,
@@ -583,6 +591,13 @@ allow-popups-to-escape-sandbox">`). The frontend never renders the HTML itself.
 - **Query.**
   - `theme`: `dark` (default) or `light`. Anything else is a 400.
   - `remoteImages=1`: show remote images for this view, as in `mail.getBody`.
+  - `inlineImages=url`: the images of the body as URLs, as in `mail.getBody`. The page then holds one more
+    `<style>`, ahead of the email's own, that gives each `<img>` its natural size before it is loaded
+    (`contain-intrinsic-size` from the width and height in `mail_inline_images`), so the page has its final height at
+    once. The markup is the one of `mail.getBody`: a client that shows that HTML itself reserves no room. Not
+    covered, and moving once when the image arrives: an unknown size (BMP, AVIF, and files whose metadata browsers
+    read differently), an `<img srcset>`, and an email whose CSS sets `aspect-ratio`, `image-orientation`,
+    `contain-intrinsic-*` or an image as `content`.
 - **Body.** The same stored body and the same pipeline as `mail.getBody`: a missing body is fetched from
   IMAP (at most 40 s) and stored, a stored body due a repair gets the same 8 s repair; same sanitized
   HTML, same local-reference and remote-image rules (blocked by default, allowed by the user's preference, the sender
@@ -615,7 +630,7 @@ allow-popups-to-escape-sandbox">`). The frontend never renders the HTML itself.
     proxy such as Cloudflare's email obfuscation from rewriting addresses into `[email protected]`),
     `X-Frame-Options: SAMEORIGIN` (instead of the app's `DENY`, so the app can frame it).
 - **400.** `{ "error": "Invalid message id" }` for a bad id; `{ "error": "Invalid query: ..." }` for a bad
-  `theme` or `remoteImages`.
+  `theme`, `remoteImages` or `inlineImages`.
 - **401.** `{ "error": "Not authenticated" }`, as every session route.
 - **404.** `{ "error": "Message not found" }`.
 - **500, 503, 504.** As `mail.getBody` (JSON). No prefetch: never 204.
@@ -944,6 +959,30 @@ New backend: images are not resized yet (no image library in the workspace), `w`
 the cache key and the ETag. Recent images are kept in memory (32 MiB); the old backend kept a disk cache.
 
 Source: `backend/src/routes/mail.js:958-1034`, `backend/src/services/imageProxy.js:1-120`.
+
+## mail.getInlineImage
+
+`GET /api/mail/inline/:hash?s=<signature>`
+
+New route (no old-backend equivalent). One image of a stored body (`mail_inline_images`). `mail.getBody` and
+`mail.renderBody` write this URL with `inlineImages=url`. It names the image, not the message: all the mails of
+a user that hold the same logo give the same URL, so a browser downloads and keeps it once.
+
+- **Auth.** Session, and the signature. Not open to API tokens, and refused behind the screen lock, as
+  `mail.getImage`.
+- **`:hash`.** The sha256 of the image, 64 lowercase hex digits. **`s`.** An HMAC of user and hash under a key
+  derived from `ENCRYPTION_KEY` for this use only (a signature of `mail.getImage` is not one). The body routes
+  give one only for an image a stored body of that user holds, never for a reference the sender wrote.
+- **200.** Image bytes, `Content-Type` from the first bytes (raster types only, never SVG), `Content-Length`,
+  `Cache-Control: private, max-age=31536000, immutable`, an `ETag`, `X-Content-Type-Options: nosniff`,
+  `Content-Security-Policy: default-src 'none'; sandbox`, `Cross-Origin-Resource-Policy: same-origin`,
+  `Referrer-Policy: no-referrer`.
+- **304.** Same headers, no body, when `If-None-Match` equals the ETag.
+- **401.** `{ "error": "Not authenticated" }`, as every session route.
+- **404.** No body, `Cache-Control: no-store`. One answer for a missing or wrong signature, a malformed hash and
+  an image the table does not hold: the table is shared by all users, so the route never says which images exist.
+
+Source: none (new).
 
 ## mail.getRawMessage
 

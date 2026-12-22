@@ -4,6 +4,7 @@ import type { RouteContract } from '../route.ts';
 import {
   AttachmentQuery,
   AttachmentScanResponse,
+  BodyQuery,
   FlatMessageList,
   MessageBody,
   MessageListResponse,
@@ -426,6 +427,11 @@ const examples: Record<string, Array<{ status: number; body: unknown }>> = {
     { status: 304, body: undefined },
     { status: 404, body: undefined },
   ],
+  'mail.getInlineImage': [
+    { status: 200, body: new Uint8Array([0x89, 0x50, 0x4e, 0x47]) },
+    { status: 304, body: undefined },
+    { status: 404, body: undefined },
+  ],
   'mail.getRawMessage': [
     { status: 200, body: new Uint8Array([0x46, 0x72, 0x6f, 0x6d]) },
     { status: 413, body: { error: 'Message source exceeds the 150 MB download limit.' } },
@@ -535,6 +541,17 @@ describe('message body shape', () => {
   it('accepts the old backend pgp values and the V1.1 null', () => {
     for (const pgp of ['encrypted', 'signed', null]) {
       expect(MessageBody.safeParse({ ...body, pgp }).success).toBe(true);
+    }
+  });
+});
+
+describe('inlineImages', () => {
+  it('is `url` or absent, for the body and for its page', () => {
+    for (const query of [BodyQuery, RenderBodyQuery]) {
+      expect(query.safeParse({}).success).toBe(true);
+      expect(query.safeParse({ inlineImages: 'url' }).success).toBe(true);
+      expect(query.safeParse({ inlineImages: 'data' }).success).toBe(false);
+      expect(query.safeParse({ inlineImages: '1' }).success).toBe(false);
     }
   });
 });

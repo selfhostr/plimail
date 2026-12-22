@@ -1,0 +1,98 @@
+# Team chat voice rooms API
+
+Rooms of the team chat where members talk in a group and share screens. New in the rewrite. Contract:
+`packages/contract/src/api/chat-rooms.ts`. Server: `apps/api/src/routes/chatRooms.ts`, `apps/api/src/chat/rooms.ts`
+and `apps/api/src/chat/livekit.ts`. Storage: migration `0087_chat_rooms` (new tables only). A room is not a
+`ChatConversation`: apps that do not know rooms never see one.
+
+## Media server
+
+Audio and screens go through a [LiveKit](https://github.com/livekit/livekit) server (Apache-2.0) run next to
+Plimail; no media passes through the API. Environment, all four or none (a part of them is a boot config error):
+
+- `LIVEKIT_URL`: the address the API calls (`http://livekit:7880`).
+- `LIVEKIT_PUBLIC_URL`: the address the browsers connect to (`wss://rtc.example.com`).
+- `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` (32 characters or more). The secret is never logged nor sent.
+
+Without them `chat.me` says `features.rooms: false`, the web shows no room, and every route here answers
+`404 { "error": "Voice rooms are not set up", "code": "chat_rooms_unavailable" }`.
+
+`connect-src` of the Content-Security-Policy gains the public address (`wss:` and `https:` forms) when set.
+`Permissions-Policy` allows `microphone=(self)` and `display-capture=(self)`.
+
+## Access
+
+- Every route reads the caller's organisation on each request and is bounded by it, as in
+  [chat.md](chat.md#visibility-and-security). Outside an organisation: `404 chat_not_found`. Personal API tokens
+  reach no route here.
+- `access` is `org` (every member sees and enters), `members` (only its members enter; the others see its name with
+  a lock, `canJoin: false`, without who is in it) or `hidden` (for anyone else the room does not exist: `404
+  chat_not_found`, never a 403).
+- Any member of the organisation creates a room. Its creator and the organisation admins manage it (`403
+  chat_room_manager_required` otherwise). An organisation admin sees every room, `hidden` ones included, to
+  manage them, but enters only the rooms their membership opens. The creator of a `members` or `hidden` room is
+  always a member of it.
+- Losing access (removed from the room or the organisation, access narrowed, account disabled or deleted) takes the
+  person out of the room at once.
+- One connection per user: entering a room leaves the room they were in, on any device.
+
+## Join tokens
+
+An access token of LiveKit (JWT, HS256) valid 60 seconds, for one LiveKit room (`<orgId>.<roomId>`), with the
+user's id as identity and their display name, granting `roomJoin`, `canSubscribe`, `canPublish` limited to the
+microphone, the screen and its sound (no camera), and no admin grant. LiveKit renews the token of a connected client by
+itself, so a removed person could come back on a renewed one: the server checks the access again on every
+`participant_joined` it is told of, and removes who has none.
+
+## Shapes
+
+`ChatRoom`, `ChatRoomParticipant` and `ChatRoomJoin`: see the contract. Rooms are sorted by name. Who is in a room is
+kept in memory from the LiveKit webhooks, and read again from LiveKit at start and every 30 seconds.
+
+## chat.rooms
+
+`GET /api/chat/rooms`. 200 `{ "rooms": ChatRoom[] }`: the rooms the caller may see. A LiveKit server that does not
+answer gives empty `participants`, never an error.
+
+## chat.createRoom
+
+`POST /api/chat/rooms`. Body `{ "name", "access", "memberIds"?, "limit"? }`. `memberIds` (ids of the organisation,
+`404 chat_not_found` otherwise) is ignored for `org`. A name already taken by a room the caller can see or not,
+case-insensitive: `409 chat_room_exists`. Over 100 rooms: `409 chat_room_limit`. 201 `{ "room" }`.
+
+## chat.updateRoom
+
+`PATCH /api/chat/rooms/:id`. Same fields, all optional; `memberIds` replaces the list. 200 `{ "room" }`.
+
+## chat.deleteRoom
+
+`DELETE /api/chat/rooms/:id`. Everyone in it is disconnected. 200 `{ "ok": true }`.
+
+## chat.joinRoom
+
+`POST /api/chat/rooms/:id/join`. 200 `{ "url", "token", "identity" }`, `Cache-Control: no-store`. `403
+chat_room_forbidden` for a `members` room the caller sees but may not enter. `409 chat_room_full` when `limit` people
+are in it (the caller coming back does not count). `502 chat_rooms_unreachable` when LiveKit does not answer.
+
+## chat.muteRoomParticipant
+
+`POST /api/chat/rooms/:id/participants/:identity/mute`. A manager who may enter the room mutes someone's microphone;
+they can open it again themselves. 200 `{ "ok": true }`. Not in the room: `404 chat_not_found`.
+
+## chat.removeRoomParticipant
+
+`DELETE /api/chat/rooms/:id/participants/:identity`. A manager takes someone out; to keep them out, change the access.
+200 `{ "ok": true }`.
+
+## LiveKit webhook
+
+`POST /api/chat/rooms/livekit-webhook`, `auth: none`, outside the contract (LiveKit's own format,
+`application/webhook+json`). Authenticated by its `Authorization` JWT: HS256 with the API secret, `iss` the API key,
+not expired, and `sha256` equal to the hash of the raw body; `401` otherwise. Used for `participant_joined`,
+`participant_left`, `participant_connection_aborted`, `track_published`, `track_unpublished` and `room_finished`; any other event is ignored.
+
+## WebSocket
+
+A `chat` event of kind `rooms` (no other field) tells the members of the organisation to read `chat.rooms` again: a
+room was created, changed or deleted, or someone came, left, muted or shared. Coalesced: at most one per second and
+organisation, the last change always sent. Who speaks is not sent here: livekit-client gives it inside a room.

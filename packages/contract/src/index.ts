@@ -11,6 +11,7 @@ export * from './api/categories.ts';
 export * from './api/chat.ts';
 export * from './api/chat-presence.ts';
 export * from './api/chat-profile.ts';
+export * from './api/chat-rooms.ts';
 export * from './api/chat-voice.ts';
 export * from './api/contact-groups.ts';
 export * from './api/contacts.ts';

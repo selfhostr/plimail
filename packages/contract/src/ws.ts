@@ -189,7 +189,8 @@ export const WsQrPairing = event('qr_pairing', {
  * organisation shows changed (`presence`), a message was edited (`edit`: `message` the edited message, its
  * `reactions` as the recipient sees them) or deleted by its author (`delete`: `message` the deleted message,
  * `messageId` and `seq` its own), the transcription or summary of a voice note changed (`voice`: `messageId`,
- * `attachmentId`, `transcript`; specs/api/chat-voice.md).
+ * `attachmentId`, `transcript`; specs/api/chat-voice.md), the voice rooms or who is in them changed (`rooms`: read
+ * chat.rooms again; specs/api/chat-rooms.md).
  */
 export const WsChat = event('chat', {
   kind: z.enum([
@@ -202,6 +203,7 @@ export const WsChat = event('chat', {
     'edit',
     'delete',
     'voice',
+    'rooms',
   ]),
   conversationId: z.string().optional(),
   message: ChatMessage.optional(),

@@ -222,6 +222,8 @@ export const ChatFeatures = z.object({
   maxAttachmentBytes: z.number().int().positive(),
   /** Voice notes get a transcription (a speech-to-text service is set up). Since v2.2. */
   voiceTranscription: z.boolean().optional(),
+  /** Voice rooms are set up (specs/api/chat-rooms.md). Since v2.4; optional for older servers. */
+  rooms: z.boolean().optional(),
 });
 export type ChatFeatures = z.infer<typeof ChatFeatures>;
 

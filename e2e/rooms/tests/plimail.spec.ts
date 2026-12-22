@@ -216,7 +216,7 @@ test('4a. a manager mutes and removes someone, who may join again at once', asyn
     await inRoom(room, 1);
     // token_revocation on: a plain removal does not block coming back, at once
     const before = pb.joins;
-    await pb.page.getByRole('button', { name: 'Join', exact: true }).click();
+    await pb.page.getByRole('button', { name: 'Join', exact: true }).last().click();
     await pb.connected();
     expect(pb.joins).toBe(before + 1);
     await inRoom(room, 2);
@@ -390,7 +390,7 @@ test('5c. LiveKit down: the chat works and joining says so; it works again after
     });
     expect(await start(LIVEKIT())).toBe(204);
     await sleep(8000); // the API waits a few seconds after a failure before asking again
-    await pa.page.getByRole('button', { name: 'Join', exact: true }).click();
+    await pa.page.getByRole('button', { name: 'Join', exact: true }).last().click();
     await pa.connected();
     await inRoom(room, 1);
   } finally {
@@ -473,11 +473,11 @@ test('7. the voice note recorder opens the microphone with the new header', asyn
     const res = await pa.page.request.get('/api/health');
     const policy = res.headers()['permissions-policy'] ?? '';
     expect(policy).toMatch(/microphone=\(self\)/);
-    const team = await ana.api.post('/api/chat/conversations', {
-      data: { kind: 'team', name: `notes ${tag}`, memberIds: [ben.id] },
+    const team = await ana.api.post('/api/chat/teams', {
+      data: { name: `notes ${tag}`, memberIds: [ben.id] },
     });
     expect(team.status()).toBeLessThan(300);
-    const id = ((await team.json()).conversation as { id: string }).id;
+    const id = ((await team.json()).team as { id: string }).id;
     await navigate(pa.page, `/chat?c=${id}`);
     await pa.page.getByRole('button', { name: 'Record a voice note' }).click();
     await expect(pa.page.getByRole('timer', { name: 'Recording' })).toBeVisible({ timeout: 15_000 });

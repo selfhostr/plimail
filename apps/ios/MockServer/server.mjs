@@ -694,7 +694,9 @@ const mockServer = createServer(async (req, res) => {
     if (url.searchParams.get('voice')) chat.voiceMode = url.searchParams.get('voice');
     if (url.searchParams.get('seedVoice')) seedVoice();
     // `many=1`: fourteen more salons, so that the list scrolls.
-    if (url.searchParams.get('many')) for (let i = 1; i <= 14; i++) chat.conversations.push({ id: `b1000000-0000-4000-8000-${String(200 + i).padStart(12, '0')}`, kind: 'team', name: `salon-${String(i).padStart(2, '0')}`, peer: null, lastReadSeq: '0', createdBy: chat.people[1].id, memberIds: chat.people.map((p) => p.id) });
+    if (url.searchParams.get('many') === '1') for (let i = 1; i <= 14; i++) chat.conversations.push({ id: `b1000000-0000-4000-8000-${String(200 + i).padStart(12, '0')}`, kind: 'team', name: `salon-${String(i).padStart(2, '0')}`, peer: null, lastReadSeq: '0', createdBy: chat.people[1].id, memberIds: chat.people.map((p) => p.id) });
+    // `many=0` takes them away again: the list gets short while the app is in the background.
+    if (url.searchParams.get('many') === '0') chat.conversations = chat.conversations.filter((c) => !c.name.startsWith('salon-'));
     // `photo=me`: the user has a chat photo (shown in the Messagerie tab only).
     if (url.searchParams.get('photo') === 'me') chat.photos[chat.people[0].id] = { version: 1, data: mockAvatar() };
     if (url.searchParams.get('resolve')) resolveVoice();
@@ -703,6 +705,11 @@ const mockServer = createServer(async (req, res) => {
       chat.details[chat.people[1].id] = { ...chat.details[chat.people[1].id], customStatus: { text: 'Au téléphone', emoji: '☎️', expiresAt: new Date(Date.now() + 20000).toISOString() } };
     const mine = chat.details[chat.people[0].id] ?? {};
     return send(res, 200, { voiceUploads: chat.voiceUploads, org: chat.org, presenceStatus: chat.presenceSettings.status, customStatus: mine.customStatus ?? null, jobTitle: mine.jobTitle ?? null });
+  }
+  // Thirty more contacts, so that their list scrolls.
+  if (route === 'GET /__mock/contacts') {
+    for (let i = 1; i <= 30; i++) contacts.push({ ...contacts[0], id: `c0000000-0000-4000-8000-${String(500 + i).padStart(12, '0')}`, display_name: `Voisin ${String(i).padStart(2, '0')}` });
+    return send(res, 200, { contacts: contacts.length });
   }
   // What the app told the WebSocket: `{ sockets, last, count, activity }` (every `activity` frame, oldest first).
   if (route === 'GET /__mock/ws-activity')

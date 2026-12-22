@@ -36,10 +36,12 @@ struct MainView: View {
                 ShellBar(
                     tab: $tab, unread: chrome.unread, agendaPending: chrome.invitations.count,
                     chatUnread: store.chat.totalUnread)
+                    .tracesBar()
                     .transition(.move(edge: .bottom))
             }
         }
         .animation(.easeInOut(duration: 0.22), value: chrome.barVisible)
+        .showsBarTrace()
         .environment(chrome)
         .tint(Color.ink)
         .task(id: scenePhase) { await refreshTasksOn() }
@@ -69,6 +71,9 @@ struct MainView: View {
         .onChange(of: MailtoRoute.shared.pending, initial: true) { deliverMailto() }
         .onChange(of: model.locked) { deliverMailto() }
         .onChange(of: store.compose == nil) { deliverMailto() }
+        #if DEBUG
+        .task { UITestLinks.start() }
+        #endif
         .task {
             // UI tests: `-mailtoURLWhenSignedIn <url>` is a link received while the app is in use.
             let arguments = ProcessInfo.processInfo.arguments

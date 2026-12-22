@@ -39,6 +39,12 @@ enum MockServerControl {
     /// Fourteen more salons, so that the list of conversations scrolls.
     static func addManyChatSalons() -> Bool { call("chat?many=1") }
 
+    /// Takes those salons away again: the list gets short.
+    static func removeManyChatSalons() -> Bool { call("chat?many=0") }
+
+    /// Thirty more contacts, so that their list scrolls.
+    static func addManyContacts() -> Bool { call("contacts?many=1") }
+
     /// Gives the user a chat photo.
     static func giveMeAChatPhoto() -> Bool { call("chat?photo=me") }
 

@@ -205,7 +205,7 @@ test(`long call: ${MINUTES} min with three people, then the network of one is cu
       (await lkView()).map((v) => v.id),
       'cleo stays out after the network is back',
     ).not.toContain(cleo.id);
-    expect((await roomView(dan.api, roomId)).length, 'chat.rooms lists the two left').toBe(2);
+    expect((await roomView(ana.api, roomId)).length, 'chat.rooms lists the two left').toBe(2);
     expect((await cleo.api.post(`/api/chat/rooms/${roomId}/join`)).status(), 'API refuses cleo').toBe(403);
     note(
       `cleo's page: ${(await pc.page.getByRole('status').allInnerTexts()).join('|')} ${(await pc.page.getByRole('alert').allInnerTexts()).join('|')}`,

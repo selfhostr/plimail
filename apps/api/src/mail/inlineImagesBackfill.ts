@@ -16,7 +16,15 @@
 // - One walk at a time over all processes: a session advisory lock on the connection the walk holds.
 // - A failing row is logged and left; the walk goes on. A walk that met an error is not marked finished.
 import type { Database, Logger } from '@plimail/core';
-import { expandInlineImages, extractInlineImages, MIN_INLINE_CHARS, saveInlineImages } from '@plimail/mime';
+import {
+  compactHtml,
+  expandInlineImages,
+  extractInlineImages,
+  inlineHashesOf,
+  loadInlineImages,
+  MIN_INLINE_CHARS,
+  saveInlineImages,
+} from '@plimail/mime';
 import { sql } from 'kysely';
 
 export const BACKFILL_KEY = 'inline_images_backfill';
@@ -135,11 +143,13 @@ async function convertRow(conn: Database, id: string, opts: BackfillOptions): Pr
     const row = rows[0];
     if (!row || row.body_html === null || row.h === null) return { kind: 'gone' };
     const original = row.body_html;
-    // Already stored the new way (new writers extract every image they can), or an old body in which a sender
-    // wrote a reference as text, which would have to be escaped: either way not worth the risk, and rare.
-    if (ANY_REFERENCE.test(original)) return { kind: 'has-reference' };
-    const { html, images } = extractInlineImages(original);
-    if (images.length === 0) return { kind: 'no-images' };
+    const hasText = ANY_REFERENCE.test(original);
+    // A body that already names an image in the table is stored the new way (or mixed): it is not touched, and
+    // never escaped (those references are ours). A body with such text and no image of the table is an old one in
+    // which a sender wrote the text: `compactHtml` escapes it, exactly once, as a new body would be.
+    if (hasText && (await loadInlineImages(trx, inlineHashesOf(original))).size > 0) return { kind: 'has-reference' };
+    const { html, images } = hasText ? compactHtml(original) : extractInlineImages(original);
+    if (images.length === 0) return { kind: hasText ? 'has-reference' : 'no-images' };
     const check = expandInlineImages(html, new Map(images.map((i) => [i.hash, i])));
     if (check.html !== original) return { kind: 'unverified' };
     await saveInlineImages(trx, images);

@@ -1,6 +1,6 @@
 // The conversion of the stored bodies (src/mail/inlineImagesBackfill.ts) on a real PostgreSQL: the hooks run other
 // queries while a row's transaction is open, which a single-connection PGlite cannot do.
-import { expandInlineImages, inlineHashesOf, inlineImageHash, loadInlineImages } from '@plimail/mime';
+import { expandInlineImages, inlineHashesOf, keepBodySettled, loadInlineImages } from '@plimail/mime';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   BACKFILL_KEY,
@@ -15,7 +15,6 @@ import {
   bodyOf,
   bodyWith,
   dataUri,
-  imageBytes,
   seedAccount,
   silentLog,
 } from './inlineImages.fixtures.ts';
@@ -73,22 +72,67 @@ describe.skipIf(!testDatabaseUrl())('inline images backfill (postgres)', () => {
     const tiny = `<img src="${dataUri(1, 200)}">`.padEnd(3000, ' ');
     const plain = `<p>${'x'.repeat(5000)}</p>`;
     const small = '<p>short</p>';
-    // The body already names the image it holds (stored the new way, or written by a sender): not touched.
-    const hash = inlineImageHash('image/png', imageBytes(5));
-    const tricky = `<i>plimail-inline:${hash}</i>${dataUri(5)}`;
-    const ids = [tiny, plain, small, tricky].map((h) => addMessage(t, h));
-    const [a, b, c, d] = await Promise.all(ids);
+    const [a, b, c] = await Promise.all([tiny, plain, small].map((h) => addMessage(t, h)));
     const log = silentLog();
-
     const res = await runInlineImagesBackfill(t.db, log, FAST);
-
-    expect(res).toMatchObject({ state: 'done', converted: 0, hasReference: 1 });
-    expect(res.noImages).toBeGreaterThanOrEqual(2);
+    expect(res).toMatchObject({ state: 'done', converted: 0, noImages: 2, hasReference: 0 });
     expect(await bodyOf(t, a as string)).toBe(tiny);
     expect(await bodyOf(t, b as string)).toBe(plain);
     expect(await bodyOf(t, c as string)).toBe(small);
-    expect(await bodyOf(t, d as string)).toBe(tricky);
     expect(log.lines.filter((l) => l.level === 'warn')).toHaveLength(0);
+  });
+
+  it('escapes a reference a sender wrote in an old body, exactly once', async () => {
+    const unknown = `plimail-inline:${'a'.repeat(64)} plimail-inline:~${'b'.repeat(64)}`;
+    const old = `<p>${unknown}</p>${bodyWith(5)}`;
+    const id = await addMessage(t, old);
+    const res = await runInlineImagesBackfill(t.db, silentLog(), FAST);
+    expect(res).toMatchObject({ converted: 1, hasReference: 0, unverified: 0 });
+    const stored = (await bodyOf(t, id)) as string;
+    expect(stored).toContain(`plimail-inline:~${'a'.repeat(64)}`);
+    expect(stored).toContain(`plimail-inline:~~${'b'.repeat(64)}`);
+    expect(inlineHashesOf(stored)).toHaveLength(1); // only the image we took out is named
+    const images = await loadInlineImages(t.db, inlineHashesOf(stored));
+    expect(expandInlineImages(stored, images)).toEqual({ html: old, missing: [] });
+  });
+
+  it('does not touch, nor escape, a body that already names an image of the table', async () => {
+    const first = await addMessage(t, bodyWith(5));
+    await runInlineImagesBackfill(t.db, silentLog(), FAST);
+    const compact = (await bodyOf(t, first)) as string;
+    const [hash] = inlineHashesOf(compact);
+    await t.pool.query('DELETE FROM system_settings WHERE key = $1', [BACKFILL_KEY]);
+    // stored the new way, and still holding an image the old way (what a reader accepts): ours to leave alone
+    const mixed = `<i>plimail-inline:${hash}</i>${dataUri(6)}`;
+    const id = await addMessage(t, mixed);
+    const res = await runInlineImagesBackfill(t.db, silentLog(), FAST);
+    expect(res).toMatchObject({ converted: 0, hasReference: 1 });
+    expect(await bodyOf(t, id)).toBe(mixed);
+    expect(await bodyOf(t, first)).toBe(compact);
+  });
+
+  it('cannot fight keepBodySettled over a row: whoever writes second finds the body changed', async () => {
+    const original = bodyWith(8);
+    const id = await addMessage(t, original, { uid: 900 });
+    const guard = { html: original, text: 't', uid: 900, folder: 'INBOX' };
+    // theirs first, between our read and our update: ours finds the body changed and leaves it
+    const res = await runInlineImagesBackfill(t.db, silentLog(), {
+      ...FAST,
+      afterRead: async () => {
+        expect(await keepBodySettled(t.db, id, guard)).not.toBeNull();
+      },
+    });
+    expect(res).toMatchObject({ converted: 0, changed: 1 });
+    const theirs = (await bodyOf(t, id)) as string;
+    expect(theirs).not.toBe(original);
+    const images = await loadInlineImages(t.db, inlineHashesOf(theirs));
+    expect(expandInlineImages(theirs, images).html).toContain(original.slice(0, 40));
+    // ours first: theirs, still holding the guard it read before, writes nothing
+    await t.pool.query('DELETE FROM system_settings WHERE key = $1', [BACKFILL_KEY]);
+    const id2 = await addMessage(t, original, { uid: 901 });
+    await runInlineImagesBackfill(t.db, silentLog(), FAST);
+    expect(await keepBodySettled(t.db, id2, { ...guard, uid: 901 })).toBeNull();
+    expect(await bodyOf(t, id2)).not.toContain('data:image');
   });
 
   it('never overwrites a body stored between the read and the update', async () => {

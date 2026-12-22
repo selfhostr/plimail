@@ -58,7 +58,7 @@ try {
     mailbox.mail({
       subject: subjectOf(i),
       date: new Date(Date.now() + 3_600_000 - i * 60_000),
-      html: `<p>Mail ${i}</p><img src="${logo}"><p>texte</p><img src="${uri(png(320 + i, 200))}">`,
+      html: `<p>Mail ${tag}-${i}</p><img src="${logo}"><p>texte</p><img src="${uri(png(320 + i, 200))}">`,
     }),
   );
   for (const m of mails) await mailbox.append('INBOX', m);
@@ -86,38 +86,40 @@ try {
   sizes.clear();
   const body: number[] = [];
   const images: number[] = [];
-  for (let i = 0; i < N; i++) {
-    const subject = subjectOf(i);
-    const link = list.locator('[data-row]').filter({ hasText: subject }).getByRole('link');
-    await link.waitFor({ timeout: 15_000 }).catch(async (e) => {
-      throw new Error(`${e.message}\nrows: ${(await list.innerText()).slice(0, 600)}`);
-    });
-    await link.scrollIntoViewIfNeeded();
+  // The list's order is the server's, not the one the mails were written in: go down it with the `j` key,
+  // and count a mail as shown when a body number not yet seen is in the frame.
+  const seen = new Set<number>();
+  const inFrame = async <T>(fn: () => T): Promise<T | null> => {
+    try {
+      const f = await page.locator('iframe').first().elementHandle({ timeout: 1000 }).then((h) => h?.contentFrame());
+      return f ? await f.evaluate(fn) : null;
+    } catch {
+      return null;
+    }
+  };
+  const until = async (what: string, probe: () => Promise<boolean>) => {
+    const end = Date.now() + 30_000;
+    while (!(await probe())) {
+      if (Date.now() > end) throw new Error(`timeout waiting on ${what}`);
+      await new Promise((r) => setTimeout(r, 5));
+    }
+  };
+  for (let k = 0; k < N; k++) {
     const t0 = Date.now();
-    await link.click();
-    // The frame is sandboxed without allow-same-origin: only its own context can read it. Poll from outside,
-    // asking whichever frame is current (it is replaced from one mail to the next).
-    const inFrame = async <T>(fn: () => T): Promise<T | null> => {
-      try {
-        const f = await page.locator('iframe').first().elementHandle({ timeout: 1000 }).then((h) => h?.contentFrame());
-        return f ? await f.evaluate(fn) : null;
-      } catch {
-        return null;
-      }
-    };
-    const until = async (probe: () => Promise<boolean>) => {
-      const end = Date.now() + 30_000;
-      while (!(await probe())) {
-        if (Date.now() > end) throw new Error(`timeout waiting on mail ${i}`);
-        await new Promise((r) => setTimeout(r, 5));
-      }
-    };
-    await until(async () => {
+    if (k === 0) await list.locator('[data-row]').first().getByRole('link').click();
+    else await page.keyboard.press('j');
+    let n = -1;
+    await until(`mail ${k}`, async () => {
       const r = await inFrame(() => `${document.body?.textContent ?? ''}|${document.documentElement.scrollHeight}`);
-      return !!r && r.includes(`Mail ${i}`) && Number(r.split('|')[1]) > 40;
+      const m = r ? new RegExp(`Mail ${tag}-(\\d+)`).exec(r) : null;
+      if (!r || !m || seen.has(Number(m[1])) || Number(r.split('|')[1]) <= 40) return false;
+      n = Number(m[1]);
+      return true;
     });
+    seen.add(n);
     body.push(Date.now() - t0);
     await until(
+      `pictures of ${k}`,
       async () =>
         (await inFrame(() => {
           const imgs = [...document.images];
@@ -126,6 +128,7 @@ try {
     );
     images.push(Date.now() - t0);
   }
+  if (seen.size !== N) throw new Error(`opened ${seen.size} distinct mails of ${N}`);
   await page.waitForTimeout(1500);
   await cdp.send('HeapProfiler.collectGarbage');
   await cdp.send('HeapProfiler.collectGarbage');

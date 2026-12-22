@@ -12,6 +12,7 @@ import {
   type StoredBody,
   sanitizeEmail,
   storeBody,
+  withInlineImages,
   withoutCidMarker,
 } from '@plimail/mime';
 import type { ImapFlow } from 'imapflow';
@@ -169,14 +170,25 @@ export function createBodyService(deps: BodyServiceDeps) {
     }
   }
 
-  function present(stored: StoredBody): ServedBody {
+  /** The stored body as callers get it. `html` has its images back in it. */
+  function present(stored: StoredBody, html: string | null): ServedBody {
     // An empty text only marks a body of attachments as fetched (storeBody): there is no text to show.
     return {
       ...stored,
-      html: withoutCidMarker(stored.html),
+      html: withoutCidMarker(html),
       text: stored.text || null,
       pgp: pgpOfStored(stored),
     };
+  }
+
+  /**
+   * The stored body when the server gave nothing better. Images it lost make it an error: a caller that stored
+   * what it is given would write the hole over the reference, and no later fetch would fill it.
+   */
+  async function keep(stored: StoredBody): Promise<ServedBody> {
+    const { html, missing } = await withInlineImages(db, stored.html);
+    if (missing.length > 0) throw new Error('The images of this message could not be read again');
+    return present(stored, html);
   }
 
   /** Body fetches under way, by row id: a second caller for the same row waits for the first. */
@@ -209,7 +221,9 @@ export function createBodyService(deps: BodyServiceDeps) {
       !needsCidRefetch(stored.html) &&
       !needsImageRefetch(stored.html, stored.attachments)
     ) {
-      return present(stored);
+      const { html, missing } = await withInlineImages(db, stored.html);
+      if (missing.length === 0) return present(stored, html);
+      log.warn({ id: ref.id, missing: missing.length }, 'stored body without its images, fetching it again');
     }
 
     const fetched = await downloadWithRetry(ref, background, using);
@@ -221,9 +235,9 @@ export function createBodyService(deps: BodyServiceDeps) {
       // Gone, or an empty answer: a good cached body stays, and a stale HTML one stops being refetched.
       if (stored?.html && guard) {
         const kept = await keepBodySettled(db, ref.id, guard);
-        if (kept !== null) return present({ ...stored, html: kept });
+        if (kept !== null) return keep({ ...stored, html: kept });
       }
-      return stored ? present(stored) : { html: null, text: null, attachments: [], snippet: null, pgp: null };
+      return stored ? keep(stored) : { html: null, text: null, attachments: [], snippet: null, pgp: null };
     }
 
     const warnings = [...fetched.warnings];

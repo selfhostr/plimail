@@ -321,6 +321,34 @@ describe('JMAP bodies', () => {
     expect(Buffer.from(raw).toString()).toContain('Subject: Rich');
   });
 
+  it('keeps the images of a body apart, gives them back, and reads the blob again when one is lost', async () => {
+    const logo = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(3000, 'logo')]);
+    const uri = `data:image/png;base64,${logo.toString('base64')}`;
+    store.add(
+      [
+        'Message-ID: <img@fake.test>',
+        'From: a@example.org',
+        'Subject: Img',
+        'Content-Type: text/html; charset=utf-8',
+        '',
+        `<p>Hi</p><img src="${uri}">`,
+        '',
+      ].join('\n'),
+    );
+    await start();
+    const [row] = await rows();
+    const raw = async () =>
+      (await t.pool.query('SELECT body_html FROM messages WHERE uid = $1', [row?.uid])).rows[0].body_html;
+    const first = await engine.fetchBody(ref(row as never));
+    expect(first.html).toContain(uri);
+    expect(await raw()).toMatch(/plimail-inline:[0-9a-f]{64}/);
+    expect(await raw()).not.toContain('base64');
+    expect(await engine.fetchBody(ref(row as never))).toMatchObject({ html: first.html });
+    await t.pool.query('DELETE FROM mail_inline_images');
+    expect(await engine.fetchBody(ref(row as never))).toMatchObject({ html: first.html });
+    expect((await t.pool.query('SELECT 1 FROM mail_inline_images')).rows).toHaveLength(1);
+  });
+
   it('refuses a ref whose Message-ID is not the message at that UID', async () => {
     store.add(mail('a', 'One'));
     await start();

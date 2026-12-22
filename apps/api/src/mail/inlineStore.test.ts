@@ -1,0 +1,387 @@
+// Bodies on a real schema (PGlite, or PLIMAIL_TEST_DATABASE_URL): every writer keeps the images apart, every
+// reader gets them back, and a lost image is fetched again.
+import { createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
+import { createBodyService } from '@plimail/imap';
+import { extractInlineImages, getStoredBody, keepBodySettled, storeBody } from '@plimail/mime';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mailRoutes } from '../routes/mail.ts';
+import { PgSendStore } from '../send/pgStore.ts';
+import { createTestDb, type TestDb } from '../testing/db.ts';
+import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
+import { relocate, relocateMany } from './actions.ts';
+import { MailRuntime } from './context.ts';
+import { fakeOutbound } from './fakeOutbound.ts';
+import { ownedMessages } from './store.ts';
+
+const SETTLED = '<!--mf-cids-settled:4-->';
+const bytes = (seed: string, size = 3000) => {
+  const chunks: Buffer[] = [Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])];
+  for (let i = 0; i * 32 < size; i++) chunks.push(createHash('sha256').update(`${seed}.${i}`).digest());
+  return Buffer.concat(chunks).subarray(0, size);
+};
+const uri = (b: Buffer) => `data:image/png;base64,${b.toString('base64')}`;
+
+let t: TestDb;
+let deps: TestDeps;
+let runtime: MailRuntime;
+let app: ReturnType<typeof createTestApp>['app'];
+let cookie = '';
+let userId = '';
+let acc = '';
+let n = 0;
+let warnings: Array<[Record<string, unknown>, string]> = [];
+
+const q = async (text: string, values: unknown[] = []) => (await t.pool.query(text, values)).rows;
+const raw = async (id: string) =>
+  (await q('SELECT body_html FROM messages WHERE id = $1', [id]))[0]?.body_html;
+const imageCount = async () => Number((await q('SELECT count(*) AS n FROM mail_inline_images'))[0].n);
+const fetches = () => deps.engine.calls.filter((c) => c.method === 'fetchBody').length;
+
+async function msg(fields: Record<string, unknown> = {}, folder = 'INBOX', html: string | null = null) {
+  const messageId = `m${++n}@example.org`;
+  const uid = deps.engine.seed(acc, folder, {
+    messageId,
+    body: { html, text: 'body text', attachments: [] },
+    raw: new TextEncoder().encode('Subject: x\r\n\r\nbody'),
+  });
+  const row = { account_id: acc, folder, uid, message_id: messageId, subject: 's', ...fields };
+  const cols = Object.keys(row);
+  const [r] = await q(
+    `INSERT INTO messages (${cols.join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING id`,
+    Object.values(row),
+  );
+  return { id: r.id as string, uid, messageId };
+}
+
+const get = async (id: string, query = '') => {
+  const res = await app.request(`/api/mail/messages/${id}/body${query}`, { headers: { cookie } });
+  const data = res.status === 200 ? await jsonOf(res) : null;
+  return { status: res.status, prefetch: res.headers.get('x-prefetch'), data };
+};
+
+beforeAll(async () => {
+  t = await createTestDb();
+});
+afterAll(() => t.close());
+
+beforeEach(async () => {
+  await q('DELETE FROM mail_inline_images');
+  deps = createTestDeps();
+  deps.db = t.db;
+  warnings = [];
+  vi.spyOn(deps.log, 'warn').mockImplementation(((...a: [Record<string, unknown>, string]) => {
+    warnings.push(a);
+  }) as never);
+  vi.spyOn(deps.log, 'child').mockReturnValue(deps.log as never);
+  runtime = new MailRuntime();
+  ({ app } = createTestApp(deps, { routes: [mailRoutes(runtime, fakeOutbound().outbound)] }));
+  userId = (
+    await q(`INSERT INTO users (username, password_hash) VALUES ($1, 'x') RETURNING id`, [`inline-${++n}`])
+  )[0].id;
+  deps.users.add(userId);
+  cookie = await loginCookie(deps, { userId });
+  acc = (
+    await q(`INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'w', $2) RETURNING id`, [
+      userId,
+      `w${n}@example.org`,
+    ])
+  )[0].id;
+  for (const path of ['INBOX', 'Drafts', 'Archive']) {
+    await q(`INSERT INTO folders (account_id, name, path, delimiter) VALUES ($1, $2, $2, '/')`, [acc, path]);
+    deps.engine.addFolder(acc, path);
+  }
+});
+
+const at = (m: { uid: number }) => ({ uid: m.uid, folder: 'INBOX' });
+
+describe('storeBody and keepBodySettled', () => {
+  it('store the images apart, each once, under a guard that is the raw column', async () => {
+    const m = await msg();
+    const [a, b] = [uri(bytes('a')), uri(bytes('b'))];
+    const first = `<img src="${a}"><img src="${a}"><img src="${b}">`;
+    expect(await storeBody(t.db, m.id, { html: first, cidsComplete: true })).toBe(true);
+    const stored = await getStoredBody(t.db, m.id);
+    expect(stored?.html).toBe(extractInlineImages(first).html + SETTLED);
+    expect(await imageCount()).toBe(2);
+
+    // The guard is the row as read: the shown HTML names no row.
+    const next = { html: `<p>new</p><img src="${b}">` };
+    expect(await storeBody(t.db, m.id, next, { over: { html: first + SETTLED, text: null, ...at(m) } })).toBe(
+      false,
+    );
+    expect(
+      await storeBody(t.db, m.id, next, { over: { html: stored?.html ?? null, text: null, ...at(m) } }),
+    ).toBe(true);
+    expect(await raw(m.id)).toBe(extractInlineImages(next.html).html);
+  });
+
+  it('settle a body stored either way, and take the images of an old one out', async () => {
+    const whole = `<img src="cid:x"><img src="${uri(bytes('a'))}">`;
+    const compact = extractInlineImages(whole).html;
+    for (const html of [whole, compact]) {
+      const m = await msg({ body_html: html });
+      const kept = await keepBodySettled(t.db, m.id, { html, text: null, ...at(m) });
+      expect(kept).toBe(compact + SETTLED);
+      expect(await raw(m.id)).toBe(kept);
+    }
+    expect(await imageCount()).toBe(1);
+  });
+
+  it('write body and images in one transaction, the one of the caller when there is one', async () => {
+    const m = await msg();
+    const html = `<img src="${uri(bytes('a'))}">`;
+    await expect(
+      t.db.transaction().execute(async (trx) => {
+        expect(await storeBody(trx, m.id, { html })).toBe(true);
+        throw new Error('rolled back');
+      }),
+    ).rejects.toThrow('rolled back');
+    expect(await raw(m.id)).toBeNull();
+    expect(await imageCount()).toBe(0);
+    // A text PostgreSQL refuses (a lone NUL in the attachments): the images go with the body.
+    await expect(storeBody(t.db, m.id, { html, attachments: [{ filename: 'a\u0000' }] })).rejects.toThrow();
+    expect(await imageCount()).toBe(0);
+  });
+});
+
+describe('the body route', () => {
+  it('stores a fetched body without its images, and the first open shows what the next ones show', async () => {
+    const html = `<p style="color:#111">Hi</p><img src="${uri(bytes('a'))}"><img src="https://cdn.example/a.png">`;
+    const m = await msg({}, 'INBOX', html);
+    const first = await get(m.id);
+    expect(first.data.html).toContain(uri(bytes('a')));
+    expect(await raw(m.id)).toMatch(/^<p style="color:#111">Hi<\/p><img src="plimail-inline:[0-9a-f]{64}"/);
+    expect(await get(m.id)).toEqual(first);
+    expect(fetches()).toBe(1);
+    expect(warnings).toEqual([]);
+  });
+
+  it('serves a first open whole even when its body could not be stored', async () => {
+    const m = await msg({}, 'INBOX', `<img src="${uri(bytes('a'))}">`);
+    const fetchBody = deps.engine.fetchBody.bind(deps.engine);
+    deps.engine.fetchBody = async (ref, opts) => {
+      const body = await fetchBody(ref, opts);
+      // The row moves during the fetch: the guard refuses the write.
+      await q("UPDATE messages SET folder = 'Archive' WHERE id = $1", [m.id]);
+      return body;
+    };
+    expect((await get(m.id)).data.html).toContain(uri(bytes('a')));
+    expect(await raw(m.id)).toBeNull();
+  });
+
+  it('serves a body stored before (images inside), one stored now and a mix alike', async () => {
+    const [a, b] = [uri(bytes('a')), uri(bytes('b'))];
+    const whole = `<img src="${a}"><img src="${b}">`;
+    const now = await msg();
+    await storeBody(t.db, now.id, { html: whole, text: 'x', cidsComplete: true });
+    const compact = (await raw(now.id)) as string;
+    const mixed = compact.replace(/plimail-inline:[0-9a-f]{64}/, a);
+    const answers = [];
+    for (const html of [compact, whole + SETTLED, mixed])
+      answers.push((await get((await msg({ body_html: html, body_text: 'x' })).id)).data);
+    expect(answers[0].html).toBe(whole);
+    expect(answers[1]).toEqual(answers[0]);
+    expect(answers[2]).toEqual(answers[0]);
+    expect(fetches()).toBe(0);
+  });
+
+  it('gives the text of a sender who writes a reference back as written, without a fetch', async () => {
+    const text = `<p>plimail-inline:${'a'.repeat(64)}</p>`;
+    const m = await msg({}, 'INBOX', text);
+    expect((await get(m.id)).data.html).toBe(text);
+    expect((await get(m.id)).data.html).toBe(text);
+    expect(fetches()).toBe(1);
+    expect(warnings).toEqual([]);
+  });
+
+  it('fetches a body again when an image is lost, says so, and declines a prefetch', async () => {
+    const html = `<img src="${uri(bytes('a'))}">`;
+    for (const folder of ['INBOX', 'Drafts']) {
+      const m = await msg({}, folder, html);
+      const first = await get(m.id);
+      const before = fetches();
+      await q('DELETE FROM mail_inline_images');
+      expect(await get(m.id, '?prefetch=1')).toMatchObject({ status: 204, prefetch: 'repair' });
+      expect(fetches()).toBe(before);
+      warnings = [];
+      expect(await get(m.id)).toEqual(first);
+      expect(fetches()).toBe(before + 1);
+      expect(warnings).toEqual([
+        [{ messageId: m.id, missing: 1 }, expect.stringContaining('without its images')],
+      ]);
+      expect(await imageCount()).toBe(1);
+      await get(m.id);
+      expect(fetches()).toBe(before + 1);
+    }
+  });
+
+  it('keeps what the engine stored when it restores the images of an unchanged row', async () => {
+    const html = `<img src="${uri(bytes('a'))}">`;
+    const attachments = [
+      { part: '2', filename: 'a.pdf', type: 'application/pdf', size: 3, encoding: 'base64' },
+    ];
+    const m = await msg({}, 'INBOX', html);
+    await storeBody(t.db, m.id, { html, text: 'x', attachments, cidsComplete: true });
+    await q('DELETE FROM mail_inline_images');
+    const fetchBody = deps.engine.fetchBody.bind(deps.engine);
+    deps.engine.fetchBody = async (ref, opts) => {
+      await storeBody(t.db, m.id, { html, text: 'x', attachments, cidsComplete: true });
+      return fetchBody(ref, opts);
+    };
+    const { data } = await get(m.id);
+    expect(data.html).toBe(html);
+    expect(data.attachments).toEqual(attachments);
+  });
+
+  it('still opens the mail when the fetch fails or brings nothing, and does not retry at once', async () => {
+    const compact = extractInlineImages(`<p>Hi</p><img src="${uri(bytes('a'))}">`).html;
+    const failing = await msg({ body_html: compact });
+    deps.engine.failNext('fetchBody');
+    const empty = await msg({ body_html: compact });
+    const found = deps.engine.messages(acc, 'INBOX').find((x) => x.uid === empty.uid);
+    if (found) found.body = { html: null, text: null, attachments: [] };
+    for (const m of [failing, empty]) {
+      const before = fetches();
+      expect((await get(m.id)).data.html).toBe('<p>Hi</p><img src="data:,">');
+      expect((await get(m.id)).data.html).toBe('<p>Hi</p><img src="data:,">');
+      expect(fetches()).toBe(before + 1);
+      // The reference stays: the image comes back with a later fetch.
+      expect(await raw(m.id)).toContain(compact);
+    }
+  });
+
+  it('repairs a stale body that has references: the guard is the raw row', async () => {
+    const stale = extractInlineImages(`<img src="cid:gone@x"><img src="${uri(bytes('a'))}">`);
+    const m = await msg({ body_html: stale.html }, 'INBOX', `<p>fresh</p><img src="${uri(bytes('b'))}">`);
+    await storeBody(t.db, (await msg()).id, { html: `<img src="${uri(bytes('a'))}">` });
+    const { data } = await get(m.id);
+    expect(data.html).toContain('fresh');
+    expect(await raw(m.id)).toMatch(/^<p>fresh<\/p><img src="plimail-inline:/);
+  });
+
+  it('prints the images', async () => {
+    const m = await msg();
+    await storeBody(t.db, m.id, { html: `<img src="${uri(bytes('a'))}">`, cidsComplete: true });
+    const res = await app.request(`/api/mail/messages/${m.id}/render`, { headers: { cookie } });
+    expect(res.status).toBe(200);
+    const page = await res.text();
+    expect(page).toContain(uri(bytes('a')));
+    expect(page).not.toContain('plimail-inline');
+  });
+});
+
+describe('the IMAP body service', () => {
+  const LOGO = bytes('logo');
+  const HTML = '<p>Hello</p><img src="cid:logo@x">';
+  const structure = {
+    type: 'multipart/related',
+    childNodes: [
+      { part: '1', type: 'text/html', parameters: { charset: 'utf-8' }, size: HTML.length },
+      { part: '2', type: 'image/png', id: '<logo@x>', disposition: 'inline', size: LOGO.length },
+    ],
+  };
+  function service() {
+    const calls: string[] = [];
+    let mode: 'ok' | 'gone' | 'down' = 'ok';
+    const client = {
+      mailbox: false,
+      getMailboxLock: async () => ({ release() {} }),
+      async fetchOne() {
+        calls.push('fetchOne');
+        if (mode === 'down') throw new Error('Mailbox does not exist');
+        return mode === 'gone' ? false : { uid: 1, bodyStructure: structure, envelope: {} };
+      },
+      async download(_uid: string, part: string) {
+        return { meta: {}, content: Readable.from([part === '1' ? Buffer.from(HTML) : LOGO]) };
+      },
+    };
+    const warn = vi.fn();
+    const svc = createBodyService({
+      db: t.db,
+      withClient: async (_a, fn) => fn(client as never),
+      log: { warn },
+    });
+    const read = (m: { id: string; uid: number }) =>
+      svc.fetchBody({ id: m.id, accountId: acc, folder: 'INBOX', uid: m.uid });
+    return { read, calls, warn, set: (m: typeof mode) => (mode = m) };
+  }
+
+  it('stores the images apart and gives them back, from the server and from the row', async () => {
+    const s = service();
+    const m = await msg();
+    const first = await s.read(m);
+    expect(first.html).toContain(uri(LOGO));
+    expect(await raw(m.id)).toMatch(/plimail-inline:[0-9a-f]{64}/);
+    expect(await raw(m.id)).not.toContain('base64');
+    expect((await s.read(m)).html).toBe(first.html);
+    expect(s.calls).toHaveLength(1);
+    expect(s.warn).not.toHaveBeenCalled();
+  });
+
+  it('downloads again when an image is lost, over the raw row', async () => {
+    const s = service();
+    const m = await msg();
+    const first = await s.read(m);
+    await q('DELETE FROM mail_inline_images');
+    expect((await s.read(m)).html).toBe(first.html);
+    expect(s.warn).toHaveBeenCalledTimes(1);
+    expect(s.warn).toHaveBeenCalledWith({ id: m.id, missing: 1 }, expect.any(String));
+    expect(await imageCount()).toBe(1);
+    // Neither an unreachable server nor a message gone from it gives a body with a hole a caller could store.
+    await q('DELETE FROM mail_inline_images');
+    for (const mode of ['down', 'gone'] as const) {
+      s.set(mode);
+      await expect(s.read(m)).rejects.toThrow();
+      expect(await raw(m.id)).toMatch(/plimail-inline:[0-9a-f]{64}/);
+    }
+  });
+
+  it('replaces a stale body that holds references', async () => {
+    const s = service();
+    const m = await msg();
+    await storeBody(t.db, m.id, { html: `<img src="cid:logo@x"><img src="${uri(bytes('a'))}">` });
+    expect((await s.read(m)).html).toContain('Hello');
+    expect(await raw(m.id)).toContain('Hello');
+    expect(s.warn).not.toHaveBeenCalled();
+  });
+});
+
+describe('the other writers and copies', () => {
+  it('a saved draft keeps its images apart and opens with them', async () => {
+    const raws = (html: string) =>
+      Buffer.from(
+        `From: me@example.org\r\nTo: you@example.org\r\nSubject: d\r\nContent-Type: text/html; charset=utf-8\r\n\r\n${html}`,
+      );
+    const store = new PgSendStore(t.db);
+    const html = `<p>Draft</p><img src="${uri(bytes('a'))}">`;
+    const write = (body: string) =>
+      store.writeDraftRow(acc, 'Drafts', 900, { messageId: '<d@x>', raw: raws(body), keepBody: true });
+    await write(html);
+    const [{ id }] = await q("SELECT id FROM messages WHERE account_id = $1 AND folder = 'Drafts'", [acc]);
+    expect(await raw(id)).toMatch(/plimail-inline:[0-9a-f]{64}/);
+    expect(await raw(id)).not.toContain('base64');
+    expect((await get(id)).data.html).toContain(html);
+    await write(`${html}<img src="${uri(bytes('b'))}">`);
+    expect((await get(id)).data.html).toContain(uri(bytes('b')));
+    expect(await imageCount()).toBe(2);
+  });
+
+  it('a moved message still has its images', async () => {
+    const html = `<img src="${uri(bytes('a'))}">`;
+    const ids: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const m = await msg();
+      await storeBody(t.db, m.id, { html, text: 'x', cidsComplete: true });
+      ids.push(m.id);
+    }
+    const [one, two] = await ownedMessages(t.db, userId, ids);
+    if (!one || !two) throw new Error('not seeded');
+    await relocate({ db: t.db } as never, one, 'Archive', 5001, false);
+    await relocateMany({ db: t.db } as never, [{ row: two, newUid: 5002 }], 'Archive');
+    const moved = await q("SELECT id FROM messages WHERE account_id = $1 AND folder = 'Archive'", [acc]);
+    expect(moved).toHaveLength(2);
+    for (const { id } of moved) expect((await get(id)).data.html).toBe(html);
+    expect(fetches()).toBe(0);
+  });
+});

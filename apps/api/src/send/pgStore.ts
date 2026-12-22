@@ -1,7 +1,7 @@
 // SendStore on the current Postgres schema.
 import { createHash, randomUUID } from 'node:crypto';
 import type { Database } from '@plimail/core';
-import { parseMessage } from '@plimail/mime';
+import { compactHtml, parseMessage, savingImages } from '@plimail/mime';
 import { type SentRowMeta, UUID_RE } from '@plimail/smtp';
 import { type Expression, type SqlBool, sql } from 'kysely';
 import {
@@ -227,6 +227,7 @@ export class PgSendStore implements SendTables {
     const list = (a: Array<{ name?: string | null; address?: string | null; email?: string | null }>) =>
       JSON.stringify(a.map((x) => ({ name: x.name ?? '', email: x.address ?? x.email ?? '' })));
     const from = h.from[0] as { name?: string; address?: string; email?: string } | undefined;
+    const body = draft.keepBody && parsed.html ? compactHtml(parsed.html) : null;
     const values = {
       account_id: accountId,
       folder,
@@ -245,13 +246,15 @@ export class PgSendStore implements SendTables {
       has_attachments: parsed.attachments.some((a) => a.disposition !== 'inline'),
       is_read: true,
       flags: sql`'["\\\\Draft","\\\\Seen"]'::jsonb`,
-      ...(draft.keepBody ? { body_html: parsed.html, body_text: parsed.text } : {}),
+      ...(draft.keepBody ? { body_html: body ? body.html : parsed.html, body_text: parsed.text } : {}),
     };
-    await this.db
-      .insertInto('messages')
-      .values(values as never)
-      .onConflict((oc) => oc.columns(['account_id', 'uid', 'folder']).doUpdateSet(values as never))
-      .execute();
+    await savingImages(this.db, body?.images ?? [], (db) =>
+      db
+        .insertInto('messages')
+        .values(values as never)
+        .onConflict((oc) => oc.columns(['account_id', 'uid', 'folder']).doUpdateSet(values as never))
+        .execute(),
+    );
   }
 
   async deleteRow(accountId: string, folder: string, uid: number): Promise<void> {

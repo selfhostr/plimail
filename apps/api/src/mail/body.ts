@@ -5,10 +5,16 @@ import type { MessageRef } from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import {
   blockRemoteImages,
+  bodyToStore,
   detectInlinePgp,
   dropLocalImageRefs,
+  expandInlineImages,
+  type InlineImage,
+  inlineHashesOf,
   isStoredBody,
   keepBodySettled,
+  loadInlineImages,
+  MISSING_IMAGE,
   needsCidRefetch,
   needsImageRefetch,
   PGP_ENCRYPTED_SNIPPET,
@@ -56,6 +62,7 @@ export type BodyRow = {
   subject: string | null;
   snippet: string | null;
   from_email: string | null;
+  /** As stored: its images are references (`plimail-inline:`), which `serveBody` puts back. */
   body_html: string | null;
   body_text: string | null;
   attachments: unknown;
@@ -76,6 +83,8 @@ export type BodyRow = {
   uid_validity: string | null;
   /** Drafts are never repaired. */
   is_draft: boolean;
+  /** The images `body_html` names, once read (`withBodyImages`) or just fetched. */
+  inline_images?: ReadonlyMap<string, InlineImage>;
 };
 
 /** The user's message (deleted rows included: a deleted row that is still the user's is served). */
@@ -115,6 +124,15 @@ export async function bodyRow(db: Database, userId: string, id: string): Promise
     .where('a.user_id', '=', userId)
     .executeTakeFirst();
   return row as BodyRow | undefined;
+}
+
+/** The row with the images of its body, for `serveBody`. `missing`: how many of them are gone. */
+export async function withBodyImages(db: Database, row: BodyRow): Promise<{ row: BodyRow; missing: number }> {
+  const hashes = inlineHashesOf(row.body_html);
+  const wanted = hashes.filter((h) => !row.inline_images?.has(h));
+  if (wanted.length === 0) return { row, missing: 0 };
+  const images = new Map([...(row.inline_images ?? []), ...(await loadInlineImages(db, wanted))]);
+  return { row: { ...row, inline_images: images }, missing: hashes.filter((h) => !images.has(h)).length };
 }
 
 export type Attachment = {
@@ -430,13 +448,14 @@ async function engineMarked(db: Database, row: BodyRow): Promise<boolean> {
  * Fetches the body from the engine, embeds its inline images, sanitizes and stores it (only over the
  * row as read, so a newer body or a reused UID is never overwritten). Throws engine errors. `background`: a
  * hover prefetch (`prefetch=1`), which the engine runs at low priority without counting it as user activity.
+ * `lostImages`: the fetch is for images the stored body names and the database no longer has.
  */
 export async function fetchBodyInto(
   db: Database,
   ops: MailOps,
   row: BodyRow,
   timeoutMs: number,
-  opts: { background?: boolean } = {},
+  { lostImages = false, ...opts }: { background?: boolean; lostImages?: boolean } = {},
 ): Promise<BodyRow> {
   const ref = refOf(row);
   const fetched = await withTimeout(ops.fetchBody(ref, opts), timeoutMs);
@@ -470,14 +489,25 @@ export async function fetchBodyInto(
   }
   const stored = await storedSince(db, row);
   if (stored) return { ...row, ...stored };
+  if (lostImages) {
+    // The engine stored the same body again, images included: the row looks unchanged and is whole.
+    const { row: whole, missing } = await withBodyImages(db, row);
+    if (missing === 0) return whole;
+  }
   // An encrypted message lists as the marker, and the marker is how its row remembers it (see pgpOf).
   const snippet = (await engineMarked(db, row))
     ? PGP_ENCRYPTED_SNIPPET
     : (text ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
-  await storeBody(db, row.id, { html, text, attachments, snippet, cidsComplete: complete }, { over }).catch(
-    () => false,
-  );
-  return { ...row, body_html: html, body_text: text, attachments, snippet };
+  const body = bodyToStore(html, complete);
+  await storeBody(db, row.id, { ...body, text, attachments, snippet }, { over }).catch(() => false);
+  return {
+    ...row,
+    body_html: body.html,
+    body_text: text,
+    attachments,
+    snippet,
+    inline_images: new Map(body.images.map((i) => [i.hash, i])),
+  };
 }
 
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
@@ -520,7 +550,13 @@ export function pgpOf(
   });
 }
 
-/** The served body: dark CSS split out, remote images blocked or proxied for this response only. */
+// A CSS @import, escaped or not, ends at the next `;`, which may be the one of a `data:` URI.
+const CSS_IMPORT = /@import|@[\w-]*\\/i;
+
+/**
+ * The served body: dark CSS split out, remote images blocked or proxied for this response only. The row comes
+ * from `withBodyImages`: an image it does not hold shows as a broken one, never as our reference.
+ */
 export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
   const blocked = imagesBlocked(prefs, row.from_email, opts.remoteImages, opts.senderKnown === true);
   let html: string | null = null;
@@ -529,7 +565,12 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
   let hasBlocked = false;
   let pixels = 0;
   let links = 0;
-  const stored = withoutCidMarker(row.body_html);
+  const whole = (part: string | null) =>
+    part && expandInlineImages(part, row.inline_images ?? new Map(), MISSING_IMAGE).html;
+  // The passes run on the body without its images, put back at the end: they read a reference as they read a
+  // `data:` URI, and megabytes of base64 are not scanned a dozen times. One exception: CSS_IMPORT.
+  const compact = withoutCidMarker(row.body_html);
+  const stored = compact && CSS_IMPORT.test(compact) ? whole(compact) : compact;
   if (stored) {
     // Local references go first (a body stored before the sanitizer dropped them), then remote images
     // are blocked or proxied, on the whole body: its dark-scheme CSS gets the same treatment. Links
@@ -553,6 +594,8 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
     lightOnly = parts.lightOnly || (!darkCss && html !== null && paintsItsOwnColors(html));
     // What drives the "load images" button: a change to the HTML itself, as before.
     hasBlocked = blocked && html !== splitDarkScheme(local).html;
+    html = whole(html);
+    darkCss = whole(darkCss);
   }
   const sender = row.sender_email && row.sender_email.toLowerCase() !== (row.from_email ?? '').toLowerCase();
   return {

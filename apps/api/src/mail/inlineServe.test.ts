@@ -1,0 +1,126 @@
+// A body is served the same whether its images are in the stored HTML (rows from before migration 0086) or kept
+// apart as references: every pass of `serveBody` runs on both forms and the answers are compared.
+import { createHash } from 'node:crypto';
+import { extractInlineImages, sanitizeEmail } from '@plimail/mime';
+import { describe, expect, it } from 'vitest';
+import { type BodyRow, serveBody } from './body.ts';
+import { imageRefsOf } from './imageProxy.ts';
+import { renderDocument } from './render.ts';
+
+const ID = '11111111-1111-4111-8111-111111111111';
+const sign = (messageId: string, ref: string) =>
+  createHash('sha256').update(messageId).update(ref).digest('hex').slice(0, 16);
+const prefs = { block: true, addresses: [], domains: [] };
+
+/** Bytes that depend on `seed` only, so a failure can be run again. */
+const image = (seed: number, size = 3000, type = 'image/png') => {
+  const chunks: Buffer[] = [Buffer.from([0x89])];
+  for (let i = 0; i * 32 < size; i++) chunks.push(createHash('sha256').update(`${seed}.${i}`).digest());
+  return `data:${type};base64,${Buffer.concat(chunks).subarray(0, size).toString('base64')}`;
+};
+
+const A = image(1);
+const B = image(2, 4001, 'image/jpeg');
+const TINY = image(3, 60);
+const REMOTE = 'https://cdn.example/a.png';
+
+const FRAGMENTS = [
+  '<p>Hello, a plain paragraph with plimail-inline: in it</p>',
+  `<img src="${A}">`,
+  `<img src='${A}' width="1" height="1">`,
+  `<img alt=x src=${B}>`,
+  `<img src="${B}" width="600" height="20" style="width:300px">`,
+  `<img src="${TINY}">`,
+  `<img src="${A}"><img src="${A}"><img src="${B}"><img src="${A}">`,
+  `<img src="${REMOTE}" srcset="${A} 1x, https://cdn.example/b.png 2x">`,
+  `<img src="${A}" srcset="${A} 1x,${B} 2x, ${TINY} 3x">`,
+  `<table background="${A}"><tr><td background='${B}' bgcolor="#fff">x</td></tr></table>`,
+  `<table background="${REMOTE}"><tr><td>x</td></tr></table>`,
+  `<div style="background:url(${A}) no-repeat">x</div>`,
+  `<div style="background:url(&quot;${A}&quot;), url(&quot;${REMOTE}&quot;)">x</div>`,
+  `<div style='background-image:url("${B}")'>x</div>`,
+  `<div style="background-image:image-set('${A}' 1x, '${REMOTE}' 2x)">x</div>`,
+  `<div style="list-style:u\\72l(${A})">x</div>`,
+  `<style>.a{background:url(${A})}.b{background:url( "${B}" )}.c{background:url('${REMOTE}')}</style>`,
+  `<style>.a{content:"${A}"}/* ${B} */.b{background:url(${REMOTE})}</style>`,
+  `<style>@import "https://x.example/a.css" ${A} ;.b{background:url(${REMOTE})}</style>`,
+  `<style>@\\69mport "https://x.example/a.css" ${A} ;.b{background:url(${REMOTE})}</style>`,
+  `<style>@media (prefers-color-scheme: dark){.a{background:url(${B});color:#fff}.b{background:url(${REMOTE})}}</style>`,
+  '<style>:root{color-scheme:light only}</style>',
+  `<img src="${REMOTE}" width="600"><img src="http://cdn.example/old.png">`,
+  '<img src="https://t.example/open.gif"><img src="https://t.example/p.png" width="1" height="1">',
+  '<img src="cid:logo@x"><img src="image?u=x"><img src="//cdn.example/c.png">',
+  '<a href="https://shop.example/?utm_source=a&amp;id=1">Shop</a><a href="https://shop.example/?gclid=1">2</a>',
+  `<p> ${A} </p><p title="${B}">x</p>`,
+  '<p style="color:#111">Painted</p>',
+  '<blockquote>&lt;img src="x"&gt;</blockquote>',
+];
+
+const row = (html: string, images?: BodyRow['inline_images']) =>
+  ({
+    id: ID,
+    body_html: html,
+    body_text: 'text',
+    snippet: null,
+    attachments: [],
+    bcc_addresses: [],
+    from_email: 'news@sender.example',
+    sender_email: null,
+    ...(images ? { inline_images: images } : {}),
+  }) as unknown as BodyRow;
+
+function compare(whole: string) {
+  const { html: compact, images } = extractInlineImages(whole);
+  const byHash = new Map(images.map((i) => [i.hash, i]));
+  for (const remoteImages of [false, true]) {
+    const opts = { remoteImages, original: false, sign };
+    const before = serveBody(row(whole), prefs, opts);
+    const after = serveBody(row(compact, byHash), prefs, opts);
+    expect(after).toEqual(before);
+    for (const theme of ['dark', 'light'] as const)
+      expect(renderDocument(after, theme) === renderDocument(before, theme)).toBe(true);
+  }
+  expect([...imageRefsOf(compact)]).toEqual([...imageRefsOf(whole)]);
+  return { compact, images };
+}
+
+describe('serveBody on a body without its images', () => {
+  it.each(FRAGMENTS.map((f, i) => [i, f.replace(/base64,[^"') ]+/g, 'base64,...'), f] as const))(
+    'answers as on the whole body: %i %s',
+    (_i, _name, html) => {
+      compare(html);
+      compare(sanitizeEmail(html, { onWarning: () => {} }));
+      compare(`${html}<!--mf-cids-settled:4-->`);
+    },
+  );
+
+  it('answers the same on 300 mixes of them', () => {
+    let seed = 7;
+    const next = (n: number) => {
+      seed = (seed * 48271) % 2147483647;
+      return seed % n;
+    };
+    let taken = 0;
+    for (let i = 0; i < 300; i++) {
+      const parts = Array.from({ length: 1 + next(8) }, () => FRAGMENTS[next(FRAGMENTS.length)]);
+      const whole = parts.join('\n');
+      taken += compare(whole).images.length;
+      taken += compare(sanitizeEmail(whole, { onWarning: () => {} })).images.length;
+    }
+    expect(taken).toBeGreaterThan(300);
+  });
+
+  it('puts the images of the dark design back too', () => {
+    const html = `<p>x</p><style data-mf-dark-scheme media="not all">.a{background:url(${A})}</style>`;
+    const { compact } = compare(html);
+    expect(compact).not.toContain('base64');
+    const served = serveBody(row(html), prefs, { remoteImages: false, original: false, sign });
+    expect(served.darkCss).toBe(`.a{background:url(${A})}`);
+  });
+
+  it('shows a lost image as a broken one, never as our reference', () => {
+    const { compact } = compare(`<img src="${A}"><style>.a{background:url(${B})}</style>`);
+    const served = serveBody(row(compact), prefs, { remoteImages: false, original: false, sign });
+    expect(served.html).toBe('<img src="data:,"><style>.a{background:url(data:,)}</style>');
+  });
+});

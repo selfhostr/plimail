@@ -27,11 +27,13 @@ and `apps/api/src/chat/bots.ts`. Storage: migration `0088_chat_bots` (new tables
 - A token is `plb_` and 32 random bytes in base64url. Only its SHA-256 is stored; it is shown once, and looked up by that
   hash (compared in constant time) and never logged. It opens the `/api/bot/*` routes and nothing else; no session, API
   token or device token opens these, and a cookie sent with them is ignored. They need no `X-Requested-With` and answer no
-  CORS. A wrong token is `401 bot_token_invalid`; 30 wrong ones from one address in 15 minutes answer 401 with
-  `Retry-After` to that address, even for a good token, until the window passes.
+  CORS. A wrong token is `401 bot_token_invalid`; only wrong tokens count: 30 of them from one address in 15 minutes
+  add `Retry-After` to the refusal. A good token is looked up first and never throttled by that count (many bots may
+  share an address).
 - Disabling, deleting or renewing the token of a bot ends its long poll and takes it out of its voice room at once.
 - Limits per bot: 60 messages and 120 edits or statuses per minute, 10 room entries per minute, 2 long polls at once
-  (`429 rate_limited`, `Retry-After`). A poll with `wait=0` is not a long poll.
+  (`429 rate_limited`, `Retry-After`), 10 command lists per minute, and 120 per minute of `me`, `voice` and polls with
+  `wait=0` together. A command list identical to the stored one changes nothing and sends no event.
 
 ## Voice
 
@@ -42,9 +44,21 @@ identity `bot:<id>`, may publish its sound (source microphone), and may NOT subs
 screen. It takes no place of the room's `limit` (LiveKit's own cap of the room leaves room for the bots). It does not depend on a
 session: the session check of the rooms never removes it. It is taken out, at once and wherever LiveKit has it, when the
 bot is disabled, deleted or given a new token, and a connection of a bot that is gone, disabled or of another org is refused
-on arrival. A bot is in one room at a time; a command from another room moves it
-only when no person is left in its room (`409 bot_busy` with the room's name otherwise). It is taken out when nobody has
-been in the room for 5 minutes. A room manager removes it like anyone. A bot whose process restarts waits for a new command. The error text of `bot_busy` names the room it is in.
+on arrival. The LiveKit token carries a keyed hash of the bot's current API token (attribute `b`): a connection holding the
+hash of a token that was renewed is refused on arrival and taken out at the next reading, even if LiveKit refreshed its
+own token or was down at the renewal.
+
+A command gives the bot a grant for that room, and a bot may be in a room only on a grant: it is taken back by any removal
+(a manager's, an eject, the end of the token) and by an absence longer than 30 seconds (a dropped connection may come back
+within that). A connection without a grant is refused on arrival and removed at the next reading; after an API restart,
+bots already in a room at the first reading are kept. A bot is in one room at a time, also after a lost webhook; a command
+from another room moves it only when no person is left in its room (`409 bot_busy` otherwise). It is taken out when nobody
+has been in the room for 5 minutes. A room manager removes it like anyone. A bot whose process restarts waits for a new
+command.
+
+A bot repeats what it reads in a channel everyone sees, so it is told the name of a room only when the room is open to the
+whole organisation (`access: org`). For any other room `roomName` is `null` (`joinVoice`, `voice`) and `bot_busy` says
+only "Already in another room".
 
 `ChatRoomParticipant.status` (v2.5) is what the bot shows on its tile.
 
@@ -103,7 +117,8 @@ edited (`editedAt` stays null). A `card` left out is kept, `null` removes it; me
 
 ## botApi.joinVoice
 
-`POST /api/bot/voice/join`. 200 `{ "url", "token", "identity", "roomId", "roomName" }`, `no-store`. `404 chat_not_found`:
+`POST /api/bot/voice/join`. 200 `{ "url", "token", "identity", "roomId", "roomName" }` (`roomName` null for a room that is not open to the
+organisation), `no-store`. `404 chat_not_found`:
 no such message in the bot channel. `409 bot_command_stale`: older than 5 minutes. `409 bot_caller_not_in_room`: its
 author is in no room. `409 bot_busy`. `403 chat_room_forbidden`: not a command of this bot. `404
 chat_rooms_unavailable`, `502 chat_rooms_unreachable`: as in [chat-rooms.md](chat-rooms.md).

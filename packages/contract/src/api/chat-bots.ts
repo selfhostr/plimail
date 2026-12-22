@@ -163,6 +163,7 @@ export const botApiRoutes = defineRoutes([
         rooms: z.boolean(),
       }),
       401: CodedErrorBody,
+      429: CodedErrorBody,
     },
     spec: `${SPEC}#botapime`,
   },
@@ -172,7 +173,7 @@ export const botApiRoutes = defineRoutes([
     path: '/api/bot/commands',
     auth: 'none',
     body: z.object({ commands: z.array(ChatBotCommand).max(CHAT_BOT_COMMANDS_MAX) }),
-    responses: { 200: OkBody, 400: ErrorBody, 401: CodedErrorBody },
+    responses: { 200: OkBody, 400: ErrorBody, 401: CodedErrorBody, 429: CodedErrorBody },
     spec: `${SPEC}#botapisetcommands`,
   },
   {
@@ -231,7 +232,8 @@ export const botApiRoutes = defineRoutes([
     /** The command that asks the bot to come. */
     body: z.object({ messageId: uuid }),
     responses: {
-      200: ChatRoomJoin.extend({ roomId: z.string(), roomName: z.string() }),
+      /** `roomName` is null unless the room is open to the whole organisation (a closed room's name is not told). */
+      200: ChatRoomJoin.extend({ roomId: z.string(), roomName: z.string().nullable() }),
       400: ErrorBody,
       401: CodedErrorBody,
       403: CodedErrorBody,
@@ -256,6 +258,7 @@ export const botApiRoutes = defineRoutes([
         people: z.array(z.object({ userId: z.string(), name: z.string() })),
       }),
       401: CodedErrorBody,
+      429: CodedErrorBody,
     },
     spec: `${SPEC}#botapivoice`,
   },

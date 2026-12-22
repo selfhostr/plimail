@@ -53,6 +53,9 @@ const justified: readonly Exemption[] = [
       ['botApi.sendMessage', [429]],
       ['botApi.editMessage', [429]],
       ['botApi.setVoiceStatus', [429]],
+      ['botApi.me', [429]],
+      ['botApi.setCommands', [429]],
+      ['botApi.voice', [429]],
     ] as const
   ).flatMap(([route, wants]) =>
     wants.map(

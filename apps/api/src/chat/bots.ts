@@ -32,7 +32,7 @@ const isUniqueViolation = (err: unknown) => (err as { code?: string })?.code ===
 const iso = (d: Date | string): string => (d instanceof Date ? d : new Date(d)).toISOString();
 
 /** What the bot routes know of the bot a token opened. */
-export type BotRecord = { id: string; orgId: string; name: string; prefix: string };
+export type BotRecord = { id: string; orgId: string; name: string; prefix: string; tokenHash: string };
 
 export class BotExistsError extends Error {}
 export class BotPrefixTakenError extends Error {}
@@ -60,7 +60,7 @@ export async function botByToken(db: Database, token: string): Promise<BotRecord
   const a = Buffer.from(r.token_hash);
   const b = Buffer.from(hash);
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
-  return { id: r.id, orgId: r.org_id, name: r.name, prefix: r.prefix };
+  return { id: r.id, orgId: r.org_id, name: r.name, prefix: r.prefix, tokenHash: r.token_hash };
 }
 
 /** Marks the bot as seen now (`online`). */
@@ -433,6 +433,8 @@ export function createBotPolls() {
       waitMs: number,
       look: () => Promise<T[]>,
       signal?: AbortSignal,
+      /** Asked once the poll is registered: false means the token stopped meanwhile (the poll ends at once). */
+      stillValid?: () => Promise<boolean>,
     ): Promise<{ messages: T[]; ended: 'ended' | 'stopped' | null }> {
       const w: Waiter = { orgId, notified: false, dead: stopped ? 'stopped' : null, poke: null };
       const set = waiters.get(botId) ?? new Set<Waiter>();
@@ -450,6 +452,7 @@ export function createBotPolls() {
         ended: w.dead === 'ended' || w.dead === 'stopped' ? w.dead : null,
       });
       try {
+        if (stillValid && !w.dead && !(await stillValid())) w.dead = 'ended';
         for (;;) {
           if (w.dead) return out([]);
           w.notified = false;

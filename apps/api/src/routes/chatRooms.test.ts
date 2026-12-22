@@ -511,7 +511,9 @@ describe('webhook', () => {
     expect((await s.w.hook('participant_joined', 'some-other-room', { participant: s.person })).status).toBe(
       200,
     );
+    // the end of the room is only a reason to read LiveKit, which says who is in it
     await s.w.hook('room_finished', s.name);
+    await s.w.rooms.reconcile();
     expect(await shown(s)).toEqual([]);
   });
 
@@ -884,7 +886,7 @@ describe('a call belongs to its session', () => {
   });
 
   it('refuses at arrival a token LiveKit renewed for a session that is gone, or that names none', async () => {
-    const { w, o, r, name, sessions } = await setup();
+    const { w, o, name, sessions } = await setup();
     sessions.set(o.m1, ['S1']);
     sessions.set(o.m2, ['S2']);
     const tryJoin = async (id: string, attributes?: Record<string, string>) => {
@@ -894,10 +896,13 @@ describe('a call belongs to its session', () => {
     await tryJoin(o.m1, { s: ref('S1') });
     await tryJoin(o.m2, { s: ref('S-gone') });
     await tryJoin(o.admin);
+    expect(removed(o.m2)).toBe(true);
+    // a webhook that shows no reference proves nothing: the reading of LiveKit decides
+    expect(removed(o.admin)).toBe(false);
+    await w.rooms.reconcile();
+    expect(removed(o.admin)).toBe(true);
     const shown = (await w.list(o.m1))[0]?.participants.map((p) => p.identity);
     expect(shown).toEqual([o.m1]);
-    expect(removed(o.m2)).toBe(true);
-    expect(removed(o.admin)).toBe(true);
   });
 
   it('checks the sessions at each reading: one that expired takes its call away', async () => {
@@ -1004,4 +1009,204 @@ describe('the rooms event goes to those whose view changes', () => {
     expect(rooms(w).has(o.m2)).toBe(true);
     expect((await w.list(o.m2))[0]?.participants).toEqual([]);
   });
+});
+
+describe('an honest call is never removed by a decision about another connection', () => {
+  const setup = async () => {
+    const sessions = new Map<string, string[]>();
+    const w = await world({ sessionIds: (id) => sessions.get(id) ?? [] });
+    const o = await w.org('honest');
+    const r = await w.make(o.creator, { name: 'Talk', access: 'org' });
+    return { w, o, r, name: livekitRoomName(o.id, r.id), sessions };
+  };
+  const removed = (id: string) => lk.called('RemoveParticipant').some((c) => c.body.identity === id);
+
+  it('keeps a call when room_finished of an earlier life of the room arrives late', async () => {
+    const { w, o, r, name, sessions } = await setup();
+    sessions.set(o.m1, ['S1']);
+    await w.connect(o.id, r.id, o.m1, true, { s: ref('S1') });
+    await w.hook('room_finished', name);
+    // not dropped on the word of an event: it is still shown before and after LiveKit is read
+    expect((await w.list(o.m2))[0]?.participants.map((p) => p.identity)).toEqual([o.m1]);
+    await w.rooms.reconcile();
+    expect((await w.list(o.m2))[0]?.participants.map((p) => p.identity)).toEqual([o.m1]);
+    expect(removed(o.m1)).toBe(false);
+  });
+
+  it('leaves the connection that replaced the one a decision was taken about', async () => {
+    const { w, o, r, name, sessions } = await setup();
+    sessions.set(o.m1, ['S1', 'S2']);
+    await w.connect(o.id, r.id, o.m1, true, { s: ref('S1') });
+    // she came back on another session: LiveKit holds the new connection, no webhook came yet
+    lk.add(name, o.m1, { attributes: { s: ref('S2') }, sid: 'PA_new' });
+    w.deps.hub.closeSession('S1', 'Unauthorized');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(removed(o.m1)).toBe(false);
+    expect(lk.rooms.get(name)?.get(o.m1)?.sid).toBe('PA_new');
+    await w.rooms.reconcile();
+    expect(lk.rooms.get(name)?.get(o.m1)?.sid).toBe('PA_new');
+  });
+
+  it('does not apply the end of a session to a call that began after it', async () => {
+    const { w, o, name, sessions } = await setup();
+    sessions.set(o.m1, ['S1', 'S2']);
+    lk.delayMs = 40; // a reading is in flight when the session ends
+    const reading = w.rooms.reconcile();
+    w.deps.hub.closeUser(o.m1, 'S1'); // every session but S1 ended
+    lk.add(name, o.m1, { attributes: { s: ref('S2') } }); // S2 is the new one, and it is open
+    await reading;
+    lk.delayMs = 0;
+    await w.rooms.reconcile();
+    await w.rooms.reconcile();
+    expect(removed(o.m1)).toBe(false);
+    expect(lk.rooms.get(name)?.has(o.m1)).toBe(true);
+  });
+
+  it('does not let the late arrival of an older call remove the newer one in another room', async () => {
+    const { w, o, r, sessions } = await setup();
+    sessions.set(o.m1, ['S1']);
+    const b = await w.make(o.creator, { name: 'Other', access: 'org' });
+    const nameB = livekitRoomName(o.id, b.id);
+    const nameA = livekitRoomName(o.id, r.id);
+    const now = Math.floor(Date.now() / 1000);
+    const newer = lk.add(nameB, o.m1, { joinedAt: now, attributes: { s: ref('S1') } });
+    expect((await w.hook('participant_joined', nameB, { participant: newer })).status).toBe(200);
+    // the webhook of her earlier call in room A, told late
+    const older = lk.add(nameA, o.m1, { joinedAt: now - 30, attributes: { s: ref('S1') } });
+    await w.hook('participant_joined', nameA, { participant: older });
+    await w.rooms.reconcile();
+    expect(lk.rooms.get(nameB)?.has(o.m1)).toBe(true);
+    expect(lk.rooms.get(nameA)?.has(o.m1)).toBe(false); // the older one is what goes
+  });
+
+  it('shows a mute within a reading even when a webhook touched the room meanwhile', async () => {
+    const { w, o, r, name, sessions } = await setup();
+    sessions.set(o.m1, ['S1']);
+    const p = await w.connect(o.id, r.id, o.m1, true, { s: ref('S1') });
+    lk.delayMs = 40;
+    const reading = w.rooms.reconcile();
+    const track = lk.rooms.get(name)?.get(o.m1)?.tracks[0];
+    if (track) track.muted = true; // muted in the client: LiveKit sends no webhook for it
+    await w.hook('track_published', name, {
+      participant: p,
+      track: { sid: 'TR_other', type: 'VIDEO', source: 'SCREEN_SHARE', muted: false },
+    });
+    await reading;
+    lk.delayMs = 0;
+    await w.rooms.reconcile();
+    const shown = (await w.list(o.m2))[0]?.participants[0];
+    expect(shown?.muted).toBe(true);
+  });
+
+  it('survives 200 random joins, leaves, sign-ins and sign-outs, with late webhooks, without removing an honest call', async () => {
+    const w = await world({ sessionIds: 'real' });
+    const o = await w.org('stress');
+    const roomsList = [
+      await w.make(o.creator, { name: 'R1', access: 'org' }),
+      await w.make(o.creator, { name: 'R2', access: 'org' }),
+      await w.make(o.creator, { name: 'R3', access: 'org' }),
+    ];
+    const users = [o.admin, o.creator, o.m1, o.m2];
+    let seed = 20261222;
+    const rnd = () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let x = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+      return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+    };
+    const pick = <T>(list: readonly T[]): T => list[Math.floor(rnd() * list.length)] as T;
+    type Sess = { cookie: string; alive: boolean };
+    const sessions = new Map<string, Sess[]>(users.map((u) => [u, []]));
+    type Call = { room: string; sid: string; sess: Sess };
+    const calls = new Map<string, Call>(); // the current call of each user
+    let sids = 0;
+    const headers = (cookie: string) => ({
+      cookie,
+      'X-Requested-With': 'Plimail',
+      'content-type': 'application/json',
+    });
+    const late: Array<() => unknown> = [];
+
+    const op = async () => {
+      const u = pick(users);
+      const mine = sessions.get(u) as Sess[];
+      const alive = mine.filter((x) => x.alive);
+      const kind = rnd();
+      if (kind < 0.2 || alive.length === 0) {
+        w.deps.users.add(u, false);
+        mine.push({ cookie: await loginCookie(w.deps, { userId: u }), alive: true });
+      } else if (kind < 0.35) {
+        const sess = pick(alive);
+        const res = await w.app.request('/api/auth/logout', {
+          method: 'POST',
+          headers: headers(sess.cookie),
+        });
+        expect(res.status).toBe(200);
+        sess.alive = false;
+        const call = calls.get(u);
+        if (call?.sess === sess) calls.delete(u); // its call ends with it
+      } else if (kind < 0.7) {
+        const sess = pick(alive);
+        const room = pick(roomsList);
+        const res = await w.app.request(`/api/chat/rooms/${room.id}/join`, {
+          method: 'POST',
+          headers: headers(sess.cookie),
+        });
+        if (res.status === 429) return; // the per-person rate of joins, which this run exceeds
+        expect(res.status).toBe(200);
+        const attributes = (verifyJwt(FAKE_SECRET, (await jsonOf(res)).token) as Row).attributes as Record<
+          string,
+          string
+        >;
+        const sid = `PA_s${++sids}`;
+        const name = livekitRoomName(o.id, room.id);
+        const old = calls.get(u);
+        const p = lk.add(name, u, { attributes, sid });
+        calls.set(u, { room: name, sid, sess });
+        if (rnd() < 0.85) await w.hook('participant_joined', name, { participant: p }); // else the webhook is lost
+        if (old && rnd() < 0.5) {
+          // the departure of her earlier connection, told late
+          late.push(() =>
+            w.hook('participant_left', old.room, { participant: { sid: old.sid, identity: u } }),
+          );
+        }
+      } else if (kind < 0.8) {
+        const call = calls.get(u);
+        if (call) {
+          lk.rooms.get(call.room)?.delete(u);
+          calls.delete(u);
+          await w.hook('participant_left', call.room, { participant: { sid: call.sid, identity: u } });
+        }
+      } else if (kind < 0.88 && late.length > 0) {
+        await (late.shift() as () => unknown)();
+      } else if (kind < 0.93) {
+        await w.hook('room_finished', livekitRoomName(o.id, pick(roomsList).id)); // often an earlier life, told late
+      } else {
+        await w.rooms.reconcile();
+      }
+    };
+    const honest = () => {
+      for (const [u, call] of calls) {
+        expect(call.sess.alive).toBe(true);
+        expect([u, lk.rooms.get(call.room)?.get(u)?.sid]).toEqual([u, call.sid]);
+      }
+    };
+
+    for (let i = 0; i < 200; i++) {
+      await op();
+      await new Promise((resolve) => setTimeout(resolve, 2)); // what the events started finishes
+      honest();
+    }
+    await w.rooms.reconcile();
+    await w.rooms.reconcile();
+    honest();
+    // and what is not an honest call is gone: nobody stays on a session that ended
+    for (const [room, people] of lk.rooms) {
+      for (const [u, p] of people) {
+        const call = calls.get(u);
+        expect([room, u, p.sid]).toEqual([room, u, call?.sid ? p.sid : 'none']);
+        expect(call?.room).toBe(room);
+      }
+    }
+  }, 60_000);
 });

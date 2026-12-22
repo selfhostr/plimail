@@ -63,6 +63,8 @@ export function verifyJwt(secret: string, token: string): Record<string, unknown
 
 /** The participant attribute that holds the opaque reference of the session a call belongs to. */
 export const SESSION_ATTRIBUTE = 's';
+/** The participant attribute of a bot: a keyed hash of the token it holds now (renewing the token changes it). */
+export const BOT_ATTRIBUTE = 'b';
 
 /** The sources a member may publish: the microphone, the screen and its sound. Never the camera. */
 export const PUBLISH_SOURCES = ['microphone', 'screen_share', 'screen_share_audio'] as const;
@@ -83,7 +85,7 @@ export function parseLivekitRoomName(name: string): { orgId: string; roomId: str
 /** The token a browser connects with: one LiveKit room, this identity, no admin grant, no camera. */
 export function joinToken(
   cfg: LiveKitConfig,
-  who: { identity: string; name: string; sessionRef?: string; bot?: boolean },
+  who: { identity: string; name: string; sessionRef?: string; botRef?: string; bot?: boolean },
   room: string,
   nowSeconds: number,
 ): string {
@@ -114,6 +116,7 @@ export function joinToken(
     exp: nowSeconds + JOIN_TOKEN_SECONDS,
     // Readable by the other participants: only an opaque keyed hash of the session (`sessionRef`), never its id.
     ...(who.sessionRef ? { attributes: { [SESSION_ATTRIBUTE]: who.sessionRef } } : {}),
+    ...(who.botRef ? { attributes: { [BOT_ATTRIBUTE]: who.botRef } } : {}),
     video,
   });
 }

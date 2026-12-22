@@ -8,7 +8,7 @@ import { createBotPolls } from '../chat/bots.ts';
 import { FAKE_KEY, FAKE_SECRET, FakeLiveKit, webhook } from '../chat/fakeLiveKit.ts';
 import { type LiveKitConfig, livekitRoomName, verifyJwt } from '../chat/livekit.ts';
 import { createChatPusher } from '../chat/push.ts';
-import { createRooms, type Rooms } from '../chat/rooms.ts';
+import { botTokenRef, createRooms, type Rooms } from '../chat/rooms.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
 
@@ -222,6 +222,11 @@ async function world(opts: Options = {}) {
     expect((await hook('participant_joined', name, { participant: p })).status).toBe(200);
     return p;
   };
+  /** A bot connecting with the token a join gave it: the attribute names the token it holds now. */
+  const botConnect = async (orgId: string, roomId: string, botId: string) => {
+    const [row] = await q('SELECT token_hash FROM chat_bots WHERE id = $1', [botId]);
+    return connect(orgId, roomId, `bot:${botId}`, { b: botTokenRef(FAKE_SECRET, String(row?.token_hash)) });
+  };
   const say = async (who: string, channel: string, text: string) =>
     (await ok(who, 'POST', `/api/chat/conversations/${channel}/messages`, { text })).message as Row & {
       id: string;
@@ -243,6 +248,7 @@ async function world(opts: Options = {}) {
     make,
     hook,
     connect,
+    botConnect,
     say,
     roomsOf,
     present,
@@ -476,10 +482,14 @@ describe('the credential of a bot', () => {
     const limited = await w2.bot(`plb_${'B'.repeat(43)}`, 'GET', '/api/bot/me');
     expect([limited.status, (await jsonOf(limited)).code]).toEqual([401, 'bot_token_invalid']);
     expect(limited.headers.get('retry-after')).not.toBeNull();
-    // over budget, even a good token is refused until the window passes: no lookup is made for that address
-    const refused = await w2.bot(b2.token, 'GET', '/api/bot/me');
-    expect(refused.status).toBe(401);
-    expect(refused.headers.get('retry-after')).not.toBeNull();
+    // the budget is only for failures: a good token (of any bot behind the address) still opens, however many
+    // good requests came before
+    expect((await w2.bot(b2.token, 'GET', '/api/bot/me')).status).toBe(200);
+    const w3 = await world();
+    const o3 = await w3.org('budget-ok');
+    const b3 = await w3.makeBot(o3);
+    for (let i = 0; i < 40; i++) expect((await w3.bot(b3.token, 'GET', '/api/bot/me')).status).toBe(200);
+    expect((await w3.bot(`plb_${'C'.repeat(43)}`, 'GET', '/api/bot/me')).status).toBe(401);
   });
 
   it('never writes a token in a log', async () => {
@@ -649,6 +659,39 @@ describe('what a bot reads and writes', () => {
     expect((await w.bot(b.token, 'GET', '/api/bot/messages?after=0&wait=1')).status).toBe(200);
   });
 
+  it('counts a long poll before it awaits anything: four at once leave two', async () => {
+    const w = await world();
+    const o = await w.org('race');
+    const b = await w.makeBot(o);
+    const all = Array.from({ length: 4 }, () => w.bot(b.token, 'GET', '/api/bot/messages?after=0&wait=2'));
+    await sleep(100);
+    await w.say(o.m1, b.channel, 'go');
+    const statuses = (await Promise.all(all)).map((r) => r.status).sort();
+    expect(statuses).toEqual([200, 200, 429, 429]);
+  });
+
+  it('ends a poll whose token was renewed between the check and the registration', async () => {
+    const polls = createBotPolls();
+    const out = await polls.hold(
+      'bot',
+      'org',
+      5_000,
+      async () => [1],
+      undefined,
+      async () => false,
+    );
+    expect(out).toEqual({ messages: [], ended: 'ended' });
+    const fine = await polls.hold(
+      'bot',
+      'org',
+      5_000,
+      async () => [1],
+      undefined,
+      async () => true,
+    );
+    expect(fine.messages).toEqual([1]);
+  });
+
   it('sends, mentions, carries a card and edits only its own messages, without an edit mark or a push', async () => {
     const w = await world();
     const o = await w.org('send');
@@ -796,6 +839,46 @@ describe('what a bot reads and writes', () => {
   });
 });
 
+describe('limits of the quiet calls', () => {
+  it('limits command lists to 10 a minute, and identity and instant polls to 120', async () => {
+    const w = await world();
+    const o = await w.org('quiet-limits');
+    const b = await w.makeBot(o);
+    const codes: number[] = [];
+    for (let i = 0; i < 11; i++) {
+      codes.push(
+        (
+          await w.bot(b.token, 'PUT', '/api/bot/commands', {
+            commands: [{ name: `c${i}`, description: 'd' }],
+          })
+        ).status,
+      );
+    }
+    expect(codes).toEqual([...Array(10).fill(200), 429]);
+    const reads: number[] = [];
+    for (let i = 0; i < 121; i++) reads.push((await w.bot(b.token, 'GET', '/api/bot/me')).status);
+    expect(reads.filter((c) => c === 200)).toHaveLength(120);
+    expect(reads.at(-1)).toBe(429);
+    // instant polls and voice share that budget
+    expect((await w.bot(b.token, 'GET', '/api/bot/messages?after=0')).status).toBe(429);
+    expect((await w.bot(b.token, 'GET', '/api/bot/voice')).status).toBe(429);
+    // another bot has its own
+    const b2 = await w.makeBot(o);
+    expect((await w.bot(b2.token, 'GET', '/api/bot/me')).status).toBe(200);
+  });
+
+  it('sends no event when the same commands are set again, and sends one reading for an edit', async () => {
+    const w = await world();
+    const o = await w.org('quiet-events');
+    const b = await w.makeBot(o);
+    const commands = { commands: [{ name: 'play', description: 'Play' }] };
+    await w.botOk(b.token, 'PUT', '/api/bot/commands', commands);
+    const before = w.sent.length;
+    await w.botOk(b.token, 'PUT', '/api/bot/commands', commands);
+    expect(w.sent.length).toBe(before);
+  });
+});
+
 describe('the bot channel is quiet', () => {
   it('counts nothing as unread and pushes nobody, except for a mention, whoever writes', async () => {
     const w = await world();
@@ -934,7 +1017,8 @@ describe('voice', () => {
     const claims = verifyJwt(FAKE_SECRET, body.token) as Row;
     expect(claims.sub).toBe(`bot:${b.id}`);
     expect(claims.name).toBe(b.name);
-    expect(claims.attributes).toBeUndefined();
+    // no session attribute, only the reference of the token it holds (a renewed token gives another)
+    expect(Object.keys(claims.attributes as object)).toEqual(['b']);
     expect((claims.exp as number) - (claims.nbf as number)).toBe(60);
     expect(claims.video).toEqual({
       roomJoin: true,
@@ -946,7 +1030,7 @@ describe('voice', () => {
     });
     expect(JSON.stringify(body)).not.toContain(FAKE_SECRET);
     // it connects: shown as a bot, never counted as a person, listed by `botApi.voice` without itself
-    await w.connect(o.id, room.id, `bot:${b.id}`);
+    await w.botConnect(o.id, room.id, b.id);
     const shown = (await w.roomsOf(o.m2)).find((r) => r.id === room.id) as ChatRoom;
     expect(shown.participants.map((p) => [p.kind, p.identity])).toEqual([
       ['member', o.m1],
@@ -977,7 +1061,7 @@ describe('voice', () => {
     await w.botOk(b.token, 'PUT', '/api/bot/voice/status', { status: { text: 'again', url: null } });
     const name = livekitRoomName(o.id, room.id);
     await w.hook('participant_left', name, { participant: lk.rooms.get(name)?.get(`bot:${b.id}`) });
-    await w.connect(o.id, room.id, `bot:${b.id}`);
+    await w.botConnect(o.id, room.id, b.id);
     expect(
       ((await w.roomsOf(o.m2)).find((r) => r.id === room.id) as ChatRoom).participants[1]?.status,
     ).toBeNull();
@@ -1063,7 +1147,7 @@ describe('voice', () => {
     expect((await w.call(o.m2, 'POST', `/api/chat/rooms/${room.id}/join`)).status).toBe(200);
     await w.connect(o.id, room.id, o.m2);
     expect((await join()).status).toBe(200);
-    await w.connect(o.id, room.id, `bot:${b.id}`);
+    await w.botConnect(o.id, room.id, b.id);
     await w.rooms.reconcile();
     await w.rooms.recheck();
     expect(w.present(o.id, room.id, `bot:${b.id}`)).toBe(true);
@@ -1079,7 +1163,7 @@ describe('voice', () => {
     const { w, o, b, room, join } = await scene();
     const second = await w.make(o.creator, { name: 'Other', access: 'org' });
     expect((await join()).status).toBe(200);
-    await w.connect(o.id, room.id, `bot:${b.id}`);
+    await w.botConnect(o.id, room.id, b.id);
     // a person in the second room calls it: it is busy, and says where
     await w.connect(o.id, second.id, o.m2);
     const call = await w.say(o.m2, b.channel, `${b.prefix}play there`);
@@ -1097,6 +1181,167 @@ describe('voice', () => {
     const moved = await join(call.id);
     expect(moved.status).toBe(200);
     expect((await jsonOf(moved)).roomId).toBe(second.id);
+    expect(w.present(o.id, room.id, `bot:${b.id}`)).toBe(false);
+  });
+
+  it('puts out a bot holding a token that was renewed, however LiveKit refreshed its own', async () => {
+    const { w, o, b, room, join } = await scene();
+    await join();
+    await w.botConnect(o.id, room.id, b.id);
+    expect(w.present(o.id, room.id, `bot:${b.id}`)).toBe(true);
+    // the renewal comes while LiveKit does not answer: the bot cannot be removed then
+    lk.failing = true;
+    const renewed = (await w.ok(o.admin, 'POST', `/api/chat/bots/${b.id}/token`)).token as string;
+    lk.failing = false;
+    expect(w.present(o.id, room.id, `bot:${b.id}`)).toBe(true);
+    // the next reading finds the old token's reference and removes it
+    await w.rooms.reconcile();
+    expect(w.present(o.id, room.id, `bot:${b.id}`)).toBe(false);
+    // and a connection that still carries the old reference is refused on arrival, with or without a grant
+    const [row] = await q('SELECT token_hash FROM chat_bots WHERE id = $1', [b.id]);
+    const stale = { b: botTokenRef(FAKE_SECRET, tokenHash(b.token)) };
+    expect(stale.b).not.toBe(botTokenRef(FAKE_SECRET, String(row?.token_hash)));
+    const fresh = await w.say(o.m1, b.channel, `${b.prefix}again`);
+    expect((await w.bot(renewed, 'POST', '/api/bot/voice/join', { messageId: fresh.id })).status).toBe(200);
+    await w.connect(o.id, room.id, `bot:${b.id}`, stale);
+    expect(w.present(o.id, room.id, `bot:${b.id}`)).toBe(false);
+    // the new token holder is let in (the refusal above took the grant back: it asks again)
+    const last = await w.say(o.m1, b.channel, `${b.prefix}last`);
+    await w.bot(renewed, 'POST', '/api/bot/voice/join', { messageId: last.id });
+    await w.botConnect(o.id, room.id, b.id);
+    expect(w.present(o.id, room.id, `bot:${b.id}`)).toBe(true);
+  });
+
+  it('tells no one the name of a closed room', async () => {
+    for (const access of ['hidden', 'members'] as const) {
+      const { w, o, b, room, join } = await scene(access);
+      const res = await join();
+      const body = await jsonOf(res);
+      expect([access, res.status, body.roomId, body.roomName]).toEqual([access, 200, room.id, null]);
+      await w.botConnect(o.id, room.id, b.id);
+      expect(await w.botOk(b.token, 'GET', '/api/bot/voice')).toMatchObject({
+        roomId: room.id,
+        roomName: null,
+      });
+      // busy in that room: the error does not name it
+      const second = await w.make(o.creator, { name: 'Elsewhere', access: 'org' });
+      await w.connect(o.id, second.id, o.m2);
+      const call = await w.say(o.m2, b.channel, `${b.prefix}play there`);
+      const busy = await join(call.id);
+      const text = JSON.stringify(await jsonOf(busy));
+      expect([access, busy.status]).toEqual([access, 409]);
+      expect(text).not.toContain('Talk');
+    }
+    // an open room is named, as before
+    const { w, o, b, room, join } = await scene('org');
+    expect((await jsonOf(await join())).roomName).toBe('Talk');
+    await w.botConnect(o.id, room.id, b.id);
+    expect((await w.botOk(b.token, 'GET', '/api/bot/voice')).roomName).toBe('Talk');
+  });
+
+  it('lets a bot in only on a grant of its command, and takes the grant back on any removal or long absence', async () => {
+    const { w, o, b, room, join } = await scene();
+    // never called: refused
+    await w.botConnect(o.id, room.id, b.id);
+    expect(w.present(o.id, room.id, `bot:${b.id}`)).toBe(false);
+    // called: in
+    await join();
+    await w.botConnect(o.id, room.id, b.id);
+    expect(w.present(o.id, room.id, `bot:${b.id}`)).toBe(true);
+    // a manager removes it: it cannot come back by itself with a refreshed token
+    expect(
+      (await w.call(o.creator, 'DELETE', `/api/chat/rooms/${room.id}/participants/bot:${b.id}`)).status,
+    ).toBe(200);
+    await w.botConnect(o.id, room.id, b.id);
+    expect(w.present(o.id, room.id, `bot:${b.id}`)).toBe(false);
+    // a short drop is a reconnection, a long one is not
+    const again = await w.say(o.m1, b.channel, `${b.prefix}play more`);
+    await join(again.id);
+    const p = await w.botConnect(o.id, room.id, b.id);
+    const name = livekitRoomName(o.id, room.id);
+    await w.hook('participant_left', name, { participant: p });
+    lk.rooms.get(name)?.delete(`bot:${b.id}`);
+    await w.botConnect(o.id, room.id, b.id);
+    expect(w.present(o.id, room.id, `bot:${b.id}`)).toBe(true);
+    await w.hook('participant_left', name, { participant: lk.rooms.get(name)?.get(`bot:${b.id}`) });
+    lk.rooms.get(name)?.delete(`bot:${b.id}`);
+    w.clock.offset = 60_000;
+    await w.botConnect(o.id, room.id, b.id);
+    expect(w.present(o.id, room.id, `bot:${b.id}`)).toBe(false);
+    // and a grant for one room is no grant for another
+    w.clock.offset = 0;
+    const other = await w.make(o.creator, { name: 'Else', access: 'org' });
+    const third = await w.say(o.m1, b.channel, `${b.prefix}play third`);
+    await join(third.id);
+    await w.botConnect(o.id, other.id, b.id);
+    expect(w.present(o.id, other.id, `bot:${b.id}`)).toBe(false);
+  });
+
+  it('accepts a bot already in a room after a restart, and refuses a new arrival without a grant', async () => {
+    const { w, o, b, room } = await scene();
+    const other = await w.makeBot(o);
+    const name = livekitRoomName(o.id, room.id);
+    const attrs = async (id: string) => ({
+      b: botTokenRef(
+        FAKE_SECRET,
+        String((await q('SELECT token_hash FROM chat_bots WHERE id = $1', [id]))[0]?.token_hash),
+      ),
+    });
+    // in LiveKit before this process knows of it (no grant, no webhook seen)
+    lk.add(name, `bot:${b.id}`, { mic: true, attributes: await attrs(b.id) });
+    const restarted = createRooms({
+      db: t.db,
+      hub: w.deps.hub,
+      log: w.deps.log,
+      config: cfg(),
+      eventMs: 40,
+      now: Date.now,
+    });
+    await restarted.reconcile();
+    expect(w.present(o.id, room.id, `bot:${b.id}`)).toBe(true);
+    // later, one without a grant is refused on arrival and at the next reading
+    lk.add(name, `bot:${other.id}`, { mic: true, attributes: await attrs(other.id) });
+    await restarted.reconcile();
+    expect(w.present(o.id, room.id, `bot:${other.id}`)).toBe(false);
+    expect(w.present(o.id, room.id, `bot:${b.id}`)).toBe(true);
+  });
+
+  it('keeps a bot to one room after a lost webhook', async () => {
+    const { w, o, b, room, join } = await scene();
+    await join();
+    await w.botConnect(o.id, room.id, b.id);
+    const second = await w.make(o.creator, { name: 'Second', access: 'org' });
+    // LiveKit has it in the second room as well, and no webhook said so
+    const attrs = {
+      b: botTokenRef(
+        FAKE_SECRET,
+        String((await q('SELECT token_hash FROM chat_bots WHERE id = $1', [b.id]))[0]?.token_hash),
+      ),
+    };
+    lk.add(livekitRoomName(o.id, second.id), `bot:${b.id}`, {
+      mic: true,
+      attributes: attrs,
+      joinedAt: Math.floor(Date.now() / 1000) + 5,
+    });
+    await w.rooms.reconcile();
+    const inRooms = [room.id, second.id].filter((id) => w.present(o.id, id, `bot:${b.id}`));
+    expect(inRooms).toHaveLength(1);
+  });
+
+  it('does not let a bot that was put out for being alone come back with a refreshed token', async () => {
+    const { w, o, b, room, join } = await scene();
+    await join();
+    await w.botConnect(o.id, room.id, b.id);
+    const name = livekitRoomName(o.id, room.id);
+    await w.hook('participant_left', name, { participant: lk.rooms.get(name)?.get(o.m1) });
+    lk.rooms.get(name)?.delete(o.m1);
+    await w.rooms.reconcile();
+    w.clock.offset = 5 * 60_000 + 1000;
+    await w.rooms.reconcile();
+    expect(w.present(o.id, room.id, `bot:${b.id}`)).toBe(false);
+    // the grant went with it, although the 30 seconds of a dropped connection have not passed on its own clock
+    w.clock.offset = 0;
+    await w.botConnect(o.id, room.id, b.id);
     expect(w.present(o.id, room.id, `bot:${b.id}`)).toBe(false);
   });
 
@@ -1131,12 +1376,13 @@ describe('voice', () => {
   });
 
   it('is not sent out by the session check, which sends out a person whose session is gone', async () => {
-    const { w, o, b, room } = await scene('org', { sessionIds: () => [] });
+    const { w, o, b, room, join } = await scene('org', { sessionIds: () => [] });
     // the person arrives with a token that names no open session: out; the bot has none and stays
     const name = livekitRoomName(o.id, room.id);
+    expect((await join()).status).toBe(200);
     await w.rooms.reconcile();
     expect(w.present(o.id, room.id, o.m1)).toBe(false);
-    await w.connect(o.id, room.id, `bot:${b.id}`);
+    await w.botConnect(o.id, room.id, b.id);
     await w.rooms.reconcile();
     await w.rooms.recheck();
     expect(lk.rooms.get(name)?.has(`bot:${b.id}`)).toBe(true);
@@ -1147,8 +1393,9 @@ describe('voice', () => {
 
   it('is taken out when disabled, deleted or given a new token, even when memory missed it', async () => {
     for (const how of ['disable', 'delete', 'renew'] as const) {
-      const { w, o, b, room } = await scene();
-      await w.connect(o.id, room.id, `bot:${b.id}`);
+      const { w, o, b, room, join } = await scene();
+      await join();
+      await w.botConnect(o.id, room.id, b.id);
       expect(w.present(o.id, room.id, `bot:${b.id}`)).toBe(true);
       // memory forgets it (a lost webhook): LiveKit still has it
       if (how === 'disable') await w.ok(o.admin, 'PATCH', `/api/chat/bots/${b.id}`, { enabled: false });
@@ -1167,7 +1414,8 @@ describe('voice', () => {
       'DELETE FROM chat_bots WHERE id = $1',
     ]) {
       const s2 = await scene();
-      await s2.w.connect(s2.o.id, s2.room.id, `bot:${s2.b.id}`);
+      await s2.join();
+      await s2.w.botConnect(s2.o.id, s2.room.id, s2.b.id);
       expect(s2.w.present(s2.o.id, s2.room.id, `bot:${s2.b.id}`)).toBe(true);
       await q(change, [s2.b.id]);
       await s2.w.rooms.reconcile();
@@ -1176,20 +1424,21 @@ describe('voice', () => {
     // a bot LiveKit renewed the token of, disabled meanwhile, is refused on arrival
     const { w, o, b, room } = await scene();
     await w.ok(o.admin, 'PATCH', `/api/chat/bots/${b.id}`, { enabled: false });
-    await w.connect(o.id, room.id, `bot:${b.id}`);
+    await w.botConnect(o.id, room.id, b.id);
     expect(w.present(o.id, room.id, `bot:${b.id}`)).toBe(false);
     // and one that is no bot of this org
     const alien = await w.org('voice-alien3');
     const strange = await w.makeBot(alien);
-    await w.connect(o.id, room.id, `bot:${strange.id}`);
+    await w.botConnect(o.id, room.id, strange.id);
     expect(w.present(o.id, room.id, `bot:${strange.id}`)).toBe(false);
     await w.connect(o.id, room.id, 'bot:not-a-uuid');
     expect(w.present(o.id, room.id, 'bot:not-a-uuid')).toBe(false);
   });
 
   it('is taken out after five minutes with nobody else in the room, and not before', async () => {
-    const { w, o, b, room } = await scene();
-    await w.connect(o.id, room.id, `bot:${b.id}`);
+    const { w, o, b, room, join } = await scene();
+    await join();
+    await w.botConnect(o.id, room.id, b.id);
     const name = livekitRoomName(o.id, room.id);
     // the person leaves
     await w.hook('participant_left', name, { participant: lk.rooms.get(name)?.get(o.m1) });

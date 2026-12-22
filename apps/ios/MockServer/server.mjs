@@ -177,9 +177,9 @@ function loadChat() {
     files,
     expose,
     photos: { [people[1].id]: { version: 1, data: mockAvatar() } },
-    // The custom status and the job title of each member (specs/api/chat-profile.md): `{ customStatus, jobTitle }`.
+    // The job title of each member (specs/api/chat-profile.md): `{ jobTitle }`.
     details: {
-      [people[1].id]: { customStatus: { text: 'En réunion', emoji: '📞', expiresAt: null }, jobTitle: 'Responsable' },
+      [people[1].id]: { jobTitle: 'Responsable' },
     },
     // What the WebSocket received (`GET /__mock/ws-activity`): the open sockets and every `activity` frame, in order.
     ws: { sockets: 0, activity: [] },
@@ -217,18 +217,14 @@ const chatPresenceOf = (p) => {
   const status = mine ? (chat.presenceSettings.status === 'offline' ? 'offline' : chat.presenceSettings.status ?? 'online') : chat.presence[p.id] ?? 'offline';
   return { userId: p.id, status, source: mine && chat.presenceSettings.status ? 'manual' : 'auto' };
 };
-// The status a member shows, and what the chat shows of them besides: the custom status once it has not ended.
-const chatDetailsOf = (p) => {
-  const d = chat.details[p.id] ?? {};
-  const cs = d.customStatus && (!d.customStatus.expiresAt || Date.parse(d.customStatus.expiresAt) > Date.now()) ? d.customStatus : null;
-  return { customStatus: cs, jobTitle: d.jobTitle ?? null };
-};
+// What the chat shows of a member besides the status: the job title.
+const chatDetailsOf = (p) => ({ jobTitle: chat.details[p.id]?.jobTitle ?? null });
 const chatPhotoUrl = (p) => (chat.photos[p.id] ? `/api/chat/photos/${p.id}?v=${chat.photos[p.id].version}` : null);
-// A `ChatMember` (specs/api/chat.md, since v2.1 with the photo and the status, and the custom status and job title).
+// A `ChatMember` (specs/api/chat.md, since v2.1 with the photo and the status, and the job title).
 const chatMember = (p) => {
   const status = chatPresenceOf(p).status;
-  const { customStatus, jobTitle } = chatDetailsOf(p);
-  return { id: p.id, username: p.username, displayName: p.displayName, role: p.role, online: status !== 'offline', photoUrl: chatPhotoUrl(p), status, customStatus, jobTitle };
+  const { jobTitle } = chatDetailsOf(p);
+  return { id: p.id, username: p.username, displayName: p.displayName, role: p.role, online: status !== 'offline', photoUrl: chatPhotoUrl(p), status, jobTitle };
 };
 const excerptOf = (m) => {
   const line = m.text.split(/\s+/).filter(Boolean).join(' ');
@@ -688,11 +684,8 @@ const mockServer = createServer(async (req, res) => {
     // `photo=me`: the user has a chat photo (shown in the Messagerie tab only).
     if (url.searchParams.get('photo') === 'me') chat.photos[chat.people[0].id] = { version: 1, data: mockAvatar() };
     if (url.searchParams.get('resolve')) resolveVoice();
-    // `?status=camille:soon` gives Camille a custom status that ends in 20 seconds (the app hides it itself then).
-    if (url.searchParams.get('status') === 'camille:soon')
-      chat.details[chat.people[1].id] = { ...chat.details[chat.people[1].id], customStatus: { text: 'Au téléphone', emoji: '☎️', expiresAt: new Date(Date.now() + 20000).toISOString() } };
     const mine = chat.details[chat.people[0].id] ?? {};
-    return send(res, 200, { voiceUploads: chat.voiceUploads, org: chat.org, presenceStatus: chat.presenceSettings.status, customStatus: mine.customStatus ?? null, jobTitle: mine.jobTitle ?? null });
+    return send(res, 200, { voiceUploads: chat.voiceUploads, org: chat.org, presenceStatus: chat.presenceSettings.status, jobTitle: mine.jobTitle ?? null });
   }
   // Thirty more contacts, so that their list scrolls.
   if (route === 'GET /__mock/contacts') {
@@ -1227,34 +1220,10 @@ const mockServer = createServer(async (req, res) => {
     if (route === 'GET /api/chat/profiles') return send(res, 200, { profiles: chat.people.map(chatProfileOf) });
     if (route === 'PATCH /api/chat/profile') {
       const input = await readJson(req);
-      const cs = input.customStatus;
-      // The schema's own 400s (no code): nothing to update, raw strings past 1000 (64 for the emoji), a bad date.
-      if (cs === undefined && input.jobTitle === undefined) return send(res, 400, { error: 'Invalid body: Nothing to update' });
-      const isoWithOffset = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
-      if (cs !== undefined && cs !== null) {
-        if (typeof cs !== 'object' || Array.isArray(cs)) return send(res, 400, { error: 'Invalid body: customStatus' });
-        if (cs.text !== undefined && (typeof cs.text !== 'string' || cs.text.length > 1000)) return send(res, 400, { error: 'Invalid body: customStatus.text' });
-        if (cs.emoji !== undefined && cs.emoji !== null && (typeof cs.emoji !== 'string' || cs.emoji.length > 64)) return send(res, 400, { error: 'Invalid body: customStatus.emoji' });
-        if (cs.expiresAt !== undefined && cs.expiresAt !== null && (typeof cs.expiresAt !== 'string' || !isoWithOffset.test(cs.expiresAt) || Number.isNaN(Date.parse(cs.expiresAt))))
-          return send(res, 400, { error: 'Invalid body: customStatus.expiresAt' });
-      }
+      if (input.jobTitle === undefined) return send(res, 400, { error: 'Invalid body: Nothing to update' });
       if (input.jobTitle !== undefined && input.jobTitle !== null && (typeof input.jobTitle !== 'string' || input.jobTitle.length > 1000)) return send(res, 400, { error: 'Invalid body: jobTitle' });
       const coded = (code, error) => send(res, 400, { error, code });
       const details = { ...(chat.details[me.id] ?? {}) };
-      if (cs === null) details.customStatus = null;
-      else if (cs !== undefined) {
-        const text = chatClean(cs.text ?? '');
-        const emoji = (cs.emoji ?? '').trim();
-        if (graphemes(text) > 100) return coded('chat_status_too_long', 'The status is too long');
-        if (emoji && (graphemes(emoji) !== 1 || !chatEmoji.test(emoji))) return coded('chat_status_emoji_invalid', 'The emoji is not valid');
-        if (!text && !emoji) return coded('chat_status_empty', 'A status needs a text or an emoji');
-        if (cs.expiresAt) {
-          const end = Date.parse(cs.expiresAt);
-          if (end <= Date.now()) return coded('chat_status_expired', 'The end of the status is past');
-          if (end > Date.now() + 365 * day) return coded('chat_status_expiry_too_far', 'The end of the status is too far');
-        }
-        details.customStatus = { text, emoji: emoji || null, expiresAt: cs.expiresAt ? new Date(Date.parse(cs.expiresAt)).toISOString() : null };
-      }
       if (input.jobTitle === null) details.jobTitle = null;
       else if (input.jobTitle !== undefined) {
         const title = chatClean(input.jobTitle);

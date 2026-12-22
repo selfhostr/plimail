@@ -160,31 +160,6 @@ final class ChatStore {
     /// The path of a member's chat photo, nil without one.
     func photoPath(of userId: String?) -> String? { person(userId)?.photoUrl }
 
-    /// A member's custom status; nil without one or once it has ended. The server says nothing when one ends, so the
-    /// client hides it itself: `clock` moves at each end (`scheduleExpiry`), which redraws what shows a status.
-    func customStatus(of userId: String?, at now: Date = Date()) -> ChatCustomStatus? {
-        _ = clock
-        return person(userId)?.customStatus?.shown(at: now)
-    }
-
-    /// Moves when a custom status ends, so that the rows and headers showing it draw again without it.
-    private(set) var clock = Date()
-    @ObservationIgnored private var expiryTask: Task<Void, Never>?
-
-    /// Wakes at the next end of a custom status among the members and the peers.
-    private func scheduleExpiry() {
-        expiryTask?.cancel()
-        let now = Date()
-        let ends = (members + conversations.compactMap(\.peer)).compactMap { $0.customStatus?.expiresAt }.filter { $0 > now }
-        guard let next = ends.min() else { return }
-        expiryTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(max(0.2, next.timeIntervalSinceNow) + 0.1))
-            guard !Task.isCancelled, let self else { return }
-            self.clock = Date()
-            self.scheduleExpiry()
-        }
-    }
-
     func loadMyPresence() async {
         guard let client, !isSample else { return }
         if let settings = try? await client.chatPresenceSettings() { myPresence = settings }
@@ -210,21 +185,10 @@ final class ChatStore {
         update(member: id) { $0.photoUrl = nil }
     }
 
-    /// Sets the user's own custom status (nil clears it).
-    func updateProfile(customStatus: ChatCustomStatus?) async throws {
-        if isSample, let id = userId {
-            update(member: id) { $0.customStatus = customStatus }
-            return
-        }
-        guard let client else { return }
-        apply(try await client.chatUpdateProfile(customStatus: customStatus))
-    }
-
     /// What the server says of the user's profile, in the member list (and so in the headers and rows).
     private func apply(_ profile: ChatProfile) {
         update(member: profile.userId) {
             $0.photoUrl = profile.photoUrl
-            $0.customStatus = profile.customStatus
             $0.jobTitle = profile.jobTitle
         }
     }
@@ -232,17 +196,15 @@ final class ChatStore {
     private func update(member id: String, _ change: (inout ChatMember) -> Void) {
         if let index = members.firstIndex(where: { $0.id == id }) { change(&members[index]) }
         for index in conversations.indices where conversations[index].peer?.id == id { change(&conversations[index].peer!) }
-        scheduleExpiry()
     }
 
-    /// The organisation's members, with their photo, status, custom status and job title. Best effort: a failure keeps
+    /// The organisation's members, with their photo, status and job title. Best effort: a failure keeps
     /// what is shown. The live `presence` frames since the last read are older than this answer.
     func loadMembers() async {
         guard let client, !isSample else { return }
         if let list = try? await client.chatMembers() {
             members = list
             presence = [:]
-            scheduleExpiry()
         }
     }
 

@@ -211,11 +211,6 @@ private struct ChatRowView: View {
                         .plimailFont(16, weight: conversation.unread > 0 ? .semibold : .regular)
                         .foregroundStyle(Color.ink)
                         .lineLimit(1)
-                    // A person's custom status, in the list as it is in their direct message's header.
-                    if conversation.kind == .direct, let status = store.chat.customStatus(of: conversation.peer?.id) {
-                        // No label of its own: the row reads as one element, the emoji is in it.
-                        Text(status.emoji ?? "💬").font(.system(size: 14))
-                    }
                     Spacer(minLength: 0)
                     if let at = conversation.lastMessageAt {
                         Text(at.listLabel(timeFormat))
@@ -314,14 +309,11 @@ struct ChatThreadView: View {
     private var conversation: ChatConversation? { chat.conversation(conversationId) }
     private var messages: [ChatMessage] { chat.threads[conversationId] ?? [] }
 
-    /// Under a direct message's name: what the person shows and their custom status, on one line.
+    /// Under a direct message's name: what the person shows.
     private var headerLine: String? {
         guard let peer = conversation?.peer else { return nil }
         let status = chat.status(of: peer.id, fallbackOnline: peer.online)
-        let parts = [
-            status == .offline ? nil : PresenceDot.title(status), chat.customStatus(of: peer.id)?.line,
-        ].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        return status == .offline ? nil : PresenceDot.title(status)
     }
 
     var body: some View {
@@ -1150,12 +1142,7 @@ struct ChatNewDirectSheet: View {
                         HStack(spacing: 12) {
                             ChatPerson(initial: person.initial, userId: person.id, fallbackOnline: person.online)
                             VStack(alignment: .leading, spacing: 0) {
-                                HStack(spacing: 6) {
-                                    Text(person.name).plimailFont(16).foregroundStyle(Color.ink).lineLimit(1)
-                                    if let status = chat.customStatus(of: person.id) {
-                                        Text(status.emoji ?? "💬").font(.system(size: 14))
-                                    }
-                                }
+                                Text(person.name).plimailFont(16).foregroundStyle(Color.ink).lineLimit(1)
                                 if person.name != person.username {
                                     Text(person.username).plimailFont(13).foregroundStyle(Color.ink2).lineLimit(1)
                                 }

@@ -59,8 +59,6 @@ enum MockServerControl {
         get("chat")?["voiceUploads"] as? [[String: Any]] ?? []
     }
 
-    /// Gives Camille a custom status that ends in about 20 seconds (the app hides it itself at its end).
-    static func giveCamilleAShortStatus() -> Bool { call("chat?status=camille:soon") }
 
     /// What the app told the mock's WebSocket (`activity` frames): the open sockets and every frame, oldest first.
     static func wsActivity() -> (sockets: Int, frames: [[String: Any]])? {
@@ -68,8 +66,6 @@ enum MockServerControl {
         return (json["sockets"] as? Int ?? 0, json["activity"] as? [[String: Any]] ?? [])
     }
 
-    /// The custom status the mock holds for the user.
-    static func chatCustomStatus() -> [String: Any]? { get("chat")?["customStatus"] as? [String: Any] }
 
     private static func get(_ path: String) -> [String: Any]? {
         guard let url = URL(string: "\(url)/__mock/\(path)") else { return nil }

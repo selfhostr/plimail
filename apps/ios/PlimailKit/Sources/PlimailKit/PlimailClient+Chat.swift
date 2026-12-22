@@ -269,41 +269,6 @@ extension PlimailClient {
         _ = try await manageCall("DELETE", ["chat", "profile", "photo"])
     }
 
-    /// What `PATCH /api/chat/profile` takes: `null` clears the status. (It also takes a job title, which the app no
-    /// longer edits: a field left out stays as it is.)
-    struct ProfileUpdate: Encodable, Sendable {
-        var customStatus: ChatCustomStatus?
-
-        func encode(to encoder: any Encoder) throws {
-            var c = encoder.container(keyedBy: Keys.self)
-            if let status = customStatus {
-                var inner = c.nestedContainer(keyedBy: StatusKeys.self, forKey: .customStatus)
-                try inner.encode(status.text, forKey: .text)
-                if let emoji = status.emoji { try inner.encode(emoji, forKey: .emoji) } else { try inner.encodeNil(forKey: .emoji) }
-                if let end = status.expiresAt {
-                    try inner.encode(end.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: false)), forKey: .expiresAt)
-                } else {
-                    try inner.encodeNil(forKey: .expiresAt)
-                }
-            } else {
-                try c.encodeNil(forKey: .customStatus)
-            }
-        }
-
-        enum Keys: String, CodingKey { case customStatus }
-        enum StatusKeys: String, CodingKey { case text, emoji, expiresAt }
-    }
-
-    /// Sets the user's own custom status (nil clears it). A refusal is a
-    /// `ChatAPIError` (`chat_status_too_long`, `chat_status_emoji_invalid`, `chat_status_empty`, `chat_status_expired`,
-    /// `chat_status_expiry_too_far`).
-    public func chatUpdateProfile(customStatus: ChatCustomStatus?) async throws -> ChatProfile {
-        struct Body: Decodable { var profile: ChatProfile }
-        let body = try await manageCall(
-            "PATCH", ["chat", "profile"], body: ProfileUpdate(customStatus: customStatus), coded: true)
-        return try ChatCoding.decoder().decode(Body.self, from: body).profile
-    }
-
     // MARK: Display name (PATCH /api/auth/profile)
 
     /// The body of the request: `displayName` is always sent, `null` when the name is blank (back to the username).

@@ -86,43 +86,6 @@ public struct ChatFeatures: Codable, Equatable, Sendable {
     }
 }
 
-/// A custom status: an emoji and a short text, until `expiresAt` (nil: until changed). The server stops sending it once
-/// it has ended, but says nothing when that happens, so a client hides it itself (`shown(at:)`).
-public struct ChatCustomStatus: Codable, Equatable, Sendable {
-    /// The longest text the server takes, in characters.
-    public static let textLimit = 100
-
-    /// Empty for an emoji alone.
-    public var text: String
-    public var emoji: String?
-    public var expiresAt: Date?
-
-    public init(text: String = "", emoji: String? = nil, expiresAt: Date? = nil) {
-        self.text = text
-        self.emoji = emoji
-        self.expiresAt = expiresAt
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
-        emoji = try c.decodeIfPresent(String.self, forKey: .emoji)?.nilIfEmpty
-        expiresAt = try c.decodeIfPresent(Date.self, forKey: .expiresAt)
-    }
-
-    /// Whether it still shows at `now`: it has an emoji or a text and its end is not past.
-    public func isShown(at now: Date = Date()) -> Bool {
-        if let expiresAt, expiresAt <= now { return false }
-        return emoji != nil || !text.isEmpty
-    }
-
-    /// `self`, or nil once it has ended.
-    public func shown(at now: Date = Date()) -> ChatCustomStatus? { isShown(at: now) ? self : nil }
-
-    /// "🏖️ En vacances", the emoji and the text on one line.
-    public var line: String { [emoji, text.nilIfEmpty].compactMap { $0 }.joined(separator: " ") }
-}
-
 public struct ChatMember: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var username: String
@@ -133,12 +96,11 @@ public struct ChatMember: Codable, Equatable, Sendable, Identifiable {
     public var photoUrl: String?
     /// What the member shows now, as `chat.presence` says it (v2.1); nil from an older server.
     public var status: ChatPresenceStatus?
-    public var customStatus: ChatCustomStatus?
     public var jobTitle: String?
 
     public init(
         id: String, username: String, displayName: String? = nil, role: String = "member", online: Bool = false,
-        photoUrl: String? = nil, status: ChatPresenceStatus? = nil, customStatus: ChatCustomStatus? = nil,
+        photoUrl: String? = nil, status: ChatPresenceStatus? = nil,
         jobTitle: String? = nil
     ) {
         self.id = id
@@ -148,7 +110,6 @@ public struct ChatMember: Codable, Equatable, Sendable, Identifiable {
         self.online = online
         self.photoUrl = photoUrl
         self.status = status
-        self.customStatus = customStatus
         self.jobTitle = jobTitle
     }
 
@@ -522,45 +483,18 @@ public struct ChatPresenceSettings: Codable, Equatable, Sendable {
     }
 }
 
-/// What the chat shows of a member besides the name: a photo and a custom status, in the chat only.
+/// What the chat shows of a member besides the name: a photo, in the chat only.
 /// The job title is read when the server sends one, and shown nowhere.
 public struct ChatProfile: Codable, Equatable, Sendable {
     public var userId: String
     /// `/api/chat/photos/<userId>?v=<version>`; nil: no photo.
     public var photoUrl: String?
-    public var customStatus: ChatCustomStatus?
     public var jobTitle: String?
 
-    public init(userId: String, photoUrl: String?, customStatus: ChatCustomStatus? = nil, jobTitle: String? = nil) {
+    public init(userId: String, photoUrl: String?, jobTitle: String? = nil) {
         self.userId = userId
         self.photoUrl = photoUrl
-        self.customStatus = customStatus
         self.jobTitle = jobTitle
-    }
-}
-
-/// How long a custom status lasts, as the profile sheet offers it.
-public enum ChatStatusExpiry: Equatable, Sendable {
-    case never, oneHour, today, thisWeek
-    /// The end of this day (23:59:59, local time).
-    case date(Date)
-
-    /// The instant it ends, nil for "Ne pas effacer". "Aujourd'hui" and a date end at the close of that day.
-    public func end(from now: Date = Date(), calendar: Calendar = .current) -> Date? {
-        switch self {
-        case .never: return nil
-        case .oneHour: return now.addingTimeInterval(3600)
-        case .today: return Self.endOfDay(now, calendar)
-        case .thisWeek:
-            guard let week = calendar.dateInterval(of: .weekOfYear, for: now) else { return Self.endOfDay(now, calendar) }
-            return week.end.addingTimeInterval(-1)
-        case .date(let day): return Self.endOfDay(day, calendar)
-        }
-    }
-
-    private static func endOfDay(_ date: Date, _ calendar: Calendar) -> Date {
-        let start = calendar.startOfDay(for: date)
-        return calendar.date(byAdding: .day, value: 1, to: start)?.addingTimeInterval(-1) ?? date
     }
 }
 
@@ -585,7 +519,7 @@ public enum ChatEvent: Equatable, Sendable {
     case reaction(conversationId: String, messageId: String, reactions: [ChatReaction])
     /// A member's effective status changed.
     case presence(ChatPresence)
-    /// A member's photo, name, custom status or job title changed: read the members again.
+    /// A member's photo, name or job title changed: read the members again.
     case profile(userId: String)
     /// The author changed a message's text (v2.1): replaces it in place.
     case edit(ChatMessage)
@@ -729,11 +663,6 @@ public struct ChatAPIError: Error, Equatable, Sendable {
     /// What the app tells the user.
     public var text: String {
         switch code {
-        case "chat_status_too_long": "Le statut est trop long : \(ChatCustomStatus.textLimit) caractères au plus."
-        case "chat_status_emoji_invalid": "Choisissez un seul emoji."
-        case "chat_status_empty": "Écrivez un texte ou choisissez un emoji."
-        case "chat_status_expired": "La fin du statut est déjà passée : choisissez un moment à venir."
-        case "chat_status_expiry_too_far": "La fin du statut ne peut pas dépasser un an."
         case "chat_team_manager_required": "Seul le créateur du groupe ou un administrateur de l'organisation peut le modifier."
         case "chat_admin_required": "Seul un administrateur de l'organisation peut le faire."
         case "chat_team_exists": "Un groupe porte déjà ce nom."

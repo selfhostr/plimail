@@ -206,7 +206,7 @@ import Testing
         try ChatCoding.decoder().decode(type, from: Data(json.utf8))
     }
 
-    @Test func aMemberCarriesPhotoStatusCustomStatusAndJobTitle() throws {
+    @Test func aMemberCarriesPhotoStatusAndJobTitleAndIgnoresACustomStatus() throws {
         let member = try decode(
             ChatMember.self,
             """
@@ -215,65 +215,21 @@ import Testing
              "customStatus":{"text":"En vacances","emoji":"🏖️","expiresAt":"2026-12-24T17:00:00.000Z"}}
             """)
         #expect(member.photoUrl == "/api/chat/photos/u2?v=3" && member.status == .away && member.jobTitle == "Gérante")
-        #expect(member.customStatus?.line == "🏖️ En vacances")
         // An older server sends none of them.
         let older = try decode(ChatMember.self, #"{"id":"u3","username":"marc","displayName":null,"role":"member","online":false}"#)
-        #expect(older.photoUrl == nil && older.status == nil && older.customStatus == nil && older.jobTitle == nil)
+        #expect(older.photoUrl == nil && older.status == nil && older.jobTitle == nil)
     }
 
-    @Test func aCustomStatusIsHiddenFromItsEndOnAndNeverBeforeWithoutOne() throws {
-        let end = Date(timeIntervalSince1970: 1_800_000_000)
-        let status = ChatCustomStatus(text: "Déjeuner", emoji: "🍽️", expiresAt: end)
-        #expect(status.isShown(at: end.addingTimeInterval(-1)))
-        #expect(!status.isShown(at: end), "at expiresAt it is gone")
-        #expect(status.shown(at: end.addingTimeInterval(60)) == nil)
-        #expect(ChatCustomStatus(text: "Ici", emoji: nil).isShown(at: end.addingTimeInterval(86400 * 400)), "no end: until changed")
-        #expect(ChatCustomStatus(text: "", emoji: "🏖️").line == "🏖️", "an emoji alone")
-        #expect(!ChatCustomStatus(text: "", emoji: nil).isShown())
-        let decoded = try decode(ChatCustomStatus.self, #"{"text":"","emoji":"","expiresAt":null}"#)
-        #expect(decoded.emoji == nil && !decoded.isShown())
-    }
-
-    @Test func expiryChoicesEndWhereTheNamesSay() throws {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = try #require(TimeZone(identifier: "Europe/Paris"))
-        calendar.firstWeekday = 2
-        // Wednesday 16 December 2026, 10:30 in Paris.
-        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 10, minute: 30)))
-        func parts(_ date: Date?) -> DateComponents {
-            calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date!)
-        }
-        #expect(ChatStatusExpiry.never.end(from: now, calendar: calendar) == nil)
-        #expect(ChatStatusExpiry.oneHour.end(from: now, calendar: calendar) == now.addingTimeInterval(3600))
-        let today = parts(ChatStatusExpiry.today.end(from: now, calendar: calendar))
-        #expect(today.day == 16 && today.hour == 23 && today.minute == 59 && today.second == 59)
-        let week = parts(ChatStatusExpiry.thisWeek.end(from: now, calendar: calendar))
-        #expect(week.day == 20 || week.day == 21, "the end of the week: \(week)")
-        let picked = try #require(calendar.date(from: DateComponents(year: 2027, month: 1, day: 3, hour: 8)))
-        let day = parts(ChatStatusExpiry.date(picked).end(from: now, calendar: calendar))
-        #expect(day.year == 2027 && day.month == 1 && day.day == 3 && day.hour == 23)
-    }
-
-    @Test func theProfileUpdateSendsTheStatusAndNullClears() throws {
-        func body(_ update: PlimailClient.ProfileUpdate) throws -> [String: Any] {
-            try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(update)) as? [String: Any])
-        }
-        let end = Date(timeIntervalSince1970: 1_800_000_000)
-        let set = try body(.init(customStatus: ChatCustomStatus(text: "En vacances", emoji: "🏖️", expiresAt: end)))
-        #expect(set.keys.contains("jobTitle") == false, "the title of the server stays as it is")
-        let status = try #require(set["customStatus"] as? [String: Any])
-        #expect(status["text"] as? String == "En vacances" && status["emoji"] as? String == "🏖️")
-        #expect((status["expiresAt"] as? String)?.hasSuffix("Z") == true)
-        let open = try #require(try body(.init(customStatus: ChatCustomStatus(text: "Ici", emoji: nil)))["customStatus"] as? [String: Any])
-        #expect(open["emoji"] is NSNull && open["expiresAt"] is NSNull)
-        let cleared = try body(.init(customStatus: nil))
-        #expect(cleared["customStatus"] is NSNull && cleared.count == 1)
+    @Test func aProfileCarryingACustomStatusStillDecodes() throws {
+        let profile = try decode(
+            ChatProfile.self,
+            #"{"userId":"u2","photoUrl":null,"jobTitle":null,"customStatus":{"text":"x","emoji":"🏖️","expiresAt":null}}"#)
+        #expect(profile.userId == "u2" && profile.photoUrl == nil)
     }
 
     @Test func everyCodeOfAChatRefusalHasItsOwnSentence() {
         let codes = [
-            "chat_status_too_long", "chat_status_emoji_invalid", "chat_status_empty", "chat_status_expired",
-            "chat_status_expiry_too_far", "chat_team_manager_required", "chat_admin_required",
+            "chat_team_manager_required", "chat_admin_required",
             "chat_team_exists", "chat_not_author", "chat_message_webhook", "chat_message_deleted", "chat_message_empty",
             "chat_not_found", "rate_limited",
         ]
@@ -284,7 +240,6 @@ import Testing
             #expect(text != generic, "\(code) has its own text")
             #expect(seen.insert(text).inserted || code == "chat_not_found", "\(code) is not a copy: \(text)")
         }
-        #expect(ChatAPIError(status: 400, code: "chat_status_too_long").text.contains("100"))
         // Without a code the status says it; the server's English text is never shown.
         #expect(ChatAPIError(status: 403, code: nil, message: "Forbidden").text.contains("droit"))
         #expect(!ChatAPIError(status: 400, code: nil, message: "Invalid body").text.contains("Invalid"))

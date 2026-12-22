@@ -247,7 +247,7 @@ extension PlimailClient {
             case 401: throw PlimailError.unauthorized((try? JSONDecoder().decode(APIFailure.self, from: data))?.error)
             default:
                 let failure = try? JSONDecoder().decode(APIFailure.self, from: data)
-                // The chat's calls read the server's `code` (`chat_status_too_long`...) to say what went wrong.
+                // The chat's calls read the server's `code` to say what went wrong.
                 if coded { throw ChatAPIError(status: http.statusCode, code: failure?.code, message: failure?.error) }
                 throw PlimailError.rejected("status\(http.statusCode)", message: failure?.error)
             }

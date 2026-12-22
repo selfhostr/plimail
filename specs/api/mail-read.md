@@ -560,8 +560,8 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
   `timed out`: the front retries a body error matching that (`utils/messageBody.js`), up to 3 x 40 s.
 - **500.** `{ "error": <raw error message> }` for any other fetch failure.
 - **Side effects.** IMAP FETCH of the body (marks user activity so background sync backs off), DB
-  write of `body_html`, `body_text`, `attachments`, `snippet`, in one transaction with the images of the
-  body (`mail_inline_images`). Does not set `\Seen` (marking read is a separate PATCH in mail-actions).
+  write of `body_html`, `body_text`, `attachments`, `snippet`, after the images of the body
+  (`mail_inline_images`), which are saved first and apart. Does not set `\Seen` (marking read is a separate PATCH in mail-actions).
   No WS event.
 
 Source: `backend/src/routes/mail.js:273-286,443-747`, `backend/src/services/messageBodyStore.js:22-49`,

@@ -10,7 +10,7 @@
 //   part of a longer URL, which would carry our hash to its host.
 // - A body as it was before (every image inside) is still valid: the readers accept both, in any mix.
 // - A reference is text of the body: a row that moves or is copied carries it. Nothing counts the references; a
-//   daily pass removes the images no body names, and `used_at`, set again by every store, protects a fresh one.
+//   daily pass removes the images no body names and no store used for 7 days (`saveInlineImages`).
 // - An image that is missing stays an unresolved reference: the reader says so (`missing`), so the body is fetched
 //   again instead of showing a hole.
 // - A sender may write a reference in their mail. The sanitizer takes it out of every URL; as text, `compactHtml`
@@ -188,31 +188,6 @@ export function expandInlineImages(
   return { html: out, missing: [...missing] };
 }
 
-/** Stores the images, or marks them used now. Call it in the transaction that writes the body (`savingImages`). */
-export async function saveInlineImages(db: Database, images: readonly InlineImage[]): Promise<void> {
-  // Always in one order: two bodies with the same images stored at once cannot deadlock.
-  for (const i of [...images].sort((a, b) => (a.hash < b.hash ? -1 : 1))) {
-    const size = imageSize(i.content, i.type, MAX_SIDE);
-    await sql`INSERT INTO mail_inline_images (hash, type, content, width, height)
-      VALUES (${Buffer.from(i.hash, 'hex')}, ${i.type}, ${i.content}, ${size?.width ?? null}, ${size?.height ?? null})
-      ON CONFLICT (hash) DO UPDATE SET used_at = now()`.execute(db);
-  }
-}
-
-/** Saves the images, then runs `write` (the body), in one transaction: the caller's when `db` is one. */
-export async function savingImages<T>(
-  db: Database,
-  images: readonly InlineImage[],
-  write: (db: Database) => Promise<T>,
-): Promise<T> {
-  if (images.length === 0) return write(db);
-  const run = async (trx: Database) => {
-    await saveInlineImages(trx, images);
-    return write(trx);
-  };
-  return db.isTransaction ? run(db) : db.transaction().execute(run);
-}
-
 /** Images of one statement: enough for thousands of small ones, and never many big ones at once. */
 const GROUP_ROWS = 500;
 const GROUP_BYTES = 2 * 1024 * 1024;
@@ -236,6 +211,58 @@ function groupsOf<T>(items: readonly T[], sizeOf: (item: T) => number): T[][] {
 
 const hashList = (hashes: readonly string[]) =>
   sql.join(hashes.map((h) => sql`${Buffer.from(h, 'hex')}::bytea`));
+
+const DEADLOCK = '40P01';
+const DEADLOCK_TRIES = 5;
+
+/**
+ * Makes sure the table holds the images, used today: the daily cleanup takes those unused for 7 days that no body
+ * names, so an image saved here is safe long before its body lands. One statement does both, and it must: between an
+ * INSERT that finds the row and an UPDATE that marks it, the cleanup can delete it. Here the conflicting row is locked
+ * first, and a row the cleanup is deleting is waited for, then inserted again.
+ *
+ * Each statement commits by itself, before the body is written: a row locked until a body lands would hold up every
+ * other body with the same logo. In a transaction of the caller the rows stay locked until its end: keep it short.
+ */
+export async function saveInlineImages(db: Database, images: readonly InlineImage[]): Promise<void> {
+  // In one order everywhere, so that two stores cannot wait for each other. The cleanup has its own order: when it
+  // meets a store and Postgres stops the store, it tries again (a transaction of the caller is lost, and throws).
+  const sorted = [...new Map(images.map((i) => [i.hash, i])).values()].sort((a, b) =>
+    a.hash < b.hash ? -1 : 1,
+  );
+  for (const group of groupsOf(sorted, (i) => i.uri.length)) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await upsertImages(db, group);
+        break;
+      } catch (err) {
+        const again = (err as { code?: string }).code === DEADLOCK && !db.isTransaction;
+        if (!again || attempt === DEADLOCK_TRIES) throw err;
+      }
+    }
+  }
+}
+
+async function upsertImages(db: Database, images: readonly InlineImage[]): Promise<void> {
+  const values = images.map((i) => {
+    const content = bytesOf(i.uri);
+    const size = imageSize(content, i.type, MAX_SIDE);
+    return sql`(${Buffer.from(i.hash, 'hex')}::bytea, ${i.type}, ${content}::bytea,
+      ${size?.width ?? null}::int, ${size?.height ?? null}::int)`;
+  });
+  await sql`INSERT INTO mail_inline_images AS i (hash, type, content, width, height) VALUES ${sql.join(values)}
+    ON CONFLICT (hash) DO UPDATE SET used_at = now() WHERE i.used_at < now() - interval '1 day'`.execute(db);
+}
+
+/** Saves the images, then runs `write` (the body). A caller's transaction is used for both. */
+export async function savingImages<T>(
+  db: Database,
+  images: readonly InlineImage[],
+  write: (db: Database) => Promise<T>,
+): Promise<T> {
+  await saveInlineImages(db, images);
+  return write(db);
+}
 
 /**
  * The images, as text: the database encodes them, so their bytes never pass through this process. A few at a time,

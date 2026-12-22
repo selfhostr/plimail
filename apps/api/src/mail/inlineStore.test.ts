@@ -2,8 +2,16 @@
 // reader gets them back, and a lost image is fetched again.
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
+import type { Database } from '@plimail/core';
 import { createBodyService } from '@plimail/imap';
-import { extractInlineImages, getStoredBody, keepBodySettled, storeBody } from '@plimail/mime';
+import {
+  extractInlineImages,
+  getStoredBody,
+  keepBodySettled,
+  saveInlineImages,
+  storeBody,
+} from '@plimail/mime';
+import { sql } from 'kysely';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mailRoutes } from '../routes/mail.ts';
 import { PgSendStore } from '../send/pgStore.ts';
@@ -128,20 +136,142 @@ describe('storeBody and keepBodySettled', () => {
     expect(await imageCount()).toBe(1);
   });
 
-  it('write body and images in one transaction, the one of the caller when there is one', async () => {
+  it('write in the transaction of the caller when there is one', async () => {
     const m = await msg();
-    const html = `<img src="${uri(bytes('a'))}">`;
     await expect(
       t.db.transaction().execute(async (trx) => {
-        expect(await storeBody(trx, m.id, { html })).toBe(true);
+        expect(await storeBody(trx, m.id, { html: `<img src="${uri(bytes('a'))}">` })).toBe(true);
         throw new Error('rolled back');
       }),
     ).rejects.toThrow('rolled back');
     expect(await raw(m.id)).toBeNull();
     expect(await imageCount()).toBe(0);
-    // A text PostgreSQL refuses (a lone NUL in the attachments): the images go with the body.
-    await expect(storeBody(t.db, m.id, { html, attachments: [{ filename: 'a\u0000' }] })).rejects.toThrow();
-    expect(await imageCount()).toBe(0);
+  });
+});
+
+describe('saving the images of a body', () => {
+  const imagesOf = (...seeds: string[]) =>
+    extractInlineImages(seeds.map((s) => `<img src="${uri(bytes(s))}">`).join('')).images;
+  const age = (days: number) => q(`UPDATE mail_inline_images SET used_at = now() - interval '${days} days'`);
+  const oldest = async () =>
+    Number((await q('SELECT extract(epoch FROM now() - min(used_at)) AS s FROM mail_inline_images'))[0].s);
+  it('writes nothing for an image used in the last day, and marks an older one', async () => {
+    const images = imagesOf('a', 'b');
+    const rows = () => q('SELECT hash, xmin::text AS version FROM mail_inline_images ORDER BY hash');
+    await saveInlineImages(t.db, images);
+    const before = await rows();
+    await saveInlineImages(t.db, images);
+    expect(await rows()).toEqual(before);
+    await age(3);
+    await saveInlineImages(t.db, images);
+    expect(await oldest()).toBeLessThan(60);
+  });
+
+  it('stores thousands of small images in a few statements', async () => {
+    const html = Array.from({ length: 4000 }, (_, i) => `<img src="${uri(bytes(`s${i}`, 1600))}">`).join('');
+    const { images } = extractInlineImages(html);
+    for (let round = 0; round < 2; round++) {
+      let statements = 0;
+      const db = t.db.withPlugin({
+        transformQuery: ({ node }) => {
+          statements++;
+          return node;
+        },
+        transformResult: async ({ result }) => result,
+      });
+      await saveInlineImages(db, images);
+      expect(statements).toBeLessThanOrEqual(10);
+      expect(await imageCount()).toBe(4000);
+      expect(await oldest()).toBeLessThan(60);
+      await age(3);
+    }
+    const m = await msg({ body_html: extractInlineImages(html).html, body_text: 'x' });
+    expect((await get(m.id)).data.html).toBe(html);
+  });
+
+  it('does not store a body whose images could not be stored', async () => {
+    const m = await msg();
+    await q('ALTER TABLE mail_inline_images ADD CONSTRAINT refused CHECK (false) NOT VALID');
+    try {
+      await expect(storeBody(t.db, m.id, { html: `<img src="${uri(bytes('a'))}">` })).rejects.toThrow(
+        'refused',
+      );
+      expect(await raw(m.id)).toBeNull();
+    } finally {
+      await q('ALTER TABLE mail_inline_images DROP CONSTRAINT refused');
+    }
+  });
+
+  const concurrent = it.runIf(process.env.PLIMAIL_TEST_DATABASE_URL);
+
+  concurrent('does not make one locked message hold up the others with the same logo', async () => {
+    const html = `<img src="${uri(bytes('logo'))}">`;
+    const [locked, free] = [await msg(), await msg()];
+    let stuck: Promise<boolean> | undefined;
+    await t.db.transaction().execute(async (trx) => {
+      await sql`SELECT 1 FROM messages WHERE id = ${locked.id} FOR UPDATE`.execute(trx);
+      stuck = storeBody(t.db, locked.id, { html });
+      await new Promise((r) => setTimeout(r, 200));
+      const start = Date.now();
+      expect(await storeBody(t.db, free.id, { html })).toBe(true);
+      expect(Date.now() - start).toBeLessThan(1000);
+      expect(await raw(locked.id)).toBeNull();
+    });
+    expect(await stuck).toBe(true);
+  });
+
+  concurrent('waits for a cleanup that is deleting the image, then stores it again', async () => {
+    const images = imagesOf('a');
+    await saveInlineImages(t.db, images);
+    await age(8);
+    let saved: Promise<void> | undefined;
+    await t.db.transaction().execute(async (trx) => {
+      await sql`DELETE FROM mail_inline_images`.execute(trx);
+      saved = saveInlineImages(t.db, images);
+      await new Promise((r) => setTimeout(r, 200));
+    });
+    await saved;
+    expect(await imageCount()).toBe(1);
+    expect(await oldest()).toBeLessThan(60);
+  });
+
+  concurrent('stores again after a cleanup that locked the same images in another order', async () => {
+    const images = imagesOf('a', 'b').sort((x, y) => (x.hash < y.hash ? -1 : 1));
+    await saveInlineImages(t.db, images);
+    await age(8);
+    const drop = (trx: Database, i: number) =>
+      sql`DELETE FROM mail_inline_images WHERE hash = ${Buffer.from(images[i]?.hash ?? '', 'hex')}`.execute(trx);
+    let saved: Promise<void> | undefined;
+    await t.db.transaction().execute(async (trx) => {
+      // Postgres stops the one whose timer ends first: the store.
+      await sql`SET LOCAL deadlock_timeout = '30s'`.execute(trx);
+      await drop(trx, 1);
+      saved = saveInlineImages(t.db, images);
+      saved.catch(() => {});
+      await new Promise((r) => setTimeout(r, 200));
+      await drop(trx, 0);
+    });
+    await saved;
+    expect(await imageCount()).toBe(2);
+    expect(await oldest()).toBeLessThan(60);
+  });
+
+  concurrent('many stores of the same images at once all succeed, during cleanups', async () => {
+    const seeds = Array.from({ length: 40 }, (_, i) => `x${i}`);
+    for (let round = 0; round < 5; round++) {
+      await age(8);
+      await Promise.all([
+        ...Array.from({ length: 8 }, (_, i) =>
+          saveInlineImages(t.db, i % 2 ? imagesOf(...seeds) : imagesOf(...[...seeds].reverse())),
+        ),
+        q("DELETE FROM mail_inline_images WHERE used_at < now() - interval '7 days'").catch((err) => {
+          expect((err as { code?: string }).code).toBe('40P01');
+        }),
+      ]);
+      expect(await imageCount()).toBeGreaterThanOrEqual(40);
+      expect(await oldest()).toBeLessThan(60);
+      await q('DELETE FROM mail_inline_images WHERE random() < 0.5');
+    }
   });
 });
 

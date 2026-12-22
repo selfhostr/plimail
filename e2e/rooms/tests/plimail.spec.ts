@@ -476,7 +476,7 @@ test('6c. the same user in a second tab takes the call over, without a loop', as
     await openChat(tab2);
     await tab2.getByRole('link', { name: other.name }).first().click();
     await pa.connected(tab2);
-    await expect(alert(pa, 'You entered a room from another device.')).toBeVisible({ timeout: 15_000 });
+    await expect(alert(pa, 'You entered a room from another device.')).toBeVisible({ timeout: 6_000 });
     const joins = pa.joins;
     await sleep(20_000); // a loop would show as more joins
     expect(pa.joins, 'no reconnect loop between the tabs').toBe(joins);

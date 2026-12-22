@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { RoomServiceClient } from 'livekit-server-sdk';
+import { RoomServiceClient, TrackSource } from 'livekit-server-sdk';
 import { LK_HTTP_URL, LK_KEY, LK_SECRET } from '../src/env.ts';
 import { delayUntil, navigate, openChat, Person, roomView } from '../src/person.ts';
 import { Peer, sleep, startPeerServer } from '../src/peers.ts';
@@ -200,7 +200,7 @@ test('4a. a manager mutes and removes someone, who may join again at once', asyn
     await inRoom(room, 2);
     // mute by the manager, from the UI of the tile
     await pa.btn(`Actions for ${ben.username}`).click();
-    await pa.page.getByRole('menuitem', { name: 'Mute their microphone' }).click();
+    await pa.page.getByRole('button', { name: 'Mute their microphone' }).click();
     await expect(pb.btn('Unmute microphone')).toBeVisible({ timeout: 15_000 });
     await expect
       .poll(async () => (await roomView(ana.api, room.id)).find((x) => x.identity === ben.id)?.muted, {
@@ -211,7 +211,7 @@ test('4a. a manager mutes and removes someone, who may join again at once', asyn
     await expect(pb.btn('Mute microphone')).toBeVisible();
     // removal by the manager
     await pa.btn(`Actions for ${ben.username}`).click();
-    await pa.page.getByRole('menuitem', { name: 'Remove from room' }).click();
+    await pa.page.getByRole('button', { name: 'Remove from room' }).click();
     await expect(alert(pb, 'A manager removed you from the room.')).toBeVisible({ timeout: 15_000 });
     await inRoom(room, 1);
     // token_revocation on: a plain removal does not block coming back, at once
@@ -468,23 +468,24 @@ test('6c. the same user in a second tab takes the call over, without a loop', as
 });
 
 test('7. the voice note recorder opens the microphone with the new header', async ({ browser }) => {
+  const team = await ana.api.post('/api/chat/teams', {
+    data: { name: `notes ${tag}`, memberIds: [ben.id] },
+  });
+  expect(team.status()).toBeLessThan(300);
   const pa = await Person.open(browser, ana);
   try {
     const res = await pa.page.request.get('/api/health');
-    const policy = res.headers()['permissions-policy'] ?? '';
-    expect(policy).toMatch(/microphone=\(self\)/);
-    const team = await ana.api.post('/api/chat/teams', {
-      data: { name: `notes ${tag}`, memberIds: [ben.id] },
-    });
-    expect(team.status()).toBeLessThan(300);
-    const id = ((await team.json()).team as { id: string }).id;
-    await navigate(pa.page, `/chat?c=${id}`);
+    expect(res.headers()['permissions-policy'] ?? '').toMatch(/microphone=\(self\)/);
+    await pa.page
+      .getByRole('link', { name: `notes ${tag}` })
+      .first()
+      .click();
     await pa.page.getByRole('button', { name: 'Record a voice note' }).click();
     await expect(pa.page.getByRole('timer', { name: 'Recording' })).toBeVisible({ timeout: 15_000 });
     await expect(pa.page.getByText('Recording could not start.')).toHaveCount(0);
     await sleep(1500);
     await pa.page.getByRole('button', { name: 'Stop recording' }).click();
-    await expect(pa.page.getByLabel('Preview')).toBeVisible({ timeout: 15_000 });
+    await expect(pa.page.getByLabel('Preview').first()).toBeVisible({ timeout: 15_000 });
   } finally {
     await pa.shot('end');
     await pa.close();
@@ -555,5 +556,122 @@ test("8. a call ends with its session, and the same user's other session is unto
       await pa.close();
       await other.close();
     }
+  }
+});
+
+// Evidence run for the wrong-removal hunt: ROOMS_LOOP=15 joins three members with fresh sessions, 15 times, and
+// keeps a one-second timeline of who LiveKit holds. Off by default.
+const loops = Number(process.env.ROOMS_LOOP ?? 0);
+test('9. join loop: nobody is removed without a reason', async ({ browser }) => {
+  test.skip(loops === 0, 'set ROOMS_LOOP=15');
+  test.setTimeout(loops * 60_000);
+  const nm = new Map([ana, ben, cleo].map((m) => [m.id, m.username.split('-')[0]]));
+  for (let i = 0; i < loops; i++) {
+    const room = await newRoom();
+    const ps = (await people(browser, [ana, ben, cleo])) as [Person, Person, Person];
+    const t0 = Date.now();
+    const line: string[] = [];
+    const tick = setInterval(async () => {
+      const l = await lk.listParticipants(room.lkName).catch(() => []);
+      line.push(
+        `${Date.now() - t0}ms[${new Date().toISOString().slice(11, 23)}] ${l.map((x) => nm.get(x.identity)).join(',')}`,
+      );
+    }, 1000);
+    try {
+      for (const p of ps) await p.join(room.name);
+      await sleep(14_000);
+      const got = await users(room);
+      const ui = await Promise.all(
+        ps.map((p) => p.page.getByText('A manager removed you from the room.').count()),
+      );
+      console.log(
+        `LOOP ${i + 1}/${loops} room=${room.id} in LiveKit: ${got.length}, removed banners: ${ui.join('')}`,
+      );
+      if (got.length !== 3 || ui.some((n) => n > 0)) {
+        console.log(`LOOP-FAIL ${i + 1} room=${room.id} org=${org.org.id}\n${line.join('\n')}`);
+        await Promise.all(ps.map((p) => p.shot(`loop${i + 1}`)));
+      }
+      expect(got.length, `loop ${i + 1}`).toBe(3);
+    } finally {
+      clearInterval(tick);
+      await Promise.all(ps.map((p) => p.close()));
+    }
+  }
+});
+
+test('10. muting or deafening while the microphone permission is pending never leaves an open microphone', async ({
+  browser,
+}) => {
+  for (const action of [
+    { name: 'mute', button: 'Mute microphone' },
+    { name: 'deafen', button: 'Deafen' },
+  ]) {
+    const room = await newRoom();
+    const pa = await Person.open(browser, ana, true); // getUserMedia stays pending
+    const pb = await Person.open(browser, ben);
+    try {
+      await pa.join(room.name);
+      await pb.join(room.name);
+      await inRoom(room, 2);
+      await pa.btn(action.button).click();
+      await sleep(500);
+      await pa.page.evaluate(() => (window as unknown as { __gumRelease: () => void }).__gumRelease());
+      await sleep(3000);
+      const a = await pb.stats();
+      await sleep(4000);
+      const b = await pb.stats();
+      const mic = (await lk.listParticipants(room.lkName))
+        .find((x) => x.identity === ana.id)
+        ?.tracks.filter((t) => t.source === TrackSource.MICROPHONE);
+      test.info().annotations.push({
+        type: 'note',
+        description: `${action.name}: ana's microphone tracks in LiveKit: ${JSON.stringify(mic?.map((t) => ({ muted: t.muted })))}`,
+      });
+      expect(
+        mic?.filter((t) => !t.muted) ?? [],
+        `${action.name}: no open microphone in LiveKit`,
+      ).toHaveLength(0);
+      // on the receiving side: no audio energy arrives from ana
+      expect(b.audioEnergy - a.audioEnergy, `${action.name}: audio energy that reached ben`).toBeLessThan(
+        0.0001,
+      );
+    } finally {
+      await Promise.all([pa, pb].map((p) => p.shot(`end-${action.name}`)));
+      await Promise.all([pa, pb].map((p) => p.close()));
+    }
+  }
+});
+
+test('11. the default microphone can be chosen again', async ({ browser }) => {
+  const room = await newRoom();
+  const [pa, pb] = (await people(browser, [ana, ben])) as [Person, Person];
+  try {
+    await pa.join(room.name);
+    await pb.join(room.name);
+    await inRoom(room, 2);
+    await pa.btn('Devices').click();
+    const select = pa.page.getByLabel('Microphone', { exact: true });
+    const options = await select
+      .locator('option')
+      .evaluateAll((o) => o.map((x) => (x as HTMLOptionElement).value));
+    const real = options.find((v) => v !== '');
+    expect(real, 'the fake device is listed').toBeTruthy();
+    const hears = async (why: string) => {
+      const a = await pb.stats();
+      await sleep(4000);
+      const b = await pb.stats();
+      expect(b.audioBytes, `${why}: bytes`).toBeGreaterThan(a.audioBytes);
+      expect(b.audioEnergy, `${why}: energy`).toBeGreaterThan(a.audioEnergy);
+    };
+    await hears('before');
+    await select.selectOption(real ?? '');
+    await hears('on a chosen device');
+    await select.selectOption('');
+    await expect(select).toHaveValue('');
+    await hears('back on the default');
+    expect(await pa.page.getByText('The microphone does not start.').count()).toBe(0);
+  } finally {
+    await Promise.all([pa, pb].map((p) => p.shot('end')));
+    await Promise.all([pa, pb].map((p) => p.close()));
   }
 });

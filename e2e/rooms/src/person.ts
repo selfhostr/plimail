@@ -40,6 +40,27 @@ export async function navigate(page: Page, path: string) {
     }, path);
 }
 
+/**
+ * Keeps getUserMedia pending until `window.__gumRelease()`: the microphone permission prompt that nobody answered yet.
+ */
+export const HOLD_MIC = () => {
+  const md = navigator.mediaDevices;
+  const orig = md.getUserMedia.bind(md);
+  const w = window as unknown as {
+    __gumHold: boolean;
+    __gumWaiters: (() => void)[];
+    __gumRelease: () => void;
+  };
+  w.__gumHold = true;
+  w.__gumWaiters = [];
+  md.getUserMedia = (c) =>
+    w.__gumHold ? new Promise((ok, no) => w.__gumWaiters.push(() => orig(c).then(ok, no))) : orig(c);
+  w.__gumRelease = () => {
+    w.__gumHold = false;
+    for (const f of w.__gumWaiters.splice(0)) f();
+  };
+};
+
 /** A member in a real browser: signed in through the UI, with the PeerConnection hook for getStats. */
 export class Person {
   readonly m: Member;
@@ -56,13 +77,14 @@ export class Person {
     this.page = page;
   }
 
-  static async open(browser: Browser, m: Member): Promise<Person> {
+  static async open(browser: Browser, m: Member, holdMic = false): Promise<Person> {
     const context = await browser.newContext({
       baseURL: BASE_URL,
       permissions: ['microphone'],
       locale: 'en-US',
     });
     await context.addInitScript(PC_HOOK);
+    if (holdMic) await context.addInitScript(HOLD_MIC);
     const page = await context.newPage();
     const p = new Person(m, context, page);
     p.watch(page);

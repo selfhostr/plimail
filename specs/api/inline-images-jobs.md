@@ -46,10 +46,25 @@ lock 7361204921.
 
 ## Rollback
 
-`apps/api/scripts/inline-images-restore.sql`, run with psql while the new app is stopped. For each marked body, in
-one UPDATE: images back as `data:` URIs (newlines of `encode` removed), one `~` taken off the text a sender wrote,
-marker removed. A second run, or one after an interruption, finds only the bodies not done. 200 bodies per commit.
-A body whose image is gone gets `body_html` and `body_text` NULL, which the old app counts as never fetched and
-fetches again; if the server cannot give it back (`unfetchable_uids`), the body is kept and the image becomes
-`data:,`. A body that fails is warned about and left marked; the end prints the count. The last statement deletes the
-`inline_images_backfill` row, so a later upgrade converts again.
+`apps/api/scripts/inline-images-restore.sql`, run with psql while the new app is stopped. It is a condition of going
+back to an image without these changes: that image reads a compact body as it is, opens a draft without its images and
+saves it so, for good. Drafts live in `messages` like every other body, and `messages.body_html` is the only column
+that holds a compact body. Drafts (flag `\Draft`) are restored first, then every other marked body, in one UPDATE
+each: images back as `data:` URIs (newlines of `encode` removed), one `~` taken off the text a sender wrote, marker
+removed. A second run, or one after an interruption, finds only the bodies not done. 200 bodies per commit. A body
+whose image is gone gets `body_html` and `body_text` NULL, which the old app counts as never fetched and fetches
+again; if the server cannot give it back (`unfetchable_uids`), the body is kept and the image becomes `data:,`. A
+body that fails is warned about and left marked. The check that follows counts the bodies still marked and raises
+an error if any remains (psql, with `ON_ERROR_STOP`, stops there and the next statement does not run). The last
+statement deletes the `inline_images_backfill` row, so a later upgrade converts again.
+
+### Order of operations
+
+Going forward (upgrade): deploy the new image (migration 0086 runs at start); the conversion starts 60 s later and
+runs for about a quarter of an hour per 20 000 messages. Watch for the log line `the stored bodies were converted`;
+the cleanup does nothing before it. To stop the conversion: stop the app (it ends at the next row and keeps its
+cursor), or leave it, it is safe at any time; to keep it from running, there is no switch: stop the app.
+
+Going back: 1. stop the app (every process). 2. `psql -v ON_ERROR_STOP=1 < apps/api/scripts/inline-images-restore.sql`,
+and read the last NOTICE lines: 0 bodies still marked (the script errors out otherwise: run it again). 3. start the
+old image. Do not start it before the check passed. `mail_inline_images` can stay.

@@ -9,7 +9,9 @@ import { addMessage, bodyOf, bodyWith, dataUri, seedAccount, silentLog } from '.
 const script = readFileSync(new URL('../scripts/inline-images-restore.sql', import.meta.url), 'utf8');
 /** The statements of the script, each alone: a COMMIT inside DO needs a statement of its own, as psql sends it. */
 const doBlock = /DO \$\$[\s\S]*?END \$\$;/.exec(script)?.[0] ?? '';
-const after = /END \$\$;\s*([\s\S]*;)\s*$/.exec(script)?.[1] ?? '';
+const blocks = script.match(/DO \$\$[\s\S]*?END \$\$;/g) ?? [];
+const check = blocks[1] ?? '';
+const after = /END \$\$;\s*(DELETE[\s\S]*;)\s*$/.exec(script)?.[1] ?? '';
 const FAST = { pauseMs: 0, pausePerMbMs: 0 };
 
 describe.skipIf(!testDatabaseUrl())('inline-images-restore.sql (postgres)', () => {
@@ -29,6 +31,7 @@ describe.skipIf(!testDatabaseUrl())('inline-images-restore.sql (postgres)', () =
     );
   const restore = async () => {
     await t.pool.query(doBlock);
+    await t.pool.query(check); // as psql with ON_ERROR_STOP: an error here stops before the next statement
     await t.pool.query(after);
   };
 
@@ -129,6 +132,26 @@ describe.skipIf(!testDatabaseUrl())('inline-images-restore.sql (postgres)', () =
     expect(now.get(stuck)?.html?.startsWith(INLINE_MARKER)).toBe(false);
   });
 
+  it('restores the drafts first, and the check counts what is left', async () => {
+    await t.pool.query('DELETE FROM messages');
+    const draft = await addMessage(t, bodyWith(400), { uid: 3200 });
+    await t.pool.query(`UPDATE messages SET flags = '["\\Draft"]'::jsonb WHERE id = $1`, [draft]);
+    const mail = await addMessage(t, bodyWith(401), { uid: 3201 });
+    await runInlineImagesBackfill(t.db, silentLog(), FAST);
+    // the body of the mail fails; the draft, restored in the first phase, does not wait for it
+    await t.pool.query(`CREATE OR REPLACE FUNCTION public.test_boom() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'boom'; END $$`);
+    await t.pool.query(`CREATE TRIGGER test_boom BEFORE UPDATE ON messages FOR EACH ROW WHEN (OLD.uid = 3201) EXECUTE FUNCTION public.test_boom()`);
+    try {
+      await expect(restore()).rejects.toThrow(/still marked/);
+    } finally {
+      await t.pool.query('DROP TRIGGER test_boom ON messages');
+    }
+    const now = await rows();
+    expect(now.get(draft)?.html).toContain('data:image');
+    expect(now.get(mail)?.html?.startsWith(INLINE_MARKER)).toBe(true);
+    await restore();
+  });
+
   it('goes on after a body that fails, and leaves it marked', async () => {
     await t.pool.query('DELETE FROM messages');
     const ids = [
@@ -143,11 +166,13 @@ describe.skipIf(!testDatabaseUrl())('inline-images-restore.sql (postgres)', () =
       `CREATE TRIGGER test_boom BEFORE UPDATE ON messages FOR EACH ROW WHEN (OLD.uid = 3100) EXECUTE FUNCTION public.test_boom()`,
     );
     try {
-      await restore();
+      await expect(restore()).rejects.toThrow(/1 bodies are still marked/);
     } finally {
       await t.pool.query('DROP TRIGGER test_boom ON messages');
     }
     const now = await rows();
+    // the check failed loudly, so the marker row of the conversion is still there
+    expect((await t.pool.query('SELECT 1 FROM system_settings WHERE key = $1', [BACKFILL_KEY])).rows).toHaveLength(1);
     expect(now.get(ids[0] as string)?.html?.startsWith(INLINE_MARKER)).toBe(true);
     expect(now.get(ids[1] as string)?.html).toContain('data:image');
     await restore(); // the cause fixed, the second run finishes it

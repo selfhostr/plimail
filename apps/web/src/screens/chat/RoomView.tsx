@@ -32,8 +32,12 @@ import s from '../../rooms/Rooms.module.css';
 import type { RoomPerson, RoomShare } from '../../rooms/types.ts';
 import { Avatar } from './Avatar.tsx';
 import { type ChatRoom, useMembers, useMuteParticipant, useRemoveParticipant, useRooms } from './api.ts';
+import { BotAvatar } from './BotAvatar.tsx';
+import b from './Bots.module.css';
+import { safeStatusUrl } from './botCommands.ts';
 import chat from './Chat.module.css';
 import { IconFullscreen, IconLock, IconMicOff, IconMore, IconRoom, IconScreen } from './icons.tsx';
+import { tb } from './moreStrings.ts';
 import { RoomDialog } from './RoomDialog.tsx';
 import { tc } from './strings.ts';
 
@@ -45,7 +49,26 @@ type Tile = {
   muted: boolean;
   speaking: boolean;
   sharing: boolean;
+  /** A bot: what it says it does. It is never muted and never listens, whatever the media say. */
+  bot?: { status: { text: string; url: string | null } | null };
 };
+
+/** What a bot's tile says: its text, as a link when it gives a page (https only). */
+function BotStatus({ name, status }: { name: string; status: { text: string; url: string | null } | null }) {
+  if (!status) return null;
+  const href = safeStatusUrl(status.url);
+  return (
+    <span className={b.tileStatus} role="status" aria-label={tb.room.status(name)}>
+      {href ? (
+        <a className={b.tileLink} href={href} target="_blank" rel="noopener noreferrer">
+          {status.text}
+        </a>
+      ) : (
+        status.text
+      )}
+    </span>
+  );
+}
 
 function ShareVideo({ share, className }: { share: RoomShare; className?: string | undefined }) {
   const ref = useRef<HTMLVideoElement>(null);
@@ -136,13 +159,14 @@ function PersonTile({
       data-speaking={tile.speaking ? '' : undefined}
     >
       <span className={s.tileAvatar}>
-        <Avatar name={tile.name} userId={tile.userId ?? undefined} plain />
+        {tile.bot ? <BotAvatar fill /> : <Avatar name={tile.name} userId={tile.userId ?? undefined} plain />}
       </span>
       <span className={s.tileName}>
         <span>{tile.name}</span>
         {tile.local && <span className={chat.roomMeta}>({r.you})</span>}
+        {tile.bot && <span className={b.tileBadge}>{tb.room.isBot}</span>}
         <span className={s.tileFlags}>
-          {tile.muted && (
+          {tile.muted && !tile.bot && (
             <span role="img" aria-label={r.muted} title={r.muted}>
               <IconMicOff size={16} />
             </span>
@@ -154,6 +178,7 @@ function PersonTile({
           )}
         </span>
       </span>
+      {tile.bot && <BotStatus name={tile.name} status={tile.bot.status} />}
       {tile.speaking && <span className={s.srOnly}>{r.speaking}</span>}
       {live && !tile.local && (
         <span className={s.tileMenu}>
@@ -178,17 +203,20 @@ function PersonTile({
                 </label>
                 {manage && (
                   <>
-                    <Button
-                      isDisabled={tile.muted}
-                      onPress={() => mute.mutate(tile.identity, { onError: failed })}
-                    >
-                      {r.muteThem}
-                    </Button>
+                    {!tile.bot && (
+                      <Button
+                        isDisabled={tile.muted}
+                        onPress={() => mute.mutate(tile.identity, { onError: failed })}
+                      >
+                        {r.muteThem}
+                      </Button>
+                    )}
                     <Button
                       className={s.panelDanger}
+                      aria-label={tile.bot ? tb.room.removeLabel(tile.name) : undefined}
                       onPress={() => remove.mutate(tile.identity, { onError: failed })}
                     >
-                      {r.removeThem}
+                      {tile.bot ? tb.room.remove : r.removeThem}
                     </Button>
                   </>
                 )}
@@ -305,25 +333,37 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
 
   const inThis = call.roomId === roomId && call.phase !== 'idle';
   const live = inThis && call.phase !== 'failed';
+  // Who is a bot, and what it says it does, is the server's roster (`chat.rooms`): the media only carry sound.
+  const bots = new Map(
+    room.participants.flatMap((p) => (p.kind === 'bot' ? [[p.identity, p.status ?? null] as const] : [])),
+  );
+  // The identity of a bot is `bot:<id>` (specs/api/chat-bots.md#voice): known from the media before the roster is read.
+  const isBot = (identity: string) => bots.has(identity) || identity.startsWith('bot:');
+  const botOf = (identity: string): Pick<Tile, 'bot'> =>
+    isBot(identity) ? { bot: { status: bots.get(identity) ?? null } } : {};
   const tiles: Tile[] = live
     ? call.people.map((p: RoomPerson) => ({
         identity: p.identity,
         name: p.name,
         userId: p.local ? selfId : p.identity,
         local: p.local,
-        muted: p.muted,
+        muted: p.muted && !isBot(p.identity),
         speaking: p.speaking,
         sharing: p.sharing,
+        ...botOf(p.identity),
       }))
     : room.participants.map((p) => ({
         identity: p.identity,
         name: p.name,
         userId: p.userId,
         local: p.userId === selfId,
-        muted: p.muted,
+        muted: p.muted && p.kind !== 'bot',
         speaking: false,
         sharing: p.sharingScreen,
+        ...botOf(p.identity),
       }));
+  // A bot takes no place of the room's limit.
+  const peopleCount = tiles.filter((t) => !t.bot).length;
   const sharing = live && call.shares.length > 0;
   const failed = inThis && call.phase === 'failed' && call.problem !== null;
   const status = live ? r.state[call.phase === 'reconnecting' ? 'reconnecting' : 'connected'] : '';
@@ -336,7 +376,7 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
         <span className={s.sub} role="status">
           {status}
           {room.access !== 'org' && !status && r.locked}
-          {room.limit !== null && ` · ${r.count(tiles.length, room.limit)}`}
+          {room.limit !== null && ` · ${r.count(peopleCount, room.limit)}`}
         </span>
         {live && <Devices />}
         {room.canManage && (

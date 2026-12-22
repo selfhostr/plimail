@@ -194,3 +194,20 @@ export const IconFullscreen = ({ exit = false }: { exit?: boolean }) => (
     )}
   </Svg>
 );
+
+/** A bot: a head with an antenna and two eyes. */
+export const IconBot = ({ size }: { size?: number } = {}) => (
+  <Svg {...(size ? { size } : {})}>
+    <rect x="5" y="8" width="14" height="11" rx="3" />
+    <path d="M12 8V5M10 4h4" />
+    <path d="M9.5 13v1M14.5 13v1" />
+  </Svg>
+);
+
+/** A question mark in a circle: the help. */
+export const IconHelp = () => (
+  <Svg>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01" />
+  </Svg>
+);

@@ -23,6 +23,7 @@ import type {
   ChatWebhook,
 } from '@plimail/contract';
 import { HttpResponse } from 'msw';
+import { BOT_CHANNEL_ID, botsOn, DJ_ID } from './botsData.ts';
 import * as fx from './fixtures.ts';
 import { body, fail, mockRoute } from './settings/route.ts';
 
@@ -57,6 +58,8 @@ type Conv = {
   createdBy?: string | null;
   /** A posts channel. */
   posts?: boolean;
+  /** The organisation's bot channel (chatBots.ts). */
+  bots?: boolean;
 };
 type Hook = ChatWebhook & { conversationId: string };
 
@@ -351,10 +354,57 @@ function seed() {
   );
   rx.set(gifMsg.id, new Map([['😂', new Set([theo.id, claire.id, me.id])]]));
   add(dm, 20, claire, 'Tu as un moment pour regarder le devis Favre ?');
+  const botChannel: Conv[] = [];
+  if (botsOn()) {
+    const room: Conv = {
+      id: BOT_CHANNEL_ID,
+      kind: 'team',
+      name: 'bots',
+      members: new Set(people.map((p) => p.id)),
+      read: new Map(),
+      createdBy: fx.me.id,
+      bots: true,
+    };
+    const asBot = (minutes: number, text: string, card: ChatCard | null = null) => {
+      seq += 1n;
+      messages.push({
+        id: fx.id(8000 + Number(seq)),
+        seq: String(seq),
+        conversationId: room.id,
+        authorId: null,
+        authorName: 'djsnake',
+        webhookId: null,
+        webhook: false,
+        botId: DJ_ID,
+        text,
+        card,
+        mentions: [],
+        createdAt: ago(minutes),
+        attachments: [],
+        reactions: [],
+        gifs: [],
+        editedAt: null,
+        deletedAt: null,
+      });
+    };
+    add(room, 40, theo, '!play daft punk around the world');
+    asBot(40, 'Lecture lancée.', {
+      title: 'En lecture',
+      status: 'ok',
+      fields: [
+        { label: 'Titre', value: 'Around the World' },
+        { label: 'Durée', value: '3:49' },
+      ],
+    });
+    add(room, 12, julien, '!queue');
+    asBot(12, 'File d’attente : 2 titres.');
+    for (const p of room.members) room.read.set(p, seq);
+    botChannel.push(room);
+  }
   state = {
     people,
     roles: new Map(people.map((p) => [p.id, p.id === fx.me.id ? 'admin' : 'member'])),
-    convs: [support, general, dm],
+    convs: [support, general, dm, ...botChannel],
     messages,
     hooks,
     orgs: [{ id: ORG.id, name: ORG.name, createdAt: ago(60 * 24 * 30) }],
@@ -454,7 +504,10 @@ function summary(c: Conv): ChatConversation {
   const last = s.messages.filter((m) => m.conversationId === c.id && !m.deletedAt);
   const read = c.read.get(fx.me.id) ?? 0n;
   const newest = last.at(-1);
-  const unread = last.filter((m) => BigInt(m.seq) > read && m.authorId !== fx.me.id);
+  // The bot channel is quiet: only a message that mentions the reader counts.
+  const unread = last.filter(
+    (m) => BigInt(m.seq) > read && m.authorId !== fx.me.id && (!c.bots || m.mentions.includes(fx.me.id)),
+  );
   const peer =
     c.kind === 'direct' ? s.people.find((p) => p.id !== fx.me.id && c.members.has(p.id)) : undefined;
   return {
@@ -468,6 +521,7 @@ function summary(c: Conv): ChatConversation {
     lastReadSeq: String(read),
     createdBy: c.kind === 'team' ? (c.createdBy ?? null) : null,
     posts: c.kind === 'team' && !!c.posts,
+    ...(c.bots ? { bots: true } : {}),
     lastMessage: newest
       ? {
           seq: newest.seq,
@@ -660,6 +714,67 @@ export const chatState = {
   isAdmin: () => (db().roles.get(fx.me.id) ?? 'member') === 'admin',
   off: () => chatOff(),
   send: (message: string) => broadcast?.(message),
+  /** The bots' mock (chatBots.ts): the bot channel, a bot's message written or edited, and what follows a send. */
+  botChannel: () => db().convs.find((c) => c.bots) ?? null,
+  /** The first bot makes the channel (a team named `bots`, every member in it). */
+  ensureBotChannel() {
+    let c = db().convs.find((x) => x.bots);
+    if (!c) {
+      c = {
+        id: BOT_CHANNEL_ID,
+        kind: 'team',
+        name: 'bots',
+        members: new Set(db().people.map((p) => p.id)),
+        read: new Map(),
+        createdBy: fx.me.id,
+        bots: true,
+      };
+      db().convs.push(c);
+    }
+    return c;
+  },
+  postAsBot(botId: string, name: string, text: string, card: ChatCard | null = null) {
+    const c = db().convs.find((x) => x.bots);
+    if (!c) return null;
+    seq += 1n;
+    const message: ChatMessage = {
+      id: fx.id(9000 + Number(seq)),
+      seq: String(seq),
+      conversationId: c.id,
+      authorId: null,
+      authorName: name,
+      webhookId: null,
+      webhook: false,
+      botId,
+      text,
+      card,
+      mentions: [],
+      createdAt: new Date().toISOString(),
+      attachments: [],
+      reactions: [],
+      gifs: [],
+      editedAt: null,
+      deletedAt: null,
+    };
+    db().messages.push(message);
+    broadcast?.(
+      JSON.stringify({ type: 'chat', kind: 'message', conversationId: c.id, message: render(message) }),
+    );
+    return message;
+  },
+  /** A bot edits its own message: `editedAt` stays null (specs/api/chat-bots.md#botapieditmessage). */
+  editAsBot(messageId: string, text: string, card: ChatCard | null = null) {
+    const m = db().messages.find((x) => x.id === messageId && x.botId);
+    if (!m) return null;
+    m.text = text;
+    m.card = card;
+    broadcast?.(
+      JSON.stringify({ type: 'chat', kind: 'edit', conversationId: m.conversationId, message: render(m) }),
+    );
+    return m;
+  },
+  /** Called after a person sent a message in the bot channel. */
+  onBotChannelMessage: null as ((message: ChatMessage) => void) | null,
 };
 
 const roomsOff = () => {
@@ -875,6 +990,7 @@ export const chatHandlers = [
     );
     c.read.set(fx.me.id, BigInt(message.seq));
     queueTranscripts(message);
+    if (c.bots) setTimeout(() => chatState.onBotChannelMessage?.(message), 300);
     return HttpResponse.json({ message: render(message) }, { status: 201 });
   }),
   mockRoute(route('chat.posts'), ({ request, params }) => {

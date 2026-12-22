@@ -151,6 +151,25 @@ export const mockRooms = {
     emit({ type: 'roster' });
     changed();
   },
+  /** A bot comes into a room (never in a room's `limit`), with what its tile says. */
+  comeBot(room: string, botId: string, name: string, status: Live['status'] = null) {
+    const r = rooms.find((x) => x.name === room || x.id === room);
+    if (!r) return;
+    leaveAll(`bot:${botId}`);
+    r.people.push({
+      identity: `bot:${botId}`,
+      kind: 'bot',
+      userId: null,
+      name,
+      joinedAt: new Date().toISOString(),
+      muted: false,
+      sharingScreen: false,
+      status,
+      speaking: false,
+    });
+    emit({ type: 'roster' });
+    changed();
+  },
   go(userId: string) {
     leaveAll(userId);
     emit({ type: 'roster' });

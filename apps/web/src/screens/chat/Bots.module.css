@@ -1,0 +1,268 @@
+/* The bots of the team chat: the bot channel's row and message look, the command completion, the notice under the
+   composer, the help and administration dialogs, and a bot's tile in a voice room. */
+
+/* The bot channel in the left column: quieter than a team, never a badge. */
+.navItem {
+  opacity: 0.8;
+}
+
+.navItem:hover,
+.navItem[aria-current="page"] {
+  opacity: 1;
+}
+
+/* Messages */
+.badge {
+  padding: 1px var(--space-2);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-chip);
+  background: var(--c-surface);
+  color: var(--c-ink-2);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+
+/* Completion of a command */
+.commands {
+  position: absolute;
+  bottom: calc(100% - var(--space-2));
+  left: var(--space-12);
+  z-index: 5;
+  box-sizing: border-box;
+  width: min(460px, calc(100% - var(--space-16)));
+  max-height: 40vh;
+  margin: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-raised);
+  box-shadow: var(--shadow-float);
+  overflow-y: auto;
+}
+
+.command {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  column-gap: var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-item);
+  color: var(--c-ink);
+  cursor: pointer;
+}
+
+.commandActive {
+  background: var(--c-line);
+}
+
+.commandName {
+  font-family: var(--font-code);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+
+.commandUsage {
+  color: var(--c-ink-3);
+  font-family: var(--font-code);
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
+
+.commandText {
+  grid-column: 1 / -1;
+  color: var(--c-ink-2);
+  font-size: var(--fs-xs);
+}
+
+.commandBot {
+  grid-column: 1 / -1;
+  color: var(--c-ink-3);
+  font-size: var(--fs-xs);
+}
+
+/* The notice under the composer of an ordinary conversation */
+.notice {
+  box-sizing: border-box;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  margin: var(--space-2) var(--space-8) 0;
+  padding: var(--space-4) var(--space-6);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface);
+  color: var(--c-ink);
+  font-size: var(--fs-sm);
+}
+
+.noticeText {
+  flex: 1 1 14em;
+  margin: 0;
+}
+
+.noticeActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+/* Help and administration */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.botCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-6);
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-card);
+}
+
+.botHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.botName {
+  color: var(--c-ink);
+  font-weight: var(--fw-semibold);
+}
+
+.prefix {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-chip);
+  background: var(--c-line);
+  color: var(--c-ink);
+  font-family: var(--font-code);
+  font-size: var(--fs-sm);
+}
+
+.state {
+  color: var(--c-ink-3);
+  font-size: var(--fs-xs);
+}
+
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: var(--space-2);
+  border-radius: 50%;
+  background: var(--c-ink-3);
+}
+
+.dotOn {
+  background: var(--c-signal);
+}
+
+.commandList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.commandRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-4);
+  font-size: var(--fs-sm);
+}
+
+.muted {
+  margin: 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.prefixInput {
+  max-width: 6em;
+  font-family: var(--font-code);
+}
+
+.secret {
+  box-sizing: border-box;
+  width: 100%;
+  border: 0;
+  padding: var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--c-canvas);
+  color: var(--c-ink);
+  font-family: var(--font-code);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.botActions {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+/* A bot's tile in a voice room */
+.tileStatus {
+  display: block;
+  max-width: 100%;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.tileLink {
+  color: var(--c-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.tileBadge {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-chip);
+  color: var(--c-ink-2);
+  font-size: var(--fs-xs);
+}
+
+@media (max-width: 640px) {
+  .commands {
+    left: var(--space-4);
+    width: calc(100% - var(--space-8));
+  }
+
+  .notice {
+    margin-inline: var(--space-4);
+  }
+}
+
+.navManage {
+  align-self: flex-start;
+  margin: var(--space-2) var(--space-6);
+  color: var(--c-ink-3);
+  font-size: var(--fs-xs);
+}

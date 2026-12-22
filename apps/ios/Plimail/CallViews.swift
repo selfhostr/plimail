@@ -339,18 +339,18 @@ struct CallScreen: View {
 
     private var controls: some View {
         HStack(spacing: 18) {
-            round(
+            roundButton(
                 symbol: state.micEnabled ? "mic.fill" : "mic.slash.fill", filled: state.micEnabled && !state.deafened,
                 label: state.micEnabled ? String(localized: "Couper le micro") : String(localized: "Réactiver le micro"),
                 id: "callMic"
             ) { call.toggleMicrophone() }
-            round(
+            roundButton(
                 symbol: state.deafened ? "speaker.slash.fill" : "speaker.wave.2.fill", filled: !state.deafened,
                 label: state.deafened ? String(localized: "Réactiver le son") : String(localized: "Couper le son"),
                 id: "callDeafen"
             ) { call.toggleDeafened() }
             routeMenu
-            round(
+            roundButton(
                 symbol: "phone.down.fill", filled: true, label: String(localized: "Quitter le salon"), id: "callLeave",
                 tint: PresenceDot.color(.dnd)
             ) { call.leave() }
@@ -380,7 +380,7 @@ struct CallScreen: View {
         .accessibilityIdentifier("callRoute")
     }
 
-    private func round(
+    private func roundButton(
         symbol: String, filled: Bool, label: String, id: String, tint: Color? = nil, action: @escaping () -> Void
     ) -> some View {
         Button(action: action) { circle(symbol: symbol, filled: filled, tint: tint) }

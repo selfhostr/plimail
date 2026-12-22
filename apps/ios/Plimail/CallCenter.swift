@@ -64,7 +64,8 @@ final class CallCenter {
 
     /// The media: LiveKit, or a stand-in for the UI tests (`-callFakeMedia`).
     private static func makeEngine() -> any CallMedia {
-        ProcessInfo.processInfo.arguments.contains("-callFakeMedia") ? UITestCallMedia() : LiveKitCallMedia()
+        if ProcessInfo.processInfo.arguments.contains("-callFakeMedia") { return UITestCallMedia() }
+        return LiveKitCallMedia()
     }
 
     private static func microphonePermission() async -> Bool {
@@ -190,6 +191,7 @@ final class CallCenter {
         case .idle:
             showsViewer = false
             showsScreen = false
+            media = nil
         case .ended:
             showsViewer = false
         case .joining, .connected, .reconnecting: break

@@ -143,3 +143,25 @@ Il n'est PAS ajouté : la signature échouerait tant qu'il n'est pas accordé. L
 
 puis régénérer le profil de provisionnement (App ID avec la capacité activée) et refaire `xcodegen generate`. Le même
 mécanisme existe pour le calendrier (`com.apple.developer.calendar-client`, schéma `webcal:`), non traité ici.
+
+## Salons vocaux
+
+Quand le serveur annonce `features.rooms` (`chat.me`), la Messagerie montre la section « Salons vocaux » : on y entre d'un
+toucher, on parle à plusieurs, on règle le volume de chacun, on voit les écrans partagés (zoom, plein écran, paysage).
+Le média passe par un serveur LiveKit (`specs/api/chat-rooms.md`) ; l'app le parle avec `livekit/client-sdk-swift`
+(Apache-2.0, version exacte dans `project.yml`, importée dans `Plimail/CallMediaLiveKit.swift` seulement). Le reste
+(`RoomCallController` dans PlimailKit, les écrans) ne connaît que le protocole `CallMedia`, testé avec un faux.
+
+- L'appel continue écran verrouillé ou dans une autre app : mode d'arrière-plan `audio` (`Info.plist`) et session audio
+  `playAndRecord` / `voiceChat` tenue par `CallAudioSession`. Pas de CallKit dans cette version.
+- Les notes vocales (`VoiceRecorder`, `VoicePlayback`) laissent la session à l'appel tant qu'il dure ; l'enregistrement d'une
+  note est refusé pendant un appel.
+- Les tests d'interface lancent l'app avec `-callFakeMedia` (un faux média : pas de micro dans le simulateur) contre
+  `MockServer/server.mjs` (`GET /__mock/chat?rooms=on`).
+- **Partager l'écran de l'iPhone** n'est pas fait : il faut une extension « Broadcast Upload » et un App Group (compte Apple
+  de Noé). À créer : (1) une cible `Broadcast Upload Extension` (`PlimailBroadcast`, bundle `<PLIMAIL_BUNDLE_ID>.broadcast`) ;
+  (2) le groupe `group.<PLIMAIL_BUNDLE_ID>` déjà utilisé, activé aussi pour cette cible ; (3) dans l'extension, la classe
+  `LKSampleHandler` du SDK (`import LiveKit`) qui envoie les images au processus de l'app ; (4) dans l'app,
+  `ScreenShareExtension` dans `Info.plist` (`RTCAppGroupIdentifier`, `RTCScreenSharingExtension`) et
+  `localParticipant.setScreenShare(enabled: true)` derrière un bouton « Partager l'écran » ; (5) une ligne dans les
+  entitlements et le profil de chaque cible.

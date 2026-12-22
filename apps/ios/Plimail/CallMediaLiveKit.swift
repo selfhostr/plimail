@@ -23,7 +23,7 @@ final class CallScreenTracks {
 }
 
 final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Sendable {
-    private let room: Room
+    private let livekit: Room
     private let lock = NSLock()
     private var continuation: AsyncStream<CallMediaEvent>.Continuation?
     private var volumes: [String: Double] = [:]
@@ -40,9 +40,9 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         // The app owns the audio session (CallAudioSession): category, mode, routes, interruptions. LiveKit must not
         // change it behind our back, nor deactivate it under the voice notes.
         AudioManager.shared.audioSession.isAutomaticConfigurationEnabled = false
-        room = Room()
+        livekit = Room()
         super.init()
-        room.delegates.add(delegate: self)
+        livekit.delegates.add(delegate: self)
     }
 
     // MARK: CallMedia
@@ -54,13 +54,13 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
     }
 
     func connect(url: String, token: String) async throws {
-        try await room.connect(url: url, token: token)
+        try await livekit.connect(url: url, token: token)
         publishPeers()
         startHeartbeat()
     }
 
     func setMicrophone(enabled: Bool) async throws {
-        try await room.localParticipant.setMicrophone(enabled: enabled)
+        try await livekit.localParticipant.setMicrophone(enabled: enabled)
         publishPeers()
     }
 
@@ -84,7 +84,7 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
     func disconnect() async {
         lock.withLock { disconnectRequested = true }
         stopHeartbeat()
-        await room.disconnect()
+        await livekit.disconnect()
         lock.withLock { continuation }?.yield(.disconnected(.requested))
         lock.withLock { continuation }?.finish()
         await MainActor.run { tracks.changed() }
@@ -107,8 +107,8 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
 
     /// Tells the call who is in the room now (only when something changed).
     private func publishPeers() {
-        var list = [peer(room.localParticipant, isLocal: true)]
-        for remote in room.remoteParticipants.values { list.append(peer(remote, isLocal: false)) }
+        var list = [peer(livekit.localParticipant, isLocal: true)]
+        for remote in livekit.remoteParticipants.values { list.append(peer(remote, isLocal: false)) }
         let shares = Set(list.filter(\.isSharingScreen).map(\.identity))
         let (changed, sharesChanged): (Bool, Bool) = lock.withLock {
             let changed = list != lastPeers
@@ -124,7 +124,7 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
     /// Applies each person's volume (and the silence of deafening) to what they publish, and the screens asked for.
     private func applyAudio() {
         let (volumes, deafened) = lock.withLock { (self.volumes, self.deafened) }
-        for remote in room.remoteParticipants.values {
+        for remote in livekit.remoteParticipants.values {
             let level = deafened ? 0 : (volumes[remote.identity?.stringValue ?? ""] ?? 1)
             for publication in remote.audioTracks {
                 // LiveKit's volume runs 0 to 1 over a range of 0 to 10 of the audio source, whose own default is 1: 0.1 here
@@ -137,7 +137,7 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
     /// A shared screen is only sent down to the phone while someone watches it.
     private func applyScreens() {
         let wanted = lock.withLock { watching }
-        for remote in room.remoteParticipants.values {
+        for remote in livekit.remoteParticipants.values {
             let on = wanted.contains(remote.identity?.stringValue ?? "")
             for publication in remote.videoTracks where publication.source == .screenShareVideo {
                 guard let remotePublication = publication as? RemoteTrackPublication else { continue }
@@ -146,7 +146,7 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         }
         // The picture of a screen arrives (or goes) some time after it was asked for: the views are told.
         var present = Set<String>()
-        for remote in room.remoteParticipants.values {
+        for remote in livekit.remoteParticipants.values {
             for publication in remote.videoTracks where publication.source == .screenShareVideo && publication.track != nil {
                 present.insert(remote.identity?.stringValue ?? "")
             }
@@ -223,7 +223,7 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
     /// The track of `identity`'s shared screen, once it is subscribed.
     @MainActor
     fileprivate func screenTrack(identity: String) -> VideoTrack? {
-        for remote in room.remoteParticipants.values where remote.identity?.stringValue == identity {
+        for remote in livekit.remoteParticipants.values where remote.identity?.stringValue == identity {
             for publication in remote.videoTracks where publication.source == .screenShareVideo {
                 if let track = publication.track as? VideoTrack { return track }
             }

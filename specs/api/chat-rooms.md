@@ -58,15 +58,20 @@ secret), never the session id, because the other participants can read attribute
 session logs out, locks, expires, is revoked (alone, with the others, by an admin, by a password change, set or reset),
 or its device is revoked; every such path closes the session's sockets and the calls follow. Another session of the same
 person keeps its own call when only one session ended. It does not depend on memory: on each `participant_joined` and at
-each reading of LiveKit (every 5 seconds while a room has people, else 30) a member whose token names no open, unlocked
-session of theirs is removed, so a token LiveKit renewed, a lost webhook or an API restart change nothing. A token without
-the attribute is refused at arrival.
+each reading of LiveKit (every 3 seconds while a room has people, else 30) a member whose token names no open, unlocked
+session of theirs is removed, so a token LiveKit renewed, a lost webhook or an API restart change nothing. A removal is
+decided on one connection (its sid) and its own reference, never on the person alone: someone found on another
+connection, or LiveKit not answering, means nothing is removed and the next reading decides. A webhook that shows no
+attribute proves nothing (the event may precede it): only a reference naming no open session is refused at arrival, and
+the reading of LiveKit, which carries the attributes, removes a member left without one. After a failed reading or a
+failed removal the 3 second period is kept until one reading goes through clean. Two connections of one person are
+ordered by LiveKit's date, then by sid; the older one goes. Lowering a room's limit sends nobody out. Each removal is logged at info with its reason.
 
 ## Shapes
 
 `ChatRoom`, `ChatRoomParticipant` and `ChatRoomJoin`: see the contract. Rooms are sorted by name. Who is in a room is
-kept in memory from the LiveKit webhooks, and read again from LiveKit at start, every 30 seconds, and every 5 seconds
-while any room has people (LiveKit sends no webhook when a microphone is muted, so `muted` follows within 5 seconds;
+kept in memory from the LiveKit webhooks, and read again from LiveKit at start, every 30 seconds, and every 3 seconds
+while any room has people (LiveKit sends no webhook when a microphone is muted, so `muted` follows within about 5 seconds: LiveKit v1.14.1 stores a track mute at once (`onTrackUpdated`, then `StoreParticipant`), so the delay is ours, a reading of at most 3 seconds plus the event coalescing of at most 1 second, then the client's own refresh;
 with every room empty there is no faster polling). A LiveKit room that has no room of ours (deleted while LiveKit did not
 answer, or a bot still in it) is closed again at each reading until LiveKit has done it. Closing a room (`DeleteRoom`)
 needs LiveKit's `roomCreate` grant, listing `roomList`, the other calls `roomAdmin` on the room.

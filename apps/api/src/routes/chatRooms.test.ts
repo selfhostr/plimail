@@ -1098,6 +1098,84 @@ describe('an honest call is never removed by a decision about another connection
     expect(shown?.muted).toBe(true);
   });
 
+  it('does not match a call that began while a session end was being served, whatever the clocks say', async () => {
+    const { w, o, r, name, sessions } = await setup();
+    sessions.set(o.m1, ['S1']);
+    await w.connect(o.id, r.id, o.m1, true, { s: ref('S1') });
+    lk.delayMs = 40;
+    sessions.set(o.m1, ['S2']); // she reset her password and signed in again
+    w.deps.hub.closeUser(o.m1);
+    lk.add(name, o.m1, {
+      attributes: { s: ref('S2') },
+      sid: 'PA_new',
+      joinedAt: Math.floor(Date.now() / 1000) - 5,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    lk.delayMs = 0;
+    await w.rooms.reconcile();
+    expect(lk.rooms.get(name)?.get(o.m1)?.sid).toBe('PA_new');
+  });
+
+  it('keeps the short period after a failed reading until one goes through', async () => {
+    const w = await world({ reconcileMs: 100_000, busyMs: 30 });
+    const o = await w.org('owed');
+    const r = await w.make(o.creator, { name: 'Talk', access: 'org' });
+    lk.add(livekitRoomName(o.id, r.id), o.m1);
+    w.rooms.start();
+    await vi.waitFor(async () => expect((await w.list(o.m2))[0]?.participants).toHaveLength(1));
+    lk.failing = true;
+    await vi.waitFor(async () => expect((await w.list(o.m2))[0]?.participants).toHaveLength(0));
+    lk.failing = false;
+    await vi.waitFor(async () => expect((await w.list(o.m2))[0]?.participants).toHaveLength(1), {
+      timeout: 1500,
+    });
+    await w.rooms.stop();
+  });
+
+  it('checks a person nobody told of when a webhook touched the room during the reading', async () => {
+    const { w, o, r, name, sessions } = await setup();
+    sessions.set(o.m1, ['S1']);
+    const p = await w.connect(o.id, r.id, o.m1, true, { s: ref('S1') });
+    lk.add(name, o.m2, { attributes: { s: ref('S9') } }); // no open session, no webhook
+    lk.delayMs = 40;
+    const reading = w.rooms.reconcile();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await w.hook('track_published', name, {
+      participant: p,
+      track: { sid: 'TR_x', type: 'VIDEO', source: 'SCREEN_SHARE', muted: false },
+    });
+    await reading;
+    lk.delayMs = 0;
+    expect(removed(o.m2)).toBe(true);
+    expect(removed(o.m1)).toBe(false);
+  });
+
+  it('orders two connections dated the same second by their sid', async () => {
+    const { w, o, r, sessions } = await setup();
+    sessions.set(o.m1, ['S1']);
+    const b = await w.make(o.creator, { name: 'Other', access: 'org' });
+    const at = Math.floor(Date.now() / 1000);
+    const attributes = { s: ref('S1') };
+    lk.add(livekitRoomName(o.id, r.id), o.m1, { sid: 'PA_a', joinedAt: at, attributes });
+    lk.add(livekitRoomName(o.id, b.id), o.m1, { sid: 'PA_b', joinedAt: at, attributes });
+    await w.rooms.reconcile();
+    expect(lk.rooms.get(livekitRoomName(o.id, r.id))?.has(o.m1)).toBe(false);
+    expect(lk.rooms.get(livekitRoomName(o.id, b.id))?.has(o.m1)).toBe(true);
+  });
+
+  it('lowering the limit under the number of people sends nobody out', async () => {
+    const { w, o, sessions } = await setup();
+    const room = await w.make(o.creator, { name: 'Trio', access: 'org', limit: 3 });
+    const name = livekitRoomName(o.id, room.id);
+    for (const u of [o.m1, o.m2, o.admin]) {
+      sessions.set(u, ['S1']);
+      await w.connect(o.id, room.id, u, true, { s: ref('S1') });
+    }
+    await w.ok(o.creator, 'PATCH', `/api/chat/rooms/${room.id}`, { limit: 2 });
+    await w.rooms.reconcile();
+    expect(lk.rooms.get(name)?.size).toBe(3);
+  });
+
   it('survives 200 random joins, leaves, sign-ins and sign-outs, with late webhooks, without removing an honest call', async () => {
     const w = await world({ sessionIds: 'real' });
     const o = await w.org('stress');
@@ -1158,7 +1236,7 @@ describe('an honest call is never removed by a decision about another connection
           string,
           string
         >;
-        const sid = `PA_s${++sids}`;
+        const sid = `PA_s${String(++sids).padStart(4, '0')}`;
         const name = livekitRoomName(o.id, room.id);
         const old = calls.get(u);
         const p = lk.add(name, u, { attributes, sid });

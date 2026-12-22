@@ -293,10 +293,11 @@ type Live = {
 };
 
 /** `a` is a newer connection than `b`: dated later by LiveKit, or in the same second and heard of later.
- * Two connections that cannot be ordered (one only read from LiveKit, in the same second) are neither: none is removed. */
+ * Dated the same second and heard of at the same time (or only read), the sid breaks the tie, so the order is always the same. */
 const newer = (a: Live, b: Live): boolean =>
   a.joinedAtMs > b.joinedAtMs ||
-  (a.joinedAtMs === b.joinedAtMs && a.seenMs !== null && b.seenMs !== null && a.seenMs > b.seenMs);
+  (a.joinedAtMs === b.joinedAtMs &&
+    (a.seenMs !== null && b.seenMs !== null && a.seenMs !== b.seenMs ? a.seenMs > b.seenMs : a.sid > b.sid));
 
 type LiveRoom = { orgId: string; people: Map<string, Live> };
 
@@ -415,6 +416,8 @@ export function createRooms(deps: RoomsDeps) {
   let reachable = true;
   /** LiveKit failed at this time: joins answer at once until it has passed (no queue behind a hung LiveKit). */
   let downUntil = 0;
+  /** A removal or a reading failed: LiveKit is read at the short period until one reading goes through clean. */
+  let owed = false;
   /** What the next reading must also remove: the calls of sessions that ended. */
   const wanted: Array<(e: Live) => boolean> = [];
   /** Joins waiting or running, by room. */
@@ -594,6 +597,7 @@ export function createRooms(deps: RoomsDeps) {
         there = (await requireApi().listParticipants(lk)).find((x) => x.identity.toLowerCase() === key);
       } catch (err) {
         log.warn({ err, roomId, why }, 'voice room participant not removed: LiveKit not asked');
+        owed = true;
         return;
       }
       const mem = roomOf(roomId)?.people.get(key);
@@ -618,6 +622,7 @@ export function createRooms(deps: RoomsDeps) {
       await requireApi().removeParticipant(lk, identity);
     } catch (err) {
       log.warn({ err, roomId, why }, 'participant not removed from LiveKit');
+      owed = true;
     }
     changed(orgId, { enter: roomId });
   }
@@ -786,9 +791,9 @@ export function createRooms(deps: RoomsDeps) {
     await Promise.all(
       where.map(([orgId, roomId, who, sid]) => eject(orgId, roomId, who, 'session ended', sid)),
     );
-    // Only the connections that were there when the session ended: a later call is another matter.
-    const endedAt = now();
-    await reconcile((e) => hit(e) && e.joinedAtMs + 1000 <= endedAt);
+    // What is left is decided by the reading itself, connection by connection, from the session store: a call
+    // that began after the session ended carries another reference and is not touched.
+    await reconcile();
   }
 
   /** Someone's account lost every access (sessions ended): out of every room they are in. */
@@ -967,6 +972,7 @@ export function createRooms(deps: RoomsDeps) {
     const started = now();
     const mine = requireApi();
     const preds = wanted.splice(0);
+    owed = false; // a failure from here on sets it again
     const next = new Map<string, LiveRoom>();
     try {
       const names = (await mine.listRooms()).flatMap((r) => {
@@ -1012,6 +1018,7 @@ export function createRooms(deps: RoomsDeps) {
       if (reachable) log.warn({ err }, 'LiveKit does not answer: voice rooms show nobody');
       reachable = false;
       downUntil = now() + DOWN_MS;
+      owed = true;
       const gone = [...rooms].map(([id, r]) => [r.orgId, id] as const);
       rooms.clear();
       for (const [orgId, id] of gone) changed(orgId, { enter: id });
@@ -1027,7 +1034,12 @@ export function createRooms(deps: RoomsDeps) {
         const mine = rooms.get(id);
         for (const [who, fresh] of room.people) {
           const kept = mine?.people.get(who);
-          if (!kept || kept.sid !== fresh.sid) continue;
+          if (!kept) {
+            // Someone no webhook told of (yet): added, so that the checks below see them.
+            if (!buried(fresh.sid)) remember(room.orgId, id, fresh);
+            continue;
+          }
+          if (kept.sid !== fresh.sid) continue;
           for (const [tid, t] of fresh.tracks) {
             const k = kept.tracks.get(tid);
             if (k) k.muted = t.muted;
@@ -1240,7 +1252,7 @@ export function createRooms(deps: RoomsDeps) {
       timer = setInterval(() => {
         // Cheap: with every room empty (nothing in memory) LiveKit is read only at the slow period.
         ticks += 1;
-        if (ticks < every && rooms.size === 0) return;
+        if (ticks < every && rooms.size === 0 && !owed) return;
         if (ticks >= every) ticks = 0;
         void reconcile();
       }, busy);

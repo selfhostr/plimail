@@ -28,7 +28,7 @@
   margin: 0;
 }
 
-/* The profile avatar of the bottom bar, at the same size. */
+/* The profile avatar, as on the rail. */
 .avatar {
   display: flex;
   flex-shrink: 0;

@@ -1,0 +1,96 @@
+/* The rail of the apps, at the far left: as the double bar of the validated navigation (icons only). */
+.rail {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  width: var(--size-rail);
+  box-sizing: border-box;
+  padding: 14px 0;
+  border-right: 1px solid var(--c-line);
+  background: var(--c-rail);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.who {
+  display: flex;
+  margin-top: var(--space-2);
+}
+
+.profile {
+  display: flex;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: none;
+  cursor: pointer;
+  color: var(--c-ink);
+  outline: none;
+}
+
+.profile[data-focus-visible] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+.avatar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-round);
+  background: var(--c-line-strong);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+}
+
+.avatar[data-photo] {
+  position: relative;
+  background: none;
+}
+
+/* The count of unread chat messages over the Discussions icon. */
+.withBadge {
+  position: relative;
+  display: inline-flex;
+}
+
+.badge {
+  position: absolute;
+  top: 2px;
+  right: 1px;
+  box-sizing: border-box;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 var(--space-2);
+  border: 2px solid var(--c-rail);
+  border-radius: 8px;
+  background: var(--c-primary);
+  color: var(--c-on-primary);
+  font-size: 10px;
+  font-weight: var(--fw-semibold);
+  line-height: 12px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.tip {
+  padding: 5px 9px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-item);
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-float);
+  color: var(--c-ink);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  line-height: 16px;
+  white-space: nowrap;
+}

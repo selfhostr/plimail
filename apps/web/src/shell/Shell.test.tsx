@@ -333,16 +333,17 @@ describe('upcoming', () => {
   });
 });
 
-describe('bottom bar', () => {
-  it('shows the profile menu and the apps, Contacts among them, with the current one marked', async () => {
+describe('rail', () => {
+  it('shows the round profile avatar and the apps, with the current one marked', async () => {
     await renderApp('/mail');
     const profile = await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ });
-    expect(profile.textContent).toContain('NNoé');
+    // The avatar alone is drawn: the name is only said (visually hidden), it is not written beside it.
+    expect(profile.querySelector('[aria-hidden="true"]')?.textContent).toBe('N');
     // Discussions shows once `chat.me` says the user is in an organisation (the mock's is).
     await waitFor(() =>
       expect(
         within(screen.getByRole('navigation', { name: 'Applications' })).getAllByRole('link'),
-      ).toHaveLength(4),
+      ).toHaveLength(3),
     );
     // The mock's unread counters add up to 8 (`unreadTotal` of chat.me), said in the icon's name.
     await screen.findByRole('link', { name: 'Discussions, 8 messages non lus' });
@@ -351,18 +352,30 @@ describe('bottom bar', () => {
       ['Courrier', 'page'],
       ['Discussions, 8 messages non lus', null],
       ['Agenda', null],
-      ['Contacts', null],
     ]);
   });
 
-  it('opens the contacts from their icon in the bar, which is then the current one', async () => {
+  it('has no Contacts icon: they open from the profile menu', async () => {
     const user = userEvent.setup();
     noChat();
     const { router } = await renderApp('/mail');
     const nav = await screen.findByRole('navigation', { name: 'Applications' });
-    await user.click(within(nav).getByRole('link', { name: 'Contacts' }));
+    expect(within(nav).queryByRole('link', { name: 'Contacts' })).toBeNull();
+    await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Contacts' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/contacts'));
-    expect(within(nav).getByRole('link', { name: 'Contacts' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('says the name of an icon in a tooltip on keyboard focus', async () => {
+    const user = userEvent.setup();
+    noChat();
+    await renderApp('/mail');
+    const nav = await screen.findByRole('navigation', { name: 'Applications' });
+    // The skip link, then the rail comes before the column: its first icon is the next stop.
+    await user.tab();
+    await user.tab();
+    expect(document.activeElement).toBe(within(nav).getByRole('link', { name: 'Courrier' }));
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Courrier');
   });
 
   it('puts the unread total of the chat on the Discussions icon as a badge', async () => {
@@ -397,7 +410,7 @@ describe('bottom bar', () => {
       // Long enough for `chat.me` to have answered.
       await new Promise((r) => setTimeout(r, 300));
       const apps = within(screen.getByRole('navigation', { name: 'Applications' })).getAllByRole('link');
-      expect(apps.map((a) => a.getAttribute('aria-label'))).toEqual(['Courrier', 'Agenda', 'Contacts']);
+      expect(apps.map((a) => a.getAttribute('aria-label'))).toEqual(['Courrier', 'Agenda']);
     } finally {
       (globalThis as { __mockNoChat?: boolean }).__mockNoChat = false;
     }
@@ -431,7 +444,7 @@ describe('bottom bar', () => {
         within(menu)
           .getAllByRole('menuitem')
           .map((i) => i.textContent),
-      ).toEqual(['Réglages', 'Se déconnecter']);
+      ).toEqual(['Contacts', 'Réglages', 'Se déconnecter']);
       unmount();
     }
     const { unmount } = await renderApp('/chat');
@@ -441,13 +454,32 @@ describe('bottom bar', () => {
     unmount();
   });
 
-  it('has the assistant last, at the right of the apps', async () => {
+  it('has the assistant under the apps, then the profile last', async () => {
     await renderApp('/mail');
     await screen.findByRole('link', { name: /^Discussions/ });
     const nav = screen.getByRole('navigation', { name: 'Applications' });
     const names = [...nav.querySelectorAll('a, button')].map((e) => e.getAttribute('aria-label'));
-    expect(names.at(-1)).toBe('Assistant');
-    expect(names.at(-2)).toBe('Contacts');
+    expect(names.at(-2)).toBe('Assistant');
+    expect(names.at(-3)).toBe('Agenda');
+    expect(nav.querySelectorAll('a, button').item(names.length - 1).textContent).toMatch(
+      /Profil et réglages/,
+    );
+  });
+
+  it('sets the theme from the profile menu, as Réglages does', async () => {
+    const user = userEvent.setup();
+    noChat();
+    await renderApp('/mail');
+    await user.click(await screen.findByRole('button', { name: /^Noé ?Profil et réglages$/ }));
+    const dark = await screen.findByRole('menuitemradio', { name: 'Sombre' });
+    expect(dark.getAttribute('aria-checked')).toBe('true');
+    await user.click(screen.getByRole('menuitemradio', { name: 'Clair' }));
+    await waitFor(async () =>
+      expect((await api.call(route('auth.getPreferences'), {})).theme).toMatch(/light/),
+    );
+    expect(document.documentElement.dataset.theme).toBe('light');
+    // The menu stays open: the three choices are the way to try them.
+    expect(screen.getByRole('menu')).toBeTruthy();
   });
 
   it('has no status block at the foot of the Discussions column', async () => {

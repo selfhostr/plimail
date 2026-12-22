@@ -1,4 +1,4 @@
-// The Discussions app's icon, apart from the rest of the chat's: the bottom bar shows it with the first screen.
+// The Discussions app's icon, apart from the rest of the chat's: the rail shows it with the first screen.
 import type { ReactNode } from 'react';
 
 export function Svg({ children, size = 18 }: { children: ReactNode; size?: number }) {

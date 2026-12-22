@@ -16,7 +16,7 @@ const GLYPHS: Record<string, string[]> = {
   'screens/mail/ReadingPane.module.css': ['16px'],
   'reactions/Reactions.module.css': ['22px'],
   // The unread count in a badge and the GIF label drawn in a button: sized to their box, not read as text.
-  'shell/BottomBar.module.css': ['10px'],
+  'shell/Rail.module.css': ['10px'],
   'screens/chat/Chat.module.css': ['10px'],
   'screens/compose/Compose.module.css': ['9px'],
   // Collapsed sidebar: the label of a button is hidden by a zero size.
@@ -32,10 +32,14 @@ const GLYPHS: Record<string, string[]> = {
 };
 
 /**
- * Paddings and gaps the calendar's week, day and list views keep off the grid: the optical nudges of dense cards,
- * chips and rows, validated on screen (a card is read at a glance, so a pixel more or less shows).
+ * Paddings and gaps kept off the grid: the optical nudges of the calendar's dense cards, chips and rows, and the
+ * rail of the navigation, validated on screen (a pixel more or less shows).
  */
 const OFF_GRID: Record<string, string[]> = {
+  // The rail, its tooltip and the profile menu opened from it, to the pixel of the validated navigation mockup.
+  'shell/Rail.module.css': ['gap: 6px', 'padding: 14px 0', 'padding: 5px 9px'],
+  'pages/ProfileMenu.module.css': ['padding: 6px', 'padding: 8px 10px 6px'],
+  'pages/ThemeSwitch.module.css': ['padding: 3px'],
   'screens/calendar/DayBars.module.css': ['gap: 5px'],
   'screens/calendar/ListView.module.css': [
     'padding: 7px var(--space-6) 7px var(--space-8)',

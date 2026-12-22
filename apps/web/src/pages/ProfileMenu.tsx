@@ -1,23 +1,31 @@
-// The profile at the foot of the left column opens a small menu: Réglages, then Se déconnecter.
-// About and What's new live in Réglages > Système.
+// The profile (the round avatar at the foot of the rail) opens a small menu to its right: the name, Contacts, Réglages,
+// Se déconnecter, then the theme switch. About and What's new live in Réglages > Système.
 
-import { IconSettings } from '@plimail/ui';
+import { IconContacts, IconSettings } from '@plimail/ui';
 import { useNavigate } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import {
   Button,
   DialogTrigger,
+  Header,
   Menu,
   MenuItem,
   MenuSection,
   MenuTrigger,
   Popover,
-  Separator,
 } from 'react-aria-components';
 import { useSignOut } from '../screens/auth/queries.ts';
 import p from '../screens/mail/Popover.module.css';
 import { IconLogout } from './icons.tsx';
+import w from './ProfileMenu.module.css';
 import { p as ps } from './strings.ts';
+import { ThemeMenuSection } from './ThemeSwitch.tsx';
+
+/**
+ * From the avatar (32 px, centred in the 56 px rail) to 8 px past the rail's edge: the menu opens over the column,
+ * not against the avatar.
+ */
+const RAIL_GAP = 20;
 
 const VISUALLY_HIDDEN = {
   position: 'absolute',
@@ -33,7 +41,6 @@ export function ProfileMenu({
   label,
   className,
   avatarClass,
-  nameClass,
   avatar,
   panel,
   panelClass,
@@ -44,7 +51,6 @@ export function ProfileMenu({
   label: string;
   className?: string | undefined;
   avatarClass?: string | undefined;
-  nameClass?: string | undefined;
   /** In place of the initial (the chat photo with its status). Decorative: the name is said by the button. */
   avatar?: ReactNode;
   /** The whole popover, in place of the plain menu: a user in an organisation has their profile in it (chat/ProfileMenuPanel.tsx). */
@@ -62,11 +68,10 @@ export function ProfileMenu({
   const go = (to: string) => void navigate({ to } as never);
   const trigger = (
     <>
-      {/* The initial and the name; the column's stylesheet cuts the name with … when it is narrow, and hides it
-          when it is very narrow. The accessible name always has it. */}
+      {/* The round avatar alone: the name is said by the button, not drawn. */}
       <Button className={className}>
         {/* The name comes from this text, not from an aria-label: the label would have to contain the visible
-            initial and name (axe label-content-name-mismatch). */}
+            initial (axe label-content-name-mismatch). */}
         <span style={VISUALLY_HIDDEN}>{name ? `${name} ${label}` : label}</span>
         {avatar ? (
           <span aria-hidden="true" className={avatarClass} data-photo="" title={name}>
@@ -77,11 +82,6 @@ export function ProfileMenu({
             {name.charAt(0).toUpperCase()}
           </span>
         )}
-        {name ? (
-          <span aria-hidden="true" className={nameClass}>
-            {name}
-          </span>
-        ) : null}
       </Button>
     </>
   );
@@ -91,7 +91,7 @@ export function ProfileMenu({
         {trigger}
         {/* The popover is itself the dialog (named by the button), so that what it holds, its dismiss buttons
             included, is inside one landmark for the screen readers. */}
-        <Popover placement="top start" className={panelClass}>
+        <Popover placement="right bottom" offset={RAIL_GAP} className={panelClass}>
           {panel(() => setOpen(false))}
         </Popover>
       </DialogTrigger>
@@ -99,26 +99,33 @@ export function ProfileMenu({
   return (
     <MenuTrigger isOpen={open} onOpenChange={setOpen}>
       {trigger}
-      <Popover placement="top start" className={p.popover}>
+      <Popover placement="right bottom" offset={RAIL_GAP} className={w.popover}>
         <Menu
           aria-label={ps.menu.label}
           className={p.menu}
           onAction={(key) => {
             if (key === 'logout') void signOut();
-            else if (key === 'settings') go(`/${key}`);
+            else if (key === 'settings' || key === 'contacts') go(`/${key}`);
           }}
         >
-          <MenuItem id="settings" className={p.item}>
-            <IconSettings />
-            {ps.menu.settings}
-          </MenuItem>
-          <Separator className={p.separator} />
+          <MenuSection aria-label={name ? undefined : ps.menu.label}>
+            {name ? <Header className={w.name}>{name}</Header> : null}
+            <MenuItem id="contacts" className={p.item}>
+              <IconContacts />
+              {ps.menu.contacts}
+            </MenuItem>
+            <MenuItem id="settings" className={p.item}>
+              <IconSettings />
+              {ps.menu.settings}
+            </MenuItem>
+          </MenuSection>
           <MenuSection aria-label={ps.menu.account}>
             <MenuItem id="logout" className={`${p.item} ${p.itemDanger}`}>
               <IconLogout />
               {ps.menu.logout}
             </MenuItem>
           </MenuSection>
+          <ThemeMenuSection />
         </Menu>
       </Popover>
     </MenuTrigger>

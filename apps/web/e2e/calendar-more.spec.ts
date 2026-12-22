@@ -105,6 +105,7 @@ test('printing the week hides the app frame', async ({ page }) => {
   await page.emulateMedia({ media: 'print' });
   await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
   await expect(page.locator('aside')).toBeHidden();
+  await expect(page.getByRole('navigation', { name: 'Applications' })).toBeHidden();
   await expect(page.getByRole('button', { name: /Dentiste/ })).toBeVisible();
   await page.pdf({ path: join(outDir, 'week-print.pdf'), landscape: true });
 });

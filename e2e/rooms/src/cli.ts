@@ -13,8 +13,9 @@ if (cmd === 'seed') {
   const org = await seedOrg(tag, ['ana', 'ben', 'cleo']);
   const [ana] = org.members;
   const name = `room ${tag}`;
-  const res = await ana?.api.post('/api/chat/rooms', { data: { name, access: 'org', memberIds: [] } });
-  const room = ((await res?.json()) as { room: { id: string } }).room;
+  if (!ana) throw new Error('no user seeded');
+  const res = await ana.api.post('/api/chat/rooms', { data: { name, access: 'org', memberIds: [] } });
+  const room = ((await res.json()) as { room: { id: string } }).room;
   console.log(
     JSON.stringify(
       {

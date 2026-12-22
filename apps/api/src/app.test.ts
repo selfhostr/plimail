@@ -47,7 +47,7 @@ describe('request chain', () => {
     expect(plain.headers.get('x-content-type-options')).toBe('nosniff');
     expect(plain.headers.get('x-frame-options')).toBe('DENY');
     expect(plain.headers.get('referrer-policy')).toBe('same-origin');
-    expect(plain.headers.get('permissions-policy')).toBe('camera=(), microphone=(), geolocation=()');
+    expect(plain.headers.get('permissions-policy')).toBe('camera=(), microphone=(self), geolocation=()');
     expect(plain.headers.get('content-security-policy')).toContain("connect-src 'self' ws://localhost:3000;");
     expect(plain.headers.get('strict-transport-security')).toBeNull();
     const tls = await app.request('/api/health', { headers: { 'X-Forwarded-Proto': 'https' } });

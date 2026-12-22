@@ -69,7 +69,7 @@ export function securityHeaders(
       ['X-Content-Type-Options', 'nosniff'],
       ['X-Frame-Options', 'DENY'],
       ['Referrer-Policy', 'same-origin'],
-      ['Permissions-Policy', 'camera=(), microphone=(), geolocation=()'],
+      ['Permissions-Policy', 'camera=(), microphone=(self), geolocation=()'],
       ['Content-Security-Policy', contentSecurityPolicy(secure, socket)],
     ];
     // Only behind a proxy that says HTTPS: over plain HTTP it would lock a LAN install out.

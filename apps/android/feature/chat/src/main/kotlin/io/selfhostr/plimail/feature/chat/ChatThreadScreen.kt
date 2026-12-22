@@ -99,6 +99,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
 import io.selfhostr.plimail.core.designsystem.MenuAction
 import io.selfhostr.plimail.core.designsystem.ThemedMenu
@@ -134,12 +135,15 @@ internal interface ChatThreadActions : VoiceActions, RecorderActions {
 internal fun ChatThreadRoute(onBack: () -> Unit, onGroupInfo: (name: String) -> Unit, viewModel: ChatThreadViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     PollWhileStarted(ChatThreadViewModel.POLL_MS, viewModel::sync)
+    val context = LocalContext.current
     // In front, with the app in front: a push for this conversation is not shown, the thread reads it at once instead.
     LifecycleResumeEffect(viewModel) {
         ChatFocus.opened(viewModel.conversationId)
+        // On screen is read: what was notified before goes.
+        NotificationManagerCompat.from(context)
+            .cancel(ChatFocus.notificationTag(viewModel.conversationId), ChatFocus.NOTIFICATION_ID)
         onPauseOrDispose { ChatFocus.closed(viewModel.conversationId) }
     }
-    val context = LocalContext.current
     // A file downloaded for a tap: handed to the app the user picks.
     LaunchedEffect(state.toOpen) {
         val downloaded = state.toOpen ?: return@LaunchedEffect

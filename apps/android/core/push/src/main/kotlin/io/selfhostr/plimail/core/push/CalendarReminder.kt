@@ -11,7 +11,7 @@ import java.time.ZoneId
  * The pushes beyond new mail this app can show, sent in `features` of every registration (specs/api/push.md#features):
  * an install that did not declare `chat` never gets a chat push. Each registration replaces the list.
  */
-val PUSH_FEATURES: List<String> = listOf("calendar_reminder", "chat")
+val PUSH_FEATURES: List<String> = listOf("calendar_reminder", "chat", "chat_read")
 
 /** The decrypted push of a reminder (specs/api/push.md#calendar-reminder). */
 @Serializable

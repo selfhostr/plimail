@@ -56,6 +56,7 @@ class PlimailMessagingService : FirebaseMessagingService() {
             if (ChatFocus.swallow(it.conversationId)) return
             return chatNotifier.show(it, registrar.preview())
         }
+        ChatReadPayload.parse(plain)?.let { return chatNotifier.read(it) }
         NewMailPayload.parse(plain)?.let {
             notifier.show(it, registrar.preview())
             return

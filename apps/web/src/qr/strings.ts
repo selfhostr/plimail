@@ -62,7 +62,7 @@ export const qr = defineStrings('qr.strings.qr', {
     genericDenied: 'Le téléphone n’a pas été connecté.',
   },
   login: {
-    link: 'Se connecter avec le téléphone',
+    link: 'Connexion par téléphone',
     title: 'Se connecter avec le téléphone',
     hint: 'Scannez ce code avec l’application Plimail, déjà connectée sur votre téléphone.',
     qrLabel: 'Code QR de connexion',

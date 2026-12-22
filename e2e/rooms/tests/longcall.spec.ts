@@ -93,9 +93,9 @@ test(`long call: ${MINUTES} min with three people, then the network of one is cu
     const before = await Promise.all(ps.map(audio));
     await sleep(4000);
     const after = await Promise.all(ps.map(audio));
-    ps.forEach((p, i) =>
-      expect(after[i] ?? 0, `${p.m.username} hears audio (${what})`).toBeGreaterThan((before[i] ?? 0) + 2000),
-    );
+    ps.forEach((p, i) => {
+      expect(after[i] ?? 0, `${p.m.username} hears audio (${what})`).toBeGreaterThan((before[i] ?? 0) + 2000);
+    });
   };
 
   try {

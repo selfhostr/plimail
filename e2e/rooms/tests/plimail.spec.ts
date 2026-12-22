@@ -723,7 +723,8 @@ test('12. a full reconnect keeps the microphone state: open, muted, deafened, as
       await inRoom(room, 2);
       if (state === 'muted') await pa.btn('Mute microphone').click();
       if (state === 'deafened') await pa.btn('Deafen').click();
-      const label = state === 'open' ? 'Mute microphone' : state === 'muted' ? 'Unmute microphone' : 'Undeafen';
+      const label =
+        state === 'open' ? 'Mute microphone' : state === 'muted' ? 'Unmute microphone' : 'Undeafen';
       await expect(pa.btn(label).first()).toBeVisible();
       const before = await sees();
       if (state === 'open') expect(before, 'ben hears ana before').toBeGreaterThan(0.001);
@@ -740,14 +741,19 @@ test('12. a full reconnect keeps the microphone state: open, muted, deafened, as
         description: `${state}: ana's microphone tracks in LiveKit after: ${JSON.stringify(mic?.map((t) => ({ muted: t.muted })))}`,
       });
       if (state === 'open') {
-        expect(mic?.some((t) => !t.muted), 'ana has an open microphone track').toBe(true);
+        expect(
+          mic?.some((t) => !t.muted),
+          'ana has an open microphone track',
+        ).toBe(true);
         expect(await sees(), 'ben hears ana after the reconnect').toBeGreaterThan(0.001);
       } else {
         expect(mic?.filter((t) => !t.muted) ?? [], `no open microphone (${state})`).toHaveLength(0);
         expect(await sees(), `ben hears nothing from ana (${state}) after`).toBeLessThan(0.0001);
       }
       if (state === 'deafened') {
-        const vol = await pa.page.evaluate(() => [...document.querySelectorAll('audio')].map((a) => a.volume));
+        const vol = await pa.page.evaluate(() =>
+          [...document.querySelectorAll('audio')].map((a) => a.volume),
+        );
         expect(
           vol.every((v) => v === 0),
           `ana's playback stays at zero after the reconnect: ${vol}`,

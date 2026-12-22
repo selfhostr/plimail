@@ -2,7 +2,7 @@
 // unread counters, then the direct messages with a presence dot. Any member creates teams from here.
 import { Button, cx, IconButton, IconCompose, IconPlus, NavItem } from '@plimail/ui';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Avatar } from './Avatar.tsx';
 import {
   type ChatConversation,
@@ -12,11 +12,16 @@ import {
   useMembers,
   useOpenDirect,
 } from './api.ts';
+import b from './Bots.module.css';
+import { useBots } from './botsApi.ts';
 import s from './Chat.module.css';
 import { DirectDialog, TeamDialog } from './Dialogs.tsx';
-import { IconHash } from './icons.tsx';
+import { IconBot, IconHash } from './icons.tsx';
+import { tb } from './moreStrings.ts';
 import { RoomsNav } from './RoomsNav.tsx';
 import { tc } from './strings.ts';
+
+const BotAdmin = lazy(() => import('./BotAdmin.tsx').then((m) => ({ default: m.BotAdmin })));
 
 const nameOf = (m: Pick<ChatMember, 'displayName' | 'username'>) => m.displayName ?? m.username;
 
@@ -46,6 +51,9 @@ export function ChatNav() {
   const [query, setQuery] = useState('');
   const [newTeam, setNewTeam] = useState(false);
   const [newDirect, setNewDirect] = useState(false);
+  const [manageBots, setManageBots] = useState(false);
+  // An older server has no bots: the query fails once and the nav shows nothing of them.
+  const botsKnown = useBots(!!me?.org).isSuccess;
   if (!me?.org) return null;
 
   const q = query.trim().toLowerCase();
@@ -97,23 +105,42 @@ export function ChatNav() {
             onPress={() => setNewTeam(true)}
           />
         </div>
-        {teams.map((c) => (
-          <NavItem
-            key={c.id}
-            href={`/chat?c=${c.id}`}
-            icon={<IconHash />}
-            isActive={search.c === c.id}
-            count={c.unread}
-            countLabel={(n) => (c.mentioned ? `${tc.unread(n)}, ${tc.mentioned}` : tc.unread(n))}
-            className={cx(
-              c.unread > 0 && s.unreadItem,
-              c.mentioned && s.mentionItem,
-              c.lastMessage && s.withPreview,
-            )}
-          >
-            <RowText c={c} selfId={me.userId} />
-          </NavItem>
-        ))}
+        {[...teams.filter((c) => !c.bots), ...teams.filter((c) => c.bots)].map((c) =>
+          c.bots ? (
+            // The bot channel: its own icon, a quieter look, no counter and no preview. Messages of its bots stay
+            // out of the unread counts (specs/api/chat-bots.md#the-bot-channel).
+            <NavItem
+              key={c.id}
+              href={`/chat?c=${c.id}`}
+              icon={<IconBot />}
+              isActive={search.c === c.id}
+              className={b.navItem}
+            >
+              {c.name}
+            </NavItem>
+          ) : (
+            <NavItem
+              key={c.id}
+              href={`/chat?c=${c.id}`}
+              icon={<IconHash />}
+              isActive={search.c === c.id}
+              count={c.unread}
+              countLabel={(n) => (c.mentioned ? `${tc.unread(n)}, ${tc.mentioned}` : tc.unread(n))}
+              className={cx(
+                c.unread > 0 && s.unreadItem,
+                c.mentioned && s.mentionItem,
+                c.lastMessage && s.withPreview,
+              )}
+            >
+              <RowText c={c} selfId={me.userId} />
+            </NavItem>
+          ),
+        )}
+        {botsKnown && me.role === 'admin' && (
+          <button type="button" className={cx(s.linkButton, b.navManage)} onClick={() => setManageBots(true)}>
+            {tb.manage}
+          </button>
+        )}
         {teams.length === 0 && <p className={s.navEmpty}>{q ? tc.noMatch : tc.noTeams}</p>}
         <RoomsNav members={members} selfId={me.userId} enabled={me.features.rooms === true} />
         <div className={s.sectionHead}>
@@ -147,6 +174,11 @@ export function ChatNav() {
           </div>
         )}
       </nav>
+      {manageBots && (
+        <Suspense fallback={null}>
+          <BotAdmin onClose={() => setManageBots(false)} />
+        </Suspense>
+      )}
       {newTeam && (
         <TeamDialog
           members={members}

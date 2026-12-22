@@ -240,6 +240,11 @@ const effects: { [T in WsServerEventType]: (event: Event<T>, own: boolean) => Ef
     }
     // Voice rooms: who is in a room, or a room itself, changed. Nothing else of the chat moves.
     if (e.kind === 'rooms') return { invalidate: [{ queryKey: ['chat.rooms'] }] };
+    // The bots or their commands changed: the list is read again, and the conversations (the bot channel may have
+    // appeared or gone). A bot's messages are ordinary `message` and `edit` events.
+    if (e.kind === 'bots') {
+      return { invalidate: [{ queryKey: ['chat.bots'] }, { queryKey: ['chat.conversations'] }] };
+    }
     if (e.kind === 'profile') {
       return {
         invalidate: [

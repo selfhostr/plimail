@@ -1,6 +1,6 @@
 // The composer at the bottom of a conversation: Enter sends, Shift+Enter goes to a new line, `@` offers the
 // members of the conversation and writes `@username`, which the server reads as a mention.
-import { CHAT_TEXT_MAX, type ChatAttachment, type ChatMember } from '@plimail/contract';
+import { CHAT_TEXT_MAX, type ChatAttachment, type ChatBot, type ChatMember } from '@plimail/contract';
 import { Button, cx, IconClose } from '@plimail/ui';
 import {
   type ClipboardEvent,
@@ -17,17 +17,38 @@ import { ta } from '../ai/strings.ts';
 import { formatSize } from '../compose/draft.ts';
 import { Avatar } from './Avatar.tsx';
 import { UploadFailure, uploadAttachment, useChatFeatures, useDeleteAttachment, useSend } from './api.ts';
+import b from './Bots.module.css';
+import { applyCompletion, type CommandChoice, completions, knownCommand } from './botCommands.ts';
 import s from './Chat.module.css';
 import { EmojiButton } from './EmojiPicker.tsx';
 import { GifButton } from './GifPicker.tsx';
 import { IconFile, IconMic, IconPaperclip, IconSend, IconSparkle } from './icons.tsx';
 import { filesOf, fitsLimit, insertAt, insertMention, mentionAt } from './model.ts';
+import { tb } from './moreStrings.ts';
 import { tc } from './strings.ts';
 import { VoiceRecorder } from './VoiceRecorder.tsx';
 import { canRecord } from './voice.ts';
 
 /** Drafts kept per conversation while the page lives: a switch to another one and back keeps what was typed. */
 const drafts = new Map<string, string>();
+/** Drafts put there by another conversation (a command carried to the bot channel): focused when it opens. */
+const carried = new Set<string>();
+
+/** Writes a draft into a conversation that is not open: its composer shows it, focused, when it opens. */
+export function carryDraft(conversationId: string, text: string) {
+  drafts.set(conversationId, text);
+  carried.add(conversationId);
+}
+
+/** The bots, for the composer: the commands to complete in the bot channel, the notice anywhere else. */
+export type ComposerBots = {
+  list: readonly ChatBot[];
+  /** This conversation is the bot channel. */
+  here: boolean;
+  /** The bot channel the user belongs to; null: none. */
+  channel: { id: string; name: string } | null;
+  goToChannel: (id: string) => void;
+};
 
 /** A file on its way: uploading, ready to join the message, or failed (the row says why). */
 type Pending = {
@@ -51,6 +72,7 @@ export function Composer(props: {
   reply?: { key: number; text: string } | undefined;
   /** An answer to this post (a posts channel): the message is sent as its reply, in Markdown. */
   parentId?: string;
+  bots?: ComposerBots | undefined;
 }) {
   const draftKey = props.parentId ? `${props.conversationId}:${props.parentId}` : props.conversationId;
   const [text, setTextState] = useState(() => drafts.get(draftKey) ?? '');
@@ -58,6 +80,9 @@ export function Composer(props: {
   const [active, setActive] = useState(0);
   const [dismissed, setDismissed] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // A known command typed outside the bot channel waits for the user's choice: the text it was.
+  const [redirect, setRedirect] = useState<string | null>(null);
+  const [cmdDismissed, setCmdDismissed] = useState<string | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const nextCaret = useRef<number | null>(null);
   const [pending, setPending] = useState<Pending[]>([]);
@@ -73,12 +98,24 @@ export function Composer(props: {
   const aiOn = !!ai && isAvailable(ai) && isConfigured(ai);
   const listId = useId();
   const hintId = useId();
+  const cmdListId = useId();
 
   const setText = (value: string) => {
     setTextState(value);
     drafts.set(draftKey, value);
     setError(null);
+    setRedirect(null);
   };
+
+  // A command carried here from another conversation: the caret goes to its end, ready for the arguments.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the composer opens
+  useEffect(() => {
+    if (!carried.delete(draftKey)) return;
+    const end = (drafts.get(draftKey) ?? '').length;
+    setCaret(end);
+    nextCaret.current = end;
+    field.current?.focus();
+  }, []);
 
   // The field grows with its text, up to a third of the screen (CSS max-height), then scrolls.
   useLayoutEffect(() => {
@@ -127,6 +164,21 @@ export function Composer(props: {
       : [];
   const open = suggestions.length > 0;
 
+  // The commands of the bots, typed in the bot channel: the first word is completed from their list.
+  const choices: CommandChoice[] =
+    !open && props.bots?.here && cmdDismissed !== text ? completions(text, caret, props.bots.list) : [];
+  const cmdOpen = choices.length > 0;
+  const typedWord = text.slice(0, caret).toLowerCase();
+  const exactCommand = choices.some((c) => c.text === typedWord);
+  const pickCommand = (choice: CommandChoice) => {
+    const next = applyCompletion(text, choice);
+    setText(next.text);
+    setCaret(next.caret);
+    nextCaret.current = next.caret;
+    setActive(0);
+    field.current?.focus();
+  };
+
   const pick = (m: ChatMember) => {
     if (!at) return;
     const next = insertMention(text, at, m.username);
@@ -142,10 +194,15 @@ export function Composer(props: {
   const uploading = pending.some((p) => p.status === 'uploading');
   const canSend = (text.trim() !== '' || ready.length > 0) && !uploading && !send.isPending;
 
-  const submit = () => {
+  const submit = (force = false) => {
     const value = text.trim();
     if (!canSend) return;
     if (value.length > CHAT_TEXT_MAX) return setError(tc.tooLong(CHAT_TEXT_MAX));
+    // A known command, anywhere but in the bot channel, is not sent before the user chose.
+    if (!force && props.bots && !props.bots.here && props.bots.channel && ready.length === 0) {
+      if (knownCommand(value, props.bots.list)) return setRedirect(value);
+    }
+    setRedirect(null);
     send.mutate(
       { text: value, attachmentIds: ready.map((a) => a.id), parentId: props.parentId },
       {
@@ -237,6 +294,29 @@ export function Composer(props: {
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (cmdOpen) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const n = choices.length;
+        setActive((i) => (i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n);
+        return;
+      }
+      // Enter on a command that is already complete sends it; Tab always completes.
+      if (
+        (e.key === 'Enter' && !e.shiftKey && !exactCommand && !e.nativeEvent.isComposing) ||
+        e.key === 'Tab'
+      ) {
+        e.preventDefault();
+        const c = choices[Math.min(active, choices.length - 1)];
+        if (c) pickCommand(c);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setCmdDismissed(text);
+        return;
+      }
+    }
     if (open) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
@@ -292,6 +372,30 @@ export function Composer(props: {
               <Avatar name={m.displayName ?? m.username} userId={m.id} plain small />
               <span>{m.displayName ?? m.username}</span>
               <span className={s.pickUser}>@{m.username}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {cmdOpen && (
+        <div id={cmdListId} role="listbox" aria-label={tb.commandList} className={b.commands}>
+          {choices.map((c, i) => (
+            <div
+              key={c.text}
+              tabIndex={-1}
+              id={`${cmdListId}-${i}`}
+              role="option"
+              aria-selected={i === active}
+              aria-label={tb.commandOption(c.text, c.command.usage ?? '', c.command.description)}
+              className={cx(b.command, i === active && b.commandActive)}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pickCommand(c);
+              }}
+            >
+              <span className={b.commandName}>{c.text}</span>
+              <span className={b.commandUsage}>{c.command.usage}</span>
+              <span className={b.commandText}>{c.command.description}</span>
+              <span className={b.commandBot}>{c.bot.name}</span>
             </div>
           ))}
         </div>
@@ -398,9 +502,13 @@ export function Composer(props: {
             placeholder={tc.composer(props.name)}
             aria-describedby={hintId}
             aria-autocomplete="list"
-            aria-controls={open ? listId : undefined}
+            aria-controls={open ? listId : cmdOpen ? cmdListId : undefined}
             aria-activedescendant={
-              open && suggestions[active] ? `${listId}-${suggestions[active].id}` : undefined
+              open && suggestions[active]
+                ? `${listId}-${suggestions[active].id}`
+                : cmdOpen
+                  ? `${cmdListId}-${Math.min(active, choices.length - 1)}`
+                  : undefined
             }
             onChange={(e) => {
               setText(e.target.value);
@@ -474,12 +582,30 @@ export function Composer(props: {
               className={s.sendButton}
               aria-label={tc.send}
               disabled={!canSend}
-              onClick={submit}
+              onClick={() => submit()}
             >
               <IconSend />
             </button>
           </div>
         </div>
+      )}
+      {redirect !== null && props.bots?.channel && (
+        <CommandNotice
+          channel={props.bots.channel.name}
+          onGo={() => {
+            const target = props.bots?.channel;
+            if (!target) return;
+            carryDraft(target.id, redirect);
+            setText('');
+            setCaret(0);
+            props.bots?.goToChannel(target.id);
+          }}
+          onHere={() => submit(true)}
+          onCancel={() => {
+            setRedirect(null);
+            field.current?.focus();
+          }}
+        />
       )}
       {error && (
         <p className={cx(s.composerHint, s.error)} role="alert">
@@ -487,5 +613,39 @@ export function Composer(props: {
         </p>
       )}
     </div>
+  );
+}
+
+/** Under the composer: a command was typed outside the bot channel. Two ways out, the first one focused. */
+function CommandNotice(props: {
+  channel: string;
+  onGo: () => void;
+  onHere: () => void;
+  onCancel: () => void;
+}) {
+  const box = useRef<HTMLFieldSetElement>(null);
+  useEffect(() => box.current?.querySelector('button')?.focus(), []);
+  return (
+    <fieldset
+      ref={box}
+      className={b.notice}
+      aria-label={tb.notice(props.channel)}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          props.onCancel();
+        }
+      }}
+    >
+      <p className={b.noticeText} role="status">
+        {tb.notice(props.channel)}
+      </p>
+      <span className={b.noticeActions}>
+        <Button variant="primary" onPress={props.onGo}>
+          {tb.goThere(props.channel)}
+        </Button>
+        <Button onPress={props.onHere}>{tb.sendHere}</Button>
+      </span>
+    </fieldset>
   );
 }

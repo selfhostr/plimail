@@ -7,7 +7,17 @@ import type { ChatCard as Card, ChatConversation, ChatMessage } from '@plimail/c
 import { CHAT_TEXT_MAX } from '@plimail/contract';
 import { Button, cx, EmptyState, IconButton, IconSettings } from '@plimail/ui';
 import { Navigate, useNavigate, useSearch } from '@tanstack/react-router';
-import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Heading } from 'react-aria-components';
 import { setActiveConversation } from '../../app/activeConversation.ts';
 import { formatDate } from '../../i18n/core.ts';
@@ -28,18 +38,26 @@ import {
   useMessages,
   useReact,
 } from './api.ts';
+import { BotAvatar } from './BotAvatar.tsx';
+import b from './Bots.module.css';
+import { useBots } from './botsApi.ts';
 import s from './Chat.module.css';
 import { ChatSearch } from './ChatSearch.tsx';
-import { Composer } from './Composer.tsx';
+import { Composer, type ComposerBots } from './Composer.tsx';
 import { ChatModal, ConfirmDialog, TeamDialog } from './Dialogs.tsx';
-import { IconEdit, IconHash, IconPeople, IconReply } from './icons.tsx';
+import { IconBot, IconEdit, IconHash, IconHelp, IconPeople, IconReply } from './icons.tsx';
 import { dayOf, groupMessages, plainText, quoteOf, splitMentions } from './model.ts';
+import { tb } from './moreStrings.ts';
 import { PostsPanel } from './Posts.tsx';
 import { PushBanner } from './PushBanner.tsx';
 import { MessageMenu, ReactionChips, ReactionPicker } from './Reactions.tsx';
 import { RoomView } from './RoomView.tsx';
 import { tc } from './strings.ts';
 import { Webhooks } from './Webhooks.tsx';
+
+const BotHelp = lazy(() => import('./BotHelp.tsx').then((m) => ({ default: m.BotHelp })));
+const BotAdmin = lazy(() => import('./BotAdmin.tsx').then((m) => ({ default: m.BotAdmin })));
+const NO_BOTS: never[] = [];
 
 export function ChatPage() {
   useLanguage();
@@ -132,12 +150,30 @@ function Conversation({
   const [missing, setMissing] = useState(false);
   const [reactError, setReactError] = useState(false);
   const [reply, setReply] = useState<{ key: number; text: string } | undefined>();
-  const [details, setDetails] = useState(true);
+  // The members column starts closed on a phone: the messages need the width.
+  const [details, setDetails] = useState(() => typeof window === 'undefined' || window.innerWidth >= 800);
   const [editing, setEditing] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [manageBots, setManageBots] = useState(false);
   const navigate = useNavigate();
+  const inBotChannel = conversation.bots === true;
+  const bots = useBots(true).data?.bots ?? NO_BOTS;
+  const botChannel = useConversations().data?.conversations.find((c) => c.bots === true);
+  const composerBots = useMemo<ComposerBots | undefined>(
+    () =>
+      bots.length > 0 || inBotChannel
+        ? {
+            list: bots,
+            here: inBotChannel,
+            channel: botChannel ? { id: botChannel.id, name: botChannel.name } : null,
+            goToChannel: (channelId) => void navigate({ to: '/chat', search: { c: channelId } }),
+          }
+        : undefined,
+    [bots, inBotChannel, botChannel, navigate],
+  );
   const messages = useMemo(() => flatten(history.data?.pages), [history.data]);
-  const days = useMemo(() => groupMessages(messages), [messages]);
+  const days = useMemo(() => groupMessages(messages, inBotChannel), [messages, inBotChannel]);
   const usernames = useMemo(() => members.map((m) => m.username), [members]);
   const self = members.find((m) => m.id === selfId)?.username;
   const scroller = useRef<HTMLDivElement>(null);
@@ -223,7 +259,9 @@ function Conversation({
         <PushBanner />
         <header className={s.head}>
           <span className={s.headIcon}>
-            {conversation.kind === 'team' ? (
+            {inBotChannel ? (
+              <IconBot />
+            ) : conversation.kind === 'team' ? (
               <IconHash />
             ) : (
               <Avatar
@@ -235,7 +273,8 @@ function Conversation({
             )}
           </span>
           <h1 className={s.headTitle}>{conversation.name}</h1>
-          {conversation.kind === 'team' && members.length > 0 && (
+          {inBotChannel && <span className={s.headSub}>{tb.channelSub}</span>}
+          {conversation.kind === 'team' && !inBotChannel && members.length > 0 && (
             <span className={s.headSub}>{tc.membersCount(members.length)}</span>
           )}
           {conversation.kind === 'direct' && conversation.peer && (
@@ -243,6 +282,14 @@ function Conversation({
           )}
           <span className={s.headTools}>
             <ChatSearch />
+            {inBotChannel && (
+              <IconButton
+                icon={<IconHelp />}
+                aria-label={tb.help}
+                aria-haspopup="dialog"
+                onPress={() => setHelpOpen(true)}
+              />
+            )}
             {conversation.kind === 'team' && (
               <IconButton
                 icon={<IconSettings />}
@@ -307,12 +354,20 @@ function Conversation({
                   <p className={s.note}>{tc.start}</p>
                 ) : (
                   <div className={s.emptyConversation}>
-                    <Avatar name={conversation.name} userId={conversation.peer?.id} plain />
-                    <h2 className={s.emptyTitle}>{tc.emptyConversationTitle}</h2>
+                    {inBotChannel ? (
+                      <BotAvatar />
+                    ) : (
+                      <Avatar name={conversation.name} userId={conversation.peer?.id} plain />
+                    )}
+                    <h2 className={s.emptyTitle}>
+                      {inBotChannel ? tb.emptyTitle : tc.emptyConversationTitle}
+                    </h2>
                     <p className={s.emptyText}>
-                      {conversation.kind === 'team'
-                        ? tc.emptyTeam(conversation.name)
-                        : tc.emptyDirect(conversation.name)}
+                      {inBotChannel
+                        ? tb.emptyText
+                        : conversation.kind === 'team'
+                          ? tc.emptyTeam(conversation.name)
+                          : tc.emptyDirect(conversation.name)}
                     </p>
                   </div>
                 ))
@@ -329,11 +384,20 @@ function Conversation({
                         className={s.group}
                         aria-label={`${g.authorName}, ${timeOf(g.messages[0]?.createdAt ?? '')}`}
                       >
-                        <Avatar name={g.authorName} userId={g.messages[0]?.authorId ?? undefined} />
+                        {g.bot ? (
+                          <BotAvatar />
+                        ) : (
+                          <Avatar name={g.authorName} userId={g.messages[0]?.authorId ?? undefined} />
+                        )}
                         <div className={s.groupBody}>
                           <div className={s.groupHead}>
-                            <AuthorName name={g.authorName} userId={g.messages[0]?.authorId ?? undefined} />
+                            {g.bot ? (
+                              <span className={s.author}>{g.authorName}</span>
+                            ) : (
+                              <AuthorName name={g.authorName} userId={g.messages[0]?.authorId ?? undefined} />
+                            )}
                             {g.webhook && <span className={s.hookBadge}>{tc.webhookBadge}</span>}
+                            {g.bot && <span className={b.badge}>{tb.badge}</span>}
                             <time className={s.time} dateTime={g.messages[0]?.createdAt}>
                               {timeOf(g.messages[0]?.createdAt ?? '')}
                             </time>
@@ -346,6 +410,7 @@ function Conversation({
                               self={self}
                               selfId={selfId}
                               conversationId={id}
+                              bot={g.bot}
                               showTime={i > 0}
                               flash={flash === m.seq}
                               editing={editingId === m.id}
@@ -388,6 +453,7 @@ function Conversation({
               name={title}
               members={members.filter((m) => m.id !== selfId)}
               reply={reply}
+              bots={composerBots}
               onSent={() => {
                 stick.current = true;
                 setHeld(undefined);
@@ -416,6 +482,24 @@ function Conversation({
             ))}
           </ul>
         </aside>
+      )}
+      {helpOpen && (
+        <Suspense fallback={null}>
+          <BotHelp
+            bots={bots}
+            isAdmin={isAdmin}
+            onClose={() => setHelpOpen(false)}
+            onManage={() => {
+              setHelpOpen(false);
+              setManageBots(true);
+            }}
+          />
+        </Suspense>
+      )}
+      {manageBots && (
+        <Suspense fallback={null}>
+          <BotAdmin onClose={() => setManageBots(false)} />
+        </Suspense>
       )}
       {settings && (
         <ChatModal onClose={() => setSettings(false)} wide>
@@ -468,6 +552,7 @@ function MessageView({
   self,
   selfId,
   conversationId,
+  bot,
   showTime,
   flash,
   editing,
@@ -482,6 +567,8 @@ function MessageView({
   self: string | undefined;
   selfId: string;
   conversationId: string;
+  /** Written by a bot: edited in place, never marked as edited, no tools of an author. */
+  bot: boolean;
   /** The follow-up messages of a group carry their time in the gutter, visible on hover. */
   showTime: boolean;
   /** Brought into view by a search result: marked for a moment. */
@@ -516,16 +603,22 @@ function MessageView({
         message.gifs.map((g) => g.url),
       );
   const parts = message.webhook ? [{ text: message.text }] : splitMentions(shown, usernames, self);
-  const editedMark = message.editedAt ? (
-    <span
-      className={s.edited}
-      title={tc.editedTitle(
-        formatDate(message.editedAt, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }),
-      )}
-    >
-      {tc.edited}
-    </span>
-  ) : null;
+  const editedMark =
+    message.editedAt && !bot ? (
+      <span
+        className={s.edited}
+        title={tc.editedTitle(
+          formatDate(message.editedAt, {
+            day: 'numeric',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+        )}
+      >
+        {tc.edited}
+      </span>
+    ) : null;
   const text =
     shown === '' ? (
       editedMark && <p className={s.text}>{editedMark}</p>

@@ -8,6 +8,7 @@ import {
   initials,
   insertAt,
   insertMention,
+  isBotMessage,
   mentionAt,
   plainText,
   quoteOf,
@@ -32,6 +33,33 @@ const msg = (id: string, at: string, author: string, extra: Partial<ChatMessage>
   reactions: [],
   gifs: [],
   ...extra,
+});
+
+describe('bot messages', () => {
+  const bot = (id: string, at: string, extra: Partial<ChatMessage> = {}) =>
+    msg(id, at, 'djsnake', { authorId: null, botId: 'b1', ...extra });
+
+  it('knows a bot message by its botId, or by having no author in the bot channel only', () => {
+    expect(isBotMessage(bot('1', '2026-12-16T09:00:00+01:00'))).toBe(true);
+    const gone = msg('2', '2026-12-16T09:00:00+01:00', 'old', { authorId: null, botId: null });
+    expect(isBotMessage(gone)).toBe(false);
+    expect(isBotMessage(gone, true)).toBe(true);
+    expect(
+      isBotMessage(msg('3', '2026-12-16T09:00:00+01:00', 'hook', { authorId: null, webhook: true }), true),
+    ).toBe(false);
+  });
+
+  it('groups a bot apart from a person of the same name', () => {
+    const days = groupMessages([
+      bot('1', '2026-12-16T09:00:00+01:00'),
+      bot('2', '2026-12-16T09:01:00+01:00'),
+      msg('3', '2026-12-16T09:02:00+01:00', 'djsnake'),
+    ]);
+    expect(days[0]?.groups.map((g) => [g.bot, g.messages.length])).toEqual([
+      [true, 2],
+      [false, 1],
+    ]);
+  });
 });
 
 describe('groupMessages', () => {

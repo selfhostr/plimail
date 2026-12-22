@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { getActiveCall, joinCall } from '../../rooms/callStore.ts';
 import { Avatar } from './Avatar.tsx';
 import { type ChatMember, type ChatRoom, useRooms } from './api.ts';
+import { BotAvatar } from './BotAvatar.tsx';
 import s from './Chat.module.css';
 import { IconEdit, IconLock, IconMicOff, IconRoom, IconScreen } from './icons.tsx';
 import { RoomDialog } from './RoomDialog.tsx';
@@ -66,7 +67,9 @@ export function RoomsNav({
                     </span>
                   )}
                   {room.canJoin && room.limit !== null && (
-                    <span className={s.roomMeta}>{r.count(room.participants.length, room.limit)}</span>
+                    <span className={s.roomMeta}>
+                      {r.count(room.participants.filter((p) => p.kind !== 'bot').length, room.limit)}
+                    </span>
                   )}
                 </span>
               </NavItem>
@@ -84,9 +87,13 @@ export function RoomsNav({
               <ul className={s.roomPeople} aria-label={r.inRoom(room.participants.length)}>
                 {room.participants.map((p) => (
                   <li key={p.identity} className={s.roomPerson}>
-                    <Avatar name={p.name} userId={p.userId ?? undefined} small plain />
+                    {p.kind === 'bot' ? (
+                      <BotAvatar small />
+                    ) : (
+                      <Avatar name={p.name} userId={p.userId ?? undefined} small plain />
+                    )}
                     <span className={s.roomPersonName}>{p.name}</span>
-                    {p.muted && (
+                    {p.muted && p.kind !== 'bot' && (
                       <span className={s.roomFlag} role="img" aria-label={r.muted} title={r.muted}>
                         <IconMicOff size={14} />
                       </span>

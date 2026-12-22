@@ -10,6 +10,8 @@ export type MessageGroup = {
   authorKey: string;
   authorName: string;
   webhook: boolean;
+  /** Written by a bot. */
+  bot: boolean;
   messages: ChatMessage[];
 };
 
@@ -22,13 +24,23 @@ export function dayOf(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-function authorKeyOf(m: ChatMessage): string {
+/**
+ * A message written by a bot: it has its `botId`, or (a bot deleted since, in the bot channel) no author and no
+ * webhook. Elsewhere a message without author is a person who left, not a bot.
+ */
+export function isBotMessage(m: ChatMessage, inBotChannel = false): boolean {
+  if (m.webhook) return false;
+  return m.botId != null || (inBotChannel && m.authorId === null);
+}
+
+function authorKeyOf(m: ChatMessage, inBotChannel: boolean): string {
   if (m.webhook) return `w:${m.webhookId ?? m.authorName}`;
+  if (isBotMessage(m, inBotChannel)) return `b:${m.botId ?? m.authorName}`;
   return `u:${m.authorId ?? m.authorName}`;
 }
 
 /** The messages (oldest first) by day, then by author: a new group when the author changes or after a pause. */
-export function groupMessages(messages: readonly ChatMessage[]): DayBlock[] {
+export function groupMessages(messages: readonly ChatMessage[], inBotChannel = false): DayBlock[] {
   const days: DayBlock[] = [];
   let group: MessageGroup | null = null;
   let last: ChatMessage | null = null;
@@ -40,10 +52,17 @@ export function groupMessages(messages: readonly ChatMessage[]): DayBlock[] {
       days.push(block);
       group = null;
     }
-    const key = authorKeyOf(m);
+    const key = authorKeyOf(m, inBotChannel);
     const gap = last ? Date.parse(m.createdAt) - Date.parse(last.createdAt) : 0;
     if (!group || group.authorKey !== key || gap > GROUP_GAP_MS) {
-      group = { key: m.id, authorKey: key, authorName: m.authorName, webhook: m.webhook, messages: [] };
+      group = {
+        key: m.id,
+        authorKey: key,
+        authorName: m.authorName,
+        webhook: m.webhook,
+        bot: isBotMessage(m, inBotChannel),
+        messages: [],
+      };
       block.groups.push(group);
     }
     group.messages.push(m);

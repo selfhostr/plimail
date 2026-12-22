@@ -56,6 +56,7 @@ const keys = {
   chatMe: ['chat.me'],
   chatConversations: ['chat.conversations'],
   chatRooms: ['chat.rooms'],
+  chatBots: ['chat.bots'],
   chatMessages: ['chat.messages', { id: 'c1' }],
   dueReminders: ['calendar.dueReminders', { from: 'a', to: 'b' }],
 } as const;
@@ -281,12 +282,17 @@ const table: Row[] = [
   {
     name: 'chat conversations',
     event: { type: 'chat', kind: 'conversations' },
-    invalidates: ['chatConversations', 'chatMe', 'chatRooms', 'chatMessages'],
+    invalidates: ['chatConversations', 'chatMe', 'chatRooms', 'chatBots', 'chatMessages'],
   },
   {
     name: 'chat rooms',
     event: { type: 'chat', kind: 'rooms' },
     invalidates: ['chatRooms'],
+  },
+  {
+    name: 'chat bots',
+    event: { type: 'chat', kind: 'bots' },
+    invalidates: ['chatBots', 'chatConversations'],
   },
   {
     name: 'calendar_reminder',

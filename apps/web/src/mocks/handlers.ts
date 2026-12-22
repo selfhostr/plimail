@@ -94,7 +94,7 @@ export const mailHandlers = [
     if (!m) return notFound();
     const b = mail.body(m);
     const urls = new URL(request.url).searchParams.get('inlineImages') === 'url';
-    return HttpResponse.json({ ...b, html: withInlineUrls(b.html, urls) });
+    return HttpResponse.json({ ...b, html: b.html === null ? null : withInlineUrls(b.html, urls) });
   }),
   http.get(path('mail.getAttachmentScan'), ({ params }) => {
     if (perf.has(String(params.id))) return HttpResponse.json({ attachments: [] });

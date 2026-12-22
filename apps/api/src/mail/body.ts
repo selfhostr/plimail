@@ -7,6 +7,7 @@ import {
   blockRemoteImages,
   bodyToStore,
   checkInlineSize,
+  describeInlineImages,
   detectInlinePgp,
   dropLocalImageRefs,
   expandInlineImages,
@@ -35,6 +36,7 @@ import {
 import { sql } from 'kysely';
 import type { MailOps } from './engine.ts';
 import { type ImageSigner, sniffImageType } from './imageProxy.ts';
+import { type InlineImageSigner, type InlineImageUrl, inlineImageUrl } from './inlineImageUrls.ts';
 import { paintsItsOwnColors } from './render.ts';
 import { FOLDER_UID_VALIDITY, IS_DRAFT, refOf } from './store.ts';
 
@@ -89,6 +91,8 @@ export type BodyRow = {
   is_draft: boolean;
   /** The images `body_html` names, once read (`withBodyImages`) or just fetched. */
   inline_images?: ReadonlyMap<string, InlineImage>;
+  /** Those served by URL (`withBodyImages` with a signer): the table holds them, their bytes are not read. */
+  inline_urls?: ReadonlyMap<string, InlineImageUrl>;
 };
 
 /** The user's message (deleted rows included: a deleted row that is still the user's is served). */
@@ -130,15 +134,32 @@ export async function bodyRow(db: Database, userId: string, id: string): Promise
   return row as BodyRow | undefined;
 }
 
-/** The row with the images of its body, for `serveBody`. `missing`: how many of them are gone. */
-export async function withBodyImages(db: Database, row: BodyRow): Promise<{ row: BodyRow; missing: number }> {
+/**
+ * The row with the images of its body, for `serveBody`. `missing`: how many of them are gone. With `sign`,
+ * the raster images the table holds are served by URL and not read; any other is read, and served as without it.
+ */
+export async function withBodyImages(
+  db: Database,
+  row: BodyRow,
+  sign?: InlineImageSigner,
+): Promise<{ row: BodyRow; missing: number }> {
   const hashes = inlineHashesOf(row.body_html);
   if (hashes.length === 0) return { row, missing: 0 };
   try {
-    const wanted = hashes.filter((h) => !row.inline_images?.has(h));
+    const urls = new Map<string, InlineImageUrl>();
+    if (sign)
+      for (const [hash, { type, size }] of await describeInlineImages(db, hashes))
+        if (type) urls.set(hash, { url: inlineImageUrl(hash, sign), size });
+    // With a CSS @import, URLs for all the images or for none: the passes read such a body with its `data:` URIs in
+    // place (`serveBody`), where they would drop a URL of ours.
+    if (urls.size < hashes.length && CSS_IMPORT.test(row.body_html ?? '')) urls.clear();
+    const wanted = hashes.filter((h) => !urls.has(h) && !row.inline_images?.has(h));
     const images = new Map([...(row.inline_images ?? []), ...(await loadInlineImages(db, wanted))]);
-    checkInlineSize(row.body_html, (h) => images.get(h)?.uri.length ?? 0);
-    return { row: { ...row, inline_images: images }, missing: hashes.filter((h) => !images.has(h)).length };
+    checkInlineSize(row.body_html, (h) => (urls.get(h)?.url ?? images.get(h)?.uri ?? '').length);
+    return {
+      row: { ...row, inline_images: images, ...(sign ? { inline_urls: urls } : {}) },
+      missing: hashes.filter((h) => !urls.has(h) && !images.has(h)).length,
+    };
   } catch (err) {
     // No body we store has that much: as if its images were gone.
     if (!(err instanceof InlineImagesTooLarge)) throw err;
@@ -576,14 +597,16 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
   let hasBlocked = false;
   let pixels = 0;
   let links = 0;
-  const whole = (stored: string) =>
-    expandInlineImages(stored, row.inline_images ?? new Map(), MISSING_IMAGE).html;
+  const uris = new Map<string, { uri: string }>(row.inline_images ?? []);
+  for (const [hash, { url }] of row.inline_urls ?? []) uris.set(hash, { uri: url });
+  const whole = (stored: string) => expandInlineImages(stored, uris, MISSING_IMAGE).html;
   // The passes run on the body without its images, put back at the end: they read a reference as they read a
   // `data:` URI, and megabytes of base64 are not scanned a dozen times. One exception: CSS_IMPORT. Never both: a
   // reference the sender wrote is text once it is freed, and a second time it would name an image after the passes.
+  // Not with URLs, which hold no `;` and which the passes would drop as local ones.
   const settled = withoutCidMarker(row.body_html);
   const compact = isCompactBody(settled);
-  const late = compact && !CSS_IMPORT.test(settled);
+  const late = compact && (!!row.inline_urls?.size || !CSS_IMPORT.test(settled));
   const stored = late ? settled.slice(INLINE_MARKER.length) : compact ? whole(settled) : settled;
   if (stored) {
     // Local references go first (a body stored before the sanitizer dropped them), then remote images

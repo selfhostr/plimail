@@ -22,7 +22,8 @@
 import { createHash } from 'node:crypto';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
-import { imageSize } from '../images/imageSize.ts';
+import { shownSize } from '../images/shownSize.ts';
+import { sniffImageType } from '../images/sniffImageType.ts';
 import { sealStyleText } from '../sanitize/css.ts';
 import { unescapedCss } from '../sanitize/localUrls.ts';
 import { mapSrcset } from '../sanitize/remoteImages.ts';
@@ -300,7 +301,7 @@ export async function saveInlineImages(db: Database, images: readonly InlineImag
 async function upsertImages(db: Database, images: readonly InlineImage[]): Promise<void> {
   const values = images.map((i) => {
     const content = bytesOf(i.uri);
-    const size = imageSize(content, i.type, MAX_SIDE);
+    const size = shownSize(content, MAX_SIDE);
     return sql`(${Buffer.from(i.hash, 'hex')}::bytea, ${i.type}, ${content}::bytea,
       ${size?.width ?? null}::int, ${size?.height ?? null}::int)`;
   });
@@ -341,6 +342,34 @@ export async function loadInlineImages(
     for (const r of rows) images.set(r.hash, imageOf(r.hash, r.type, r.uri));
   }
   return images;
+}
+
+/** What a page needs to know of an image it loads apart. */
+export interface InlineImageInfo {
+  /** By its first bytes, so what its sender declared does not count; null: not a raster image. */
+  type: string | null;
+  /** The size it is shown at, null when its header does not say. */
+  size: { width: number; height: number } | null;
+}
+
+/** The images the table holds among `hashes`, without reading them: their first bytes only. */
+export async function describeInlineImages(
+  db: Database,
+  hashes: readonly string[],
+): Promise<Map<string, InlineImageInfo>> {
+  if (hashes.length === 0) return new Map();
+  const { rows } = await sql<{ hash: string; head: Buffer; width: number | null; height: number | null }>`
+    SELECT encode(hash, 'hex') AS hash, substring(content FROM 1 FOR 16) AS head, width, height
+      FROM mail_inline_images WHERE hash IN (${hashList(hashes)})`.execute(db);
+  return new Map(
+    rows.map((r) => [
+      r.hash,
+      {
+        type: sniffImageType(r.head),
+        size: r.width && r.height ? { width: r.width, height: r.height } : null,
+      },
+    ]),
+  );
 }
 
 /** A stored body with its images back in it. `missing`: references whose image is gone, or all when they are too much. */

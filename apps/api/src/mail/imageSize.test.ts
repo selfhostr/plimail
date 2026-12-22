@@ -76,11 +76,13 @@ describe('the images of stored bodies', () => {
   let t: TestDb;
   afterEach(() => t.close());
 
-  it('keeps the pixel size a header declares, beyond the limit of the icons too', async () => {
+  it('keeps the size an image shows at, beyond the limit of the icons too', async () => {
     t = await createTestDb();
     const gif = Buffer.concat([
       Buffer.from('GIF89a'),
-      Buffer.from([0x2c, 0x01, 0x40, 0x1f]),
+      Buffer.from([0x2c, 0x01, 0x40, 0x1f, 0, 0, 0]),
+      // The first frame, as large as the screen.
+      Buffer.from([0x2c, 0, 0, 0, 0, 0x2c, 0x01, 0x40, 0x1f, 0]),
       Buffer.alloc(3000),
     ]);
     const uri = (b: Buffer, type: string) => `<img src="data:${type};base64,${b.toString('base64')}">`;

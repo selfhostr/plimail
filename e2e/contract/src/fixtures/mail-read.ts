@@ -205,6 +205,12 @@ export default defineFixtures({
     },
     { name: 'no reference', params: { id: NO_ID }, query: {}, invalidInput: true, expectStatus: 400 },
   ],
+  'mail.getInlineImage': {
+    name: 'no signature',
+    params: { hash: 'a'.repeat(64) },
+    expectStatus: 404,
+    legacySkip: 'new route: the old backend puts the images in the body',
+  },
   'mail.getRawMessage': { params: id('plain') },
   'search.messages': [
     { name: 'ok', query: (ctx) => ({ q: ctx.runId }) },

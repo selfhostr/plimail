@@ -355,10 +355,17 @@ export type AttachmentScan = z.infer<typeof AttachmentScan>;
 /** One entry per attachment of the body's list, in its order. */
 export const AttachmentScanResponse = z.object({ attachments: z.array(AttachmentScan) });
 
+/**
+ * `inlineImages=url`: the images the body holds are same-origin URLs of `mail.getInlineImage` instead of
+ * `data:` URIs, so an image many mails share is downloaded and kept once.
+ */
+const InlineImagesMode = z.literal('url').optional();
+
 export const BodyQuery = z.object({
   remoteImages: z.literal('1').optional(),
   original: z.literal('1').optional(),
   prefetch: z.literal('1').optional(),
+  inlineImages: InlineImagesMode,
 });
 
 export const MessageBody = z.object({
@@ -390,10 +397,11 @@ export const MessageBody = z.object({
 });
 
 /** The body route's 503 and 504 carry one flag saying why. */
-/** Query of `mail.renderBody`: the page theme, and `remoteImages=1` as in `mail.getBody`. */
+/** Query of `mail.renderBody`: the page theme, and `remoteImages=1` and `inlineImages=url` as in `mail.getBody`. */
 export const RenderBodyQuery = z.object({
   theme: z.enum(['dark', 'light']).optional(),
   remoteImages: z.literal('1').optional(),
+  inlineImages: InlineImagesMode,
 });
 
 /** The Content-Security-Policy of `mail.renderBody`, word for word. */
@@ -446,6 +454,13 @@ export const ImageQuery = z.object({
    * iOS and Android apps) can send it back.
    */
   s: z.string().max(64).optional(),
+});
+
+/** Loose on purpose: a hash that is not one, or a missing or wrong signature, is the route's own `404`. */
+export const InlineImageParams = z.object({ hash: z.string() });
+export const InlineImageQuery = z.object({
+  /** The signature the body route wrote with the URL, for this user and this image. */
+  s: z.string().optional(),
 });
 
 // ── Search ──────────────────────────────────────────────────────────────────
@@ -752,6 +767,24 @@ export const mailReadRoutes = defineRoutes([
     },
     responseHeaders: { 200: etagHeader, 304: etagHeader },
     spec: `${SPEC}#mailgetimage`,
+  },
+  {
+    // New (no old-backend route): one image of a stored body, the same URL for all the mails that hold it.
+    id: 'mail.getInlineImage',
+    method: 'GET',
+    path: '/api/mail/inline/:hash',
+    auth: 'session',
+    params: InlineImageParams,
+    query: InlineImageQuery,
+    headers: conditionalHeaders,
+    responses: {
+      ...binary,
+      304: NoBody,
+      401: ErrorBody,
+      404: NoBody,
+    },
+    responseHeaders: { 200: etagHeader, 304: etagHeader },
+    spec: `${SPEC}#mailgetinlineimage`,
   },
   {
     id: 'mail.getRawMessage',

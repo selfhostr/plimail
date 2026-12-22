@@ -1,5 +1,7 @@
 // The conversion of the stored bodies (src/mail/inlineImagesBackfill.ts) on a real PostgreSQL: the hooks run other
 // queries while a row's transaction is open, which a single-connection PGlite cannot do.
+
+import { createDb } from '@plimail/core';
 import {
   compactHtml,
   expandInlineImages,
@@ -19,7 +21,6 @@ import {
   startInlineImagesBackfill,
 } from '../src/mail/inlineImagesBackfill.ts';
 import { removeUnusedInlineImages } from '../src/mail/inlineImagesCleanup.ts';
-import { createDb } from '@plimail/core';
 import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
 import { addMessage, bodyOf, bodyWith, dataUri, seedAccount, silentLog } from './inlineImages.fixtures.ts';
 
@@ -374,7 +375,13 @@ describe.skipIf(!testDatabaseUrl())('inline images backfill (postgres)', () => {
       });
       const res = await job.done;
       expect(res.state).toBe('done');
-      expect((await t.pool.query("SELECT count(*)::int AS n FROM messages WHERE body_html NOT LIKE '<!--plimail-inline:1-->%'")).rows[0].n).toBe(0);
+      expect(
+        (
+          await t.pool.query(
+            "SELECT count(*)::int AS n FROM messages WHERE body_html NOT LIKE '<!--plimail-inline:1-->%'",
+          )
+        ).rows[0].n,
+      ).toBe(0);
       await pool.end();
     });
 

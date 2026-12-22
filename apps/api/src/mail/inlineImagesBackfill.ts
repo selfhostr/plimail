@@ -264,7 +264,11 @@ export async function runInlineImagesBackfill(
             skipped.add(marker.trying);
             stats.skippedAfterCrash++;
             log.warn({ id: marker.trying }, 'inline images: a body the last runs died on is skipped');
-          } else log.warn({ id: marker.trying, tries: attempts[marker.trying] }, 'inline images: a run died on this body, it is tried again');
+          } else
+            log.warn(
+              { id: marker.trying, tries: attempts[marker.trying] },
+              'inline images: a run died on this body, it is tried again',
+            );
         }
         const save = (trying: string | null) =>
           writeMarker(conn, {

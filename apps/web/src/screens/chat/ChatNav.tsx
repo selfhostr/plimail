@@ -15,6 +15,7 @@ import {
 import s from './Chat.module.css';
 import { DirectDialog, TeamDialog } from './Dialogs.tsx';
 import { IconHash } from './icons.tsx';
+import { RoomsNav } from './RoomsNav.tsx';
 import { tc } from './strings.ts';
 
 const nameOf = (m: Pick<ChatMember, 'displayName' | 'username'>) => m.displayName ?? m.username;
@@ -114,6 +115,7 @@ export function ChatNav() {
           </NavItem>
         ))}
         {teams.length === 0 && <p className={s.navEmpty}>{q ? tc.noMatch : tc.noTeams}</p>}
+        <RoomsNav members={members} selfId={me.userId} enabled={me.features.rooms === true} />
         <div className={s.sectionHead}>
           <h3 className={s.sectionTitle}>{tc.directs}</h3>
         </div>

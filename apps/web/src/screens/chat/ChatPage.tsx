@@ -37,13 +37,14 @@ import { dayOf, groupMessages, plainText, quoteOf, splitMentions } from './model
 import { PostsPanel } from './Posts.tsx';
 import { PushBanner } from './PushBanner.tsx';
 import { MessageMenu, ReactionChips, ReactionPicker } from './Reactions.tsx';
+import { RoomView } from './RoomView.tsx';
 import { tc } from './strings.ts';
 import { Webhooks } from './Webhooks.tsx';
 
 export function ChatPage() {
   useLanguage();
   const me = useChatMe();
-  const search = useSearch({ strict: false }) as { c?: string; m?: string };
+  const search = useSearch({ strict: false }) as { c?: string; m?: string; room?: string };
   const conversations = useConversations(!!me.data?.org);
   const navigate = useNavigate();
   const list = conversations.data?.conversations;
@@ -54,12 +55,14 @@ export function ChatPage() {
   // Not while the list is read again: a conversation just created or opened is not in the old one yet.
   const settled = !conversations.isFetching;
   useEffect(() => {
-    if (settled && list && !current && first)
+    if (settled && list && !current && first && !search.room)
       void navigate({ to: '/chat', search: { c: first.id }, replace: true });
-  }, [settled, list, current, first, navigate]);
+  }, [settled, list, current, first, navigate, search.room]);
 
   if (me.isPending) return <div className={s.page} />;
   if (!me.data?.org) return <Navigate to="/mail" replace />;
+  if (search.room && me.data.features.rooms)
+    return <RoomView key={search.room} roomId={search.room} selfId={me.data.userId} />;
   if (!current) {
     return (
       <div className={s.page}>

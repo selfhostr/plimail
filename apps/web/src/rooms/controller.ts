@@ -1,0 +1,313 @@
+// The call: one room at a time, above the router so that mail, calendar and the rest keep working. A small state
+// machine (idle, joining, connected, reconnecting, failed) over a `RoomEngine` that carries the media. Loaded
+// when someone joins a room; livekit-client itself only when the engine is created.
+import { ApiError, NetworkError, route } from '@plimail/client';
+import { create } from 'zustand';
+import { api } from '../app/api.ts';
+import { setActiveCall } from './callStore.ts';
+import { cue } from './cues.ts';
+import { loadPrefs, type RoomPrefs, savePrefs } from './prefs.ts';
+import type { CallNotice, CallProblem, EngineEvent, RoomEngine, RoomPerson, RoomShare } from './types.ts';
+
+export type Phase = 'idle' | 'joining' | 'connected' | 'reconnecting' | 'failed';
+export type Device = { id: string; label: string };
+
+export type CallState = {
+  phase: Phase;
+  roomId: string | null;
+  roomName: string;
+  problem: CallProblem | null;
+  notice: CallNotice | null;
+  people: RoomPerson[];
+  shares: RoomShare[];
+  playbackBlocked: boolean;
+  /** Everyone silenced locally; the microphone is closed too, as in a voice channel. */
+  deafened: boolean;
+  /** The user's own microphone is closed (or was never opened: listening only). */
+  micMuted: boolean;
+  prefs: RoomPrefs;
+  mics: Device[];
+  outputs: Device[];
+  /** Said to screen readers: who came or left. */
+  announcement: string;
+};
+
+const initial = (): CallState => ({
+  phase: 'idle',
+  roomId: null,
+  roomName: '',
+  problem: null,
+  notice: null,
+  people: [],
+  shares: [],
+  playbackBlocked: false,
+  deafened: false,
+  micMuted: false,
+  prefs: loadPrefs(),
+  mics: [],
+  outputs: [],
+  announcement: '',
+});
+
+export const useCall = create<CallState>(() => initial());
+const set = useCall.setState;
+const get = useCall.getState;
+
+let factory: () => Promise<RoomEngine> = async () => {
+  if (import.meta.env.MODE === 'mock') return (await import('./fakeEngine.ts')).createFakeEngine();
+  return (await import('./livekitEngine.ts')).createLivekitEngine();
+};
+
+/** Tests give a fake engine. */
+export function setEngineFactory(f: () => Promise<RoomEngine>) {
+  factory = f;
+}
+
+let engine: RoomEngine | null = null;
+let unsubscribe: (() => void) | null = null;
+/** Each join takes a number: an answer that arrives after the user left or joined another room is dropped. */
+let attempt = 0;
+let heard = new Set<string>();
+let first = true;
+let hooked = false;
+let mutedBeforeDeafen = false;
+
+export function problemOf(err: unknown): CallProblem {
+  if (err instanceof ApiError) {
+    switch (err.code) {
+      case 'chat_room_full':
+        return 'full';
+      case 'chat_room_forbidden':
+        return 'forbidden';
+      case 'chat_not_found':
+        return 'gone';
+      case 'chat_rooms_unreachable':
+        return 'unreachable';
+      case 'chat_rooms_unavailable':
+        return 'unavailable';
+      default:
+        return err.status >= 500 ? 'unreachable' : 'failed';
+    }
+  }
+  if (err instanceof NetworkError) return 'unreachable';
+  return 'failed';
+}
+
+function release() {
+  attempt++;
+  unsubscribe?.();
+  unsubscribe = null;
+  engine?.disconnect();
+  engine = null;
+}
+
+function onEvent(e: EngineEvent) {
+  if (e.type === 'state') return set({ phase: e.state });
+  if (e.type === 'notice') {
+    if (e.notice === 'micDenied' || e.notice === 'noMic' || e.notice === 'micFailed') set({ micMuted: true });
+    return set({ notice: e.notice });
+  }
+  if (e.type === 'closed') {
+    release();
+    cue.leave();
+    return set({ phase: 'failed', problem: e.reason, people: [], shares: [] });
+  }
+  const { people, shares, playbackBlocked } = e.snapshot;
+  const now = new Set(people.map((p) => p.identity));
+  let announcement = get().announcement;
+  if (!first) {
+    const names = new Map(people.map((p) => [p.identity, p.name]));
+    for (const id of now) {
+      if (heard.has(id)) continue;
+      cue.join();
+      announcement = tr().joined(names.get(id) ?? '');
+    }
+    for (const id of heard) {
+      if (now.has(id)) continue;
+      cue.leave();
+      announcement = tr().left(lastNames.get(id) ?? '');
+    }
+  }
+  first = false;
+  heard = now;
+  for (const p of people) lastNames.set(p.identity, p.name);
+  const mine = people.find((p) => p.local);
+  set({
+    people,
+    shares,
+    playbackBlocked,
+    announcement,
+    ...(mine && !get().deafened ? { micMuted: mine.muted } : {}),
+  });
+}
+
+const lastNames = new Map<string, string>();
+// Texts for the announcements: filled by the first component that renders (strings.ts is not imported here, so the
+// controller stays free of the i18n tables).
+type Announcer = { joined: (name: string) => string; left: (name: string) => string };
+let announcer: Announcer = { joined: (n) => n, left: (n) => n };
+const tr = () => announcer;
+export function setAnnouncer(a: Announcer) {
+  announcer = a;
+}
+
+function hookPage() {
+  if (hooked || typeof window === 'undefined') return;
+  hooked = true;
+  // Closing the page leaves the room at once instead of waiting for the server to notice.
+  window.addEventListener('pagehide', () => engine?.disconnect());
+  navigator.mediaDevices?.addEventListener?.('devicechange', () => void refreshDevices());
+}
+
+export async function refreshDevices() {
+  try {
+    const all = (await navigator.mediaDevices?.enumerateDevices?.()) ?? [];
+    const pick = (kind: MediaDeviceKind) =>
+      all
+        .filter((d) => d.kind === kind && d.deviceId)
+        .map((d, i) => ({
+          id: d.deviceId,
+          label: d.label || `${kind === 'audioinput' ? 'Mic' : 'Out'} ${i + 1}`,
+        }));
+    set({ mics: pick('audioinput'), outputs: pick('audiooutput') });
+  } catch {
+    set({ mics: [], outputs: [] });
+  }
+}
+
+/** Enters a room; leaves the one the user is in first. */
+export async function join(id: string, name: string) {
+  hookPage();
+  const had = engine !== null;
+  release();
+  if (had) cue.leave();
+  const mine = ++attempt;
+  heard = new Set();
+  first = true;
+  setActiveCall({ id, name });
+  set({
+    ...initial(),
+    phase: 'joining',
+    roomId: id,
+    roomName: name,
+    prefs: get().prefs,
+    mics: get().mics,
+    outputs: get().outputs,
+  });
+  const fail = (problem: CallProblem) => {
+    if (mine !== attempt) return;
+    release();
+    set({ phase: 'failed', problem });
+  };
+  let granted: { url: string; token: string };
+  try {
+    granted = await api.call(route('chat.joinRoom'), { params: { id } });
+  } catch (err) {
+    return fail(problemOf(err));
+  }
+  if (mine !== attempt) return;
+  let next: RoomEngine;
+  try {
+    next = await factory();
+  } catch {
+    return fail('failed');
+  }
+  if (mine !== attempt) return next.disconnect();
+  engine = next;
+  unsubscribe = next.subscribe(onEvent);
+  const { prefs } = get();
+  try {
+    await next.connect(granted.url, granted.token, { micId: prefs.micId, outId: prefs.outId });
+  } catch {
+    return fail('unreachable');
+  }
+  if (mine !== attempt) return;
+  for (const [identity, v] of Object.entries(prefs.volumes)) next.setVolume(identity, v);
+  set((s) => ({ phase: s.phase === 'reconnecting' ? s.phase : 'connected' }));
+  cue.join();
+  void refreshDevices();
+}
+
+/** Leaves the room and clears the call, bar included. */
+export function leave() {
+  const was = engine !== null;
+  release();
+  if (was) cue.leave();
+  set({ ...initial(), prefs: get().prefs, mics: get().mics, outputs: get().outputs });
+  setActiveCall(null);
+}
+
+export async function toggleMute() {
+  if (!engine || get().deafened) return;
+  const on = get().micMuted;
+  set({ micMuted: !on, notice: null });
+  await engine.setMic(on);
+}
+
+export async function toggleDeafen() {
+  if (!engine) return;
+  const deafened = !get().deafened;
+  engine.setDeafened(deafened);
+  if (deafened) {
+    mutedBeforeDeafen = get().micMuted;
+    set({ deafened, micMuted: true });
+    await engine.setMic(false);
+  } else {
+    // Back to what the person had before deafening.
+    set({ deafened, micMuted: mutedBeforeDeafen });
+    if (!mutedBeforeDeafen) await engine.setMic(true);
+  }
+}
+
+export async function toggleShare() {
+  if (!engine) return;
+  const mine = get().people.find((p) => p.local);
+  if (mine?.sharing) await engine.stopShare();
+  else {
+    set({ notice: null });
+    await engine.startShare();
+  }
+}
+
+export function attachShare(id: string, el: HTMLVideoElement): () => void {
+  return engine ? engine.attachShare(id, el) : () => {};
+}
+
+export function setVolume(identity: string, volume: number) {
+  const prefs = { ...get().prefs, volumes: { ...get().prefs.volumes, [identity]: volume } };
+  savePrefs(prefs);
+  set({ prefs });
+  engine?.setVolume(identity, volume);
+}
+
+export async function chooseMic(id: string | null) {
+  const prefs = { ...get().prefs, micId: id };
+  savePrefs(prefs);
+  set({ prefs });
+  await engine?.setMicDevice(id);
+}
+
+export async function chooseOutput(id: string | null) {
+  const prefs = { ...get().prefs, outId: id };
+  savePrefs(prefs);
+  set({ prefs });
+  await engine?.setOutputDevice(id);
+}
+
+export async function startAudio() {
+  await engine?.startAudio();
+}
+
+export function dismissNotice() {
+  set({ notice: null });
+}
+
+/** Whether this browser can share a screen: not on a phone, which has no `getDisplayMedia`. */
+export function canShare(): boolean {
+  return typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getDisplayMedia === 'function';
+}
+
+/** Whether the output can be chosen (`setSinkId`). */
+export function canChooseOutput(): boolean {
+  return typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
+}

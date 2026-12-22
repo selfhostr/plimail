@@ -654,6 +654,24 @@ export function setMyChatPhoto() {
   db().photos.set(fx.me.id, 1);
 }
 
+/** What the voice rooms' mock (chatRooms.ts) reads of this one. */
+export const chatState = {
+  people: () => db().people.map((p) => ({ id: p.id, username: p.username, displayName: p.displayName })),
+  isAdmin: () => (db().roles.get(fx.me.id) ?? 'member') === 'admin',
+  off: () => chatOff(),
+  send: (message: string) => broadcast?.(message),
+};
+
+const roomsOff = () => {
+  const g = globalThis as { __mockNoRooms?: boolean };
+  if (g.__mockNoRooms) return true;
+  try {
+    return globalThis.localStorage?.getItem('plimail.mock.roomsOff') === '1';
+  } catch {
+    return false;
+  }
+};
+
 export function setMyChatRole(role: ChatRole) {
   db().roles.set(fx.me.id, role);
 }
@@ -673,7 +691,12 @@ export const chatHandlers = [
           org: ORG,
           role: db().roles.get(fx.me.id) ?? 'member',
           userId: fx.me.id,
-          features: { gifs: !gifsOff(), maxAttachmentBytes: MAX_BYTES, voiceTranscription: !sttOff() },
+          features: {
+            gifs: !gifsOff(),
+            maxAttachmentBytes: MAX_BYTES,
+            voiceTranscription: !sttOff(),
+            rooms: !roomsOff(),
+          },
           calendarDnd: db().mySettings.calendarDnd,
           unreadTotal: db()
             .convs.filter((c) => c.members.has(fx.me.id))

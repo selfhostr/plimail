@@ -1,0 +1,360 @@
+// A voice room in the Discussions page: tiles of who is in it (a ring for who speaks, the microphone, a local
+// volume), the shared screens (one large, the others in a strip), the choice of devices, and the controls. The
+// call itself lives above the router (rooms/controller.ts); this is its view, and a preview of the room when the
+// user is not in it.
+import { Button, cx, EmptyState, IconButton } from '@plimail/ui';
+import { useNavigate } from '@tanstack/react-router';
+import { useEffect, useRef, useState } from 'react';
+import {
+  Button as AriaButton,
+  Dialog,
+  DialogTrigger,
+  Menu,
+  MenuItem,
+  MenuTrigger,
+  Popover,
+} from 'react-aria-components';
+import { CallControls } from '../../rooms/CallControls.tsx';
+import { joinCall } from '../../rooms/callStore.ts';
+import {
+  attachShare,
+  canChooseOutput,
+  chooseMic,
+  chooseOutput,
+  dismissNotice,
+  refreshDevices,
+  setVolume,
+  startAudio,
+  useCall,
+} from '../../rooms/controller.ts';
+import s from '../../rooms/Rooms.module.css';
+import type { RoomPerson, RoomShare } from '../../rooms/types.ts';
+import { Avatar } from './Avatar.tsx';
+import { type ChatRoom, useMembers, useMuteParticipant, useRemoveParticipant, useRooms } from './api.ts';
+import chat from './Chat.module.css';
+import { IconFullscreen, IconLock, IconMicOff, IconMore, IconRoom, IconScreen } from './icons.tsx';
+import { RoomDialog } from './RoomDialog.tsx';
+import { tc } from './strings.ts';
+
+type Tile = {
+  identity: string;
+  name: string;
+  userId: string | null;
+  local: boolean;
+  muted: boolean;
+  speaking: boolean;
+  sharing: boolean;
+};
+
+function ShareVideo({ share, className }: { share: RoomShare; className?: string | undefined }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const id = share.id;
+  useEffect(() => {
+    const el = ref.current;
+    return el ? attachShare(id, el) : undefined;
+  }, [id]);
+  // Muted: the sound of a share reaches the ears through the call's audio elements, not through this one.
+  return <video ref={ref} className={className} autoPlay playsInline muted />;
+}
+
+function Shares({ shares }: { shares: readonly RoomShare[] }) {
+  const r = tc.rooms;
+  const [picked, setPicked] = useState<string | null>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    const on = () => setFull(document.fullscreenElement === stage.current);
+    document.addEventListener('fullscreenchange', on);
+    return () => document.removeEventListener('fullscreenchange', on);
+  }, []);
+  const focus = shares.find((x) => x.id === picked) ?? shares.find((x) => !x.local) ?? shares[0];
+  if (!focus) return null;
+  const others = shares.filter((x) => x !== focus);
+  const label = (x: RoomShare) => (x.local ? r.yourShare : r.shareOf(x.name));
+  return (
+    <section className={s.shares} aria-label={r.shares}>
+      <div ref={stage} className={s.stage}>
+        <ShareVideo key={focus.id} share={focus} className={s.video} />
+        <div className={s.stageBar}>
+          <span className={s.stageLabel}>{label(focus)}</span>
+          {typeof document !== 'undefined' && document.fullscreenEnabled && (
+            <IconButton
+              icon={<IconFullscreen exit={full} />}
+              className={s.stageButton}
+              aria-label={full ? r.exitFullscreen : r.fullscreen}
+              onPress={() => {
+                if (full) void document.exitFullscreen();
+                else void stage.current?.requestFullscreen();
+              }}
+            />
+          )}
+        </div>
+      </div>
+      {others.length > 0 && (
+        <ul className={s.strip}>
+          {others.map((x) => (
+            <li key={x.id}>
+              <button
+                type="button"
+                className={s.thumb}
+                aria-label={r.watch(x.name)}
+                onClick={() => setPicked(x.id)}
+              >
+                <ShareVideo share={x} />
+                <span className={s.thumbName}>{label(x)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function PersonTile({ tile, live, room }: { tile: Tile; live: boolean; room: ChatRoom }) {
+  const r = tc.rooms;
+  const volume = useCall((c) => c.prefs.volumes[tile.identity] ?? 1);
+  const mute = useMuteParticipant(room.id);
+  const remove = useRemoveParticipant(room.id);
+  return (
+    <li
+      className={cx(s.tile, tile.speaking && s.tileSpeaking)}
+      data-speaking={tile.speaking ? '' : undefined}
+    >
+      <span className={s.tileAvatar}>
+        <Avatar name={tile.name} userId={tile.userId ?? undefined} plain />
+      </span>
+      <span className={s.tileName}>
+        <span>{tile.name}</span>
+        {tile.local && <span className={chat.roomMeta}>({r.you})</span>}
+        <span className={s.tileFlags}>
+          {tile.muted && (
+            <span role="img" aria-label={r.muted} title={r.muted}>
+              <IconMicOff size={16} />
+            </span>
+          )}
+          {tile.sharing && (
+            <span className={s.tileLive} role="img" aria-label={r.sharing} title={r.sharing}>
+              <IconScreen size={16} />
+            </span>
+          )}
+        </span>
+      </span>
+      {tile.speaking && <span className={s.srOnly}>{r.speaking}</span>}
+      {live && !tile.local && (
+        <input
+          type="range"
+          className={s.volume}
+          min={0}
+          max={100}
+          step={5}
+          value={Math.round(volume * 100)}
+          aria-label={r.volume(tile.name)}
+          aria-valuetext={`${Math.round(volume * 100)} %`}
+          onChange={(e) => setVolume(tile.identity, Number(e.target.value) / 100)}
+        />
+      )}
+      {live && !tile.local && room.canManage && (
+        <span className={s.tileMenu}>
+          <MenuTrigger>
+            <AriaButton className={chat.toolButton} aria-label={r.personMenu(tile.name)}>
+              <IconMore />
+            </AriaButton>
+            <Popover placement="bottom end" offset={4} className={chat.menuPopover}>
+              <Menu aria-label={r.personMenu(tile.name)} className={chat.menu}>
+                <MenuItem
+                  id="mute"
+                  textValue={r.muteThem}
+                  className={chat.menuItem}
+                  isDisabled={tile.muted}
+                  onAction={() => mute.mutate(tile.identity)}
+                >
+                  <span className={chat.menuLabel}>{r.muteThem}</span>
+                </MenuItem>
+                <MenuItem
+                  id="remove"
+                  textValue={r.removeThem}
+                  className={cx(chat.menuItem, chat.menuDanger)}
+                  onAction={() => remove.mutate(tile.identity)}
+                >
+                  <span className={chat.menuLabel}>{r.removeThem}</span>
+                </MenuItem>
+              </Menu>
+            </Popover>
+          </MenuTrigger>
+        </span>
+      )}
+    </li>
+  );
+}
+
+function Devices() {
+  const r = tc.rooms;
+  const { mics, outputs, prefs } = useCall();
+  return (
+    <DialogTrigger onOpenChange={(open) => open && void refreshDevices()}>
+      <Button>{r.devices}</Button>
+      <Popover placement="bottom end" offset={4}>
+        <Dialog aria-label={r.devices} className={s.devices}>
+          <label className={s.deviceField}>
+            {r.microphone}
+            <select
+              className={s.select}
+              value={prefs.micId ?? ''}
+              onChange={(e) => void chooseMic(e.target.value || null)}
+            >
+              <option value="">{r.defaultDevice}</option>
+              {mics.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {canChooseOutput() && (
+            <label className={s.deviceField}>
+              {r.output}
+              <select
+                className={s.select}
+                value={prefs.outId ?? ''}
+                onChange={(e) => void chooseOutput(e.target.value || null)}
+              >
+                <option value="">{r.defaultDevice}</option>
+                {outputs.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </Dialog>
+      </Popover>
+    </DialogTrigger>
+  );
+}
+
+export function RoomView({ roomId, selfId }: { roomId: string; selfId: string }) {
+  const r = tc.rooms;
+  const navigate = useNavigate();
+  const rooms = useRooms(true);
+  const members = useMembers().data?.members ?? [];
+  const call = useCall();
+  const [editing, setEditing] = useState(false);
+  const room = rooms.data?.rooms.find((x) => x.id === roomId);
+
+  if (!room) {
+    return (
+      <div className={s.page}>
+        <div className={chat.blank}>
+          {rooms.isSuccess && (
+            <EmptyState level={1} icon={<IconRoom />} title={r.problems.gone} description="" />
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const inThis = call.roomId === roomId && call.phase !== 'idle';
+  const live = inThis && call.phase !== 'failed';
+  const tiles: Tile[] = live
+    ? call.people.map((p: RoomPerson) => ({
+        identity: p.identity,
+        name: p.name,
+        userId: p.local ? selfId : p.identity,
+        local: p.local,
+        muted: p.muted,
+        speaking: p.speaking,
+        sharing: p.sharing,
+      }))
+    : room.participants.map((p) => ({
+        identity: p.identity,
+        name: p.name,
+        userId: p.userId,
+        local: p.userId === selfId,
+        muted: p.muted,
+        speaking: false,
+        sharing: p.sharingScreen,
+      }));
+  const failed = inThis && call.phase === 'failed' && call.problem !== null;
+  const status = live ? r.state[call.phase === 'reconnecting' ? 'reconnecting' : 'connected'] : '';
+
+  return (
+    <div className={s.page}>
+      <header className={s.head}>
+        <IconRoom />
+        <h2 className={s.title}>{room.name}</h2>
+        <span className={s.sub} role="status">
+          {status}
+          {room.access !== 'org' && !status && r.locked}
+          {room.limit !== null && ` · ${r.count(tiles.length, room.limit)}`}
+        </span>
+        {live && <Devices />}
+        {room.canManage && (
+          <Button onPress={() => setEditing(true)} aria-label={`${r.settings} : ${room.name}`}>
+            {r.settings}
+          </Button>
+        )}
+      </header>
+      <div className={s.body}>
+        {failed && call.problem && (
+          <p className={cx(s.alert, s.alertBad)} role="alert">
+            <span className={s.alertText}>{r.problems[call.problem]}</span>
+            {room.canJoin && call.problem !== 'gone' && (
+              <Button onPress={() => joinCall(room.id, room.name)}>{r.join}</Button>
+            )}
+          </p>
+        )}
+        {live && call.notice && (
+          <p className={s.alert} role="status">
+            <span className={s.alertText}>{r.notices[call.notice]}</span>
+            <Button onPress={dismissNotice}>{r.dismiss}</Button>
+          </p>
+        )}
+        {live && call.playbackBlocked && (
+          <p className={s.alert} role="status">
+            <span className={s.alertText}>{r.soundBlocked}</span>
+            <Button variant="primary" onPress={() => void startAudio()}>
+              {r.enableSound}
+            </Button>
+          </p>
+        )}
+        {live && call.shares.length > 0 && <Shares shares={call.shares} />}
+        {tiles.length > 0 ? (
+          <ul className={s.grid} aria-label={r.participants}>
+            {tiles.map((t) => (
+              <PersonTile key={t.identity} tile={t} live={live} room={room} />
+            ))}
+          </ul>
+        ) : (
+          <p className={s.joinHint}>{room.canJoin ? r.empty : r.locked}</p>
+        )}
+      </div>
+      <div className={s.dock}>
+        {live ? (
+          <CallControls large />
+        ) : room.canJoin ? (
+          <>
+            <p className={s.joinHint}>{r.joinHint}</p>
+            <Button variant="primary" onPress={() => joinCall(room.id, room.name)}>
+              {r.join}
+            </Button>
+          </>
+        ) : (
+          <p className={s.joinHint}>
+            <IconLock /> {r.locked}
+          </p>
+        )}
+      </div>
+      {editing && (
+        <RoomDialog
+          room={room}
+          members={members}
+          selfId={selfId}
+          onClose={() => setEditing(false)}
+          onDeleted={() => void navigate({ to: '/chat' })}
+        />
+      )}
+    </div>
+  );
+}

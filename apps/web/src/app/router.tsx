@@ -295,8 +295,10 @@ const contacts = createRoute({
 const chat = createRoute({
   getParentRoute: () => root,
   path: '/chat',
-  validateSearch: (search: Record<string, unknown>): { c?: string; m?: string } => ({
+  validateSearch: (search: Record<string, unknown>): { c?: string; m?: string; room?: string } => ({
     ...(typeof search.c === 'string' && search.c !== '' ? { c: search.c } : {}),
+    // `room`: the open voice room (specs/api/chat-rooms.md), in place of a conversation.
+    ...(typeof search.room === 'string' && search.room !== '' ? { room: search.room } : {}),
     // `m`: the `seq` of a message to bring into view (a search result).
     ...(typeof search.m === 'string' && /^\d{1,18}$/.test(search.m) ? { m: search.m } : {}),
   }),

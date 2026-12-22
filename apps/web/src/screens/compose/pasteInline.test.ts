@@ -61,7 +61,10 @@ describe('pictures pasted from the reading frame', () => {
     expect(big.html).toBe('<p>a</p>');
     const full = await resolveInlineImages(
       html('/api/mail/inline/ab12?s=x'),
-      deps(async () => png(100), () => 50),
+      deps(
+        async () => png(100),
+        () => 50,
+      ),
     );
     expect(full.attach).toHaveLength(1);
     const odd = await resolveInlineImages(
@@ -82,7 +85,13 @@ describe('pictures pasted from the reading frame', () => {
 
   it('stop at once when the window closes', async () => {
     const c = new AbortController();
-    const d = { ...deps(async () => { c.abort(); throw new TypeError('aborted'); }), signal: c.signal };
+    const d = {
+      ...deps(async () => {
+        c.abort();
+        throw new TypeError('aborted');
+      }),
+      signal: c.signal,
+    };
     await expect(resolveInlineImages(html('/api/mail/inline/ab12'), d)).rejects.toThrow();
   });
 });

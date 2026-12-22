@@ -2,12 +2,12 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { INLINE_CACHE } from '../../offline/inlineImages.ts';
-import { memoryStore, setOfflineStore } from '../../offline/store.ts';
 import { resetMockSession } from '../../mocks/authHandlers.ts';
 import * as fx from '../../mocks/fixtures.ts';
 import { mock } from '../../mocks/handlers.ts';
 import { server } from '../../mocks/server.ts';
+import { INLINE_CACHE } from '../../offline/inlineImages.ts';
+import { memoryStore, setOfflineStore } from '../../offline/store.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 beforeEach(() => resetMockSession());

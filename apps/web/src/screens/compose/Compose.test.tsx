@@ -669,7 +669,9 @@ describe('a selection pasted from the reading frame', () => {
     server.use(
       http.get('*/api/mail/inline/:hash', async () => {
         await gate;
-        return new HttpResponse(new Uint8Array([137, 80, 78, 71]), { headers: { 'Content-Type': 'image/png' } });
+        return new HttpResponse(new Uint8Array([137, 80, 78, 71]), {
+          headers: { 'Content-Type': 'image/png' },
+        });
       }),
     );
     const { pane } = await openNew();

@@ -59,8 +59,6 @@ import {
   safeFilename,
   TOTAL_MAX_BYTES,
 } from './files.ts';
-import { cleanPastedHtml } from './paste.ts';
-import { resolveInlineImages } from './pasteInline.ts';
 import { setFormatBar, useFormatBar } from './formatBar.ts';
 import { watchHeldSend } from './held.ts';
 import {
@@ -74,6 +72,8 @@ import {
 import { composeUser, dropLocal, holdLocal, keepLocal, readLocal } from './localDraft.ts';
 import { EncryptedMark, OptionsButton } from './Options.tsx';
 import { Picker } from './Picker.tsx';
+import { cleanPastedHtml } from './paste.ts';
+import { resolveInlineImages } from './pasteInline.ts';
 import { offerDraft } from './popout.ts';
 import { QuoteFold } from './Quote.tsx';
 import { type Field, RecipientRow } from './Recipients.tsx';

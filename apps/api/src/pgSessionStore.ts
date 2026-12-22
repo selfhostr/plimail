@@ -127,6 +127,23 @@ export class PgSessionStore implements SessionStore {
       .map((r) => ({ id: r.id, data: r.data, createdAt: r.created_at, expiresAt: r.expires_at }));
   }
 
+  async unlockedIds(userIds: readonly string[]): Promise<Map<string, string[]>> {
+    const out = new Map<string, string[]>();
+    if (userIds.length === 0) return out;
+    const rows = await this.db
+      .selectFrom('sessions')
+      .select(['id', 'user_id', 'data'])
+      .where('user_id', 'in', userIds)
+      .where('expires_at', '>', sql<Date>`NOW()`)
+      .execute();
+    for (const { id, user_id, data } of rows) {
+      // The same second lock as listUser.
+      if (user_id === null || data?.userId !== user_id || data.locked) continue;
+      out.set(user_id, [...(out.get(user_id) ?? []), id]);
+    }
+    return out;
+  }
+
   /** Deletes expired rows; main.ts runs it periodically. Returns how many. */
   async prune(): Promise<number> {
     const r = await this.db

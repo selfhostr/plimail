@@ -31,6 +31,8 @@ const ALLOWED = new Set([
   '(MIT OR GPL-3.0-or-later)',
   '(MIT OR EUPL-1.1+)',
   '(MIT AND Zlib)',
+  // @bufbuild/protobuf, a dependency of livekit-client: both licenses are OSI.
+  '(Apache-2.0 AND BSD-3-Clause)',
 ]);
 
 // Packages whose manifest declares something vague, checked by hand against their license file.

@@ -134,3 +134,63 @@ export const IconStop = () => (
     <rect x="6" y="6" width="12" height="12" rx="2" />
   </svg>
 );
+
+/** A voice room: a speaker with waves. */
+export const IconRoom = () => (
+  <Svg>
+    <path d="M4 10v4h3.5l4.5 3.5v-11L7.5 10z" />
+    <path d="M15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10" />
+  </Svg>
+);
+
+/** A padlock: a room for its members. */
+export const IconLock = ({ size = 14 }: { size?: number }) => (
+  <Svg size={size}>
+    <rect x="5" y="11" width="14" height="9" rx="2" />
+    <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+  </Svg>
+);
+
+/** A microphone crossed out. */
+export const IconMicOff = ({ size = 18 }: { size?: number }) => (
+  <Svg size={size}>
+    <path d="M9 9v2a3 3 0 0 0 5 2.2M15 10.5V6a3 3 0 0 0-5.7-1.3" />
+    <path d="M5.5 11.5a6.5 6.5 0 0 0 10.3 5.3M18.5 11.5a6.4 6.4 0 0 1-.6 2.7M12 18v3M4 4l16 16" />
+  </Svg>
+);
+
+/** Headphones, and headphones crossed out. */
+export const IconHeadphones = ({ off = false }: { off?: boolean }) => (
+  <Svg>
+    <path d="M4 15v-3a8 8 0 0 1 16 0v3" />
+    <rect x="3.5" y="14" width="4" height="6" rx="1.5" />
+    <rect x="16.5" y="14" width="4" height="6" rx="1.5" />
+    {off && <path d="M4 4l16 16" />}
+  </Svg>
+);
+
+/** A screen. */
+export const IconScreen = ({ size = 18 }: { size?: number }) => (
+  <Svg size={size}>
+    <rect x="3" y="4" width="18" height="12" rx="2" />
+    <path d="M8 20h8M12 16v4" />
+  </Svg>
+);
+
+/** Hang up: a handset turned down. */
+export const IconHangup = () => (
+  <Svg>
+    <path d="M3 14c2-3.5 16-3.5 18 0l-1.5 2.2-3.5-1v-2.2c-2-.7-6-.7-8 0v2.2l-3.5 1z" />
+  </Svg>
+);
+
+/** Full screen. */
+export const IconFullscreen = ({ exit = false }: { exit?: boolean }) => (
+  <Svg>
+    {exit ? (
+      <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />
+    ) : (
+      <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+    )}
+  </Svg>
+);

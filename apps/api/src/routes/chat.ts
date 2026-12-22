@@ -209,6 +209,7 @@ export function registerChatRoutes(api: Api): void {
           gifs,
           maxAttachmentBytes: maxFileBytes(deps),
           voiceTranscription: seat ? (await transcriptionNow(deps)) !== null : false,
+          rooms: deps.config.livekit != null,
         },
         unreadTotal: seat ? await unreadTotal(db, seat.orgId, c.get('userId')) : 0,
         calendarDnd: await calendarDndOf(c.get('userId')),

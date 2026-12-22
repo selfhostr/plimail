@@ -3,6 +3,7 @@
 import { route } from '@plimail/client';
 import { useEffect } from 'react';
 import { forgetUnlockedKeys } from '../pgp/session.ts';
+import { useCallLive } from '../rooms/callStore.ts';
 import { api } from './api.ts';
 
 /** `autoLockMinutes` is stored as text by the old backend and sent as a number by newer clients. */
@@ -10,6 +11,9 @@ export function autoLockMs(value: unknown): number {
   const minutes = typeof value === 'number' ? value : typeof value === 'string' ? Number(value.trim()) : 0;
   return Number.isFinite(minutes) && minutes > 0 ? minutes * 60_000 : 0;
 }
+
+/** The idle delay during a call, when the user's own is shorter. */
+export const CALL_IDLE_MS = 2 * 60 * 60_000;
 
 const ACTIVITY = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', 'wheel'] as const;
 
@@ -19,27 +23,33 @@ const ACTIVITY = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', '
  */
 export function useAutoLock(opts: { enabled: boolean; ms: number; onLock: () => void }): void {
   const { enabled, ms, onLock } = opts;
+  // A call is not keyboard or mouse input, so a long listen would lock the person out of their own call: while one
+  // runs the idle delay is the longer of the user's and CALL_IDLE_MS, counted from the start of the call, and the
+  // full delay starts again when it ends. Never held for good: a call left open and forgotten still locks, and a
+  // lock ends the call. A manual lock ends it too, on the server.
+  const inCall = useCallLive();
   useEffect(() => {
     if (!enabled || ms <= 0) return;
+    const limit = inCall ? Math.max(ms, CALL_IDLE_MS) : ms;
     let last = Date.now();
     const bump = () => {
       last = Date.now();
     };
     const check = () => {
-      if (Date.now() - last >= ms) {
+      if (Date.now() - last >= limit) {
         last = Date.now();
         onLock();
       }
     };
     for (const e of ACTIVITY) window.addEventListener(e, bump, { passive: true });
     document.addEventListener('visibilitychange', check);
-    const timer = setInterval(check, Math.min(15_000, Math.max(250, ms / 4)));
+    const timer = setInterval(check, Math.min(15_000, Math.max(250, limit / 4)));
     return () => {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', check);
       for (const e of ACTIVITY) window.removeEventListener(e, bump);
     };
-  }, [enabled, ms, onLock]);
+  }, [enabled, ms, onLock, inCall]);
 }
 
 export function lockNow(): Promise<unknown> {

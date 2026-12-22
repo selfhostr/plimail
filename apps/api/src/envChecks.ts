@@ -142,6 +142,25 @@ export function optionalFindings(env: Record<string, string | undefined>): EnvFi
   }
   const probe = Number((env.IMAP_IDLE_PROBE_SECONDS ?? '').trim());
   if (probe > 0 && probe < 5) out.warnings.push('IMAP_IDLE_PROBE_SECONDS is below 5 and is read as 5');
+  const lkPublic = (env.LIVEKIT_PUBLIC_URL ?? '').trim();
+  if (/^(ws|http):\/\//i.test(lkPublic)) {
+    let host = '';
+    try {
+      host = new URL(lkPublic).hostname;
+    } catch {
+      host = '';
+    }
+    const local =
+      host === 'localhost' ||
+      host === '[::1]' ||
+      /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) ||
+      /^(fc|fd)/i.test(host.replace('[', ''));
+    if (!local) {
+      out.warnings.push(
+        'LIVEKIT_PUBLIC_URL is plain ws:// on a public host: calls are not encrypted and a page served over HTTPS cannot use it; use wss://',
+      );
+    }
+  }
   const favicon = (env.PLIMAIL_FAVICON_PROVIDER ?? '').trim();
   if (favicon !== '' && favicon.toLowerCase() !== 'off') {
     let ok = false;
@@ -197,7 +216,9 @@ export function secretFindings(env: Record<string, string | undefined>, producti
   if (session !== '' && key !== '' && session.toLowerCase() === key) {
     found.push(`SESSION_SECRET and ENCRYPTION_KEY are the same value: give each its own (${advice})`);
   }
-  for (const name of ['HEALTH_TOKEN', 'PUSH_RELAY_TOKEN']) {
+  const livekit = (env.LIVEKIT_API_SECRET ?? '').trim();
+  if (livekit !== '' && weak(livekit)) found.push(`LIVEKIT_API_SECRET is not a random value: ${advice}`);
+  for (const name of ['HEALTH_TOKEN', 'PUSH_RELAY_TOKEN', 'LIVEKIT_API_SECRET']) {
     const value = (env[name] ?? '').trim().toLowerCase();
     if (value === '') continue;
     if (value === session.toLowerCase() || value === key) {

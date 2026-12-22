@@ -14,6 +14,7 @@ import { useFirstScreenDrawn } from '../app/firstScreen.ts';
 import {
   AssistantDock,
   CalendarNav,
+  CallBar,
   ChatNav,
   ContactsNav,
   OAuthResultNotice,
@@ -24,6 +25,7 @@ import { TitleSync } from '../pages/TitleSync.tsx';
 import { Overlays } from '../palette/Overlays.tsx';
 import { UpdateBanner } from '../pwa/UpdateBanner.tsx';
 import { usePwa } from '../pwa/usePwa.ts';
+import { leaveCall, useActiveCall } from '../rooms/callStore.ts';
 import { useAssistantDock, useDockKeys } from '../screens/ai/dock.ts';
 import { ComposeLayer } from '../screens/compose/ComposeLayer.tsx';
 import { hasOAuthParams } from '../settings/accounts/oauthParams.ts';
@@ -71,6 +73,9 @@ const primaryAction: Partial<Record<AppId, string>> = {
 export function Shell() {
   const drawn = useFirstScreenDrawn();
   usePwa();
+  // The call, if any, ends with the session: signing out unmounts the shell.
+  useEffect(() => leaveCall, []);
+  const calling = useActiveCall() !== null;
   // A narrow window keeps the column folded; the menu button lays it out in full over the page until a click
   // elsewhere, Escape or a move to another page puts it away.
   const narrow = useNarrowWindow();
@@ -299,6 +304,11 @@ export function Shell() {
         <UpdateBanner />
         <OfflineBanner />
         <ConnectionBanner />
+        {calling && (
+          <Suspense fallback={null}>
+            <CallBar />
+          </Suspense>
+        )}
         {oauthBack && (
           <Suspense fallback={null}>
             <OAuthResultNotice />

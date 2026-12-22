@@ -7,6 +7,12 @@
 # The check prints `config ok` or lists the problems (variable names only). It needs no database.
 # DB_USER and DB_NAME may be set in .env: both services read them. Put a reverse proxy with TLS in front of 127.0.0.1:3000 (the installation guide (https://selfhostr.io/plimail/docs/install/)). Pin an exact image
 # version once a release tag exists.
+#
+# Voice rooms (optional): `docker compose -f docker-compose.example.yml --profile rooms up -d` also starts a LiveKit
+# media server. Without the profile nothing changes. Put these in .env (the guide: docs/voice-rooms.md):
+#   LIVEKIT_URL=http://livekit:7880   LIVEKIT_PUBLIC_URL=wss://rtc.example.com
+#   LIVEKIT_API_KEY=<a name>          LIVEKIT_API_SECRET=<32 or more random characters>
+#   LIVEKIT_NODE_IP=<public IPv4>     (only when the host is behind NAT and the auto-detection is wrong)
 name: plimail
 
 services:
@@ -44,6 +50,48 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  # LiveKit SFU for the team chat voice rooms. Opt-in: only started with `--profile rooms`.
+  # The whole config is built from the environment (LIVEKIT_CONFIG): no key or secret lives in a file of the repository.
+  # Single node, so no Redis. Signalling on 7880 (HTTP/WebSocket) stays on 127.0.0.1 behind the reverse proxy; the
+  # media ports are public: 7882/udp (one UDP port for all calls) and 7881/tcp (fallback for networks without UDP).
+  livekit:
+    profiles: ["rooms"]
+    image: livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c
+    restart: unless-stopped
+    read_only: true
+    stop_grace_period: 30s
+    ports:
+      - "127.0.0.1:7880:7880"
+      - "7881:7881/tcp"
+      - "7882:7882/udp"
+      # - "3478:3478/udp" # embedded TURN, see docs/voice-rooms.md; also set turn.enabled below
+      # - "5349:5349/tcp" # embedded TURN over TLS (needs a certificate)
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:-}: ${LIVEKIT_API_SECRET:-}"
+      LIVEKIT_CONFIG: |
+        port: 7880
+        bind_addresses: ["0.0.0.0"]
+        log_level: info
+        rtc:
+          tcp_port: 7881
+          udp_port: 7882
+          use_external_ip: true
+          node_ip: "${LIVEKIT_NODE_IP:-}"
+        room:
+          auto_create: true
+          empty_timeout: 60
+          departure_timeout: 20
+          max_participants: 50
+        turn:
+          enabled: false
+        # A person removed from a room cannot come back on a token LiveKit had already handed out (docs/voice-rooms.md).
+        token_revocation:
+          enabled: true
+        webhook:
+          api_key: "${LIVEKIT_API_KEY:-}"
+          urls:
+            - http://plimail:${PORT:-3000}/api/chat/rooms/livekit-webhook
 
 volumes:
   pgdata:

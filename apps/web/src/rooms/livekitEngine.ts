@@ -1,0 +1,338 @@
+// The media client: livekit-client behind `RoomEngine`. Imported only when someone joins a room.
+import {
+  ConnectionState,
+  DisconnectReason,
+  type Participant,
+  type RemoteParticipant,
+  Room,
+  RoomEvent,
+  type ScreenShareCaptureOptions,
+  Track,
+} from 'livekit-client';
+import type { CallNotice, ConnectOptions, EngineEvent, RoomEngine, RoomPerson, RoomShare } from './types.ts';
+
+/** Text-friendly sharing: 1080p at 15 fps, detail over motion. */
+const QUIET_MS = 3000;
+const SHARE = { width: 1920, height: 1080, frameRate: 15 } as const;
+
+export function noticeOf(err: unknown, share: boolean): CallNotice {
+  const name = err instanceof Error ? err.name : '';
+  if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError')
+    return share ? 'shareDenied' : 'micDenied';
+  if (
+    !share &&
+    (name === 'NotFoundError' || name === 'OverconstrainedError' || name === 'DevicesNotFoundError')
+  )
+    return 'noMic';
+  return share ? 'shareFailed' : 'micFailed';
+}
+
+export function closedReason(
+  reason: DisconnectReason | undefined,
+): 'removed' | 'deleted' | 'otherDevice' | 'lost' {
+  if (reason === DisconnectReason.PARTICIPANT_REMOVED) return 'removed';
+  if (reason === DisconnectReason.ROOM_DELETED) return 'deleted';
+  if (reason === DisconnectReason.DUPLICATE_IDENTITY) return 'otherDevice';
+  return 'lost';
+}
+
+/** iPhone and iPad ignore `element.volume`: the sound has to go through Web Audio there. */
+export function needsWebAudioMix(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return (
+    /iP(hone|ad|od)/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
+}
+
+export function createLivekitEngine(): RoomEngine {
+  const listeners = new Set<(e: EngineEvent) => void>();
+  const emit = (e: EngineEvent) => {
+    for (const l of listeners) l(e);
+  };
+  let deafened = false;
+  let leaving = false;
+  /** True once `room.connect` resolved: a disconnection before is a failed connection, not a lost call. */
+  let joined = false;
+  let micId: string | null = null;
+  /** What the person wants of the microphone. The room is brought to it, whatever order the browser answers in. */
+  let wantMic = false;
+  let micChain: Promise<void> = Promise.resolve();
+  /** True while our own change of the microphone runs: the mute event it raises is ours, not a manager's. */
+  let ownMicChange = false;
+  /** A full reconnection unpublishes and republishes the tracks, and mutes events come with it: not a manager. */
+  let reconnecting = false;
+  let quietUntil = 0;
+  const volumes = new Map<string, number>();
+  /** The elements of the remote audio tracks, by track: `track.detach()` no longer finds them once unsubscribed. */
+  const elements = new Map<string, HTMLMediaElement>();
+  const audio = document.createElement('div');
+  audio.hidden = true;
+  document.body.append(audio);
+
+  const room = new Room({
+    adaptiveStream: true,
+    dynacast: true,
+    webAudioMix: needsWebAudioMix(),
+    audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    publishDefaults: { screenShareEncoding: { maxBitrate: 2_500_000, maxFramerate: SHARE.frameRate } },
+  });
+
+  /** What a late answer of the browser left open: the microphone and the screen really stop. */
+  const stopLocalTracks = () => {
+    for (const pub of room.localParticipant.trackPublications.values()) pub.track?.stop();
+  };
+
+  const everyone = (): Participant[] => [room.localParticipant, ...room.remoteParticipants.values()];
+  const personOf = (p: Participant): RoomPerson => ({
+    identity: p.identity,
+    name: p.name || p.identity,
+    local: p === room.localParticipant,
+    muted: !p.isMicrophoneEnabled,
+    speaking: p.isSpeaking,
+    sharing: p.isScreenShareEnabled,
+  });
+  const sharesOf = (p: Participant): RoomShare[] => {
+    const pub = p.getTrackPublication(Track.Source.ScreenShare);
+    if (!pub?.track) return [];
+    return [
+      {
+        id: pub.trackSid,
+        identity: p.identity,
+        name: p.name || p.identity,
+        local: p === room.localParticipant,
+        hasAudio: !!p.getTrackPublication(Track.Source.ScreenShareAudio)?.track,
+      },
+    ];
+  };
+  const volumeOf = (identity: string) => (deafened ? 0 : (volumes.get(identity) ?? 1));
+  const applyVolume = (p: RemoteParticipant) => {
+    p.setVolume(volumeOf(p.identity), Track.Source.Microphone);
+    p.setVolume(volumeOf(p.identity), Track.Source.ScreenShareAudio);
+  };
+  const applyAll = () => {
+    for (const p of room.remoteParticipants.values()) applyVolume(p);
+  };
+  const push = () =>
+    emit({
+      type: 'snapshot',
+      snapshot: {
+        people: everyone().map(personOf),
+        shares: everyone().flatMap(sharesOf),
+        playbackBlocked: !room.canPlaybackAudio,
+      },
+    });
+
+  room
+    .on(RoomEvent.ParticipantConnected, (p) => {
+      applyVolume(p);
+      push();
+    })
+    .on(RoomEvent.ParticipantDisconnected, push)
+    .on(RoomEvent.ActiveSpeakersChanged, push)
+    .on(RoomEvent.TrackMuted, (pub, p) => {
+      if (p === room.localParticipant && pub.source === Track.Source.Microphone) {
+        if (ownMicChange) return push();
+        if (reconnecting || Date.now() < quietUntil) {
+          // A reconnection's republishing, not a decision: the microphone comes back as it was wanted.
+          void mic(wantMic);
+        } else if (wantMic) {
+          // A manager closed it (the server asks the client to mute): that becomes the wish.
+          wantMic = false;
+          emit({ type: 'micClosed' });
+        }
+      }
+      push();
+    })
+    .on(RoomEvent.TrackUnmuted, push)
+    .on(RoomEvent.TrackPublished, push)
+    .on(RoomEvent.TrackUnpublished, push)
+    .on(RoomEvent.LocalTrackPublished, push)
+    .on(RoomEvent.LocalTrackUnpublished, push)
+    .on(RoomEvent.AudioPlaybackStatusChanged, push)
+    .on(RoomEvent.TrackSubscribed, (track, pub, p) => {
+      if (track.kind === Track.Kind.Audio) {
+        const el = track.attach();
+        elements.set(pub.trackSid, el);
+        audio.append(el);
+      }
+      applyVolume(p);
+      push();
+    })
+    .on(RoomEvent.TrackUnsubscribed, (track, pub) => {
+      track.detach();
+      elements.get(pub.trackSid)?.remove();
+      elements.delete(pub.trackSid);
+      push();
+    })
+    .on(RoomEvent.Reconnecting, () => {
+      reconnecting = true;
+      emit({ type: 'state', state: 'reconnecting' });
+    })
+    .on(RoomEvent.Reconnected, () => {
+      reconnecting = false;
+      quietUntil = Date.now() + QUIET_MS;
+      applyAll();
+      // The tracks were published again: the microphone is brought back to what was wanted, open or closed.
+      void mic(wantMic);
+      emit({ type: 'state', state: 'connected' });
+    })
+    .on(RoomEvent.Disconnected, (reason) => {
+      if (leaving || !joined) return;
+      emit({ type: 'closed', reason: closedReason(reason) });
+    });
+
+  /** Brings the microphone to the wanted state; one change at a time, and again if the wish moved meanwhile. */
+  const reconcileMic = async () => {
+    for (let i = 0; i < 4 && !leaving; i++) {
+      const want = wantMic;
+      if (want === room.localParticipant.isMicrophoneEnabled) return;
+      try {
+        await room.localParticipant.setMicrophoneEnabled(
+          want,
+          want && micId ? { deviceId: micId } : undefined,
+        );
+      } catch (err) {
+        wantMic = false;
+        emit({ type: 'notice', notice: noticeOf(err, false) });
+        return;
+      } finally {
+        ownMicChange = false;
+      }
+      // The person left while the browser's prompt was open: what the answer opened is closed, not kept.
+      if (leaving) return stopLocalTracks();
+    }
+  };
+  const mic = (on: boolean) => {
+    wantMic = on;
+    micChain = micChain.then(reconcileMic).then(push);
+    return micChain;
+  };
+
+  const publishShare = async () => {
+    const opts: ScreenShareCaptureOptions = {
+      audio: true,
+      systemAudio: 'include',
+      selfBrowserSurface: 'exclude',
+      contentHint: 'detail',
+      resolution: { ...SHARE },
+    };
+    const tracks = await room.localParticipant.createScreenTracks(opts);
+    // The picker can stay open after the person left: what it captured is stopped, not published.
+    if (leaving || room.state !== ConnectionState.Connected) {
+      for (const t of tracks) t.stop();
+      return;
+    }
+    for (const t of tracks) {
+      // The browser's own "stop sharing" button ends the capture: the share ends with it.
+      t.mediaStreamTrack.addEventListener('ended', () => {
+        void room.localParticipant.unpublishTrack(t).catch(() => {});
+      });
+      try {
+        await room.localParticipant.publishTrack(t, {
+          source: t.source,
+          ...(t.kind === Track.Kind.Video
+            ? { screenShareEncoding: { maxBitrate: 2_500_000, maxFramerate: SHARE.frameRate } }
+            : {}),
+        });
+      } catch (err) {
+        for (const x of tracks) x.stop();
+        throw err;
+      }
+    }
+  };
+
+  return {
+    async connect(url: string, token: string, o: ConnectOptions) {
+      micId = o.micId;
+      for (const [identity, v] of Object.entries(o.volumes)) volumes.set(identity, v);
+      await room.connect(url, token);
+      joined = true;
+      if (o.outId) void room.switchActiveDevice('audiooutput', o.outId, false).catch(() => {});
+      applyAll();
+      push();
+      emit({ type: 'state', state: 'connected' });
+    },
+    disconnect() {
+      leaving = true;
+      wantMic = false;
+      void room.disconnect().then(stopLocalTracks, stopLocalTracks);
+      for (const el of elements.values()) el.remove();
+      elements.clear();
+      audio.remove();
+    },
+    setMic: mic,
+    setDeafened(on) {
+      deafened = on;
+      applyAll();
+    },
+    setVolume(identity, v) {
+      volumes.set(identity, v);
+      const p = room.remoteParticipants.get(identity);
+      if (p) applyVolume(p);
+    },
+    async setMicDevice(id) {
+      const before = micId;
+      micId = id;
+      if (room.state !== ConnectionState.Connected) return;
+      try {
+        // Exact only for a device the person picked: "default" asked exactly kills the microphone on Firefox and Safari.
+        await room.switchActiveDevice('audioinput', id ?? 'default', id !== null);
+      } catch (err) {
+        emit({ type: 'notice', notice: noticeOf(err, false) });
+        micId = before;
+        // Put the previous microphone back; if that fails too, the room says the microphone is off.
+        try {
+          await room.switchActiveDevice('audioinput', before ?? 'default', false);
+        } catch {
+          // The snapshot below tells the truth.
+        }
+      }
+      push();
+    },
+    async setOutputDevice(id) {
+      try {
+        await room.switchActiveDevice('audiooutput', id ?? '', false);
+      } catch {
+        // The browser refused this output: the previous one stays.
+      }
+    },
+    async startShare() {
+      try {
+        await publishShare();
+      } catch (err) {
+        emit({ type: 'notice', notice: noticeOf(err, true) });
+      }
+      push();
+    },
+    async stopShare() {
+      try {
+        await room.localParticipant.setScreenShareEnabled(false);
+      } catch {
+        emit({ type: 'notice', notice: 'shareFailed' });
+      }
+      push();
+    },
+    attachShare(id, el) {
+      const pub = everyone()
+        .map((p) => p.getTrackPublication(Track.Source.ScreenShare))
+        .find((x) => x?.trackSid === id);
+      const track = pub?.track;
+      if (!track || track.kind !== Track.Kind.Video) return () => {};
+      track.attach(el);
+      return () => {
+        track.detach(el);
+      };
+    },
+    async startAudio() {
+      await room.startAudio();
+      // With the Web Audio mix (iPhone, iPad) the gains only take hold once the context runs.
+      applyAll();
+      push();
+    },
+    subscribe(l) {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+  };
+}

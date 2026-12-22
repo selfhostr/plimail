@@ -2698,3 +2698,130 @@
   border: 0;
   border-top: 1px solid var(--c-line);
 }
+
+/* Voice rooms in the left column */
+
+.roomList,
+.roomPeople {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.roomRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.roomLink {
+  flex: 1;
+  min-width: 0;
+}
+
+.roomLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.roomName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.roomMeta {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  color: var(--c-ink-3);
+  font-size: var(--fs-xs);
+}
+
+.roomEdit {
+  flex-shrink: 0;
+  opacity: 0;
+}
+
+.roomRow:hover .roomEdit,
+.roomRow:focus-within .roomEdit {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .roomEdit {
+    opacity: 1;
+  }
+}
+
+.roomPeople {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-1) 0 var(--space-2) calc(var(--space-6) + var(--space-8));
+}
+
+.roomPerson {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-sm);
+}
+
+.roomPersonName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.roomFlag {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--c-ink-3);
+}
+
+.roomLive {
+  color: var(--c-signal);
+}
+
+.radioRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+}
+
+.radioRow input {
+  margin-top: var(--space-1);
+}
+
+.radioText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.radioHint {
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+}
+
+.radioGroup legend {
+  padding: 0 0 var(--space-4);
+}
+
+.radioGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}

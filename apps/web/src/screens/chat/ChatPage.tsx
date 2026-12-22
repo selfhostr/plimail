@@ -37,29 +37,33 @@ import { dayOf, groupMessages, plainText, quoteOf, splitMentions } from './model
 import { PostsPanel } from './Posts.tsx';
 import { PushBanner } from './PushBanner.tsx';
 import { MessageMenu, ReactionChips, ReactionPicker } from './Reactions.tsx';
+import { RoomView } from './RoomView.tsx';
 import { tc } from './strings.ts';
 import { Webhooks } from './Webhooks.tsx';
 
 export function ChatPage() {
   useLanguage();
   const me = useChatMe();
-  const search = useSearch({ strict: false }) as { c?: string; m?: string };
+  const search = useSearch({ strict: false }) as { c?: string; m?: string; room?: string };
   const conversations = useConversations(!!me.data?.org);
   const navigate = useNavigate();
   const list = conversations.data?.conversations;
   const current = list?.find((c) => c.id === search.c);
   const first = list?.[0];
+  // A `room` in the address means nothing on a server without voice rooms: the chat opens as usual.
+  const roomId = me.data?.features.rooms ? search.room : undefined;
 
   // No conversation asked for (or one the user lost): the first one opens.
   // Not while the list is read again: a conversation just created or opened is not in the old one yet.
   const settled = !conversations.isFetching;
   useEffect(() => {
-    if (settled && list && !current && first)
+    if (settled && list && !current && first && !roomId)
       void navigate({ to: '/chat', search: { c: first.id }, replace: true });
-  }, [settled, list, current, first, navigate]);
+  }, [settled, list, current, first, navigate, roomId]);
 
   if (me.isPending) return <div className={s.page} />;
   if (!me.data?.org) return <Navigate to="/mail" replace />;
+  if (roomId) return <RoomView key={roomId} roomId={roomId} selfId={me.data.userId} />;
   if (!current) {
     return (
       <div className={s.page}>

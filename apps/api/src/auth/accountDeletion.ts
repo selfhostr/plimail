@@ -13,7 +13,7 @@ export const ACCOUNT_DELETION_TICK_MS = 10 * 60 * 1000;
 /** Deletions run by one tick, one after the other; the rest wait for the next. */
 const PER_TICK = 20;
 
-export type DeletionDeps = Pick<AppDeps, 'db' | 'log' | 'auth' | 'sessions' | 'hub' | 'oauth'>;
+export type DeletionDeps = Pick<AppDeps, 'db' | 'log' | 'auth' | 'sessions' | 'hub' | 'oauth' | 'rooms'>;
 
 /**
  * Whether an administrator other than `userId` stays: one whose own deletion is not pending. Without one, the
@@ -78,6 +78,10 @@ export async function deleteUserAccount(
   }
   await deps.sessions.destroyUser(userId);
   deps.hub.closeUser(userId);
+  // The account is gone, and so is its membership: whoever it was in a voice room is disconnected.
+  void deps.rooms
+    ?.recheck()
+    .catch((err) => log.warn({ err }, 'voice rooms not checked after an account deletion'));
   if (revoke) void revoke();
   return { outcome: 'deleted', username };
 }

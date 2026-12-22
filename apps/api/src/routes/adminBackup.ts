@@ -385,6 +385,8 @@ export function registerAdminBackupRoutes(api: Api): void {
           // The sockets of every previous user close with their sessions (the restoring admin's included:
           // the browser reconnects with its new session).
           for (const id of previousUsers) deps.hub.closeUser(id);
+          // The restored tables decide who may be in a voice room.
+          void deps.rooms?.recheck().catch((err) => deps.log.warn({ err }, 'voice rooms not checked'));
           deps.mailAccounts.policy.invalidate();
           deps.send.scheduler?.start();
           for (const u of backup.records.get('user') ?? []) deps.auth.mail.connectUser(String(u.id));

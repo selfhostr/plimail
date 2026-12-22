@@ -1,0 +1,215 @@
+// Voice rooms (specs/api/chat-rooms.md) in a real Chromium against the mock server and its fake media
+// (src/mocks/chatRooms.ts, src/rooms/fakeEngine.ts): the section of the left column, joining, the call bar over
+// the other screens, the tiles, a share, the dialog, the errors, at desktop and phone width, in both themes.
+// `ROOMS_SHOTS` (a folder) is where the screenshots go.
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, type Page, test } from '@playwright/test';
+
+const NOW = new Date('2026-12-17T10:00:00+01:00');
+const ATELIER = '00000000-0000-4000-8000-000000007101';
+const DIRECTION = '00000000-0000-4000-8000-000000007103';
+const shots = process.env.ROOMS_SHOTS ?? join(import.meta.dirname, '..', 'test-results', 'rooms');
+
+type MockRooms = {
+  come(room: string, userId: string, muted?: boolean, sharing?: boolean): void;
+  patch(userId: string, patch: Record<string, unknown>): void;
+  close(reason: string): void;
+  failNextJoin(status: number, code: string): void;
+};
+
+async function start(page: Page, light: boolean, extra: Record<string, string> = {}) {
+  await page.clock.setFixedTime(NOW);
+  await page.addInitScript(
+    ({ light, extra }) => {
+      if (light) {
+        localStorage.setItem('plimail.mock.theme', 'light');
+        localStorage.setItem('plimail.theme', 'light');
+      }
+      for (const [k, v] of Object.entries(extra)) localStorage.setItem(k, v);
+    },
+    { light, extra },
+  );
+}
+
+async function shot(page: Page, name: string) {
+  mkdirSync(shots, { recursive: true });
+  await page.mouse.move(0, 0);
+  await page.screenshot({ path: join(shots, `${name}.png`) });
+}
+
+const mock = <T>(page: Page, fn: (m: MockRooms) => T) =>
+  page.evaluate(`(${fn.toString()})(window.__mockRooms)`) as Promise<T>;
+
+for (const light of [false, true]) {
+  const theme = light ? 'light' : 'dark';
+
+  test(`talks in a room, keeps the call over the mail, shares a screen (${theme})`, async ({ page }) => {
+    await start(page, light);
+    await page.goto('/chat');
+    const nav = page.getByRole('list', { name: 'Salons vocaux' });
+    await expect(nav).toBeVisible();
+    await expect(nav.getByText('Théo Rossier')).toBeVisible();
+    await expect(nav.getByText('0 sur 4')).toBeVisible();
+    await expect(nav.getByRole('img', { name: 'Réservé aux membres' })).toBeVisible();
+    await shot(page, `nav-${theme}`);
+
+    await nav.getByRole('link', { name: /Atelier/ }).click();
+    const bar = page.getByRole('region', { name: 'Appel en cours' });
+    const controls = page.getByRole('group', { name: 'Appel en cours' });
+    await expect(controls).toBeVisible();
+    // The room's own view carries the controls: no second bar.
+    await expect(bar).toBeHidden();
+    const tiles = page.getByRole('list', { name: 'Participants' });
+    await expect(tiles.getByText('Théo Rossier')).toBeVisible();
+    await mock(page, (m) => m.patch('00000000-0000-4000-8000-000000000901', { speaking: true }));
+    await mock(page, (m) => m.come('Atelier', '00000000-0000-4000-8000-000000000903', true));
+    await shot(page, `call-${theme}`);
+
+    // Keyboard: the controls are buttons with a state.
+    const mute = controls.getByRole('button', { name: 'Couper le micro' });
+    await mute.hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Couper le micro');
+    await mute.focus();
+    await page.keyboard.press('Enter');
+    await expect(controls.getByRole('button', { name: 'Réactiver le micro' })).toBeVisible();
+
+    // The call outlives the page: the mail opens, the bar stays.
+    await page
+      .getByRole('link', { name: /Courrier|Mail/ })
+      .first()
+      .click();
+    await expect(page).toHaveURL(/\/mail/);
+    await expect(bar).toBeVisible();
+    await expect(bar.getByText('Connecté')).toBeVisible();
+    await shot(page, `call-over-mail-${theme}`);
+    await bar.getByRole('link', { name: /Atelier/ }).click();
+    await expect(page).toHaveURL(/room=/);
+    await expect(bar).toBeHidden();
+    await controls.getByRole('button', { name: 'Quitter le salon' }).click();
+    await expect(controls).toBeHidden();
+
+    // A share: the big view, then back.
+    await page.goto(`/chat?room=${ATELIER}`);
+    await page.getByRole('button', { name: 'Rejoindre' }).click();
+    await expect(controls).toBeVisible();
+    await controls.getByRole('button', { name: 'Partager l’écran' }).click();
+    const shares = page.getByRole('region', { name: 'Écrans partagés' });
+    await expect(shares.getByText('Votre écran')).toBeVisible();
+    await mock(page, (m) => m.come('Atelier', '00000000-0000-4000-8000-000000000901', false, true));
+    await expect(shares.getByText('Écran de Théo Rossier')).toBeVisible();
+    await expect(shares.getByRole('button', { name: 'Afficher l’écran de Noé' })).toBeVisible();
+    await shot(page, `share-${theme}`);
+    await controls.getByRole('button', { name: 'Arrêter le partage' }).click();
+    await expect(shares.getByText('Votre écran')).toBeHidden();
+
+    await controls.getByRole('button', { name: 'Quitter le salon' }).click();
+    await expect(controls).toBeHidden();
+  });
+
+  test(`the dialog of a room (${theme})`, async ({ page }) => {
+    await start(page, light);
+    await page.goto('/chat');
+    await page.getByRole('button', { name: 'Nouveau salon vocal' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Nom du salon').fill('Projet');
+    await dialog.getByRole('radio', { name: /Caché/ }).check();
+    await shot(page, `dialog-${theme}`);
+    await dialog.getByRole('button', { name: 'Créer' }).click();
+    await expect(
+      page.getByRole('list', { name: 'Salons vocaux' }).getByRole('link', { name: /Projet/ }),
+    ).toBeVisible();
+  });
+}
+
+test('says what went wrong, and what is left of the call', async ({ page }) => {
+  await start(page, false, { 'plimail.mock.micDenied': '1' });
+  await page.goto(`/chat?room=${ATELIER}`);
+  await page.getByRole('button', { name: 'Rejoindre' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Micro refusé' }).first()).toBeVisible();
+  await shot(page, 'notice-mic');
+  // A manager removes the caller.
+  await mock(page, (m) => m.close('removed'));
+  await expect(page.getByRole('alert')).toContainText('retiré du salon');
+  await shot(page, 'removed');
+  // Away from the room, the bar says it too, and closes.
+  await page
+    .getByRole('link', { name: /Courrier|Mail/ })
+    .first()
+    .click();
+  await page.getByRole('region', { name: 'Appel en cours' }).getByRole('button', { name: 'Fermer' }).click();
+  await expect(page.getByRole('region', { name: 'Appel en cours' })).toBeHidden();
+});
+
+test('a full room, and a room the caller may not enter', async ({ page }) => {
+  await start(page, false);
+  await page.goto(`/chat?room=${ATELIER}`);
+  await expect(page.getByRole('button', { name: 'Rejoindre' })).toBeVisible();
+  await mock(page, (m) => m.failNextJoin(409, 'chat_room_full'));
+  await page.getByRole('button', { name: 'Rejoindre' }).click();
+  await expect(page.getByRole('alert')).toContainText('Le salon est plein.');
+  await page.goto(`/chat?room=${DIRECTION}`);
+  await expect(page.getByRole('button', { name: 'Rejoindre' })).toHaveCount(0);
+  await expect(page.getByText('Réservé aux membres').first()).toBeVisible();
+});
+
+for (const size of [
+  { width: 1440, height: 900 },
+  { width: 1280, height: 720 },
+]) {
+  test(`a share and the people fit the view at ${size.width}x${size.height}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await start(page, false);
+    await page.goto(`/chat?room=${ATELIER}`);
+    await page.getByRole('button', { name: 'Rejoindre' }).click();
+    const controls = page.getByRole('group', { name: 'Appel en cours' });
+    await controls.getByRole('button', { name: 'Partager l’écran' }).click();
+    await mock(page, (m) => m.come('Atelier', '00000000-0000-4000-8000-000000000901', false, true));
+    const strip = page
+      .getByRole('region', { name: 'Écrans partagés' })
+      .getByRole('list', { name: 'Participants' });
+    await expect(strip.getByText('Claire Dubois')).toBeVisible();
+    await expect(strip.getByText('Noé')).toBeVisible();
+    const box = await strip.boundingBox();
+    const dock = await controls.boundingBox();
+    expect(box && dock && box.y + box.height <= dock.y + 1).toBe(true);
+    expect(box && box.y + box.height <= size.height).toBe(true);
+    await shot(page, `share-fit-${size.width}`);
+  });
+}
+
+test.describe('at phone width', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  for (const light of [false, true]) {
+    const theme = light ? 'light' : 'dark';
+    test(`the room view and the call bar (${theme})`, async ({ page }) => {
+      await start(page, light);
+      await page.goto(`/chat?room=${ATELIER}`);
+      await page.getByRole('button', { name: 'Rejoindre' }).click();
+      await expect(page.getByRole('group', { name: 'Appel en cours' })).toBeVisible();
+      await expect(page.getByRole('list', { name: 'Participants' })).toBeVisible();
+      await shot(page, `mobile-call-${theme}`);
+      // Nothing runs off the screen sideways.
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+      expect(wide).toBe(false);
+      await page
+        .getByRole('group', { name: 'Appel en cours' })
+        .getByRole('button', { name: 'Partager l’écran' })
+        .click();
+      await expect(page.getByRole('region', { name: 'Écrans partagés' })).toBeVisible();
+      await shot(page, `mobile-share-${theme}`);
+    });
+  }
+
+  test('no share button where the browser cannot capture a screen', async ({ page }) => {
+    await start(page, false);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator.mediaDevices, 'getDisplayMedia', { value: undefined });
+    });
+    await page.goto(`/chat?room=${ATELIER}`);
+    await page.getByRole('button', { name: 'Rejoindre' }).click();
+    await expect(page.getByRole('group', { name: 'Appel en cours' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Partager l’écran' })).toHaveCount(0);
+  });
+});

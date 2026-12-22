@@ -396,6 +396,27 @@ describe('0085_drop_unused_message_indexes', () => {
   });
 });
 
+describe('0086_mail_inline_images', () => {
+  let t: TestDb;
+  afterEach(() => t.close());
+
+  it('keeps one row per image and survives a restart', async () => {
+    t = await createTestDb();
+    const put = (hash: Buffer) =>
+      t.pool.query('INSERT INTO mail_inline_images (hash, type, content) VALUES ($1, $2, $3)', [
+        hash,
+        'image/png',
+        Buffer.from([1, 2, 3]),
+      ]);
+    await put(Buffer.alloc(32, 7));
+    await expect(put(Buffer.alloc(32, 7))).rejects.toThrow();
+    await expect(put(Buffer.alloc(31, 7))).rejects.toThrow();
+    await applyMigrations(t.db);
+    const { rows } = await t.pool.query('SELECT type, octet_length(content) AS n FROM mail_inline_images');
+    expect(rows).toEqual([{ type: 'image/png', n: 3 }]);
+  });
+});
+
 describe('0060_device_token_rotation', () => {
   let t: TestDb;
   afterEach(() => t.close());
@@ -739,6 +760,7 @@ describe('applying to a database in each state', () => {
       'mail_attachment_uploads',
       'mail_autoreply_log',
       'mail_autoreply_settings',
+      'mail_inline_images',
       'message_embeddings',
       'message_pins',
       'oauth_account_identities',

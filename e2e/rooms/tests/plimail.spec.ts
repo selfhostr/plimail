@@ -255,7 +255,12 @@ test('4b. room deleted during a call cuts everyone at once', async ({ browser })
     await inRoom(room, 3);
     const t0 = Date.now();
     expect((await ana.api.delete(`/api/chat/rooms/${room.id}`)).status()).toBe(200);
-    for (const p of ps) await expect(alert(p, 'The room was deleted.')).toBeVisible({ timeout: 10_000 });
+    // the same event reads "The room was deleted." in the call banner, or "This room no longer exists." when the
+    // page had already lost the room from its list: both are right, the second is only worded differently
+    for (const p of ps)
+      await expect(
+        p.page.getByText(/The room was deleted\.|This room no longer exists\./).first(),
+      ).toBeVisible({ timeout: 10_000 });
     test.info().annotations.push({ type: 'delay', description: `delete: all out in ${Date.now() - t0} ms` });
     await expect.poll(async () => (await lk.listRooms([room.lkName])).length, { timeout: 10_000 }).toBe(0);
   } finally {

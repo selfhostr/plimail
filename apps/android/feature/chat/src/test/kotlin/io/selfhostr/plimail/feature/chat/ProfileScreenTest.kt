@@ -10,14 +10,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -30,7 +34,7 @@ import io.selfhostr.plimail.core.designsystem.ProfileEntry
 import io.selfhostr.plimail.core.testing.MockServer
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -78,7 +82,7 @@ class ProfileScreenTest {
     private fun entry(state: MyProfileState, onOpen: () -> Unit = {}) =
         ProfileEntry("Mon profil", onOpen) { size -> MyAvatar(state, size) }
 
-    /** The status dot at every size the app draws an avatar (30 header, 44 list, 64, 104 Profil): whole, over the corner. */
+    /** The status dot at every size the app draws an avatar (30 header, 44 list, 48 Profil, 64, 104): whole, over the corner. */
     @Test
     fun statusDotIsWholeAtEverySize() = shot("avatar_sizes") {
         androidx.compose.foundation.layout.Row(
@@ -146,22 +150,43 @@ class ProfileScreenTest {
     }
 
     @Test
-    fun rowsOpenSettingsAndContacts() {
+    fun settingsAndTheVersionAreVisibleWithoutScrollingAndThereIsNoContactsRow() {
         val calls = mutableListOf<String>()
         compose.setContent {
             PlimailTheme {
                 ProfileScreen(me, "0.1.20", object : ProfileActions {
                     override fun openSettings() { calls += "settings" }
-                    override fun openContacts() { calls += "contacts" }
                     override fun back() { calls += "back" }
                 })
             }
         }
-        compose.onNodeWithTag("profileSettings").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
-        compose.onNodeWithTag("profileContacts").performScrollTo().performClick()
+        compose.onNodeWithTag("profileSettings").assertIsDisplayed().assertHeightIsAtLeast(56.dp).performClick()
         compose.onNodeWithTag("profileBack").performClick()
-        assertEquals(listOf("settings", "contacts", "back"), calls)
-        compose.onNodeWithTag("profileVersion").performScrollTo().assertIsDisplayed()
+        assertEquals(listOf("settings", "back"), calls)
+        compose.onNodeWithTag("profileVersion").assertIsDisplayed()
+        compose.onAllNodesWithTagCount("profileContacts", 0)
+    }
+
+    /** A large font scale (1.5) on a 844 dp phone still shows the whole card, Réglages and the version without a scroll. */
+    @Test
+    fun everythingIsVisibleWithoutScrollingAtALargeFontScale() {
+        compose.setContent {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, fontScale = 1.5f)) {
+                PlimailTheme { ProfileScreen(me, "0.1.20", object : ProfileActions {}) }
+            }
+        }
+        listOf("profileName", "statusRow", "calendarDnd", "profileSettings", "profileVersion").forEach { compose.onNodeWithTag(it).assertIsDisplayed() }
+    }
+
+    @Test
+    fun theIdentityIsOneCompactRow() {
+        compose.setContent { PlimailTheme { ProfileScreen(me, "0.1.20", object : ProfileActions {}) } }
+        val photo = compose.onNodeWithTag("profilePhoto").fetchSemanticsNode().boundsInRoot
+        val name = compose.onNodeWithTag("profileName").fetchSemanticsNode().boundsInRoot
+        assertTrue("the name is to the right of the photo", name.left >= photo.right - 1f)
+        assertTrue("the photo is about 48 dp, not a hero", photo.height <= 56f * 3f)
+        compose.onNodeWithTag("profilePhoto").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
     }
 
     @Test
@@ -175,32 +200,48 @@ class ProfileScreenTest {
     }
 
     @Test
-    fun theStatusAndTheDoNotDisturbSwitchAreInTheCard() {
+    fun theStatusIsOneRowThatOpensAMenuOfFiveChoices() {
         val calls = mutableListOf<String>()
+        var state by mutableStateOf(me)
         compose.setContent {
             PlimailTheme {
-                ProfileScreen(me, "0.1.20", object : ProfileActions {
+                ProfileScreen(state, "0.1.20", object : ProfileActions {
                     override fun setStatus(status: ChatStatus?) { calls += "status:${status?.wire}" }
                     override fun setCalendarDnd(on: Boolean) { calls += "dnd:$on" }
                 })
             }
         }
-        compose.onNodeWithTag("status-row-dnd").performScrollTo().performClick()
-        compose.onNodeWithTag("status-row-auto").performScrollTo().performClick()
-        compose.onNodeWithTag("calendarDnd").performScrollTo().performClick()
+        compose.onNodeWithTag("statusCurrent", useUnmergedTree = true).assertTextEquals("Absent")
+        compose.onNodeWithTag("statusRow").performClick()
+        listOf("Automatique", "En ligne", "Absent", "Ne pas déranger", "Hors ligne").forEach { compose.onNode(hasText(it) and hasAnyAncestor(isPopup())).assertIsDisplayed() }
+        compose.onNode(hasText("Ne pas déranger") and hasAnyAncestor(isPopup())).performClick()
+        compose.onNodeWithTag("statusRow").performClick()
+        compose.onNode(hasText("Automatique") and hasAnyAncestor(isPopup())).performClick()
+        compose.onNodeWithTag("calendarDnd").performClick()
         assertEquals(listOf("status:dnd", "status:null", "dnd:false"), calls)
+        state = me.copy(mine = me.mine.copy(chosen = null))
+        compose.waitForIdle()
+        compose.onNodeWithTag("statusCurrent", useUnmergedTree = true).assertTextEquals("Automatique")
     }
 
     @Test
-    fun theCustomStatusAppearsOnlyOnceTheServerSendsItAndTheJobTitleNever() {
-        var state by mutableStateOf(me)
-        compose.setContent { PlimailTheme { ProfileScreen(state, "0.1.20", object : ProfileActions {}) } }
-        compose.onAllNodesWithTagCount("profileJob", 0)
-        compose.onAllNodesWithTagCount("profileCustomStatus", 0)
-        state = me.copy(extras = ProfileExtras(ChatCustomStatus("🌴", "En vacances")))
-        compose.waitForIdle()
-        compose.onAllNodesWithTagCount("profileJob", 0)
-        compose.onNodeWithTag("profileCustomStatus").assertIsDisplayed()
+    fun thereIsNoCustomStatusAndNoHintText() {
+        compose.setContent { PlimailTheme { ProfileScreen(me, "0.1.20", object : ProfileActions {}) } }
+        listOf("profileCustomStatus", "extrasEditor", "extrasSave", "status-row-auto", "profileJob").forEach { compose.onAllNodesWithTagCount(it, 0) }
+        compose.onAllNodes(hasText("Statut personnalisé", substring = true)).assertCountEquals(0)
+        compose.onAllNodes(hasText("Les autres voient", substring = true)).assertCountEquals(0)
+        compose.onAllNodes(hasText("Selon que vous utilisez", substring = true)).assertCountEquals(0)
+    }
+
+    @Test
+    fun withoutAChatTheCardIsTheAvatarAndTheName() {
+        compose.setContent { PlimailTheme { ProfileScreen(me.copy(chatOn = false, mine = MyChat()), "0.1.20", object : ProfileActions {}) } }
+        compose.onNodeWithTag("profileName").assertIsDisplayed()
+        compose.onNodeWithTag("profileNoChat").assertIsDisplayed()
+        compose.onAllNodesWithTagCount("statusRow", 0)
+        compose.onAllNodesWithTagCount("calendarDnd", 0)
+        compose.onAllNodesWithTagCount("profilePhoto", 0)
+        compose.onNodeWithTag("profileSettings").assertIsDisplayed()
     }
 
     @Test
@@ -210,7 +251,6 @@ class ProfileScreenTest {
         routes.on("GET /api/auth/me", 200, """{"user":{"id":"$ME","username":"noe","displayName":"Noé","avatar":null,"isAdmin":false,"totpEnabled":false,"hasPassword":true,"hasLockPin":false,"lockPinLength":null,"locked":false}}""")
         routes.on("GET /api/chat/presence/settings", 200, """{"status":null,"calendarDnd":true,"effective":{"userId":"$ME","status":"online","source":"auto"}}""")
         val vm = MyProfileViewModel(ChatRepository(mock.api<ChatApi>()), mock.api<AuthApi>(), FakeFiles(), NoMedia)
-        var path: String? = null
         compose.setContent {
             PlimailTheme {
                 val nav = rememberNavController()
@@ -218,7 +258,7 @@ class ProfileScreenTest {
                     NavHost(nav, startDestination = "tab") {
                         composable("tab") { ChatListScreen(list, object : ChatListActions {}) }
                         composable("profile") {
-                            ProfileRoute(vm, "0.1.20", onBack = { nav.popBackStack() }, onOpenSettings = { nav.navigate("settings") }, onOpenContacts = { path = "contacts" })
+                            ProfileRoute(vm, "0.1.20", onBack = { nav.popBackStack() }, onOpenSettings = { nav.navigate("settings") })
                         }
                         composable("settings") { androidx.compose.material3.Text("Écran Réglages", Modifier.testTag("settingsScreen")) }
                     }
@@ -227,9 +267,8 @@ class ProfileScreenTest {
         }
         compose.onNodeWithTag("profileButton").performClick()
         compose.onNodeWithTag("profileScreen").assertIsDisplayed()
-        compose.onNodeWithTag("profileSettings").performScrollTo().performClick()
+        compose.onNodeWithTag("profileSettings").performClick()
         compose.onNodeWithTag("settingsScreen").assertIsDisplayed()
-        assertNull(path)
     }
 }
 

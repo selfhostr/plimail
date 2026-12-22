@@ -44,7 +44,6 @@ class MyProfileViewModelTest {
         assertEquals("noe", s.username)
         assertEquals("N", s.initial)
         assertTrue(s.chatOn)
-        assertFalse(s.extras.any)
 
         routes.reset("GET /api/auth/me")
         routes.on("GET /api/auth/me", 200, authMe(null))

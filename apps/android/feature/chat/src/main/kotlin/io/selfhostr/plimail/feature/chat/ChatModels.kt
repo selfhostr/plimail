@@ -35,8 +35,7 @@ data class ChatMember(
     /** v2.1: the chat photo (a path of the server) and what the member shows; null from an older server. */
     val photoUrl: String? = null,
     val status: String? = null,
-    /** Chat profile: the member's own status line and job title, null when they set none. */
-    val customStatus: ChatCustomStatus? = null,
+    /** Chat profile: the member's job title, null when they set none. */
     val jobTitle: String? = null,
 ) {
     /** What the person is called on screen: the display name, else the username. */
@@ -205,13 +204,8 @@ data class ChatPresenceSettings(val status: String? = null, val calendarDnd: Boo
 data class ChatProfile(
     val userId: String,
     val photoUrl: String? = null,
-    val customStatus: ChatCustomStatus? = null,
     val jobTitle: String? = null,
 )
-
-/** A status of a member's own words: a one-emoji [emoji] and a [text] (empty for the emoji alone), until [expiresAt] (ISO 8601, null: until changed). */
-@Serializable
-data class ChatCustomStatus(val emoji: String? = null, val text: String = "", val expiresAt: String? = null)
 
 @Serializable
 internal data class ReactionsResponse(val reactions: List<ChatReaction>)

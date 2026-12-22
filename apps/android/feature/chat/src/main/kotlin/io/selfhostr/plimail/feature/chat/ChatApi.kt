@@ -74,10 +74,6 @@ internal interface ChatApi {
     @GET("api/chat/conversations/{id}/members")
     suspend fun conversationMembers(@Path("id") id: String): Response<MembersResponse>
 
-    /** [body] holds `customStatus` (an object, or null to clear); a key left out is not changed. */
-    @PATCH("api/chat/profile")
-    suspend fun updateProfile(@Body body: JsonObject): Response<ProfileResponse>
-
     /** The raw file, its type in `Content-Type`, its name in [filename] (`encodeURIComponent`). */
     @POST("api/chat/conversations/{id}/attachments")
     suspend fun uploadAttachment(

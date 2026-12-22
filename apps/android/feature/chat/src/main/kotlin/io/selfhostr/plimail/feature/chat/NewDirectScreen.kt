@@ -132,7 +132,7 @@ private fun PersonRow(member: ChatMember, opening: Boolean, last: Boolean, photo
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 Column(Modifier.weight(1f)) {
                     Text(member.label, style = TextStyle(fontSize = 15.sp), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    (member.subtitle(java.time.Instant.now()) ?: member.username.takeIf { it != member.label })?.let {
+                    member.username.takeIf { it != member.label }?.let {
                         Text(it, style = TextStyle(fontSize = 13.sp), color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }

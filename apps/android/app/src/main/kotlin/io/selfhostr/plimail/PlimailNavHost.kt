@@ -189,13 +189,12 @@ fun PlimailNavHost(
             agendaGraph(onTab = onTab)
             contactsGraph(navController, onTab = onTab)
             chatGraph(navController, onTab = onTab)
-            // Réglages and Contacts open from Profil, which the avatar of every tab leads to.
+            // Réglages opens from Profil, which the avatar of every tab leads to.
             profileGraph(
                 navController,
                 viewModel = profile,
                 versionName = BuildConfig.VERSION_NAME,
                 onOpenSettings = { navController.navigate(SettingsGraph) { launchSingleTop = true } },
-                onOpenContacts = { onTab(MainTab.Contacts) },
             )
             settingsGraph(
                 navController,

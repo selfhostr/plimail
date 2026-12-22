@@ -37,11 +37,6 @@ enum class ChatError(@StringRes val message: Int) {
     MessageEmpty(R.string.chat_error_message_empty),
     Edit(R.string.chat_error_edit),
     Delete(R.string.chat_error_delete),
-    StatusTooLong(R.string.chat_error_status_too_long),
-    StatusEmoji(R.string.chat_error_status_emoji),
-    StatusEmpty(R.string.chat_error_status_empty),
-    StatusExpired(R.string.chat_error_status_expired),
-    StatusTooFar(R.string.chat_error_status_too_far),
     Create(R.string.chat_error_create),
     React(R.string.chat_error_react),
     Attach(R.string.chat_error_attach),
@@ -78,11 +73,6 @@ internal fun Throwable.toChatError(fallback: ChatError): ChatError {
         payload?.code == "chat_not_author" || payload?.code == "chat_message_webhook" -> ChatError.NotAuthor
         payload?.code == "chat_message_deleted" -> ChatError.MessageDeleted
         payload?.code == "chat_message_empty" -> ChatError.MessageEmpty
-        payload?.code == "chat_status_too_long" -> ChatError.StatusTooLong
-        payload?.code == "chat_status_emoji_invalid" -> ChatError.StatusEmoji
-        payload?.code == "chat_status_empty" -> ChatError.StatusEmpty
-        payload?.code == "chat_status_expired" -> ChatError.StatusExpired
-        payload?.code == "chat_status_expiry_too_far" -> ChatError.StatusTooFar
         // 413 also answers a full upload store (`chat_attachment_storage_full`): that is not a file over the limit.
         payload?.code == "chat_attachment_storage_full" -> fallback
         payload?.code == "ai_disabled" || payload?.code == "ai_not_configured" -> ChatError.SummaryDisabled

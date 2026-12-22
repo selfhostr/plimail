@@ -25,13 +25,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,7 +55,6 @@ import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.Space
 import io.selfhostr.plimail.core.designsystem.Symbols
-import java.time.Instant
 
 internal interface GroupInfoActions {
     fun back() {}
@@ -107,7 +106,6 @@ internal fun GroupInfoRoute(
 internal fun GroupInfoScreen(state: GroupInfoUiState, actions: GroupInfoActions) {
     val colors = PlimailTheme.colors
     var confirming by remember { mutableStateOf(false) }
-    val now = remember(state.members) { Instant.now() }
     Surface(Modifier.fillMaxSize(), color = colors.canvas) {
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding().testTag("groupInfo")) {
             Row(Modifier.padding(start = 4.dp, end = 16.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -133,7 +131,7 @@ internal fun GroupInfoScreen(state: GroupInfoUiState, actions: GroupInfoActions)
                         item(key = "name") { NameRow(state, actions) }
                         item(key = "members-title") { SectionLabel(stringResource(R.string.chat_group_members_count, state.members.size)) }
                         items(state.members, key = { "m-${it.id}" }) { member ->
-                            MemberRow(member, now, action = if (state.canManage && member.id != state.myId) Symbols.Close else null, actionLabel = stringResource(R.string.chat_group_remove, member.label), tag = "member-${member.id}", enabled = !state.busy) {
+                            MemberRow(member, action = if (state.canManage && member.id != state.myId) Symbols.Close else null, actionLabel = stringResource(R.string.chat_group_remove, member.label), tag = "member-${member.id}", enabled = !state.busy) {
                                 actions.remove(member)
                             }
                         }
@@ -145,7 +143,7 @@ internal fun GroupInfoScreen(state: GroupInfoUiState, actions: GroupInfoActions)
                                 }
                             }
                             items(state.shownOthers, key = { "o-${it.id}" }) { member ->
-                                MemberRow(member, now, action = Symbols.Add, actionLabel = stringResource(R.string.chat_group_pick, member.label), tag = "other-${member.id}", enabled = !state.busy) {
+                                MemberRow(member, action = Symbols.Add, actionLabel = stringResource(R.string.chat_group_pick, member.label), tag = "other-${member.id}", enabled = !state.busy) {
                                     actions.add(member)
                                 }
                             }
@@ -252,7 +250,6 @@ private fun NameRow(state: GroupInfoUiState, actions: GroupInfoActions) {
 @Composable
 private fun MemberRow(
     member: ChatMember,
-    now: Instant,
     action: androidx.compose.ui.graphics.vector.ImageVector?,
     actionLabel: String,
     tag: String,
@@ -268,7 +265,7 @@ private fun MemberRow(
         ChatAvatar(initialOf(member.label), size = 40, photoPath = member.photoUrl, status = member.presence)
         Column(Modifier.weight(1f).heightIn(min = 60.dp).padding(vertical = Space.s2), verticalArrangement = Arrangement.Center) {
             Text(member.label, style = TextStyle(fontSize = 15.sp), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            (member.subtitle(now) ?: member.username.takeIf { it != member.label })?.let {
+            member.username.takeIf { it != member.label }?.let {
                 Text(it, style = TextStyle(fontSize = 13.sp), color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

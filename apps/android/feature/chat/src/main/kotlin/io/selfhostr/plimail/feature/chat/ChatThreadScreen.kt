@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -31,9 +30,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -91,7 +91,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -103,8 +102,6 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import io.selfhostr.plimail.core.designsystem.MenuAction
 import io.selfhostr.plimail.core.designsystem.ThemedMenu
-import java.io.File
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -293,7 +290,6 @@ private fun ThreadBar(state: ChatThreadUiState, actions: ChatThreadActions) {
                 photoPath = state.peerId?.let { state.photos[it] },
                 status = state.peerId?.let { state.presence[it] },
             )
-            val subtitle = state.peer?.takeIf { state.direct }?.subtitle(Instant.now())
             Column(Modifier.weight(1f).padding(start = Space.s6)) {
                 Text(
                     state.title,
@@ -303,10 +299,6 @@ private fun ThreadBar(state: ChatThreadUiState, actions: ChatThreadActions) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.semantics { heading() },
                 )
-                // The other person's job title and status line, as they set them.
-                if (subtitle != null) {
-                    Text(subtitle, style = TextStyle(fontSize = 13.sp), color = colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("threadSubtitle"))
-                }
             }
             if (!state.direct && state.kindResolved) {
                 val info = stringResource(R.string.chat_group_info)

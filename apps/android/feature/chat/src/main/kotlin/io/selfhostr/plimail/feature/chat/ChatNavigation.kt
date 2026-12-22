@@ -105,14 +105,13 @@ data class ProfileDestination(val chatPhoto: Boolean = false)
 
 /**
  * The Profil screen, pushed over whatever tab it was opened from. [viewModel] is the app's one [MyProfileViewModel],
- * which the header buttons read too; Réglages and Contacts are the app's screens ([versionName]: the app's).
+ * which the header buttons read too; Réglages is the app's screen ([versionName]: the app's).
  */
 fun NavGraphBuilder.profileGraph(
     navController: NavController,
     viewModel: MyProfileViewModel,
     versionName: String,
     onOpenSettings: () -> Unit,
-    onOpenContacts: () -> Unit,
 ) {
     composable<ProfileDestination> { entry ->
         ProfileRoute(
@@ -120,7 +119,6 @@ fun NavGraphBuilder.profileGraph(
             versionName,
             onBack = { navController.popBackStack() },
             onOpenSettings = onOpenSettings,
-            onOpenContacts = onOpenContacts,
             chatPhoto = entry.toRoute<ProfileDestination>().chatPhoto,
         )
     }

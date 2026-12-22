@@ -75,10 +75,7 @@
     <string name="chat_status_dnd">Ne pas déranger</string>
     <string name="chat_status_offline">Hors ligne</string>
     <string name="chat_status_auto">Automatique</string>
-    <string name="chat_status_auto_hint">Selon que vous utilisez l’application</string>
-    <string name="chat_status_title">Mon statut</string>
     <string name="chat_calendar_dnd">Ne pas déranger pendant mes événements</string>
-    <string name="chat_calendar_dnd_hint">Les autres voient seulement « Ne pas déranger », jamais l’événement.</string>
     <string name="chat_photo_title">Photo de profil</string>
     <string name="chat_photo_hint">Visible dans la messagerie seulement, jamais dans le courrier ni les contacts.</string>
     <string name="chat_photo_change">Choisir une photo</string>
@@ -95,11 +92,6 @@
     <string name="chat_error_message_empty">Un message sans fichier ne peut pas être vide.</string>
     <string name="chat_error_edit">Le message n’a pas pu être modifié.</string>
     <string name="chat_error_delete">Le message n’a pas pu être supprimé.</string>
-    <string name="chat_error_status_too_long">Le statut est trop long (100 caractères au plus).</string>
-    <string name="chat_error_status_emoji">Choisissez un seul emoji pour le statut.</string>
-    <string name="chat_error_status_empty">Le statut a besoin d’un texte ou d’un emoji.</string>
-    <string name="chat_error_status_expired">La fin du statut est déjà passée : choisissez une échéance à venir.</string>
-    <string name="chat_error_status_too_far">La fin du statut ne peut pas dépasser un an.</string>
 
     <string name="chat_group_info">Groupe</string>
     <string name="chat_group_members_count">Membres (%1$d)</string>
@@ -146,23 +138,8 @@
     <string name="profile_name_cancel">Annuler</string>
     <string name="profile_name_error">Le nom n’a pas pu être enregistré. Réessayez.</string>
     <string name="profile_no_chat">La photo et le statut servent à la messagerie, qui demande une organisation.</string>
-    <string name="profile_custom_status">Statut personnalisé</string>
-    <string name="profile_status_emoji">Emoji du statut</string>
-    <string name="profile_status_text">Que faites-vous ?</string>
-    <string name="profile_status_count">%1$d / %2$d</string>
-    <string name="profile_status_end">Effacer le statut</string>
-    <string name="profile_end_keep">Jusqu’au %1$s</string>
-    <string name="profile_end_never">Ne pas effacer</string>
-    <string name="profile_end_hour">1 heure</string>
-    <string name="profile_end_today">Aujourd’hui</string>
-    <string name="profile_end_week">Cette semaine</string>
-    <string name="profile_end_date">Date…</string>
-    <string name="profile_end_on">Le %1$s</string>
-    <string name="profile_date_ok">Choisir</string>
-    <string name="profile_extras_save">Enregistrer</string>
-    <string name="profile_status_clear">Retirer le statut</string>
+    <string name="profile_status_label">Statut</string>
     <string name="profile_settings">Réglages</string>
-    <string name="profile_contacts">Contacts</string>
     <string name="profile_version">Plimail %1$s</string>
 
     <!-- Voice notes (specs/api/chat-voice.md): same wording as the web. -->

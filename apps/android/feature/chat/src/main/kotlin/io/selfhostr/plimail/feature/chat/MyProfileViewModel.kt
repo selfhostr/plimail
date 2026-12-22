@@ -17,7 +17,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.time.Instant
 import javax.inject.Inject
 
 /**
@@ -36,14 +35,6 @@ data class MyChat(
 )
 
 /**
- * What the chat profile adds to the user's name: the custom status that has not ended (an emoji, a line and when it
- * ends) and the job title. Both are null while there is none, and the card draws only what is set.
- */
-data class ProfileExtras(val customStatus: ChatCustomStatus? = null) {
-    val any: Boolean get() = customStatus != null
-}
-
-/**
  * The Profil screen and the profile button of the three tabs. [name] is the display name when there is one, else the
  * username; [chatOn] is false for a user in no organisation, who has no chat photo and no status to set.
  */
@@ -53,13 +44,9 @@ data class MyProfileState(
     val displayName: String? = null,
     val chatOn: Boolean = false,
     val mine: MyChat = MyChat(),
-    val extras: ProfileExtras = ProfileExtras(),
     /** The new name is on its way to the server. */
     val nameBusy: Boolean = false,
     val nameFailed: Boolean = false,
-    /** The status and job title are on their way, or the server refused them (the editor says why). */
-    val extrasBusy: Boolean = false,
-    val extrasError: ChatError? = null,
 ) {
     val name: String get() = displayName?.trim()?.takeIf { it.isNotEmpty() } ?: username
     val initial: String get() = initialOf(name)
@@ -102,11 +89,6 @@ class MyProfileViewModel @Inject internal constructor(
                     displayName = if (user != null) user.displayName else it.displayName,
                     chatOn = chatOn,
                     mine = if (it.mine.busy) it.mine else mineFrom(seat?.userId?.takeIf { chatOn }, settings, profile, it.mine),
-                    extras = when {
-                        !chatOn -> ProfileExtras()
-                        it.extrasBusy || profile == null -> it.extras
-                        else -> profile.extras()
-                    },
                 )
             }
         }
@@ -125,8 +107,6 @@ class MyProfileViewModel @Inject internal constructor(
     } catch (_: Exception) {
         null
     }
-
-    private fun ChatProfile.extras() = ProfileExtras(customStatus.activeAt(Instant.now())?.takeIf { it.line().isNotEmpty() })
 
     private fun mineFrom(userId: String?, settings: ChatPresenceSettings?, profile: ChatProfile?, before: MyChat) = if (userId == null) MyChat() else before.copy(
         userId = userId,
@@ -172,28 +152,6 @@ class MyProfileViewModel @Inject internal constructor(
             }
         }
     }
-
-    /**
-     * Saves the custom [status] (blank emoji and text: none). The server's
-     * answer is what shows; a refusal (a 400 with a code) stays in [MyProfileState.extrasError] for the editor.
-     */
-    fun saveExtras(status: ChatCustomStatus?) {
-        if (_state.value.extrasBusy) return
-        val clean = status?.let { it.copy(emoji = it.emoji?.trim()?.takeIf(String::isNotEmpty), text = it.text.trim()) }?.takeIf { it.line().isNotEmpty() }
-        _state.update { it.copy(extrasBusy = true, extrasError = null) }
-        viewModelScope.launch {
-            try {
-                val saved = repository.updateProfile(status = clean)
-                _state.update { it.copy(extras = saved.extras(), extrasBusy = false) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.update { it.copy(extrasBusy = false, extrasError = e.toChatError(ChatError.Profile)) }
-            }
-        }
-    }
-
-    fun dismissExtrasError() = _state.update { it.copy(extrasError = null) }
 
     /** « Ne pas déranger pendant mes événements ». */
     fun setCalendarDnd(on: Boolean) {

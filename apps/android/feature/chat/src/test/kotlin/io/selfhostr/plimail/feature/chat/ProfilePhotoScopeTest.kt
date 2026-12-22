@@ -80,8 +80,8 @@ class ProfilePhotoScopeTest {
         show { ProfileScreen(me, "0.1.24", object : ProfileActions {}, chatPhoto = false) }
         assertFalse(photoShown())
         assertEquals(0, compose.onAllNodes(hasTestTag("profilePhoto")).fetchSemanticsNodes().size)
-        compose.onNodeWithTag("status-away").assertExists()
+        compose.onNodeWithTag("statusRow").assertExists()
         compose.onNodeWithTag("profileSettings").assertExists()
-        compose.onNodeWithTag("profileContacts").assertExists()
+        compose.onNodeWithTag("profileContacts").assertDoesNotExist()
     }
 }

@@ -464,10 +464,12 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
   library), so `inlineImagesFitted` is always `false`; inline images over 10 MiB (30 MiB per body) and
   non-raster parts (SVG included) are not embedded and keep their `cid:` reference; a part that is not
   embedded stays in `attachments` (the old backend embedded SVG parts and left them out of the list).
-  In the database these images are not in the body: `messages.body_html` holds `plimail-inline:<sha256>`
-  and `mail_inline_images` each image once (base64 under 2 KB stays in the body; a body stored before
-  that, images inside, is still valid). They are put back as `data:` URIs in the answer, which never
-  shows a reference: an image that could not be found again is `data:,`.
+  In the database these images are not in the body: `mail_inline_images` holds each once, and
+  `messages.body_html` starts with `<!--plimail-inline:1-->` and names them (`plimail-inline:<sha256>`).
+  A body without that start is whole and names nothing, whatever its text says: one stored before, one
+  without an image of 2 KB of base64 or more, one over 64 M characters. The images are put back as
+  `data:` URIs in the answer, which never shows the marker nor a reference of ours: an image that could
+  not be found again is `data:,`, and so are all those of a body that names more than 64 M characters.
 - **Dark mode.** Dark-scheme CSS found in the email is split out of the HTML into `darkCss`;
   `lightOnly` is true when the email declares itself light only (then `darkCss` is null).
 - **Where the body comes from.**

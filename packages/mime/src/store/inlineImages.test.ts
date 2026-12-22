@@ -2,12 +2,17 @@ import { randomBytes as random } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { sanitizeEmail } from '../sanitize/index.ts';
 import {
+  checkInlineSize,
   compactHtml,
   expandInlineImages,
-  extractInlineImages,
+  INLINE_MARKER,
+  InlineImagesTooLarge,
   inlineHashesOf,
+  isCompactBody,
+  MAX_INLINE_CHARS,
   MIN_INLINE_CHARS,
   MISSING_IMAGE,
+  withoutInlineMarker,
 } from './inlineImages.ts';
 
 /** Random bytes that never start as `//` in base64, which stays in the body. */
@@ -15,7 +20,7 @@ const randomBytes = (n: number) => Buffer.concat([Buffer.from([0x89]), random(n 
 
 const uri = (bytes: Buffer, type = 'image/png') => `data:${type};base64,${bytes.toString('base64')}`;
 const back = (html: string) => {
-  const { html: stored, images } = extractInlineImages(html);
+  const { html: stored, images } = compactHtml(html);
   return { stored, images, again: expandInlineImages(stored, new Map(images.map((i) => [i.hash, i]))) };
 };
 
@@ -48,8 +53,11 @@ describe('inline images', () => {
   });
 
   it('says which image is missing and leaves its reference', () => {
-    const { html } = extractInlineImages(`<img src="${uri(randomBytes(5000))}">`);
-    expect(expandInlineImages(html, new Map())).toEqual({ html, missing: inlineHashesOf(html) });
+    const { html } = compactHtml(`<img src="${uri(randomBytes(5000))}">`);
+    expect(expandInlineImages(html, new Map())).toEqual({
+      html: html.slice(INLINE_MARKER.length),
+      missing: inlineHashesOf(html),
+    });
   });
 
   it('takes out only a URI that stands alone, whatever the quotes around it', () => {
@@ -98,16 +106,108 @@ describe('inline images', () => {
   });
 
   it('stores a reference its sender wrote as text, and gives it back as written', () => {
-    const { html: stored, images } = extractInlineImages(`<img src="${uri(randomBytes(5000))}">`);
+    const image = `<img src="${uri(randomBytes(5000))}">`;
+    const { images } = compactHtml(image);
     const known = new Map(images.map((i) => [i.hash, i]));
-    const [hash] = images.map((i) => i.hash);
+    const hash = images[0]?.hash;
     for (const text of [`plimail-inline:${hash}`, `plimail-inline:~${hash}`, `plimail-inline:~~${hash}`]) {
-      const kept = compactHtml(`<p>${text}</p>${stored}`);
-      expect(inlineHashesOf(kept.html)).toEqual([]);
-      expect(expandInlineImages(kept.html, known).html).toBe(`<p>${text}</p>${stored}`);
+      // With an image to take out, the body gets the marker and its text is escaped; else it stays as it is.
+      const kept = compactHtml(`<p>${text}</p>${image}`);
+      expect(isCompactBody(kept.html)).toBe(true);
+      expect(inlineHashesOf(kept.html)).toEqual([hash]);
+      expect(expandInlineImages(kept.html, known)).toEqual({ html: `<p>${text}</p>${image}`, missing: [] });
+      expect(withoutInlineMarker(kept.html)).toBe(`<p>${text}</p><img src="plimail-inline:${hash}">`);
+      const plain = `<p>${text}</p>`;
+      expect(compactHtml(plain)).toEqual({ html: plain, images: [] });
+      expect(inlineHashesOf(plain)).toEqual([]);
+      expect(expandInlineImages(plain, known, MISSING_IMAGE)).toEqual({ html: plain, missing: [] });
+      expect(withoutInlineMarker(plain)).toBe(plain);
     }
-    // On a body stored already, the references are ours and stay.
-    expect(extractInlineImages(stored)).toEqual({ html: stored, images: [] });
+  });
+
+  it('gives any body back, one that starts with the marker included', () => {
+    const image = `<img src="${uri(randomBytes(5000))}">`;
+    const hash = compactHtml(image).images[0]?.hash;
+    const starts = ['', INLINE_MARKER, INLINE_MARKER.repeat(2), ` ${INLINE_MARKER}`, INLINE_MARKER.slice(1)];
+    const texts = ['', `plimail-inline:${hash}`, `plimail-inline:~${hash}`, `&#112;limail-inline:${hash}`];
+    for (const start of starts)
+      for (const text of texts)
+        for (const end of ['', image, INLINE_MARKER]) {
+          const whole = `${start}<p>${text}</p>${end}`;
+          const { html, images } = compactHtml(whole);
+          const known = new Map(compactHtml(image).images.map((i) => [i.hash, i]));
+          expect(expandInlineImages(html, known), whole.slice(0, 120)).toEqual({ html: whole, missing: [] });
+          expect(inlineHashesOf(html)).toEqual(images.map((i) => i.hash));
+          if (images.length === 0 && !start.startsWith(INLINE_MARKER)) expect(html).toBe(whole);
+        }
+  });
+
+  it('keeps the images in a body that hides a reference behind an entity or an escape', () => {
+    const image = `<img src="${uri(randomBytes(5000))}">`;
+    const h = 'a'.repeat(64);
+    for (const hidden of [
+      `plimail-inline&#58;${h}`,
+      `plimail-inline&colon;${h}`,
+      `plimail-inline:&#126;${h}`,
+      `plimail-inl\\69ne:${h}`,
+      `plimail-inline\\3a ${h}`,
+      `plimail-inline:\\000061${h.slice(1)}`,
+    ]) {
+      const html = `<p style="--a:${hidden}">x</p>${image}`;
+      expect(compactHtml(html), hidden).toEqual({ html, images: [] });
+    }
+  });
+
+  it('no received mail gets past the sanitizer with the marker', () => {
+    const image = `<img src="${uri(randomBytes(5000))}">`;
+    const inner = 'plimail-inline:1';
+    const forged = [
+      `<!--${inner}-->`,
+      `<!--${inner}--!>`,
+      `<!-- --><!--${inner}-->`,
+      `<!--><!--${inner}-->`,
+      `<!---><!--${inner}-->`,
+      `<!--${inner}-->`.repeat(2),
+      `<!--<!--${inner}-->-->`,
+      `<!-<!---->-${inner}-->`,
+      `<!<!---->--${inner}-->`,
+      `<<!---->!--${inner}-->`,
+      `<!--\0${inner}-->`,
+      `<\0!--${inner}-->`,
+      `<!DOCTYPE html><!--${inner}-->`,
+      `<html><!--${inner}--><body>`,
+      `<style><!--${inner}--></style>`,
+      `<style></style><!--${inner}-->`,
+      `<title><!--${inner}--></title>`,
+      `<textarea><!--${inner}--></textarea>`,
+      `<noscript><!--${inner}--></noscript>`,
+      `<xmp><!--${inner}--></xmp>`,
+      `<svg><![CDATA[<!--${inner}-->]]></svg>`,
+      `<![CDATA[<!--${inner}-->]]>`,
+      `<script><!--${inner}--></script>`,
+      `&lt;!--${inner}--&gt;`,
+      `<?xml <!--${inner}-->?>`,
+    ];
+    for (const start of forged)
+      for (const html of [start, start + image, `\uFEFF${start}`, ` \n${start}`]) {
+        const clean = sanitizeEmail(html, { onWarning: () => {} });
+        expect(clean, start).not.toContain(INLINE_MARKER);
+        expect(clean.trimStart().startsWith('<!'), start).toBe(false);
+      }
+  });
+
+  it('refuses to put back more than a body can have held', () => {
+    const { html, images } = compactHtml(`<img src="${uri(randomBytes(3_000_000))}">`);
+    const known = new Map(images.map((i) => [i.hash, i]));
+    const again = html.slice(INLINE_MARKER.length);
+    expect(expandInlineImages(html + again.repeat(15), known).missing).toEqual([]);
+    expect(() => expandInlineImages(html + again.repeat(16), known)).toThrow(InlineImagesTooLarge);
+    expect(() => checkInlineSize(html, () => MAX_INLINE_CHARS + 1)).toThrow(InlineImagesTooLarge);
+    // Not a body with the marker: nothing is put back in it.
+    expect(expandInlineImages(again.repeat(17), known).html).toBe(again.repeat(17));
+    // A larger body keeps its images, and is always readable.
+    const large = `<img src="${uri(randomBytes(5000))}">${'x'.repeat(MAX_INLINE_CHARS)}`;
+    expect(compactHtml(large).html === large).toBe(true);
   });
 
   it('no URL of a received mail gets past the sanitizer as a reference', () => {
@@ -141,13 +241,13 @@ describe('inline images', () => {
   });
 
   it('gives a client nothing of a reference whose image is gone', () => {
-    const { html } = extractInlineImages(`<img src="${uri(randomBytes(5000))}">`);
+    const { html } = compactHtml(`<img src="${uri(randomBytes(5000))}">`);
     expect(expandInlineImages(html, new Map(), MISSING_IMAGE).html).toBe('<img src="data:,">');
   });
 
   it('gives the bytes of an image when asked', () => {
     const bytes = randomBytes(5000);
-    const [image] = extractInlineImages(`<img src="${uri(bytes)}">`).images;
+    const [image] = compactHtml(`<img src="${uri(bytes)}">`).images;
     expect(image?.uri).toBe(uri(bytes));
     expect(image?.content.equals(bytes)).toBe(true);
   });
@@ -157,7 +257,7 @@ describe('inline images', () => {
     for (const bad of ['url(', 'url("', "url('", 'url(&quot;', 'url(     ', `url(${' '.repeat(50)}"`]) {
       const css = `${bad.repeat(Math.ceil(400_000 / bad.length))}${' '.repeat(100_000)}`;
       const start = process.cpuUsage().user;
-      extractInlineImages(`<style>${css}</style><img src="${image}">`);
+      compactHtml(`<style>${css}</style><img src="${image}">`);
       expect((process.cpuUsage().user - start) / 1000, bad).toBeLessThan(2000);
     }
   });

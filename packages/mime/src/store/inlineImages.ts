@@ -8,25 +8,37 @@
 // - Only a URI that is the whole of a quoted attribute, a srcset candidate or a CSS url() is taken out, so the
 //   serve-time passes read the stored form as they read the whole one (`serveBody` runs them on it), and none is
 //   part of a longer URL, which would carry our hash to its host.
-// - A body as it was before (every image inside) is still valid: the readers accept both, in any mix.
+// - A body with an image taken out STARTS with INLINE_MARKER, and references are read in such a body only. Any other
+//   body is whole, whatever it says: one stored before may hold the text of a reference that a sender wrote.
 // - A reference is text of the body: a row that moves or is copied carries it. Nothing counts the references; a
 //   daily pass removes the images no body names and no store used for 7 days (`saveInlineImages`).
 // - An image that is missing stays an unresolved reference: the reader says so (`missing`), so the body is fetched
 //   again instead of showing a hole.
-// - A sender may write a reference in their mail. The sanitizer takes it out of every URL; as text, `compactHtml`
-//   stores it with a `~` after the colon, which `expandInlineImages` takes off, so it never names an image. A body
-//   is therefore expanded once: a second time, the text it freed would name one.
+// - A sender may write a reference in their mail: the sanitizer takes it out of every URL, and in a body with the
+//   marker the text of one is stored with a `~` after the colon, which `expandInlineImages` takes off.
+// - A sender cannot write the marker: the sanitizer removes every comment. Our own drafts are stored unsanitized, so a
+//   whole body that starts with it gets a second one, and comes back with its own.
+// - A body is expanded once. What comes out has no marker, so it is never read as having references again.
 import { createHash } from 'node:crypto';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
 import { imageSize } from '../images/imageSize.ts';
 import { sealStyleText } from '../sanitize/css.ts';
+import { unescapedCss } from '../sanitize/localUrls.ts';
 import { mapSrcset } from '../sanitize/remoteImages.ts';
 import { type AttrEdit, editTag, scanTags } from '../sanitize/tags.ts';
+import { decodeAttr } from '../sanitize/text.ts';
 
 /** Base64 shorter than this stays in the body. */
 export const MIN_INLINE_CHARS = 2048;
-export const INLINE_SCHEME = 'plimail-inline:';
+const INLINE_SCHEME = 'plimail-inline:';
+/** The start of every body that has references, and of no other. In SQL: `starts_with(body_html, '<marker>')`. */
+export const INLINE_MARKER = '<!--plimail-inline:1-->';
+/**
+ * The most characters of images put back in one body. A larger body keeps its images, so a stored one over it is not
+ * ours, or is damaged (one image named thousands of times).
+ */
+export const MAX_INLINE_CHARS = 64 * 1024 * 1024;
 
 export interface InlineImage {
   /** sha256 of the type, a NUL and the bytes, in hex. */
@@ -107,11 +119,7 @@ function mapCssUrls(css: string, map: (url: string) => string | null): string {
   return out + css.slice(copied);
 }
 
-/**
- * Takes the images out of `html`, which may be stored already: references in it stay as they are. A body not
- * stored yet goes through `compactHtml`.
- */
-export function extractInlineImages(html: string): { html: string; images: InlineImage[] } {
+function extractInlineImages(html: string): { html: string; images: InlineImage[] } {
   if (!html.includes('data:image/')) return { html, images: [] };
   const images = new Map<string, InlineImage>();
   const byUri = new Map<string, string>();
@@ -154,38 +162,84 @@ export function extractInlineImages(html: string): { html: string; images: Inlin
   return { html: out, images: [...images.values()] };
 }
 
-/** The body to store for a whole one: its images taken out, and any reference its sender wrote made plain text. */
-export function compactHtml(html: string): { html: string; images: InlineImage[] } {
-  return extractInlineImages(html.replace(WRITTEN_REFERENCE, `${INLINE_SCHEME}~`));
+const writtenAsText = (html: string): string => html.replace(WRITTEN_REFERENCE, `${INLINE_SCHEME}~`);
+
+// Text that spells a reference only once an entity or a CSS escape is decoded. A serve-time pass that rewrites a style
+// would write it in full, after `compactHtml` looked.
+const hidesReference = (html: string): boolean => {
+  const count = (text: string) => text.match(WRITTEN_REFERENCE)?.length ?? 0;
+  const decoded = unescapedCss(decodeAttr(html));
+  return decoded !== html && count(decoded) > count(html);
+};
+
+/**
+ * The body to store for a whole one, and the images it names. The same body when it has no image to take out. Not for
+ * a stored body with the marker (`isCompactBody`): it would be taken for a whole one that starts with it.
+ */
+export function compactHtml(whole: string): { html: string; images: InlineImage[] } {
+  const forged = whole.startsWith(INLINE_MARKER);
+  if (whole.length <= MAX_INLINE_CHARS && (forged || whole.includes('data:image/'))) {
+    const { html, images } = extractInlineImages(writtenAsText(whole));
+    if (images.length > 0 && !hidesReference(html)) return { html: INLINE_MARKER + html, images };
+  }
+  return { html: forged ? INLINE_MARKER + writtenAsText(whole) : whole, images: [] };
 }
 
-/** The hashes `html` names, each once. */
-export function inlineHashesOf(html: string | null | undefined): string[] {
-  if (!html?.includes(INLINE_SCHEME)) return [];
+/** Whether a stored body has references: any other holds its images, if it has some. */
+export const isCompactBody = (stored: string | null | undefined): stored is string =>
+  !!stored?.startsWith(INLINE_MARKER);
+
+/** The hashes a stored body names, each once. */
+export function inlineHashesOf(stored: string | null | undefined): string[] {
+  if (!isCompactBody(stored)) return [];
   const hashes = new Set<string>();
-  for (const [, written, hash] of html.matchAll(REFERENCE)) if (!written) hashes.add(hash as string);
+  for (const [, written, hash] of stored.matchAll(REFERENCE)) if (!written) hashes.add(hash as string);
   return [...hashes];
 }
 
+/** The images of a body are more than MAX_INLINE_CHARS: its readers take them for missing. */
+export class InlineImagesTooLarge extends Error {
+  override name = 'InlineImagesTooLarge';
+  constructor(chars: number) {
+    super(`The images of a stored body take ${chars} characters, more than ${MAX_INLINE_CHARS}`);
+  }
+}
+
+/** Throws InlineImagesTooLarge when the images a stored body names, each time it does, are too much to put back. */
+export function checkInlineSize(stored: string | null, charsOf: (hash: string) => number): void {
+  if (!isCompactBody(stored)) return;
+  let chars = 0;
+  for (const [, written, hash] of stored.matchAll(REFERENCE)) if (!written) chars += charsOf(hash as string);
+  if (chars > MAX_INLINE_CHARS) throw new InlineImagesTooLarge(chars);
+}
+
 /**
- * Puts the images back as `data:` URIs, once per body (see the top of this file). A reference `images` does not hold
- * is listed in `missing`, and becomes `absent` (by default it stays).
+ * The whole body of a stored one, its images back as `data:` URIs. A reference `images` does not hold is listed in
+ * `missing`, and becomes `absent` (by default it stays). Throws InlineImagesTooLarge.
  */
 export function expandInlineImages(
-  html: string,
+  stored: string,
   images: ReadonlyMap<string, Pick<InlineImage, 'uri'>>,
   absent?: string,
 ): { html: string; missing: string[] } {
-  if (!html.includes(INLINE_SCHEME)) return { html, missing: [] };
+  if (!isCompactBody(stored)) return { html: stored, missing: [] };
+  checkInlineSize(stored, (hash) => images.get(hash)?.uri.length ?? 0);
   const missing = new Set<string>();
-  const out = html.replace(REFERENCE, (reference: string, written: string, hash: string) => {
-    if (written) return `${INLINE_SCHEME}${written.slice(1)}${hash}`;
-    const image = images.get(hash);
-    if (image) return image.uri;
-    missing.add(hash);
-    return absent ?? reference;
-  });
-  return { html: out, missing: [...missing] };
+  const html = stored
+    .slice(INLINE_MARKER.length)
+    .replace(REFERENCE, (reference: string, written: string, hash: string) => {
+      if (written) return `${INLINE_SCHEME}${written.slice(1)}${hash}`;
+      const image = images.get(hash);
+      if (image) return image.uri;
+      missing.add(hash);
+      return absent ?? reference;
+    });
+  return { html, missing: [...missing] };
+}
+
+/** A stored body for who reads its words or its links only: no marker, the sender's text as written, no image read. */
+export function withoutInlineMarker(stored: string): string {
+  return expandInlineImages(stored, new Map()).html;
 }
 
 /** Images of one statement: enough for thousands of small ones, and never many big ones at once. */
@@ -266,7 +320,7 @@ export async function savingImages<T>(
 
 /**
  * The images, as text: the database encodes them, so their bytes never pass through this process. A few at a time,
- * since each row is in memory twice while it is received.
+ * since each row is in memory twice while it is received. Throws InlineImagesTooLarge.
  */
 export async function loadInlineImages(
   db: Database,
@@ -277,6 +331,8 @@ export async function loadInlineImages(
   const { rows: sizes } = await sql<{ hash: string; bytes: number }>`
     SELECT encode(hash, 'hex') AS hash, octet_length(content) AS bytes FROM mail_inline_images
      WHERE hash IN (${hashList(hashes)})`.execute(db);
+  const chars = sizes.reduce((sum, s) => sum + 4 * Math.ceil(s.bytes / 3), 0);
+  if (chars > MAX_INLINE_CHARS) throw new InlineImagesTooLarge(chars);
   for (const group of groupsOf(sizes, (s) => s.bytes)) {
     const { rows } = await sql<{ hash: string; type: string; uri: string }>`
       SELECT encode(hash, 'hex') AS hash, type,
@@ -287,13 +343,18 @@ export async function loadInlineImages(
   return images;
 }
 
-/** A stored body with its images back in it. `missing`: references whose image is gone. */
+/** A stored body with its images back in it. `missing`: references whose image is gone, or all when they are too much. */
 export async function withInlineImages(
   db: Database,
-  html: string | null,
+  stored: string | null,
 ): Promise<{ html: string | null; missing: string[] }> {
-  if (html === null) return { html, missing: [] };
-  return expandInlineImages(html, await loadInlineImages(db, inlineHashesOf(html)));
+  if (!isCompactBody(stored)) return { html: stored, missing: [] };
+  try {
+    return expandInlineImages(stored, await loadInlineImages(db, inlineHashesOf(stored)));
+  } catch (err) {
+    if (!(err instanceof InlineImagesTooLarge)) throw err;
+    return expandInlineImages(stored, new Map());
+  }
 }
 
 /** The size, as base64, of the images the stored body of a message names. */
@@ -302,6 +363,6 @@ export async function inlineImageChars(db: Database, messageId: string): Promise
     SELECT sum(4 * ceil(octet_length(content) / 3.0))::bigint AS chars FROM mail_inline_images
      WHERE hash IN (SELECT decode(r[1], 'hex') FROM messages m,
                       regexp_matches(m.body_html, ${`${INLINE_SCHEME}([0-9a-f]{64})`}, 'g') r
-                     WHERE m.id = ${messageId})`.execute(db);
+                     WHERE m.id = ${messageId} AND starts_with(m.body_html, ${INLINE_MARKER}))`.execute(db);
   return Number(rows[0]?.chars ?? 0);
 }

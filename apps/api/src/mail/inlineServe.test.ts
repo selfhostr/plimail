@@ -1,7 +1,7 @@
 // A body is served the same whether its images are in the stored HTML (rows from before migration 0086) or kept
 // apart as references: every pass of `serveBody` runs on both forms and the answers are compared.
 import { createHash } from 'node:crypto';
-import { blockRemoteImages, compactHtml, extractInlineImages, sanitizeEmail } from '@plimail/mime';
+import { blockRemoteImages, compactHtml, INLINE_MARKER, sanitizeEmail } from '@plimail/mime';
 import { describe, expect, it } from 'vitest';
 import { type BodyRow, serveBody } from './body.ts';
 import { imageRefsOf } from './imageProxy.ts';
@@ -73,7 +73,7 @@ const row = (html: string, images?: BodyRow['inline_images']) =>
   }) as unknown as BodyRow;
 
 function compare(whole: string) {
-  const { html: compact, images } = extractInlineImages(whole);
+  const { html: compact, images } = compactHtml(whole);
   const byHash = new Map(images.map((i) => [i.hash, i]));
   for (const remoteImages of [false, true]) {
     const opts = { remoteImages, original: false, sign };
@@ -124,7 +124,7 @@ describe('serveBody on a body without its images', () => {
   describe('with references its sender wrote', () => {
     // An image whose base64 ends in `/`: before a `*`, it opens or closes a CSS comment.
     const SLASH = `${A.slice(0, -1)}/`;
-    const [known] = extractInlineImages(`<img src="${SLASH}">`).images;
+    const [known] = compactHtml(`<img src="${SLASH}">`).images;
     const H = known?.hash ?? '';
     const tracker = 'https://tracker.example/open/abc.gif';
     const css = `--a:plimail-inline:${H}*"*/;}.b{background:\\75rl(${tracker})}/*"`;
@@ -174,6 +174,42 @@ describe('serveBody on a body without its images', () => {
           const mail = `${other}<img src="${SLASH}">${written}`;
           for (const html of [mail, sanitizeEmail(mail, { onWarning: () => {} })])
             for (const remoteImages of [false, true]) served(html, remoteImages);
+        }
+    });
+
+    it('reads none in a body stored before, which may hold one unescaped', () => {
+      const images = new Map(compactHtml(`<img src="${SLASH}">`).images.map((i) => [i.hash, i]));
+      for (const written of WRITTEN)
+        for (const html of [
+          `<p>@import</p>${written}`,
+          written,
+          `${written}${INLINE_MARKER}`,
+          ` ${INLINE_MARKER}${written}`,
+        ])
+          for (const remoteImages of [false, true]) {
+            const answer = serveBody(row(html, images), prefs, { remoteImages, original: false, sign });
+            expect(answer).toEqual(serveBody(row(html), prefs, { remoteImages, original: false, sign }));
+            expect(JSON.stringify(answer)).not.toContain('base64');
+          }
+    });
+
+    it('nor one a draft of ours, stored as written, hides behind an entity or an escape', () => {
+      const hidden = [
+        `<img src="plimail-inline&#58;${H}">`,
+        `<img src="&#112;limail-inline:${H}">`,
+        `<img src="cid:x" srcset="plimail-inline&#58;${H} 1x">`,
+        `<td background="plimail-inline&#x3a;${H}">x</td>`,
+        `<div style="background:url(plimail-inline&#58;${H}),url(${tracker})">x</div>`,
+        `<div style="background:url(plimail-inl\\69ne:${H})">x</div>`,
+        `<style>.a{background:u\\72l(plimail-inl\\69ne:${H})}</style>`,
+      ];
+      for (const html of hidden)
+        for (const remoteImages of [false, true]) {
+          const { html: stored } = compactHtml(`<img src="${SLASH}">${html}`);
+          const known = new Map(compactHtml(`<img src="${SLASH}">`).images.map((i) => [i.hash, i]));
+          const answer = serveBody(row(stored, known), prefs, { remoteImages, original: false, sign });
+          expect(answer.html?.split(SLASH), html).toHaveLength(2);
+          expect(answer.html, html).not.toContain(H);
         }
     });
   });

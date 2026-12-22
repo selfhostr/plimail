@@ -6,11 +6,15 @@ import type { Database } from '@plimail/core';
 import {
   blockRemoteImages,
   bodyToStore,
+  checkInlineSize,
   detectInlinePgp,
   dropLocalImageRefs,
   expandInlineImages,
+  INLINE_MARKER,
   type InlineImage,
+  InlineImagesTooLarge,
   inlineHashesOf,
+  isCompactBody,
   isStoredBody,
   keepBodySettled,
   loadInlineImages,
@@ -129,10 +133,17 @@ export async function bodyRow(db: Database, userId: string, id: string): Promise
 /** The row with the images of its body, for `serveBody`. `missing`: how many of them are gone. */
 export async function withBodyImages(db: Database, row: BodyRow): Promise<{ row: BodyRow; missing: number }> {
   const hashes = inlineHashesOf(row.body_html);
-  const wanted = hashes.filter((h) => !row.inline_images?.has(h));
-  if (wanted.length === 0) return { row, missing: 0 };
-  const images = new Map([...(row.inline_images ?? []), ...(await loadInlineImages(db, wanted))]);
-  return { row: { ...row, inline_images: images }, missing: hashes.filter((h) => !images.has(h)).length };
+  if (hashes.length === 0) return { row, missing: 0 };
+  try {
+    const wanted = hashes.filter((h) => !row.inline_images?.has(h));
+    const images = new Map([...(row.inline_images ?? []), ...(await loadInlineImages(db, wanted))]);
+    checkInlineSize(row.body_html, (h) => images.get(h)?.uri.length ?? 0);
+    return { row: { ...row, inline_images: images }, missing: hashes.filter((h) => !images.has(h)).length };
+  } catch (err) {
+    // No body we store has that much: as if its images were gone.
+    if (!(err instanceof InlineImagesTooLarge)) throw err;
+    return { row: { ...row, inline_images: new Map() }, missing: hashes.length };
+  }
 }
 
 export type Attachment = {
@@ -565,20 +576,21 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
   let hasBlocked = false;
   let pixels = 0;
   let links = 0;
-  const whole = (part: string | null) =>
-    part && expandInlineImages(part, row.inline_images ?? new Map(), MISSING_IMAGE).html;
+  const whole = (stored: string) =>
+    expandInlineImages(stored, row.inline_images ?? new Map(), MISSING_IMAGE).html;
   // The passes run on the body without its images, put back at the end: they read a reference as they read a
   // `data:` URI, and megabytes of base64 are not scanned a dozen times. One exception: CSS_IMPORT. Never both: a
   // reference the sender wrote is text once it is freed, and a second time it would name an image after the passes.
-  const compact = withoutCidMarker(row.body_html);
-  const early = !!compact && CSS_IMPORT.test(compact);
-  const stored = early ? whole(compact) : compact;
+  const settled = withoutCidMarker(row.body_html);
+  const compact = isCompactBody(settled);
+  const late = compact && !CSS_IMPORT.test(settled);
+  const stored = late ? settled.slice(INLINE_MARKER.length) : compact ? whole(settled) : settled;
   if (stored) {
     // Local references go first (a body stored before the sanitizer dropped them), then remote images
     // are blocked or proxied, on the whole body: its dark-scheme CSS gets the same treatment. Links
     // lose their click-tracking parameters, which touches no image.
     const linkStats: { links?: number } = {};
-    const local = stripTrackingLinks(dropLocalImageRefs(stored), linkStats);
+    const local = stripTrackingLinks(dropLocalImageRefs(stored, { storedImages: late }), linkStats);
     links = linkStats.links ?? 0;
     let shown: string;
     if (blocked) {
@@ -596,9 +608,9 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
     lightOnly = parts.lightOnly || (!darkCss && html !== null && paintsItsOwnColors(html));
     // What drives the "load images" button: a change to the HTML itself, as before.
     hasBlocked = blocked && html !== splitDarkScheme(local).html;
-    if (!early) {
-      html = whole(html);
-      darkCss = whole(darkCss);
+    if (late) {
+      html = html && whole(INLINE_MARKER + html);
+      darkCss = darkCss && whole(INLINE_MARKER + darkCss);
     }
   }
   const sender = row.sender_email && row.sender_email.toLowerCase() !== (row.from_email ?? '').toLowerCase();

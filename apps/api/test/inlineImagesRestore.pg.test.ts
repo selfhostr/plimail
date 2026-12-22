@@ -135,7 +135,7 @@ describe.skipIf(!testDatabaseUrl())('inline-images-restore.sql (postgres)', () =
   it('restores the drafts first, and the check counts what is left', async () => {
     await t.pool.query('DELETE FROM messages');
     const draft = await addMessage(t, bodyWith(400), { uid: 3200 });
-    await t.pool.query(`UPDATE messages SET flags = '["\\Draft"]'::jsonb WHERE id = $1`, [draft]);
+    await t.pool.query(`UPDATE messages SET flags = '["\\\\Draft"]'::jsonb WHERE id = $1`, [draft]);
     const mail = await addMessage(t, bodyWith(401), { uid: 3201 });
     await runInlineImagesBackfill(t.db, silentLog(), FAST);
     // the body of the mail fails; the draft, restored in the first phase, does not wait for it

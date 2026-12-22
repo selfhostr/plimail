@@ -9,6 +9,7 @@ export * from './api/autoreply.ts';
 export * from './api/calendar.ts';
 export * from './api/categories.ts';
 export * from './api/chat.ts';
+export * from './api/chat-bots.ts';
 export * from './api/chat-presence.ts';
 export * from './api/chat-profile.ts';
 export * from './api/chat-rooms.ts';

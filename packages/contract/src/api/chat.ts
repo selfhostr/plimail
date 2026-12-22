@@ -95,6 +95,8 @@ export const ChatConversation = z.object({
   createdBy: z.string().nullable().optional(),
   /** A posts channel (specs/api/chat.md#posts-channels): a list of titled posts with replies. Since v2.3. */
   posts: z.boolean().optional(),
+  /** The organisation's bot channel (specs/api/chat-bots.md#the-bot-channel). Since v2.5. */
+  bots: z.boolean().optional(),
 });
 export type ChatConversation = z.infer<typeof ChatConversation>;
 
@@ -179,6 +181,8 @@ export const ChatMessage = z.object({
   title: z.string().nullable().optional(),
   /** The post a reply answers; null: not a reply. Since v2.3. */
   parentId: z.string().nullable().optional(),
+  /** The bot that wrote it (specs/api/chat-bots.md); null: not a bot, or a deleted one. Since v2.5. */
+  botId: z.string().nullable().optional(),
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;
 

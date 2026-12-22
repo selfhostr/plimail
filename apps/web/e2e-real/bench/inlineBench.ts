@@ -93,7 +93,7 @@ try {
       (i2) => {
         const f = document.querySelector('iframe');
         const d = f?.contentDocument;
-        return !!d?.body && d.body.textContent?.includes(`Mail ${i2}`) && f.getBoundingClientRect().height > 40;
+        return !!f && !!d?.body && !!d.body.textContent?.includes(`Mail ${i2}`) && f.getBoundingClientRect().height > 40;
       },
       i,
       { polling: 'raf', timeout: 30_000 },

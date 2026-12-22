@@ -58,6 +58,16 @@ describe('the rooms of the left column', () => {
   });
 });
 
+describe('a server without voice rooms', () => {
+  it('opens the chat as usual on an address that names a room', async () => {
+    (globalThis as { __mockNoRooms?: boolean }).__mockNoRooms = true;
+    const { router } = await renderApp(`/chat?room=${ATELIER}`);
+    await waitFor(() => expect((router.state.location.search as { c?: string }).c).toBeTruthy());
+    expect(screen.queryByRole('group', { name: 'Appel en cours' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Rejoindre' })).toBeNull();
+  });
+});
+
 describe('a room and the call bar', () => {
   it('joins on a click, opens the room, and keeps the call bar over another screen', async () => {
     const user = userEvent.setup();

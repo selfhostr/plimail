@@ -139,8 +139,12 @@ describe.skipIf(!testDatabaseUrl())('inline-images-restore.sql (postgres)', () =
     const mail = await addMessage(t, bodyWith(401), { uid: 3201 });
     await runInlineImagesBackfill(t.db, silentLog(), FAST);
     // the body of the mail fails; the draft, restored in the first phase, does not wait for it
-    await t.pool.query(`CREATE OR REPLACE FUNCTION public.test_boom() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'boom'; END $$`);
-    await t.pool.query(`CREATE TRIGGER test_boom BEFORE UPDATE ON messages FOR EACH ROW WHEN (OLD.uid = 3201) EXECUTE FUNCTION public.test_boom()`);
+    await t.pool.query(
+      `CREATE OR REPLACE FUNCTION public.test_boom() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'boom'; END $$`,
+    );
+    await t.pool.query(
+      `CREATE TRIGGER test_boom BEFORE UPDATE ON messages FOR EACH ROW WHEN (OLD.uid = 3201) EXECUTE FUNCTION public.test_boom()`,
+    );
     try {
       await expect(restore()).rejects.toThrow(/still marked/);
     } finally {
@@ -172,7 +176,9 @@ describe.skipIf(!testDatabaseUrl())('inline-images-restore.sql (postgres)', () =
     }
     const now = await rows();
     // the check failed loudly, so the marker row of the conversion is still there
-    expect((await t.pool.query('SELECT 1 FROM system_settings WHERE key = $1', [BACKFILL_KEY])).rows).toHaveLength(1);
+    expect(
+      (await t.pool.query('SELECT 1 FROM system_settings WHERE key = $1', [BACKFILL_KEY])).rows,
+    ).toHaveLength(1);
     expect(now.get(ids[0] as string)?.html?.startsWith(INLINE_MARKER)).toBe(true);
     expect(now.get(ids[1] as string)?.html).toContain('data:image');
     await restore(); // the cause fixed, the second run finishes it

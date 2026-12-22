@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -99,6 +100,12 @@ internal class CallManager(
 
     /** After a full reconnect the engine republishes the microphone by itself: wait for it, then fix what differs. */
     private var reopenOnPublish = false
+
+    /** When the engine dropped, its microphone was published open: LiveKit then republishes it open on its own. */
+    private var republishExpected = false
+
+    /** Each reconnect takes a number, so that the wait for a republish of an earlier one is dropped. */
+    private var reconnectGen = 0
 
     /** The identity the server gave this device in the room: the same person in another room means another device. */
     private var myIdentity: String? = null
@@ -202,6 +209,10 @@ internal class CallManager(
             is EngineEvent.Snapshot -> onSnapshot(e.snapshot)
             is EngineEvent.State -> {
                 val back = e.connected && !engineUp
+                if (!e.connected && engineUp) {
+                    val me = _state.value.me
+                    republishExpected = me != null && me.hasMic && !me.muted
+                }
                 engineUp = e.connected
                 recomputePhase()
                 if (back) afterReconnect()
@@ -225,8 +236,12 @@ internal class CallManager(
         }
     }
 
-    private fun applyMic(open: Boolean) {
+    private fun applyMic(open: Boolean, force: Boolean = false) {
         val eng = engine ?: return
+        // While joining only the state changes: the join applies it once connected. While the engine is down, opening
+        // waits for the return (a closing is applied at once).
+        if (!force && _state.value.phase == CallPhase.Joining) return
+        if (!force && open && !engineUp) return
         micBusy++
         scope.launch {
             try {
@@ -243,7 +258,7 @@ internal class CallManager(
         val s = _state.value
         val eng = engine ?: return
         eng.setDeafened(s.deafened)
-        applyMic(wantsOpen(s))
+        applyMic(wantsOpen(s), force = true)
     }
 
     private fun wantsOpen(s: CallState) = s.micAllowed && !s.micMuted && !s.deafened
@@ -254,8 +269,25 @@ internal class CallManager(
      */
     private fun afterReconnect() {
         val s = _state.value
-        engine?.setDeafened(s.deafened)
-        if (wantsOpen(s)) reopenOnPublish = true else applyMic(false)
+        val eng = engine ?: return
+        eng.setDeafened(s.deafened)
+        when {
+            !wantsOpen(s) -> applyMic(false)
+            // The engine had nothing published (or the user opened it during the outage, which waited): open it now.
+            !republishExpected -> applyMic(true)
+            else -> {
+                reopenOnPublish = true
+                val gen = ++reconnectGen
+                scope.launch {
+                    // LiveKit gives up republishing after 20 s: if nothing came, open it ourselves.
+                    delay(REPUBLISH_WAIT_MS)
+                    if (gen == reconnectGen && reopenOnPublish && engine === eng && wantsOpen(_state.value)) {
+                        reopenOnPublish = false
+                        applyMic(true)
+                    }
+                }
+            }
+        }
     }
 
     private fun onSnapshot(snapshot: RoomSnapshot) {
@@ -266,8 +298,11 @@ internal class CallManager(
         // publication is read. The engine closing it (a manager's mute) shows as muted; the engine having it open while
         // the user wants it closed (a republish, a phone call, deafened) is undone, never shown.
         if (me != null && me.hasMic) {
-            if (me.muted) {
-                if (reopenOnPublish && wantsOpen(s)) applyMic(true) else if (micBusy == 0) muted = true
+            if (reopenOnPublish && wantsOpen(s)) {
+                // The publication is back: open it for real (this also lifts a device-level mute made during the outage).
+                applyMic(true)
+            } else if (me.muted) {
+                if (micBusy == 0) muted = true
             } else if (micBusy == 0 && (s.micMuted || !s.micAllowed)) {
                 applyMic(false)
             }
@@ -284,24 +319,37 @@ internal class CallManager(
      */
     private suspend fun explainRemoval(mine: Int) {
         val id = _state.value.roomId ?: return
+        // The server may cut the old call a moment before the rooms list the person in the new one (a move to another
+        // device): when nothing explains the removal yet, ask again after these delays, as the web does.
+        for (wait in listOf(0L) + EXPLAIN_AGAIN_MS) {
+            if (wait > 0) delay(wait)
+            if (mine != attempt - 1 || _state.value.problem != CallProblem.Removed) return
+            val why = removalReason(id) ?: continue
+            if (why == CallProblem.Removed) continue
+            _state.update { if (it.phase == CallPhase.Failed && it.roomId == id && it.problem == CallProblem.Removed && mine == attempt - 1) it.copy(problem = why) else it }
+            return
+        }
+    }
+
+    /** What the rooms say about the removal, or null when they cannot be read. */
+    private suspend fun removalReason(id: String): CallProblem? {
         val rooms = try {
             repository.rooms()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            return
+            return null
         }
         val room = rooms.firstOrNull { it.id == id }
         val me = myIdentity
         // A move to another device removes this one: the same identity shows up in another room.
         val movedOn = me != null && rooms.any { it.id != id && it.participants.any { p -> p.identity == me } }
-        val why = when {
+        return when {
             movedOn -> CallProblem.OtherDevice
             room == null -> CallProblem.Deleted
             !room.canJoin -> CallProblem.Forbidden
             else -> CallProblem.Removed
         }
-        _state.update { if (it.phase == CallPhase.Failed && it.roomId == id && it.problem == CallProblem.Removed && mine == attempt - 1) it.copy(problem = why) else it }
     }
 
     private fun recomputePhase() {
@@ -460,3 +508,9 @@ internal class CallManager(
 internal fun interface ShareViews {
     fun create(context: android.content.Context, shareId: String): ShareView?
 }
+
+/** A removal nothing explains yet is asked about again after these delays (milliseconds). */
+internal val EXPLAIN_AGAIN_MS = listOf(700L, 1500L, 3000L)
+
+/** How long to wait for LiveKit's own republish of the microphone after a full reconnect (its limit is 20 s). */
+internal const val REPUBLISH_WAIT_MS = 25_000L

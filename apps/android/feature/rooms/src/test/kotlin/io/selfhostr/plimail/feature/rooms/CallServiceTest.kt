@@ -86,13 +86,19 @@ class CallServiceTest {
     @Test
     fun `the app starts and stops the service of the call`() {
         val host = ServiceCallHost(context)
+        CallService.pendingStarts.set(0)
         host.start()
+        assertEquals(1, CallService.pendingStarts.get())
         val started = shadowOf(context as android.app.Application).nextStartedService
         assertEquals(CallService::class.java.name, started.component!!.className)
         // Not in the foreground yet: stopping from outside would make its startForeground come too late.
         host.stop()
         assertNull(shadowOf(context).nextStoppedService)
         CallService.inForeground = true
+        // A start of the next call is still waiting to enter the foreground: no stop from outside either.
+        host.stop()
+        assertNull(shadowOf(context).nextStoppedService)
+        CallService.pendingStarts.set(0)
         host.stop()
         CallService.inForeground = false
         val stopped = shadowOf(context).nextStoppedService

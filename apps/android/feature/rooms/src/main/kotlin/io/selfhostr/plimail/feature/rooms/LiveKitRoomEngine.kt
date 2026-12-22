@@ -187,6 +187,9 @@ internal class LiveKitRoomEngine(
     override suspend fun setMic(on: Boolean): Boolean {
         val r = room ?: return false
         return try {
+            // The device-level mute first: a microphone LiveKit republishes after an outage comes back silent until
+            // the user opens it, even when no publication existed yet at the time of the mute.
+            r.setMicrophoneMute(!on)
             val done = r.localParticipant.setMicrophoneEnabled(on)
             publish()
             // Closing a microphone that is not published reports false: only opening can fail.

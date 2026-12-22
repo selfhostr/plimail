@@ -31,6 +31,7 @@ import javax.inject.Singleton
 @Singleton
 internal class ServiceCallHost @Inject constructor(@ApplicationContext private val context: Context) : CallHost {
     override fun start() {
+        CallService.pendingStarts.incrementAndGet()
         ContextCompat.startForegroundService(context, Intent(context, CallService::class.java))
     }
 
@@ -38,7 +39,7 @@ internal class ServiceCallHost @Inject constructor(@ApplicationContext private v
         // A service that was started for the foreground and has not entered it yet must not be stopped from outside
         // (it then fails to call startForeground in time and the app crashes): its onStartCommand sees the call is
         // over, enters the foreground and stops itself.
-        if (CallService.inForeground) context.stopService(Intent(context, CallService::class.java))
+        if (CallService.inForeground && CallService.pendingStarts.get() == 0) context.stopService(Intent(context, CallService::class.java))
     }
 }
 
@@ -66,6 +67,9 @@ internal class CallService : Service() {
         /** The service is in the foreground (the app may stop it from outside), set and read on the main thread. */
         @Volatile
         var inForeground = false
+
+        /** Starts asked of the system whose onStartCommand has not entered the foreground yet. */
+        val pendingStarts = java.util.concurrent.atomic.AtomicInteger(0)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -78,10 +82,12 @@ internal class CallService : Service() {
         if (!state.active) {
             // Started for a call that is already over (a late action): nothing to keep alive.
             enterForeground(state)
-            stop()
+            if (intent?.action == null) pendingStarts.updateAndGet { (it - 1).coerceAtLeast(0) }
+            if (pendingStarts.get() == 0) stop()
             return START_NOT_STICKY
         }
         enterForeground(state)
+        if (intent?.action == null) pendingStarts.updateAndGet { (it - 1).coerceAtLeast(0) }
         if (watch == null) watch = scope.launch { follow() }
         return START_NOT_STICKY
     }
@@ -91,7 +97,7 @@ internal class CallService : Service() {
             manager.state.collect { state ->
                 if (!state.active) {
                     // A new call may already have started (leave A, join B): its service must not be stopped from under it.
-                    if (!manager.state.value.active) stop()
+                    if (!manager.state.value.active && pendingStarts.get() == 0) stop()
                 } else {
                     proximity(state.route?.kind == RouteKind.Earpiece && !state.sharing && state.phase == CallPhase.Connected)
                 }

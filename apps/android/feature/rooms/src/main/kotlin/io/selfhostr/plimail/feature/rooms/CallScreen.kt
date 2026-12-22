@@ -128,6 +128,7 @@ internal fun CallRoute(
     roomId: String,
     roomName: String,
     onBack: () -> Unit,
+    onClose: () -> Unit,
     onOpenShare: (String) -> Unit,
     onEditRoom: (String) -> Unit,
     viewModel: CallViewModel = hiltViewModel(),
@@ -141,7 +142,7 @@ internal fun CallRoute(
     fun close() {
         if (!closed) {
             closed = true
-            onBack()
+            onClose()
         }
     }
 

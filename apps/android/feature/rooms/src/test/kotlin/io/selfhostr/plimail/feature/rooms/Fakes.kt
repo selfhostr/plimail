@@ -47,13 +47,28 @@ internal class FakeRoomEngine : RoomEngine {
         bus.tryEmit(EngineEvent.Snapshot(RoomSnapshot(listOf(RoomPerson(identity = "u1", name = "Moi", local = true, muted = muted, speaking = false, sharing = false, hasMic = hasMic)) + others, shares)))
     }
 
-    /** A full reconnect: the engine drops the publication, then republishes it a moment later (muted = how it comes back). */
-    fun fullReconnect() {
+    /** The device-level mute of the audio module: what really decides whether sound leaves the phone. */
+    var deviceMuted = false
+
+    /** Sound leaves the phone. */
+    val sending: Boolean get() = published && micOn && !deviceMuted
+
+    fun drop() {
         emit(EngineEvent.State(false))
+    }
+
+    /** The engine is back from a full reconnect with no publication; LiveKit republishes a moment later (see [republish]). */
+    fun back() {
         emit(EngineEvent.State(true))
         published = false
         micOn = false
         snapshotLocal(muted = true, hasMic = false)
+    }
+
+    /** A full reconnect: the engine drops, comes back without the publication. */
+    fun fullReconnect() {
+        drop()
+        back()
     }
 
     fun republish(muted: Boolean) {
@@ -75,6 +90,7 @@ internal class FakeRoomEngine : RoomEngine {
 
     override suspend fun setMic(on: Boolean): Boolean {
         calls += "mic:$on"
+        deviceMuted = !on
         micGate?.await()
         if (on && !micOpens) return false
         micOn = on

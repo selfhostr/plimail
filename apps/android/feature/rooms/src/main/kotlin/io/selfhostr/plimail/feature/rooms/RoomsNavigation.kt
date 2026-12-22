@@ -39,6 +39,8 @@ fun NavGraphBuilder.roomsGraph(navController: NavController) {
             roomId = route.roomId,
             roomName = route.roomName,
             onBack = { navController.popBackStack() },
+            // Closing pops the call screen itself: a revoked session may already have popped to the login.
+            onClose = { navController.popBackStack<CallDestination>(inclusive = true) },
             onOpenShare = { navController.navigate(ShareViewDestination(it)) { launchSingleTop = true } },
             onEditRoom = { navController.navigateToRoomEdit(it) },
         )

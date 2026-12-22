@@ -61,6 +61,9 @@ export function verifyJwt(secret: string, token: string): Record<string, unknown
   }
 }
 
+/** The participant attribute that holds the opaque reference of the session a call belongs to. */
+export const SESSION_ATTRIBUTE = 's';
+
 /** The sources a member may publish: the microphone, the screen and its sound. Never the camera. */
 export const PUBLISH_SOURCES = ['microphone', 'screen_share', 'screen_share_audio'] as const;
 
@@ -80,7 +83,7 @@ export function parseLivekitRoomName(name: string): { orgId: string; roomId: str
 /** The token a browser connects with: one LiveKit room, this identity, no admin grant, no camera. */
 export function joinToken(
   cfg: LiveKitConfig,
-  who: { identity: string; name: string },
+  who: { identity: string; name: string; sessionRef?: string },
   room: string,
   nowSeconds: number,
 ): string {
@@ -91,6 +94,8 @@ export function joinToken(
     iat: nowSeconds,
     nbf: nowSeconds,
     exp: nowSeconds + JOIN_TOKEN_SECONDS,
+    // Readable by the other participants: only an opaque keyed hash of the session (`sessionRef`), never its id.
+    ...(who.sessionRef ? { attributes: { [SESSION_ATTRIBUTE]: who.sessionRef } } : {}),
     video: {
       roomJoin: true,
       room,
@@ -152,6 +157,7 @@ export type LiveKitParticipant = {
   /** Seconds since the epoch, 0 when unknown. */
   joinedAt: number;
   tracks: LiveKitTrack[];
+  attributes: Record<string, string>;
 };
 
 const MICROPHONE = new Set(['MICROPHONE', '2']);
@@ -192,6 +198,11 @@ export function readParticipant(raw: unknown): LiveKitParticipant | null {
     identity,
     name: str(raw.name),
     joinedAt: Number.isFinite(joined) ? joined : 0,
+    attributes: isRecord(raw.attributes)
+      ? Object.fromEntries(
+          Object.entries(raw.attributes).filter(([, v]) => typeof v === 'string') as [string, string][],
+        )
+      : {},
     tracks: tracks.flatMap((t) => {
       const track = readTrack(t);
       return track ? [track] : [];
@@ -316,7 +327,7 @@ export class LiveKitApi {
   /** Closes the room and disconnects everyone in it. */
   async deleteRoom(room: string): Promise<void> {
     try {
-      await this.call('DeleteRoom', 'admin', room, { room });
+      await this.call('DeleteRoom', 'create', room, { room });
     } catch (err) {
       if (!(err instanceof LiveKitError && err.notFound)) throw err;
     }

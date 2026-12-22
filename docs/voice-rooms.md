@@ -31,6 +31,7 @@ What the built-in config sets, and why:
 | `room.departure_timeout` | 20 s                                                 | a room is closed 20 s after its last person left                                   |
 | `room.max_participants`  | 50                                                   | same ceiling as the API (`CHAT_ROOM_LIMIT_MAX`)                                    |
 | `webhook.urls`           | `http://plimail:3000/api/chat/rooms/livekit-webhook` | the API learns who came and left; it checks the signature                          |
+| `token_revocation`       | enabled                                              | a person removed from a room cannot come back on an older token (see "Privacy")    |
 | `turn.enabled`           | false                                                | see below                                                                          |
 
 Signalling (`7880`) is bound to `127.0.0.1`: only the reverse proxy reaches it.
@@ -42,13 +43,28 @@ IPv6 and the media ports are open on it) to the host. It needs a certificate, si
 `https://` page. `LIVEKIT_PUBLIC_URL` is `wss://rtc.example.com`. The proxy must pass WebSocket upgrades and keep them
 open for hours.
 
-Caddy:
+The WebSocket address carries the join token in its query string (`?access_token=...`). A token is good for one
+minute and only for one room, but do not keep it: **the proxy must not log the query string.**
+
+Caddy logs nothing for a site unless you add a `log` directive. If you have one (or a global `log` and `servers {
+log_credentials }`), keep the URI without its query:
 
 ```
 rtc.example.com {
+	log {
+		output file /var/log/caddy/rtc.log
+		format filter {
+			request>uri query {
+				delete access_token
+			}
+			wrap json
+		}
+	}
 	reverse_proxy 127.0.0.1:7880
 }
 ```
+
+(Without any `log` directive nothing is written, which is the simplest.)
 
 nginx (certificate from your usual tool):
 
@@ -59,6 +75,9 @@ server {
     server_name rtc.example.com;
     ssl_certificate     /etc/letsencrypt/live/rtc.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/rtc.example.com/privkey.pem;
+    # `$request` and `$request_uri` hold the token: no access log for this name (the default log of the http block
+    # would write it), or a log_format that uses `$uri` (no query) in its place.
+    access_log off;
     location / {
         proxy_pass http://127.0.0.1:7880;
         proxy_http_version 1.1;
@@ -71,6 +90,20 @@ server {
 ```
 
 Only the signalling goes through the proxy. The media does not: a proxy cannot carry it.
+
+## Privacy
+
+- Calls are encrypted in transit (DTLS-SRTP between each browser and the LiveKit server, TLS for the signalling). They
+  are **not end-to-end encrypted**: the LiveKit server, so whoever runs it, handles the media in clear to forward it. Run
+  it on a host you trust; Plimail itself never sees the media.
+- A call belongs to the session that asked for it. Logging out, locking the screen, a session that expires or is
+  revoked, a password change or reset, or a revoked device ends the call at once; another session of the same person
+  keeps its own. The token carries only an opaque keyed hash of the session, never its id.
+- `token_revocation` (LiveKit v1.14.1, on in the example compose): when Plimail removes someone from a room, LiveKit
+  also refuses the tokens it had handed out to that person for that room, older than the leeway of one minute. A person
+  removed for access they still have (a manager's plain removal, a move to another room) takes a new token and comes
+  back at once: a token made after the removal is never refused. Plimail's own check on each arrival stays in force,
+  it is what removes someone whose access went away.
 
 ## Ports to open
 

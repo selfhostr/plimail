@@ -2,6 +2,8 @@
 // fed by LiveKit's webhooks and read again from LiveKit at start and every 30 seconds, the join tokens, and the
 // removal of whoever loses access. LiveKit down never breaks the chat: a room then shows nobody, and only the
 // routes that need LiveKit answer 502.
+
+import { createHmac } from 'node:crypto';
 import {
   CHAT_ROOM_LIMIT_MAX,
   CHAT_ROOMS_PER_ORG,
@@ -13,7 +15,7 @@ import {
 } from '@plimail/contract';
 import type { Database, Logger } from '@plimail/core';
 import { sql } from 'kysely';
-import type { WsHub } from '../ws/hub.ts';
+import type { SessionEnd, WsHub } from '../ws/hub.ts';
 import {
   isMicrophone,
   isScreen,
@@ -25,11 +27,17 @@ import {
   type LiveKitTrack,
   livekitRoomName,
   parseLivekitRoomName,
+  SESSION_ATTRIBUTE,
   type WebhookEvent,
 } from './livekit.ts';
 import { orgMemberUserIds } from './store.ts';
 
 export const ROOMS_RECONCILE_MS = 30_000;
+/**
+ * While someone is in a room LiveKit is read this often: it sends no webhook when a microphone is muted, so this is
+ * the longest a `muted` flag lags. With every room empty only the slow reading above runs.
+ */
+export const ROOMS_BUSY_RECONCILE_MS = 5_000;
 /** At most one `rooms` event per organisation in this time; the last change is always sent. */
 export const ROOMS_EVENT_MS = 1_000;
 /** A token is good for 60 seconds: the place it holds is kept that long. */
@@ -37,6 +45,8 @@ const PENDING_MS = 60_000;
 /** A participant that left stays remembered this long, to ignore an event that arrives after its departure. */
 const TOMBSTONE_MS = 2 * 60_000;
 const TOMBSTONES_MAX = 5_000;
+/** After a call to LiveKit failed, joins answer 502 at once for this long. */
+const DOWN_MS = 5_000;
 
 /** The webhook events the chat reads; the others are ignored. */
 const EVENTS = new Set([
@@ -128,6 +138,17 @@ export const mayEnter = (r: RoomRecord): boolean => r.access === 'org' || r.isMe
 /** The caller manages the room: its creator and the org admins. */
 export const mayManageRoom = (r: RoomRecord, userId: string): boolean =>
   r.role === 'admin' || (r.createdBy ?? '').toLowerCase() === userId.toLowerCase();
+
+/** Who sees the room now: its org's members, but for a hidden room only its members and the org admins. */
+export async function viewersOf(db: Database, roomId: string): Promise<string[]> {
+  const { rows } = await sql<{ user_id: string }>`
+    SELECT m.user_id FROM chat_rooms r JOIN chat_org_members m ON m.org_id = r.org_id
+    WHERE r.id = ${roomId}::uuid AND (r.access <> 'hidden' OR m.role = 'admin'
+      OR EXISTS (SELECT 1 FROM chat_room_members x WHERE x.room_id = r.id AND x.user_id = m.user_id))`.execute(
+    db,
+  );
+  return rows.map((r) => r.user_id);
+}
 
 export class RoomNameTakenError extends Error {}
 export class RoomLimitError extends Error {}
@@ -245,6 +266,8 @@ type Live = {
   kind: 'member' | 'bot';
   userId: string | null;
   name: string;
+  /** The opaque reference of the session this call belongs to (the token's attribute); null when it has none. */
+  sref: string | null;
   joinedAtMs: number;
   tracks: Map<string, { microphone: boolean; screen: boolean; muted: boolean }>;
   /** Tracks reported gone: a late `track_published` of one is ignored. */
@@ -262,6 +285,7 @@ const live = (p: LiveKitParticipant, nowMs: number): Live => {
     kind: member ? 'member' : 'bot',
     userId: member ? identity.toLowerCase() : null,
     name: p.name || identity,
+    sref: p.attributes[SESSION_ATTRIBUTE] ?? null,
     joinedAtMs: p.joinedAt > 0 ? p.joinedAt * 1000 : nowMs,
     tracks: new Map(),
     deadTracks: new Set(),
@@ -298,18 +322,36 @@ const signature = (room: LiveRoom | undefined): string =>
     : '';
 
 export class RoomFullError extends Error {}
+/** Too many joins of one room wait for LiveKit. */
+export class RoomBusyError extends Error {}
+/** Joins of one room that may wait for LiveKit, running one included. */
+const JOIN_QUEUE_MAX = 4;
 
 export type RoomsDeps = {
   db: Database;
-  hub: Pick<WsHub, 'send'>;
+  hub: Pick<WsHub, 'send'> & Partial<Pick<WsHub, 'onSessionEnd'>>;
   log: Logger;
   config: LiveKitConfig | null;
   /** The calls to LiveKit; made from `config` when absent. */
   api?: LiveKitApi;
   now?: () => number;
   reconcileMs?: number;
+  /** Reading period while a room has people in it. */
+  busyMs?: number;
   eventMs?: number;
+  /**
+   * The ids of the sessions (cookie sessions and device tokens) of a user that are open and not locked now. A call
+   * belongs to one of them; without this, calls are not tied to sessions (tests of other things).
+   */
+  sessionIds?: (userId: string) => Promise<string[]>;
+  /** Joins a person may make per minute, and the joins of one room that may wait for LiveKit. */
+  joinsPerMinute?: number;
+  joinQueue?: number;
 };
+
+/** The opaque reference of a session, put in the token: a keyed hash, so a participant who reads it learns nothing. */
+export const sessionRef = (secret: string, sessionId: string): string =>
+  createHmac('sha256', secret).update(`plimail-room-session\0${sessionId}`).digest('base64url').slice(0, 22);
 
 export type Rooms = ReturnType<typeof createRooms>;
 
@@ -324,12 +366,19 @@ export function createRooms(deps: RoomsDeps) {
   /** Who holds a token not used yet, by room: counted against the limit. */
   const pending = new Map<string, Map<string, number>>();
   const tombstones = new Map<string, number>();
-  const events = new Map<string, { last: number; timer: ReturnType<typeof setTimeout> | null }>();
   const chains = new Map<string, Promise<unknown>>();
   let timer: ReturnType<typeof setInterval> | null = null;
   let reading: Promise<void> | null = null;
   let stopped = false;
   let reachable = true;
+  /** LiveKit failed at this time: joins answer at once until it has passed (no queue behind a hung LiveKit). */
+  let downUntil = 0;
+  /** What the next reading must also remove: the calls of sessions that ended. */
+  const wanted: Array<(e: Live) => boolean> = [];
+  /** Joins waiting or running, by room. */
+  const queued = new Map<string, number>();
+  const refOf = (sessionId: string) => sessionRef((config as LiveKitConfig).apiSecret, sessionId);
+  let unhook: (() => void) | null = null;
 
   const enabled = config !== null && api !== null;
   const requireApi = (): LiveKitApi => {
@@ -350,9 +399,39 @@ export function createRooms(deps: RoomsDeps) {
 
   // -- Events to the web ---------------------------------------------------------------------------------
 
-  async function sendRooms(orgId: string): Promise<void> {
+  type Waiting = {
+    last: number;
+    timer: ReturnType<typeof setTimeout> | null;
+    enter: Set<string>;
+    see: Set<string>;
+    users: Set<string>;
+    all: boolean;
+  };
+  const events = new Map<string, Waiting>();
+
+  /** The people a `rooms` event goes to: who may enter the rooms that changed who is in them, who sees the others. */
+  async function recipients(orgId: string, w: Waiting): Promise<string[]> {
+    if (w.all) return orgMemberUserIds(db, orgId);
+    const enter = [...w.enter];
+    const see = [...w.see];
+    const users = [...w.users];
+    const { rows } = await sql<{ user_id: string }>`
+      SELECT DISTINCT m.user_id FROM chat_org_members m
+      WHERE m.org_id = ${orgId}::uuid AND (
+        m.user_id = ANY(${users}::uuid[])
+        OR EXISTS (SELECT 1 FROM chat_rooms r WHERE r.org_id = m.org_id AND r.id = ANY(${enter}::uuid[])
+          AND (r.access = 'org' OR EXISTS (SELECT 1 FROM chat_room_members x WHERE x.room_id = r.id AND x.user_id = m.user_id)))
+        OR EXISTS (SELECT 1 FROM chat_rooms r WHERE r.org_id = m.org_id AND r.id = ANY(${see}::uuid[])
+          AND (r.access <> 'hidden' OR m.role = 'admin'
+               OR EXISTS (SELECT 1 FROM chat_room_members x WHERE x.room_id = r.id AND x.user_id = m.user_id))))`.execute(
+      db,
+    );
+    return rows.map((r) => r.user_id);
+  }
+
+  async function sendRooms(orgId: string, w: Waiting): Promise<void> {
     try {
-      for (const id of await orgMemberUserIds(db, orgId)) {
+      for (const id of await recipients(orgId, w)) {
         try {
           deps.hub.send(id, { type: 'chat', kind: 'rooms' });
         } catch (err) {
@@ -364,23 +443,51 @@ export function createRooms(deps: RoomsDeps) {
     }
   }
 
-  /** Tells the org's members to read the rooms again: at most one event a second, the last change always sent. */
-  function changed(orgId: string): void {
+  /**
+   * Tells the people whose view changed to read the rooms again: at most one event a second per org, the last change
+   * always sent. `enter`: a room whose people changed (those who may enter it); `see`: a room made, changed or
+   * deleted (those who see it now, org admins included); `users`: who saw it before the change. No audience: the org.
+   */
+  function changed(
+    orgId: string,
+    audience?: { enter?: string; see?: string; users?: readonly string[] },
+  ): void {
     if (stopped) return;
-    const state = events.get(orgId) ?? { last: 0, timer: null };
+    const state: Waiting = events.get(orgId) ?? {
+      last: 0,
+      timer: null,
+      enter: new Set(),
+      see: new Set(),
+      users: new Set(),
+      all: false,
+    };
     events.set(orgId, state);
+    if (!audience) state.all = true;
+    if (audience?.enter) state.enter.add(audience.enter.toLowerCase());
+    if (audience?.see) state.see.add(audience.see.toLowerCase());
+    for (const u of audience?.users ?? []) state.users.add(u.toLowerCase());
     if (state.timer) return; // the pending event will carry this change too
-    const wait = state.last + eventMs - now();
-    if (wait <= 0) {
-      state.last = now();
-      void sendRooms(orgId);
-      return;
-    }
-    state.timer = setTimeout(() => {
+    const fire = () => {
       state.timer = null;
       state.last = now();
-      void sendRooms(orgId);
-    }, wait);
+      const snapshot: Waiting = {
+        ...state,
+        enter: new Set(state.enter),
+        see: new Set(state.see),
+        users: new Set(state.users),
+      };
+      state.enter.clear();
+      state.see.clear();
+      state.users.clear();
+      state.all = false;
+      void sendRooms(orgId, snapshot);
+    };
+    const wait = state.last + eventMs - now();
+    if (wait <= 0) {
+      fire();
+      return;
+    }
+    state.timer = setTimeout(fire, wait);
     state.timer.unref?.();
   }
 
@@ -427,24 +534,45 @@ export function createRooms(deps: RoomsDeps) {
     } catch (err) {
       log.warn({ err, roomId, why }, 'participant not removed from LiveKit');
     }
-    changed(orgId);
+    changed(orgId, { enter: roomId });
   }
 
-  /** Whoever is in the room and no longer may be, out. */
+  /** Which `userId:ref` pairs belong to no open, unlocked session of their user now. */
+  async function withoutSession(
+    list: ReadonlyArray<{ userId: string; sref: string | null }>,
+  ): Promise<Set<string>> {
+    const lost = new Set<string>();
+    if (!deps.sessionIds) return lost;
+    const refs = new Map<string, Set<string>>();
+    for (const { userId, sref } of list) {
+      let valid = refs.get(userId);
+      if (!valid) {
+        valid = new Set((await deps.sessionIds(userId)).map(refOf));
+        refs.set(userId, valid);
+      }
+      if (!sref || !valid.has(sref)) lost.add(`${userId}:${sref ?? ''}`);
+    }
+    return lost;
+  }
+
+  /** Whoever is in a room and no longer may be (access lost, or the session their call belongs to ended), out. */
   async function recheck(): Promise<void> {
     if (!enabled) return;
-    const people: Array<Entry & { identity: string }> = [];
+    const people: Array<Entry & { identity: string; sref: string | null }> = [];
     for (const [roomId, room] of rooms) {
       for (const e of room.people.values()) {
-        if (e.userId) people.push({ orgId: room.orgId, roomId, userId: e.userId, identity: e.identity });
+        if (e.userId) {
+          people.push({ orgId: room.orgId, roomId, userId: e.userId, identity: e.identity, sref: e.sref });
+        }
       }
     }
     const lost = await withoutAccess(db, people);
-    const gone = people.filter((p) => lost.has(accessKey(p)));
+    const noSession = await withoutSession(people);
+    const gone = people.filter((p) => lost.has(accessKey(p)) || noSession.has(`${p.userId}:${p.sref ?? ''}`));
     const emptied = new Set<string>();
     await Promise.all(
       gone.map(async (p) => {
-        await eject(p.orgId, p.roomId, p.identity, 'access lost');
+        await eject(p.orgId, p.roomId, p.identity, 'access or session lost');
         emptied.add(`${p.orgId}:${p.roomId}`);
       }),
     );
@@ -459,6 +587,25 @@ export function createRooms(deps: RoomsDeps) {
     }
   }
 
+  /**
+   * A session ended or was locked: the calls that belong to it end, found in memory and, as memory may have missed
+   * someone (a lost webhook, a restart), in LiveKit itself.
+   */
+  async function sessionEnded(end: SessionEnd): Promise<void> {
+    if (!enabled) return;
+    const keep = 'exceptSessionId' in end && end.exceptSessionId ? refOf(end.exceptSessionId) : null;
+    const hit = (e: Live): boolean =>
+      'sessionId' in end
+        ? e.sref === refOf(end.sessionId)
+        : e.userId === end.userId.toLowerCase() && e.sref !== keep;
+    const where: Array<[string, string, string]> = [];
+    for (const [roomId, room] of rooms) {
+      for (const e of room.people.values()) if (hit(e)) where.push([room.orgId, roomId, e.identity]);
+    }
+    await Promise.all(where.map(([orgId, roomId, who]) => eject(orgId, roomId, who, 'session ended')));
+    await reconcile(hit);
+  }
+
   /** Someone's account lost every access (sessions ended): out of every room they are in. */
   async function evictUser(userId: string): Promise<void> {
     if (!enabled) return;
@@ -469,7 +616,7 @@ export function createRooms(deps: RoomsDeps) {
   }
 
   /** The room is deleted: its people are disconnected and it is closed in LiveKit. */
-  async function closeRoom(orgId: string, roomId: string): Promise<void> {
+  async function closeRoom(orgId: string, roomId: string, before: readonly string[] = []): Promise<void> {
     if (!enabled) return;
     rooms.delete(roomId.toLowerCase());
     pending.delete(roomId.toLowerCase());
@@ -477,9 +624,10 @@ export function createRooms(deps: RoomsDeps) {
     try {
       await requireApi().deleteRoom(livekitRoomName(orgId, roomId));
     } catch (err) {
+      // Not forgotten: the next reading finds the room in LiveKit with no room of ours and closes it again.
       log.warn({ err, roomId }, 'room not closed in LiveKit');
     }
-    changed(orgId);
+    changed(orgId, { see: roomId, users: before });
   }
 
   // -- Webhook -------------------------------------------------------------------------------------------
@@ -505,12 +653,23 @@ export function createRooms(deps: RoomsDeps) {
         return null;
       }
     }
+    if (!bot) {
+      // A call belongs to the session that asked for it: a token LiveKit renewed after that session ended is refused.
+      const gone = await withoutSession([
+        { userId: p.identity.toLowerCase(), sref: p.attributes[SESSION_ATTRIBUTE] ?? null },
+      ]);
+      if (gone.size > 0) {
+        await eject(orgId, roomId, p.identity, 'no session');
+        return null;
+      }
+    }
     if (buried(p.sid)) return null; // it left while the access was being read
     const entry = live(p, now());
     // The same sid is the same connection: its arrival time and tracks are kept.
     const known = roomOf(roomId)?.people.get(p.identity.toLowerCase());
     if (known && known.sid === p.sid) return known;
     remember(orgId, roomId, entry);
+    pending.get(roomId.toLowerCase())?.delete(p.identity.toLowerCase());
     const count = roomOf(roomId)?.people.size ?? 0;
     if (count > (limit ?? CHAT_ROOM_LIMIT_MAX)) {
       await eject(orgId, roomId, p.identity, 'room full');
@@ -535,7 +694,7 @@ export function createRooms(deps: RoomsDeps) {
     switch (ev.event) {
       case 'participant_joined': {
         if (!p) return;
-        if (await arrived(orgId, roomId, p)) changed(orgId);
+        if (await arrived(orgId, roomId, p)) changed(orgId, { enter: roomId });
         return;
       }
       case 'participant_left':
@@ -546,7 +705,7 @@ export function createRooms(deps: RoomsDeps) {
         // A departure of an older connection of the same identity (another device) leaves the new one in place.
         if (known && (known.sid === p.sid || p.sid === '')) {
           forget(roomId, p.identity);
-          changed(orgId);
+          changed(orgId, { enter: roomId });
         }
         return;
       }
@@ -567,11 +726,11 @@ export function createRooms(deps: RoomsDeps) {
           entry.tracks.delete(t.sid);
           entry.deadTracks.add(t.sid);
         }
-        changed(orgId);
+        changed(orgId, { enter: roomId });
         return;
       }
       case 'room_finished': {
-        if (rooms.delete(roomId.toLowerCase())) changed(orgId);
+        if (rooms.delete(roomId.toLowerCase())) changed(orgId, { enter: roomId });
         return;
       }
     }
@@ -588,18 +747,38 @@ export function createRooms(deps: RoomsDeps) {
     if (!enabled) return;
     const started = now();
     const mine = requireApi();
+    const preds = wanted.splice(0);
     const next = new Map<string, LiveRoom>();
     try {
       const names = (await mine.listRooms()).flatMap((r) => {
         const n = parseLivekitRoomName(r.name);
         return n && r.numParticipants > 0 ? [n] : [];
       });
+      // A LiveKit room with no room of ours (it was deleted and LiveKit did not hear, or a bot is still in it) is
+      // closed here, again at each reading until LiveKit has really done it.
+      const known = await existingRooms(names);
       for (const n of names) {
-        const people = await mine.listParticipants(livekitRoomName(n.orgId, n.roomId));
+        const name = livekitRoomName(n.orgId, n.roomId);
+        if (!known.has(`${n.orgId}:${n.roomId}`)) {
+          await mine
+            .deleteRoom(name)
+            .catch((err) => log.warn({ err, roomId: n.roomId }, 'room not closed in LiveKit'));
+          continue;
+        }
+        const people = await mine.listParticipants(name);
         const room: LiveRoom = { orgId: n.orgId, people: new Map() };
         for (const p of people) {
-          if (!isMemberIdentity(p.identity) && !isBotIdentity(p.identity)) continue;
+          if (!isMemberIdentity(p.identity) && !isBotIdentity(p.identity)) {
+            await mine.removeParticipant(name, p.identity).catch(() => undefined);
+            continue;
+          }
           const entry = live(p, now());
+          if (preds.some((hit) => hit(entry))) {
+            await mine
+              .removeParticipant(name, p.identity)
+              .catch((err) => log.warn({ err }, 'participant not removed'));
+            continue;
+          }
           const kept = roomOf(n.roomId)?.people.get(p.identity.toLowerCase());
           if (kept && kept.sid === p.sid) entry.joinedAtMs = kept.joinedAtMs;
           room.people.set(p.identity.toLowerCase(), entry);
@@ -609,14 +788,16 @@ export function createRooms(deps: RoomsDeps) {
     } catch (err) {
       if (reachable) log.warn({ err }, 'LiveKit does not answer: voice rooms show nobody');
       reachable = false;
-      const orgs = new Set([...rooms.values()].map((r) => r.orgId));
+      downUntil = now() + DOWN_MS;
+      const gone = [...rooms].map(([id, r]) => [r.orgId, id] as const);
       rooms.clear();
-      for (const orgId of orgs) changed(orgId);
+      for (const [orgId, id] of gone) changed(orgId, { enter: id });
       return;
     }
     if (!reachable) log.info('LiveKit answers again');
     reachable = true;
-    const before = new Map([...rooms].map(([id, room]) => [id, signature(room)]));
+    downUntil = 0;
+    const before = new Map([...rooms].map(([id, room]) => [id, { sig: signature(room), orgId: room.orgId }]));
     for (const [id, room] of next) {
       if ((touched.get(id) ?? 0) > started) continue; // a webhook came meanwhile
       rooms.set(id, room);
@@ -625,18 +806,27 @@ export function createRooms(deps: RoomsDeps) {
       if (!next.has(id) && (touched.get(id) ?? 0) <= started) rooms.delete(id);
     }
     for (const [id, at] of touched) if (at <= started) touched.delete(id);
-    // Access, and one room at a time, of what was read.
+    // Access, session, and one room at a time, of what was read.
     await recheck();
     await oneRoomEach();
-    const orgs = new Set<string>();
     for (const id of new Set([...before.keys(), ...rooms.keys()])) {
       const room = roomOf(id);
-      if ((before.get(id) ?? '') !== signature(room)) {
-        const orgId = room?.orgId ?? next.get(id)?.orgId;
-        if (orgId) orgs.add(orgId);
+      const was = before.get(id);
+      if ((was?.sig ?? '') !== signature(room)) {
+        const orgId = room?.orgId ?? was?.orgId ?? next.get(id)?.orgId;
+        if (orgId) changed(orgId, { enter: id });
       }
     }
-    for (const orgId of orgs) changed(orgId);
+  }
+
+  /** Which of these `orgId:roomId` still exist as rooms of ours. */
+  async function existingRooms(
+    names: ReadonlyArray<{ orgId: string; roomId: string }>,
+  ): Promise<Set<string>> {
+    if (names.length === 0) return new Set();
+    const { rows } = await sql<{ org_id: string; id: string }>`
+      SELECT org_id, id FROM chat_rooms WHERE id = ANY(${names.map((n) => n.roomId)}::uuid[])`.execute(db);
+    return new Set(rows.map((r) => `${r.org_id}:${r.id}`));
   }
 
   /** Someone found in two rooms stays in the one they entered last. */
@@ -657,21 +847,67 @@ export function createRooms(deps: RoomsDeps) {
     }
   }
 
-  function reconcile(): Promise<void> {
+  /** Reads LiveKit; with `hit`, a reading that starts now and also removes every call it matches. */
+  function reconcile(hit?: (e: Live) => boolean): Promise<void> {
+    if (hit) wanted.push(hit);
     if (!reading) {
       reading = readAll()
         .catch((err) => log.error({ err }, 'voice rooms not read from LiveKit'))
         .finally(() => {
           reading = null;
         });
+      return reading;
     }
-    return reading;
+    // One already running began before `hit`: another follows it.
+    return hit ? reading.then(() => reconcile()) : reading;
   }
 
   function participants(roomId: string): ChatRoomParticipant[] {
     const room = roomOf(roomId);
     if (!room) return [];
     return [...room.people.values()].sort((a, b) => a.joinedAtMs - b.joinedAtMs).map(shown);
+  }
+
+  async function joinNow(
+    room: RoomRecord,
+    user: { id: string; name: string },
+    sessionId: string,
+  ): Promise<ChatRoomJoin> {
+    const mine = requireApi();
+    const cfg = config as LiveKitConfig;
+    const lk = livekitRoomName(room.orgId, room.id);
+    const identity = user.id.toLowerCase();
+    const inside = (await mine.listParticipants(lk)).map((p) => p.identity.toLowerCase());
+    const held = pending.get(room.id.toLowerCase()) ?? new Map<string, number>();
+    const t = now();
+    for (const [who, until] of held) if (until < t) held.delete(who);
+    const taken = new Set([...inside, ...held.keys()]);
+    taken.delete(identity);
+    if (taken.size >= (room.limit ?? CHAT_ROOM_LIMIT_MAX)) throw new RoomFullError();
+    // Best effort: LiveKit makes a room on the first join anyway; this only gives it the hard cap.
+    await mine.createRoom(lk, CHAT_ROOM_LIMIT_MAX).catch((err) => log.warn({ err }, 'LiveKit room not made'));
+    for (const [otherId, other] of [...rooms]) {
+      if (otherId === room.id.toLowerCase() || !other.people.has(identity)) continue;
+      await eject(other.orgId, otherId, identity, 'joined another room');
+    }
+    for (const [otherId, other] of pending) if (otherId !== room.id.toLowerCase()) other.delete(identity);
+    held.set(identity, t + PENDING_MS);
+    pending.set(room.id.toLowerCase(), held);
+    const token = joinToken(
+      cfg,
+      { identity, name: user.name, sessionRef: refOf(sessionId) },
+      lk,
+      Math.floor(t / 1000),
+    );
+    return { url: cfg.publicUrl, token, identity };
+  }
+
+  // Every path that ends or locks a session tells the hub (it closes the session's sockets); the calls follow.
+  if (enabled) {
+    unhook =
+      deps.hub.onSessionEnd?.(
+        (end) => void sessionEnded(end).catch((err) => log.warn({ err }, 'call not ended')),
+      ) ?? null;
   }
 
   return {
@@ -682,13 +918,25 @@ export function createRooms(deps: RoomsDeps) {
       if (!enabled || timer) return;
       stopped = false;
       void reconcile();
-      timer = setInterval(() => void reconcile(), deps.reconcileMs ?? ROOMS_RECONCILE_MS);
+      const slow = deps.reconcileMs ?? ROOMS_RECONCILE_MS;
+      const busy = Math.min(deps.busyMs ?? ROOMS_BUSY_RECONCILE_MS, slow);
+      const every = Math.max(1, Math.round(slow / busy));
+      let ticks = 0;
+      timer = setInterval(() => {
+        // Cheap: with every room empty (nothing in memory) LiveKit is read only at the slow period.
+        ticks += 1;
+        if (ticks < every && rooms.size === 0) return;
+        if (ticks >= every) ticks = 0;
+        void reconcile();
+      }, busy);
       timer.unref?.();
     },
     async stop(): Promise<void> {
       stopped = true;
       if (timer) clearInterval(timer);
       timer = null;
+      unhook?.();
+      unhook = null;
       for (const s of events.values()) if (s.timer) clearTimeout(s.timer);
       events.clear();
       await reading;
@@ -727,32 +975,26 @@ export function createRooms(deps: RoomsDeps) {
      * LiveKit that does not answer is a `LiveKitError`), the person leaves the room they were in, and the place is
      * held for the minute the token lives. Two joins of one room never take the same last place.
      */
-    join(room: RoomRecord, user: { id: string; name: string }): Promise<ChatRoomJoin> {
+    join(room: RoomRecord, user: { id: string; name: string }, sessionId: string): Promise<ChatRoomJoin> {
+      const key = room.id.toLowerCase();
+      // LiveKit known to be down: no queue behind it.
+      if (now() < downUntil) return Promise.reject(new LiveKitError('LiveKit does not answer'));
+      // A room's joins wait one behind the other: a few may wait, more are refused at once.
+      if ((queued.get(key) ?? 0) >= (deps.joinQueue ?? JOIN_QUEUE_MAX))
+        return Promise.reject(new RoomBusyError());
+      queued.set(key, (queued.get(key) ?? 0) + 1);
       return serial(`join:${room.id}`, async () => {
-        const mine = requireApi();
-        const cfg = config as LiveKitConfig;
-        const lk = livekitRoomName(room.orgId, room.id);
-        const identity = user.id.toLowerCase();
-        const inside = (await mine.listParticipants(lk)).map((p) => p.identity.toLowerCase());
-        const held = pending.get(room.id.toLowerCase()) ?? new Map<string, number>();
-        const t = now();
-        for (const [who, until] of held) if (until < t) held.delete(who);
-        const taken = new Set([...inside, ...held.keys()]);
-        taken.delete(identity);
-        if (taken.size >= (room.limit ?? CHAT_ROOM_LIMIT_MAX)) throw new RoomFullError();
-        // Best effort: LiveKit makes a room on the first join anyway; this only gives it the hard cap.
-        await mine
-          .createRoom(lk, CHAT_ROOM_LIMIT_MAX)
-          .catch((err) => log.warn({ err }, 'LiveKit room not made'));
-        for (const [otherId, other] of [...rooms]) {
-          if (otherId === room.id.toLowerCase() || !other.people.has(identity)) continue;
-          await eject(other.orgId, otherId, identity, 'joined another room');
+        try {
+          if (now() < downUntil) throw new LiveKitError('LiveKit does not answer');
+          return await joinNow(room, user, sessionId);
+        } catch (err) {
+          if (err instanceof LiveKitError) downUntil = now() + DOWN_MS;
+          throw err;
         }
-        for (const [otherId, other] of pending) if (otherId !== room.id.toLowerCase()) other.delete(identity);
-        held.set(identity, t + PENDING_MS);
-        pending.set(room.id.toLowerCase(), held);
-        const token = joinToken(cfg, { identity, name: user.name }, lk, Math.floor(t / 1000));
-        return { url: cfg.publicUrl, token, identity };
+      }).finally(() => {
+        const left = (queued.get(key) ?? 1) - 1;
+        if (left <= 0) queued.delete(key);
+        else queued.set(key, left);
       });
     },
 
@@ -770,7 +1012,7 @@ export function createRooms(deps: RoomsDeps) {
       const entry = roomOf(roomId)?.people.get(p.identity.toLowerCase());
       if (entry) {
         for (const t of entry.tracks.values()) if (t.microphone) t.muted = true;
-        changed(orgId);
+        changed(orgId, { enter: roomId });
       }
       return true;
     },
@@ -782,7 +1024,7 @@ export function createRooms(deps: RoomsDeps) {
       if (was) bury(was.sid);
       touch(roomId);
       const removed = await mine.removeParticipant(livekitRoomName(orgId, roomId), identity);
-      changed(orgId);
+      changed(orgId, { enter: roomId });
       return removed || was !== undefined;
     },
   };

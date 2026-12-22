@@ -238,6 +238,8 @@ const effects: { [T in WsServerEventType]: (event: Event<T>, own: boolean) => Ef
         },
       };
     }
+    // Voice rooms: who is in a room, or a room itself, changed. Nothing else of the chat moves.
+    if (e.kind === 'rooms') return { invalidate: [{ queryKey: ['chat.rooms'] }] };
     if (e.kind === 'profile') {
       return {
         invalidate: [

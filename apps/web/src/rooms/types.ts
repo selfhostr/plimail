@@ -43,7 +43,9 @@ export type EngineEvent =
   | { type: 'snapshot'; snapshot: Snapshot }
   | { type: 'state'; state: 'connected' | 'reconnecting' }
   | { type: 'closed'; reason: 'removed' | 'deleted' | 'otherDevice' | 'lost' }
-  | { type: 'notice'; notice: CallNotice };
+  | { type: 'notice'; notice: CallNotice }
+  /** A manager closed the microphone: the wish is now "closed". Never sent for a reconnection's republishing. */
+  | { type: 'micClosed' };
 
 export type ConnectOptions = {
   micId: string | null;

@@ -22,6 +22,8 @@ export function createFakeEngine(): RoomEngine {
   };
   let stop: (() => void) | null = null;
   let blocked = flag('playbackBlocked');
+  /** What the caller asked of the microphone. */
+  let myMuted = false;
 
   const snapshot = (): Snapshot => {
     const roster = mockRooms.roster();
@@ -52,8 +54,15 @@ export function createFakeEngine(): RoomEngine {
   return {
     async connect() {
       stop = mockRooms.listen((e) => {
-        if (e.type === 'roster') push();
-        else emit({ type: 'closed', reason: e.reason });
+        if (e.type === 'roster') {
+          // A manager's mute: the roster says muted while the caller did not ask for it.
+          const me = mockRooms.roster().find((p) => p.identity === fx.me.id);
+          if (me?.muted && !myMuted) {
+            myMuted = true;
+            emit({ type: 'micClosed' });
+          }
+          push();
+        } else emit({ type: 'closed', reason: e.reason });
       });
       push();
       emit({ type: 'state', state: 'connected' });
@@ -64,6 +73,7 @@ export function createFakeEngine(): RoomEngine {
       mockRooms.left();
     },
     async setMic(on) {
+      myMuted = !on;
       if (on && (flag('micDenied') || flag('noMic'))) {
         mockRooms.setMine({ muted: true });
         emit({ type: 'notice', notice: flag('micDenied') ? 'micDenied' : 'noMic' });

@@ -30,6 +30,8 @@ export class FakeLiveKit {
   failing = false;
   /** Never answers while set (a LiveKit that hangs). */
   hang = false;
+  /** Each answer waits this many milliseconds. */
+  delayMs = 0;
   origin = '';
   private server: Server | null = null;
   private seq = 0;
@@ -39,63 +41,67 @@ export class FakeLiveKit {
       const chunks: Buffer[] = [];
       req.on('data', (c: Buffer) => chunks.push(c));
       req.on('end', () => {
-        const send = (status: number, body: unknown) =>
-          res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
-        const method = /\/twirp\/livekit\.RoomService\/(\w+)$/.exec(req.url ?? '')?.[1] ?? '';
-        const token = (req.headers.authorization ?? '').replace(/^Bearer /, '');
-        const claims = verifyJwt(FAKE_SECRET, token);
-        const exp = typeof claims?.exp === 'number' ? claims.exp : 0;
-        if (!claims || claims.iss !== FAKE_KEY || exp < Date.now() / 1000) {
-          this.badAuth++;
-          return send(401, { code: 'unauthenticated', msg: 'invalid token' });
-        }
-        if (this.hang) return;
-        if (this.failing) return send(503, { code: 'unavailable', msg: 'down' });
-        const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>;
-        const video = (claims.video ?? {}) as Record<string, unknown>;
-        const room = typeof body.room === 'string' ? body.room : '';
-        // The grants LiveKit's RoomService asks for: roomCreate (CreateRoom, DeleteRoom), roomList (ListRooms),
-        // roomAdmin on that room (the others).
-        const needs: Record<string, string> = {
-          CreateRoom: 'roomCreate',
-          DeleteRoom: 'roomCreate',
-          ListRooms: 'roomList',
+        const handle = () => {
+          const send = (status: number, body: unknown) =>
+            res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+          const method = /\/twirp\/livekit\.RoomService\/(\w+)$/.exec(req.url ?? '')?.[1] ?? '';
+          const token = (req.headers.authorization ?? '').replace(/^Bearer /, '');
+          const claims = verifyJwt(FAKE_SECRET, token);
+          const exp = typeof claims?.exp === 'number' ? claims.exp : 0;
+          if (!claims || claims.iss !== FAKE_KEY || exp < Date.now() / 1000) {
+            this.badAuth++;
+            return send(401, { code: 'unauthenticated', msg: 'invalid token' });
+          }
+          if (this.hang) return;
+          if (this.failing) return send(503, { code: 'unavailable', msg: 'down' });
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>;
+          const video = (claims.video ?? {}) as Record<string, unknown>;
+          const room = typeof body.room === 'string' ? body.room : '';
+          // The grants LiveKit's RoomService asks for: roomCreate (CreateRoom, DeleteRoom), roomList (ListRooms),
+          // roomAdmin on that room (the others).
+          const needs: Record<string, string> = {
+            CreateRoom: 'roomCreate',
+            DeleteRoom: 'roomCreate',
+            ListRooms: 'roomList',
+          };
+          const grant = needs[method] ?? 'roomAdmin';
+          const have = video[grant] === true && (grant !== 'roomAdmin' || video.room === room);
+          if (!have) {
+            this.badGrant.push(method);
+            return send(401, { code: 'unauthenticated', msg: 'permissions denied' });
+          }
+          this.calls.push({ method, body, video });
+          const people = this.rooms.get(room);
+          switch (method) {
+            case 'ListRooms':
+              return send(200, {
+                rooms: [...this.rooms].map(([name, p]) => ({ name, numParticipants: p.size })),
+              });
+            case 'ListParticipants':
+              return people
+                ? send(200, { participants: [...people.values()] })
+                : send(404, { code: 'not_found' });
+            case 'RemoveParticipant': {
+              const gone = people?.delete(String(body.identity));
+              return gone ? send(200, {}) : send(404, { code: 'not_found' });
+            }
+            case 'MutePublishedTrack': {
+              const person = people?.get(String(body.identity));
+              const track = person?.tracks.find((t) => t.sid === body.track_sid);
+              if (!track) return send(404, { code: 'not_found' });
+              track.muted = body.muted === true;
+              return send(200, { track });
+            }
+            case 'DeleteRoom':
+              return this.rooms.delete(room) ? send(200, {}) : send(404, { code: 'not_found' });
+            case 'CreateRoom':
+              return send(200, { name: body.name });
+            default:
+              return send(404, { code: 'bad_route' });
+          }
         };
-        const grant = needs[method] ?? 'roomAdmin';
-        const have = video[grant] === true && (grant !== 'roomAdmin' || video.room === room);
-        if (!have) {
-          this.badGrant.push(method);
-          return send(401, { code: 'unauthenticated', msg: 'permissions denied' });
-        }
-        this.calls.push({ method, body, video });
-        const people = this.rooms.get(room);
-        switch (method) {
-          case 'ListRooms':
-            return send(200, {
-              rooms: [...this.rooms].map(([name, p]) => ({ name, numParticipants: p.size })),
-            });
-          case 'ListParticipants':
-            return people
-              ? send(200, { participants: [...people.values()] })
-              : send(404, { code: 'not_found' });
-          case 'RemoveParticipant': {
-            const gone = people?.delete(String(body.identity));
-            return gone ? send(200, {}) : send(404, { code: 'not_found' });
-          }
-          case 'MutePublishedTrack': {
-            const person = people?.get(String(body.identity));
-            const track = person?.tracks.find((t) => t.sid === body.track_sid);
-            if (!track) return send(404, { code: 'not_found' });
-            track.muted = body.muted === true;
-            return send(200, { track });
-          }
-          case 'DeleteRoom':
-            return this.rooms.delete(room) ? send(200, {}) : send(404, { code: 'not_found' });
-          case 'CreateRoom':
-            return send(200, { name: body.name });
-          default:
-            return send(404, { code: 'bad_route' });
-        }
+        if (this.delayMs > 0) setTimeout(handle, this.delayMs);
+        else handle();
       });
     });
     await new Promise<void>((resolve) => this.server?.listen(0, '127.0.0.1', resolve));
@@ -119,7 +125,13 @@ export class FakeLiveKit {
   add(
     room: string,
     identity: string,
-    opts: { name?: string; mic?: boolean; sid?: string; attributes?: Record<string, string> } = {},
+    opts: {
+      name?: string;
+      mic?: boolean;
+      sid?: string;
+      joinedAt?: number;
+      attributes?: Record<string, string>;
+    } = {},
   ): FakePerson {
     const n = ++this.seq;
     const person: FakePerson = {
@@ -127,7 +139,7 @@ export class FakeLiveKit {
       sid: opts.sid ?? `PA_${n}`,
       identity,
       name: opts.name ?? identity,
-      joinedAt: String(Math.floor(Date.now() / 1000)),
+      joinedAt: String(opts.joinedAt ?? Math.floor(Date.now() / 1000)),
       tracks:
         opts.mic === false ? [] : [{ sid: `TR_${n}`, type: 'AUDIO', source: 'MICROPHONE', muted: false }],
     };

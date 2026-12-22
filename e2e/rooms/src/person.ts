@@ -1,0 +1,116 @@
+import {
+  type APIRequestContext,
+  type Browser,
+  type BrowserContext,
+  expect,
+  type Page,
+  test,
+} from '@playwright/test';
+import { BASE_URL, type Member, PC_HOOK, received, signInUi } from './plimail.ts';
+
+/** A member in a real browser: signed in through the UI, with the PeerConnection hook for getStats. */
+export class Person {
+  readonly m: Member;
+  readonly context: BrowserContext;
+  readonly page: Page;
+  /** Tokens the app was given by `chat.joinRoom`, the newest last. */
+  readonly tokens: { url: string; token: string; at: number }[] = [];
+  /** Count of `chat.joinRoom` calls the page made. */
+  joins = 0;
+
+  constructor(m: Member, context: BrowserContext, page: Page) {
+    this.m = m;
+    this.context = context;
+    this.page = page;
+  }
+
+  static async open(browser: Browser, m: Member): Promise<Person> {
+    const context = await browser.newContext({
+      baseURL: BASE_URL,
+      permissions: ['microphone'],
+      locale: 'en-US',
+    });
+    await context.addInitScript(PC_HOOK);
+    const page = await context.newPage();
+    const p = new Person(m, context, page);
+    p.watch(page);
+    await signInUi(page, m.username);
+    await page.goto('/chat');
+    return p;
+  }
+
+  /** Records the join calls of a page. */
+  watch(page: Page) {
+    page.on('response', async (res) => {
+      if (res.request().method() === 'POST' && /\/api\/chat\/rooms\/[^/]+\/join$/.test(res.url())) {
+        this.joins += 1;
+        if (res.ok()) {
+          const j = (await res.json().catch(() => null)) as { url: string; token: string } | null;
+          if (j) this.tokens.push({ url: j.url, token: j.token, at: Date.now() });
+        }
+      }
+    });
+  }
+
+  roomLink(name: string) {
+    return this.page.getByRole('link', { name }).first();
+  }
+
+  async join(roomName: string) {
+    await this.roomLink(roomName).click();
+    await this.connected();
+  }
+
+  async connected(page: Page = this.page) {
+    await expect(page.getByRole('status').filter({ hasText: 'Connected' })).toBeVisible({ timeout: 25_000 });
+  }
+
+  stats() {
+    return received(this.page);
+  }
+
+  btn(name: string | RegExp) {
+    return this.page.getByRole('button', { name });
+  }
+
+  async leave() {
+    await this.btn('Leave room').first().click();
+  }
+
+  /** A screenshot kept with the test results (test-results/<test>/<name>-<user>.png). */
+  async shot(name: string) {
+    const path = test.info().outputPath(`${name}-${this.m.username}.png`);
+    await this.page.screenshot({ path }).catch(() => {});
+  }
+
+  async close() {
+    await this.context.close();
+  }
+}
+
+/** The room as `chat.rooms` shows it to `who` (a member outside the call), polled for changes. */
+export async function roomView(who: APIRequestContext, roomId: string) {
+  const res = await who.get('/api/chat/rooms');
+  const rooms = (await res.json()).rooms as {
+    id: string;
+    participants: { identity: string; muted: boolean; sharingScreen: boolean; name: string }[];
+  }[];
+  return rooms.find((r) => r.id === roomId)?.participants ?? [];
+}
+
+/** Milliseconds from `act()` until `cond(view)` holds in the room list of `who`; fails after `limit` ms. */
+export async function delayUntil(
+  who: APIRequestContext,
+  roomId: string,
+  act: () => Promise<unknown>,
+  cond: (v: Awaited<ReturnType<typeof roomView>>) => boolean,
+  limit = 20_000,
+): Promise<number> {
+  const t0 = Date.now();
+  await act();
+  for (;;) {
+    if (cond(await roomView(who, roomId))) return Date.now() - t0;
+    if (Date.now() - t0 > limit) throw new Error(`room list did not change within ${limit} ms`);
+    await new Promise((ok) => setTimeout(ok, 100));
+  }
+}

@@ -60,9 +60,9 @@ export async function seedOrg(tag: string, names: string[]) {
 export async function signInUi(page: Page, username: string) {
   await page.goto('/');
   await page.locator('input[autocomplete^=username]').fill(username);
-  await page.locator('input.mf-password-input').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.getByPlaceholder('Search…').waitFor({ timeout: 60_000 });
+  await page.locator('input[autocomplete=current-password]').fill(PASSWORD);
+  await page.locator('button[type=submit]').click();
+  await page.waitForURL((u) => !/\/login/.test(u.pathname), { timeout: 60_000 });
 }
 
 /** Keeps every RTCPeerConnection of the page so the test can read getStats() of what the app really receives. */

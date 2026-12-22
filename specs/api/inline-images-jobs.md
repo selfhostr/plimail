@@ -12,8 +12,10 @@ md5, extract, check that expanding gives the original string exactly (otherwise 
 the images, `UPDATE messages SET body_html = ... WHERE id = ... AND md5(body_html) = <md5 read>` in one transaction,
 so a body stored meanwhile is never overwritten (the images saved for it are rolled back). Only `body_html`
 changes: `plimail_sync_messages_upd` has no such column in its WHEN list, so no sync change and no client event.
-A body that already holds a reference (`plimail-inline:` followed by 64 hex digits, escaped with `~` or not) is
-not touched: it is stored the new way, or a sender wrote the text; counted as `alreadyCompact`.
+A body that names an image already in the table is stored the new way: not touched, never escaped
+(`alreadyCompact`). A body with reference-looking text but no image of the table is an old one in which a sender wrote
+that text: `compactHtml` escapes it (one `~`), exactly once, as for a new body. `keepBodySettled` and this job both
+write with a compare on the body they read, so whichever commits second finds the body changed and writes nothing.
 A pause follows each row (40 ms plus 150 ms per MB of the body, at most 2 s). A body over 128 MB is left.
 
 State is one `system_settings` row, `inline_images_backfill`: the cursor (written after each batch of 100) and,

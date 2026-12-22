@@ -61,6 +61,7 @@ export const tc = defineStrings('screens.chat.strings.tc', {
       forbidden: 'Ce salon est réservé à ses membres.',
       gone: 'Ce salon n’existe plus.',
       unreachable: 'Le serveur audio ne répond pas. Réessayez dans un instant.',
+      rateLimited: "Trop de tentatives d'entrée. Attendez un instant, puis réessayez.",
       unavailable: 'Les salons vocaux ne sont pas disponibles.',
       removed: 'Un responsable vous a retiré du salon.',
       deleted: 'Le salon a été supprimé.',

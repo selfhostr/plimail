@@ -61,6 +61,7 @@ export const tc: Shape<typeof fr> = {
       forbidden: 'Questa sala è riservata ai suoi membri.',
       gone: 'Questa sala non esiste più.',
       unreachable: 'Il server audio non risponde. Riprova tra un momento.',
+      rateLimited: 'Troppi tentativi di accesso. Attendi un momento, poi riprova.',
       unavailable: 'Le sale vocali non sono disponibili.',
       removed: 'Un responsabile ti ha rimosso dalla sala.',
       deleted: 'La sala è stata eliminata.',

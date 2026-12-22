@@ -60,6 +60,7 @@ export const tc: Shape<typeof fr> = {
       forbidden: 'Dieser Raum ist nur für seine Mitglieder.',
       gone: 'Dieser Raum existiert nicht mehr.',
       unreachable: 'Der Audioserver antwortet nicht. Versuchen Sie es gleich noch einmal.',
+      rateLimited: 'Zu viele Beitrittsversuche. Warten Sie einen Moment und versuchen Sie es dann erneut.',
       unavailable: 'Sprachräume sind nicht verfügbar.',
       removed: 'Eine verantwortliche Person hat Sie aus dem Raum entfernt.',
       deleted: 'Der Raum wurde gelöscht.',

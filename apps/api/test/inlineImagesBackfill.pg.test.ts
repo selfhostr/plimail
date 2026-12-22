@@ -1,5 +1,7 @@
 // The conversion of the stored bodies (src/mail/inlineImagesBackfill.ts) on a real PostgreSQL: the hooks run other
 // queries while a row's transaction is open, which a single-connection PGlite cannot do.
+
+import { createDb } from '@plimail/core';
 import {
   compactHtml,
   expandInlineImages,
@@ -277,7 +279,7 @@ describe.skipIf(!testDatabaseUrl())('inline images backfill (postgres)', () => {
     const other = await addMessage(t, bodyWith(41), { uid: 702 });
     await t.pool.query('INSERT INTO system_settings (key, value) VALUES ($1, $2)', [
       BACKFILL_KEY,
-      JSON.stringify({ cursor: null, done_at: null, trying: died }),
+      JSON.stringify({ cursor: null, done_at: null, trying: died, attempts: { [died]: 3 } }),
     ]);
     const log = silentLog();
     const res = await runInlineImagesBackfill(t.db, log, FAST);
@@ -286,6 +288,123 @@ describe.skipIf(!testDatabaseUrl())('inline images backfill (postgres)', () => {
     expect(await bodyOf(t, other)).not.toContain('data:image');
     expect((await readBackfillMarker(t.db))?.skipped).toEqual([died]);
     expect(log.lines.some((l) => l.level === 'warn' && JSON.stringify(l.obj).includes(died))).toBe(true);
+  });
+
+  it('tries a big body a process died on again, three times, before it skips it', async () => {
+    const big = `<p>big</p><img src="${dataUri(40, 1_100_000)}">`;
+    const id = await addMessage(t, big, { uid: 720 });
+    await t.pool.query('INSERT INTO system_settings (key, value) VALUES ($1, $2)', [
+      BACKFILL_KEY,
+      JSON.stringify({ cursor: null, done_at: null, trying: id, attempts: { [id]: 2 } }),
+    ]);
+    const res = await runInlineImagesBackfill(t.db, silentLog(), FAST);
+    expect(res).toMatchObject({ converted: 1, skippedAfterCrash: 0 });
+    expect(await bodyOf(t, id)).not.toContain('data:image');
+    expect((await readBackfillMarker(t.db))?.attempts).toEqual({});
+  });
+
+  it('reads the marker again under the lock: a walk another process finished is not run again', async () => {
+    const id = await addMessage(t, bodyWith(80), { uid: 830 });
+    const res = await runInlineImagesBackfill(t.db, silentLog(), {
+      ...FAST,
+      afterMarkerRead: async () => {
+        // the other process finishes now, after our first read and before our lock
+        await t.pool.query('INSERT INTO system_settings (key, value) VALUES ($1, $2)', [
+          BACKFILL_KEY,
+          JSON.stringify({ cursor: id, done_at: '2026-01-01T00:00:00Z', retry: [] }),
+        ]);
+      },
+    });
+    expect(res).toMatchObject({ state: 'skipped-done', converted: 0 });
+    expect((await readBackfillMarker(t.db))?.cursor).toBe(id);
+  });
+
+  it('keeps a row it could not take in the marker at once: an app that stops before the end loses nothing', async () => {
+    const first = await addMessage(t, bodyWith(81), { id: '00000000-0000-4000-8000-0000000000b1', uid: 840 });
+    await addMessage(t, bodyWith(82), { id: '00000000-0000-4000-8000-0000000000b2', uid: 841 });
+    const pg = t.pool as unknown as { connect(): Promise<any> };
+    const holder = await pg.connect();
+    const controller = new AbortController();
+    try {
+      await holder.query('BEGIN');
+      await holder.query('SELECT 1 FROM messages WHERE id = $1 FOR UPDATE', [first]);
+      let calls = 0;
+      const res = await runInlineImagesBackfill(t.db, silentLog(), {
+        ...FAST,
+        lockWaitMs: 100,
+        signal: controller.signal,
+        afterRead: async () => {
+          if (++calls === 2) controller.abort(); // the second row: the app stops before the walk ends
+        },
+      });
+      expect(res.state).toBe('stopped');
+    } finally {
+      await holder.query('ROLLBACK');
+      holder.release();
+    }
+    expect((await readBackfillMarker(t.db))?.retry).toEqual([first]);
+    // the next start finishes it
+    const again = await runInlineImagesBackfill(t.db, silentLog(), FAST);
+    expect(again.state).toBe('done');
+    expect(await bodyOf(t, first)).not.toContain('data:image');
+  });
+
+  describe('when the connection of the job is cut (Postgres restarts)', () => {
+    /** A pool as the app builds it (client errors logged), on the same database. */
+    const appDb = () => {
+      const url = (t.pool as unknown as { options: { connectionString: string } }).options.connectionString;
+      return createDb({ databaseUrl: url, dbPoolMax: 4 }, silentLog() as never);
+    };
+    const cut = () =>
+      t.pool.query(
+        `SELECT pg_terminate_backend(l.pid) FROM pg_locks l
+          WHERE l.locktype = 'advisory' AND ((l.classid::bigint << 32) | l.objid::bigint) = ${BACKFILL_LOCK_KEY}`,
+      );
+
+    it('ends cleanly between two rows, goes on by itself, and converts everything', async () => {
+      for (let i = 0; i < 3; i++) await addMessage(t, bodyWith(90 + i), { uid: 850 + i });
+      const { db, pool } = appDb();
+      let cuts = 0;
+      const job = startInlineImagesBackfill(db, silentLog(), {
+        ...FAST,
+        delayMs: 0,
+        retryMs: 50,
+        afterRead: async () => {
+          if (cuts++ === 1) await cut(); // during the second row
+        },
+      });
+      const res = await job.done;
+      expect(res.state).toBe('done');
+      expect(
+        (
+          await t.pool.query(
+            "SELECT count(*)::int AS n FROM messages WHERE body_html NOT LIKE '<!--plimail-inline:1-->%'",
+          )
+        ).rows[0].n,
+      ).toBe(0);
+      await pool.end();
+    });
+
+    it('does not take a big body it was on for one a process died on', async () => {
+      const big = `<p>big</p><img src="${dataUri(40, 1_100_000)}">`;
+      const id = await addMessage(t, big, { uid: 860 });
+      const { db, pool } = appDb();
+      const log = silentLog();
+      const res = await runInlineImagesBackfill(db, log, {
+        ...FAST,
+        afterRead: async () => {
+          await cut();
+        },
+      });
+      expect(res.state).toBe('failed');
+      const marker = await readBackfillMarker(t.db);
+      expect(marker?.trying).toBeNull();
+      expect(marker?.skipped ?? []).toEqual([]);
+      expect(marker?.attempts?.[id] ?? 0).toBe(0);
+      // and it is converted at the next run
+      expect((await runInlineImagesBackfill(t.db, silentLog(), FAST)).converted).toBe(1);
+      await pool.end();
+    });
   });
 
   it('leaves a body above the size limit', async () => {

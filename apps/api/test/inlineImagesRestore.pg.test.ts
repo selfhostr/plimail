@@ -156,6 +156,16 @@ describe.skipIf(!testDatabaseUrl())('inline-images-restore.sql (postgres)', () =
     await restore();
   });
 
+  it('takes exactly one marker off a body in one run, even a draft that starts with the marker itself', async () => {
+    await t.pool.query('DELETE FROM messages');
+    // a draft the user wrote with our comment at its start is stored with a second one
+    const stored = `${INLINE_MARKER}${INLINE_MARKER}<p>mine</p>`;
+    const draft = await addMessage(t, stored, { uid: 3300 });
+    await t.pool.query(`UPDATE messages SET flags = '["\\\\Draft"]'::jsonb WHERE id = $1`, [draft]);
+    await t.pool.query(doBlock);
+    expect((await rows()).get(draft)?.html).toBe(`${INLINE_MARKER}<p>mine</p>`);
+  });
+
   it('goes on after a body that fails, and leaves it marked', async () => {
     await t.pool.query('DELETE FROM messages');
     const ids = [

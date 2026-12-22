@@ -2,6 +2,7 @@
 // Mailpit: shown once over several mails without a jump, kept for offline reading by the service worker, gone at
 // sign-out, kept in what is copied into a mail, and never an `/api/mail/inline` address in what leaves.
 import { crc32, deflateSync } from 'node:zlib';
+import { RENDER_BODY_CSP } from '@plimail/contract';
 import { mailpit } from '@plimail/lab';
 import type { Page } from '@playwright/test';
 import { expect, row, test } from './fixtures.ts';
@@ -36,6 +37,8 @@ const uri = (b: Buffer) => `data:image/png;base64,${b.toString('base64')}`;
 const LOGO = uri(png(120, 60));
 
 const INLINE = /\/api\/mail\/inline\//;
+/** Mailpit is shared and keeps every run's mail: a subject of its own tells this run's from the others'. */
+const tag = () => Math.random().toString(36).slice(2, 8);
 
 /** The raw message Mailpit received with this subject. */
 async function received(subject: string): Promise<string> {
@@ -184,7 +187,7 @@ test('offline, with the real service worker: saved pages show their pictures, an
   // A page saved before this change: its picture is inside it.
   const oldId = (await mailbox.waitListed([mails[0] as (typeof mails)[0]]))[0] as string;
   await page.evaluate(
-    async ([id, src]) => {
+    async ([id, src, csp]) => {
       const db = await new Promise<IDBDatabase>((ok, ko) => {
         const r = indexedDB.open('plimail-offline');
         r.onsuccess = () => ok(r.result);
@@ -193,14 +196,14 @@ test('offline, with the real service worker: saved pages show their pictures, an
       await new Promise<void>((ok, ko) => {
         const tx = db.transaction('renders', 'readwrite');
         tx.objectStore('renders').put(
-          { html: `<!doctype html><p>vieille page</p><img src="${src}">`, csp: '', userId: 'x', savedAt: 1 },
+          { html: `<!doctype html><p>vieille page</p><img src="${src}">`, csp: csp, userId: 'x', savedAt: 1 },
           `${id}:dark`,
         );
         tx.oncomplete = () => ok();
         tx.onerror = () => ko(tx.error);
       });
     },
-    [oldId, LOGO] as const,
+    [oldId, LOGO, RENDER_BODY_CSP] as const,
   );
 
   // Offline with the page alive: the worker answers the saved pages from IndexedDB and their pictures from Cache Storage.
@@ -320,6 +323,7 @@ test('a copy in the reading frame, pasted or dropped in a message, leaves with i
   await row(page, src.subject).getByRole('link').click();
   const frame = await frameImagesLoaded(page);
 
+  const T = tag();
   const compose = async (subject: string) => {
     await page.getByRole('button', { name: 'Écrire' }).click();
     const pane = page.getByRole('region', { name: 'Nouveau message' });
@@ -337,7 +341,7 @@ test('a copy in the reading frame, pasted or dropped in a message, leaves with i
 
   // Paste, then send at once: the message may only leave with the picture.
   await copyFrame();
-  const pane = await compose('Collé');
+  const pane = await compose(`Collé ${T}`);
   await pane.getByRole('textbox', { name: 'Corps du message' }).click();
   await page.keyboard.press('Control+V');
   const send = pane.getByRole('button', { name: /^Envoyer/ });
@@ -345,15 +349,15 @@ test('a copy in the reading frame, pasted or dropped in a message, leaves with i
   await expect
     .poll(async () => {
       if (await pane.isVisible().catch(() => false)) await send.click({ timeout: 1000 }).catch(() => {});
-      return (await mailpit.messages()).some((m) => m.Subject === 'Collé');
+      return (await mailpit.messages()).some((m) => m.Subject === `Collé ${T}`);
     }, { timeout: 30_000 })
     .toBe(true);
-  const raw = await received('Collé');
+  const raw = await received(`Collé ${T}`);
   expect(raw).not.toMatch(INLINE);
   expect(carriesPicture(raw), `the picture is in the message: ${raw.replace(/[A-Za-z0-9+/=]{200,}/g, '<b64>').slice(0, 2500)}`).toBe(true);
 
   // Drag and drop of the picture from the reading frame into the body.
-  const pane2 = await compose('Glissé');
+  const pane2 = await compose(`Glissé ${T}`);
   const body = pane2.getByRole('textbox', { name: 'Corps du message' });
   await frame.locator('img').first().dragTo(body, { timeout: 10_000 });
   await pane2.getByRole('button', { name: /^Envoyer/ }).click();
@@ -361,10 +365,10 @@ test('a copy in the reading frame, pasted or dropped in a message, leaves with i
     .poll(async () => {
       if (await pane2.isVisible().catch(() => false))
         await pane2.getByRole('button', { name: /^Envoyer/ }).click({ timeout: 1000 }).catch(() => {});
-      return (await mailpit.messages()).some((m) => m.Subject === 'Glissé');
+      return (await mailpit.messages()).some((m) => m.Subject === `Glissé ${T}`);
     }, { timeout: 30_000 })
     .toBe(true);
-  const raw2 = await received('Glissé');
+  const raw2 = await received(`Glissé ${T}`);
   expect(raw2).not.toMatch(INLINE);
   expect(carriesPicture(raw2), 'the dropped picture is in the message').toBe(true);
 });
@@ -373,7 +377,8 @@ test('reply, forward, a draft saved again and print: pictures present, never an 
   page,
   mailbox,
 }) => {
-  const src = mailbox.mail({ subject: 'Original', html: `<p>orig</p><img src="${LOGO}">` });
+  const T = tag();
+  const src = mailbox.mail({ subject: `Original ${T}`, html: `<p>orig</p><img src="${LOGO}">` });
   await mailbox.append('INBOX', src);
   await mailbox.waitListed([src]);
   await page.goto(`/mail/${mailbox.accountId}/INBOX`);
@@ -396,10 +401,10 @@ test('reply, forward, a draft saved again and print: pictures present, never an 
     await page.getByRole('menuitem', { name: item, exact: true }).click();
   };
   await sendFrom(choose('Répondre'), 'Réponse');
-  const reply = await received('Re: Original');
+  const reply = await received(`Re: Original ${T}`);
   expect(reply).not.toMatch(INLINE);
   await sendFrom(choose('Transférer'), 'Transfert', 'fw@example.test');
-  const fwd = await received('Fwd: Original');
+  const fwd = await received(`Fwd: Original ${T}`);
   expect(fwd).not.toMatch(INLINE);
   expect(carriesPicture(fwd), 'the forwarded picture is present').toBe(true);
 

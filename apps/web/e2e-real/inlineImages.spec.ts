@@ -83,7 +83,8 @@ test('images are shown once over several mails, the frame does not jump, no cons
 
   const errors: string[] = [];
   page.on('console', (m) => {
-    if (m.type() === 'error') errors.push(m.text());
+    // Playwright's own probes of the sandboxed frame (no `allow-scripts` there, by design) log this; the app does not.
+    if (m.type() === 'error' && !m.text().startsWith('Blocked script execution')) errors.push(m.text());
   });
   // Held back, so that a late picture shows where the frame would move.
   await page.route(INLINE, async (route) => {
@@ -324,11 +325,9 @@ test('a copy in the reading frame, pasted or dropped in a message, leaves with i
     return pane;
   };
   const copyFrame = async () => {
-    await frame.locator('body').evaluate((b) => {
-      const s = b.ownerDocument.getSelection();
-      s?.selectAllChildren(b);
-    });
-    await frame.locator('body').focus().catch(() => {});
+    // A click puts the focus in the frame; select all there, copy as the user does.
+    await frame.locator('p').first().click();
+    await page.keyboard.press('Control+A');
     await page.keyboard.press('Control+C');
   };
 

@@ -34,6 +34,8 @@ export type ReplyContext = {
   references?: string;
   quotedBody?: string;
   quotedBodyHtml?: string;
+  /** Where the quote's pictures can be shown from while it is edited, by the address they are sent with. Not sent. */
+  quoteImages?: Record<string, string>;
   /**
    * Parts of the original the server sends: a forward's files, shown as chips, and the inline images of the
    * quote (`contentId`), which are not. Name and size are for the chips and the limit.

@@ -1,6 +1,6 @@
 // The draft a reply, a reply to all or a forward starts from, built from the message (`mail.getMessage`),
-// its body (`mail.getBody`) and its quote (`mailSend.getQuote`). The original is never shown in the editor:
-// it travels as `quotedBody` (the text part) and `quotedBodyHtml`, a string the app never puts in its DOM. The
+// its body (`mail.getBody`) and its quote (`mailSend.getQuote`). The original is never shown in the editor (it
+// is edited in a frame of its own, Quote.tsx): it travels as `quotedBody` (the text part) and `quotedBodyHtml`, a string the app never puts in its DOM. The
 // HTML is the original's, sanitized by the server with its `cid:` images, when the quote came; else the text,
 // escaped. Its inline images go with the message as parts of the original (`contentId`), the server fetching
 // them; a forward also carries the original's files, a reply does not (as Gmail and Thunderbird do).
@@ -15,6 +15,7 @@ import {
   type Recipient,
 } from './draft.ts';
 import { cq } from './extra.ts';
+import { quoteImagesOf } from './quoteEdit.ts';
 
 export type ComposeMode = 'new' | 'reply' | 'replyAll' | 'forward';
 /** `forwardThread` forwards every mail of a conversation at once (forwardThreadDraft). */
@@ -94,6 +95,8 @@ export function replyDraft(
 ): ComposeDraft {
   const draft = emptyDraft(from);
   const inline = inlineOf(m, original);
+  const images = quoteImagesOf(original?.html, body?.html);
+  const quoteImages = Object.keys(images).length ? { quoteImages: images } : {};
   if (mode === 'forward') {
     const shownInline = new Set(inline.map((i) => i.part));
     return {
@@ -101,6 +104,7 @@ export function replyDraft(
       subject: prefixSubject('Fwd', m.subject),
       reply: {
         ...quote(m, body, 'forward', original),
+        ...quoteImages,
         handled: { messageId: m.id, kind: 'forward' },
         // Every file the reading pane lists: an inline part it lists is one the HTML does not show (Apple
         // Mail's photos and PDFs), so it goes as a file too. One the quote shows goes inline only.
@@ -144,6 +148,7 @@ export function replyDraft(
       ...(m.message_id ? { inReplyTo: m.message_id } : {}),
       ...(references ? { references } : {}),
       ...quote(m, body, 'reply', original),
+      ...quoteImages,
       handled: { messageId: m.id, kind: mode },
       ...(inline.length ? { forwardedAttachments: inline } : {}),
     },

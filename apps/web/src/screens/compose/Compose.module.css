@@ -888,12 +888,20 @@
 }
 
 .quoteText {
+  align-self: stretch;
   padding-left: var(--space-6);
   border-left: 2px solid var(--c-line-strong);
-  color: var(--c-ink-2);
-  font-size: var(--fs-md);
-  line-height: 1.55;
-  white-space: pre-wrap;
+}
+
+.quoteText:focus-within {
+  border-left-color: var(--c-ink-3);
+}
+
+.quoteFrame {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
 }
 
 .attachArea {

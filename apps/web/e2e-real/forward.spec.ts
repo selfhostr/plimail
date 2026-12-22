@@ -116,3 +116,64 @@ test('transférer un mail garde son PDF et son image intégrée, sous le Content
   const pdf = await fetch(`${lab.mailpitApi}/api/v1/message/${mpId}/part/${detail.Attachments[0]?.PartID}`);
   expect(Buffer.from(await pdf.arrayBuffer()).equals(PDF)).toBe(true);
 });
+
+test('ce qui est retiré du mail transféré ne part ni en HTML ni en texte', async ({ page, mailbox }) => {
+  const subject = `Accès ${randomBytes(3).toString('hex')}`;
+  const mail = mailWithFiles(mailbox.address, subject);
+  const raw = mail.raw
+    .toString('utf8')
+    .replace('Bonjour, la facture est jointe.', 'Bonjour, code SECRET-4821 pour la facture.')
+    .replace(
+      '<p>Bonjour, la facture est jointe.</p>',
+      '<div style="display:none">SECRET-4821 aperçu</div><p>Bonjour, <a href="https://example.test/doc">doc</a></p>' +
+        '<table bgcolor="#ffffff"><tr><td>Le code :</td><td id="c">SECRET-4821</td></tr></table>' +
+        '<p>Fin du mail</p><img src="https://tracker.example.test/p.png" alt="distante">',
+    )
+    .replace('width="1" height="1"', 'width="40" height="40"');
+  await mailbox.append('INBOX', { ...mail, raw: Buffer.from(raw, 'utf8') });
+  const [id] = await mailbox.waitListed([mail]);
+
+  const outside: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().includes('tracker.example.test')) outside.push(r.url());
+  });
+  await page.goto(`/mail/${mailbox.accountId}/INBOX?m=${id}`);
+  const reading = page.getByRole('region', { name: 'Lecture' });
+  await expect(reading.getByRole('heading', { name: subject })).toBeVisible();
+  await reading.getByRole('button', { name: 'Répondre', exact: true }).first().click();
+  await page.getByRole('menuitem', { name: 'Transférer', exact: true }).click();
+
+  const pane = page.getByRole('region', { name: 'Transfert' });
+  const quote = pane.frameLocator(`iframe[title="Message d'origine, modifiable"]`).locator('body');
+  await expect(quote).toContainText('Fin du mail');
+  // The logo is shown, from this server.
+  const logo = quote.locator('img[alt="logo"]');
+  await expect(logo).toHaveAttribute('src', /^(?:\/api\/mail\/inline\/|data:image\/png;)/);
+  await expect.poll(() => logo.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
+  await page.screenshot({ path: 'test-results-real/edit-quote.png' });
+
+  await quote.getByText('SECRET-4821', { exact: true }).click({ clickCount: 3 });
+  await page.keyboard.press('Delete');
+  await expect(quote).not.toContainText('SECRET');
+  await page.screenshot({ path: 'test-results-real/edit-quote-after.png' });
+  await pane.getByRole('combobox', { name: 'À' }).fill('destinataire@example.test');
+  await page.keyboard.press('Enter');
+  await pane.getByRole('button', { name: /^Envoyer/ }).click();
+
+  const fwd = `Fwd: ${subject}`;
+  await expect.poll(async () => (await inMailpit(fwd)).length, { timeout: 40_000 }).toBe(1);
+  const [mpId] = await inMailpit(fwd);
+  const detail = (await (await fetch(`${lab.mailpitApi}/api/v1/message/${mpId}`)).json()) as Detail & {
+    Text: string;
+  };
+  for (const part of [detail.HTML, detail.Text]) {
+    expect(part).not.toContain('SECRET');
+    expect(part).toContain('Le code');
+    expect(part).toContain('Fin du mail');
+  }
+  expect(detail.HTML).toContain(`cid:${CID}`);
+  expect(detail.HTML).not.toContain('/api/mail/');
+  expect(detail.Inline.map((a) => a.ContentID)).toEqual([CID]);
+  expect(detail.Attachments.map((a) => a.FileName)).toEqual(['facture.pdf']);
+  expect(outside).toEqual([]);
+});

@@ -65,7 +65,7 @@ export const RegisterPushDeviceBody = z.object({
 });
 
 /** The values of `features` the instance acts on. */
-export const PUSH_DEVICE_FEATURES = ['calendar_reminder', 'chat'] as const;
+export const PUSH_DEVICE_FEATURES = ['calendar_reminder', 'chat', 'chat_read'] as const;
 
 export const pushRoutes = defineRoutes([
   {

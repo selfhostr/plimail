@@ -45,7 +45,12 @@ async function world(config: Partial<TestDeps['config']> = {}) {
   const net: FakeNet = fakeOutbound();
   deps.chatOutbound = net.outbound;
   const pushed: Array<[ChatPushMessage, readonly string[]]> = [];
+  const reads: Array<[string, string, string]> = [];
   deps.chatPush = {
+    read: async (...read) => {
+      reads.push(read);
+      return 0;
+    },
     notify: async (m, ids) => {
       pushed.push([m, ids]);
       return new Map();
@@ -111,7 +116,7 @@ async function world(config: Partial<TestDeps['config']> = {}) {
       'x-filename': encodeURIComponent(name),
       'content-type': type,
     });
-  return { deps, app, net, call, ok, org, upload, sent, pushed, user, root };
+  return { deps, app, net, call, ok, org, upload, sent, pushed, reads, user, root };
 }
 
 describe('chat v2: files', () => {
@@ -586,6 +591,10 @@ describe('chat v2: lastMessage and push hook', () => {
     ({ conversations } = await w.ok(a.m1, 'GET', '/api/chat/conversations'));
     expect(conversations[0].lastMessage).toMatchObject({ authorId: a.m2, excerpt: '@x second line' });
     await vi.waitFor(() => expect(w.pushed).toHaveLength(2));
+    // A read reaches the pusher with the mark the database kept, not a number past the last message.
+    const last = w.pushed[1]?.[0].seq as string;
+    await w.ok(a.m2, 'POST', `/api/chat/conversations/${a.team}/read`, { seq: '999999' });
+    expect(w.reads).toEqual([[a.m2, a.team, last]]);
     const [msg, ids] = w.pushed[1] as [ChatPushMessage, string[]];
     expect(msg).toMatchObject({
       kind: 'team',

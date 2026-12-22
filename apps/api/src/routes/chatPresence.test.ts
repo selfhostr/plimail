@@ -446,6 +446,7 @@ describe('chat presence: do-not-disturb of chat pushes', () => {
       kind: 'team' as const,
       teamName: 'support',
       messageId: 'e0000000-0000-4000-8000-000000000005',
+      seq: '1',
       authorId: null,
       authorName: 'Ann',
       excerpt: 'hello',

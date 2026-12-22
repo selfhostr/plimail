@@ -5,8 +5,9 @@
 // are in the table. Rules:
 // - The change is exact: `expandInlineImages` gives back the same string, byte for byte. A URI that would not (base64
 //   with spaces, no padding, stray bits) is left in the body as it is. Small ones are too: they cost less than a row.
-// - Only a URI that stands alone (a whole attribute value, srcset candidate or CSS url) is taken out, so the
-//   serve-time passes read the stored form as they read the whole one (`serveBody` runs them on it).
+// - Only a URI that is the whole of a quoted attribute, a srcset candidate or a CSS url() is taken out, so the
+//   serve-time passes read the stored form as they read the whole one (`serveBody` runs them on it), and none is
+//   part of a longer URL, which would carry our hash to its host.
 // - A body as it was before (every image inside) is still valid: the readers accept both, in any mix.
 // - A reference is text of the body: a row that moves or is copied carries it. Nothing counts the references; a
 //   daily pass removes the images no body names, and `used_at`, set again by every store, protects a fresh one.
@@ -19,6 +20,9 @@ import { createHash } from 'node:crypto';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
 import { imageSize } from '../images/imageSize.ts';
+import { sealStyleText } from '../sanitize/css.ts';
+import { mapSrcset } from '../sanitize/remoteImages.ts';
+import { type AttrEdit, editTag, scanTags } from '../sanitize/tags.ts';
 
 /** Base64 shorter than this stays in the body. */
 export const MIN_INLINE_CHARS = 2048;
@@ -34,11 +38,17 @@ export interface InlineImage {
 /** The largest side a JPEG or a WebP can have: here a size only reserves room on a page. */
 const MAX_SIDE = 65_535;
 
-const DATA_IMAGE = /data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/]+={0,2})/g;
+const DATA_IMAGE = /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/;
+// Padded as an encoder pads, with no stray bit in the last character: decoding and encoding gives it back.
+const CANONICAL_END = /(?:[^=]{4}|[^=]{2}[AEIMQUYcgkosw048]=|[^=][AQgw]==)$/;
+const URL_ATTRS = new Set(['src', 'background', 'poster']);
+const URL_OPEN = /url\(\s*/gi;
+const URL_CLOSE = /\s*\)/y;
+const BARE_URL = /[^\s"'()]*/y;
+// As CSS writes them, and as an attribute does.
+const QUOTES = ['"', "'", '&quot;', '&#39;', '&#34;'];
 const REFERENCE = /plimail-inline:(~*)([0-9a-f]{64})/g;
 const WRITTEN_REFERENCE = /plimail-inline:(?=~*[0-9a-f]{64})/g;
-const STARTS_ALONE = /(?:["'(\s]|&quot;|&apos;|&#39;|&#34;)$/;
-const ENDS_ALONE = /^(?:["'),\s]|&quot;|&apos;|&#39;|&#34;|$)/;
 
 /** What an image that is gone becomes for a client: a URL that loads nothing. */
 export const MISSING_IMAGE = 'data:,';
@@ -48,27 +58,80 @@ export function inlineImageHash(type: string, content: Uint8Array): string {
 }
 
 /**
+ * CSS (a <style> text, or an attribute as written) with the URL of each url() through `map` (null: it stays). A
+ * token is read whole, so a `url(` inside another URL is not taken for one.
+ */
+function mapCssUrls(css: string, map: (url: string) => string | null): string {
+  let out = '';
+  let copied = 0;
+  URL_OPEN.lastIndex = 0;
+  for (let m = URL_OPEN.exec(css); m; m = URL_OPEN.exec(css)) {
+    let start = URL_OPEN.lastIndex;
+    let end: number;
+    const quote = QUOTES.find((q) => css.startsWith(q, start));
+    if (quote) {
+      start += quote.length;
+      end = css.indexOf(quote, start);
+      if (end === -1) continue;
+    } else {
+      BARE_URL.lastIndex = start;
+      end = start + (BARE_URL.exec(css)?.[0].length ?? 0);
+    }
+    URL_CLOSE.lastIndex = end + (quote?.length ?? 0);
+    if (!URL_CLOSE.test(css)) continue;
+    URL_OPEN.lastIndex = URL_CLOSE.lastIndex;
+    const mapped = map(css.slice(start, end));
+    if (mapped === null) continue;
+    out += css.slice(copied, start) + mapped;
+    copied = end;
+  }
+  return out + css.slice(copied);
+}
+
+/**
  * Takes the images out of `html`, which may be stored already: references in it stay as they are. A body not
  * stored yet goes through `compactHtml`.
  */
 export function extractInlineImages(html: string): { html: string; images: InlineImage[] } {
+  if (!html.includes('data:image/')) return { html, images: [] };
   const images = new Map<string, InlineImage>();
   const byUri = new Map<string, string>();
-  const out = html.replace(DATA_IMAGE, (uri: string, type: string, base64: string, at: number) => {
-    // `//` first (no image starts so): a srcset holding it reads as a remote one, which a reference would hide.
-    if (base64.length < MIN_INLINE_CHARS || base64.startsWith('//')) return uri;
-    const end = at + uri.length;
-    if (!STARTS_ALONE.test(html.slice(Math.max(0, at - 6), at)) || !ENDS_ALONE.test(html.slice(end, end + 6)))
-      return uri;
-    const known = byUri.get(uri);
-    if (known) return known;
-    const content = Buffer.from(base64, 'base64');
-    if (content.toString('base64') !== base64) return uri;
-    const hash = inlineImageHash(type, content);
-    images.set(hash, { hash, type, content });
-    const reference = `${INLINE_SCHEME}${hash}`;
-    byUri.set(uri, reference);
-    return reference;
+
+  /** The reference that takes the place of `value`, white space around it kept, or null: it stays. */
+  const taken = (value: string): string | null => {
+    if (value.length < MIN_INLINE_CHARS) return null;
+    const uri = value.trim();
+    let reference = byUri.get(uri);
+    if (reference === undefined) {
+      const [, type, base64] = DATA_IMAGE.exec(uri) ?? [];
+      if (!type || !base64 || base64.length < MIN_INLINE_CHARS) return null;
+      if (base64.length % 4 !== 0 || !CANONICAL_END.test(base64.slice(-4))) return null;
+      // `//` first (no image starts so): a srcset holding it reads as a remote one, which a reference would hide.
+      if (base64.startsWith('//')) return null;
+      const content = Buffer.from(base64, 'base64');
+      const hash = inlineImageHash(type, content);
+      images.set(hash, { hash, type, content });
+      reference = `${INLINE_SCHEME}${hash}`;
+      byUri.set(uri, reference);
+    }
+    const at = value.indexOf(uri);
+    return value.slice(0, at) + reference + value.slice(at + uri.length);
+  };
+  const out = scanTags(html, {
+    tag(tag) {
+      const edits: AttrEdit[] = [];
+      for (const attr of tag.attrs) {
+        if (!attr.quote || attr.value.length < MIN_INLINE_CHARS) continue;
+        let value: string | null = null;
+        if (URL_ATTRS.has(attr.name)) value = taken(attr.value);
+        else if (attr.name === 'srcset') value = mapSrcset(attr.value, (url) => taken(url) ?? url);
+        else if (attr.name === 'style') value = mapCssUrls(attr.value, taken);
+        if (value !== null && value !== attr.value) edits.push({ attr, value });
+      }
+      return edits.length ? editTag(tag, edits) : undefined;
+    },
+    // scanTags seals what it writes back: CSS that sealing would change stays as it is, images included.
+    style: (css) => (sealStyleText(css) === css ? mapCssUrls(css, taken) : css),
   });
   return { html: out, images: [...images.values()] };
 }
@@ -87,8 +150,8 @@ export function inlineHashesOf(html: string | null | undefined): string[] {
 }
 
 /**
- * Puts the images back as `data:` URIs. A reference `images` does not hold is listed in `missing`, and becomes
- * `absent` (by default it stays).
+ * Puts the images back as `data:` URIs, once per body (see the top of this file). A reference `images` does not hold
+ * is listed in `missing`, and becomes `absent` (by default it stays).
  */
 export function expandInlineImages(
   html: string,

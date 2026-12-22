@@ -62,6 +62,12 @@ describe('inline images', () => {
       `<div style="background:url(&quot;${u}&quot;)">`,
       `<style>.a{background:url( '${u}' )}</style>`,
       `<img srcset="${u} 1x, ${u} 2x">`,
+      `<img srcset="https://x.example/a.png 1x,${u} 2x">`,
+      `<img src=" ${u} ">`,
+      `<div style='background:url("${u}")'>`,
+      `<div style='background:url(&#39;${u}&#39;)'>`,
+      `<div style="background:url(https://x.example/a.png), URL( ${u} )">`,
+      `<div style="background:url('https://x.example/a.png), url(${u})">`,
     ];
     for (const html of alone) {
       expect(back(html).images, html.slice(0, 40)).toHaveLength(1);
@@ -72,6 +78,19 @@ describe('inline images', () => {
     const inside = [
       `<img src="https://x.example/?u=${u}">`,
       `<img src="x${u}">`,
+      `<img src="https://x.example/?u=(${u})">`,
+      `<img src="https://x.example/ ${u}">`,
+      `<img src="https://x.example/?u='${u}'">`,
+      `<img srcset="https://x.example/?u=(${u}) 2x, https://x.example/,${u} 3x">`,
+      `<td background="https://x.example/?u=url(${u})">`,
+      `<div style="background:url('https://x.example/?u=url(${u})')">`,
+      `<div style="background:url(&quot;https://x.example/?a&amp;u=url(${u})&quot;)">`,
+      `<style>.a{background:url("https://x.example/?u= ${u} ")}</style>`,
+      `<style>.a{background:url(https://x.example/${u})}</style>`,
+      `<a href="https://x.example/?u= ${u} ">x</a>`,
+      `<p> ${u} </p><p title="${u}">x</p>`,
+      `<!-- <img src="${u}"> -->`,
+      `<style><!-- .a{background:url(${u})} --></style>`,
       `<style>a{b: ${u.replace(/=+$/, '')}url(https://x.example/a.png)}</style>`,
       `<img srcset="${uri(Buffer.concat([Buffer.from([0xff, 0xff]), random(5000)]))} 1x">`,
     ];
@@ -124,6 +143,16 @@ describe('inline images', () => {
   it('gives a client nothing of a reference whose image is gone', () => {
     const { html } = extractInlineImages(`<img src="${uri(randomBytes(5000))}">`);
     expect(expandInlineImages(html, new Map(), MISSING_IMAGE).html).toBe('<img src="data:,">');
+  });
+
+  it('stays linear on hostile CSS', () => {
+    const image = uri(randomBytes(3000));
+    for (const bad of ['url(', 'url("', "url('", 'url(&quot;', 'url(     ', `url(${' '.repeat(50)}"`]) {
+      const css = `${bad.repeat(Math.ceil(400_000 / bad.length))}${' '.repeat(100_000)}`;
+      const start = process.cpuUsage().user;
+      extractInlineImages(`<style>${css}</style><img src="${image}">`);
+      expect((process.cpuUsage().user - start) / 1000, bad).toBeLessThan(2000);
+    }
   });
 
   it('takes a very large image out and back', () => {

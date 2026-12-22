@@ -60,6 +60,8 @@ export interface SessionStore {
   destroyUser(userId: string, exceptId?: string): Promise<string[]>;
   /** The unexpired sessions whose `data.userId` is this user. */
   listUser(userId: string): Promise<UserSession[]>;
+  /** The ids of the unexpired sessions of these users that are not locked, by user (none: no entry). */
+  unlockedIds(userIds: readonly string[]): Promise<Map<string, string[]>>;
 }
 
 export class MemorySessionStore implements SessionStore {
@@ -141,6 +143,15 @@ export class MemorySessionStore implements SessionStore {
       if (s.data.userId !== userId || s.expiresAt.getTime() <= this.now()) continue;
       const createdAt = this.created.get(id) ?? new Date(s.expiresAt.getTime() - SESSION_IDLE_MS);
       out.push({ id, data: structuredClone(s.data), createdAt, expiresAt: s.expiresAt });
+    }
+    return out;
+  }
+
+  async unlockedIds(userIds: readonly string[]): Promise<Map<string, string[]>> {
+    const out = new Map<string, string[]>();
+    for (const userId of userIds) {
+      const ids = (await this.listUser(userId)).filter((s) => !s.data.locked).map((s) => s.id);
+      if (ids.length > 0) out.set(userId, ids);
     }
     return out;
   }

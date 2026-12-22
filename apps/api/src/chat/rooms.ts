@@ -160,9 +160,15 @@ async function setMembers(db: Database, orgId: string, roomId: string, memberIds
   await sql`DELETE FROM chat_room_members WHERE room_id = ${roomId}::uuid AND NOT (user_id = ANY(${ids}::uuid[]))`.execute(
     db,
   );
+  await addMembers(db, orgId, roomId, ids);
+}
+
+/** Whoever of `ids` is not in the org (a creator who left it) is passed over: the room cannot hold them. */
+async function addMembers(db: Database, orgId: string, roomId: string, ids: readonly string[]) {
   if (ids.length === 0) return;
   await sql`INSERT INTO chat_room_members (org_id, room_id, user_id)
-    SELECT ${orgId}::uuid, ${roomId}::uuid, u FROM unnest(${ids}::uuid[]) AS u
+    SELECT m.org_id, ${roomId}::uuid, m.user_id FROM chat_org_members m
+    WHERE m.org_id = ${orgId}::uuid AND m.user_id = ANY(${ids}::uuid[])
     ON CONFLICT (room_id, user_id) DO NOTHING`.execute(db);
 }
 
@@ -200,18 +206,26 @@ export async function updateRoomRow(
 ): Promise<void> {
   try {
     await db.transaction().execute(async (trx) => {
-      const access = change.access ?? room.access;
+      // What the change leaves out stays as it is now, not as the request read it: a rename sent while someone
+      // else closes the room must not open it again.
+      const { rows } = await sql<Pick<Row, 'name' | 'access' | 'max_participants'>>`
+        SELECT name, access, max_participants FROM chat_rooms
+        WHERE id = ${room.id}::uuid AND org_id = ${room.orgId}::uuid FOR UPDATE`.execute(trx);
+      const current = rows[0];
+      if (!current) return;
+      const access = change.access ?? current.access;
       await sql`UPDATE chat_rooms SET
-          name = ${change.name ?? room.name},
+          name = ${change.name ?? current.name},
           access = ${access},
-          max_participants = ${change.limit === undefined ? room.limit : change.limit}
+          max_participants = ${change.limit === undefined ? current.max_participants : change.limit}
         WHERE id = ${room.id}::uuid AND org_id = ${room.orgId}::uuid`.execute(trx);
       if (access === 'org') {
         await sql`DELETE FROM chat_room_members WHERE room_id = ${room.id}::uuid`.execute(trx);
-      } else if (change.memberIds || change.access) {
+      } else {
         // The creator stays in the room they made.
-        const next = [...(change.memberIds ?? room.memberIds), ...(room.createdBy ? [room.createdBy] : [])];
-        await setMembers(trx, room.orgId, room.id, next);
+        const creator = room.createdBy ? [room.createdBy] : [];
+        if (change.memberIds) await setMembers(trx, room.orgId, room.id, [...change.memberIds, ...creator]);
+        else if (change.access) await addMembers(trx, room.orgId, room.id, creator);
       }
     });
   } catch (err) {
@@ -353,10 +367,10 @@ export type RoomsDeps = {
   busyMs?: number;
   eventMs?: number;
   /**
-   * The ids of the sessions (cookie sessions and device tokens) of a user that are open and not locked now. A call
-   * belongs to one of them; without this, calls are not tied to sessions (tests of other things).
+   * The ids of the sessions (cookie sessions and device tokens) of these users that are open and not locked now, by
+   * user. A call belongs to one of them; without this, calls are not tied to sessions (tests of other things).
    */
-  sessionIds?: (userId: string) => Promise<string[]>;
+  sessionIds?: (userIds: readonly string[]) => Promise<ReadonlyMap<string, readonly string[]>>;
   /** Joins a person may make per minute, and the joins of one room that may wait for LiveKit. */
   joinsPerMinute?: number;
   joinQueue?: number;
@@ -593,15 +607,12 @@ export function createRooms(deps: RoomsDeps) {
     list: ReadonlyArray<{ userId: string; sref: string | null }>,
   ): Promise<Set<string>> {
     const lost = new Set<string>();
-    if (!deps.sessionIds) return lost;
-    const refs = new Map<string, Set<string>>();
+    if (!deps.sessionIds || list.length === 0) return lost;
+    const open = await deps.sessionIds([...new Set(list.map((p) => p.userId))]);
     for (const { userId, sref } of list) {
-      let valid = refs.get(userId);
-      if (!valid) {
-        valid = new Set((await deps.sessionIds(userId)).map(refOf));
-        refs.set(userId, valid);
+      if (!sref || !(open.get(userId) ?? []).some((id) => refOf(id) === sref)) {
+        lost.add(`${userId}:${sref ?? ''}`);
       }
-      if (!sref || !valid.has(sref)) lost.add(`${userId}:${sref ?? ''}`);
     }
     return lost;
   }
@@ -644,7 +655,10 @@ export function createRooms(deps: RoomsDeps) {
       if ((await limitOf(db, orgId, roomId)) === undefined) {
         await requireApi()
           .deleteRoom(livekitRoomName(orgId, roomId))
-          .catch((err) => log.warn({ err, roomId }, 'room not closed in LiveKit'));
+          .catch((err) => {
+            log.warn({ err, roomId }, 'room not closed in LiveKit');
+            owed = true;
+          });
       }
     }
   }
@@ -693,8 +707,10 @@ export function createRooms(deps: RoomsDeps) {
     try {
       await requireApi().deleteRoom(livekitRoomName(orgId, roomId));
     } catch (err) {
-      // Not forgotten: the next reading finds the room in LiveKit with no room of ours and closes it again.
+      // Not forgotten: the next reading finds the room in LiveKit with no room of ours and closes it again. With
+      // nobody left in memory that would be at the long period, and people would go on talking in it until then.
       log.warn({ err, roomId }, 'room not closed in LiveKit');
+      owed = true;
     }
     changed(orgId, { see: roomId, users: before });
   }
@@ -834,16 +850,19 @@ export function createRooms(deps: RoomsDeps) {
       for (const n of names) {
         const name = livekitRoomName(n.orgId, n.roomId);
         if (!known.has(`${n.orgId}:${n.roomId}`)) {
-          await mine
-            .deleteRoom(name)
-            .catch((err) => log.warn({ err, roomId: n.roomId }, 'room not closed in LiveKit'));
+          await mine.deleteRoom(name).catch((err) => {
+            log.warn({ err, roomId: n.roomId }, 'room not closed in LiveKit');
+            owed = true;
+          });
           continue;
         }
         const people = await mine.listParticipants(name);
         const room: LiveRoom = { orgId: n.orgId, people: new Map() };
         for (const p of people) {
           if (!isMemberIdentity(p.identity) && !isBotIdentity(p.identity)) {
-            await mine.removeParticipant(name, p.identity).catch(() => undefined);
+            await mine.removeParticipant(name, p.identity).catch(() => {
+              owed = true;
+            });
             continue;
           }
           const entry = live(p, now(), true);
@@ -985,8 +1004,13 @@ export function createRooms(deps: RoomsDeps) {
     const taken = new Set([...inside, ...held.keys()]);
     taken.delete(identity);
     if (taken.size >= (room.limit ?? CHAT_ROOM_LIMIT_MAX)) throw new RoomFullError();
-    // Best effort: LiveKit makes a room on the first join anyway; this only gives it the hard cap.
-    await mine.createRoom(lk, CHAT_ROOM_LIMIT_MAX).catch((err) => log.warn({ err }, 'LiveKit room not made'));
+    // Best effort: LiveKit makes a room on the first join anyway; this only gives it the hard cap. A room with
+    // people in it exists already, and LiveKit would leave it as it is.
+    if (inside.length === 0) {
+      await mine
+        .createRoom(lk, CHAT_ROOM_LIMIT_MAX)
+        .catch((err) => log.warn({ err }, 'LiveKit room not made'));
+    }
     for (const [otherId, other] of [...rooms]) {
       const old = other.people.get(identity);
       if (otherId === room.id.toLowerCase() || !old) continue;
@@ -1125,7 +1149,10 @@ export function createRooms(deps: RoomsDeps) {
       const was = forget(roomId, identity);
       if (was) bury(was.sid);
       touch(roomId);
-      const removed = await mine.removeParticipant(livekitRoomName(orgId, roomId), identity);
+      const removed = await mine.removeParticipant(livekitRoomName(orgId, roomId), identity).catch((err) => {
+        owed = true; // still in it: the next reading, soon, shows them again
+        throw err;
+      });
       changed(orgId, { enter: roomId });
       return removed || was !== undefined;
     },

@@ -1,6 +1,6 @@
 // The voice rooms on the screen, against the mock server and the fake media: the section of the left column, a
 // room's view, the call bar that outlives the page, the dialog, and the manager's menu.
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setMyChatRole } from '../../mocks/chat.ts';
@@ -61,15 +61,17 @@ describe('a room and the call bar', () => {
     const { router } = await renderApp('/chat');
     const list = await rooms();
     await user.click(within(list).getByRole('link', { name: /Atelier/ }));
-    const bar = await screen.findByRole('region', { name: 'Appel en cours' });
-    await waitFor(() => expect(within(bar).getByText('Connecté')).toBeTruthy());
-    expect(within(bar).getByRole('link', { name: /Atelier/ })).toBeTruthy();
+    // On the room's own view the bar is hidden: its controls are under the tiles.
+    await screen.findByRole('group', { name: 'Appel en cours' });
+    expect(screen.queryByRole('region', { name: 'Appel en cours' })).toBeNull();
     const tiles = await screen.findByRole('list', { name: 'Participants' });
     expect(within(tiles).getByText('Théo Rossier')).toBeTruthy();
     expect(within(tiles).getByText('(vous)')).toBeTruthy();
     // The call survives navigation.
     await act(() => router.navigate({ to: '/mail' }));
-    expect(screen.getByRole('region', { name: 'Appel en cours' })).toBeTruthy();
+    const bar = await screen.findByRole('region', { name: 'Appel en cours' });
+    await waitFor(() => expect(within(bar).getByText('Connecté')).toBeTruthy());
+    expect(within(bar).getByRole('link', { name: /Atelier/ })).toBeTruthy();
     await user.click(
       within(screen.getByRole('region', { name: 'Appel en cours' })).getByRole('button', {
         name: 'Quitter le salon',
@@ -83,8 +85,7 @@ describe('a room and the call bar', () => {
     const user = userEvent.setup();
     await renderApp(`/chat?room=${ATELIER}`);
     await user.click(await screen.findByRole('button', { name: 'Rejoindre' }));
-    const bar = await screen.findByRole('region', { name: 'Appel en cours' });
-    await waitFor(() => expect(within(bar).getByText('Connecté')).toBeTruthy());
+    const bar = await screen.findByRole('group', { name: 'Appel en cours' });
     const mute = within(bar).getByRole('button', { name: 'Couper le micro' });
     expect(mute.getAttribute('aria-pressed')).toBe('false');
     await user.click(mute);
@@ -102,10 +103,12 @@ describe('a room and the call bar', () => {
   it('says why a room could not be joined, and lets the user close the bar', async () => {
     const user = userEvent.setup();
     mockRooms.failNextJoin(409, 'chat_room_full');
-    await renderApp(`/chat?room=${ATELIER}`);
+    const { router } = await renderApp(`/chat?room=${ATELIER}`);
     await user.click(await screen.findByRole('button', { name: 'Rejoindre' }));
     expect((await screen.findByRole('alert')).textContent).toContain('Le salon est plein.');
-    const bar = screen.getByRole('region', { name: 'Appel en cours' });
+    // The view shows the reason; leaving the view shows the bar, which closes it.
+    await act(() => router.navigate({ to: '/mail' }));
+    const bar = await screen.findByRole('region', { name: 'Appel en cours' });
     await user.click(within(bar).getByRole('button', { name: 'Fermer' }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Appel en cours' })).toBeNull());
   });
@@ -141,11 +144,27 @@ describe('a room and the call bar', () => {
     await user.click(await screen.findByRole('button', { name: 'Rejoindre' }));
     await screen.findByRole('list', { name: 'Participants' });
     await user.click(await screen.findByRole('button', { name: 'Actions pour Théo Rossier' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Couper son micro' }));
+    await user.click(await screen.findByRole('button', { name: 'Couper son micro' }));
     await waitFor(() => expect(mockRooms.roster().find((p) => p.identity === fx.id(901))?.muted).toBe(true));
-    await user.click(screen.getByRole('button', { name: 'Actions pour Théo Rossier' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Retirer du salon' }));
+    await user.click(await screen.findByRole('button', { name: 'Retirer du salon' }));
     await waitFor(() => expect(screen.queryByText('Théo Rossier')).toBeNull());
+  });
+
+  it('puts the local volume in the tile menu, for everyone but the caller, and keeps it', async () => {
+    const user = userEvent.setup();
+    setMyChatRole('member');
+    await renderApp(`/chat?room=${ATELIER}`);
+    await user.click(await screen.findByRole('button', { name: 'Rejoindre' }));
+    await screen.findByRole('list', { name: 'Participants' });
+    expect(screen.queryByRole('slider')).toBeNull();
+    await user.click(await screen.findByRole('button', { name: 'Actions pour Théo Rossier' }));
+    const slider = await screen.findByRole('slider', { name: 'Volume de Théo Rossier' });
+    fireEvent.change(slider, { target: { value: '40' } });
+    expect(JSON.parse(localStorage.getItem('plimail.rooms.prefs') ?? '{}').volumes[fx.id(901)]).toBeLessThan(
+      1,
+    );
+    // A plain member gets the volume only: no mute, no remove.
+    expect(screen.queryByRole('button', { name: 'Retirer du salon' })).toBeNull();
   });
 
   it('has no manager menu in a room made by someone else, for a plain member', async () => {
@@ -154,7 +173,8 @@ describe('a room and the call bar', () => {
     await renderApp(`/chat?room=${ATELIER}`);
     await user.click(await screen.findByRole('button', { name: 'Rejoindre' }));
     await screen.findByRole('list', { name: 'Participants' });
-    expect(screen.queryAllByRole('button', { name: /^Actions pour/ })).toEqual([]);
+    await user.click(await screen.findByRole('button', { name: 'Actions pour Théo Rossier' }));
+    expect(screen.queryByRole('button', { name: 'Couper son micro' })).toBeNull();
   });
 });
 
@@ -166,7 +186,7 @@ describe('the room dialog', () => {
     await user.click(screen.getByRole('button', { name: 'Nouveau salon vocal' }));
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText('Nom du salon'), 'Projet');
-    await user.click(within(dialog).getByRole('radio', { name: /caché/ }));
+    await user.click(within(dialog).getByRole('radio', { name: /Caché/ }));
     expect(within(dialog).getByText('Membres du salon')).toBeTruthy();
     await user.type(within(dialog).getByLabelText(/Limite/), '1');
     await user.click(within(dialog).getByRole('button', { name: 'Créer' }));

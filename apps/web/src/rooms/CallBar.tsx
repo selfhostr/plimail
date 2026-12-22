@@ -2,7 +2,7 @@
 // leaves the call when the session locks or ends, and says who comes and goes to screen readers.
 import { LockedError, SessionExpiredError } from '@plimail/client';
 import { cx, IconButton, IconClose } from '@plimail/ui';
-import { Link } from '@tanstack/react-router';
+import { Link, useSearch } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { useMe } from '../app/api.ts';
 import { IconRoom } from '../screens/chat/icons.tsx';
@@ -14,6 +14,7 @@ import s from './Rooms.module.css';
 export function CallBar() {
   const r = tc.rooms;
   const me = useMe();
+  const viewing = (useSearch({ strict: false }) as { room?: string }).room;
   const { phase, roomId, roomName, problem, notice, announcement } = useCall();
   const locked = me.data?.user.locked === true || me.error instanceof LockedError;
   const expired = me.error instanceof SessionExpiredError;
@@ -24,7 +25,8 @@ export function CallBar() {
     if (locked || expired) leave();
   }, [locked, expired]);
 
-  if (!roomId) return null;
+  // The view of the room itself shows the same name, state and controls.
+  if (!roomId || viewing === roomId) return null;
   const failed = phase === 'failed';
   return (
     <section className={cx(s.bar, failed && s.barFailed)} aria-label={r.callBar}>

@@ -80,10 +80,10 @@ export function RoomDialog(props: {
     );
   }
 
-  const label: Record<ChatRoomAccess, string> = {
-    org: r.accessOrg,
-    members: r.accessMembers,
-    hidden: r.accessHidden,
+  const label: Record<ChatRoomAccess, [string, string]> = {
+    org: [r.accessOrg, r.accessOrgHint],
+    members: [r.accessMembers, r.accessMembersHint],
+    hidden: [r.accessHidden, r.accessHiddenHint],
   };
   return (
     <ChatModal onClose={props.onClose} wide>
@@ -109,7 +109,7 @@ export function RoomDialog(props: {
         <fieldset className={s.radioGroup}>
           <legend className={s.field}>{r.access}</legend>
           {ACCESS.map((a) => (
-            <label key={a} className={s.checkRow}>
+            <label key={a} className={s.radioRow}>
               <input
                 type="radio"
                 name="room-access"
@@ -117,7 +117,10 @@ export function RoomDialog(props: {
                 checked={access === a}
                 onChange={() => setAccess(a)}
               />
-              {label[a]}
+              <span className={s.radioText}>
+                <span>{label[a][0]}</span>
+                <span className={s.radioHint}>{label[a][1]}</span>
+              </span>
             </label>
           ))}
         </fieldset>

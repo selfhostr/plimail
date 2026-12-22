@@ -82,7 +82,40 @@
 
 .controlsLarge {
   justify-content: center;
-  gap: var(--space-4);
+  gap: var(--space-6);
+}
+
+/* The controls of a call are its main thing: large, round, filled. */
+.controlsLarge .control {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-round);
+  background: var(--c-line-strong);
+  color: var(--c-ink);
+}
+
+.controlsLarge .control svg {
+  width: 24px;
+  height: 24px;
+}
+
+.controlsLarge .controlOff,
+.controlsLarge .control[aria-pressed="true"] {
+  background: var(--c-surface-raised);
+  color: var(--c-warning-ink);
+  outline: 2px solid var(--c-warning);
+  outline-offset: -2px;
+}
+
+.controlsLarge .controlLive[aria-pressed="true"] {
+  background: var(--c-signal);
+  color: var(--c-on-primary);
+  outline: none;
+}
+
+.controlsLarge .controlLeave {
+  background: var(--c-warning);
+  color: var(--c-on-primary);
 }
 
 .control[aria-pressed="true"],
@@ -181,9 +214,14 @@
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  flex: 1;
+  grid-auto-rows: minmax(160px, 300px);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  align-content: center;
   gap: var(--space-6);
-  margin: 0;
+  width: 100%;
+  max-width: 1100px;
+  margin: 0 auto;
   padding: 0;
   list-style: none;
 }
@@ -193,6 +231,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: var(--space-4);
   padding: var(--space-8) var(--space-6) var(--space-6);
   border: 1px solid var(--c-line);
@@ -222,6 +261,7 @@
 .tileName {
   display: flex;
   align-items: center;
+  height: 24px;
   gap: var(--space-2);
   max-width: 100%;
   font-size: var(--fs-md);
@@ -249,6 +289,45 @@
   accent-color: var(--c-ink);
 }
 
+.personPanel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 240px;
+  padding: var(--space-6);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-raised);
+  box-shadow: var(--shadow-float);
+  color: var(--c-ink);
+  font-size: var(--fs-md);
+  outline: none;
+}
+
+.panelDanger {
+  color: var(--c-warning-ink);
+}
+
+/* During a share the people are small tiles in the strip. */
+.tileCompact {
+  flex-direction: row;
+  flex-shrink: 0;
+  gap: var(--space-4);
+  min-width: 160px;
+  height: 64px;
+  padding: var(--space-2) var(--space-4);
+}
+
+.tileCompact .tileAvatar {
+  width: 36px;
+  height: 36px;
+  font-size: var(--fs-md);
+}
+
+.tileCompact .tileMenu {
+  position: static;
+}
+
 .tileMenu {
   position: absolute;
   top: var(--space-2);
@@ -259,9 +338,15 @@
 
 .shares {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: var(--space-4);
   min-width: 0;
+  min-height: 0;
+}
+
+.bodyShare {
+  overflow: hidden;
 }
 
 .stage {
@@ -269,8 +354,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 200px;
-  max-height: 70vh;
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
   border: 1px solid var(--c-line);
   border-radius: var(--radius-card);
@@ -286,13 +371,12 @@
 .video {
   display: block;
   width: 100%;
-  max-height: 70vh;
+  height: 100%;
   object-fit: contain;
 }
 
 .stage:fullscreen .video {
   max-height: 100vh;
-  height: 100%;
 }
 
 .stageBar {
@@ -332,6 +416,8 @@
 
 .strip {
   display: flex;
+  flex-shrink: 0;
+  align-items: center;
   gap: var(--space-4);
   margin: 0;
   padding: 0;
@@ -342,7 +428,7 @@
 .thumb {
   position: relative;
   display: block;
-  width: 160px;
+  width: 112px;
   padding: 0;
   overflow: hidden;
   border: 1px solid var(--c-line-strong);
@@ -442,6 +528,16 @@
   }
 
   .thumb {
-    width: 128px;
+    width: 96px;
   }
+}
+
+.tip {
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-item);
+  background: var(--c-surface-raised);
+  color: var(--c-ink);
+  font-size: var(--fs-sm);
+  box-shadow: var(--shadow-float);
 }

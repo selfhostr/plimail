@@ -4,7 +4,7 @@
 // user is not in it.
 import { Button, cx, EmptyState, IconButton } from '@plimail/ui';
 import { useNavigate } from '@tanstack/react-router';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   Button as AriaButton,
   Dialog,
@@ -57,7 +57,7 @@ function ShareVideo({ share, className }: { share: RoomShare; className?: string
   return <video ref={ref} className={className} autoPlay playsInline muted />;
 }
 
-function Shares({ shares }: { shares: readonly RoomShare[] }) {
+function Shares({ shares, people }: { shares: readonly RoomShare[]; people: ReactNode }) {
   const r = tc.rooms;
   const [picked, setPicked] = useState<string | null>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -90,35 +90,45 @@ function Shares({ shares }: { shares: readonly RoomShare[] }) {
           )}
         </div>
       </div>
-      {others.length > 0 && (
-        <ul className={s.strip}>
-          {others.map((x) => (
-            <li key={x.id}>
-              <button
-                type="button"
-                className={s.thumb}
-                aria-label={r.watch(x.name)}
-                onClick={() => setPicked(x.id)}
-              >
-                <ShareVideo share={x} />
-                <span className={s.thumbName}>{label(x)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className={s.strip} aria-label={r.participants}>
+        {others.map((x) => (
+          <li key={x.id}>
+            <button
+              type="button"
+              className={s.thumb}
+              aria-label={r.watch(x.name)}
+              onClick={() => setPicked(x.id)}
+            >
+              <ShareVideo share={x} />
+              <span className={s.thumbName}>{label(x)}</span>
+            </button>
+          </li>
+        ))}
+        {people}
+      </ul>
     </section>
   );
 }
 
-function PersonTile({ tile, live, room }: { tile: Tile; live: boolean; room: ChatRoom }) {
+function PersonTile({
+  tile,
+  live,
+  room,
+  compact = false,
+}: {
+  tile: Tile;
+  live: boolean;
+  room: ChatRoom;
+  compact?: boolean;
+}) {
   const r = tc.rooms;
   const volume = useCall((c) => c.prefs.volumes[tile.identity] ?? 1);
   const mute = useMuteParticipant(room.id);
   const remove = useRemoveParticipant(room.id);
+  const manage = live && !tile.local && room.canManage;
   return (
     <li
-      className={cx(s.tile, tile.speaking && s.tileSpeaking)}
+      className={cx(s.tile, compact && s.tileCompact, tile.speaking && s.tileSpeaking)}
       data-speaking={tile.speaking ? '' : undefined}
     >
       <span className={s.tileAvatar}>
@@ -142,46 +152,39 @@ function PersonTile({ tile, live, room }: { tile: Tile; live: boolean; room: Cha
       </span>
       {tile.speaking && <span className={s.srOnly}>{r.speaking}</span>}
       {live && !tile.local && (
-        <input
-          type="range"
-          className={s.volume}
-          min={0}
-          max={100}
-          step={5}
-          value={Math.round(volume * 100)}
-          aria-label={r.volume(tile.name)}
-          aria-valuetext={`${Math.round(volume * 100)} %`}
-          onChange={(e) => setVolume(tile.identity, Number(e.target.value) / 100)}
-        />
-      )}
-      {live && !tile.local && room.canManage && (
         <span className={s.tileMenu}>
-          <MenuTrigger>
+          <DialogTrigger>
             <AriaButton className={chat.toolButton} aria-label={r.personMenu(tile.name)}>
               <IconMore />
             </AriaButton>
-            <Popover placement="bottom end" offset={4} className={chat.menuPopover}>
-              <Menu aria-label={r.personMenu(tile.name)} className={chat.menu}>
-                <MenuItem
-                  id="mute"
-                  textValue={r.muteThem}
-                  className={chat.menuItem}
-                  isDisabled={tile.muted}
-                  onAction={() => mute.mutate(tile.identity)}
-                >
-                  <span className={chat.menuLabel}>{r.muteThem}</span>
-                </MenuItem>
-                <MenuItem
-                  id="remove"
-                  textValue={r.removeThem}
-                  className={cx(chat.menuItem, chat.menuDanger)}
-                  onAction={() => remove.mutate(tile.identity)}
-                >
-                  <span className={chat.menuLabel}>{r.removeThem}</span>
-                </MenuItem>
-              </Menu>
+            <Popover placement="bottom end" offset={4}>
+              <Dialog aria-label={r.personMenu(tile.name)} className={s.personPanel}>
+                <label className={s.deviceField}>
+                  {r.volume(tile.name)}
+                  <input
+                    type="range"
+                    className={s.volume}
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={Math.round(volume * 100)}
+                    aria-valuetext={`${Math.round(volume * 100)} %`}
+                    onChange={(e) => setVolume(tile.identity, Number(e.target.value) / 100)}
+                  />
+                </label>
+                {manage && (
+                  <>
+                    <Button isDisabled={tile.muted} onPress={() => mute.mutate(tile.identity)}>
+                      {r.muteThem}
+                    </Button>
+                    <Button className={s.panelDanger} onPress={() => remove.mutate(tile.identity)}>
+                      {r.removeThem}
+                    </Button>
+                  </>
+                )}
+              </Dialog>
             </Popover>
-          </MenuTrigger>
+          </DialogTrigger>
         </span>
       )}
     </li>
@@ -276,6 +279,7 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
         speaking: false,
         sharing: p.sharingScreen,
       }));
+  const sharing = live && call.shares.length > 0;
   const failed = inThis && call.phase === 'failed' && call.problem !== null;
   const status = live ? r.state[call.phase === 'reconnecting' ? 'reconnecting' : 'connected'] : '';
 
@@ -296,7 +300,7 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
           </Button>
         )}
       </header>
-      <div className={s.body}>
+      <div className={cx(s.body, sharing && s.bodyShare)}>
         {failed && call.problem && (
           <p className={cx(s.alert, s.alertBad)} role="alert">
             <span className={s.alertText}>{r.problems[call.problem]}</span>
@@ -319,8 +323,15 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
             </Button>
           </p>
         )}
-        {live && call.shares.length > 0 && <Shares shares={call.shares} />}
-        {tiles.length > 0 ? (
+        {sharing && (
+          <Shares
+            shares={call.shares}
+            people={tiles.map((t) => (
+              <PersonTile key={t.identity} tile={t} live={live} room={room} compact />
+            ))}
+          />
+        )}
+        {sharing ? null : tiles.length > 0 ? (
           <ul className={s.grid} aria-label={r.participants}>
             {tiles.map((t) => (
               <PersonTile key={t.identity} tile={t} live={live} room={room} />

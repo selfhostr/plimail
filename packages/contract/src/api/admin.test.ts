@@ -53,6 +53,7 @@ const examples: Record<string, [number, unknown]> = {
   'admin.createUser': [409, { error: 'Username already taken' }],
   'admin.revokeUserSessions': [200, { ok: true, revoked: 2 }],
   'admin.deleteUser': [200, OK],
+  'admin.verifyAllAddresses': [200, { started: true, accounts: 15 }],
   'admin.disableUserTotp': [400, { error: 'Use your account settings to manage your own 2FA.' }],
   'admin.setUserPassword': [400, { error: 'Password must be at least 8 characters' }],
   'admin.listUserIdentities': [200, { identities: [] }],

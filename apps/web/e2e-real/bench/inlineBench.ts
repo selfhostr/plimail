@@ -89,23 +89,34 @@ try {
     await link.scrollIntoViewIfNeeded();
     const t0 = Date.now();
     await link.click();
-    await page.waitForFunction(
-      (i2) => {
-        const f = document.querySelector('iframe');
-        const d = f?.contentDocument;
-        return !!f && !!d?.body && !!d.body.textContent?.includes(`Mail ${i2}`) && f.getBoundingClientRect().height > 40;
-      },
-      i,
-      { polling: 'raf', timeout: 30_000 },
-    );
+    // The frame is sandboxed without allow-same-origin: only its own context can read it. Poll from outside,
+    // asking whichever frame is current (it is replaced from one mail to the next).
+    const inFrame = async <T>(fn: () => T): Promise<T | null> => {
+      try {
+        const f = await page.locator('iframe').first().elementHandle({ timeout: 1000 }).then((h) => h?.contentFrame());
+        return f ? await f.evaluate(fn) : null;
+      } catch {
+        return null;
+      }
+    };
+    const until = async (probe: () => Promise<boolean>) => {
+      const end = Date.now() + 30_000;
+      while (!(await probe())) {
+        if (Date.now() > end) throw new Error(`timeout waiting on mail ${i}`);
+        await new Promise((r) => setTimeout(r, 5));
+      }
+    };
+    await until(async () => {
+      const r = await inFrame(() => `${document.body?.textContent ?? ''}|${document.documentElement.scrollHeight}`);
+      return !!r && r.includes(`Mail ${i}`) && Number(r.split('|')[1]) > 40;
+    });
     body.push(Date.now() - t0);
-    await page.waitForFunction(
-      () => {
-        const imgs = [...(document.querySelector('iframe')?.contentDocument?.images ?? [])];
-        return imgs.length > 0 && imgs.every((x) => x.complete && x.naturalWidth > 0);
-      },
-      undefined,
-      { polling: 'raf', timeout: 30_000 },
+    await until(
+      async () =>
+        (await inFrame(() => {
+          const imgs = [...document.images];
+          return imgs.length > 0 && imgs.every((x) => x.complete && x.naturalWidth > 0);
+        })) === true,
     );
     images.push(Date.now() - t0);
   }

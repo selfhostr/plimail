@@ -289,7 +289,9 @@ function stub() {
   const emit = (e: EngineEvent) => {
     for (const l of listeners) l(e);
   };
-  const snap = (people: { id: string; muted?: boolean; local?: boolean; speaking?: boolean }[]): Snapshot => ({
+  const snap = (
+    people: { id: string; muted?: boolean; local?: boolean; speaking?: boolean }[],
+  ): Snapshot => ({
     people: people.map((p) => ({
       identity: p.id,
       name: p.id,
@@ -497,7 +499,13 @@ describe('snapshots', () => {
     const before = state().people;
     t.emit({ type: 'snapshot', snapshot: t.snap([{ id: 'me', local: true }, { id: 'a' }]) });
     expect(state().people).toBe(before);
-    t.emit({ type: 'snapshot', snapshot: t.snap([{ id: 'me', local: true }, { id: 'a', speaking: true }]) });
+    t.emit({
+      type: 'snapshot',
+      snapshot: t.snap([
+        { id: 'me', local: true },
+        { id: 'a', speaking: true },
+      ]),
+    });
     expect(state().people).not.toBe(before);
     expect(state().people[0]).toBe(before[0]);
     expect(state().people[1]?.speaking).toBe(true);

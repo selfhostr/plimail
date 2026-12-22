@@ -392,27 +392,14 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
           <Shares
             shares={call.shares}
             people={tiles.map((t) => (
-              <PersonTile
-                key={t.identity}
-                tile={t}
-                live={live}
-                room={room}
-                onError={onTileError}
-                compact
-              />
+              <PersonTile key={t.identity} tile={t} live={live} room={room} onError={onTileError} compact />
             ))}
           />
         )}
         {sharing ? null : tiles.length > 0 ? (
           <ul className={s.grid} aria-label={r.participants}>
             {tiles.map((t) => (
-              <PersonTile
-                key={t.identity}
-                tile={t}
-                live={live}
-                room={room}
-                onError={onTileError}
-              />
+              <PersonTile key={t.identity} tile={t} live={live} room={room} onError={onTileError} />
             ))}
           </ul>
         ) : (

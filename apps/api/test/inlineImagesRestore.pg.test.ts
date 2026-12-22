@@ -1,7 +1,7 @@
 // scripts/inline-images-restore.sql: conversion, then restore, gives back the bodies byte for byte.
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { BACKFILL_KEY, runInlineImagesBackfill } from '../src/mail/inlineImagesBackfill.ts';
+import { BACKFILL_KEY, COMPACT_MARK, runInlineImagesBackfill } from '../src/mail/inlineImagesBackfill.ts';
 import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
 import { addMessage, bodyOf, bodyWith, dataUri, seedAccount, silentLog } from './inlineImages.fixtures.ts';
 
@@ -9,6 +9,7 @@ const script = readFileSync(new URL('../scripts/inline-images-restore.sql', impo
 /** The statements of the script, each alone: a COMMIT inside DO needs a statement of its own, as psql sends it. */
 const doBlock = /DO \$\$[\s\S]*?END \$\$;/.exec(script)?.[0] ?? '';
 const after = /END \$\$;\s*([\s\S]*;)\s*$/.exec(script)?.[1] ?? '';
+const FAST = { pauseMs: 0, pausePerMbMs: 0 };
 
 describe.skipIf(!testDatabaseUrl())('inline-images-restore.sql (postgres)', () => {
   let t: TestDb;
@@ -18,12 +19,22 @@ describe.skipIf(!testDatabaseUrl())('inline-images-restore.sql (postgres)', () =
   }, 60_000);
   afterAll(() => t?.close());
 
-  it('puts every image back, in every batch, byte for byte', async () => {
+  const rows = async () =>
+    new Map<string, { html: string | null; text: string | null }>(
+      (await t.pool.query('SELECT id, body_html AS html, body_text AS text FROM messages')).rows.map((r) => [r.id, r]),
+    );
+  const restore = async () => {
+    await t.pool.query(doBlock);
+    await t.pool.query(after);
+  };
+
+  it('puts every image back, in every batch, byte for byte, and a second run changes nothing', async () => {
     expect(doBlock).toContain('LIMIT 200');
+    expect(doBlock).toContain(COMPACT_MARK);
     expect(after).toContain('DELETE FROM system_settings');
     const originals = new Map<string, string>();
-    // 450 bodies: three batches. Sizes that give base64 lines of different lengths, one image used twice,
-    // another type, one body mixing a small inline image the conversion leaves with converted ones, and some without.
+    // 450 bodies: three batches; two image types, an image used twice, a small image the conversion leaves, and
+    // bodies without image.
     for (let i = 0; i < 450; i++) {
       const html =
         i % 5 === 0
@@ -33,38 +44,89 @@ describe.skipIf(!testDatabaseUrl())('inline-images-restore.sql (postgres)', () =
             }<b>x</b>`;
       originals.set(await addMessage(t, html), html);
     }
-    const nasty =
-      bodyWith(3) + '\n' + bodyWith(3) + '\r\n<style>a{background:url(plimail-inline:abc)}</style>';
+    // text a sender wrote next to real references: the store keeps it with one `~` more, the restore takes it off
+    const nasty = `<p>plimail-inline:${'a'.repeat(64)} plimail-inline:~${'b'.repeat(64)}</p>${bodyWith(3)}\n${bodyWith(3)}\r\n`;
     originals.set(await addMessage(t, nasty), nasty);
-    // A reference a sender wrote, as the store keeps it (one `~` more): the restore takes it off, as the readers do.
-    const escaped = `<p>plimail-inline:~${'a'.repeat(64)} plimail-inline:~~${'b'.repeat(64)}</p>`;
-    const sent = `<p>plimail-inline:${'a'.repeat(64)} plimail-inline:~${'b'.repeat(64)}</p>`;
-    const escapedId = await addMessage(t, escaped);
 
-    const res = await runInlineImagesBackfill(t.db, silentLog(), { pauseMs: 0, pausePerMbMs: 0 });
+    const res = await runInlineImagesBackfill(t.db, silentLog(), FAST);
     expect(res.state).toBe('done');
     expect(res.converted).toBeGreaterThan(300);
-    expect(await bodyOf(t, [...originals.keys()][1] as string)).toContain('plimail-inline:');
+    const compact = await rows();
+    expect([...compact.values()].filter((r) => r.html?.startsWith(COMPACT_MARK)).length).toBe(res.converted);
 
-    await t.pool.query(doBlock);
-    await t.pool.query(after);
-
+    await restore();
+    const restored = await rows();
     let wrong = 0;
-    for (const [id, html] of originals) if ((await bodyOf(t, id)) !== html) wrong++;
+    for (const [id, html] of originals) if (restored.get(id)?.html !== html) wrong++;
     expect(wrong).toBe(0);
-    expect(await bodyOf(t, escapedId)).toBe(sent);
-    const marker = await t.pool.query('SELECT 1 FROM system_settings WHERE key = $1', [BACKFILL_KEY]);
-    expect(marker.rows).toHaveLength(0);
+    expect((await t.pool.query('SELECT 1 FROM system_settings WHERE key = $1', [BACKFILL_KEY])).rows).toHaveLength(0);
+
+    // a second run finds no marked body and changes nothing
+    await restore();
+    expect([...(await rows()).entries()]).toEqual([...restored.entries()]);
+
+    // re-upgrade: the conversion runs again on the restored bodies, and a restore gives them back again
+    const again = await runInlineImagesBackfill(t.db, silentLog(), FAST);
+    expect(again.converted).toBe(res.converted);
+    await restore();
+    let wrong2 = 0;
+    for (const [id, html] of originals) if ((await rows()).get(id)?.html !== html) wrong2++;
+    expect(wrong2).toBe(0);
   });
 
-  it('keeps a reference whose image is gone, and goes on', async () => {
-    const id = await addMessage(t, bodyWith(77));
-    await runInlineImagesBackfill(t.db, silentLog(), { pauseMs: 0, pausePerMbMs: 0 });
+  it('resumes after an interruption: the bodies already restored are not touched again', async () => {
+    await t.pool.query('DELETE FROM messages');
+    const originals = new Map<string, string>();
+    for (let i = 0; i < 6; i++) {
+      const html = bodyWith(100 + i);
+      originals.set(await addMessage(t, html), html);
+    }
+    await runInlineImagesBackfill(t.db, silentLog(), FAST);
+    // an interrupted run: the first three were restored (as the script would have), the rest still marked
+    const ids = [...originals.keys()];
+    await t.pool.query(`UPDATE messages SET body_html = 'RESTORED-BY-HAND' WHERE id = ANY($1::uuid[])`, [ids.slice(0, 3)]);
+    await restore();
+    const now = await rows();
+    for (const id of ids.slice(0, 3)) expect(now.get(id)?.html).toBe('RESTORED-BY-HAND');
+    for (const id of ids.slice(3)) expect(now.get(id)?.html).toBe(originals.get(id));
+  });
+
+  it('has the old app fetch a body again when its image is gone, and keeps one the server cannot give back', async () => {
+    await t.pool.query('DELETE FROM messages');
+    const lost = await addMessage(t, bodyWith(200, 201), { uid: 3001 });
+    const stuck = await addMessage(t, bodyWith(202), { uid: 3002 });
+    await runInlineImagesBackfill(t.db, silentLog(), FAST);
     await t.pool.query('DELETE FROM system_settings WHERE key = $1', [BACKFILL_KEY]);
-    const converted = (await bodyOf(t, id)) as string;
-    expect(converted).toContain('plimail-inline:');
-    await t.pool.query('DELETE FROM mail_inline_images');
-    await t.pool.query(doBlock);
-    expect(await bodyOf(t, id)).toBe(converted);
+    // one of the two images of `lost`, and the one of `stuck`, are gone
+    const hash = (id: string, n: number) =>
+      t.pool.query('SELECT body_html FROM messages WHERE id = $1', [id]).then((r) => [...(r.rows[0].body_html as string).matchAll(/plimail-inline:([0-9a-f]{64})/g)][n]?.[1]);
+    await t.pool.query("DELETE FROM mail_inline_images WHERE hash = decode($1, 'hex')", [await hash(lost, 0)]);
+    await t.pool.query("DELETE FROM mail_inline_images WHERE hash = decode($1, 'hex')", [await hash(stuck, 0)]);
+    await t.pool.query(`INSERT INTO unfetchable_uids (account_id, folder, uid) SELECT account_id, folder, uid FROM messages WHERE id = $1`, [stuck]);
+
+    await restore();
+    const now = await rows();
+    expect(now.get(lost)).toEqual({ html: null, text: null }); // never fetched, for the old app: fetched again
+    expect(now.get(stuck)?.html).toContain('data:,');
+    expect(now.get(stuck)?.html).not.toContain('plimail-inline');
+    expect(now.get(stuck)?.html?.startsWith(COMPACT_MARK)).toBe(false);
+  });
+
+  it('goes on after a body that fails, and leaves it marked', async () => {
+    await t.pool.query('DELETE FROM messages');
+    const ids = [await addMessage(t, bodyWith(300), { uid: 3100 }), await addMessage(t, bodyWith(301), { uid: 3101 })];
+    await runInlineImagesBackfill(t.db, silentLog(), FAST);
+    await t.pool.query(`CREATE OR REPLACE FUNCTION public.test_boom() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'boom'; END $$`);
+    await t.pool.query(`CREATE TRIGGER test_boom BEFORE UPDATE ON messages FOR EACH ROW WHEN (OLD.uid = 3100) EXECUTE FUNCTION public.test_boom()`);
+    try {
+      await restore();
+    } finally {
+      await t.pool.query('DROP TRIGGER test_boom ON messages');
+    }
+    const now = await rows();
+    expect(now.get(ids[0] as string)?.html?.startsWith(COMPACT_MARK)).toBe(true);
+    expect(now.get(ids[1] as string)?.html).toContain('data:image');
+    await restore(); // the cause fixed, the second run finishes it
+    expect((await rows()).get(ids[0] as string)?.html).toContain('data:image');
   });
 });

@@ -14,7 +14,7 @@ test.describe('sign-in pages', () => {
 
   test('login, register, forgot and reset', async ({ page }) => {
     await page.goto('/login');
-    await expect(page.getByRole('button', { name: "Se connecter avec une clé d'accès" })).toBeVisible();
+    await expect(page.getByRole('button', { name: "Clé d'accès" })).toBeVisible();
     await page.goto('/register?invite=invitation');
     await expect(page.getByText('Invitation pour marc@example.com.')).toBeVisible();
     await page.goto('/forgot');

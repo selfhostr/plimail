@@ -1,18 +1,18 @@
 // `/login`: password (then the second factor the server asks for) or passkey. After sign-in, the page the
 // user was on before the session expired, from `?redirect=`.
 import { route } from '@plimail/client';
-import { Button } from '@plimail/ui';
+import { cx } from '@plimail/ui';
 import { useMutation } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { api } from '../../app/api.ts';
 import { createError, isUnavailable } from '../../qr/errors.ts';
 import { pkceSupported } from '../../qr/pkce.ts';
 import { qr } from '../../qr/strings.ts';
 import s from './Auth.module.css';
-import { AuthPage, Field, Form, FormAlert, Links, Notice } from './AuthLayout.tsx';
+import { AuthPage, Form, FormAlert, Links, Notice } from './AuthLayout.tsx';
 import { loginError, passkeyError } from './errors.ts';
-import { IconKey } from './icons.tsx';
+import { IconArrow, IconKey, IconPhone } from './icons.tsx';
 import { NewPinStep } from './NewPin.tsx';
 import { createLoginRequest, type LoginRequest, PhoneSignIn } from './PhoneSignIn.tsx';
 import { getAssertion, passkeysSupported } from './passkey.ts';
@@ -135,73 +135,84 @@ function PasswordStep({
   const passwordOff = registration.data?.internalAuthDisabled === true;
   const showPasskey = !passwordOff && passkeys.data?.available === true && passkeysSupported();
   const busy = login.isPending || passkey.isPending || phone.isPending;
+  const id = useId();
 
   return (
-    <AuthPage title={a.login.title} hint={a.login.hint}>
+    <AuthPage title={a.login.title} signIn>
       {search.notice ? <Notice>{a.notice[search.notice]}</Notice> : null}
       {passwordOff ? (
         <Notice>{a.login.passwordOff}</Notice>
       ) : (
         <Form onSubmit={submit}>
-          <Field
-            label={a.username}
-            name="username"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            autoComplete="username webauthn"
-            autoCapitalize="none"
-            spellCheck={false}
-            autoFocus
-            invalid={invalid}
-          />
-          <Field
-            ref={passwordRef}
-            label={a.password}
-            name="password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="current-password"
-            invalid={invalid}
-          />
-          <Link to="/forgot" className={`${s.inline} ${s.forgot}`}>
-            {a.login.forgot}
-          </Link>
+          <div className={cx(s.duo, invalid && s.duoInvalid)}>
+            <div className={s.duoRow}>
+              <label htmlFor={`${id}-user`} className="sr-only">
+                {a.username}
+              </label>
+              <input
+                id={`${id}-user`}
+                name="username"
+                placeholder={a.username}
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                autoComplete="username webauthn"
+                autoCapitalize="none"
+                spellCheck={false}
+                // biome-ignore lint/a11y/noAutofocus: the first field of a page that is only this form
+                autoFocus
+                aria-invalid={invalid || undefined}
+              />
+            </div>
+            <div className={s.duoRow}>
+              <label htmlFor={`${id}-password`} className="sr-only">
+                {a.password}
+              </label>
+              <input
+                ref={passwordRef}
+                id={`${id}-password`}
+                name="password"
+                type="password"
+                placeholder={a.password}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="current-password"
+                aria-invalid={invalid || undefined}
+              />
+              <button type="submit" className={s.go} aria-label={a.login.submit} disabled={busy}>
+                <IconArrow />
+              </button>
+            </div>
+          </div>
           <FormAlert message={error} />
-          <Button type="submit" variant="primary" className={s.submit} isDisabled={busy}>
-            {a.login.submit}
-          </Button>
         </Form>
       )}
-      {showPasskey ? (
-        <>
-          <p className={s.divider}>{a.login.or}</p>
-          <Button className={s.wide} icon={<IconKey />} isDisabled={busy} onPress={() => passkey.mutate()}>
+      <div className={s.others}>
+        {showPasskey ? (
+          <button type="button" className={s.quiet} disabled={busy} onClick={() => passkey.mutate()}>
+            <IconKey />
             {a.login.passkey}
-          </Button>
-        </>
-      ) : null}
-      {pkceSupported() ? (
-        <Links>
-          {phoneSoon ? (
-            <span>
-              {qr.login.link} · {qr.soon}
-            </span>
-          ) : (
-            <button
-              type="button"
-              className={`${s.inline} ${s.linkButton}`}
-              disabled={busy}
-              onClick={() => {
-                setError(null);
-                phone.mutate();
-              }}
-            >
-              {qr.login.link}
-            </button>
-          )}
-        </Links>
-      ) : null}
+          </button>
+        ) : null}
+        {pkceSupported() ? (
+          <button
+            type="button"
+            className={s.quiet}
+            disabled={busy || phoneSoon}
+            onClick={() => {
+              setError(null);
+              phone.mutate();
+            }}
+          >
+            <IconPhone />
+            {phoneSoon ? qr.soon : qr.login.link}
+          </button>
+        ) : null}
+      </div>
+      {passwordOff ? null : (
+        <Link to="/forgot" className={s.forgot}>
+          {a.login.forgot}
+        </Link>
+      )}
       {registration.data?.open && !passwordOff ? (
         <Links>
           {a.login.noAccount} <Link to="/register">{a.login.register}</Link>

@@ -61,7 +61,7 @@ export const qr: Shape<typeof fr> = {
     genericDenied: 'Das Telefon wurde nicht verbunden.',
   },
   login: {
-    link: 'Mit dem Telefon anmelden',
+    link: 'Anmeldung per Telefon',
     title: 'Mit dem Telefon anmelden',
     hint: 'Diesen Code mit der Plimail-App scannen, die auf dem Telefon bereits angemeldet ist.',
     qrLabel: 'QR-Code zur Anmeldung',

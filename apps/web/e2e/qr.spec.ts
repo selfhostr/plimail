@@ -66,11 +66,11 @@ for (const name of ['dark', 'light'] as const) {
         localStorage.setItem('plimail.mock.qr', 'auto');
       });
       await page.goto('/login');
-      await page.getByRole('button', { name: 'Se connecter avec le téléphone' }).waitFor();
+      await page.getByRole('button', { name: 'Connexion par téléphone' }).waitFor();
       await theme(page, name);
       await page.screenshot({ path: `${shots}/login-0-form-${name}.png` });
       expect(await violations(page)).toEqual([]);
-      await page.getByRole('button', { name: 'Se connecter avec le téléphone' }).click();
+      await page.getByRole('button', { name: 'Connexion par téléphone' }).click();
       await page.getByRole('img', { name: 'Code QR de connexion' }).waitFor();
       await theme(page, name);
       await page.screenshot({ path: `${shots}/login-1-code-${name}.png` });

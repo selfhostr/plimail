@@ -174,6 +174,13 @@ function loadChat() {
     seq: 7,
     voiceMode: 'on',
     voiceUploads: [],
+    // Voice rooms (specs/api/chat-rooms.md): off until `GET /__mock/chat?rooms=on` (then `features.rooms` is true).
+    roomsOn: false,
+    rooms: [],
+    // What the rooms' routes received, for the UI tests: `join:<room>`, `mute:<identity>`, `remove:<identity>`.
+    roomActions: [],
+    // `GET /__mock/chat?roomJoin=429`: the next joins fail with this status.
+    roomJoinFail: null,
     files,
     expose,
     photos: { [people[1].id]: { version: 1, data: mockAvatar() } },
@@ -265,6 +272,32 @@ const chatUnreadTotal = () => chat.conversations.filter((c) => c.memberIds.inclu
 const graphemes = (text) => [...new Intl.Segmenter('fr', { granularity: 'grapheme' }).segment(text)].length;
 // What the server does to a text before it counts it: white space is one space, control and invisible format
 // characters (bidi overrides, zero-width spaces) go.
+// Voice rooms. `rooms=on` makes four: "Café" (everyone, Camille in it, Marc muted and sharing his screen), "Réunion" (members,
+// at most 3), "Privé" (members, a lock for the user) and "Plein" (everyone, two of two). The user is an organisation admin
+// unless `role=member`: an admin sees and manages them all.
+const roomPerson = (p, extra = {}) => ({ identity: p.id, kind: 'member', userId: p.id, name: p.displayName ?? p.username, joinedAt: new Date().toISOString(), muted: false, sharingScreen: false, ...extra });
+function seedRooms() {
+  const [alex, camille, marc, sophie] = chat.people;
+  const room = (n, name, access, extra = {}) => ({ id: `f1000000-0000-4000-8000-${String(n).padStart(12, '0')}`, name, access, limit: null, createdBy: camille.id, memberIds: [], participants: [], ...extra });
+  chat.roomsOn = true;
+  chat.rooms = [
+    room(1, 'Café', 'org', { participants: [roomPerson(camille), roomPerson(marc, { muted: true, sharingScreen: true })] }),
+    room(2, 'Réunion', 'members', { limit: 3, memberIds: [alex.id, camille.id], participants: [roomPerson(camille)] }),
+    room(3, 'Privé', 'members', { memberIds: [camille.id, sophie.id], participants: [roomPerson(sophie)] }),
+    room(4, 'Plein', 'org', { limit: 2, participants: [roomPerson(camille), roomPerson(marc)] }),
+  ];
+}
+const roomIsManager = (r) => chat.role === 'admin' || r.createdBy === chat.people[0].id;
+// What a caller sees of a room: a member of a `members` room enters it; the others see its name with a lock; a `hidden` one
+// is unknown to them (an admin sees it to manage it).
+function roomFor(r) {
+  const me = chat.people[0];
+  const inRoom = r.access === 'org' || r.memberIds.includes(me.id);
+  const manage = roomIsManager(r);
+  if (r.access === 'hidden' && !inRoom && chat.role !== 'admin') return null;
+  return { id: r.id, name: r.name, access: r.access, limit: r.limit, createdBy: r.createdBy, canJoin: inRoom, canManage: manage, memberIds: r.access === 'org' || (!inRoom && !manage) ? [] : r.memberIds, participants: inRoom ? r.participants : [] };
+}
+const roomsPush = () => chatPush({ type: 'chat', kind: 'rooms' });
 const chatClean = (text) => text.replace(/[\p{Cc}\p{Cf}]/gu, (c) => (/\s/.test(c) ? ' ' : '')).replace(/\s+/g, ' ').trim();
 const chatProfileOf = (p) => ({ userId: p.id, photoUrl: chatPhotoUrl(p), ...chatDetailsOf(p) });
 // The sockets that are open, to push `chat` frames to (`voice`: the transcription or the summary of a note changed).
@@ -677,6 +710,21 @@ const mockServer = createServer(async (req, res) => {
     // `voice=old` (a server before v2.2), `off` (no transcription service), `fail`, `aiquota`, `hold` (stays pending), `on`.
     if (url.searchParams.get('voice')) chat.voiceMode = url.searchParams.get('voice');
     if (url.searchParams.get('seedVoice')) seedVoice();
+    // `rooms=on`: voice rooms exist (features.rooms); `rooms=off` takes them away; `roomJoin=429` makes joins fail with that
+    // status (`roomJoin=0` stops); `roomEvent=1`: Sophie comes into "Café" and the sockets are told; `roomLeave=1`: the user
+    // leaves every room (the media server's webhook would say so).
+    if (url.searchParams.get('rooms') === 'on') seedRooms();
+    if (url.searchParams.get('rooms') === 'off') { chat.roomsOn = false; chat.rooms = []; }
+    if (url.searchParams.get('roomJoin')) chat.roomJoinFail = url.searchParams.get('roomJoin') === '0' ? null : Number(url.searchParams.get('roomJoin'));
+    if (url.searchParams.get('roomEvent')) {
+      const cafe = chat.rooms[0];
+      if (cafe && !cafe.participants.some((x) => x.identity === chat.people[3].id)) cafe.participants.push(roomPerson(chat.people[3]));
+      roomsPush();
+    }
+    if (url.searchParams.get('roomLeave')) {
+      for (const r of chat.rooms) r.participants = r.participants.filter((x) => x.identity !== chat.people[0].id);
+      roomsPush();
+    }
     // `many=1`: fourteen more salons, so that the list scrolls.
     if (url.searchParams.get('many') === '1') for (let i = 1; i <= 14; i++) chat.conversations.push({ id: `b1000000-0000-4000-8000-${String(200 + i).padStart(12, '0')}`, kind: 'team', name: `salon-${String(i).padStart(2, '0')}`, peer: null, lastReadSeq: '0', createdBy: chat.people[1].id, memberIds: chat.people.map((p) => p.id) });
     // `many=0` takes them away again: the list gets short while the app is in the background.
@@ -685,7 +733,7 @@ const mockServer = createServer(async (req, res) => {
     if (url.searchParams.get('photo') === 'me') chat.photos[chat.people[0].id] = { version: 1, data: mockAvatar() };
     if (url.searchParams.get('resolve')) resolveVoice();
     const mine = chat.details[chat.people[0].id] ?? {};
-    return send(res, 200, { voiceUploads: chat.voiceUploads, org: chat.org, presenceStatus: chat.presenceSettings.status, jobTitle: mine.jobTitle ?? null });
+    return send(res, 200, { roomActions: chat.roomActions, rooms: chat.rooms, voiceUploads: chat.voiceUploads, org: chat.org, presenceStatus: chat.presenceSettings.status, jobTitle: mine.jobTitle ?? null });
   }
   // Thirty more contacts, so that their list scrolls.
   if (route === 'GET /__mock/contacts') {
@@ -1133,13 +1181,101 @@ const mockServer = createServer(async (req, res) => {
     if (route === 'GET /api/chat/me')
       return send(res, 200, {
         org: chat.org, role: chat.org ? chat.role : null, userId: me.id,
-        features: { gifs: chat.gifSearch, maxAttachmentBytes: 26214400, ...(chat.voiceMode === 'old' ? {} : { voiceTranscription: chat.voiceMode !== 'off' }) },
+        features: { gifs: chat.gifSearch, maxAttachmentBytes: 26214400, ...(chat.voiceMode === 'old' ? {} : { voiceTranscription: chat.voiceMode !== 'off' }), ...(chat.roomsOn ? { rooms: true } : {}) },
         calendarDnd: chat.presenceSettings.calendarDnd,
         unreadTotal: chat.org ? chatUnreadTotal() : 0,
       });
     const closed = () => send(res, 404, { error: 'Not found', code: 'chat_not_found' });
     if (!chat.org) return closed();
     if (route === 'GET /api/chat/members') return send(res, 200, { members: chatMembers() });
+    // Voice rooms (specs/api/chat-rooms.md).
+    if (/^[A-Z]+ \/api\/chat\/rooms(\/|$)/.test(route)) {
+      if (!chat.roomsOn) return send(res, 404, { error: 'Voice rooms are not set up', code: 'chat_rooms_unavailable' });
+      const roomNotFound = () => send(res, 404, { error: 'Not found', code: 'chat_not_found' });
+      const managerRequired = () => send(res, 403, { error: 'Room creator or organisation admin required', code: 'chat_room_manager_required' });
+      const roomIds = (input) => Array.isArray(input.memberIds) && input.memberIds.length <= 500 && input.memberIds.every((id) => typeof id === 'string' && chatUuid.test(id));
+      const roomLimit = (v) => v === null || (Number.isInteger(v) && v >= 2 && v <= 50);
+      if (route === 'GET /api/chat/rooms') return send(res, 200, { rooms: chat.rooms.map(roomFor).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name, 'fr')) });
+      if (route === 'POST /api/chat/rooms') {
+        const input = await readJson(req);
+        const name = typeof input.name === 'string' ? input.name.trim() : '';
+        if (!name || name.length > 80 || !['org', 'members', 'hidden'].includes(input.access)) return send(res, 400, { error: 'Invalid body' });
+        if (input.memberIds !== undefined && !roomIds(input)) return send(res, 400, { error: 'Invalid body: memberIds' });
+        if ('limit' in input && !roomLimit(input.limit)) return send(res, 400, { error: 'Invalid body: limit' });
+        if ((input.memberIds ?? []).some((id) => !chat.people.some((p) => p.id === id))) return roomNotFound();
+        if (chat.rooms.some((r) => r.name.toLowerCase() === name.toLowerCase())) return send(res, 409, { error: 'A room with this name already exists', code: 'chat_room_exists' });
+        const memberIds = input.access === 'org' ? [] : [...new Set([me.id, ...(input.memberIds ?? [])])];
+        const room = { id: `f1000000-0000-4000-8000-${String(100 + chat.rooms.length).padStart(12, '0')}`, name, access: input.access, limit: input.limit ?? null, createdBy: me.id, memberIds, participants: [] };
+        chat.rooms.push(room);
+        roomsPush();
+        return send(res, 201, { room: roomFor(room) });
+      }
+      const one = /^(PATCH|DELETE|POST) \/api\/chat\/rooms\/([^/]+)(?:\/(join))?$/.exec(route);
+      if (one) {
+        const room = chat.rooms.find((r) => r.id === one[2]);
+        const seen = room ? roomFor(room) : null;
+        if (!room || !seen) return roomNotFound();
+        if (one[3] === 'join') {
+          if (chat.roomJoinFail) return send(res, chat.roomJoinFail, { error: 'Mock failure', code: chat.roomJoinFail === 429 ? 'rate_limited' : chat.roomJoinFail === 502 ? 'chat_rooms_unreachable' : 'chat_room_forbidden' });
+          if (!seen.canJoin) return send(res, 403, { error: 'Members only', code: 'chat_room_forbidden' });
+          const already = room.participants.some((x) => x.identity === me.id);
+          if (!already && room.participants.length >= (room.limit ?? 50)) return send(res, 409, { error: 'Room is full', code: 'chat_room_full' });
+          // One connection per user: entering leaves any other room.
+          for (const r of chat.rooms) r.participants = r.participants.filter((x) => x.identity !== me.id);
+          room.participants.push(roomPerson(me));
+          chat.roomActions.push(`join:${room.name}`);
+          roomsPush();
+          res.setHeader('Cache-Control', 'no-store');
+          return send(res, 200, { url: 'ws://127.0.0.1:7880', token: 'mock-token', identity: me.id });
+        }
+        if (one[1] === 'POST') return roomNotFound();
+        if (!roomIsManager(room)) return managerRequired();
+        if (one[1] === 'DELETE') {
+          chat.rooms = chat.rooms.filter((r) => r !== room);
+          roomsPush();
+          return send(res, 200, { ok: true });
+        }
+        const input = await readJson(req);
+        if ('name' in input) {
+          const name = typeof input.name === 'string' ? input.name.trim() : '';
+          if (!name || name.length > 80) return send(res, 400, { error: 'Invalid body: name' });
+          if (chat.rooms.some((r) => r !== room && r.name.toLowerCase() === name.toLowerCase())) return send(res, 409, { error: 'A room with this name already exists', code: 'chat_room_exists' });
+          room.name = name;
+        }
+        if ('access' in input) {
+          if (!['org', 'members', 'hidden'].includes(input.access)) return send(res, 400, { error: 'Invalid body: access' });
+          room.access = input.access;
+        }
+        if ('memberIds' in input) {
+          if (!roomIds(input)) return send(res, 400, { error: 'Invalid body: memberIds' });
+          room.memberIds = [...new Set(input.memberIds)];
+        }
+        if ('limit' in input) {
+          if (!roomLimit(input.limit)) return send(res, 400, { error: 'Invalid body: limit' });
+          room.limit = input.limit;
+        }
+        if (room.access !== 'org' && room.createdBy && !room.memberIds.includes(room.createdBy)) room.memberIds.push(room.createdBy);
+        roomsPush();
+        return send(res, 200, { room: roomFor(room) });
+      }
+      const person = /^(POST|DELETE) \/api\/chat\/rooms\/([^/]+)\/participants\/([^/]+?)(\/mute)?$/.exec(route);
+      if (person) {
+        const room = chat.rooms.find((r) => r.id === person[2]);
+        if (!room || !roomFor(room)) return roomNotFound();
+        if (!roomIsManager(room)) return managerRequired();
+        const identity = decodeURIComponent(person[3]);
+        const who = room.participants.find((x) => x.identity === identity);
+        if (!who) return roomNotFound();
+        if (person[1] === 'POST' && person[4]) who.muted = true;
+        else if (person[1] === 'DELETE' && !person[4]) room.participants = room.participants.filter((x) => x !== who);
+        else return roomNotFound();
+        chat.roomActions.push(`${person[4] ? 'mute' : 'remove'}:${identity}`);
+        roomsPush();
+        return send(res, 200, { ok: true });
+      }
+      return roomNotFound();
+    }
+
     if (route === 'GET /api/chat/conversations')
       return send(res, 200, { conversations: chatConversationList() });
     if (route === 'POST /api/chat/directs') {

@@ -50,6 +50,10 @@ final class ChatStore {
     private(set) var presence: [String: ChatPresence] = [:]
     /// The user's own presence settings, once read (Réglages › Messagerie).
     private(set) var myPresence: ChatPresenceSettings?
+    /// The voice rooms the user may see, by name; empty unless `features.rooms` (specs/api/chat-rooms.md).
+    private(set) var rooms: [ChatRoom] = []
+    @ObservationIgnored private var readingRooms: Task<Void, Never>?
+    @ObservationIgnored private var roomsDirty = false
     /// The conversation whose thread is on screen: its new messages are read at once. The server is told (it holds that
     /// conversation's push back while the app is in front) and so is the notification delegate (`OpenConversation`).
     var openId: String? {
@@ -117,6 +121,7 @@ final class ChatStore {
             }
             // The members carry the photo, the status and the job title: one read, not `profiles` and `presence` too.
             await loadMembers()
+            await refreshRooms()
         } catch is CancellationError {
             return
         } catch {
@@ -134,6 +139,68 @@ final class ChatStore {
             default: $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
         }
+    }
+
+    // MARK: Voice rooms
+
+    /// Whether the server offers voice rooms: without it the chat looks as it always did.
+    var roomsEnabled: Bool { me?.org != nil && features.rooms }
+
+    func room(_ id: String?) -> ChatRoom? {
+        guard let id else { return nil }
+        return rooms.first { $0.id == id }
+    }
+
+    /// Reads the rooms again. A failure keeps what is shown. Reads that come while one is on its way make one more read
+    /// after it, so that the last change is never missed.
+    func refreshRooms() async {
+        guard let client, !isSample else { return }
+        guard roomsEnabled else {
+            rooms = []
+            return
+        }
+        if let running = readingRooms {
+            roomsDirty = true
+            await running.value
+            return
+        }
+        let task = Task { [weak self] in
+            guard let self else { return }
+            repeat {
+                self.roomsDirty = false
+                if let list = try? await client.chatRooms() { self.rooms = ChatRoom.sorted(list) }
+            } while self.roomsDirty && !Task.isCancelled
+            self.readingRooms = nil
+        }
+        readingRooms = task
+        await task.value
+    }
+
+    /// A room with `access`, `limit` and (for a `members` or `hidden` room) its `memberIds`; the creator is always a
+    /// member of it, the server adds them.
+    func createRoom(name: String, access: ChatRoomAccess, memberIds: [String], limit: Int?) async throws -> ChatRoom {
+        guard let client else { throw ChatAPIError(status: 404, code: "chat_rooms_unavailable") }
+        let room = try await client.chatCreateRoom(
+            name: name, access: access, memberIds: access == .org ? nil : memberIds, limit: limit)
+        await refreshRooms()
+        return room
+    }
+
+    /// `limit` `.some(nil)` removes the limit.
+    func updateRoom(
+        _ id: String, name: String, access: ChatRoomAccess, memberIds: [String], limit: Int?
+    ) async throws {
+        guard let client else { throw ChatAPIError(status: 404, code: "chat_rooms_unavailable") }
+        _ = try await client.chatUpdateRoom(
+            id: id, name: name, access: access, memberIds: access == .org ? nil : memberIds, limit: .some(limit))
+        await refreshRooms()
+    }
+
+    func deleteRoom(_ id: String) async throws {
+        guard let client else { throw ChatAPIError(status: 404, code: "chat_rooms_unavailable") }
+        try await client.chatDeleteRoom(id: id)
+        rooms.removeAll { $0.id == id }
+        await refreshRooms()
     }
 
     /// Only the count of the tab's badge (`chat.me`), for when the tab is not on screen.
@@ -518,6 +585,9 @@ final class ChatStore {
             replace(message)
             // The previews, the unread counts and the badge may change.
             if !isSample { Task { await refresh() } }
+        case .roomsChanged:
+            // Who is in a room, or the rooms themselves: the list is read again (and `chat.me` says if rooms still exist).
+            if roomsEnabled { Task { await refreshRooms() } }
         }
     }
 

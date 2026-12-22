@@ -1,0 +1,93 @@
+import Foundation
+import PlimailKit
+import SwiftUI
+
+// A stand-in for the media connection, for the UI tests (`-callFakeMedia`): the simulator has no microphone and the tests have
+// no media server. Camille speaks by turns, Marc is muted and shares his screen. `-callFakeEvent removed|deleted|reconnect`
+// makes something happen three seconds after the connection. Nothing of it runs without the argument.
+
+final class UITestCallMedia: CallMedia, @unchecked Sendable {
+    // The mock server's people (MockServer/server.mjs).
+    private static let me = "0d4e6f8a-1b2c-4d3e-8f5a-6b7c8d9e0f12"
+    private static let camille = "a1000000-0000-4000-8000-000000000002"
+    private static let marc = "a1000000-0000-4000-8000-000000000003"
+
+    private let lock = NSLock()
+    private var continuation: AsyncStream<CallMediaEvent>.Continuation?
+    private var microphone = false
+    private var camilleSpeaking = false
+    private var ticker: Task<Void, Never>?
+
+    func events() -> AsyncStream<CallMediaEvent> {
+        AsyncStream { continuation in lock.withLock { self.continuation = continuation } }
+    }
+
+    private func emit(_ event: CallMediaEvent) { _ = lock.withLock { continuation }?.yield(event) }
+
+    private func peers() -> [CallPeer] {
+        let (mic, speaking) = lock.withLock { (microphone, camilleSpeaking) }
+        return [
+            CallPeer(identity: Self.me, name: "Alex Martin", isLocal: true, isMuted: !mic),
+            CallPeer(identity: Self.camille, name: "Camille Roy", isSpeaking: speaking),
+            CallPeer(identity: Self.marc, name: "marc", isMuted: true, isSharingScreen: true),
+        ]
+    }
+
+    func connect(url: String, token: String) async throws {
+        emit(.peers(peers()))
+        let event = Self.argument("-callFakeEvent")
+        ticker = Task { [weak self] in
+            var turns = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(700))
+                guard let self else { return }
+                turns += 1
+                self.lock.withLock { self.camilleSpeaking.toggle() }
+                self.emit(.peers(self.peers()))
+                if turns == 4 {
+                    switch event {
+                    case "removed": self.emit(.disconnected(.removed))
+                    case "deleted": self.emit(.disconnected(.roomDeleted))
+                    case "reconnect": self.emit(.reconnecting)
+                    default: break
+                    }
+                }
+                if turns == 8, event == "reconnect" { self.emit(.reconnected) }
+            }
+        }
+    }
+
+    func setMicrophone(enabled: Bool) async throws {
+        lock.withLock { microphone = enabled }
+        emit(.peers(peers()))
+    }
+
+    func setVolume(_ volume: Double, identity: String) {}
+    func setDeafened(_ deafened: Bool) {}
+    func setWatching(identity: String, _ watching: Bool) {}
+
+    func disconnect() async {
+        ticker?.cancel()
+        ticker = nil
+        emit(.disconnected(.requested))
+        _ = lock.withLock { continuation }?.finish()
+    }
+
+    private static func argument(_ name: String) -> String? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: name), index + 1 < arguments.count else { return nil }
+        return arguments[index + 1]
+    }
+}
+
+extension UITestCallMedia: CallScreenProviding {
+    @MainActor
+    func screenView(identity: String) -> AnyView {
+        AnyView(
+            ZStack {
+                LinearGradient(colors: [.indigo, .teal], startPoint: .topLeading, endPoint: .bottomTrailing)
+                Text("Écran partagé").font(.title).foregroundStyle(.white)
+            }
+            .accessibilityIdentifier("callFakeScreen"))
+    }
+}

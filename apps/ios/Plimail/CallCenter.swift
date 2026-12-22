@@ -1,0 +1,198 @@
+import AVFoundation
+import Observation
+import PlimailKit
+import SwiftUI
+
+/// The call of the user, one at a time, for the whole app: it outlives the screens that started it (the call bar, the
+/// call screen and the chat list all read it). It joins a room (`chat.joinRoom`), holds the audio session
+/// (`CallAudioSession`), follows the media (`RoomCallController`, tested in PlimailKit) and says what went wrong.
+/// Signing out, or a session the server ended, leaves the call; the app's own lock only hides it.
+@MainActor @Observable
+final class CallCenter {
+    static let shared = CallCenter()
+
+    private(set) var state = RoomCallState()
+    /// The call screen is up (full screen over the app).
+    var showsScreen = false
+    /// A shared screen is being looked at full screen.
+    var showsViewer = false
+    /// What a manager's action (mute, remove) could not do, until the user reads it.
+    private(set) var actionError: String?
+
+    let audio = CallAudioSession()
+
+    private var chat: ChatStore?
+    @ObservationIgnored private var client: PlimailClient?
+    @ObservationIgnored private var media: (any CallMedia)?
+    @ObservationIgnored private var controller: RoomCallController!
+    private static let volumesKey = "callVolumes"
+
+    var isActive: Bool { state.isActive }
+    /// The call has the audio session: the voice notes' player and recorder keep out of it.
+    var holdsAudio: Bool { audio.isActive }
+
+    /// The room as the list knows it now (who may manage it, who is in it).
+    var room: ChatRoom? { chat?.room(state.roomId) }
+    var canManage: Bool { room?.canManage == true }
+
+    private init() {
+        let stored = UserDefaults.standard.dictionary(forKey: Self.volumesKey) as? [String: Double] ?? [:]
+        controller = RoomCallController(
+            volumes: stored,
+            makeMedia: { [weak self] in
+                let next = Self.makeEngine()
+                self?.media = next
+                return next
+            },
+            join: { [weak self] id in
+                guard let client = await self?.client else { throw PlimailError.unauthorized(nil) }
+                return try await client.chatJoinRoom(id: id)
+            },
+            askMicrophone: { await Self.microphonePermission() })
+        controller.onChange = { [weak self] in self?.sync() }
+        audio.onInterruption = { [weak self] began, resume in
+            guard let self else { return }
+            Task {
+                if began {
+                    await self.controller.interruptionBegan()
+                } else if resume {
+                    await self.controller.interruptionEnded()
+                }
+            }
+        }
+    }
+
+    /// The media: LiveKit, or a stand-in for the UI tests (`-callFakeMedia`).
+    private static func makeEngine() -> any CallMedia {
+        ProcessInfo.processInfo.arguments.contains("-callFakeMedia") ? UITestCallMedia() : LiveKitCallMedia()
+    }
+
+    private static func microphonePermission() async -> Bool {
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-callFakeMedia") { return !arguments.contains("-callFakeMicDenied") }
+        switch AVAudioApplication.shared.recordPermission {
+        case .granted: return true
+        case .denied: return false
+        default: return await AVAudioApplication.requestRecordPermission()
+        }
+    }
+
+    // MARK: Joining and leaving
+
+    /// Enters `room` (leaving the one the user is in) and shows the call screen.
+    func join(_ room: ChatRoom, chat: ChatStore, client: PlimailClient) {
+        guard room.canJoin else { return }
+        if state.roomId == room.id, state.isActive {
+            showsScreen = true
+            return
+        }
+        self.chat = chat
+        self.client = client
+        actionError = nil
+        VoicePlayback.shared.stop()
+        // Nothing of the call works without the audio session; if it cannot be taken the call still tries, and says so.
+        if !ProcessInfo.processInfo.arguments.contains("-callFakeMedia") { try? audio.activate() }
+        showsScreen = true
+        Task { await controller.start(roomId: room.id, roomName: room.name) }
+    }
+
+    /// The user leaves.
+    func leave() {
+        showsViewer = false
+        showsScreen = false
+        Task { await controller.leave() }
+    }
+
+    /// The session ended (sign-out, a refused session): the call goes at once.
+    func endForSignOut() {
+        showsViewer = false
+        showsScreen = false
+        chat = nil
+        client = nil
+        // Nobody is there to read why: the state is cleared at once.
+        Task { await controller.leave() }
+    }
+
+    /// The user read why the call ended.
+    func dismissEnded() {
+        showsViewer = false
+        showsScreen = false
+        controller.dismissEnded()
+    }
+
+    func dismissNotice() { controller.dismissNotice() }
+    func dismissActionError() { actionError = nil }
+
+    // MARK: In the call
+
+    func toggleMicrophone() { Task { await controller.toggleMicrophone() } }
+    func toggleDeafened() { Task { await controller.toggleDeafened() } }
+    func setVolume(_ volume: Double, of identity: String) { controller.setVolume(volume, of: identity) }
+
+    /// After an interruption that the system did not say to resume from: the user asks for the audio back.
+    func resumeAudio() {
+        Task {
+            try? audio.reactivate()
+            await controller.interruptionEnded()
+        }
+    }
+
+    func watch(_ identity: String?) {
+        controller.watch(identity)
+        if identity == nil { showsViewer = false }
+    }
+
+    func screenView(identity: String) -> AnyView {
+        (media as? CallScreenProviding)?.screenView(identity: identity) ?? AnyView(Color.black)
+    }
+
+    // MARK: Managers
+
+    /// Closes someone's microphone (they can open it again).
+    func mute(_ identity: String) {
+        guard let client, let id = state.roomId else { return }
+        Task {
+            do { try await client.chatMuteRoomParticipant(roomId: id, identity: identity) } catch { report(error) }
+        }
+    }
+
+    /// Takes someone out of the room.
+    func remove(_ identity: String) {
+        guard let client, let id = state.roomId else { return }
+        Task {
+            do { try await client.chatRemoveRoomParticipant(roomId: id, identity: identity) } catch { report(error) }
+        }
+    }
+
+    private func report(_ error: any Error) {
+        if let coded = error as? ChatAPIError {
+            actionError = coded.text
+        } else {
+            actionError = String(localized: "Le serveur ne répond pas. Vérifiez la connexion.")
+        }
+    }
+
+    // MARK: Following the controller
+
+    private var savedVolumes: [String: Double] = [:]
+
+    private func sync() {
+        let next = controller.state
+        if next.volumes != savedVolumes {
+            savedVolumes = next.volumes
+            UserDefaults.standard.set(next.volumes, forKey: Self.volumesKey)
+        }
+        state = next
+        // The screen being watched stopped, or the call is over: the viewer closes.
+        if next.watching == nil { showsViewer = false }
+        if !next.isActive, audio.isActive { audio.deactivate() }
+        switch next.phase {
+        case .idle:
+            showsViewer = false
+            showsScreen = false
+        case .ended:
+            showsViewer = false
+        case .joining, .connected, .reconnecting: break
+        }
+    }
+}

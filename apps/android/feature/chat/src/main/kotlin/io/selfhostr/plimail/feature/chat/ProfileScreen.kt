@@ -400,9 +400,6 @@ private fun NameField(state: MyProfileState, actions: ProfileActions) {
             Icon(Symbols.Edit, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(18.dp))
         }
     }
-    if (state.displayName?.isNotBlank() == true && state.username.isNotEmpty() && !editing) {
-        Text(state.username, style = TextStyle(fontSize = 13.sp), color = colors.ink2, modifier = Modifier.padding(start = Space.s4).testTag("profileUsername"))
-    }
     if (state.nameFailed) ChatNotice(stringResource(R.string.profile_name_error))
 }
 

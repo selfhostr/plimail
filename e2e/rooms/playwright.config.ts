@@ -26,6 +26,7 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   timeout: 120_000,
+  use: { actionTimeout: 15_000 },
   expect: { timeout: 30_000 },
   reporter: [['list'], ['json', { outputFile: 'test-results/report.json' }]],
   outputDir: 'test-results',
@@ -34,8 +35,15 @@ export default defineConfig({
     { name: 'lk-udp-blocked', testMatch: 'udp-blocked.spec.ts', use },
     {
       name: 'plimail',
-      testMatch: 'plimail.spec.ts',
-      use: { ...use, viewport: { width: 1400, height: 900 } },
+      testMatch: /(plimail|dbg)\.spec\.ts/,
+      use: { ...use, actionTimeout: 15_000, viewport: { width: 1400, height: 900 } },
+    },
+    // The long call (ROOMS_LONG minutes, default 16): run-long.sh up first, see README.md. Not part of a plain run.
+    {
+      name: 'long',
+      testMatch: 'longcall.spec.ts',
+      timeout: 60 * 60_000,
+      use: { ...use, actionTimeout: 15_000, viewport: { width: 1400, height: 900 } },
     },
   ],
 });

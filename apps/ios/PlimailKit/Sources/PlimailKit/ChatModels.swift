@@ -144,12 +144,17 @@ public struct ChatConversation: Codable, Equatable, Sendable, Identifiable {
     /// A team's creator (nil for a direct message, or once that user is deleted): with `ChatMe.role` it says who may
     /// rename the team, change its members or delete it.
     public var createdBy: String?
+    /// The organisation's bot channel (v2.5, absent on an older server): quiet, and the only place the bots read.
+    public var bots: Bool?
+
+    public var isBotChannel: Bool { bots == true }
 
     public init(
         id: String, kind: Kind, name: String, peer: ChatMember? = nil, unread: Int = 0, mentioned: Bool = false,
         lastMessageAt: Date? = nil, lastReadSeq: String = "0", lastMessage: ChatLastMessage? = nil,
-        createdBy: String? = nil
+        createdBy: String? = nil, bots: Bool? = nil
     ) {
+        self.bots = bots
         self.lastMessage = lastMessage
         self.createdBy = createdBy
         self.id = id
@@ -395,12 +400,16 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
     public var editedAt: Date?
     /// When the author deleted it (v2.1): the message keeps its place with an empty text and no files.
     public var deletedAt: Date?
+    /// The bot that wrote it (v2.5); nil for a person, a webhook, or a bot since deleted.
+    public var botId: String?
 
     public init(
         id: String, seq: String, conversationId: String, authorId: String?, authorName: String, webhook: Bool = false,
         text: String, card: ChatCard? = nil, createdAt: Date, attachments: [ChatAttachment] = [],
-        reactions: [ChatReaction] = [], gifs: [ChatGifLink] = [], editedAt: Date? = nil, deletedAt: Date? = nil
+        reactions: [ChatReaction] = [], gifs: [ChatGifLink] = [], editedAt: Date? = nil, deletedAt: Date? = nil,
+        botId: String? = nil
     ) {
+        self.botId = botId
         self.editedAt = editedAt
         self.deletedAt = deletedAt
         self.id = id
@@ -419,7 +428,7 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, seq, conversationId, authorId, authorName, webhook, text, card, createdAt, attachments, reactions, gifs
-        case editedAt, deletedAt
+        case editedAt, deletedAt, botId
     }
 
     /// A v1 server sends no files, reactions or GIF links: they decode as none.
@@ -439,7 +448,11 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
         gifs = try c.decodeIfPresent([ChatGifLink].self, forKey: .gifs) ?? []
         editedAt = try c.decodeIfPresent(Date.self, forKey: .editedAt)
         deletedAt = try c.decodeIfPresent(Date.self, forKey: .deletedAt)
+        botId = try c.decodeIfPresent(String.self, forKey: .botId)
     }
+
+    /// Written by a bot of the organisation.
+    public var isBot: Bool { botId != nil }
 
     public var isDeleted: Bool { deletedAt != nil }
     public var isEdited: Bool { editedAt != nil && deletedAt == nil }
@@ -535,6 +548,8 @@ public enum ChatEvent: Equatable, Sendable {
     /// A voice room was made, changed or deleted, or someone came, left, muted or shared: read the rooms again
     /// (specs/api/chat-rooms.md#websocket). Nothing else is in the frame.
     case roomsChanged
+    /// The bots or their commands changed (specs/api/chat-bots.md#websocket): read `chat.bots` again.
+    case botsChanged
 }
 
 enum ChatCoding {
@@ -622,6 +637,7 @@ extension ChatEvent {
             return .read(conversationId: id, seq: seq)
         case "conversations": return .conversationsChanged
         case "rooms": return .roomsChanged
+        case "bots": return .botsChanged
         case "reaction":
             guard let conversation = object["conversationId"] as? String, let message = object["messageId"] as? String,
                 let raw = object["reactions"], JSONSerialization.isValidJSONObject(raw),

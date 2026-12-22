@@ -52,6 +52,12 @@ final class ChatStore {
     private(set) var myPresence: ChatPresenceSettings?
     /// The voice rooms the user may see, by name; empty unless `features.rooms` (specs/api/chat-rooms.md).
     private(set) var rooms: [ChatRoom] = []
+    /// The bots of the organisation and their commands (specs/api/chat-bots.md); empty on a server without bots.
+    private(set) var bots: [ChatBot] = []
+    /// The bot channel, once the server says which: where commands are typed.
+    private(set) var botChannelId: String?
+    /// A text carried to another conversation (a command sent to the bot channel instead), by conversation id.
+    @ObservationIgnored private var carriedDrafts: [String: String] = [:]
     @ObservationIgnored private var readingRooms: Task<Void, Never>?
     @ObservationIgnored private var roomsDirty = false
     /// The conversation whose thread is on screen: its new messages are read at once. The server is told (it holds that
@@ -79,7 +85,15 @@ final class ChatStore {
     }
 
     /// The tab's badge: the conversations' own count once they are read, `chat.me`'s `unreadTotal` before.
-    var totalUnread: Int { phase == .ready ? conversations.reduce(0) { $0 + $1.unread } : (me?.unreadTotal ?? 0) }
+    var totalUnread: Int {
+        // The bot channel is quiet: it counts only when someone mentions the user there.
+        phase == .ready ? conversations.reduce(0) { $0 + Self.counted($1) } : (me?.unreadTotal ?? 0)
+    }
+
+    /// What a conversation adds to the badge.
+    static func counted(_ conversation: ChatConversation) -> Int {
+        conversation.isBotChannel && !conversation.mentioned ? 0 : conversation.unread
+    }
 
     var features: ChatFeatures { me?.features ?? ChatFeatures() }
 
@@ -122,6 +136,7 @@ final class ChatStore {
             // The members carry the photo, the status and the job title: one read, not `profiles` and `presence` too.
             await loadMembers()
             await refreshRooms()
+            await refreshBots()
         } catch is CancellationError {
             return
         } catch {
@@ -140,6 +155,34 @@ final class ChatStore {
             }
         }
     }
+
+    // MARK: Bots
+
+    /// The bot channel, from the list the server sent.
+    var botChannel: ChatConversation? {
+        if let id = botChannelId, let found = conversation(id) { return found }
+        return conversations.first { $0.isBotChannel }
+    }
+
+    /// Reads the bots and their commands. A server without bots, or a failure, keeps what is shown.
+    func refreshBots() async {
+        guard let client, !isSample, me?.org != nil else { return }
+        guard let list = try? await client.chatBots() else { return }
+        bots = list.bots
+        botChannelId = list.channelId
+    }
+
+    /// The command a text starts with, when it is typed in a conversation that is not the bot channel: the text is not
+    /// sent there without asking (the bots read the bot channel only).
+    func misplacedCommand(_ text: String, in id: String) -> ChatBotMatch? {
+        guard let channel = botChannel, channel.id != id, conversation(id) != nil else { return nil }
+        return ChatBotRules.command(in: text, bots: bots)
+    }
+
+    /// Keeps `text` for the next time `id` opens, so that it is there in the field.
+    func carryDraft(_ text: String, to id: String) { carriedDrafts[id] = text }
+
+    func takeCarriedDraft(for id: String) -> String? { carriedDrafts.removeValue(forKey: id) }
 
     // MARK: Voice rooms
 
@@ -585,6 +628,8 @@ final class ChatStore {
             replace(message)
             // The previews, the unread counts and the badge may change.
             if !isSample { Task { await refresh() } }
+        case .botsChanged:
+            Task { await refreshBots() }
         case .roomsChanged:
             // Who is in a room, or the rooms themselves: the list is read again (and `chat.me` says if rooms still exist).
             if roomsEnabled { Task { await refreshRooms() } }
@@ -604,7 +649,7 @@ final class ChatStore {
         if isNew { conversation.lastMessage = ChatLastMessage(message) }
         conversation.lastMessageAt = max(conversation.lastMessageAt ?? message.createdAt, message.createdAt)
         let mine = !message.webhook && message.authorId == me?.userId
-        if isNew && !mine && openId != id { conversation.unread += 1 }
+        if isNew && !mine && openId != id && !conversation.isBotChannel { conversation.unread += 1 }
         conversations[index] = conversation
         conversations = Self.sorted(conversations)
         if openId == id { markRead(id) }

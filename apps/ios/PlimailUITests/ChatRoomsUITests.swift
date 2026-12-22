@@ -363,6 +363,129 @@ final class ChatRoomsUITests: XCTestCase {
     }
 }
 
+/// The bots of the chat (specs/api/chat-bots.md): the quiet channel, the badge, the completion, the notice of a command typed
+/// elsewhere, and the bot's tile in a room.
+final class ChatBotsUITests: XCTestCase {
+    private var mockURL: String { MockServerControl.url }
+
+    override func setUp() {
+        continueAfterFailure = false
+        XCTAssertTrue(MockServerControl.reset())
+    }
+
+    @MainActor
+    private func launch(extra: [String] = []) -> XCUIApplication {
+        XCTAssertTrue(MockServerControl.enableRooms())
+        XCTAssertTrue(MockServerControl.enableBots())
+        let app = XCUIApplication()
+        let pairing = "\(mockURL)/qr#pair=" + "pair" + String(repeating: "A", count: 39)
+        app.launchArguments += [
+            "-reset", "-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR", "-qrPayload", pairing, "-toastSeconds", "10",
+            "-callFakeMedia", "-callFakeBot",
+        ] + extra
+        app.launch()
+        let scan = app.buttons["scanQRButton"]
+        XCTAssertTrue(scan.waitForExistence(timeout: 15))
+        scan.tap()
+        XCTAssertTrue(app.buttons["tab-mail"].waitForExistence(timeout: 45))
+        app.buttons["tab-chat"].tap()
+        XCTAssertTrue(app.staticTexts["chatTitle"].waitForExistence(timeout: 20))
+        return app
+    }
+
+    private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement { app.descendants(matching: .any)[id] }
+
+    @MainActor
+    private func tapWhenReady(_ element: XCUIElement) {
+        XCTAssertTrue(element.waitForExistence(timeout: 20), "\(element)")
+        for _ in 0..<20 where !element.isHittable { usleep(300_000) }
+        element.tap()
+    }
+
+    @MainActor
+    func testTheBotChannelIsQuietAndItsMessagesCarryABadge() throws {
+        let app = launch()
+        let row = element(app, "chat-bots")
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        XCTAssertFalse(row.label.contains("1"), "no unread count: \(row.label)")
+        tapWhenReady(row)
+        XCTAssertTrue(element(app, "chatAuthor-djsnake").waitForExistence(timeout: 20))
+        XCTAssertTrue(element(app, "chatAuthor-djsnake").label.contains("Bot"))
+    }
+
+    @MainActor
+    func testTypingAPrefixListsTheCommands() throws {
+        let app = launch()
+        tapWhenReady(element(app, "chat-bots"))
+        let field = element(app, "chatField")
+        tapWhenReady(field)
+        field.typeText("!")
+        XCTAssertTrue(element(app, "botCommand-!play").waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "botCommand-!skip").exists)
+        field.typeText("pa")
+        XCTAssertTrue(element(app, "botCommand-!pause").waitForExistence(timeout: 10))
+        XCTAssertFalse(element(app, "botCommand-!play").exists)
+        element(app, "botCommand-!pause").tap()
+        XCTAssertFalse(element(app, "botCommands").exists, "the list goes once the command is chosen")
+    }
+
+    @MainActor
+    func testACommandTypedElsewhereIsHeldBack() throws {
+        let app = launch()
+        tapWhenReady(element(app, "chat-general"))
+        let field = element(app, "chatField")
+        tapWhenReady(field)
+        field.typeText("!play un titre")
+        tapWhenReady(element(app, "chatSendButton"))
+        XCTAssertTrue(element(app, "botGoToChannel").waitForExistence(timeout: 10), "the notice")
+        XCTAssertTrue(MockServerControl.sentMessages().isEmpty, "nothing was sent")
+        // Staying: the text goes where it was typed.
+        element(app, "botSendHere").tap()
+        let deadline = Date().addingTimeInterval(15)
+        while Date() < deadline, MockServerControl.sentMessages().isEmpty { usleep(300_000) }
+        XCTAssertEqual(MockServerControl.sentMessages().count, 1)
+    }
+
+    @MainActor
+    func testTheNoticeCarriesTheTextToTheBotChannel() throws {
+        let app = launch()
+        tapWhenReady(element(app, "chat-general"))
+        let field = element(app, "chatField")
+        tapWhenReady(field)
+        field.typeText("!skip")
+        tapWhenReady(element(app, "chatSendButton"))
+        tapWhenReady(element(app, "botGoToChannel"))
+        XCTAssertTrue(element(app, "chatAuthor-djsnake").waitForExistence(timeout: 20), "the bot channel is open")
+        XCTAssertEqual(element(app, "chatField").value as? String, "!skip", "the text is kept")
+        XCTAssertTrue(MockServerControl.sentMessages().isEmpty)
+    }
+
+    @MainActor
+    func testAWordThatIsNoCommandIsSentAsIs() throws {
+        let app = launch()
+        tapWhenReady(element(app, "chat-general"))
+        let field = element(app, "chatField")
+        tapWhenReady(field)
+        field.typeText("!inconnu")
+        tapWhenReady(element(app, "chatSendButton"))
+        let deadline = Date().addingTimeInterval(15)
+        while Date() < deadline, MockServerControl.sentMessages().isEmpty { usleep(300_000) }
+        XCTAssertEqual(MockServerControl.sentMessages().count, 1)
+        XCTAssertFalse(element(app, "botGoToChannel").exists)
+    }
+
+    @MainActor
+    func testTheBotsTileInARoomShowsItsStatus() throws {
+        let app = launch()
+        tapWhenReady(element(app, "room-Café"))
+        XCTAssertTrue(element(app, "callScreen").waitForExistence(timeout: 20))
+        let tile = element(app, "callPerson-djsnake")
+        XCTAssertTrue(tile.waitForExistence(timeout: 20))
+        XCTAssertTrue(tile.label.contains("Bot") && tile.label.contains("Titre d'essai"), tile.label)
+        XCTAssertTrue(element(app, "callBotLink-djsnake").exists, "an https status is a link")
+    }
+}
+
 extension XCUIElement {
     /// True once the label contains `text`.
     func waitForLabelContaining(_ text: String, timeout: TimeInterval = 15) -> Bool {

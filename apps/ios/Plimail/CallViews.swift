@@ -250,7 +250,7 @@ struct CallScreen: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(person.isLocal ? String(localized: "\(person.name) (vous)") : person.name)
                         .plimailFont(16, weight: .medium).foregroundStyle(Color.ink).lineLimit(1)
-                    if person.isBot { Text("Bot").plimailFont(12).foregroundStyle(Color.ink3) }
+                    if person.isBot { botLines(person) }
                 }
                 Spacer(minLength: 0)
                 if person.isMuted {
@@ -294,8 +294,33 @@ struct CallScreen: View {
         }
     }
 
+    /// What a bot shows under its name: its badge, and what it plays with the page to open when it gives one.
+    @ViewBuilder
+    private func botLines(_ person: CallPeer) -> some View {
+        BotBadge()
+        if let status = botStatus(person) {
+            if let link = status.link {
+                Link(destination: link) {
+                    Text(status.text).plimailFont(13).foregroundStyle(Color.info).underline().lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                .accessibilityHint(String(localized: "Ouvre la page dans le navigateur"))
+                .accessibilityIdentifier("callBotLink-\(person.name)")
+            } else {
+                Text(status.text).plimailFont(13).foregroundStyle(Color.ink2).lineLimit(2)
+                    .accessibilityIdentifier("callBotStatus-\(person.name)")
+            }
+        }
+    }
+
+    private func botStatus(_ person: CallPeer) -> ChatBotStatus? {
+        call.room?.participants.first { $0.identity == person.identity }?.status
+    }
+
     private func personLabel(_ person: CallPeer) -> String {
         var parts = [person.isLocal ? String(localized: "\(person.name), vous") : person.name]
+        if person.isBot { parts.append(String(localized: "Bot")) }
+        if person.isBot, let text = botStatus(person)?.text { parts.append(text) }
         if person.isSpeaking && !person.isMuted { parts.append(String(localized: "Parle")) }
         if person.isMuted { parts.append(String(localized: "Micro coupé")) }
         if person.isSharingScreen { parts.append(String(localized: "Partage son écran")) }

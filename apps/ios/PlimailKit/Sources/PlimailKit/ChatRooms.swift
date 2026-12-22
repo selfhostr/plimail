@@ -36,13 +36,16 @@ public struct ChatRoomParticipant: Codable, Equatable, Sendable, Identifiable {
     /// No open microphone.
     public var muted: Bool
     public var sharingScreen: Bool
+    /// What a bot shows on its tile (v2.5); nil: nothing, or an older server.
+    public var status: ChatBotStatus?
 
     public var id: String { identity }
 
     public init(
         identity: String, kind: Kind = .member, userId: String? = nil, name: String, joinedAt: String = "",
-        muted: Bool = false, sharingScreen: Bool = false
+        muted: Bool = false, sharingScreen: Bool = false, status: ChatBotStatus? = nil
     ) {
+        self.status = status
         self.identity = identity
         self.kind = kind
         self.userId = userId
@@ -52,7 +55,7 @@ public struct ChatRoomParticipant: Codable, Equatable, Sendable, Identifiable {
         self.sharingScreen = sharingScreen
     }
 
-    private enum CodingKeys: String, CodingKey { case identity, kind, userId, name, joinedAt, muted, sharingScreen }
+    private enum CodingKeys: String, CodingKey { case identity, kind, userId, name, joinedAt, muted, sharingScreen, status }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -63,6 +66,8 @@ public struct ChatRoomParticipant: Codable, Equatable, Sendable, Identifiable {
         joinedAt = try c.decodeIfPresent(String.self, forKey: .joinedAt) ?? ""
         muted = try c.decodeIfPresent(Bool.self, forKey: .muted) ?? false
         sharingScreen = try c.decodeIfPresent(Bool.self, forKey: .sharingScreen) ?? false
+        // A status this app cannot read is no status: the tile stays right.
+        status = (try? c.decodeIfPresent(ChatBotStatus.self, forKey: .status)) ?? nil
     }
 }
 

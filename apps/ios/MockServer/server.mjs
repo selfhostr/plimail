@@ -179,6 +179,8 @@ function loadChat() {
     rooms: [],
     // What the rooms' routes received, for the UI tests: `join:<room>`, `mute:<identity>`, `remove:<identity>`.
     roomActions: [],
+    botsOn: false,
+    bots: [],
     // `GET /__mock/chat?roomJoin=429`: the next joins fail with this status.
     roomJoinFail: null,
     files,
@@ -246,7 +248,8 @@ const excerptOf = (m) => {
 const chatConversation = (c) => {
   const { memberIds, ...shown } = c;
   const mine = chat.messages.filter((m) => m.conversationId === c.id && !m.deletedAt);
-  const unread = mine.filter((m) => Number(m.seq) > Number(c.lastReadSeq) && m.authorId !== chat.people[0].id).length;
+  // The bot channel is quiet: it counts nothing.
+  const unread = c.bots ? 0 : mine.filter((m) => Number(m.seq) > Number(c.lastReadSeq) && m.authorId !== chat.people[0].id).length;
   const last = mine.at(-1);
   const peer = c.peer ? chatMember(chat.people.find((p) => p.id === c.peer)) : null;
   return {
@@ -296,6 +299,29 @@ function roomFor(r) {
   const manage = roomIsManager(r);
   if (r.access === 'hidden' && !inRoom && chat.role !== 'admin') return null;
   return { id: r.id, name: r.name, access: r.access, limit: r.limit, createdBy: r.createdBy, canJoin: inRoom, canManage: manage, memberIds: r.access === 'org' || (!inRoom && !manage) ? [] : r.memberIds, participants: inRoom ? r.participants : [] };
+}
+// Bots (specs/api/chat-bots.md): `bots=on` makes the bot channel "bots" (quiet, everyone in it) with the bot "djsnake" (prefix
+// `!`: play, pause, skip), one message of the bot, and the bot in the room "Café" with what it plays.
+const botChannelId = 'b1000000-0000-4000-8000-000000000777';
+function seedBots() {
+  const [alex, camille, marc] = chat.people;
+  chat.botsOn = true;
+  chat.bots = [
+    { id: 'e1000000-0000-4000-8000-000000000001', name: 'djsnake', prefix: '!', online: true, enabled: true, createdAt: new Date().toISOString(),
+      commands: [{ name: 'play', description: 'Joue un titre', usage: '<lien ou recherche>' }, { name: 'pause', description: 'Met en pause' }, { name: 'skip', description: 'Passe au suivant' }] },
+  ];
+  if (!chat.conversations.some((c) => c.id === botChannelId)) {
+    chat.conversations.push({ id: botChannelId, kind: 'team', name: 'bots', peer: null, lastReadSeq: '0', createdBy: alex.id, bots: true, memberIds: chat.people.map((p) => p.id) });
+    chat.seq += 1;
+    chat.messages.push({
+      id: `d1000000-0000-4000-8000-${String(chat.seq).padStart(12, '0')}`, seq: String(chat.seq), conversationId: botChannelId,
+      authorId: null, authorName: 'djsnake', webhookId: null, webhook: false, botId: chat.bots[0].id, text: 'Lecture : Titre d\'essai', card: null,
+      mentions: [], createdAt: new Date().toISOString(), attachments: [], reactions: [], gifs: [], editedAt: null, deletedAt: null,
+    });
+  }
+  const cafe = chat.rooms?.[0];
+  if (cafe && !cafe.participants.some((x) => x.identity === `bot:${chat.bots[0].id}`))
+    cafe.participants.push({ identity: `bot:${chat.bots[0].id}`, kind: 'bot', userId: null, name: 'djsnake', joinedAt: new Date().toISOString(), muted: false, sharingScreen: false, status: { text: 'Titre d\'essai', url: 'https://example.org/titre' } });
 }
 const roomsPush = () => chatPush({ type: 'chat', kind: 'rooms' });
 const chatClean = (text) => text.replace(/[\p{Cc}\p{Cf}]/gu, (c) => (/\s/.test(c) ? ' ' : '')).replace(/\s+/g, ' ').trim();
@@ -714,6 +740,9 @@ const mockServer = createServer(async (req, res) => {
     // status (`roomJoin=0` stops); `roomEvent=1`: Sophie comes into "Café" and the sockets are told; `roomLeave=1`: the user
     // leaves every room (the media server's webhook would say so).
     if (url.searchParams.get('rooms') === 'on') seedRooms();
+    // `bots=on`: the bot channel, the bot djsnake and its tile in "Café" (after `rooms=on`); `bots=off` takes them away.
+    if (url.searchParams.get('bots') === 'on') seedBots();
+    if (url.searchParams.get('bots') === 'off') { chat.botsOn = false; chat.bots = []; chat.conversations = chat.conversations.filter((c) => c.id !== botChannelId); }
     if (url.searchParams.get('rooms') === 'off') { chat.roomsOn = false; chat.rooms = []; }
     if (url.searchParams.get('roomJoin')) chat.roomJoinFail = url.searchParams.get('roomJoin') === '0' ? null : Number(url.searchParams.get('roomJoin'));
     if (url.searchParams.get('roomEvent')) {
@@ -733,7 +762,7 @@ const mockServer = createServer(async (req, res) => {
     if (url.searchParams.get('photo') === 'me') chat.photos[chat.people[0].id] = { version: 1, data: mockAvatar() };
     if (url.searchParams.get('resolve')) resolveVoice();
     const mine = chat.details[chat.people[0].id] ?? {};
-    return send(res, 200, { roomActions: chat.roomActions, rooms: chat.rooms, voiceUploads: chat.voiceUploads, org: chat.org, presenceStatus: chat.presenceSettings.status, jobTitle: mine.jobTitle ?? null });
+    return send(res, 200, { sent: chat.messages.filter((m) => m.authorId === chat.people[0].id).map((m) => `${m.conversationId === botChannelId ? 'bots' : m.conversationId}:${m.text}`), roomActions: chat.roomActions, rooms: chat.rooms, voiceUploads: chat.voiceUploads, org: chat.org, presenceStatus: chat.presenceSettings.status, jobTitle: mine.jobTitle ?? null });
   }
   // Thirty more contacts, so that their list scrolls.
   if (route === 'GET /__mock/contacts') {
@@ -1188,6 +1217,10 @@ const mockServer = createServer(async (req, res) => {
     const closed = () => send(res, 404, { error: 'Not found', code: 'chat_not_found' });
     if (!chat.org) return closed();
     if (route === 'GET /api/chat/members') return send(res, 200, { members: chatMembers() });
+    if (route === 'GET /api/chat/bots') {
+      if (!chat.botsOn) return send(res, 404, { error: 'Not found', code: 'chat_not_found' });
+      return send(res, 200, { bots: chat.bots, channelId: botChannelId });
+    }
     // Voice rooms (specs/api/chat-rooms.md).
     if (/^[A-Z]+ \/api\/chat\/rooms(\/|$)/.test(route)) {
       if (!chat.roomsOn) return send(res, 404, { error: 'Voice rooms are not set up', code: 'chat_rooms_unavailable' });

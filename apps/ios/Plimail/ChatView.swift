@@ -240,6 +240,12 @@ struct ChatAvatar: View {
     var body: some View {
         Group {
             switch conversation.kind {
+            case .team where conversation.isBotChannel:
+                Image(systemName: "terminal")
+                    .font(.system(size: size * 0.4, weight: .medium))
+                    .foregroundStyle(Color.ink2)
+                    .frame(width: size, height: size)
+                    .background(Color.surface2, in: Circle())
             case .team:
                 Text("#")
                     .font(.system(size: size * 0.42, weight: .semibold))
@@ -262,29 +268,33 @@ private struct ChatRowView: View {
     @Environment(\.timeFormat) private var timeFormat
     @Environment(MailStore.self) private var store
 
+    /// The bot channel is quiet: no count, a softer look, unless someone mentioned the user there.
+    private var unread: Int { ChatStore.counted(conversation) }
+    private var quiet: Bool { conversation.isBotChannel }
+
     var body: some View {
         HStack(spacing: 12) {
             ChatAvatar(conversation: conversation)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(conversation.name)
-                        .plimailFont(16, weight: conversation.unread > 0 ? .semibold : .regular)
-                        .foregroundStyle(Color.ink)
+                        .plimailFont(16, weight: unread > 0 ? .semibold : .regular)
+                        .foregroundStyle(quiet && unread == 0 ? Color.ink2 : Color.ink)
                         .lineLimit(1)
                     Spacer(minLength: 0)
                     if let at = conversation.lastMessageAt {
                         Text(at.listLabel(timeFormat))
-                            .plimailFont(12, weight: conversation.unread > 0 ? .semibold : .regular)
-                            .foregroundStyle(conversation.unread > 0 ? Color.ink : Color.ink2)
+                            .plimailFont(12, weight: unread > 0 ? .semibold : .regular)
+                            .foregroundStyle(unread > 0 ? Color.ink : Color.ink2)
                     }
                 }
                 HStack(alignment: .center, spacing: 8) {
                     Text(previewText)
                         .plimailFont(14)
-                        .foregroundStyle(conversation.unread > 0 ? Color.inkBody : Color.ink2)
+                        .foregroundStyle(unread > 0 ? Color.inkBody : Color.ink2)
                         .lineLimit(1)
                     Spacer(minLength: 0)
-                    if conversation.unread > 0 { UnreadBadge(count: conversation.unread) }
+                    if unread > 0 { UnreadBadge(count: unread) }
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
@@ -340,6 +350,8 @@ struct ChatThreadView: View {
     @State private var actions: ChatMessage?
     @State private var editing: ChatMessage?
     @State private var managing = false
+    @State private var misplaced: ChatBotMatch?
+    @State private var misplacedText = ""
     @State private var reactionNames: ChatReaction?
     @Environment(\.dismiss) private var leave
     @Environment(\.scenePhase) private var scenePhase
@@ -451,6 +463,8 @@ struct ChatThreadView: View {
         }
         .task {
             chat.openId = conversationId
+            // A command sent here instead of where it was typed: the text is in the field.
+            if let carried = chat.takeCarriedDraft(for: conversationId), draft.isEmpty { draft = carried }
             await chat.loadThread(conversationId)
         }
         .onDisappear {
@@ -474,6 +488,28 @@ struct ChatThreadView: View {
             ChatReactionNames(reaction: reaction, me: chat.userId)
                 .presentationDetents([.height(190), .medium])
                 .presentationDragIndicator(.visible)
+        }
+        .themedConfirmation(
+            misplaced.map { _ in String(localized: "Les commandes se tapent dans #\(chat.botChannel?.name ?? "bots")") },
+            isPresented: Binding(get: { misplaced != nil }, set: { if !$0 { misplaced = nil } }),
+            message: String(localized: "Les bots ne lisent que ce salon : ici, personne ne répondra.")
+        ) {
+            guard misplaced != nil, let channel = chat.botChannel else { return [] }
+            let text = misplacedText
+            return [
+                MenuAction(
+                    title: String(localized: "Aller dans #\(channel.name)"), symbol: "terminal",
+                    identifier: "botGoToChannel"
+                ) {
+                    chat.carryDraft(text, to: channel.id)
+                    draft = ""
+                    ChatLinkCenter.shared.opening = channel.id
+                },
+                MenuAction(
+                    title: String(localized: "Envoyer ici quand même"), symbol: "paperplane",
+                    identifier: "botSendHere"
+                ) { Task { await send(skippingBotCheck: true) } },
+            ]
         }
         .sheet(isPresented: $managing) {
             if let conversation {
@@ -534,6 +570,39 @@ struct ChatThreadView: View {
     private var showsMic: Bool {
         chat.features.voiceNotes && editing == nil && files.isEmpty
             && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// In the bot channel, what the first word of the field could become: the commands of the bots.
+    private var botSuggestions: [ChatBotSuggestion] {
+        guard conversation?.isBotChannel == true, editing == nil else { return [] }
+        return ChatBotRules.suggestions(for: draft, bots: chat.bots)
+    }
+
+    private var botStrip: some View {
+        VStack(spacing: 0) {
+            ForEach(botSuggestions) { suggestion in
+                Button {
+                    draft = suggestion.insertion
+                    focused = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(suggestion.title).plimailFont(14, weight: .semibold).foregroundStyle(Color.ink).lineLimit(1)
+                        Text(suggestion.command.description).plimailFont(13).foregroundStyle(Color.ink2).lineLimit(1)
+                        Spacer(minLength: 0)
+                        Text(suggestion.bot.name).plimailFont(11).foregroundStyle(Color.ink3).lineLimit(1)
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(suggestion.title), \(suggestion.command.description)")
+                .accessibilityIdentifier("botCommand-\(suggestion.token)")
+            }
+        }
+        .background(Color.surface)
+        .accessibilityIdentifier("botCommands")
     }
 
     private func openRecorder() {
@@ -618,6 +687,7 @@ struct ChatThreadView: View {
                 .padding(.trailing, 4)
                 .accessibilityIdentifier("chatEditBanner")
             }
+            if !botSuggestions.isEmpty { botStrip }
             if !files.isEmpty { draftStrip }
             if let progress {
                 ProgressView(value: progress).tint(Color.info).padding(.horizontal, 12)
@@ -829,7 +899,7 @@ struct ChatThreadView: View {
         }
     }
 
-    private func send() async {
+    private func send(skippingBotCheck: Bool = false) async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         if let editing {
             sending = true
@@ -844,6 +914,12 @@ struct ChatThreadView: View {
             return
         }
         guard !text.isEmpty || !files.isEmpty else { return }
+        // A known command of a bot, typed where no bot reads: asked before it goes, the text stays in the field.
+        if !skippingBotCheck, let match = chat.misplacedCommand(text, in: conversationId) {
+            misplacedText = text
+            misplaced = match
+            return
+        }
         sending = true
         progress = files.isEmpty ? nil : 0
         defer {
@@ -932,6 +1008,19 @@ private struct DayLabel: View {
     }
 }
 
+/// The small mark that says a message, or a tile of a room, is a bot's.
+struct BotBadge: View {
+    var body: some View {
+        Text("Bot")
+            .plimailFont(10, weight: .semibold)
+            .foregroundStyle(Color.ink2)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .background(Color.lineStrong, in: RoundedRectangle(cornerRadius: 4))
+            .accessibilityIdentifier("botBadge")
+    }
+}
+
 private struct BubbleRow: View {
     let row: ChatRow
     let showsName: Bool
@@ -949,10 +1038,15 @@ private struct BubbleRow: View {
     var body: some View {
         VStack(alignment: row.isMine ? .trailing : .leading, spacing: 2) {
             if row.showsAuthor && showsName {
-                Text(message.authorName)
-                    .plimailFont(12, weight: .medium)
-                    .foregroundStyle(Color.ink2)
-                    .padding(.horizontal, 6)
+                HStack(spacing: 6) {
+                    Text(message.authorName)
+                        .plimailFont(12, weight: .medium)
+                        .foregroundStyle(Color.ink2)
+                    if message.isBot { BotBadge() }
+                }
+                .padding(.horizontal, 6)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("chatAuthor-\(message.authorName)")
             }
             VStack(alignment: row.isMine ? .trailing : .leading, spacing: 4) {
                 if message.isDeleted { deletedBubble }

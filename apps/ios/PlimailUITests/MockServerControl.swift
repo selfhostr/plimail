@@ -64,6 +64,12 @@ enum MockServerControl {
     /// user) and "Plein" (two of two). Without this call the server has none and the chat looks as it always did.
     static func enableRooms() -> Bool { call("chat?rooms=on") }
 
+    /// The bot channel "bots", the bot djsnake (prefix `!`: play, pause, skip) and its tile in "Café". Call after `enableRooms`.
+    static func enableBots() -> Bool { call("chat?bots=on") }
+
+    /// What the user sent, oldest first, as `<conversation id>:<text>` (`bots:<text>` for the bot channel).
+    static func sentMessages() -> [String] { get("chat")?["sent"] as? [String] ?? [] }
+
     /// Joins fail with this HTTP status (429, 502, 403), or work again with `nil`.
     static func failRoomJoins(_ status: Int?) -> Bool { call("chat?roomJoin=\(status ?? 0)") }
 

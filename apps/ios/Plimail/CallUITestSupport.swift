@@ -26,11 +26,16 @@ final class UITestCallMedia: CallMedia, @unchecked Sendable {
 
     private func peers() -> [CallPeer] {
         let (mic, speaking) = lock.withLock { (microphone, camilleSpeaking) }
-        return [
+        var list = [
             CallPeer(identity: Self.me, name: "Alex Martin", isLocal: true, isMuted: !mic),
             CallPeer(identity: Self.camille, name: "Camille Roy", isSpeaking: speaking),
             CallPeer(identity: Self.marc, name: "marc", isMuted: true, isSharingScreen: true),
         ]
+        // The mock's bot (`bots=on` puts it in "Café" with its status): the same identity as the room's participant.
+        if ProcessInfo.processInfo.arguments.contains("-callFakeBot") {
+            list.append(CallPeer(identity: "bot:e1000000-0000-4000-8000-000000000001", name: "djsnake"))
+        }
+        return list
     }
 
     func connect(url: String, token: String) async throws {

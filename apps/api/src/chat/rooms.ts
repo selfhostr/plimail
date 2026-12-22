@@ -977,7 +977,10 @@ export function createRooms(deps: RoomsDeps) {
     try {
       const names = (await mine.listRooms()).flatMap((r) => {
         const n = parseLivekitRoomName(r.name);
-        return n && r.numParticipants > 0 ? [n] : [];
+        // LiveKit reports the count late (a room that has people can say 0 for a while): a room we hold, or heard of
+        // in a webhook since the last reading, is read whatever the count says.
+        const held = n ? rooms.has(n.roomId.toLowerCase()) || touched.has(n.roomId.toLowerCase()) : false;
+        return n && (r.numParticipants > 0 || held) ? [n] : [];
       });
       // A LiveKit room with no room of ours (it was deleted and LiveKit did not hear, or a bot is still in it) is
       // closed here, again at each reading until LiveKit has really done it.

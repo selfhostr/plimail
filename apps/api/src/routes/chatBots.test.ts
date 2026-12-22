@@ -1345,6 +1345,20 @@ describe('voice', () => {
     expect(w.present(o.id, room.id, `bot:${b.id}`)).toBe(false);
   });
 
+  it('shows a bot in voice at once, although LiveKit still counts the room as empty', async () => {
+    const { w, o, b, room, join } = await scene();
+    lk.staleCounts = true;
+    await join();
+    await w.botConnect(o.id, room.id, b.id);
+    await w.rooms.reconcile();
+    await w.rooms.reconcile();
+    expect(await w.botOk(b.token, 'GET', '/api/bot/voice')).toMatchObject({ roomId: room.id });
+    // the person still in the room can still call it
+    const again = await w.say(o.m1, b.channel, `${b.prefix}play again`);
+    expect((await join(again.id)).status).toBe(200);
+    lk.staleCounts = false;
+  });
+
   it('limits a bot to ten room entries a minute', async () => {
     const { b, join } = await scene();
     for (let i = 0; i < 10; i++) expect((await join()).status).toBe(200);

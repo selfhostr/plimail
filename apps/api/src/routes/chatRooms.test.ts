@@ -900,6 +900,19 @@ describe('a call belongs to its session', () => {
     expect(lk.rooms.get(name)?.has(o.m1)).toBeFalsy();
   });
 
+  it('reads a room LiveKit counts as empty even with nothing in memory (a restart)', async () => {
+    const { w, o, r, name, sessions } = await setup();
+    lk.staleCounts = true;
+    sessions.set(o.m1, ['S1']);
+    sessions.set(o.m2, []);
+    lk.add(name, o.m1, { attributes: { s: ref('S1') } });
+    lk.add(name, o.m2, { attributes: { s: ref('S2') } }); // their session is over
+    await w.rooms.reconcile();
+    expect(w.rooms.participants(r.id).map((p) => p.identity)).toEqual([o.m1]);
+    expect(lk.rooms.get(name)?.has(o.m2)).toBe(false);
+    lk.staleCounts = false;
+  });
+
   it('refuses at arrival a token LiveKit renewed for a session that is gone, or that names none', async () => {
     const { w, o, name, sessions } = await setup();
     sessions.set(o.m1, ['S1']);

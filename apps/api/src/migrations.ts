@@ -1219,6 +1219,24 @@ const APP_MIGRATIONS: Migration[] = [
       'DROP INDEX IF EXISTS idx_messages_read',
     ],
   },
+  {
+    // The images shown inside mail bodies, each kept once (packages/mime/src/store/inlineImages.ts). A body used
+    // to hold them as base64 `data:` URIs: in production 2065 MB of the 2276 MB of bodies, 400 MB without the
+    // repeats (a signature logo comes back in every answer of a conversation). `messages.body_html` now holds a
+    // reference, `plimail-inline:<hash>`, and the bytes are here.
+    // `hash` is the sha256 of the type, a NUL and the bytes. No foreign key to the messages: a body that moves
+    // or is copied carries its references as text, and a daily pass removes the images no body names any more,
+    // once `used_at` (set again by each store) is old enough. New table only.
+    name: '0086_mail_inline_images',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS mail_inline_images (
+        hash     BYTEA PRIMARY KEY CHECK (octet_length(hash) = 32),
+        type     TEXT NOT NULL,
+        content  BYTEA NOT NULL,
+        used_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+      )`,
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

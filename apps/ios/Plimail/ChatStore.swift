@@ -109,6 +109,12 @@ final class ChatStore {
             let list = try await client.chatConversations()
             conversations = Self.sorted(list)
             phase = .ready
+            // The thread of a tapped notification can be there before this first list: what is on screen is read.
+            if let openId, let shown = threads[openId]?.last?.seq, let last = conversation(openId)?.lastMessage?.seq,
+                !ChatThread.isAfter(last, shown)
+            {
+                markRead(openId)
+            }
             // The members carry the photo, the status and the job title: one read, not `profiles` and `presence` too.
             await loadMembers()
         } catch is CancellationError {

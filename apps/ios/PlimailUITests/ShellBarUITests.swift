@@ -154,6 +154,20 @@ final class ShellBarUITests: XCTestCase {
         assertBar(app, "Messagerie's list again")
     }
 
+    /// The thread of a tapped notification can be there before the first read of the conversations: it is read all the same.
+    @MainActor
+    func testAConversationOpenedByANotificationIsRead() throws {
+        let app = launchSignedIn()
+        openLink("chat")
+        waitForThread(app, "general")
+        sleep(2)
+        leaveThread(app)
+        let row = app.descendants(matching: .any)["chat-general"]
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        sleep(1)
+        XCTAssertFalse(row.label.contains("non lu"), row.label)
+    }
+
     @MainActor
     func testAMailNotificationOverAnOpenConversation() throws {
         let app = launchSignedIn()

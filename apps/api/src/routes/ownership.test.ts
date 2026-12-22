@@ -23,6 +23,8 @@ import { createAiServices } from '../ai/services.ts';
 import { fakeCaldav } from '../calendar/fakeCaldav.ts';
 import { upsertEvent } from '../calendar/store.ts';
 import { ics } from '../calendar/testKit.ts';
+import { FAKE_KEY, FAKE_SECRET, FakeLiveKit } from '../chat/fakeLiveKit.ts';
+import { createRooms } from '../chat/rooms.ts';
 import { PgpKeyStore } from '../pgp/store.ts';
 import { createApi } from '../route.ts';
 import type { RulesRunner } from '../rules/runner.ts';
@@ -51,14 +53,19 @@ let t: TestDb;
 let n = 0;
 /** The AI provider (an operator Ollama on a local server): a request reaching it counts as reached. */
 let aiProvider: FakeProvider;
+/** A LiveKit that enforces what it is given: the voice routes of the bots are on, so their ids are looked at. */
+let livekit: FakeLiveKit;
 
 beforeAll(async () => {
   t = await createTestDb();
+  livekit = new FakeLiveKit();
+  await livekit.start();
   aiProvider = await startFakeProvider();
   aiProvider.handler = (_req, res) => sendJson(res, 200, { message: { content: 'summary' }, done: true });
 });
 afterAll(async () => {
   await aiProvider?.close();
+  await livekit?.close();
   await t?.close();
 });
 
@@ -148,6 +155,15 @@ type Owned = {
   qrPairingId: string;
   /** A QR sign-in request the user's session scanned (auth.qrLoginScan). */
   qrLoginId: string;
+  /** The user is admin of an organisation of their own, with a bot, its token, and its channel. */
+  botId: string;
+  botToken: string;
+  botChannelId: string;
+  /** The user's command in the bot channel, and the bot's own message there. */
+  commandMessageId: string;
+  botMessageId: string;
+  /** The user's message in a discussion channel of the organisation. */
+  teamMessageId: string;
 };
 
 type World = {
@@ -161,8 +177,26 @@ type World = {
 
 /** A fresh app on the shared database, the fake engine, a fake CalDAV server and a recording rules runner. */
 async function world(): Promise<World> {
-  const deps = createTestDeps();
+  const deps = createTestDeps({
+    livekit: {
+      url: livekit.origin,
+      publicUrl: 'wss://rtc.example.test',
+      apiKey: FAKE_KEY,
+      apiSecret: FAKE_SECRET,
+    },
+  });
   deps.db = t.db;
+  deps.rooms = createRooms({
+    db: t.db,
+    hub: deps.hub,
+    log: deps.log,
+    config: {
+      url: livekit.origin,
+      publicUrl: 'wss://rtc.example.test',
+      apiKey: FAKE_KEY,
+      apiSecret: FAKE_SECRET,
+    },
+  });
   const accounts = new PgAccountStore(t.db);
   deps.mailAccounts = { ...testAccountsDeps(), store: accounts } as never;
   const store = sendStore(accountsOf(accounts), new PgSendStore(t.db));
@@ -377,8 +411,46 @@ async function owner(deps: TestDeps, app: Hono, dav: ReturnType<typeof fakeCalda
   const pairing = await json(await as('POST', '/api/auth/qr/pairings'));
   const qrLogin = await json(await as('POST', '/api/auth/qr/logins', { codeChallenge: QR_CHALLENGE }));
   await as('POST', `/api/auth/qr/logins/${pick(qrLogin, 'id')}/scan`);
+  // An organisation of their own (they are its admin) with a bot, a command, a message of the bot and a discussion.
+  const orgId = await insert('chat_orgs', { name: `org-${tag}` });
+  await q("INSERT INTO chat_org_members (org_id, user_id, role) VALUES ($1, $2, 'admin')", [orgId, userId]);
+  const made = (await json(
+    await as('POST', '/api/chat/bots', { name: `bot-${tag}`.slice(0, 40), prefix: '!' }),
+  )) as Row;
+  const botToken = made.token as string;
+  const botChannelId = made.channelId as string;
+  const command = (await json(
+    await as('POST', `/api/chat/conversations/${botChannelId}/messages`, { text: '!play x' }),
+  )) as Row;
+  const botSaid = (await json(
+    await app.request('/api/bot/messages', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${botToken}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'now playing' }),
+    }),
+  )) as Row;
+  const team = (await json(
+    await as('POST', '/api/chat/teams', { name: `team-${tag}`.slice(0, 40), memberIds: [userId] }),
+  )) as Row;
+  const teamSaid = (await json(
+    await as('POST', `/api/chat/conversations/${pick(team.team, 'id')}/messages`, { text: 'hello team' }),
+  )) as Row;
+  for (const [k, v] of Object.entries({
+    botToken,
+    botChannelId,
+    command: pick(command.message, 'id'),
+    botSaid: pick(botSaid.message, 'id'),
+    teamSaid: pick(teamSaid.message, 'id'),
+  }))
+    if (!v) throw new Error(`bot fixture ${k} for ${name}`);
   deps.engine.calls.length = 0;
   return {
+    botId: pick(made.bot, 'id'),
+    botToken,
+    botChannelId,
+    commandMessageId: pick(command.message, 'id'),
+    botMessageId: pick(botSaid.message, 'id'),
+    teamMessageId: pick(teamSaid.message, 'id'),
     pgpKeyId: ownKey.id,
     pgpPrivate: keys.own.privateKey,
     pgpFingerprint: keys.ring.fingerprint,
@@ -442,7 +514,8 @@ function call(app: Hono, cookie: string, method: string, path: string, body?: un
 
 // ── The cases ──
 
-type Req = { method: string; path: string; body?: unknown };
+/** `bot`: the request is a bot's, by the bearer token of whoever sends it, no cookie. */
+type Req = { method: string; path: string; body?: unknown; bot?: true };
 
 type Case = {
   /** What the other user's id gets. Default: 404 with that error text. */
@@ -460,6 +533,20 @@ const post = (path: string, body: unknown = {}): Req => ({ method: 'POST', path,
 const put = (path: string, body: unknown = {}): Req => ({ method: 'PUT', path, body });
 const patch = (path: string, body: unknown = {}): Req => ({ method: 'PATCH', path, body });
 const del = (path: string, body?: unknown): Req => ({ method: 'DELETE', path, body });
+const asBot = (r: Req): Req => ({ ...r, bot: true });
+
+/** A request sent as `who`: with their session, or with their bot's token when it is a bot request. */
+function callAs(app: Hono, who: Owned, r: Req) {
+  if (!r.bot) return call(app, who.cookie, r.method, r.path, r.body);
+  return app.request(r.path, {
+    method: r.method,
+    headers: {
+      authorization: `Bearer ${who.botToken}`,
+      ...(r.body === undefined ? {} : { 'content-type': 'application/json' }),
+    },
+    ...(r.body === undefined ? {} : { body: JSON.stringify(r.body) }),
+  });
+}
 
 const ACCOUNT = 'Account not found';
 /** S256 of a verifier the test never sends, and a verifier that is not its match. */
@@ -492,6 +579,18 @@ function sieveCases(reqs: Record<string, Case['req']>): Record<string, Case> {
 }
 
 const CASES: Record<string, Case> = {
+  // Bots: the sender is the admin of another organisation (and holds a bot of it); every id is of the victim's.
+  'chat.updateBot': { req: (v) => patch(`/api/chat/bots/${v.botId}`, { enabled: false }) },
+  'chat.renewBotToken': { req: (v) => post(`/api/chat/bots/${v.botId}/token`) },
+  'chat.deleteBot': { req: (v) => del(`/api/chat/bots/${v.botId}`) },
+  // A bot edits only its own messages: another organisation's bot message is not found.
+  'botApi.editMessage': {
+    req: (v) => asBot(patch(`/api/bot/messages/${v.botMessageId}`, { text: 'hijacked' })),
+  },
+  // A command of another organisation: not found in the bot channel of the sender's bot.
+  'botApi.joinVoice': {
+    req: (v) => asBot(post('/api/bot/voice/join', { messageId: v.commandMessageId })),
+  },
   // Auth
   'auth.revokeDevice': {
     error: 'Device not found',
@@ -1253,6 +1352,12 @@ const CASES: Record<string, Case> = {
 
 /** More requests of a route already in CASES, under a label of their own (the route id, then what differs). */
 const VARIANTS: Record<string, Case> = {
+  // A message of a discussion channel of another organisation is no command either.
+  'botApi.joinVoice?team': {
+    noControl:
+      'a message of a discussion channel is no command for its own organisation either: the same 404 (chatBots.test.ts)',
+    req: (v) => asBot(post('/api/bot/voice/join', { messageId: v.teamMessageId })),
+  },
   // The preview's type checks come after ownership: another user's PDF or image is not found, not 415.
   'mail.getAttachment?inline=1': {
     error: MESSAGE,
@@ -1668,7 +1773,7 @@ describe('ids of another user never reach the engine (INV-24)', () => {
       const w = await world();
       const r = c.req(w.bob);
       const before = snapshot(w);
-      const res = await call(w.app, w.ann.cookie, r.method, r.path, r.body);
+      const res = await callAs(w.app, w.ann, r);
       const body = (await json(res)) as Row;
       await flush();
       expect({ status: res.status, body }).toMatchObject({ status: c.status ?? 404 });
@@ -1679,7 +1784,7 @@ describe('ids of another user never reach the engine (INV-24)', () => {
       expect(reached).not.toContain(w.bob.accountId);
 
       if (c.noControl) return;
-      const own = await call(w.app, w.bob.cookie, r.method, r.path, r.body);
+      const own = await callAs(w.app, w.bob, r);
       const ownBody = await json(own);
       await flush();
       // The owner's own request must not get the answer the other user got.
@@ -1852,7 +1957,7 @@ describe('every id field of a request is exercised with another user’s id (INV
           extra,
         );
         const before = snapshot(w);
-        const res = await call(w.app, w.ann.cookie, swapped.method, swapped.path, swapped.body);
+        const res = await callAs(w.app, w.ann, swapped);
         const body = (await json(res)) as Row;
         await flush();
         const dropped = c.ignored?.includes(path) ?? false;
@@ -1874,7 +1979,7 @@ describe('every id field of a request is exercised with another user’s id (INV
 
         // Control: the same request with the sender's own id at that path is not that answer.
         const own = c.req((_p, k) => w.ann[k] as string, w.ann, extra);
-        const ownRes = await call(w.app, w.ann.cookie, own.method, own.path, own.body);
+        const ownRes = await callAs(w.app, w.ann, own);
         const ownBody = await json(ownRes);
         await flush();
         expect({ status: ownRes.status, body: ownBody }, `${id} ${path}: control`).not.toEqual({

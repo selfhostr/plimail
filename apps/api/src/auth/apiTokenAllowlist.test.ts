@@ -91,6 +91,8 @@ describe('the API token allowlist', () => {
     for (const route of routes) {
       // Outside /api a token is not a credential at all (CardDAV discovery, the OAuth sign-ins).
       if (!route.path.startsWith('/api/')) continue;
+      // The bot routes take a bot token only: they are held to that below, not to the gate of the API tokens.
+      if (route.id.startsWith('botApi.')) continue;
       const { status, code } = await callWithToken(app, route);
       const refused = status === 403 && code === API_TOKEN_NOT_ALLOWED;
       if (!refused) passed.push(route.id);
@@ -99,6 +101,32 @@ describe('the API token allowlist', () => {
     }
     expect(wrong).toEqual([]);
     expect(passed.sort()).toEqual(Object.keys(API_TOKEN_ALLOWLIST).sort());
+  });
+
+  it('gives an API token nothing on a bot route, and a bot token nothing on a user route', async () => {
+    const app = await tokenApp(API_TOKEN_SCOPES);
+    const hits: string[] = [];
+    for (const route of routes.filter((r) => r.id.startsWith('botApi.'))) {
+      expect(Object.hasOwn(API_TOKEN_ALLOWLIST, route.id), route.id).toBe(false);
+      const { status } = await callWithToken(app, route);
+      // refused as a wrong bot token (401), or as a malformed request (400) before anything is looked at
+      if (status !== 401 && status !== 400) hits.push(`${route.id}: ${status}`);
+    }
+    expect(hits).toEqual([]);
+    // a bot token (plb_) on the user routes of the bots: no session, no API token, nothing
+    const BOT = `plb_${'Q'.repeat(43)}`;
+    for (const route of routes.filter((r) => r.id.startsWith('chat.') && r.path.includes('/bots'))) {
+      const res = await app.app.request(concrete(route.path), {
+        method: route.method,
+        headers: {
+          Authorization: `Bearer ${BOT}`,
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'Plimail',
+        },
+        body: route.method === 'GET' ? undefined : '{}',
+      });
+      expect([route.id, res.status]).toEqual([route.id, 401]);
+    }
   });
 
   it('holds a listed route to its scope', async () => {

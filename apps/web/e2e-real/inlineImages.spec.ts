@@ -2,9 +2,9 @@
 // Mailpit: shown once over several mails without a jump, kept for offline reading by the service worker, gone at
 // sign-out, kept in what is copied into a mail, and never an `/api/mail/inline` address in what leaves.
 import { crc32, deflateSync } from 'node:zlib';
+import type { Page } from '@playwright/test';
 import { RENDER_BODY_CSP } from '@plimail/contract';
 import { mailpit } from '@plimail/lab';
-import type { Page } from '@playwright/test';
 import { expect, row, test } from './fixtures.ts';
 import { admin, xhr } from './stack.ts';
 
@@ -73,9 +73,13 @@ async function frameImagesLoaded(page: Page) {
   const frame = page.locator('iframe').first().contentFrame();
   await expect
     .poll(async () =>
-      frame.locator('img').evaluateAll((imgs) =>
-        (imgs as HTMLImageElement[]).length > 0 && (imgs as HTMLImageElement[]).every((i) => i.complete && i.naturalWidth > 0),
-      ),
+      frame
+        .locator('img')
+        .evaluateAll(
+          (imgs) =>
+            (imgs as HTMLImageElement[]).length > 0 &&
+            (imgs as HTMLImageElement[]).every((i) => i.complete && i.naturalWidth > 0),
+        ),
     )
     .toBe(true);
   return frame;
@@ -134,7 +138,9 @@ test('images are shown once over several mails, the frame does not jump, no cons
   });
   for (const m of mails) {
     await row(page, m.subject).getByRole('link').click();
-    await expect(page.getByRole('region', { name: 'Lecture' }).getByRole('heading', { name: m.subject })).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'Lecture' }).getByRole('heading', { name: m.subject }),
+    ).toBeVisible();
     await frameImagesLoaded(page);
     // The page itself carries no picture: addresses only.
     const html = await page.locator('iframe').first().contentFrame().locator('html').innerHTML();
@@ -163,7 +169,10 @@ test('images are shown once over several mails, the frame does not jump, no cons
   for (const u of toNetwork) counts.set(u, (counts.get(u) ?? 0) + 1);
   // One logo for three mails and three photos: four addresses, each fetched once.
   expect(counts.size).toBe(4);
-  expect([...counts.values()].every((n) => n === 1), JSON.stringify([...counts])).toBe(true);
+  expect(
+    [...counts.values()].every((n) => n === 1),
+    JSON.stringify([...counts]),
+  ).toBe(true);
   expect(errors, 'console errors').toEqual([]);
   expect(marker, 'the server marker never reaches the browser').toEqual([]);
 });
@@ -175,7 +184,10 @@ test('offline, with the real service worker: saved pages show their pictures, an
 }) => {
   test.setTimeout(150_000);
   const mails = [1, 2].map((n) =>
-    mailbox.mail({ subject: `Hors ligne ${n}`, html: `<p>n${n}</p><img src="${LOGO}"><img src="${uri(png(150 + n, 90))}">` }),
+    mailbox.mail({
+      subject: `Hors ligne ${n}`,
+      html: `<p>n${n}</p><img src="${LOGO}"><img src="${uri(png(150 + n, 90))}">`,
+    }),
   );
   for (const m of mails) await mailbox.append('INBOX', m);
   await mailbox.waitListed(mails);
@@ -221,10 +233,14 @@ test('offline, with the real service worker: saved pages show their pictures, an
 
   // Offline with the page alive: the worker answers the saved pages from IndexedDB and their pictures from Cache Storage.
   await context.setOffline(true);
-  await row(page, mails[1]?.subject ?? '').getByRole('link').click();
+  await row(page, mails[1]?.subject ?? '')
+    .getByRole('link')
+    .click();
   const frame = await frameImagesLoaded(page);
   await expect(frame.locator('img')).toHaveCount(2);
-  await row(page, mails[0]?.subject ?? '').getByRole('link').click();
+  await row(page, mails[0]?.subject ?? '')
+    .getByRole('link')
+    .click();
   await expect(page.locator('iframe').first().contentFrame().getByText('vieille page')).toBeVisible();
   await frameImagesLoaded(page);
 
@@ -257,7 +273,11 @@ test('sign-out leaves nothing: IndexedDB, Cache Storage, the last user; another 
     )
     .toBeGreaterThan(0);
 
-  await page.getByRole('button', { name: /profil|compte|menu/i }).first().click().catch(() => {});
+  await page
+    .getByRole('button', { name: /profil|compte|menu/i })
+    .first()
+    .click()
+    .catch(() => {});
   await page.getByRole('menuitem', { name: 'Se déconnecter' }).click();
   await expect(page).toHaveURL(/\/login/);
   const left = await page.evaluate(async () => {
@@ -351,14 +371,20 @@ test('a copy in the reading frame, pasted or dropped in a message, leaves with i
   const send = pane.getByRole('button', { name: /^Envoyer/ });
   await send.click();
   await expect
-    .poll(async () => {
-      if (await pane.isVisible().catch(() => false)) await send.click({ timeout: 1000 }).catch(() => {});
-      return (await mailpit.messages()).some((m) => m.Subject === `Collé ${T}`);
-    }, { timeout: 30_000 })
+    .poll(
+      async () => {
+        if (await pane.isVisible().catch(() => false)) await send.click({ timeout: 1000 }).catch(() => {});
+        return (await mailpit.messages()).some((m) => m.Subject === `Collé ${T}`);
+      },
+      { timeout: 30_000 },
+    )
     .toBe(true);
   const raw = await received(`Collé ${T}`);
   expect(raw).not.toMatch(INLINE);
-  expect(carriesPicture(raw), `the picture is in the message: ${raw.replace(/[A-Za-z0-9+/=]{200,}/g, '<b64>').slice(0, 2500)}`).toBe(true);
+  expect(
+    carriesPicture(raw),
+    `the picture is in the message: ${raw.replace(/[A-Za-z0-9+/=]{200,}/g, '<b64>').slice(0, 2500)}`,
+  ).toBe(true);
 
   // Drag and drop of the picture from the reading frame into the body.
   const pane2 = await compose(`Glissé ${T}`);
@@ -366,22 +392,37 @@ test('a copy in the reading frame, pasted or dropped in a message, leaves with i
   // Playwright's mouse cannot finish a native drag that leaves the sandboxed (out of process) frame: it hangs on
   // the first move. So the drop is dispatched into the editor with the very HTML the frame puts in a drag
   // (its own `<img>` with the signed address), which is what the composer's drop handler receives.
-  const html = await frame.locator('img').first().evaluate((img) => img.outerHTML);
+  const html = await frame
+    .locator('img')
+    .first()
+    .evaluate((img) => img.outerHTML);
   await body.evaluate((el, h) => {
     const data = new DataTransfer();
     data.setData('text/html', h);
     const r = el.getBoundingClientRect();
     el.dispatchEvent(
-      new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true, clientX: r.x + 20, clientY: r.y + 20 }),
+      new DragEvent('drop', {
+        dataTransfer: data,
+        bubbles: true,
+        cancelable: true,
+        clientX: r.x + 20,
+        clientY: r.y + 20,
+      }),
     );
   }, html);
   await pane2.getByRole('button', { name: /^Envoyer/ }).click();
   await expect
-    .poll(async () => {
-      if (await pane2.isVisible().catch(() => false))
-        await pane2.getByRole('button', { name: /^Envoyer/ }).click({ timeout: 1000 }).catch(() => {});
-      return (await mailpit.messages()).some((m) => m.Subject === `Glissé ${T}`);
-    }, { timeout: 30_000 })
+    .poll(
+      async () => {
+        if (await pane2.isVisible().catch(() => false))
+          await pane2
+            .getByRole('button', { name: /^Envoyer/ })
+            .click({ timeout: 1000 })
+            .catch(() => {});
+        return (await mailpit.messages()).some((m) => m.Subject === `Glissé ${T}`);
+      },
+      { timeout: 30_000 },
+    )
     .toBe(true);
   const raw2 = await received(`Glissé ${T}`);
   expect(raw2).not.toMatch(INLINE);
@@ -432,7 +473,11 @@ test('reply, forward, a draft saved again and print: pictures present, never an 
     (el as HTMLElement).focus();
     document.execCommand('insertHTML', false, html);
   }, `<img src="${LOGO}">`);
-  await c.getByRole('button', { name: /Fermer|Enregistrer/ }).first().click().catch(() => {});
+  await c
+    .getByRole('button', { name: /Fermer|Enregistrer/ })
+    .first()
+    .click()
+    .catch(() => {});
   await expect
     .poll(async () => (await mailbox.listed('Drafts')).length, { timeout: 30_000 })
     .toBeGreaterThan(0);
@@ -441,7 +486,8 @@ test('reply, forward, a draft saved again and print: pictures present, never an 
       const lock = await cl.getMailboxLock('Drafts');
       try {
         const out: string[] = [];
-        for await (const m of cl.fetch('1:*', { source: true })) out.push((m.source ?? Buffer.alloc(0)).toString('latin1'));
+        for await (const m of cl.fetch('1:*', { source: true }))
+          out.push((m.source ?? Buffer.alloc(0)).toString('latin1'));
         return out;
       } finally {
         lock.release();
@@ -455,7 +501,9 @@ test('reply, forward, a draft saved again and print: pictures present, never an 
     if (/\/messages\/[^/]+\/render/.test(r.url())) renders.push(r.url());
   });
   await page.goto(`/mail/${mailbox.accountId}/INBOX`);
-  await row(page, src.subject).getByRole('link', { name: /^Alice Martin/ }).click();
+  await row(page, src.subject)
+    .getByRole('link', { name: /^Alice Martin/ })
+    .click();
   await frameImagesLoaded(page);
   renders.length = 0;
   await pane.getByRole('button', { name: "Plus d'actions" }).click();

@@ -65,7 +65,11 @@ try {
   await mailbox.waitListed(mails, 'INBOX', 120_000);
 
   const browser = await chromium.launch();
-  const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, locale: 'fr-CH' });
+  const context = await browser.newContext({
+    baseURL,
+    viewport: { width: 1440, height: 900 },
+    locale: 'fr-CH',
+  });
   const login = await context.request.post('/api/auth/login', { data: admin, headers: xhr });
   if (!login.ok()) throw new Error(`login ${login.status()}`);
   const page = await context.newPage();
@@ -91,7 +95,11 @@ try {
   const seen = new Set<number>();
   const inFrame = async <T>(fn: () => T): Promise<T | null> => {
     try {
-      const f = await page.locator('iframe').first().elementHandle({ timeout: 1000 }).then((h) => h?.contentFrame());
+      const f = await page
+        .locator('iframe')
+        .first()
+        .elementHandle({ timeout: 1000 })
+        .then((h) => h?.contentFrame());
       return f ? await f.evaluate(fn) : null;
     } catch {
       return null;
@@ -113,7 +121,9 @@ try {
     }
     let n = -1;
     await until(`mail ${k}`, async () => {
-      const r = await inFrame(() => `${document.body?.textContent ?? ''}|${document.documentElement.scrollHeight}`);
+      const r = await inFrame(
+        () => `${document.body?.textContent ?? ''}|${document.documentElement.scrollHeight}`,
+      );
       const m = r ? new RegExp(`Mail ${tag}-(\\d+)`).exec(r) : null;
       if (!r || !m || seen.has(Number(m[1])) || Number(r.split('|')[1]) <= 40) return false;
       n = Number(m[1]);

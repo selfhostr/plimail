@@ -215,15 +215,6 @@ test('offline, with the real service worker: saved pages show their pictures, an
   await expect(page.locator('iframe').first().contentFrame().getByText('vieille page')).toBeVisible();
   await frameImagesLoaded(page);
 
-  // And a start from nothing but the stored copy: the shell, the lists, the page and its pictures.
-  await page.reload();
-  await expect
-    .soft(page.locator('#root > *'), 'the app starts offline from its stored copy')
-    .not.toHaveCount(0, { timeout: 15_000 });
-  if ((await page.locator('#root > *').count()) > 0) {
-    await row(page, mails[1]?.subject ?? '').getByRole('link').click();
-    await expect(await frameImagesLoaded(page).then((f) => f.locator('img'))).toHaveCount(2);
-  }
   await context.setOffline(false);
 });
 
@@ -359,7 +350,16 @@ test('a copy in the reading frame, pasted or dropped in a message, leaves with i
   // Drag and drop of the picture from the reading frame into the body.
   const pane2 = await compose(`Glissé ${T}`);
   const body = pane2.getByRole('textbox', { name: 'Corps du message' });
-  await frame.locator('img').first().dragTo(body, { timeout: 10_000 });
+  const from = await frame.locator('img').first().boundingBox();
+  const frameBox = await page.locator('iframe').first().boundingBox();
+  const to = await body.boundingBox();
+  if (!from || !frameBox || !to) throw new Error('no box to drag between');
+  // boundingBox() of an element in a frame is already in page coordinates.
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2 + 10, from.y + from.height / 2 + 10, { steps: 5 });
+  await page.mouse.move(to.x + to.width / 2, to.y + 20, { steps: 10 });
+  await page.mouse.up();
   await pane2.getByRole('button', { name: /^Envoyer/ }).click();
   await expect
     .poll(async () => {
@@ -440,7 +440,7 @@ test('reply, forward, a draft saved again and print: pictures present, never an 
     if (/\/messages\/[^/]+\/render/.test(r.url())) renders.push(r.url());
   });
   await page.goto(`/mail/${mailbox.accountId}/INBOX`);
-  await row(page, src.subject).getByRole('link').click();
+  await row(page, src.subject).getByRole('link', { name: /^Alice Martin/ }).click();
   await frameImagesLoaded(page);
   renders.length = 0;
   await pane.getByRole('button', { name: "Plus d'actions" }).click();

@@ -336,13 +336,52 @@ describe('the microphone and what the screen says of it', () => {
     await vi.waitFor(() => expect(state().micMuted).toBe(true));
   });
 
-  it('follows a manager closing the microphone', async () => {
+  it('follows a manager closing the microphone, and only that', async () => {
     const t = stub();
     setEngineFactory(async () => t.engine);
     await join(ATELIER, 'Atelier');
     await vi.waitFor(() => expect(t.calls.mic).toEqual([true]));
     await new Promise((r) => setTimeout(r, 0));
+    // A snapshot with the microphone closed is not a decision.
     t.emit({ type: 'snapshot', snapshot: t.snap([{ id: 'me', local: true, muted: true }]) });
+    expect(state().micMuted).toBe(false);
+    t.emit({ type: 'micClosed' });
+    expect(state().micMuted).toBe(true);
+  });
+
+  it('keeps the wish through a full reconnection, whatever the snapshots say on the way', async () => {
+    for (const wanted of ['open', 'muted'] as const) {
+      const t = stub();
+      setEngineFactory(async () => t.engine);
+      await join(ATELIER, 'Atelier');
+      await vi.waitFor(() => expect(t.calls.mic).toEqual([true]));
+      await new Promise((r) => setTimeout(r, 0));
+      if (wanted === 'muted') await toggleMute();
+      t.calls.mic.length = 0;
+      const open = wanted === 'open';
+      const me = (muted: boolean) => t.snap([{ id: 'me', local: true, muted }]);
+      // LiveKit's order: Reconnecting, tracks unpublished, tracks published again, Reconnected.
+      t.emit({ type: 'state', state: 'reconnecting' });
+      t.emit({ type: 'snapshot', snapshot: me(true) });
+      t.emit({ type: 'snapshot', snapshot: me(!open) });
+      t.emit({ type: 'state', state: 'connected' });
+      t.emit({ type: 'snapshot', snapshot: me(!open) });
+      expect(state().micMuted).toBe(!open);
+      expect(t.calls.mic).toEqual([]);
+      leave();
+    }
+  });
+
+  it('keeps a deafened person deafened through a reconnection', async () => {
+    const t = stub();
+    setEngineFactory(async () => t.engine);
+    await join(ATELIER, 'Atelier');
+    await toggleDeafen();
+    t.emit({ type: 'state', state: 'reconnecting' });
+    t.emit({ type: 'snapshot', snapshot: t.snap([{ id: 'me', local: true, muted: true }]) });
+    t.emit({ type: 'snapshot', snapshot: t.snap([{ id: 'me', local: true, muted: false }]) });
+    t.emit({ type: 'state', state: 'connected' });
+    expect(state().deafened).toBe(true);
     expect(state().micMuted).toBe(true);
   });
 
@@ -387,10 +426,42 @@ describe('why a call was closed as "removed"', () => {
     t.emit({ type: 'closed', reason: 'removed' });
   }
 
-  it('is "gone" when the room is no longer listed', async () => {
+  it('is "deleted" when the room is no longer listed', async () => {
     rooms({ rooms: [] });
     await removed();
-    await vi.waitFor(() => expect(state().problem).toBe('gone'));
+    await vi.waitFor(() => expect(state().problem).toBe('deleted'));
+  });
+
+  it('explains a lost connection the same way: a deleted room is never an unreachable server', async () => {
+    rooms({ rooms: [] });
+    const t = stub();
+    setEngineFactory(async () => t.engine);
+    await join(ATELIER, 'Atelier');
+    t.emit({ type: 'closed', reason: 'lost' });
+    await vi.waitFor(() => expect(state().problem).toBe('deleted'));
+    leave();
+    rooms({ rooms: [room(ATELIER)] });
+    await join(ATELIER, 'Atelier');
+    t.emit({ type: 'closed', reason: 'lost' });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(state().problem).toBe('lost');
+  });
+
+  it('says the room is gone when it was deleted between the token and the connection', async () => {
+    rooms({ rooms: [] });
+    setEngineFactory(async () => ({
+      ...stub().engine,
+      connect: () => Promise.reject(new Error('room not found')),
+    }));
+    await join(ATELIER, 'Atelier');
+    expect(state().problem).toBe('gone');
+  });
+
+  it('keeps "unreachable" for a media server that does not answer', async () => {
+    rooms({ rooms: [room(ATELIER)] });
+    setEngineFactory(async () => ({ ...stub().engine, connect: () => Promise.reject(new Error('timeout')) }));
+    await join(ATELIER, 'Atelier');
+    expect(state().problem).toBe('unreachable');
   });
 
   it('is "forbidden" when the access is lost', async () => {

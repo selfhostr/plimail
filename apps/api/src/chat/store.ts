@@ -35,6 +35,8 @@ export type ConversationRef = {
   kind: 'team' | 'direct';
   name: string | null;
   posts: boolean;
+  /** The org's bot channel (quiet: specs/api/chat-bots.md#the-bot-channel). */
+  bots?: boolean;
 };
 
 /** Tells whether a user holds an open socket (the hub). */
@@ -122,16 +124,18 @@ export async function conversationOf(
     kind: 'team' | 'direct';
     name: string | null;
     posts: boolean;
+    bots: boolean;
   }>`
     SELECT c.id, c.org_id, c.kind, c.name,
-      EXISTS (SELECT 1 FROM chat_posts_channels pc WHERE pc.conversation_id = c.id) AS posts
+      EXISTS (SELECT 1 FROM chat_posts_channels pc WHERE pc.conversation_id = c.id) AS posts,
+      EXISTS (SELECT 1 FROM chat_bot_channels bc WHERE bc.conversation_id = c.id) AS bots
     FROM chat_conversation_members m
     JOIN chat_conversations c ON c.id = m.conversation_id AND c.org_id = m.org_id
     WHERE m.org_id = ${orgId}::uuid AND m.user_id = ${userId}::uuid AND c.id = ${conversationId}::uuid`.execute(
     db,
   );
   const r = rows[0];
-  return r ? { id: r.id, orgId: r.org_id, kind: r.kind, name: r.name, posts: r.posts } : null;
+  return r ? { id: r.id, orgId: r.org_id, kind: r.kind, name: r.name, posts: r.posts, bots: r.bots } : null;
 }
 
 export async function conversationMemberIds(
@@ -169,6 +173,7 @@ type ConversationRow = DetailsRow & {
   name: string | null;
   created_by: string | null;
   posts: boolean;
+  bots: boolean;
   last_message_at: Date | null;
   last_read_seq: string;
   unread: number;
@@ -197,6 +202,14 @@ const EXCERPT_MAX = 140;
  */
 const notDeleted = (x: 'x' | 'p') =>
   sql`NOT EXISTS (SELECT 1 FROM chat_message_edits e WHERE e.message_id = ${sql.ref(x)}.id AND e.deleted_at IS NOT NULL)`;
+/**
+ * The bot channel is quiet (specs/api/chat-bots.md#the-bot-channel): one of its messages counts as unread for
+ * `userId` only when it mentions them. Any other conversation counts as before. `c` and `x` are the aliases of
+ * the conversation and the message.
+ */
+const quietUnlessMentioned = (c: 'c', x: 'x', userId: string) =>
+  sql`(NOT EXISTS (SELECT 1 FROM chat_bot_channels qb WHERE qb.conversation_id = ${sql.ref(c)}.id)
+    OR ${userId}::uuid = ANY (${sql.ref(x)}.mentions))`;
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 /** At most `max` graphemes, `…` when cut. */
@@ -250,10 +263,13 @@ export async function listConversations(
 ): Promise<ChatConversation[]> {
   const { rows } = await sql<ConversationRow>`
     SELECT c.id, c.kind, c.name, c.created_by, c.last_message_at,
-      EXISTS (SELECT 1 FROM chat_posts_channels pc WHERE pc.conversation_id = c.id) AS posts, m.last_read_seq::text AS last_read_seq,
+      EXISTS (SELECT 1 FROM chat_posts_channels pc WHERE pc.conversation_id = c.id) AS posts,
+      EXISTS (SELECT 1 FROM chat_bot_channels bc WHERE bc.conversation_id = c.id) AS bots,
+      m.last_read_seq::text AS last_read_seq,
       (SELECT count(*)::int FROM chat_messages x
         WHERE x.conversation_id = c.id AND x.seq > m.last_read_seq
-          AND x.author_id IS DISTINCT FROM ${userId}::uuid AND ${notDeleted('x')}) AS unread,
+          AND x.author_id IS DISTINCT FROM ${userId}::uuid AND ${notDeleted('x')}
+          AND ${quietUnlessMentioned('c', 'x', userId)}) AS unread,
       EXISTS (SELECT 1 FROM chat_messages x
         WHERE x.conversation_id = c.id AND x.seq > m.last_read_seq
           AND ${userId}::uuid = ANY (x.mentions)) AS mentioned,
@@ -319,6 +335,7 @@ export async function listConversations(
       lastMessage: lastMessageOf(r),
       createdBy: r.kind === 'team' ? r.created_by : null,
       posts: r.kind === 'team' && r.posts,
+      ...(r.kind === 'team' && r.bots ? { bots: true } : {}),
     });
   }
   return out;
@@ -492,6 +509,7 @@ type MessageRow = {
   card: ChatCard | null;
   mentions: string[];
   created_at: Date;
+  bot_id?: string | null;
 };
 
 const message = (
@@ -518,6 +536,7 @@ const message = (
   deletedAt: edit.deletedAt,
   title: edit.deletedAt ? null : meta.title,
   parentId: meta.parentId,
+  ...(r.bot_id ? { botId: r.bot_id } : {}),
 });
 
 type PostMeta = { title: string | null; parentId: string | null };
@@ -574,7 +593,8 @@ async function enrich(
 }
 
 const MESSAGE_COLUMNS = sql`id, seq::text AS seq, conversation_id, author_id, author_name, webhook_id,
-  (source = 'webhook') AS is_webhook, body, card, mentions::text[] AS mentions, created_at`;
+  (source = 'webhook') AS is_webhook, body, card, mentions::text[] AS mentions, created_at,
+  (SELECT bm.bot_id FROM chat_bot_messages bm WHERE bm.message_id = id) AS bot_id`;
 
 /** Where a page of chat.messages sits: before a seq (or the newest), after one, or around one. */
 export type PageAnchor = { before?: string; after?: string; around?: string };
@@ -675,6 +695,8 @@ export type NewMessage = {
   title?: string | null;
   /** The post a reply answers. */
   parentId?: string | null;
+  /** The bot that writes it (authorId null): marks the message as a bot's. */
+  botId?: string | null;
 };
 
 export async function insertMessage(
@@ -695,6 +717,11 @@ export async function insertMessage(
       )
       SELECT ${MESSAGE_COLUMNS} FROM ins`.execute(trx);
     const row = rows[0] as MessageRow;
+    if (m.botId) {
+      await sql`INSERT INTO chat_bot_messages (message_id, bot_id)
+        VALUES (${row.id}::uuid, ${m.botId}::uuid)`.execute(trx);
+      row.bot_id = m.botId;
+    }
     const meta: PostMeta = { title: m.title ?? null, parentId: m.parentId ?? null };
     if (meta.title !== null || meta.parentId !== null) {
       await sql`INSERT INTO chat_post_meta (message_id, org_id, conversation_id, title, parent_id)
@@ -728,6 +755,7 @@ export async function unreadTotal(db: Database, orgId: string, userId: string): 
     JOIN chat_conversations c ON c.id = m.conversation_id AND c.org_id = m.org_id
     JOIN chat_messages x ON x.conversation_id = c.id AND x.org_id = c.org_id AND x.seq > m.last_read_seq
       AND x.author_id IS DISTINCT FROM ${userId}::uuid AND ${notDeleted('x')}
+      AND ${quietUnlessMentioned('c', 'x', userId)}
     WHERE m.org_id = ${orgId}::uuid AND m.user_id = ${userId}::uuid
       AND (c.kind = 'team' OR EXISTS (SELECT 1 FROM chat_conversation_members o
         WHERE o.conversation_id = c.id AND o.user_id <> ${userId}::uuid))`.execute(db);
@@ -740,12 +768,19 @@ export async function conversationKindOf(
   orgId: string,
   conversationId: string,
 ): Promise<ConversationRef | null> {
-  const { rows } = await sql<{ id: string; kind: 'team' | 'direct'; name: string | null; posts: boolean }>`
+  const { rows } = await sql<{
+    id: string;
+    kind: 'team' | 'direct';
+    name: string | null;
+    posts: boolean;
+    bots: boolean;
+  }>`
     SELECT id, kind, name,
-      EXISTS (SELECT 1 FROM chat_posts_channels pc WHERE pc.conversation_id = chat_conversations.id) AS posts
+      EXISTS (SELECT 1 FROM chat_posts_channels pc WHERE pc.conversation_id = chat_conversations.id) AS posts,
+      EXISTS (SELECT 1 FROM chat_bot_channels bc WHERE bc.conversation_id = chat_conversations.id) AS bots
     FROM chat_conversations WHERE id = ${conversationId}::uuid AND org_id = ${orgId}::uuid`.execute(db);
   const r = rows[0];
-  return r ? { id: r.id, orgId, kind: r.kind, name: r.name, posts: r.posts } : null;
+  return r ? { id: r.id, orgId, kind: r.kind, name: r.name, posts: r.posts, bots: r.bots } : null;
 }
 
 /** One message of the conversation, as `viewerId` sees it, or null. */
@@ -999,6 +1034,30 @@ export async function searchMessages(
   return { messages: await enrich(db, orgId, userId, rows.slice(0, opts.limit)), hasMore };
 }
 
+/** Nobody: the viewer of the messages a bot reads (it has no reactions of its own). */
+export const NO_VIEWER = '00000000-0000-0000-0000-000000000000';
+
+/**
+ * What a bot reads of its channel (specs/api/chat-bots.md#botapimessages): the messages people wrote after `after`,
+ * oldest first, never those of a bot or a webhook, nor a deleted one, nor one whose author is gone.
+ */
+export async function botChannelMessages(
+  db: Database,
+  orgId: string,
+  conversationId: string,
+  after: string,
+  limit: number,
+): Promise<ChatMessage[]> {
+  const { rows } = await sql<MessageRow>`
+    SELECT ${MESSAGE_COLUMNS} FROM chat_messages x
+    WHERE x.org_id = ${orgId}::uuid AND x.conversation_id = ${conversationId}::uuid
+      AND x.seq > ${after}::bigint AND x.author_id IS NOT NULL AND x.source = 'user'
+      AND NOT EXISTS (SELECT 1 FROM chat_bot_messages bm WHERE bm.message_id = x.id)
+      AND ${notDeleted('x')}
+    ORDER BY x.seq ASC LIMIT ${limit}`.execute(db);
+  return enrich(db, orgId, NO_VIEWER, rows);
+}
+
 /** Moves the read mark forward, never back and never past the conversation's last message. Returns the mark. */
 export async function markRead(
   db: Database,
@@ -1216,10 +1275,21 @@ export async function adminSetMember(
   const { rows: user } = await sql`SELECT 1 FROM users WHERE id = ${userId}::uuid`.execute(db);
   if (!user.length) return false;
   try {
-    const { rows } = await sql`
-      INSERT INTO chat_org_members (org_id, user_id, role) VALUES (${orgId}::uuid, ${userId}::uuid, ${role})
-      ON CONFLICT (org_id, user_id) DO UPDATE SET role = EXCLUDED.role RETURNING user_id`.execute(db);
-    return rows.length > 0;
+    return await db.transaction().execute(async (trx) => {
+      const { rows } = await sql<{ joined: boolean }>`
+        INSERT INTO chat_org_members (org_id, user_id, role) VALUES (${orgId}::uuid, ${userId}::uuid, ${role})
+        ON CONFLICT (org_id, user_id) DO UPDATE SET role = EXCLUDED.role
+        RETURNING (xmax = 0) AS joined`.execute(trx);
+      // A new member joins the bot channel, if the org has one, with its history read (specs/api/chat-bots.md).
+      if (rows[0]?.joined) {
+        await sql`INSERT INTO chat_conversation_members (org_id, conversation_id, user_id, last_read_seq)
+          SELECT bc.org_id, bc.conversation_id, ${userId}::uuid,
+            coalesce((SELECT max(seq) FROM chat_messages WHERE conversation_id = bc.conversation_id), 0)
+          FROM chat_bot_channels bc WHERE bc.org_id = ${orgId}::uuid
+          ON CONFLICT (conversation_id, user_id) DO NOTHING`.execute(trx);
+      }
+      return rows.length > 0;
+    });
   } catch (err) {
     if (isUniqueViolation(err)) throw new OtherOrgError();
     throw err;

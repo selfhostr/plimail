@@ -5,6 +5,7 @@
 
 import { createHmac } from 'node:crypto';
 import {
+  CHAT_BOTS_PER_ORG,
   CHAT_ROOM_LIMIT_MAX,
   CHAT_ROOMS_PER_ORG,
   type ChatRole,
@@ -62,6 +63,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export const isMemberIdentity = (identity: string): boolean => UUID.test(identity.toLowerCase());
 export const isBotIdentity = (identity: string): boolean => /^bot:[A-Za-z0-9_-]{1,64}$/.test(identity);
+/** The LiveKit identity of a bot, and the bot id of such an identity. */
+export const botIdentity = (botId: string): string => `bot:${botId.toLowerCase()}`;
+const botIdOf = (identity: string): string => identity.slice(4).toLowerCase();
+/** The bot id of an identity when it is a UUID (the only ones we issue), else null. */
+const botUuid = (identity: string): string | null =>
+  UUID.test(botIdOf(identity)) ? botIdOf(identity) : null;
+/** A bot that is alone in its room (nobody else there) is taken out after this long. */
+export const BOT_ALONE_MS = 5 * 60_000;
 
 // -- Storage ---------------------------------------------------------------------------------------------
 
@@ -366,6 +375,10 @@ export function createRooms(deps: RoomsDeps) {
   /** Who holds a token not used yet, by room: counted against the limit. */
   const pending = new Map<string, Map<string, number>>();
   const tombstones = new Map<string, number>();
+  /** What each bot says on its tile (`botApi.setVoiceStatus`), by identity; a bot is in one room at a time. */
+  const statuses = new Map<string, { text: string; url: string | null; at: number }>();
+  /** Since when a room holds no person but bots, by room id. */
+  const aloneSince = new Map<string, number>();
   const chains = new Map<string, Promise<unknown>>();
   let timer: ReturnType<typeof setInterval> | null = null;
   let reading: Promise<void> | null = null;
@@ -520,6 +533,7 @@ export function createRooms(deps: RoomsDeps) {
     const entry = room?.people.get(identity.toLowerCase());
     if (!room || !entry) return undefined;
     room.people.delete(identity.toLowerCase());
+    if (isBotIdentity(entry.identity)) statuses.delete(entry.identity.toLowerCase());
     if (room.people.size === 0) rooms.delete(roomId.toLowerCase());
     return entry;
   }
@@ -570,6 +584,8 @@ export function createRooms(deps: RoomsDeps) {
     const noSession = await withoutSession(people);
     const gone = people.filter((p) => lost.has(accessKey(p)) || noSession.has(`${p.userId}:${p.sref ?? ''}`));
     const emptied = new Set<string>();
+    // A bot has no session and no room membership: it goes when it is disabled or deleted, or when it is alone.
+    await recheckBots();
     await Promise.all(
       gone.map(async (p) => {
         await eject(p.orgId, p.roomId, p.identity, 'access or session lost');
@@ -585,6 +601,57 @@ export function createRooms(deps: RoomsDeps) {
           .catch((err) => log.warn({ err, roomId }, 'room not closed in LiveKit'));
       }
     }
+  }
+
+  /** The bots in a room that are gone, disabled or of another org, and those left alone in a room too long. */
+  async function recheckBots(): Promise<void> {
+    const bots: Array<{ orgId: string; roomId: string; identity: string }> = [];
+    const seenRooms = new Set<string>();
+    for (const [roomId, room] of rooms) {
+      let person = false;
+      let hasBot = false;
+      for (const e of room.people.values()) {
+        if (e.kind === 'bot') {
+          hasBot = true;
+          bots.push({ orgId: room.orgId, roomId, identity: e.identity });
+        } else person = true;
+      }
+      if (hasBot) seenRooms.add(roomId);
+      // The clock of a room that has a person (or no bot) stops.
+      if (person || !hasBot) aloneSince.delete(roomId);
+      else if (!aloneSince.has(roomId)) aloneSince.set(roomId, now());
+    }
+    for (const id of [...aloneSince.keys()]) if (!seenRooms.has(id)) aloneSince.delete(id);
+    if (bots.length === 0) return;
+    const ids = bots.flatMap((b) => botUuid(b.identity) ?? []);
+    const { rows } = await sql<{ id: string; org_id: string }>`
+      SELECT id, org_id FROM chat_bots WHERE enabled AND id = ANY(${ids}::uuid[])`.execute(db);
+    const valid = new Set(rows.map((r) => `${r.org_id}:${r.id}`));
+    await Promise.all(
+      bots.map(async (b) => {
+        if (!valid.has(`${b.orgId}:${botIdOf(b.identity)}`)) {
+          await eject(b.orgId, b.roomId, b.identity, 'bot disabled or gone');
+          return;
+        }
+        const since = aloneSince.get(b.roomId);
+        if (since !== undefined && now() - since >= BOT_ALONE_MS) {
+          await eject(b.orgId, b.roomId, b.identity, 'alone');
+        }
+      }),
+    );
+  }
+
+  /** A bot's token was renewed, or it was disabled or deleted: it leaves its room now, wherever LiveKit has it. */
+  async function botEnded(botId: string): Promise<void> {
+    if (!enabled) return;
+    const identity = botIdentity(botId);
+    const where: Array<[string, string]> = [];
+    for (const [roomId, room] of rooms) if (room.people.has(identity)) where.push([room.orgId, roomId]);
+    for (const held of pending.values()) held.delete(identity);
+    statuses.delete(identity);
+    await Promise.all(where.map(([orgId, roomId]) => eject(orgId, roomId, identity, 'bot ended')));
+    // Memory may have missed it (a lost webhook, a restart): LiveKit itself is read and the bot removed.
+    await reconcile((e) => e.identity.toLowerCase() === identity);
   }
 
   /**
@@ -645,6 +712,19 @@ export function createRooms(deps: RoomsDeps) {
       await eject(orgId, roomId, p.identity, 'room gone');
       return null;
     }
+    if (bot) {
+      // The token of a disabled or deleted bot is renewed by LiveKit itself: the bot is read again on every arrival.
+      const id = botUuid(p.identity);
+      const { rows } = id
+        ? await sql`SELECT 1 FROM chat_bots WHERE id = ${id}::uuid AND org_id = ${orgId}::uuid AND enabled`.execute(
+            db,
+          )
+        : { rows: [] };
+      if (rows.length === 0) {
+        await eject(orgId, roomId, p.identity, 'bot disabled or gone');
+        return null;
+      }
+    }
     if (!bot) {
       // The token of someone removed is renewed by LiveKit itself: the access is read again on every arrival.
       const lost = await withoutAccess(db, [{ orgId, roomId, userId: p.identity.toLowerCase() }]);
@@ -670,8 +750,9 @@ export function createRooms(deps: RoomsDeps) {
     if (known && known.sid === p.sid) return known;
     remember(orgId, roomId, entry);
     pending.get(roomId.toLowerCase())?.delete(p.identity.toLowerCase());
-    const count = roomOf(roomId)?.people.size ?? 0;
-    if (count > (limit ?? CHAT_ROOM_LIMIT_MAX)) {
+    // A bot takes no place of the room's limit.
+    const count = [...(roomOf(roomId)?.people.values() ?? [])].filter((e) => e.kind === 'member').length;
+    if (!bot && count > (limit ?? CHAT_ROOM_LIMIT_MAX)) {
       await eject(orgId, roomId, p.identity, 'room full');
       return null;
     }
@@ -806,6 +887,11 @@ export function createRooms(deps: RoomsDeps) {
       if (!next.has(id) && (touched.get(id) ?? 0) <= started) rooms.delete(id);
     }
     for (const [id, at] of touched) if (at <= started) touched.delete(id);
+    // A status whose bot is in no room (it left, or never came) is dropped once its token has expired.
+    const present = new Set([...rooms.values()].flatMap((r) => [...r.people.keys()]));
+    for (const [identity, st] of statuses) {
+      if (!present.has(identity) && now() - st.at > PENDING_MS) statuses.delete(identity);
+    }
     // Access, session, and one room at a time, of what was read.
     await recheck();
     await oneRoomEach();
@@ -865,7 +951,14 @@ export function createRooms(deps: RoomsDeps) {
   function participants(roomId: string): ChatRoomParticipant[] {
     const room = roomOf(roomId);
     if (!room) return [];
-    return [...room.people.values()].sort((a, b) => a.joinedAtMs - b.joinedAtMs).map(shown);
+    return [...room.people.values()]
+      .sort((a, b) => a.joinedAtMs - b.joinedAtMs)
+      .map((e) => {
+        const out = shown(e);
+        if (e.kind !== 'bot') return out;
+        const status = statuses.get(e.identity.toLowerCase());
+        return { ...out, status: status ? { text: status.text, url: status.url } : null };
+      });
   }
 
   async function joinNow(
@@ -877,15 +970,21 @@ export function createRooms(deps: RoomsDeps) {
     const cfg = config as LiveKitConfig;
     const lk = livekitRoomName(room.orgId, room.id);
     const identity = user.id.toLowerCase();
-    const inside = (await mine.listParticipants(lk)).map((p) => p.identity.toLowerCase());
+    // A bot takes no place of the limit.
+    const inside = (await mine.listParticipants(lk))
+      .map((p) => p.identity.toLowerCase())
+      .filter((i) => !isBotIdentity(i));
     const held = pending.get(room.id.toLowerCase()) ?? new Map<string, number>();
     const t = now();
     for (const [who, until] of held) if (until < t) held.delete(who);
     const taken = new Set([...inside, ...held.keys()]);
     taken.delete(identity);
     if (taken.size >= (room.limit ?? CHAT_ROOM_LIMIT_MAX)) throw new RoomFullError();
-    // Best effort: LiveKit makes a room on the first join anyway; this only gives it the hard cap.
-    await mine.createRoom(lk, CHAT_ROOM_LIMIT_MAX).catch((err) => log.warn({ err }, 'LiveKit room not made'));
+    // Best effort: LiveKit makes a room on the first join anyway; this only gives it a hard cap (the room's
+    // people and the bots that may come, which the room's own limit does not count).
+    await mine
+      .createRoom(lk, CHAT_ROOM_LIMIT_MAX + CHAT_BOTS_PER_ORG)
+      .catch((err) => log.warn({ err }, 'LiveKit room not made'));
     for (const [otherId, other] of [...rooms]) {
       if (otherId === room.id.toLowerCase() || !other.people.has(identity)) continue;
       await eject(other.orgId, otherId, identity, 'joined another room');
@@ -900,6 +999,48 @@ export function createRooms(deps: RoomsDeps) {
       Math.floor(t / 1000),
     );
     return { url: cfg.publicUrl, token, identity };
+  }
+
+  /** A bot's token: it publishes its sound, subscribes to nothing, and holds no place of the limit. */
+  async function joinBotNow(room: { id: string; orgId: string }, bot: { id: string; name: string }) {
+    const mine = requireApi();
+    const cfg = config as LiveKitConfig;
+    const lk = livekitRoomName(room.orgId, room.id);
+    const identity = botIdentity(bot.id);
+    // LiveKit must answer: a token for a server that is down helps nobody (the caller answers 502).
+    await mine.listParticipants(lk);
+    await mine
+      .createRoom(lk, CHAT_ROOM_LIMIT_MAX + CHAT_BOTS_PER_ORG)
+      .catch((err) => log.warn({ err }, 'LiveKit room not made'));
+    // One room at a time, as for a person.
+    for (const [otherId, other] of [...rooms]) {
+      if (otherId === room.id.toLowerCase() || !other.people.has(identity)) continue;
+      await eject(other.orgId, otherId, identity, 'joined another room');
+    }
+    const token = joinToken(cfg, { identity, name: bot.name, bot: true }, lk, Math.floor(now() / 1000));
+    return { url: cfg.publicUrl, token, identity } satisfies ChatRoomJoin;
+  }
+
+  /** One join at a time per room, a few waiting at most, and none while LiveKit is known to be down. */
+  function gatedJoin<T>(roomId: string, run: () => Promise<T>): Promise<T> {
+    const key = roomId.toLowerCase();
+    if (now() < downUntil) return Promise.reject(new LiveKitError('LiveKit does not answer'));
+    if ((queued.get(key) ?? 0) >= (deps.joinQueue ?? JOIN_QUEUE_MAX))
+      return Promise.reject(new RoomBusyError());
+    queued.set(key, (queued.get(key) ?? 0) + 1);
+    return serial(`join:${roomId}`, async () => {
+      try {
+        if (now() < downUntil) throw new LiveKitError('LiveKit does not answer');
+        return await run();
+      } catch (err) {
+        if (err instanceof LiveKitError) downUntil = now() + DOWN_MS;
+        throw err;
+      }
+    }).finally(() => {
+      const left = (queued.get(key) ?? 1) - 1;
+      if (left <= 0) queued.delete(key);
+      else queued.set(key, left);
+    });
   }
 
   // Every path that ends or locks a session tells the hub (it closes the session's sockets); the calls follow.
@@ -976,27 +1117,54 @@ export function createRooms(deps: RoomsDeps) {
      * held for the minute the token lives. Two joins of one room never take the same last place.
      */
     join(room: RoomRecord, user: { id: string; name: string }, sessionId: string): Promise<ChatRoomJoin> {
-      const key = room.id.toLowerCase();
-      // LiveKit known to be down: no queue behind it.
-      if (now() < downUntil) return Promise.reject(new LiveKitError('LiveKit does not answer'));
-      // A room's joins wait one behind the other: a few may wait, more are refused at once.
-      if ((queued.get(key) ?? 0) >= (deps.joinQueue ?? JOIN_QUEUE_MAX))
-        return Promise.reject(new RoomBusyError());
-      queued.set(key, (queued.get(key) ?? 0) + 1);
-      return serial(`join:${room.id}`, async () => {
-        try {
-          if (now() < downUntil) throw new LiveKitError('LiveKit does not answer');
-          return await joinNow(room, user, sessionId);
-        } catch (err) {
-          if (err instanceof LiveKitError) downUntil = now() + DOWN_MS;
-          throw err;
-        }
-      }).finally(() => {
-        const left = (queued.get(key) ?? 1) - 1;
-        if (left <= 0) queued.delete(key);
-        else queued.set(key, left);
-      });
+      return gatedJoin(room.id, () => joinNow(room, user, sessionId));
     },
+
+    /**
+     * A join token for a bot (specs/api/chat-bots.md#voice): the caller checked that a person who is in a room
+     * asked for it. The bot leaves the room it was in; no limit applies to it.
+     */
+    joinBot(room: { id: string; orgId: string }, bot: { id: string; name: string }): Promise<ChatRoomJoin> {
+      return gatedJoin(room.id, () => joinBotNow(room, bot));
+    },
+
+    /** The room a bot is in now (from the webhooks and the readings), with how many people are in it. */
+    botPlace(botId: string): { orgId: string; roomId: string; people: number } | null {
+      const identity = botIdentity(botId);
+      for (const [roomId, room] of rooms) {
+        if (!room.people.has(identity)) continue;
+        const people = [...room.people.values()].filter((e) => e.kind === 'member').length;
+        return { orgId: room.orgId, roomId, people };
+      }
+      return null;
+    },
+
+    /** The room a person is in now, hidden rooms included; null when they are in none. */
+    roomOfUser(userId: string): { orgId: string; roomId: string } | null {
+      const id = userId.toLowerCase();
+      for (const [roomId, room] of rooms) if (room.people.has(id)) return { orgId: room.orgId, roomId };
+      return null;
+    },
+
+    /** The people in a room (never the bots). */
+    peopleIn(roomId: string): Array<{ userId: string; name: string }> {
+      return [...(roomOf(roomId)?.people.values() ?? [])].flatMap((e) =>
+        e.kind === 'member' && e.userId ? [{ userId: e.userId, name: e.name }] : [],
+      );
+    },
+
+    /** What a bot's tile says (null clears it); nothing when the bot is in no room and holds no token. */
+    setBotStatus(botId: string, status: { text: string; url: string | null } | null): void {
+      const identity = botIdentity(botId);
+      if (status) statuses.set(identity, { ...status, at: now() });
+      else statuses.delete(identity);
+      for (const [roomId, room] of rooms) {
+        if (room.people.has(identity)) changed(room.orgId, { enter: roomId });
+      }
+    },
+
+    /** The bot was disabled, deleted or its token renewed: out of its room now. */
+    botEnded,
 
     /** Mutes the microphone of someone in the room; false when they are not in it. */
     async mute(orgId: string, roomId: string, identity: string): Promise<boolean> {

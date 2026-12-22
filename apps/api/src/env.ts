@@ -8,6 +8,7 @@ import type { DeviceLifetimes } from './auth/deviceTokens.ts';
 import type { AuthServices } from './auth/services.ts';
 import type { CalendarServices } from './calendar/services.ts';
 import type { CategoryListDeps } from './categories/sources.ts';
+import type { BotPolls } from './chat/bots.ts';
 import type { LiveKitConfig } from './chat/livekit.ts';
 import type { ChatPusher } from './chat/push.ts';
 import type { Rooms } from './chat/rooms.ts';
@@ -159,6 +160,11 @@ export type AppDeps = {
    * main.ts makes and runs it; absent, the routes make one that is not run in the background (tests).
    */
   rooms?: Rooms;
+  /**
+   * The bots' long polls (chat/bots.ts): main.ts makes it and ends it at shutdown; absent, the routes make one
+   * (tests).
+   */
+  botPolls?: BotPolls;
   /** Backup settings for tests: a cheaper passphrase derivation (scrypt N = 2^kdfLogN). Default 2^17. */
   backup?: { kdfLogN?: number };
 };

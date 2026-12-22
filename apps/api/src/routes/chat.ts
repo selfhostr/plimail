@@ -18,6 +18,7 @@ import type { Context } from 'hono';
 import { sql } from 'kysely';
 import { clientIp, tooMany } from '../auth/http.ts';
 import { rateLimitAddress } from '../auth/limits.ts';
+import { isBotChannel } from '../chat/bots.ts';
 import { UnknownAttachmentError } from '../chat/files.ts';
 import { effectiveGiphyKey } from '../chat/gifKey.ts';
 import { presenceTracker } from '../chat/presence.ts';
@@ -106,15 +107,24 @@ export function tellConversations(deps: AppDeps, userIds: Iterable<string>): voi
 export const maxFileBytes = (deps: AppDeps): number =>
   deps.config.chatAttachmentMaxBytes ?? CHAT_ATTACHMENT_MAX_BYTES_DEFAULT;
 
-/** The chat push of a new message, after the answer; never fails the send. */
-function pushMessage(
+/**
+ * The chat push of a new message, after the answer; never fails the send. The bot channel is quiet
+ * (specs/api/chat-bots.md#the-bot-channel): only the members the message mentions are candidates, so no other push
+ * and no web push is decided at all.
+ */
+export function pushMessage(
   deps: AppDeps,
-  conversation: { id: string; kind: 'team' | 'direct'; name: string | null },
+  conversation: { id: string; kind: 'team' | 'direct'; name: string | null; bots?: boolean },
   message: ChatMessage,
   memberIds: readonly string[],
 ): void {
   const pusher = deps.chatPush;
   if (!pusher) return;
+  if (conversation.bots) {
+    const named = new Set(message.mentions.map((m) => m.toLowerCase()));
+    memberIds = memberIds.filter((id) => named.has(id.toLowerCase()));
+    if (memberIds.length === 0) return;
+  }
   void pusher
     .notify(
       {
@@ -131,6 +141,7 @@ function pushMessage(
             : null,
         }),
         mentions: message.mentions,
+        quiet: conversation.bots === true,
       },
       memberIds,
     )
@@ -268,6 +279,10 @@ export function registerChatRoutes(api: Api): void {
     const before = await teamOf(db, seat.orgId, params.id);
     if (!before) return notFound(c);
     if (!mayManage(c, seat.role, before)) return managerRequired(c);
+    // The bot channel is never a posts channel.
+    if (body.posts === true && (await isBotChannel(db, seat.orgId, before.id))) {
+      return c.json({ error: 'The bot channel cannot hold posts', code: 'chat_bot_channel_posts' }, 400);
+    }
     const ids = body.memberIds?.map((i) => i.toLowerCase());
     if (ids && !(await allInOrg(seat.orgId, ids))) return notFound(c);
     try {
@@ -452,6 +467,8 @@ export function registerChatRoutes(api: Api): void {
     message = await queueVoiceNotes(deps, (ids, event) => tell(deps, ids, event), orgId, message);
     tell(deps, memberIds, { type: 'chat', kind: 'message', conversationId: params.id, message });
     pushMessage(deps, found.conversation, message, memberIds);
+    // The bots waiting on this channel look again (no polling of the database).
+    if (found.conversation.bots) deps.botPolls?.wake(orgId);
     return c.json({ message }, 201);
   });
 

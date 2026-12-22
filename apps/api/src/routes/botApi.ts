@@ -1,0 +1,294 @@
+// botApi.* (specs/api/chat-bots.md): the routes a bot program calls, `Authorization: Bearer plb_...`. They read no
+// cookie and no session (app.ts gives them an empty one), need no X-Requested-With and answer no CORS. Each handler
+// opens with `authBot`: the token is looked up by its hash, a failure costs the caller's address one of its few
+// tries, and nothing of the token is ever logged. A bot reaches its organisation's bot channel and nothing else.
+import { botApiRoutes, CHAT_BOT_WAIT_MAX, type ChatMessage } from '@plimail/contract';
+import type { Context } from 'hono';
+import { sql } from 'kysely';
+import { clientIp, tooMany } from '../auth/http.ts';
+import { rateLimitAddress } from '../auth/limits.ts';
+import {
+  BOT_POLL_MAX,
+  BOT_POLLS_AT_ONCE,
+  type BotRecord,
+  botByToken,
+  botChannelMemberIds,
+  botChannelOf,
+  botOf,
+  checkCommand,
+  createBotPolls,
+  editBotMessage,
+  ensureBotChannel,
+  lastSeqOf,
+  setBotCommands,
+  touchBot,
+} from '../chat/bots.ts';
+import { LiveKitError } from '../chat/livekit.ts';
+import { RoomBusyError } from '../chat/rooms.ts';
+import {
+  botChannelMessages,
+  conversationMemberIds,
+  findMentions,
+  insertMessage,
+  messageOf,
+  NO_VIEWER,
+  orgMemberUserIds,
+} from '../chat/store.ts';
+import type { AppEnv } from '../env.ts';
+import type { Api } from '../route.ts';
+import { notFound, pushMessage, tell, tellConversations } from './chat.ts';
+import { tellBots } from './chatBots.ts';
+
+export const BOT_TOKEN_INVALID = 'bot_token_invalid';
+export const ROOMS_UNAVAILABLE = 'chat_rooms_unavailable';
+/** Wrong tokens one address may send per window before 429 (a good one hands its hit back). */
+export const BOT_AUTH_FAILURE_LIMIT = { max: 30, windowMs: 15 * 60 * 1000 };
+/** Per bot: 60 messages, 120 edits or statuses, 10 room entries a minute. */
+export const BOT_MESSAGE_LIMIT = { max: 60, windowMs: 60 * 1000 };
+export const BOT_EDIT_LIMIT = { max: 120, windowMs: 60 * 1000 };
+export const BOT_JOIN_LIMIT = { max: 10, windowMs: 60 * 1000 };
+/** `last_seen_at` is written at most this often per bot. */
+const SEEN_EVERY_MS = 15_000;
+
+type Ctx = Context<AppEnv>;
+
+export function registerBotApiRoutes(api: Api): void {
+  const { deps } = api;
+  const { db, log } = deps;
+  const limiter = deps.auth.limiter;
+  deps.botPolls ??= createBotPolls();
+  const polls = deps.botPolls;
+  const byId = Object.fromEntries(botApiRoutes.map((r) => [r.id, r])) as {
+    [R in (typeof botApiRoutes)[number] as R['id']]: R;
+  };
+  const seen = new Map<string, number>();
+  /** Long polls (a wait over 0) each bot holds now. */
+  const holding = new Map<string, number>();
+
+  /** The bot the request's bearer token opens, or the 401 (or 429) to send. */
+  async function authBot(c: Ctx): Promise<BotRecord | Response> {
+    const failures = `bot-token-fail:${rateLimitAddress(clientIp(c))}`;
+    const attempt = limiter.consume(failures, BOT_AUTH_FAILURE_LIMIT.max, BOT_AUTH_FAILURE_LIMIT.windowMs);
+    if (attempt.limited) {
+      // Answered as any refusal (every route's contract has a 401, not every one a 429), with when to come back.
+      log.warn({ ip: clientIp(c) }, 'bot token refused: too many tries');
+      c.header('Retry-After', String(Math.max(1, Math.ceil(attempt.resetMs / 1000))));
+      return c.json({ error: 'Invalid bot token', code: BOT_TOKEN_INVALID }, 401);
+    }
+    const token = /^Bearer (\S+)$/i.exec(c.req.header('authorization') ?? '')?.[1];
+    const bot = token ? await botByToken(db, token) : null;
+    if (!bot) {
+      // No token, no part of it, in the log.
+      log.warn({ ip: clientIp(c) }, 'bot token refused');
+      c.header('WWW-Authenticate', 'Bearer error="invalid_token"');
+      return c.json({ error: 'Invalid bot token', code: BOT_TOKEN_INVALID }, 401);
+    }
+    limiter.release(failures);
+    const now = Date.now();
+    if (now - (seen.get(bot.id) ?? 0) >= SEEN_EVERY_MS) {
+      seen.set(bot.id, now);
+      void touchBot(db, bot.id).catch((err) => log.warn({ err }, 'bot not marked as seen'));
+    }
+    return bot;
+  }
+
+  const limited = (c: Ctx, key: string, rule: { max: number; windowMs: number }): Response | null => {
+    const r = limiter.consume(key, rule.max, rule.windowMs);
+    return r.limited ? tooMany(c, r.resetMs, { error: 'Too many requests', code: 'rate_limited' }) : null;
+  };
+
+  /** The bot's channel, made again when the org's was deleted. */
+  async function channelOf(bot: BotRecord): Promise<string> {
+    const channel = await ensureBotChannel(db, bot.orgId, null);
+    if (channel.created) tellConversations(deps, await orgMemberUserIds(db, bot.orgId));
+    return channel.id;
+  }
+
+  api.route(byId['botApi.me'], async (c) => {
+    const bot = await authBot(c);
+    if (bot instanceof Response) return bot;
+    const channelId = await channelOf(bot);
+    const org = await sql<{ name: string }>`SELECT name FROM chat_orgs WHERE id = ${bot.orgId}::uuid`.execute(
+      db,
+    );
+    const shown = await botOf(db, bot.orgId, bot.id);
+    if (!shown) return c.json({ error: 'Invalid bot token', code: BOT_TOKEN_INVALID }, 401);
+    return c.json(
+      {
+        bot: shown,
+        org: { id: bot.orgId, name: org.rows[0]?.name ?? '' },
+        channelId,
+        lastSeq: await lastSeqOf(db, bot.orgId, channelId),
+        rooms: deps.config.livekit != null,
+      },
+      200,
+    );
+  });
+
+  api.route(byId['botApi.setCommands'], async (c, { body }) => {
+    const bot = await authBot(c);
+    if (bot instanceof Response) return bot;
+    if (new Set(body.commands.map((x) => x.name)).size !== body.commands.length) {
+      return c.json({ error: 'Invalid body: commands: a command name is listed twice' }, 400);
+    }
+    if (await setBotCommands(db, bot.id, body.commands)) await tellBots(deps, bot.orgId);
+    return c.json({ ok: true as const }, 200);
+  });
+
+  api.route(byId['botApi.messages'], async (c, { query }) => {
+    const bot = await authBot(c);
+    if (bot instanceof Response) return bot;
+    const waitSeconds = Math.min(Number(query.wait ?? 0), CHAT_BOT_WAIT_MAX);
+    const long = waitSeconds > 0;
+    if (long && (holding.get(bot.id) ?? 0) >= BOT_POLLS_AT_ONCE) {
+      return tooMany(c, 1_000, { error: 'Too many long polls at once', code: 'rate_limited' });
+    }
+    const channelId = await channelOf(bot);
+    if (long) holding.set(bot.id, (holding.get(bot.id) ?? 0) + 1);
+    try {
+      const out = await polls.hold<ChatMessage>(
+        bot.id,
+        bot.orgId,
+        waitSeconds * 1000,
+        () => botChannelMessages(db, bot.orgId, channelId, query.after, BOT_POLL_MAX),
+        c.req.raw.signal,
+      );
+      // The token was renewed, or the bot disabled or deleted, while it waited.
+      if (out.ended === 'ended') {
+        return c.json({ error: 'Invalid bot token', code: BOT_TOKEN_INVALID }, 401);
+      }
+      return c.json({ messages: out.messages, lastSeq: out.messages.at(-1)?.seq ?? query.after }, 200);
+    } finally {
+      if (long) {
+        const left = (holding.get(bot.id) ?? 1) - 1;
+        if (left <= 0) holding.delete(bot.id);
+        else holding.set(bot.id, left);
+      }
+    }
+  });
+
+  api.route(byId['botApi.sendMessage'], async (c, { body }) => {
+    const bot = await authBot(c);
+    if (bot instanceof Response) return bot;
+    const slow = limited(c, `bot-messages:${bot.id}`, BOT_MESSAGE_LIMIT);
+    if (slow) return slow;
+    const channelId = await channelOf(bot);
+    const people = await botChannelMemberIds(db, bot.orgId, channelId);
+    const message = await insertMessage(db, bot.orgId, channelId, {
+      authorId: null,
+      authorName: bot.name,
+      webhookId: null,
+      botId: bot.id,
+      text: body.text,
+      card: body.card ?? null,
+      mentions: findMentions(body.text, people),
+    });
+    const memberIds = people.map((p) => p.id);
+    tell(deps, memberIds, { type: 'chat', kind: 'message', conversationId: channelId, message });
+    // The channel is quiet: only a member the message names is pushed.
+    pushMessage(deps, { id: channelId, kind: 'team', name: null, bots: true }, message, memberIds);
+    return c.json({ message }, 201);
+  });
+
+  api.route(byId['botApi.editMessage'], async (c, { params, body }) => {
+    const bot = await authBot(c);
+    if (bot instanceof Response) return bot;
+    const slow = limited(c, `bot-edits:${bot.id}`, BOT_EDIT_LIMIT);
+    if (slow) return slow;
+    const channelId = await channelOf(bot);
+    const people = await botChannelMemberIds(db, bot.orgId, channelId);
+    const done = await editBotMessage(db, bot.orgId, channelId, bot.id, params.id, {
+      text: body.text,
+      card: body.card,
+      mentions: findMentions(body.text, people),
+    });
+    if (!done) return notFound(c);
+    // Everyone in the channel sees the change, nobody is notified: an ordinary `edit` event, no push.
+    for (const userId of await conversationMemberIds(db, bot.orgId, channelId)) {
+      const shown = await messageOf(db, bot.orgId, channelId, params.id, userId);
+      if (shown)
+        tell(deps, [userId], { type: 'chat', kind: 'edit', conversationId: channelId, message: shown });
+    }
+    const message = await messageOf(db, bot.orgId, channelId, params.id, NO_VIEWER);
+    return message ? c.json({ message }, 200) : notFound(c);
+  });
+
+  const roomName = async (orgId: string, roomId: string): Promise<string | null> => {
+    const { rows } = await sql<{ name: string }>`
+      SELECT name FROM chat_rooms WHERE id = ${roomId}::uuid AND org_id = ${orgId}::uuid`.execute(db);
+    return rows[0]?.name ?? null;
+  };
+  const unavailable = (c: Ctx) =>
+    c.json({ error: 'Voice rooms are not set up', code: ROOMS_UNAVAILABLE }, 404);
+
+  api.route(byId['botApi.joinVoice'], async (c, { body }) => {
+    const bot = await authBot(c);
+    if (bot instanceof Response) return bot;
+    const rooms = deps.rooms;
+    if (!rooms?.enabled) return unavailable(c);
+    const channelId = await botChannelOf(db, bot.orgId);
+    const command = await checkCommand(db, bot, channelId, body.messageId, deps.auth.now());
+    if (!command.ok) {
+      if (command.reason === 'not_found') return notFound(c);
+      if (command.reason === 'not_a_command') {
+        return c.json({ error: 'This is not a command of this bot', code: 'chat_room_forbidden' }, 403);
+      }
+      return c.json({ error: 'This command is too old', code: 'bot_command_stale' }, 409);
+    }
+    // The person who called it must be in a room now, whichever it is (a hidden room too).
+    const where = rooms.roomOfUser(command.authorId);
+    const name = where && where.orgId === bot.orgId ? await roomName(where.orgId, where.roomId) : null;
+    if (!where || name === null) {
+      return c.json({ error: 'The person who asked is in no room', code: 'bot_caller_not_in_room' }, 409);
+    }
+    // In another room with people in it: it stays there.
+    const place = rooms.botPlace(bot.id);
+    if (place && place.roomId.toLowerCase() !== where.roomId.toLowerCase() && place.people > 0) {
+      const here = (await roomName(place.orgId, place.roomId)) ?? '';
+      return c.json({ error: `Already in the room ${here}`, code: 'bot_busy' }, 409);
+    }
+    const slow = limited(c, `bot-joins:${bot.id}`, BOT_JOIN_LIMIT);
+    if (slow) return slow;
+    try {
+      const join = await rooms.joinBot(
+        { id: where.roomId, orgId: where.orgId },
+        { id: bot.id, name: bot.name },
+      );
+      c.header('Cache-Control', 'no-store');
+      return c.json({ ...join, roomId: where.roomId, roomName: name }, 200);
+    } catch (err) {
+      if (err instanceof RoomBusyError) {
+        return tooMany(c, 5_000, { error: 'This room is busy, try again', code: 'rate_limited' });
+      }
+      if (err instanceof LiveKitError) {
+        log.warn({ err, roomId: where.roomId }, 'bot join refused: LiveKit does not answer');
+        return c.json({ error: 'The voice server does not answer', code: 'chat_rooms_unreachable' }, 502);
+      }
+      throw err;
+    }
+  });
+
+  api.route(byId['botApi.voice'], async (c) => {
+    const bot = await authBot(c);
+    if (bot instanceof Response) return bot;
+    const place = deps.rooms?.enabled ? deps.rooms.botPlace(bot.id) : null;
+    if (!deps.rooms || !place) return c.json({ roomId: null, roomName: null, people: [] }, 200);
+    return c.json(
+      {
+        roomId: place.roomId,
+        roomName: await roomName(place.orgId, place.roomId),
+        people: deps.rooms.peopleIn(place.roomId),
+      },
+      200,
+    );
+  });
+
+  api.route(byId['botApi.setVoiceStatus'], async (c, { body }) => {
+    const bot = await authBot(c);
+    if (bot instanceof Response) return bot;
+    const slow = limited(c, `bot-edits:${bot.id}`, BOT_EDIT_LIMIT);
+    if (slow) return slow;
+    deps.rooms?.setBotStatus(bot.id, body.status);
+    return c.json({ ok: true as const }, 200);
+  });
+}

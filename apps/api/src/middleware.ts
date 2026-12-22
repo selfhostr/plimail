@@ -21,10 +21,17 @@ export function requestIsSecure(c: Context, trustProxy: boolean): boolean {
   return new URL(c.req.url).protocol === 'https:';
 }
 
+/**
+ * The bots' own API (specs/api/chat-bots.md): a program with a bearer token, no browser. It reads no cookie and no
+ * session, needs no X-Requested-With, and answers no CORS (a web page may not call it).
+ */
+export const BOT_API = /^\/api\/bot(?:\/|$)/;
+
 export function corsMiddleware(origin: string): MiddlewareHandler<AppEnv> {
   const handler = cors({ origin, credentials: true });
-  // Not for /carddav, whose own OPTIONS answer tells contact apps what it serves.
-  return (c, next) => (/^\/carddav(?:\/|$)/.test(c.req.path) ? next() : handler(c, next));
+  // Not for /carddav, whose own OPTIONS answer tells contact apps what it serves. Not for /api/bot: no CORS.
+  return (c, next) =>
+    /^\/carddav(?:\/|$)/.test(c.req.path) || BOT_API.test(c.req.path) ? next() : handler(c, next);
 }
 
 /** The WebSocket origin of APP_URL (`wss://host` or `ws://host`), or null without a usable APP_URL. */
@@ -262,6 +269,8 @@ export const CHAT_WEBHOOK_INGRESS = /^\/api\/chat\/hooks\/[^/]+$/;
 export function csrfGuard(refusals: RefusalLog): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     if (CSRF_SAFE.has(c.req.method) || c.req.header('x-requested-with')) return next();
+    // The bots' API reads no cookie: only its bearer token (a browser never attaches one on its own) opens it.
+    if (BOT_API.test(c.req.path)) return next();
     const session = c.get('session');
     if (session.deviceId || session.apiToken || DEVICE_LOGIN.test(c.req.path)) return next();
     if (CHAT_WEBHOOK_INGRESS.test(c.req.path) && c.req.method === 'POST') return next();

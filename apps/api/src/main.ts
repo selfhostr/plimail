@@ -46,6 +46,7 @@ import { sealPublicLinkTokens } from './calendar/shares.ts';
 import { SubscriptionRefresher, subscriptionDeps } from './calendar/subscriptions.ts';
 import { createCalendarServices } from './calendar/wire.ts';
 import { systemCategoryListDeps } from './categories/sources.ts';
+import { createBotPolls } from './chat/bots.ts';
 import { presenceTracker } from './chat/presence.ts';
 import { createChatPusher } from './chat/push.ts';
 import { activeSessionIds } from './chat/roomSessions.ts';
@@ -353,6 +354,8 @@ const rooms = createRooms({
   ),
 });
 rooms.start();
+// The bots' long polls (specs/api/chat-bots.md#botapimessages): ended at shutdown, or the server would wait for them.
+const botPolls = createBotPolls();
 const sendStore = composeSendStore(accountsOf(mailAccounts.store), new PgSendStore(db));
 // One SMTP connector for every session opened with a user's account: sends and calendar invitations.
 const smtp = smtpConnector(sendStore, config.encryptionKey, process.env, log, { tokens });
@@ -416,6 +419,7 @@ const deps: AppDeps = {
   config: api,
   chatPush,
   rooms,
+  botPolls,
   calendar: createCalendarServices({ accounts: mailAccounts, engine, log, smtp }),
   log,
   auth,
@@ -612,6 +616,7 @@ shutdown = createShutdown({
     void reminderPusher.stop();
     void chatPresence.stop();
     void rooms.stop();
+    botPolls.stop();
     uploadPurge.stop();
     calendar.sync.stop();
     void calendarFeeds.stop();

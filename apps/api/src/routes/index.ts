@@ -15,6 +15,7 @@ import { registerAuthDeviceRoutes } from './authDevices.ts';
 import { registerAuthQrRoutes } from './authQr.ts';
 import { registerAuthSessionRoutes } from './authSessions.ts';
 import { registerAutoreplyRoutes } from './autoreply.ts';
+import { registerBotApiRoutes } from './botApi.ts';
 import { registerCalendarRoutes } from './calendar.ts';
 import { registerCalendarIcsRoutes } from './calendarIcs.ts';
 import { registerCalendarRecurrenceRoutes } from './calendarRecurrence.ts';
@@ -23,6 +24,7 @@ import { registerCalendarSubscriptionRoutes } from './calendarSubscriptions.ts';
 import { CategoryTasks, categoryRoutes } from './categories.ts';
 import { registerChatRoutes } from './chat.ts';
 import { registerChatAdminRoutes } from './chatAdmin.ts';
+import { registerChatBotRoutes } from './chatBots.ts';
 import { registerChatPresenceRoutes } from './chatPresence.ts';
 import { registerChatProfileRoutes } from './chatProfile.ts';
 import { registerChatRoomRoutes } from './chatRooms.ts';
@@ -80,6 +82,8 @@ export const routeModules: RouteModule[] = [
   registerChatProfileRoutes,
   registerChatPresenceRoutes,
   registerChatRoomRoutes,
+  registerChatBotRoutes,
+  registerBotApiRoutes,
   registerContactGroupRoutes,
   registerContactsRoutes,
   registerDavDiscoveryRoutes,

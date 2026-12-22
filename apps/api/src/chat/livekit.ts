@@ -83,10 +83,28 @@ export function parseLivekitRoomName(name: string): { orgId: string; roomId: str
 /** The token a browser connects with: one LiveKit room, this identity, no admin grant, no camera. */
 export function joinToken(
   cfg: LiveKitConfig,
-  who: { identity: string; name: string; sessionRef?: string },
+  who: { identity: string; name: string; sessionRef?: string; bot?: boolean },
   room: string,
   nowSeconds: number,
 ): string {
+  // A bot only plays its sound: it publishes the microphone and may NOT subscribe (it hears nobody, sees no screen).
+  const video = who.bot
+    ? {
+        roomJoin: true,
+        room,
+        canSubscribe: false,
+        canPublish: true,
+        canPublishData: false,
+        canPublishSources: ['microphone'],
+      }
+    : {
+        roomJoin: true,
+        room,
+        canSubscribe: true,
+        canPublish: true,
+        canPublishData: false,
+        canPublishSources: [...PUBLISH_SOURCES],
+      };
   return signJwt(cfg.apiSecret, {
     iss: cfg.apiKey,
     sub: who.identity,
@@ -96,14 +114,7 @@ export function joinToken(
     exp: nowSeconds + JOIN_TOKEN_SECONDS,
     // Readable by the other participants: only an opaque keyed hash of the session (`sessionRef`), never its id.
     ...(who.sessionRef ? { attributes: { [SESSION_ATTRIBUTE]: who.sessionRef } } : {}),
-    video: {
-      roomJoin: true,
-      room,
-      canSubscribe: true,
-      canPublish: true,
-      canPublishData: false,
-      canPublishSources: [...PUBLISH_SOURCES],
-    },
+    video,
   });
 }
 

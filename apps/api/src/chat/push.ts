@@ -39,6 +39,8 @@ export type ChatPushMessage = {
   authorName: string;
   excerpt: string;
   mentions: readonly string[];
+  /** The bot channel: silent for everyone it does not mention (specs/api/chat-bots.md#the-bot-channel). */
+  quiet?: boolean;
 };
 
 export type ChatPushDeps = {
@@ -67,6 +69,7 @@ export type ChatPushOutcome =
   | 'foreground'
   | 'dnd'
   | 'quiet'
+  | 'silent'
   | 'coalesced'
   | 'none';
 
@@ -127,6 +130,8 @@ export function createChatPusher(deps: ChatPushDeps): ChatPusher {
   async function decide(message: ChatPushMessage, userId: string): Promise<Decision> {
     if (message.authorId && userId.toLowerCase() === message.authorId.toLowerCase())
       return { outcome: 'author' };
+    // Before anything else: a quiet conversation pushes nobody it does not mention, whatever their rules say.
+    if (message.quiet && !message.mentions.includes(userId)) return { outcome: 'silent' };
     const seen = deps.attention(userId, message.conversationId);
     if (seen) return { outcome: seen };
     if (deps.isDoNotDisturb && (await deps.isDoNotDisturb(userId))) return { outcome: 'dnd' };

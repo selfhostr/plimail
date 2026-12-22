@@ -400,6 +400,7 @@ export async function runInlineImagesBackfill(
             done_at: finished ?? new Date().toISOString(),
             trying: null,
             skipped: [...skipped],
+            attempts,
             retry: [...retry],
             converted: ((marker?.converted as number | undefined) ?? 0) + stats.converted,
           });

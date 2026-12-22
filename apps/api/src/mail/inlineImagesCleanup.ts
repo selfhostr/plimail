@@ -57,7 +57,9 @@ export async function removeUnusedInlineImages(
   try {
     if (!(await backfillDone(db))) return { ...result, state: 'skipped-backfill' };
     await db.connection().execute(async (conn) => {
-      const lock = await sql<{ ok: boolean }>`SELECT pg_try_advisory_lock(${CLEANUP_LOCK_KEY}) AS ok`.execute(conn);
+      const lock = await sql<{ ok: boolean }>`SELECT pg_try_advisory_lock(${CLEANUP_LOCK_KEY}) AS ok`.execute(
+        conn,
+      );
       if (!lock.rows[0]?.ok) {
         result.state = 'skipped-busy';
         return;
@@ -76,7 +78,10 @@ export async function removeUnusedInlineImages(
               return;
             }
             // A failure here throws: nothing has been deleted yet and nothing will be.
-            const { rows: seen } = await sql<{ last: string | null; hashes: string[] }>`
+            const scanned: { rows: { last: string | null; hashes: string[] }[] } = await sql<{
+              last: string | null;
+              hashes: string[];
+            }>`
               WITH b AS (
                 SELECT id, body_html FROM messages
                  WHERE ${cursor === null ? sql`true` : sql`id > ${cursor}::uuid`} AND body_html IS NOT NULL
@@ -84,7 +89,7 @@ export async function removeUnusedInlineImages(
               SELECT (SELECT id::text FROM b ORDER BY id DESC LIMIT 1) AS last,
                      array(SELECT DISTINCT m[1] FROM b,
                              regexp_matches(b.body_html, ${REFERENCE_RE}, 'g') AS m) AS hashes`.execute(conn);
-            const row = seen[0];
+            const row = scanned.rows[0];
             if (!row || row.last === null) break;
             for (const h of row.hashes) unseen.delete(h);
             cursor = row.last;
@@ -105,7 +110,9 @@ export async function removeUnusedInlineImages(
           }
           const chunk = todo.slice(i, i + DELETE_CHUNK);
           result.deleted += await conn.transaction().execute(async (trx) => {
-            await sql`SELECT set_config('statement_timeout', ${String(DELETE_TIMEOUT_MS)}, true)`.execute(trx);
+            await sql`SELECT set_config('statement_timeout', ${String(DELETE_TIMEOUT_MS)}, true)`.execute(
+              trx,
+            );
             const res = await sql`
               DELETE FROM mail_inline_images i
                WHERE i.hash IN (SELECT decode(h, 'hex') FROM unnest(${chunk}::text[]) AS h)

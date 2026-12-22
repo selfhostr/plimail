@@ -33,11 +33,16 @@ describe.skipIf(!testDatabaseUrl())('inline images cleanup (postgres)', () => {
     const { html, images } = extractInlineImages(bodyWith(seed));
     await saveInlineImages(t.db, images);
     const hash = (images[0] as { hash: string }).hash;
-    await t.pool.query("UPDATE mail_inline_images SET used_at = now() - $1::interval WHERE hash = decode($2, 'hex')", [age, hash]);
+    await t.pool.query(
+      "UPDATE mail_inline_images SET used_at = now() - $1::interval WHERE hash = decode($2, 'hex')",
+      [age, hash],
+    );
     return { hash, html };
   }
   const left = async () =>
-    (await t.pool.query("SELECT encode(hash, 'hex') AS h FROM mail_inline_images ORDER BY h")).rows.map((r) => r.h as string);
+    (await t.pool.query("SELECT encode(hash, 'hex') AS h FROM mail_inline_images ORDER BY h")).rows.map(
+      (r) => r.h as string,
+    );
   const run = (opts = {}) => removeUnusedInlineImages(t.db, silentLog(), { ...FAST, ...opts });
 
   it('deletes the old image no body names and keeps the others', async () => {
@@ -56,7 +61,10 @@ describe.skipIf(!testDatabaseUrl())('inline images cleanup (postgres)', () => {
     await t.pool.query('DELETE FROM system_settings WHERE key = $1', [BACKFILL_KEY]);
     expect((await run()).state).toBe('skipped-backfill');
     expect(await left()).toEqual([orphan.hash]);
-    await t.pool.query(`INSERT INTO system_settings (key, value) VALUES ($1, '{"cursor":"x","done_at":null}')`, [BACKFILL_KEY]);
+    await t.pool.query(
+      `INSERT INTO system_settings (key, value) VALUES ($1, '{"cursor":"x","done_at":null}')`,
+      [BACKFILL_KEY],
+    );
     expect((await run()).state).toBe('skipped-backfill');
     expect(await left()).toEqual([orphan.hash]);
   });
@@ -132,7 +140,9 @@ describe.skipIf(!testDatabaseUrl())('inline images cleanup (postgres)', () => {
       const res = await run({
         beforeDelete: async () => {
           await writer.query('BEGIN');
-          await writer.query("UPDATE mail_inline_images SET used_at = now() WHERE hash = decode($1, 'hex')", [img.hash]);
+          await writer.query("UPDATE mail_inline_images SET used_at = now() WHERE hash = decode($1, 'hex')", [
+            img.hash,
+          ]);
           setTimeout(() => void writer.query('COMMIT'), 400);
         },
       });

@@ -10,7 +10,15 @@ import {
   startInlineImagesBackfill,
 } from '../src/mail/inlineImagesBackfill.ts';
 import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
-import { addMessage, bodyOf, bodyWith, dataUri, imageBytes, seedAccount, silentLog } from './inlineImages.fixtures.ts';
+import {
+  addMessage,
+  bodyOf,
+  bodyWith,
+  dataUri,
+  imageBytes,
+  seedAccount,
+  silentLog,
+} from './inlineImages.fixtures.ts';
 
 const FAST = { pauseMs: 0, pausePerMbMs: 0 };
 
@@ -28,7 +36,8 @@ describe.skipIf(!testDatabaseUrl())('inline images backfill (postgres)', () => {
   });
 
   const changes = async () =>
-    (await t.pool.query('SELECT count(*)::int AS n, coalesce(max(seq), 0)::text AS seq FROM sync_changes')).rows[0];
+    (await t.pool.query('SELECT count(*)::int AS n, coalesce(max(seq), 0)::text AS seq FROM sync_changes'))
+      .rows[0];
 
   it('converts a body, keeps every other column, and tells no client', async () => {
     const original = bodyWith(1, 2);
@@ -114,14 +123,18 @@ describe.skipIf(!testDatabaseUrl())('inline images backfill (postgres)', () => {
     expect(first.state).toBe('stopped');
     expect(first.converted).toBe(2);
     expect(await backfillDone(t.db)).toBe(false);
-    const marker = JSON.parse((await t.pool.query('SELECT value FROM system_settings WHERE key=$1', [BACKFILL_KEY])).rows[0].value);
+    const marker = JSON.parse(
+      (await t.pool.query('SELECT value FROM system_settings WHERE key=$1', [BACKFILL_KEY])).rows[0].value,
+    );
     expect(marker.cursor).not.toBeNull();
 
     const second = await runInlineImagesBackfill(t.db, silentLog(), FAST);
     expect(second).toMatchObject({ state: 'done', converted: 3 });
     for (const [id, html] of Object.entries(original)) {
       const stored = (await bodyOf(t, id)) as string;
-      expect(expandInlineImages(stored, await loadInlineImages(t.db, inlineHashesOf(stored))).html).toBe(html);
+      expect(expandInlineImages(stored, await loadInlineImages(t.db, inlineHashesOf(stored))).html).toBe(
+        html,
+      );
     }
 
     // Done: a body that still has images (stored by an older app) is left to the next restore/marker reset.
@@ -133,8 +146,12 @@ describe.skipIf(!testDatabaseUrl())('inline images backfill (postgres)', () => {
   it('goes on after a row that fails, and does not mark the walk finished', async () => {
     const ids = [] as string[];
     for (let i = 0; i < 3; i++) ids.push(await addMessage(t, bodyWith(30 + i), { uid: 500 + i }));
-    await t.pool.query(`CREATE OR REPLACE FUNCTION public.test_boom() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'boom'; END $$`);
-    await t.pool.query(`CREATE TRIGGER test_boom BEFORE UPDATE ON messages FOR EACH ROW WHEN (OLD.uid = 501) EXECUTE FUNCTION public.test_boom()`);
+    await t.pool.query(
+      `CREATE OR REPLACE FUNCTION public.test_boom() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'boom'; END $$`,
+    );
+    await t.pool.query(
+      `CREATE TRIGGER test_boom BEFORE UPDATE ON messages FOR EACH ROW WHEN (OLD.uid = 501) EXECUTE FUNCTION public.test_boom()`,
+    );
     const log = silentLog();
     try {
       const res = await runInlineImagesBackfill(t.db, log, FAST);
@@ -177,7 +194,8 @@ describe.skipIf(!testDatabaseUrl())('inline images backfill (postgres)', () => {
     const job = startInlineImagesBackfill(t.db, silentLog(), { delayMs: 60_000, ...FAST });
     await job.stop();
     expect((await job.done).state).toBe('stopped');
-    const idle = (await t.pool.query("SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory'")).rows[0].n;
+    const idle = (await t.pool.query("SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory'"))
+      .rows[0].n;
     expect(idle).toBe(0);
     const run = startInlineImagesBackfill(t.db, silentLog(), { delayMs: 0, ...FAST });
     expect((await run.done).state).toBe('done');

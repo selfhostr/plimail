@@ -33,7 +33,8 @@ describe.skipIf(!testDatabaseUrl())('inline-images-restore.sql (postgres)', () =
             }<b>x</b>`;
       originals.set(await addMessage(t, html), html);
     }
-    const nasty = bodyWith(3) + '\n' + bodyWith(3) + '\r\n<style>a{background:url(plimail-inline:abc)}</style>';
+    const nasty =
+      bodyWith(3) + '\n' + bodyWith(3) + '\r\n<style>a{background:url(plimail-inline:abc)}</style>';
     originals.set(await addMessage(t, nasty), nasty);
     // A reference a sender wrote, as the store keeps it (one `~` more): the restore takes it off, as the readers do.
     const escaped = `<p>plimail-inline:~${'a'.repeat(64)} plimail-inline:~~${'b'.repeat(64)}</p>`;

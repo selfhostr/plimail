@@ -145,12 +145,19 @@ async function convertRow(conn: Database, id: string, opts: BackfillOptions): Pr
     await saveInlineImages(trx, images);
     await opts.afterRead?.(id);
     const res = await sql`
-      UPDATE messages SET body_html = ${html} WHERE id = ${id}::uuid AND md5(body_html) = ${row.h}`.execute(trx);
+      UPDATE messages SET body_html = ${html} WHERE id = ${id}::uuid AND md5(body_html) = ${row.h}`.execute(
+      trx,
+    );
     if (Number(res.numAffectedRows ?? 0) !== 1) {
       // Nothing is kept of this row: the transaction ends here, the saved images with it.
       throw new ChangedMeanwhile();
     }
-    return { kind: 'converted', before: Buffer.byteLength(original), after: Buffer.byteLength(html), images: images.length };
+    return {
+      kind: 'converted',
+      before: Buffer.byteLength(original),
+      after: Buffer.byteLength(html),
+      images: images.length,
+    };
   });
 }
 
@@ -170,12 +177,14 @@ export async function runInlineImagesBackfill(
   const minBytes = opts.minBytes ?? MIN_INLINE_CHARS;
   const signal = opts.signal;
   const t0 = Date.now();
-  let state: BackfillResult['state'] = 'failed';
+  let state = 'failed' as BackfillResult['state'];
   try {
     const marker = await readBackfillMarker(db);
     if (marker?.done_at) return { ...stats, state: 'skipped-done' };
     await db.connection().execute(async (conn) => {
-      const lock = await sql<{ ok: boolean }>`SELECT pg_try_advisory_lock(${BACKFILL_LOCK_KEY}) AS ok`.execute(conn);
+      const lock = await sql<{
+        ok: boolean;
+      }>`SELECT pg_try_advisory_lock(${BACKFILL_LOCK_KEY}) AS ok`.execute(conn);
       if (!lock.rows[0]?.ok) {
         state = 'skipped-busy';
         return;
@@ -215,7 +224,10 @@ export async function runInlineImagesBackfill(
                 else if (outcome.kind === 'has-reference') stats.hasReference++;
                 else if (outcome.kind === 'unverified') {
                   stats.unverified++;
-                  log.warn({ id }, 'inline images: expanding the converted body does not give the original, left as it is');
+                  log.warn(
+                    { id },
+                    'inline images: expanding the converted body does not give the original, left as it is',
+                  );
                 }
                 streak = 0;
               } catch (err) {

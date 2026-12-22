@@ -11,7 +11,8 @@ import {
   detectInlinePgp,
   dropLocalImageRefs,
   expandInlineImages,
-  INLINE_MARKER,
+  fillInlineImages,
+  holdInlineImages,
   type InlineImage,
   InlineImagesTooLarge,
   inlineHashesOf,
@@ -599,21 +600,20 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
   let links = 0;
   const uris = new Map<string, { uri: string }>(row.inline_images ?? []);
   for (const [hash, { url }] of row.inline_urls ?? []) uris.set(hash, { uri: url });
-  const whole = (stored: string) => expandInlineImages(stored, uris, MISSING_IMAGE).html;
   // The passes run on the body without its images, put back at the end: they read a reference as they read a
-  // `data:` URI, and megabytes of base64 are not scanned a dozen times. One exception: CSS_IMPORT. Never both: a
-  // reference the sender wrote is text once it is freed, and a second time it would name an image after the passes.
+  // `data:` URI, and megabytes of base64 are not scanned a dozen times. One exception: CSS_IMPORT. Never both, and only
+  // the references stored as ours are filled in: the passes join pieces of the sender's text (`holdInlineImages`).
   // Not with URLs, which hold no `;` and which the passes would drop as local ones.
   const settled = withoutCidMarker(row.body_html);
-  const compact = isCompactBody(settled);
-  const late = compact && (!!row.inline_urls?.size || !CSS_IMPORT.test(settled));
-  const stored = late ? settled.slice(INLINE_MARKER.length) : compact ? whole(settled) : settled;
+  const late = isCompactBody(settled) && (!!row.inline_urls?.size || !CSS_IMPORT.test(settled));
+  const body = late ? holdInlineImages(settled) : null;
+  const stored = body ? body.html : settled && expandInlineImages(settled, uris, MISSING_IMAGE).html;
   if (stored) {
     // Local references go first (a body stored before the sanitizer dropped them), then remote images
     // are blocked or proxied, on the whole body: its dark-scheme CSS gets the same treatment. Links
     // lose their click-tracking parameters, which touches no image.
     const linkStats: { links?: number } = {};
-    const local = stripTrackingLinks(dropLocalImageRefs(stored, { storedImages: late }), linkStats);
+    const local = stripTrackingLinks(dropLocalImageRefs(stored, body?.held), linkStats);
     links = linkStats.links ?? 0;
     let shown: string;
     if (blocked) {
@@ -631,9 +631,9 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
     lightOnly = parts.lightOnly || (!darkCss && html !== null && paintsItsOwnColors(html));
     // What drives the "load images" button: a change to the HTML itself, as before.
     hasBlocked = blocked && html !== splitDarkScheme(local).html;
-    if (late) {
-      html = html && whole(INLINE_MARKER + html);
-      darkCss = darkCss && whole(INLINE_MARKER + darkCss);
+    if (body) {
+      html = html && fillInlineImages(html, body.held, uris, MISSING_IMAGE);
+      darkCss = darkCss && fillInlineImages(darkCss, body.held, uris, MISSING_IMAGE);
     }
   }
   const sender = row.sender_email && row.sender_email.toLowerCase() !== (row.from_email ?? '').toLowerCase();

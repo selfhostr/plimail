@@ -5,6 +5,8 @@ import {
   checkInlineSize,
   compactHtml,
   expandInlineImages,
+  fillInlineImages,
+  holdInlineImages,
   INLINE_MARKER,
   InlineImagesTooLarge,
   inlineHashesOf,
@@ -194,6 +196,44 @@ describe('inline images', () => {
         expect(clean, start).not.toContain(INLINE_MARKER);
         expect(clean.trimStart().startsWith('<!'), start).toBe(false);
       }
+  });
+
+  it('fills in, after the passes, only the references it held, where a URL can stand', () => {
+    const u = uri(randomBytes(5000));
+    const whole = `<p>plimail-inline:${'a'.repeat(64)}</p><img src="${u}" srcset="${u} 1x,${u} 2x"><i style="background:url(&quot;${u}&quot;),url( ${u} )"></i><i style='background:url(&#39;${u}&#39;)'></i>`;
+    const { html, images } = compactHtml(whole);
+    const known = new Map(images.map((i) => [i.hash, i]));
+    const hash = images[0]?.hash as string;
+    const body = holdInlineImages(html);
+    expect(body.html).not.toContain(INLINE_MARKER);
+    expect(fillInlineImages(body.html, body.held, known, MISSING_IMAGE)).toBe(whole);
+    expect(fillInlineImages(body.html, body.held, new Map(), MISSING_IMAGE)).toBe(
+      whole.replaceAll(u, MISSING_IMAGE),
+    );
+    // Another name each time, and the stored one is not it.
+    expect(holdInlineImages(html).held).not.toBe(body.held);
+    const written = `<style>a{b:url(plimail-inline:${hash}) url(${holdInlineImages(html).held}${hash})}</style>`;
+    expect(fillInlineImages(written, body.held, known, MISSING_IMAGE)).toBe(written);
+    // Text a deletion brought next to it.
+    const ref = body.held + hash;
+    for (const [before, after] of [
+      ['*', ')'],
+      ['/', '"'],
+      ['&quo;', '"'],
+      ['', '"'],
+      ['(', '*'],
+      ['"', '/'],
+      ['(', 'a'],
+    ])
+      expect(fillInlineImages(`x${before}${ref}${after}`, body.held, known, MISSING_IMAGE)).toBe(
+        `x${before}data:,${after}`,
+      );
+    const big = new Map([[hash, { uri: 'x'.repeat(MAX_INLINE_CHARS / 2) }]]);
+    expect(() => fillInlineImages(`"${ref}" "${ref}" "${ref}"`, body.held, big, '')).toThrow(
+      InlineImagesTooLarge,
+    );
+    // A body without the marker holds nothing of ours.
+    expect(holdInlineImages(written).html).toBe(written);
   });
 
   it('refuses to put back more than a body can have held', () => {

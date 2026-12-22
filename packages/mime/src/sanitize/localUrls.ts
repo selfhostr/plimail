@@ -8,9 +8,9 @@
 // - store time (sanitizeEmail): a relative or otherwise local reference is removed, and a
 //   protocol-relative one (`//host/x`) is written as https;
 // - serve time (dropLocalImageRefs), for bodies stored before: the same, except that a
-//   protocol-relative reference stays for blockRemoteImages or proxyRemoteImages, and so does, with `storedImages`,
-//   a reference to an image storage took out of the body (../store/inlineImages.ts), a data: URL once served. In any
-//   other body, and at store time, one was written by the sender and goes like any other scheme.
+//   protocol-relative reference stays for blockRemoteImages or proxyRemoteImages, and so does, with `held`, a
+//   reference to an image storage took out of the body (`holdInlineImages`, ../store/inlineImages.ts), the URL of that
+//   image once served. Any other `plimail-inline:` was written by the sender and goes like any other scheme.
 // The test is an allowlist on the URL as written, so any spelling it does not recognize (entities,
 // CSS escapes, control characters) fails closed. CSS whose text still loads such a URL once its
 // escapes are decoded and comments skipped is dropped whole.
@@ -18,11 +18,10 @@ import { mapSrcset } from './remoteImages.ts';
 import { type AttrEdit, editTag, type ScannedAttr, scanTags } from './tags.ts';
 import { decodeAttr, encodeAttr } from './text.ts';
 
-/** `serve-stored`: as `serve`, in a body whose images storage took out: its references stay. */
-export type LocalUrlPass = 'store' | 'serve' | 'serve-stored';
+/** `held`: as `serve`, in a body whose images storage took out: the references that start so stay. */
+export type LocalUrlPass = 'store' | 'serve' | { held: string };
 
 const KEPT = /^\s*(?:https?:\/\/|cid:|data:)/i;
-const STORED_IMAGE = /^\s*plimail-inline:[0-9a-f]{64}/;
 const PROTOCOL_RELATIVE = /^\s*\/\//;
 // The composer's own signature images (`mail.uploadSignatureImage`): a draft shows them by this
 // path until sending inlines them. Loading one sends nothing anywhere.
@@ -35,7 +34,7 @@ const SIGNATURE_IMAGE =
  */
 export function keptUrl(value: string, pass: LocalUrlPass): string | null {
   if (value.trim() === '' || KEPT.test(value) || SIGNATURE_IMAGE.test(value)) return value;
-  if (pass === 'serve-stored' && STORED_IMAGE.test(value)) return value;
+  if (typeof pass === 'object' && value.trimStart().startsWith(pass.held)) return value;
   if (PROTOCOL_RELATIVE.test(value)) return pass === 'store' ? `https:${value.trim()}` : value;
   return null;
 }
@@ -161,9 +160,9 @@ function styleEdit(attr: ScannedAttr, pass: LocalUrlPass): AttrEdit | null {
 }
 
 /** A stored body with every local image or CSS reference removed (see the top of this file). */
-export function dropLocalImageRefs(html: string, { storedImages = false } = {}): string {
+export function dropLocalImageRefs(html: string, held?: string): string {
   if (!html) return html;
-  const pass = storedImages ? 'serve-stored' : 'serve';
+  const pass: LocalUrlPass = held ? { held } : 'serve';
   return scanTags(html, {
     tag(tag) {
       const edits: AttrEdit[] = [];

@@ -289,13 +289,13 @@ function stub() {
   const emit = (e: EngineEvent) => {
     for (const l of listeners) l(e);
   };
-  const snap = (people: { id: string; muted?: boolean; local?: boolean }[]): Snapshot => ({
+  const snap = (people: { id: string; muted?: boolean; local?: boolean; speaking?: boolean }[]): Snapshot => ({
     people: people.map((p) => ({
       identity: p.id,
       name: p.id,
       local: p.local ?? false,
       muted: p.muted ?? false,
-      speaking: false,
+      speaking: p.speaking ?? false,
       sharing: false,
     })),
     shares: [],
@@ -485,6 +485,22 @@ describe('why a call was closed as "removed"', () => {
     await removed();
     await new Promise((r) => setTimeout(r, 20));
     expect(state().problem).toBe('removed');
+  });
+});
+
+describe('snapshots', () => {
+  it('keeps the objects of the people who did not change, so that one ring moves one tile', async () => {
+    const t = stub();
+    setEngineFactory(async () => t.engine);
+    await join(ATELIER, 'Atelier');
+    t.emit({ type: 'snapshot', snapshot: t.snap([{ id: 'me', local: true }, { id: 'a' }]) });
+    const before = state().people;
+    t.emit({ type: 'snapshot', snapshot: t.snap([{ id: 'me', local: true }, { id: 'a' }]) });
+    expect(state().people).toBe(before);
+    t.emit({ type: 'snapshot', snapshot: t.snap([{ id: 'me', local: true }, { id: 'a', speaking: true }]) });
+    expect(state().people).not.toBe(before);
+    expect(state().people[0]).toBe(before[0]);
+    expect(state().people[1]?.speaking).toBe(true);
   });
 });
 

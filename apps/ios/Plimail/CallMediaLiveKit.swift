@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import LiveKit
 import Observation
@@ -19,6 +20,7 @@ protocol CallScreenProviding: AnyObject {
 @MainActor @Observable
 final class CallScreenTracks {
     private(set) var revision = 0
+    nonisolated init() {}
     func changed() { revision += 1 }
 }
 
@@ -30,11 +32,25 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
     private var deafened = false
     private var watching: Set<String> = []
     private var disconnectRequested = false
+    /// What the call wants of the microphone, set first thing by `setMicrophone`: LiveKit publishes it again by itself after a
+    /// full reconnection, and the heartbeat closes it when the call does not want it open.
+    private var micWanted = false
+    private var keepingAudioAlive = false
     private var heartbeat: Task<Void, Never>?
     private var lastPeers: [CallPeer] = []
     private var lastShares: Set<String> = []
     private var lastScreens: Set<String> = []
     let tracks = CallScreenTracks()
+
+    /// Makes WebRTC's own audio session code register its observers (the audio device module is created on first use) and
+    /// keep out of the session, before the app activates it: WebRTC then sees the activation and the interruptions after the
+    /// app's own observers, not before, and no longer ends an interruption with `setActive(false)` on top of ours.
+    /// Returns whether the engine is running (it is not yet, before a call).
+    @MainActor @discardableResult
+    static func prepareAudioSession() -> Bool {
+        AudioManager.shared.audioSession.isAutomaticConfigurationEnabled = false
+        return AudioManager.shared.isEngineRunning
+    }
 
     override init() {
         // The app owns the audio session (CallAudioSession): category, mode, routes, interruptions. LiveKit must not
@@ -57,11 +73,32 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         try await livekit.connect(url: url, token: token)
         publishPeers()
         startHeartbeat()
+        await keepAudioAlive()
     }
 
     func setMicrophone(enabled: Bool) async throws {
+        lock.withLock { micWanted = enabled }
         try await livekit.localParticipant.setMicrophone(enabled: enabled)
-        publishPeers()
+        publishPeers(force: true)
+        if enabled { await keepAudioAlive() }
+    }
+
+    /// With the screen locked and nobody talking iOS may suspend an app that plays nothing. LiveKit's "recording always
+    /// prepared" mode keeps the audio engine and the microphone pipeline running (muted) for the whole call, which the
+    /// `audio` background mode allows. It needs the microphone permission (none asked here), and the iPhone shows its
+    /// microphone indicator for as long as the call lasts. It persists across rooms in the SDK: `disconnect` turns it off.
+    private func keepAudioAlive() async {
+        guard AVAudioApplication.shared.recordPermission == .granted else { return }
+        let already = lock.withLock { () -> Bool in
+            defer { keepingAudioAlive = true }
+            return keepingAudioAlive
+        }
+        if already { return }
+        do {
+            try await AudioManager.shared.setRecordingAlwaysPreparedMode(true)
+        } catch {
+            lock.withLock { keepingAudioAlive = false }
+        }
     }
 
     func setVolume(_ volume: Double, identity: String) {
@@ -76,7 +113,7 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
 
     func setWatching(identity: String, _ watching: Bool) {
         lock.withLock {
-            if watching { self.watching.insert(identity) } else { self.watching.remove(identity) }
+            if watching { _ = self.watching.insert(identity) } else { _ = self.watching.remove(identity) }
         }
         applyScreens()
     }
@@ -85,6 +122,11 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         lock.withLock { disconnectRequested = true }
         stopHeartbeat()
         await livekit.disconnect()
+        let kept = lock.withLock { () -> Bool in
+            defer { keepingAudioAlive = false }
+            return keepingAudioAlive
+        }
+        if kept { try? await AudioManager.shared.setRecordingAlwaysPreparedMode(false) }
         lock.withLock { continuation }?.yield(.disconnected(.requested))
         lock.withLock { continuation }?.finish()
         await MainActor.run { tracks.changed() }
@@ -106,7 +148,7 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
     }
 
     /// Tells the call who is in the room now (only when something changed).
-    private func publishPeers() {
+    private func publishPeers(force: Bool = false) {
         var list = [peer(livekit.localParticipant, isLocal: true)]
         for remote in livekit.remoteParticipants.values { list.append(peer(remote, isLocal: false)) }
         let shares = Set(list.filter(\.isSharingScreen).map(\.identity))
@@ -117,7 +159,9 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
             lastShares = shares
             return (changed, sharesChanged)
         }
-        if changed { emit(.peers(list)) }
+        // The heartbeat says it again even when nothing changed: the call may be holding an older picture (a manager's mute
+        // near the user's own change is lost otherwise).
+        if changed || force { emit(.peers(list)) }
         if sharesChanged { Task { @MainActor in self.tracks.changed() } }
     }
 
@@ -166,12 +210,19 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self, !Task.isCancelled else { return }
-                self.publishPeers()
+                self.closeUnwantedMicrophone()
+                self.publishPeers(force: true)
                 self.applyAudio()
                 self.applyScreens()
             }
         }
         lock.withLock { heartbeat = task }
+    }
+
+    /// A full reconnection publishes the microphone again: when the call has it closed, it is closed again.
+    private func closeUnwantedMicrophone() {
+        guard !lock.withLock({ micWanted }), livekit.localParticipant.isMicrophoneEnabled() else { return }
+        Task { try? await self.livekit.localParticipant.setMicrophone(enabled: false) }
     }
 
     private func stopHeartbeat() {
@@ -212,6 +263,12 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
     func room(_ room: Room, participantDidDisconnect participant: RemoteParticipant) { publishPeers() }
     func room(_ room: Room, didUpdateSpeakingParticipants participants: [Participant]) { publishPeers() }
     func room(_ room: Room, participant: Participant, didUpdateName name: String) { publishPeers() }
+    /// A track that starts playing gets the person's volume, the silence of deafening and the watched screens at once, not
+    /// at the next beat (up to a second of full volume otherwise).
+    func room(_ room: Room, participant: RemoteParticipant, didSubscribeTrack publication: RemoteTrackPublication) {
+        applyAudio()
+        applyScreens()
+    }
     func room(
         _ room: Room, participant: Participant, trackPublication: TrackPublication, didUpdateIsMuted isMuted: Bool
     ) {

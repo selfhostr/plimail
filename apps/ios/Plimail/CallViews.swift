@@ -6,7 +6,7 @@ import UIKit
 // the viewer of a shared screen. State and actions are in CallCenter; the words are those of the web client.
 
 /// The ring around someone who speaks: the web's online green.
-private let speakingGreen = PresenceDot.color(.online) ?? Color.info
+@MainActor private let speakingGreen = PresenceDot.color(.online) ?? Color.info
 
 // MARK: The call screen
 
@@ -166,6 +166,7 @@ struct CallScreen: View {
         .padding(.vertical, 8)
         .background(Color.warning.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
         .accessibilityElement(children: .contain)
+        .accessibilityLabel(text)
         .accessibilityIdentifier(id)
     }
 

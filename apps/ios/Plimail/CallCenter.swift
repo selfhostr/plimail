@@ -21,6 +21,8 @@ final class CallCenter {
 
     let audio = CallAudioSession()
 
+    /// The room the user just left: asking for it again at once is a new join, not the call that is closing.
+    private var leavingRoomId: String?
     private var chat: ChatStore?
     @ObservationIgnored private var client: PlimailClient?
     @ObservationIgnored private var media: (any CallMedia)?
@@ -48,7 +50,11 @@ final class CallCenter {
                 guard let client = await self?.client else { throw PlimailError.unauthorized(nil) }
                 return try await client.chatJoinRoom(id: id)
             },
-            askMicrophone: { await Self.microphonePermission() })
+            askMicrophone: { await Self.microphonePermission() },
+            readRooms: { [weak self] in
+                guard let client = await self?.client else { throw PlimailError.unauthorized(nil) }
+                return try await client.chatRooms()
+            })
         controller.onChange = { [weak self] in self?.sync() }
         audio.onInterruption = { [weak self] began, resume in
             guard let self else { return }
@@ -83,22 +89,32 @@ final class CallCenter {
     /// Enters `room` (leaving the one the user is in) and shows the call screen.
     func join(_ room: ChatRoom, chat: ChatStore, client: PlimailClient) {
         guard room.canJoin else { return }
-        if state.roomId == room.id, state.isActive {
+        if state.roomId == room.id, state.isActive, leavingRoomId != room.id {
             showsScreen = true
             return
         }
+        leavingRoomId = nil
         self.chat = chat
         self.client = client
         actionError = nil
         VoicePlayback.shared.stop()
         // Nothing of the call works without the audio session; if it cannot be taken the call still tries, and says so.
-        if !ProcessInfo.processInfo.arguments.contains("-callFakeMedia") { try? audio.activate() }
+        if !ProcessInfo.processInfo.arguments.contains("-callFakeMedia") {
+            // WebRTC's audio code registers first and is told to leave the session alone, then the app takes it.
+            LiveKitCallMedia.prepareAudioSession()
+            do {
+                try audio.activate()
+            } catch {
+                actionError = String(localized: "L'audio de l'iPhone n'est pas disponible : un appel ou une autre app l'utilise peut-être.")
+            }
+        }
         showsScreen = true
         Task { await controller.start(roomId: room.id, roomName: room.name) }
     }
 
     /// The user leaves.
     func leave() {
+        leavingRoomId = state.roomId
         showsViewer = false
         showsScreen = false
         Task { await controller.leave() }
@@ -186,7 +202,14 @@ final class CallCenter {
         state = next
         // The screen being watched stopped, or the call is over: the viewer closes.
         if next.watching == nil { showsViewer = false }
-        if !next.isActive, audio.isActive { audio.deactivate() }
+        if !next.isActive {
+            leavingRoomId = nil
+            if audio.isActive {
+                // A voice note still playing would be cut by the session going away: it stops first.
+                VoicePlayback.shared.stop()
+                audio.deactivate()
+            }
+        }
         switch next.phase {
         case .idle:
             showsViewer = false

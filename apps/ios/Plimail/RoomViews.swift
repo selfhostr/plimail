@@ -241,7 +241,8 @@ struct RoomEditorSheet: View {
                                 .multilineTextAlignment(.trailing)
                                 .plimailFont(15)
                                 .foregroundStyle(Color.ink)
-                                .frame(width: 70, minHeight: 44)
+                                .frame(width: 70)
+                                .frame(minHeight: 44)
                                 .accessibilityIdentifier("roomLimit")
                         }
                         Text(limit == nil ? "La limite doit être un nombre de 2 à 50." : "De 2 à 50. Vide : 50.")

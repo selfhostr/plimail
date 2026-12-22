@@ -778,7 +778,7 @@ describe('reading', () => {
     await user.keyboard('i');
     await waitFor(() =>
       expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toBe(
-        `/api/mail/messages/${recraft}/render?theme=dark&remoteImages=1`,
+        `/api/mail/messages/${recraft}/render?theme=dark&remoteImages=1&inlineImages=url`,
       ),
     );
     expect(

@@ -10,7 +10,7 @@ const fixture = (name) => JSON.parse(readFileSync(new URL(`fixtures/${name}.json
 // The state the UI tests change (accounts muted, invitations answered, keys imported, reminders set, device
 // tokens...) is built here, and built again by `GET /__mock/reset`: each UI test starts from the fixtures, with
 // dates moved to the day of the reset.
-let chat, pushDevices, user, accounts, folders, messages, bodies, pgp, ownKeys, keyring, contacts, sessions, calendar, tasks, draftUid, prefs;
+let chat, pushDevices, user, accounts, folders, messages, bodies, pgp, ownKeys, keyring, contacts, sessions, calendar, draftUid, prefs;
 const day = 24 * 3600 * 1000;
 // OpenPGP: the user's key (Bob's test key, passphrase "bob passphrase"), the keyring (Alice, verified) and the raw
 // source of the two OpenPGP messages, all from PGPCore/testdata (made by OpenPGP.js, as the web app writes them).
@@ -434,18 +434,6 @@ function load() {
   for (const i of calendar.invitations) {
     i.start = moveDate(i.start, i.allDay);
     i.end = moveDate(i.end, i.allDay);
-  }
-  // The tasks' due dates move with the clock as the events do.
-  tasks = fixture('tasks');
-  for (const list of Object.values(tasks.tasks)) {
-    for (const t of list) {
-      if (!t.due) continue;
-      const { value, dateOnly } = t.due;
-      t.due.value = dateOnly
-        ? new Date(Date.parse(`${value}T00:00:00Z`) + Math.round(shift / day) * day).toISOString().slice(0, 10)
-        : new Date(Date.parse(value.endsWith('Z') ? value : `${value}Z`) + shift).toISOString().slice(0, 19) +
-          (value.endsWith('Z') ? 'Z' : '');
-    }
   }
   draftUid = 100;
 }
@@ -1101,14 +1089,6 @@ const mockServer = createServer(async (req, res) => {
     if (index < 0) return send(res, 404, { error: 'This invitation is no longer open', code: 'gone' });
     calendar.invitations.splice(index, 1);
     return send(res, 200, { ok: true, invitesSent: 1 });
-  }
-  if (route === 'GET /api/tasks/lists') return send(res, 200, { lists: tasks.lists, errors: tasks.errors });
-  {
-    const m = /^GET \/api\/tasks\/lists\/([^/]+)\/tasks$/.exec(route);
-    if (m) {
-      const list = tasks.tasks[decodeURIComponent(m[1])];
-      return list ? send(res, 200, { tasks: list, invalid: 0 }) : send(res, 404, { error: 'Not found' });
-    }
   }
   if (/^POST \/api\/calendar\/events\/[^/]+\/reply$/.test(route))
     return send(res, 200, { ok: true, invitesSent: 1 });

@@ -83,34 +83,3 @@ private func freshDefaults() -> UserDefaults {
         #expect(await client.widgetSnapshot(previous: nil, hidesContent: false, now: now) == nil)
     }
 }
-
-@Suite struct TodoDates {
-    private let zurich: Calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Europe/Zurich")!
-        return calendar
-    }()
-
-    @Test func aDayIsItsLocalMidnight() {
-        let date = TodoItem.date("2026-12-04", dateOnly: true, tzid: nil, calendar: zurich)
-        #expect(date == Date(timeIntervalSince1970: 1_796_338_800))  // 2026-12-03T23:00:00Z
-    }
-
-    @Test func aTimeIsUTCWithZInItsZoneWithTzidElseLocal() {
-        #expect(TodoItem.date("2026-12-04T09:00:00Z", dateOnly: false, tzid: "Europe/Zurich", calendar: zurich)
-            == Date(timeIntervalSince1970: 1_796_374_800))
-        #expect(TodoItem.date("2026-12-04T09:00:00", dateOnly: false, tzid: "America/New_York", calendar: zurich)
-            == Date(timeIntervalSince1970: 1_796_392_800))
-        // A zone this phone does not know (a Windows name), or none: the phone's own.
-        #expect(TodoItem.date("2026-12-04T09:00:00", dateOnly: false, tzid: "W. Europe Standard Time", calendar: zurich)
-            == Date(timeIntervalSince1970: 1_796_371_200))
-        #expect(TodoItem.date("2026-12-04T09:00:00", dateOnly: false, tzid: nil, calendar: zurich)
-            == Date(timeIntervalSince1970: 1_796_371_200))
-    }
-
-    @Test func anythingElseIsNoDate() {
-        for value in ["", "2026-12", "2026-02-30", "2026-12-04T9:00", "2026-12-04T09:00:00+01:00", "demain"] {
-            #expect(TodoItem.date(value, dateOnly: false, tzid: nil, calendar: zurich) == nil, "\(value)")
-        }
-    }
-}

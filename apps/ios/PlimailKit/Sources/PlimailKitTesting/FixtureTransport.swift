@@ -372,9 +372,6 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
                 return try reply(404, ["error": "This invitation is no longer open", "code": "gone"])
             }
             return try reply(200, ["ok": true, "invitesSent": 1])
-        case "GET /api/tasks/lists":
-            let tasks = try Self.fixture("tasks") as? [String: Any] ?? [:]
-            return try reply(200, ["lists": tasks["lists"] ?? [], "errors": tasks["errors"] ?? []])
         case "GET /api/contacts":
             let all = try Self.fixture("contacts") as? [[String: Any]] ?? []
             let q = (query["q"] ?? "").lowercased()
@@ -465,12 +462,6 @@ public final class FixtureTransport: ClientTransport, @unchecked Sendable {
         if request.method == .get, parts.count == 4, parts[1] == "accounts", parts[3] == "folders" {
             let folders = try Self.fixture("folders") as? [String: Any] ?? [:]
             return try reply(200, folders[parts[2]] ?? [])
-        }
-        if request.method == .get, parts.count == 5, parts[1] == "tasks", parts[2] == "lists", parts[4] == "tasks" {
-            let lists = (try Self.fixture("tasks") as? [String: Any])?["tasks"] as? [String: Any] ?? [:]
-            let id = parts[3].removingPercentEncoding ?? parts[3]
-            guard let tasks = lists[id] else { return try reply(404, ["error": "Not found"]) }
-            return try reply(200, ["tasks": tasks, "invalid": 0])
         }
         if parts.count == 5, parts[1] == "calendar", parts[2] == "accounts", parts[4] == "sync" {
             return try reply(200, ["ok": true, "account": (try Self.calendar("accounts") as? [Any])?.first ?? [:]])

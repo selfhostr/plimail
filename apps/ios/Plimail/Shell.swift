@@ -31,7 +31,9 @@ final class ShellPage {
 /// What the signed-in shell (the bar of Courrier / Agenda / Messagerie) shares with the screens inside it.
 @MainActor @Observable
 final class ShellChrome {
-    private let pages: [MainView.Tab: ShellPage] = [.mail: ShellPage(), .agenda: ShellPage(), .chat: ShellPage()]
+    private let mail = ShellPage()
+    private let agenda = ShellPage()
+    private let chat = ShellPage()
     /// Courrier's badge: the unread messages of the inboxes.
     var unread = 0
     /// The profile sheet (photo, status, Réglages, Contacts), opened by the avatar at the left of each tab's title row.
@@ -40,7 +42,13 @@ final class ShellChrome {
     /// tab. One list, so the three always agree; nothing else is counted there, as nothing else waits for the user.
     var invitations: [PendingInvitation] = []
 
-    func page(_ tab: MainView.Tab) -> ShellPage { pages[tab] ?? ShellPage() }
+    func page(_ tab: MainView.Tab) -> ShellPage {
+        switch tab {
+        case .mail: mail
+        case .agenda: agenda
+        case .chat: chat
+        }
+    }
 }
 
 private struct ShellTabActiveKey: EnvironmentKey {

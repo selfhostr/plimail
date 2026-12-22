@@ -75,8 +75,6 @@ filter:
     - calendar_dueReminders
     - calendar_listInvitations
     - calendar_replyInvitation
-    - tasks_listLists
-    - tasks_listTasks
     - contacts_list
     - contacts_create
     - contacts_update

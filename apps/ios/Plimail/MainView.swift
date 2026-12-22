@@ -4,10 +4,10 @@ import SwiftUI
 import UIKit
 
 /// The signed-in app: Courrier, Agenda and Messagerie under the docked bar of the mockups (`ShellBar`), the composer
-/// that any screen can open, and the toast. The avatar at the left of every title row opens the profile sheet: Réglages and Contacts are there, Tâches in Réglages.
+/// that any screen can open, and the toast. The avatar at the left of every title row opens the profile sheet: Réglages and Contacts are there.
 struct MainView: View {
     enum Tab: String, Hashable {
-        case mail, agenda, chat, tasks, settings
+        case mail, agenda, chat
     }
 
     @State private var store: MailStore
@@ -52,7 +52,6 @@ struct MainView: View {
         .showsBarTrace()
         .environment(chrome)
         .tint(Color.ink)
-        .task(id: scenePhase) { await refreshTasksOn() }
         .task(id: store.revision) { await refreshBadges() }
         // The chat's unread count shows on its tab before the tab is opened.
         .task(id: scenePhase) {
@@ -127,18 +126,18 @@ struct MainView: View {
         }
         // A tapped notification opens its message in the mail tab (InboxView).
         .onChange(of: PushCenter.shared.opening, initial: true) { _, link in
-            if link != nil { select(.mail) }
+            if link != nil { tab = .mail }
         }
         // A tapped reminder opens its event in the agenda (AgendaView).
         .onChange(of: ReminderCenter.shared.opening, initial: true) { _, link in
-            if link != nil { select(.agenda) }
+            if link != nil { tab = .agenda }
         }
         // A tapped chat notification opens its conversation in the Messagerie tab (ChatView).
         .onChange(of: ChatLinkCenter.shared.opening, initial: true) { _, id in
             guard id != nil else { return }
             // The conversation opens in the same moment: without this the bar would flash before it.
             chrome.page(.chat).cover(true)
-            select(.chat)
+            tab = .chat
         }
         // The reminders of the coming days, scheduled on the phone whenever the app comes back.
         .task(id: scenePhase) {
@@ -148,7 +147,7 @@ struct MainView: View {
         // A tapped widget opens its tab.
         .onChange(of: WidgetRoute.shared.tab, initial: true) { _, requested in
             guard let requested else { return }
-            select(requested)
+            tab = requested
             WidgetRoute.shared.tab = nil
         }
         // Once the list has drawn: the first message opened then does not wait for WebKit to start.
@@ -171,11 +170,6 @@ struct MainView: View {
         }
     }
 
-    /// Réglages and Tâches are no longer tabs: a request for them (a widget) shows the mail.
-    private func select(_ requested: Tab) {
-        tab = [.mail, .agenda, .chat].contains(requested) ? requested : .mail
-    }
-
     private func deliverMailto() {
         let route = MailtoRoute.shared
         guard let draft = route.pending, !model.locked, store.compose == nil else { return }
@@ -192,10 +186,9 @@ struct MainView: View {
         }
     }
 
-    /// The tab the app was left on; Réglages and Tâches are no longer tabs.
+    /// The tab the app was left on; the mail when an older build kept one that is gone (Réglages, Tâches).
     private static func startTab() -> Tab {
-        let tab = Tab(rawValue: UserDefaults.standard.string(forKey: "startTab") ?? "") ?? Tab.mail
-        return [.mail, .agenda, .chat].contains(tab) ? tab : .mail
+        Tab(rawValue: UserDefaults.standard.string(forKey: "startTab") ?? "") ?? .mail
     }
 
     /// The badges of the bar: the unread messages of the inboxes, the invitations waiting for an answer.
@@ -220,12 +213,6 @@ struct MainView: View {
         if let invitations = try? await store.client.pendingInvitations() {
             chrome.invitations = invitations
         }
-    }
-
-    /// Whether the user turned tasks on (Réglages shows the row): asked again whenever the app comes back to the front.
-    private func refreshTasksOn() async {
-        guard scenePhase == .active, store.sample == nil, let enabled = try? await store.client.tasksEnabled() else { return }
-        UserDefaults.standard.set(enabled, forKey: "tasksEnabled")
     }
 
     private struct ToastFeel: Equatable {

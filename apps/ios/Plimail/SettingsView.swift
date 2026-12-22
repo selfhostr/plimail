@@ -9,7 +9,6 @@ struct SettingsView: View {
     @Environment(MailStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @AppStorage(Appearance.key) private var appearance = Appearance.system
-    @AppStorage("tasksEnabled") private var tasksOn = false
     @State private var sessions: [DeviceSession]?
     @State private var sessionsFailed = false
     @State private var details: [AccountDetails] = []
@@ -52,12 +51,6 @@ struct SettingsView: View {
                     }
                     .accessibilityIdentifier("autoReplyRow")
                     groupingRow
-                    if tasksOn {
-                        NavigationLink { TasksView(store: store) } label: {
-                            SettingsRow(symbol: "checklist", title: String(localized: "Tâches"), value: nil)
-                        }
-                        .accessibilityIdentifier("tasksRow")
-                    }
                 }
                 group(String(localized: "Agenda")) {
                     NavigationLink { WorkingHoursView() } label: {

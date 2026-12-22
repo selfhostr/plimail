@@ -28,7 +28,7 @@ Ces écrans font foi pour les deux applications natives. iOS (SwiftUI) et Androi
 | ChatSansOrganisation.dc.html | Messagerie d'un utilisateur qui n'est dans aucune organisation |
 | Settings.dc.html | Réglages (ouverts depuis Profil, plus d'onglet) : utilisateur (bascule), comptes, signatures, notifications, apparence, « Garder les conversations ensemble » (activé par défaut), heures de travail de l'agenda, verrouillage, appareils, PGP |
 
-**Photo de profil :** la photo du chat n'apparaît que dans l'onglet Messagerie (en-tête, liste, conversations, membres, groupe). Courrier, Agenda, Tâches, Assistant, Réglages et Contacts gardent l'initiale.
+**Photo de profil :** la photo du chat n'apparaît que dans l'onglet Messagerie (en-tête, liste, conversations, membres, groupe). Courrier, Agenda, Assistant, Réglages et Contacts gardent l'initiale.
 
 **Gestes communs :**
 - balayer un mail vers la droite : lu ou non lu ;

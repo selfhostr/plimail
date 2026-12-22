@@ -134,10 +134,6 @@ describe.skipIf(!testDatabaseUrl())('inline images backfill (postgres)', () => {
     expect(await keepBodySettled(t.db, id2, { ...guard, uid: 901 })).toBeNull();
     expect(await bodyOf(t, id2)).not.toContain('data:image');
   });
-    expect(res2).toMatchObject({ converted: 1, changed: 0 });
-    expect(await theirs2).toBeNull();
-    expect(await bodyOf(t, id2)).not.toContain('data:image');
-  });
 
   it('never overwrites a body stored between the read and the update', async () => {
     const id = await addMessage(t, bodyWith(1));

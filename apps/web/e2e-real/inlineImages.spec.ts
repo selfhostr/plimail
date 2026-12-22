@@ -90,18 +90,6 @@ test('images are shown once over several mails, the frame does not jump, no cons
     await new Promise((r) => setTimeout(r, 400));
     await route.continue();
   });
-  await page.addInitScript(() => {
-    const w = window as unknown as { __h: number[] };
-    w.__h = [];
-    new MutationObserver(() => {
-      for (const f of document.querySelectorAll('iframe')) {
-        const el = f as HTMLIFrameElement & { __o?: ResizeObserver };
-        if (el.__o) continue;
-        el.__o = new ResizeObserver(() => w.__h.push(el.getBoundingClientRect().height));
-        el.__o.observe(el);
-      }
-    }).observe(document, { childList: true, subtree: true });
-  });
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Network.enable');
   const asked = new Map<string, string>();
@@ -112,6 +100,22 @@ test('images are shown once over several mails, the frame does not jump, no cons
   cdp.on('Network.requestServedFromCache', (e) => fromCache.add(e.requestId));
 
   await page.goto(`/mail/${mailbox.accountId}/INBOX`);
+  // The top document samples the frame's height at every animation frame (a script cannot run in the frame).
+  await page.evaluate(() => {
+    const w = window as unknown as { __h: number[] };
+    w.__h = [];
+    let last = -1;
+    const tick = () => {
+      const f = document.querySelector('iframe');
+      const h = f ? Math.round(f.getBoundingClientRect().height) : -1;
+      if (h !== last) {
+        last = h;
+        w.__h.push(h);
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
   for (const m of mails) {
     await row(page, m.subject).getByRole('link').click();
     await expect(page.getByRole('region', { name: 'Lecture' }).getByRole('heading', { name: m.subject })).toBeVisible();
@@ -122,10 +126,21 @@ test('images are shown once over several mails, the frame does not jump, no cons
   }
   const heights = await page.evaluate(() => (window as unknown as { __h: number[] }).__h);
   // After the first measure, the frame moves by no more than a pixel while the pictures arrive.
-  const shown = heights.filter((h) => h > 60);
-  expect(shown.length).toBeGreaterThan(0);
-  const [first, last] = [shown[0] as number, shown[shown.length - 1] as number];
-  expect(Math.abs(first - last), `heights ${heights.join(',')}`).toBeLessThanOrEqual(1);
+  // Between two mails the frame goes to nothing and back; within one, once measured, it never changes height.
+  const runs: number[][] = [];
+  let run: number[] = [];
+  for (const h of heights) {
+    if (h <= 0) {
+      if (run.length) runs.push(run);
+      run = [];
+    } else run.push(h);
+  }
+  if (run.length) runs.push(run);
+  expect(runs.length, `heights ${heights.join(',')}`).toBeGreaterThan(0);
+  for (const r of runs) {
+    const settled = r.slice(1);
+    expect(new Set(settled).size, `heights ${r.join(',')}`).toBeLessThanOrEqual(1);
+  }
 
   const toNetwork = [...asked].filter(([id]) => !fromCache.has(id)).map(([, url]) => url);
   const counts = new Map<string, number>();
@@ -187,8 +202,13 @@ test('offline, with the real service worker: saved pages show their pictures, an
     [oldId, LOGO] as const,
   );
 
+  const seen: string[] = [];
+  page.on('console', (m) => seen.push(`${m.type()}: ${m.text()}`));
+  page.on('pageerror', (e) => seen.push(`pageerror: ${e.message}`));
   await context.setOffline(true);
   await page.reload();
+  await page.waitForTimeout(3000);
+  console.log('OFFLINE', JSON.stringify({ seen, text: (await page.locator('body').innerText().catch(() => '')).slice(0, 300), caches: await page.evaluate(() => caches.keys()).catch(() => []) }));
   await expect(row(page, mails[1]!.subject)).toBeVisible();
   await row(page, mails[1]!.subject).getByRole('link').click();
   const frame = await frameImagesLoaded(page);
@@ -327,7 +347,7 @@ test('a copy in the reading frame, pasted or dropped in a message, leaves with i
     .toBe(true);
   const raw = await received('Collé');
   expect(raw).not.toMatch(INLINE);
-  expect(carriesPicture(raw), 'the picture is in the message').toBe(true);
+  expect(carriesPicture(raw), `the picture is in the message: ${raw.replace(/[A-Za-z0-9+/=]{200,}/g, '<b64>').slice(0, 2500)}`).toBe(true);
 
   // Drag and drop of the picture from the reading frame into the body.
   const pane2 = await compose('Glissé');
@@ -368,10 +388,14 @@ test('reply, forward, a draft saved again and print: pictures present, never an 
     await c.getByRole('button', { name: /^Envoyer/ }).click();
     await expect(c).toBeHidden({ timeout: 30_000 });
   };
-  await sendFrom(() => pane.getByRole('button', { name: 'Répondre', exact: true }).click(), 'Réponse');
+  const choose = (item: string) => async () => {
+    await pane.getByRole('button', { name: 'Répondre', exact: true }).click();
+    await page.getByRole('menuitem', { name: item, exact: true }).click();
+  };
+  await sendFrom(choose('Répondre'), 'Réponse');
   const reply = await received('Re: Original');
   expect(reply).not.toMatch(INLINE);
-  await sendFrom(() => pane.getByRole('button', { name: 'Transférer', exact: true }).click(), 'Transfert', 'fw@example.test');
+  await sendFrom(choose('Transférer'), 'Transfert', 'fw@example.test');
   const fwd = await received('Fwd: Original');
   expect(fwd).not.toMatch(INLINE);
   expect(carriesPicture(fwd), 'the forwarded picture is present').toBe(true);
@@ -394,7 +418,7 @@ test('reply, forward, a draft saved again and print: pictures present, never an 
       const lock = await cl.getMailboxLock('Drafts');
       try {
         const out: string[] = [];
-        for await (const m of cl.fetch('1:*', { source: true })) out.push(m.source.toString('latin1'));
+        for await (const m of cl.fetch('1:*', { source: true })) out.push((m.source ?? Buffer.alloc(0)).toString('latin1'));
         return out;
       } finally {
         lock.release();

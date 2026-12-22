@@ -1,7 +1,7 @@
 // A body is served the same whether its images are in the stored HTML (rows from before migration 0086) or kept
 // apart as references: every pass of `serveBody` runs on both forms and the answers are compared.
 import { createHash } from 'node:crypto';
-import { extractInlineImages, sanitizeEmail } from '@plimail/mime';
+import { blockRemoteImages, compactHtml, extractInlineImages, sanitizeEmail } from '@plimail/mime';
 import { describe, expect, it } from 'vitest';
 import { type BodyRow, serveBody } from './body.ts';
 import { imageRefsOf } from './imageProxy.ts';
@@ -119,6 +119,63 @@ describe('serveBody on a body without its images', () => {
     expect(compact).not.toContain('base64');
     const served = serveBody(row(html), prefs, { remoteImages: false, original: false, sign });
     expect(served.darkCss).toBe(`.a{background:url(${A})}`);
+  });
+
+  describe('with references its sender wrote', () => {
+    // An image whose base64 ends in `/`: before a `*`, it opens or closes a CSS comment.
+    const SLASH = `${A.slice(0, -1)}/`;
+    const [known] = extractInlineImages(`<img src="${SLASH}">`).images;
+    const H = known?.hash ?? '';
+    const tracker = 'https://tracker.example/open/abc.gif';
+    const css = `--a:plimail-inline:${H}*"*/;}.b{background:\\75rl(${tracker})}/*"`;
+    const WRITTEN = [
+      `<p>plimail-inline:${H}</p>`,
+      `<p title="plimail-inline:${H}">plimail-inline:~${H} </p>`,
+      `<style>.z{${css}}</style><div class="b">hello</div>`,
+      `<style>.z{content:"plimail-inline:${H}"}/* plimail-inline:${H} */</style>`,
+      `<div style="--a:plimail-inline:${H}*&quot;*/;background:\\75rl(${tracker});/*&quot;">x</div>`,
+      `<div style="--a:plimail-inline:${H} ;background:url(${tracker})">x</div>`,
+      `<style>@media (prefers-color-scheme: dark){.z{${css}}}</style>`,
+    ];
+    const IMPORTS = [
+      '<p>@import</p>',
+      '<style>/* @import */ .q{color:red}</style>',
+      '<p>me@\\69mport</p>',
+      `<style>@import "${tracker}";.q{color:red}</style>`,
+    ];
+
+    /** The answer for the body as written, and what it must be: the text back, no image in its place. */
+    function served(html: string, remoteImages: boolean) {
+      const { html: stored, images } = compactHtml(html);
+      const opts = { remoteImages, original: false, sign };
+      const answer = serveBody(row(stored, new Map(images.map((i) => [i.hash, i]))), prefs, opts);
+      // The same body with a word that means nothing where the sender wrote our scheme.
+      const word = (s: string) => s.replaceAll(/plimail-inline:(?=~*[0-9a-f]{64})/g, 'plimail-nothing:');
+      const plain = serveBody(row(word(html)), prefs, opts);
+      expect(word(JSON.stringify(answer))).toBe(JSON.stringify(plain));
+      if (!remoteImages)
+        for (const part of [answer.html, answer.darkCss && `<style>${answer.darkCss}</style>`])
+          if (part) expect(blockRemoteImages(part)).toBe(part);
+      return answer;
+    }
+
+    it('never lets one name an image, so no remote URL comes out live', () => {
+      for (const html of [WRITTEN[2], WRITTEN[4]]) {
+        const whole = sanitizeEmail(`<p>@import</p><img src="${SLASH}">${html}`, { onWarning: () => {} });
+        const answer = served(whole, false);
+        expect(answer.html).toContain(`plimail-inline:${H}`);
+        expect(answer.html?.split(SLASH)).toHaveLength(2);
+      }
+    });
+
+    it('answers as if they were any other word, on every mix with an @import', () => {
+      for (const written of WRITTEN)
+        for (const other of ['', ...IMPORTS, ...FRAGMENTS]) {
+          const mail = `${other}<img src="${SLASH}">${written}`;
+          for (const html of [mail, sanitizeEmail(mail, { onWarning: () => {} })])
+            for (const remoteImages of [false, true]) served(html, remoteImages);
+        }
+    });
   });
 
   it('shows a lost image as a broken one, never as our reference', () => {

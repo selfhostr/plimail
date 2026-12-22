@@ -568,9 +568,11 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
   const whole = (part: string | null) =>
     part && expandInlineImages(part, row.inline_images ?? new Map(), MISSING_IMAGE).html;
   // The passes run on the body without its images, put back at the end: they read a reference as they read a
-  // `data:` URI, and megabytes of base64 are not scanned a dozen times. One exception: CSS_IMPORT.
+  // `data:` URI, and megabytes of base64 are not scanned a dozen times. One exception: CSS_IMPORT. Never both: a
+  // reference the sender wrote is text once it is freed, and a second time it would name an image after the passes.
   const compact = withoutCidMarker(row.body_html);
-  const stored = compact && CSS_IMPORT.test(compact) ? whole(compact) : compact;
+  const early = !!compact && CSS_IMPORT.test(compact);
+  const stored = early ? whole(compact) : compact;
   if (stored) {
     // Local references go first (a body stored before the sanitizer dropped them), then remote images
     // are blocked or proxied, on the whole body: its dark-scheme CSS gets the same treatment. Links
@@ -594,8 +596,10 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
     lightOnly = parts.lightOnly || (!darkCss && html !== null && paintsItsOwnColors(html));
     // What drives the "load images" button: a change to the HTML itself, as before.
     hasBlocked = blocked && html !== splitDarkScheme(local).html;
-    html = whole(html);
-    darkCss = whole(darkCss);
+    if (!early) {
+      html = whole(html);
+      darkCss = whole(darkCss);
+    }
   }
   const sender = row.sender_email && row.sender_email.toLowerCase() !== (row.from_email ?? '').toLowerCase();
   return {

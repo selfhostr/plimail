@@ -13,7 +13,8 @@
 // - An image that is missing stays an unresolved reference: the reader says so (`missing`), so the body is fetched
 //   again instead of showing a hole.
 // - A sender may write a reference in their mail. The sanitizer takes it out of every URL; as text, `compactHtml`
-//   stores it with a `~` after the colon, which `expandInlineImages` takes off, so it never names an image.
+//   stores it with a `~` after the colon, which `expandInlineImages` takes off, so it never names an image. A body
+//   is therefore expanded once: a second time, the text it freed would name one.
 import { createHash } from 'node:crypto';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';

@@ -41,8 +41,11 @@ final class VoicePlayback: NSObject, AVAudioPlayerDelegate {
             let next = try AVAudioPlayer(data: bytes)
             next.enableRate = true
             next.delegate = self
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
-            try AVAudioSession.sharedInstance().setActive(true)
+            // In a call the audio session is the call's (play and record, voice chat): the note plays through it as it is.
+            if !CallCenter.shared.holdsAudio {
+                try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+                try AVAudioSession.sharedInstance().setActive(true)
+            }
             guard next.prepareToPlay() else { throw CocoaError(.fileReadCorruptFile) }
             player = next
             loadedId = id

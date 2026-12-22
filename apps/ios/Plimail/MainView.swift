@@ -19,6 +19,8 @@ struct MainView: View {
     /// The tabs opened so far: each is built on its first visit and kept, with its place in the list.
     @State private var visited: Set<Tab> = [Self.startTab()]
     @Environment(\.scenePhase) private var scenePhase
+    /// The call, if any: its bar over the tabs and its screen over everything.
+    private let call = CallCenter.shared
 
     init(client: PlimailClient, user: User, sample: SampleData? = nil) {
         _store = State(initialValue: MailStore(client: client, user: user, sample: sample))
@@ -34,6 +36,8 @@ struct MainView: View {
             page(.chat) { ChatView() }
         }
         .background(Color.canvas.ignoresSafeArea())
+        // The call on every screen of the app: where it is, the microphone, the way back and the way out.
+        .safeAreaInset(edge: .top, spacing: 0) { CallBar() }
         // Over the tabs, at the bottom of the screen whatever the keyboard does (it would lift the bar, then drop it).
         .overlay {
             VStack(spacing: 0) {
@@ -96,6 +100,9 @@ struct MainView: View {
                 .environment(store)
                 .environment(chrome)
                 .environment(\.timeFormat, store.preferences.timeFormat)
+        }
+        .fullScreenCover(isPresented: Binding(get: { call.showsScreen }, set: { call.showsScreen = $0 })) {
+            CallScreen().environment(store)
         }
         .sheet(item: $store.compose) { request in
             ComposeView(draft: request.draft, files: request.files)

@@ -50,7 +50,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Plimail lit les QR codes de connexion affichés par Plimail sur ordinateur.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Plimail utilise le micro pour enregistrer les notes vocales que vous envoyez dans la messagerie.</string>
+	<string>Plimail utilise le micro pour enregistrer les notes vocales de la messagerie et pour parler dans les salons vocaux.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Plimail utilise Face ID pour se déverrouiller sans votre code PIN.</string>
 	<key>LSRequiresIPhoneOS</key>
@@ -61,9 +61,11 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
-	<!-- The silent push that takes the notifications of mail read, moved or deleted elsewhere off the screen. -->
+	<!-- remote-notification: the silent push that takes the notifications of mail read, moved or deleted elsewhere off the screen.
+	     audio: a call in a voice room goes on with the screen locked or another app in front (CallAudioSession). -->
 	<key>UIBackgroundModes</key>
 	<array>
+		<string>audio</string>
 		<string>remote-notification</string>
 	</array>
 	<!-- The launch screen holds the mark where the launching view draws it, on the app's own canvas colour, so nothing jumps. -->

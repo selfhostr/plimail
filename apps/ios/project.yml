@@ -9,6 +9,11 @@ options:
 packages:
   PlimailKit:
     path: PlimailKit
+  # The media client of the voice rooms (Apache-2.0), imported only in Plimail/CallMediaLiveKit.swift. Pinned to 2.13.0: the
+  # last release whose manifest asks only for Xcode 15 (iOS 13 and later), and the source that file was checked against.
+  LiveKit:
+    url: https://github.com/livekit/client-sdk-swift
+    exactVersion: 2.13.0
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -26,6 +31,8 @@ targets:
         product: PlimailPush
       - package: PlimailKit
         product: PlimailWidgetData
+      - package: LiveKit
+        product: LiveKit
       - target: NotificationService
       - target: PlimailWidgets
       # OpenPGP (PGPCore/ on GopenPGP), built by scripts/build-pgpcore.sh: a static framework, linked, not embedded.

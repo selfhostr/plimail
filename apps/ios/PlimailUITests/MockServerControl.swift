@@ -60,6 +60,22 @@ enum MockServerControl {
     }
 
 
+    /// Voice rooms exist on the server (`features.rooms`): "Café", "Réunion" (members, at most 3), "Privé" (a lock for the
+    /// user) and "Plein" (two of two). Without this call the server has none and the chat looks as it always did.
+    static func enableRooms() -> Bool { call("chat?rooms=on") }
+
+    /// Joins fail with this HTTP status (429, 502, 403), or work again with `nil`.
+    static func failRoomJoins(_ status: Int?) -> Bool { call("chat?roomJoin=\(status ?? 0)") }
+
+    /// Sophie comes into "Café" and the sockets are told (`chat` frame of kind `rooms`).
+    static func sophieJoinsCafe() -> Bool { call("chat?roomEvent=1") }
+
+    /// What the rooms' routes received, oldest first: `join:<room>`, `mute:<identity>`, `remove:<identity>`.
+    static func roomActions() -> [String] { get("chat")?["roomActions"] as? [String] ?? [] }
+
+    /// The rooms as the mock holds them.
+    static func rooms() -> [[String: Any]] { get("chat")?["rooms"] as? [[String: Any]] ?? [] }
+
     /// What the app told the mock's WebSocket (`activity` frames): the open sockets and every frame, oldest first.
     static func wsActivity() -> (sockets: Int, frames: [[String: Any]])? {
         guard let json = get("ws-activity") else { return nil }

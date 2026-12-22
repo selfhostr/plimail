@@ -461,6 +461,7 @@ final class AppModel {
     }
 
     func signOut() async {
+        CallCenter.shared.endForSignOut()
         PGPSession.shared.forgetAll()
         await PushCenter.shared.disable(client: client)
         await client?.logout()
@@ -474,6 +475,7 @@ final class AppModel {
     /// A refused session sends the user back to sign in. The instance drops the push install with the sign-in;
     /// the relay and the keys are this phone's to forget.
     func sessionEnded() {
+        CallCenter.shared.endForSignOut()
         PGPSession.shared.forgetAll()
         Task { await PushCenter.shared.disable(client: nil) }
         store.save(nil)

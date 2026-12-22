@@ -13,6 +13,15 @@ struct ChatView: View {
     @State private var path: [String] = []
     @State private var sheet: NewChat?
     @State private var choosingNew = false
+    @State private var roomSheet: RoomSheet?
+    @State private var deletingRoom: ChatRoom?
+    private let call = CallCenter.shared
+
+    /// The sheet that makes a room (`room` nil) or changes one.
+    private struct RoomSheet: Identifiable {
+        let room: ChatRoom?
+        var id: String { room?.id ?? "new" }
+    }
 
     /// What the composer button opens.
     private enum NewChat: String, Identifiable {
@@ -79,6 +88,40 @@ struct ChatView: View {
             }
             .environment(store)
         }
+        .sheet(item: $roomSheet) { target in
+            RoomEditorSheet(room: target.room).environment(store)
+        }
+        .themedConfirmation(
+            deletingRoom.map { String(localized: "Supprimer le salon « \($0.name) » ?") },
+            isPresented: Binding(get: { deletingRoom != nil }, set: { if !$0 { deletingRoom = nil } }),
+            message: String(localized: "Les personnes connectées en seront déconnectées.")
+        ) {
+            guard let room = deletingRoom else { return [] }
+            return [
+                MenuAction(
+                    title: String(localized: "Supprimer le salon"), symbol: "trash", role: .destructive,
+                    identifier: "roomDeleteConfirm"
+                ) { Task { await delete(room) } }
+            ]
+        }
+    }
+
+    private func join(_ room: ChatRoom) {
+        guard room.canJoin else {
+            store.show(String(localized: "Ce salon est réservé à ses membres."), isError: true)
+            return
+        }
+        call.join(room, chat: chat, client: store.client)
+    }
+
+    private func delete(_ room: ChatRoom) async {
+        do {
+            try await chat.deleteRoom(room.id)
+        } catch let coded as ChatAPIError {
+            store.show(coded.text, isError: true)
+        } catch {
+            store.show(String(localized: "Le salon n'a pas pu être supprimé."), isError: true)
+        }
     }
 
     /// The same row as the Agenda's (`AgendaView.titleRow`): the avatar, the 22 pt title, a 44 pt line, the same paddings;
@@ -140,8 +183,25 @@ struct ChatView: View {
                 SectionLabel(text: String(localized: "Salons"), top: 4).listRowStyle()
                 ForEach(teams) { row($0) }
             }
+            // Only a server that has voice rooms (`chat.me` says `features.rooms`): any other looks as it always did.
+            if chat.roomsEnabled {
+                RoomsHeader { roomSheet = RoomSheet(room: nil) }.listRowStyle()
+                if chat.rooms.isEmpty {
+                    Text("Aucun salon vocal.").plimailFont(14).foregroundStyle(Color.ink3)
+                        .padding(.horizontal, 20).padding(.vertical, 6)
+                        .accessibilityIdentifier("roomsEmpty")
+                        .listRowStyle()
+                }
+                ForEach(chat.rooms) { room in
+                    RoomRow(
+                        room: room, isCurrent: call.isActive && call.state.roomId == room.id, open: { join(room) },
+                        edit: { roomSheet = RoomSheet(room: room) }, delete: { deletingRoom = room }
+                    )
+                    .listRowStyle()
+                }
+            }
             if !directs.isEmpty {
-                SectionLabel(text: String(localized: "Messages directs"), top: teams.isEmpty ? 4 : 14).listRowStyle()
+                SectionLabel(text: String(localized: "Messages directs"), top: teams.isEmpty && !chat.roomsEnabled ? 4 : 14).listRowStyle()
                 ForEach(directs) { row($0) }
             }
             Color.clear.frame(height: 100).listRowStyle()
@@ -152,7 +212,7 @@ struct ChatView: View {
         .reportsScroll()
         .refreshable { await Task { await chat.refresh() }.value }
         .overlay {
-            if chat.conversations.isEmpty {
+            if chat.conversations.isEmpty && !chat.roomsEnabled {
                 EmptyState(
                     text: String(localized: "Aucune discussion. Écrivez à quelqu'un avec « Nouveau message »."),
                     symbol: "bubble.left.and.bubble.right")
@@ -477,6 +537,11 @@ struct ChatThreadView: View {
     }
 
     private func openRecorder() {
+        // The microphone is the call's while it lasts.
+        if CallCenter.shared.isActive {
+            store.show(String(localized: "Quittez le salon vocal pour enregistrer une note."), isError: true)
+            return
+        }
         VoicePlayback.shared.stop()
         focused = false
         let model = VoiceRecorderModel(engine: VoiceEngines.make())

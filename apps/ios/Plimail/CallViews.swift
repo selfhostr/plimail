@@ -38,6 +38,7 @@ struct CallScreen: View {
             }
         }
         .background(Color.canvas.ignoresSafeArea())
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("callScreen")
         .themedConfirmation(
             removing.map { String(localized: "Retirer \($0.name) du salon ?") },
@@ -246,7 +247,6 @@ struct CallScreen: View {
                     .padding(3)
                     .overlay(Circle().stroke(speaking ? speakingGreen : Color.clear, lineWidth: 3))
                     .accessibilityHidden(true)
-                    .accessibilityIdentifier(speaking ? "callSpeaking-\(person.name)" : "callQuiet-\(person.name)")
                 VStack(alignment: .leading, spacing: 0) {
                     Text(person.isLocal ? String(localized: "\(person.name) (vous)") : person.name)
                         .plimailFont(16, weight: .medium).foregroundStyle(Color.ink).lineLimit(1)
@@ -255,7 +255,6 @@ struct CallScreen: View {
                 Spacer(minLength: 0)
                 if person.isMuted {
                     Image(systemName: "mic.slash.fill").plimailFont(14).foregroundStyle(Color.ink3)
-                        .accessibilityIdentifier("callMuted-\(person.name)")
                 }
                 if person.isSharingScreen {
                     Image(systemName: "rectangle.on.rectangle").plimailFont(14).foregroundStyle(Color.info)
@@ -275,6 +274,7 @@ struct CallScreen: View {
             .frame(minHeight: 56)
             .accessibilityElement(children: .contain)
             .accessibilityLabel(personLabel(person))
+            .accessibilityIdentifier("callPerson-\(person.name)")
             if volumeFor == person.identity, !person.isLocal {
                 HStack(spacing: 10) {
                     Image(systemName: "speaker.fill").plimailFont(12).foregroundStyle(Color.ink3)

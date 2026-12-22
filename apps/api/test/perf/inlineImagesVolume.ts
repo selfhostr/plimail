@@ -53,7 +53,7 @@ const stat = async (pool: pg.Pool, label: string) => {
   return r as { lsn: string };
 };
 
-if (mode === 'seed') {
+if (mode === 'seed' || mode === 'seedbig') {
   await admin(async (c) => {
     await c.query(`DROP DATABASE IF EXISTS ${NAME} WITH (FORCE)`);
     await c.query(`CREATE DATABASE ${NAME}`);
@@ -65,6 +65,19 @@ if (mode === 'seed') {
   await pool.query(
     "INSERT INTO email_accounts (id, user_id, name, email_address) VALUES ('00000000-0000-4000-8000-0000000000a1','00000000-0000-4000-8000-000000000001','A','a@x.org')",
   );
+  if (mode === 'seedbig') {
+    // Two bodies at the limits: one of 17 MB (one image of 13 MB), one of 31.6 MB (three of 7.9 MB).
+    const big = (bytes: number) => `data:image/png;base64,${randomBytes(bytes).toString('base64')}`;
+    const bodies = [`<p>a</p><img src="${big(13 * MB)}">`, `<p>b</p>${[1, 2, 3].map(() => `<img src="${big(7.9 * MB)}">`).join('')}`];
+    for (const [i, html] of bodies.entries())
+      await pool.query(
+        `INSERT INTO messages (account_id, uid, folder, message_id, subject, body_html, body_text) VALUES ('00000000-0000-4000-8000-0000000000a1', $1, 'INBOX', $2, 's', $3, 't')`,
+        [i + 1, `<big${i}@x>`, html],
+      );
+    console.log('seeded big bodies (MB)', bodies.map((b) => Math.round(b.length / MB)));
+    await db.destroy();
+    process.exit(0);
+  }
   // 2 200 distinct images, the small ones the most used (logos, icons), one of 13 MB (17 MB of base64).
   let rng = 12345;
   const rand = () => {

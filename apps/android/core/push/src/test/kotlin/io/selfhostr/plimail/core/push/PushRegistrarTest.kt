@@ -109,10 +109,10 @@ class PushRegistrarTest {
         assertEquals("fr-CH", body["locale"]!!.jsonPrimitive.content)
         assertTrue(body["previews"]!!.jsonPrimitive.boolean)
         // The install says what it can show, or the instance never pushes it: reminders and chat messages.
-        assertEquals(listOf("calendar_reminder", "chat"), body["features"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(listOf("calendar_reminder", "chat", "chat_read"), body["features"]!!.jsonArray.map { it.jsonPrimitive.content })
 
         assertTrue(state.enabled)
-        assertEquals(PushRegistration(mock.current.url.toString(), "fcm-1", relayUrl, "rt-1", "i-1", true, listOf("calendar_reminder", "chat")), state.registration)
+        assertEquals(PushRegistration(mock.current.url.toString(), "fcm-1", relayUrl, "rt-1", "i-1", true, listOf("calendar_reminder", "chat", "chat_read")), state.registration)
         assertNotNull(registrar.decryptionKeys())
     }
 
@@ -177,14 +177,14 @@ class PushRegistrarTest {
         registrar.refresh()
         assertEquals(2, routes.asked.count { it == "POST /api/push/devices" })
         val body = routes.body("POST /api/push/devices")
-        assertEquals(listOf("calendar_reminder", "chat"), body["features"]!!.jsonArray.map { it.jsonPrimitive.content })
-        assertEquals(listOf("calendar_reminder", "chat"), store.state!!.registration!!.features)
+        assertEquals(listOf("calendar_reminder", "chat", "chat_read"), body["features"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(listOf("calendar_reminder", "chat", "chat_read"), store.state!!.registration!!.features)
         // Then nothing more.
         registrar.refresh()
         assertEquals(2, routes.asked.count { it == "POST /api/push/devices" })
 
         registrar.setPreview(NotificationPreview.Full)
-        assertEquals(listOf("calendar_reminder", "chat"), routes.body("POST /api/push/devices")["features"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(listOf("calendar_reminder", "chat", "chat_read"), routes.body("POST /api/push/devices")["features"]!!.jsonArray.map { it.jsonPrimitive.content })
     }
 
     @Test

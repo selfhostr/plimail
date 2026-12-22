@@ -37,6 +37,11 @@ object ChatFocus {
         return true
     }
 
+    /** The tag and the id of a conversation's notification: the push service shows it, the thread removes it. */
+    fun notificationTag(conversationId: String) = "chat:$conversationId"
+
+    const val NOTIFICATION_ID = 3
+
     /** Test only: forgets the open thread. */
     fun reset() {
         open = null

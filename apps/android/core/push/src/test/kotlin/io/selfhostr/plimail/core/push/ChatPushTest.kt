@@ -1,6 +1,7 @@
 package io.selfhostr.plimail.core.push
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -49,6 +50,18 @@ class ChatPushTest {
         val p = ChatMessagePayload.parse(full)!!
         assertEquals(ChatNotice("support", null, "Ann Example"), ChatNotice.of(p, NotificationPreview.Sender))
         assertEquals(ChatNotice(null, null, null), ChatNotice.of(p, NotificationPreview.Hidden))
+    }
+
+    @Test
+    fun `a read removes the notification of the message read, not a newer one`() {
+        val p = ChatReadPayload.parse("""{"v":1,"type":"chat_read","key":"chat:c1","conversationId":"c1","messageId":"m1"}""".encodeToByteArray())!!
+        assertEquals("c1", p.conversationId)
+        assertTrue(p.removes("m1"))
+        assertFalse(p.removes("m2"))
+        // Shown by an older version of the app, which did not note the message.
+        assertTrue(p.removes(null))
+        assertNull(ChatReadPayload.parse(full))
+        assertNull(ChatMessagePayload.parse("""{"v":1,"type":"chat_read","conversationId":"c1"}""".encodeToByteArray()))
     }
 
     @Test

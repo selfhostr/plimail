@@ -13,7 +13,7 @@ import {
 } from '@plimail/calendar';
 import type { MailEngine, MessageRef } from '@plimail/contract';
 import type { Database, Logger } from '@plimail/core';
-import { parseMessage } from '@plimail/mime';
+import { inlineImageChars, parseMessage } from '@plimail/mime';
 import { sql } from 'kysely';
 import { FOLDER_UID_VALIDITY } from '../mail/store.ts';
 
@@ -176,7 +176,7 @@ export async function catchUpInvites(
     const maxProbes = opts.maxProbes ?? 100;
     const maxRawBytes = opts.maxRawBytes ?? 2 * 1024 * 1024;
     // octet_length, not length: it reads the size from the TOAST pointer, while length() decompresses the whole
-    // body to count its characters (bodies reach several MB with inline images).
+    // body to count its characters (a body stored before its images were kept apart reaches several MB).
     const rows = (await deps.db
       .selectFrom('messages as m')
       .innerJoin('email_accounts as a', 'a.id', 'm.account_id')
@@ -208,6 +208,11 @@ export async function catchUpInvites(
         continue;
       }
       if (result.probed >= maxProbes) continue;
+      // The images of the body are kept apart: `html_len` does not count them, the raw message does.
+      if (knownSize(row) + (await inlineImageChars(deps.db, row.id)) > maxRawBytes) {
+        await markNotAnInvite(deps.db, row);
+        continue;
+      }
       result.probed++;
       const ref: MessageRef = {
         accountId: row.account_id,

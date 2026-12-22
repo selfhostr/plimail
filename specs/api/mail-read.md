@@ -464,6 +464,10 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
   library), so `inlineImagesFitted` is always `false`; inline images over 10 MiB (30 MiB per body) and
   non-raster parts (SVG included) are not embedded and keep their `cid:` reference; a part that is not
   embedded stays in `attachments` (the old backend embedded SVG parts and left them out of the list).
+  In the database these images are not in the body: `messages.body_html` holds `plimail-inline:<sha256>`
+  and `mail_inline_images` each image once (base64 under 2 KB stays in the body; a body stored before
+  that, images inside, is still valid). They are put back as `data:` URIs in the answer, which never
+  shows a reference: an image that could not be found again is `data:,`.
 - **Dark mode.** Dark-scheme CSS found in the email is split out of the HTML into `darkCss`;
   `lightOnly` is true when the email declares itself light only (then `darkCss` is null).
 - **Where the body comes from.**
@@ -471,7 +475,8 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
   2. A stored body whose images may now resolve (unresolved `cid:` references, `http://` images from
      before an upgrade, images the email carries itself) is fetched again from IMAP, waiting at most
      8 s, then the stored one is served anyway; a failed repair is not retried for 10 minutes. Drafts
-     are never repaired this way.
+     are never repaired this way. A stored body whose images are missing from `mail_inline_images` is
+     logged and repaired the same way, drafts included: saved again without them, a draft would lose them.
   3. No stored body: fetched from IMAP (at most 40 s), sanitized, stored with its attachment list and
      snippet, then served.
      Serving a stored body may also rewrite it in the database (head stripped, eBay image links
@@ -555,8 +560,9 @@ The message's sanitized HTML, text and attachment list, ready for the reading pa
   `timed out`: the front retries a body error matching that (`utils/messageBody.js`), up to 3 x 40 s.
 - **500.** `{ "error": <raw error message> }` for any other fetch failure.
 - **Side effects.** IMAP FETCH of the body (marks user activity so background sync backs off), DB
-  write of `body_html`, `body_text`, `attachments`, `snippet`. Does not set `\Seen` (marking read is a
-  separate PATCH in mail-actions). No WS event.
+  write of `body_html`, `body_text`, `attachments`, `snippet`, in one transaction with the images of the
+  body (`mail_inline_images`). Does not set `\Seen` (marking read is a separate PATCH in mail-actions).
+  No WS event.
 
 Source: `backend/src/routes/mail.js:273-286,443-747`, `backend/src/services/messageBodyStore.js:22-49`,
 `backend/src/services/emailSanitizer.js:390-418` (`splitDarkScheme`),

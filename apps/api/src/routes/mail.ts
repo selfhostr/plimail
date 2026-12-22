@@ -51,6 +51,7 @@ import {
   subjectFromHeaders,
   truncateName,
   uniqueNames,
+  withBodyImages,
   withTimeout,
 } from '../mail/body.ts';
 import { type MailContext, MailRuntime } from '../mail/context.ts';
@@ -475,26 +476,39 @@ function registerReads(api: Api, ctx: MailContext, thumbnails: Thumbnails, scann
     | { decline: 'later' | 'repair' }
     | { status: 500 | 503 | 504; error: string; flag?: Record<string, true> };
 
+  const withImages = async (row: StoredRow) => {
+    const read = await withBodyImages(db, row);
+    if (read.missing > 0)
+      ctx.log.warn({ messageId: row.id, missing: read.missing }, 'stored body without its images');
+    return read;
+  };
+
   /** The body to serve for a row, as mail.getBody loads it (stored, repaired or fetched). */
   const loadBody = async (row: StoredRow, prefetch: boolean): Promise<BodyLoad> => {
     if (hasStoredBody(row)) {
-      if (!needsRepair(row)) return { row };
-      if (ctx.runtime.repairFailedRecently(row.id)) return { row };
+      const stored = await withImages(row);
+      // Lost images repair a draft too: shown without them, its next save would lose them for good.
+      const lostImages = stored.missing > 0;
+      if (!lostImages && !needsRepair(row)) return { row: stored.row };
+      if (ctx.runtime.repairFailedRecently(row.id)) return { row: stored.row };
       if (prefetch) return { decline: 'repair' };
       // The repair runs to its end (and stores what it gets) even when the answer stops waiting.
-      const repair = fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS);
+      const repair = fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS, { lostImages });
       repair.catch(() => {});
       try {
-        return { row: await withTimeout(repair, BODY_REPAIR_TIMEOUT_MS) };
+        const repaired = await withImages(await withTimeout(repair, BODY_REPAIR_TIMEOUT_MS));
+        if (repaired.missing > 0) ctx.runtime.noteRepairFailed(row.id);
+        return { row: repaired.row };
       } catch (err) {
         ctx.runtime.noteRepairFailed(row.id);
         ctx.log.warn({ err, messageId: row.id }, 'body repair failed');
-        return { row };
+        return { row: stored.row };
       }
     }
     if (prefetch && ctx.ops.prefetchVerdict(row.account_id) !== 'yes') return { decline: 'later' };
     try {
-      return { row: await fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS, { background: prefetch }) };
+      const fetched = await fetchBodyInto(db, ctx.ops, row, BODY_FETCH_TIMEOUT_MS, { background: prefetch });
+      return { row: (await withImages(fetched)).row };
     } catch (err) {
       const refused = bodyFetchRefusal(err);
       if (refused) return refused;

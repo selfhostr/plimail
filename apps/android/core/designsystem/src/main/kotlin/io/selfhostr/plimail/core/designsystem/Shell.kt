@@ -43,6 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -125,6 +126,8 @@ internal class ShellScrollConnection(
     private val density: Density,
     private val travel: () -> Float,
     private val atTop: () -> Boolean,
+    /** False while [travel] is only an estimate (items not laid out yet): it may fold the bar in, never unfold it. */
+    private val travelKnown: () -> Boolean = { true },
 ) : NestedScrollConnection {
     private var position = 0f
     private var anchor = 0f
@@ -147,8 +150,11 @@ internal class ShellScrollConnection(
         }
         // A list barely taller than the screen does not fold the bar: hiding it grows the list, which shrinks the
         // travel to nothing, and the bar would come and go. Two thresholds, further apart than the bar is tall.
+        // The unfold below 40 dp is a measure, not a guess: a mean of the visible items says "short" at the bottom of a
+        // list of tall then small items, and the bar would fold then come back in the same pass.
+        val estimated = chrome.scrolledDown && !travelKnown()
         val threshold = (if (chrome.scrolledDown) UNFOLD_BELOW else FOLD_FROM) * px
-        if (travel() < threshold) {
+        if (!estimated && travel() < threshold) {
             anchor = position
             if (chrome.scrolledDown) chrome.scrolledDown = false
             return
@@ -181,6 +187,26 @@ fun LazyListState.travel(): Float {
     return content - info.viewportSize.height
 }
 
+/** True when every item is laid out (the first and the last are on screen), so [travel] is a measure, not a guess. */
+internal fun LazyListState.travelIsExact(): Boolean {
+    val info = layoutInfo
+    val visible = info.visibleItemsInfo
+    return visible.isEmpty() || (visible.first().index == 0 && visible.last().index == info.totalItemsCount - 1)
+}
+
+/**
+ * Whatever the list does, the screen that shows it decides the bar: it comes back when the list can no longer
+ * scroll (too short, emptied, filtered) and when the list leaves the screen, so a fold never outlives the list that
+ * made it.
+ */
+@Composable
+private fun UnfoldsWhenItCannotScroll(chrome: ShellChrome, cannotScroll: () -> Boolean) {
+    LaunchedEffect(chrome) {
+        snapshotFlow(cannotScroll).collect { if (it) chrome.scrolledDown = false }
+    }
+    DisposableEffect(chrome) { onDispose { chrome.scrolledDown = false } }
+}
+
 /** Tells the shell when this list moves down or up: the bar, the floating button and the header follow. */
 @Composable
 fun Modifier.reportsScroll(state: LazyListState): Modifier {
@@ -190,8 +216,10 @@ fun Modifier.reportsScroll(state: LazyListState): Modifier {
         ShellScrollConnection(
             chrome, density, travel = { state.travel() },
             atTop = { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset <= 8 * density.density },
+            travelKnown = { state.travelIsExact() },
         )
     }
+    UnfoldsWhenItCannotScroll(chrome) { !state.canScrollForward && !state.canScrollBackward }
     // Back at the top (a tap on the tab, a refresh): everything shows again.
     LaunchedEffect(state, chrome) {
         snapshotFlow { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0 }
@@ -208,6 +236,7 @@ fun Modifier.reportsScroll(state: ScrollState): Modifier {
     val connection = remember(state, chrome, density) {
         ShellScrollConnection(chrome, density, travel = { state.maxValue.toFloat() }, atTop = { state.value <= 8 * density.density })
     }
+    UnfoldsWhenItCannotScroll(chrome) { !state.canScrollForward && !state.canScrollBackward }
     return nestedScroll(connection)
 }
 
@@ -228,6 +257,12 @@ fun MainTabBar(selected: MainTab, onSelect: (MainTab) -> Unit, modifier: Modifie
         Triple(MainTab.Agenda, Symbols.CalendarToday to stringResource(R.string.tab_agenda), chrome.todayEvents),
         Triple(MainTab.Chat, Symbols.Chat to stringResource(R.string.tab_chat), chrome.chat),
     )
+    // The bar is on the root of a tab, unfolded, whatever the screen before it left behind (a notification, a widget,
+    // the back button, a tab with no list to scroll); only a list read downward on this screen folds it.
+    DisposableEffect(chrome) {
+        chrome.scrolledDown = false
+        onDispose { chrome.scrolledDown = false }
+    }
     AnimatedVisibility(
         visible = !chrome.scrolledDown,
         // The app's toast sits above the bar and follows it as it slides.

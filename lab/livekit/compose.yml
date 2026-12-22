@@ -1,0 +1,38 @@
+# LiveKit for the voice room tests on the build VM. Own project and ports, never started by `pnpm lab:up`.
+#   pnpm --filter @plimail/e2e-rooms lk:up      start      pnpm --filter @plimail/e2e-rooms lk:down   stop and delete
+# Throwaway keys: made up for the lab, valid nowhere else. The config comes from LIVEKIT_CONFIG, as in
+# docker-compose.example.yml, plus the lab differences: a webhook toward LK_WEBHOOK_URL (the test sink by default;
+# set it to the API under test) and a fixed node_ip so ICE works between containers of the network.
+# Ports (127.0.0.1): signalling 27880, ICE/TCP 27881, ICE/UDP 27882. Change with LK_LAB_PORT_*.
+name: ${LK_LAB_PROJECT:-pli-rooms-lk}
+
+services:
+  livekit:
+    image: livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c
+    ports:
+      - "127.0.0.1:${LK_LAB_PORT_HTTP:-27880}:7880"
+      - "127.0.0.1:${LK_LAB_PORT_TCP:-27881}:7881/tcp"
+      - "127.0.0.1:${LK_LAB_PORT_UDP:-27882}:7882/udp"
+    networks:
+      default:
+        aliases: [livekit]
+    environment:
+      LIVEKIT_KEYS: "labkey: lab-secret-0123456789-abcdefghijklmnop"
+      LIVEKIT_CONFIG: |
+        port: 7880
+        log_level: info
+        rtc:
+          tcp_port: 7881
+          udp_port: 7882
+          use_external_ip: false
+        room:
+          auto_create: true
+          empty_timeout: 20
+          departure_timeout: 5
+          max_participants: 50
+        turn:
+          enabled: false
+        webhook:
+          api_key: labkey
+          urls:
+            - ${LK_WEBHOOK_URL:-http://sink:9099/hook}

@@ -1,0 +1,25 @@
+{
+  "name": "@plimail/e2e-rooms",
+  "license": "MIT",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Real-call tests of the voice rooms: LiveKit alone (lk) and through Plimail (plimail). See README.md.",
+  "scripts": {
+    "lk:up": "docker compose -f ../../lab/livekit/compose.yml up -d",
+    "lk:down": "docker compose -f ../../lab/livekit/compose.yml down -v",
+    "typecheck": "tsc --noEmit",
+    "test:lk": "playwright test -c playwright.config.ts --project lk",
+    "test:lk:udp-blocked": "playwright test -c playwright.config.ts --project lk-udp-blocked",
+    "test:plimail": "playwright test -c playwright.config.ts --project plimail"
+  },
+  "dependencies": {
+    "livekit-client": "^2.19.0",
+    "livekit-server-sdk": "^2.15.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/node": "^22.20.7",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,4 +1,4 @@
-import { extractInlineImages, imageSize, saveInlineImages } from '@plimail/mime';
+import { compactHtml, imageSize, saveInlineImages } from '@plimail/mime';
 import pngjs from 'pngjs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestDb, type TestDb } from '../testing/db.ts';
@@ -86,7 +86,7 @@ describe('the images of stored bodies', () => {
       Buffer.alloc(3000),
     ]);
     const uri = (b: Buffer, type: string) => `<img src="data:${type};base64,${b.toString('base64')}">`;
-    const { images } = extractInlineImages(uri(gif, 'image/gif') + uri(Buffer.alloc(3000, 1), 'image/png'));
+    const { images } = compactHtml(uri(gif, 'image/gif') + uri(Buffer.alloc(3000, 1), 'image/png'));
     await saveInlineImages(t.db, images);
     await saveInlineImages(t.db, images);
     const { rows } = await t.pool.query('SELECT type, width, height FROM mail_inline_images ORDER BY type');

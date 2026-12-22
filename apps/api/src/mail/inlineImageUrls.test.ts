@@ -2,7 +2,7 @@
 // Bodies are stored through the real store on a real schema (PGlite, or PLIMAIL_TEST_DATABASE_URL).
 import { createHmac, randomBytes } from 'node:crypto';
 import { deriveKey } from '@plimail/core';
-import { inlineHashesOf, sanitizeEmail, storeBody } from '@plimail/mime';
+import { blockRemoteImages, compactHtml, inlineHashesOf, sanitizeEmail, storeBody } from '@plimail/mime';
 import pngjs from 'pngjs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestDb, type TestDb } from '../testing/db.ts';
@@ -232,6 +232,45 @@ describe('a reference the sender wrote', () => {
       }
     }
     expect((await u.body(await u.mail(wrote[0] as string))).html).toBe(wrote[0]);
+  });
+
+  it('is never signed in a body stored before, which holds it as the sender wrote it', async () => {
+    const u = await person();
+    const [hash] = compactHtml(`<img src="${uri(LOGO)}">`).images.map((i) => i.hash);
+    await u.mail(`<img src="${uri(LOGO)}">`);
+    const ref = `plimail-inline:${hash}`;
+    for (const html of [
+      `<p>${ref} </p><img src="${ref}">`,
+      `<style>.a{background:url(${ref})}</style><p>x</p>`,
+    ]) {
+      const id = await u.mail('<p>x</p>');
+      await q('UPDATE messages SET body_html = $2 WHERE id = $1', [id, html]);
+      for (const answer of [(await u.body(id)).html, await u.page(id)]) {
+        expect(answer).not.toMatch(URLS);
+        expect(answer).not.toContain('base64');
+      }
+    }
+  });
+
+  it('frees nothing in a mail with an @import, whose images are all URLs or all data: URIs', async () => {
+    const u = await person();
+    const [hash] = compactHtml(`<img src="${uri(LOGO)}">`).images.map((i) => i.hash);
+    const tracker = 'https://tracker.example/open/abc.gif';
+    const written = `<p>@import plimail-inline:${hash}</p><style>.z{--a:plimail-inline:${hash}*"*/;}.b{background:\\75rl(${tracker})}/*"}</style><div class="b">x</div>`;
+    for (const [images, urls] of [
+      [`<img src="${uri(LOGO)}">`, 1],
+      [`<img src="${uri(LOGO)}"><img src="${uri(SVG, 'image/svg+xml')}">`, 0],
+    ] as const) {
+      const id = await u.mail(`${images}${written}`);
+      const { html } = await u.body(id);
+      expect(html.match(URLS) ?? []).toHaveLength(urls);
+      expect(html.split(uri(LOGO))).toHaveLength(urls ? 1 : 2);
+      expect(html).toContain(`@import plimail-inline:${hash}</p>`);
+      expect(blockRemoteImages(html)).toBe(html);
+      // But for the URLs, the same answer as without them.
+      const data = (await u.body(id, '')).html;
+      expect(html.replace(URLS, uri(LOGO))).toBe(data);
+    }
   });
 });
 

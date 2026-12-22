@@ -22,7 +22,7 @@
 //   only as the very end of the body, where settleCids writes it, so taking it off never joins two pieces of HTML.
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
-import { compactHtml, extractInlineImages, type InlineImage, savingImages } from './inlineImages.ts';
+import { compactHtml, type InlineImage, isCompactBody, savingImages } from './inlineImages.ts';
 
 // 4: an image sent as an attachment but referenced by its Content-ID is shown (feedback 83). Only a body that
 // still has a cid: reference is fetched again for it: under 3, one with an image attachment and no cid: left
@@ -57,7 +57,7 @@ export interface StoredAttachment {
 }
 
 export interface StoredBody {
-  /** HTML as stored: marker included, images as references. */
+  /** HTML as stored: markers included, images as references. */
   html: string | null;
   text: string | null;
   attachments: StoredAttachment[];
@@ -199,8 +199,9 @@ export async function keepBodySettled(
   over: BodyGuard,
 ): Promise<string | null> {
   const settled = settleCids(over.html, true);
-  // Not `compactHtml`: this HTML is stored already, its references are ours.
-  const { html: kept, images } = settled === null ? { html: null, images: [] } : extractInlineImages(settled);
+  // A body stored before its images were kept apart is whole: they are taken out now.
+  const { html: kept, images } =
+    settled === null || isCompactBody(settled) ? { html: settled, images: [] } : compactHtml(settled);
   return savingImages(db, images, async (trx) => {
     const result = await trx
       .updateTable('messages')

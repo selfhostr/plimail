@@ -3,6 +3,7 @@
 // Nothing here leaves the instance: the model is a set of files, the vectors a table.
 import type { Database, Logger } from '@plimail/core';
 import { SEARCH_ORDER } from '@plimail/imap';
+import { withoutInlineMarker } from '@plimail/mime';
 import { type RawBuilder, sql } from 'kysely';
 import type { SemanticConfig } from './config.ts';
 import { type Embedder, SemanticUnavailable } from './embedder.ts';
@@ -46,7 +47,11 @@ const stripTags = (h: string) => h.replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' 
 export function passageText(
   m: Pick<Candidate, 'subject' | 'from_name' | 'snippet' | 'body' | 'html'>,
 ): string {
-  const body = m.body ? m.body : m.html ? stripTags(m.html.slice(0, BODY_CHARS * 4)) : (m.snippet ?? '');
+  const body = m.body
+    ? m.body
+    : m.html
+      ? stripTags(withoutInlineMarker(m.html).slice(0, BODY_CHARS * 4))
+      : (m.snippet ?? '');
   return [m.subject, m.from_name, body.slice(0, BODY_CHARS)]
     .map((p) => collapse(p ?? ''))
     .filter(Boolean)

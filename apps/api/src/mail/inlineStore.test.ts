@@ -2,8 +2,18 @@
 // reader gets them back, and a lost image is fetched again.
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
+import type { Database } from '@plimail/core';
 import { createBodyService } from '@plimail/imap';
-import { extractInlineImages, getStoredBody, keepBodySettled, storeBody } from '@plimail/mime';
+import {
+  compactHtml,
+  getStoredBody,
+  inlineImageChars,
+  keepBodySettled,
+  saveInlineImages,
+  storeBody,
+  withInlineImages,
+} from '@plimail/mime';
+import { sql } from 'kysely';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mailRoutes } from '../routes/mail.ts';
 import { PgSendStore } from '../send/pgStore.ts';
@@ -102,7 +112,7 @@ describe('storeBody and keepBodySettled', () => {
     const first = `<img src="${a}"><img src="${a}"><img src="${b}">`;
     expect(await storeBody(t.db, m.id, { html: first, cidsComplete: true })).toBe(true);
     const stored = await getStoredBody(t.db, m.id);
-    expect(stored?.html).toBe(extractInlineImages(first).html + SETTLED);
+    expect(stored?.html).toBe(compactHtml(first).html + SETTLED);
     expect(await imageCount()).toBe(2);
 
     // The guard is the row as read: the shown HTML names no row.
@@ -113,12 +123,12 @@ describe('storeBody and keepBodySettled', () => {
     expect(
       await storeBody(t.db, m.id, next, { over: { html: stored?.html ?? null, text: null, ...at(m) } }),
     ).toBe(true);
-    expect(await raw(m.id)).toBe(extractInlineImages(next.html).html);
+    expect(await raw(m.id)).toBe(compactHtml(next.html).html);
   });
 
   it('settle a body stored either way, and take the images of an old one out', async () => {
     const whole = `<img src="cid:x"><img src="${uri(bytes('a'))}">`;
-    const compact = extractInlineImages(whole).html;
+    const compact = compactHtml(whole).html;
     for (const html of [whole, compact]) {
       const m = await msg({ body_html: html });
       const kept = await keepBodySettled(t.db, m.id, { html, text: null, ...at(m) });
@@ -128,20 +138,144 @@ describe('storeBody and keepBodySettled', () => {
     expect(await imageCount()).toBe(1);
   });
 
-  it('write body and images in one transaction, the one of the caller when there is one', async () => {
+  it('write in the transaction of the caller when there is one', async () => {
     const m = await msg();
-    const html = `<img src="${uri(bytes('a'))}">`;
     await expect(
       t.db.transaction().execute(async (trx) => {
-        expect(await storeBody(trx, m.id, { html })).toBe(true);
+        expect(await storeBody(trx, m.id, { html: `<img src="${uri(bytes('a'))}">` })).toBe(true);
         throw new Error('rolled back');
       }),
     ).rejects.toThrow('rolled back');
     expect(await raw(m.id)).toBeNull();
     expect(await imageCount()).toBe(0);
-    // A text PostgreSQL refuses (a lone NUL in the attachments): the images go with the body.
-    await expect(storeBody(t.db, m.id, { html, attachments: [{ filename: 'a\u0000' }] })).rejects.toThrow();
-    expect(await imageCount()).toBe(0);
+  });
+});
+
+describe('saving the images of a body', () => {
+  const imagesOf = (...seeds: string[]) =>
+    compactHtml(seeds.map((s) => `<img src="${uri(bytes(s))}">`).join('')).images;
+  const age = (days: number) => q(`UPDATE mail_inline_images SET used_at = now() - interval '${days} days'`);
+  const oldest = async () =>
+    Number((await q('SELECT extract(epoch FROM now() - min(used_at)) AS s FROM mail_inline_images'))[0].s);
+  it('writes nothing for an image used in the last day, and marks an older one', async () => {
+    const images = imagesOf('a', 'b');
+    const rows = () => q('SELECT hash, xmin::text AS version FROM mail_inline_images ORDER BY hash');
+    await saveInlineImages(t.db, images);
+    const before = await rows();
+    await saveInlineImages(t.db, images);
+    expect(await rows()).toEqual(before);
+    await age(3);
+    await saveInlineImages(t.db, images);
+    expect(await oldest()).toBeLessThan(60);
+  });
+
+  it('stores thousands of small images in a few statements', async () => {
+    const html = Array.from({ length: 4000 }, (_, i) => `<img src="${uri(bytes(`s${i}`, 1600))}">`).join('');
+    const { images } = compactHtml(html);
+    for (let round = 0; round < 2; round++) {
+      let statements = 0;
+      const db = t.db.withPlugin({
+        transformQuery: ({ node }) => {
+          statements++;
+          return node;
+        },
+        transformResult: async ({ result }) => result,
+      });
+      await saveInlineImages(db, images);
+      expect(statements).toBeLessThanOrEqual(10);
+      expect(await imageCount()).toBe(4000);
+      expect(await oldest()).toBeLessThan(60);
+      await age(3);
+    }
+    const m = await msg({ body_html: compactHtml(html).html, body_text: 'x' });
+    expect((await get(m.id)).data.html).toBe(html);
+  });
+
+  it('does not store a body whose images could not be stored', async () => {
+    const m = await msg();
+    await q('ALTER TABLE mail_inline_images ADD CONSTRAINT refused CHECK (false) NOT VALID');
+    try {
+      await expect(storeBody(t.db, m.id, { html: `<img src="${uri(bytes('a'))}">` })).rejects.toThrow(
+        'refused',
+      );
+      expect(await raw(m.id)).toBeNull();
+    } finally {
+      await q('ALTER TABLE mail_inline_images DROP CONSTRAINT refused');
+    }
+  });
+
+  const concurrent = it.runIf(process.env.PLIMAIL_TEST_DATABASE_URL);
+
+  concurrent('does not make one locked message hold up the others with the same logo', async () => {
+    const html = `<img src="${uri(bytes('logo'))}">`;
+    const [locked, free] = [await msg(), await msg()];
+    let stuck: Promise<boolean> | undefined;
+    await t.db.transaction().execute(async (trx) => {
+      await sql`SELECT 1 FROM messages WHERE id = ${locked.id} FOR UPDATE`.execute(trx);
+      stuck = storeBody(t.db, locked.id, { html });
+      await new Promise((r) => setTimeout(r, 200));
+      const start = Date.now();
+      expect(await storeBody(t.db, free.id, { html })).toBe(true);
+      expect(Date.now() - start).toBeLessThan(1000);
+      expect(await raw(locked.id)).toBeNull();
+    });
+    expect(await stuck).toBe(true);
+  });
+
+  concurrent('waits for a cleanup that is deleting the image, then stores it again', async () => {
+    const images = imagesOf('a');
+    await saveInlineImages(t.db, images);
+    await age(8);
+    let saved: Promise<void> | undefined;
+    await t.db.transaction().execute(async (trx) => {
+      await sql`DELETE FROM mail_inline_images`.execute(trx);
+      saved = saveInlineImages(t.db, images);
+      await new Promise((r) => setTimeout(r, 200));
+    });
+    await saved;
+    expect(await imageCount()).toBe(1);
+    expect(await oldest()).toBeLessThan(60);
+  });
+
+  concurrent('stores again after a cleanup that locked the same images in another order', async () => {
+    const images = imagesOf('a', 'b').sort((x, y) => (x.hash < y.hash ? -1 : 1));
+    await saveInlineImages(t.db, images);
+    await age(8);
+    const drop = (trx: Database, i: number) =>
+      sql`DELETE FROM mail_inline_images WHERE hash = ${Buffer.from(images[i]?.hash ?? '', 'hex')}`.execute(
+        trx,
+      );
+    let saved: Promise<void> | undefined;
+    await t.db.transaction().execute(async (trx) => {
+      // Postgres stops the one whose timer ends first: the store.
+      await sql`SET LOCAL deadlock_timeout = '30s'`.execute(trx);
+      await drop(trx, 1);
+      saved = saveInlineImages(t.db, images);
+      saved.catch(() => {});
+      await new Promise((r) => setTimeout(r, 200));
+      await drop(trx, 0);
+    });
+    await saved;
+    expect(await imageCount()).toBe(2);
+    expect(await oldest()).toBeLessThan(60);
+  });
+
+  concurrent('many stores of the same images at once all succeed, during cleanups', async () => {
+    const seeds = Array.from({ length: 40 }, (_, i) => `x${i}`);
+    for (let round = 0; round < 5; round++) {
+      await age(8);
+      await Promise.all([
+        ...Array.from({ length: 8 }, (_, i) =>
+          saveInlineImages(t.db, i % 2 ? imagesOf(...seeds) : imagesOf(...[...seeds].reverse())),
+        ),
+        q("DELETE FROM mail_inline_images WHERE used_at < now() - interval '7 days'").catch((err) => {
+          expect((err as { code?: string }).code).toBe('40P01');
+        }),
+      ]);
+      expect(await imageCount()).toBeGreaterThanOrEqual(40);
+      expect(await oldest()).toBeLessThan(60);
+      await q('DELETE FROM mail_inline_images WHERE random() < 0.5');
+    }
   });
 });
 
@@ -151,7 +285,9 @@ describe('the body route', () => {
     const m = await msg({}, 'INBOX', html);
     const first = await get(m.id);
     expect(first.data.html).toContain(uri(bytes('a')));
-    expect(await raw(m.id)).toMatch(/^<p style="color:#111">Hi<\/p><img src="plimail-inline:[0-9a-f]{64}"/);
+    expect(await raw(m.id)).toMatch(
+      /^<!--plimail-inline:1--><p style="color:#111">Hi<\/p><img src="plimail-inline:[0-9a-f]{64}"/,
+    );
     expect(await get(m.id)).toEqual(first);
     expect(fetches()).toBe(1);
     expect(warnings).toEqual([]);
@@ -195,6 +331,40 @@ describe('the body route', () => {
     expect(warnings).toEqual([]);
   });
 
+  it('reads no reference in a body stored before, whatever the table holds', async () => {
+    const { images } = compactHtml(`<img src="${uri(bytes('a'))}">`);
+    await saveInlineImages(t.db, images);
+    const text = `<p>plimail-inline:${images[0]?.hash}</p>`;
+    const m = await msg({
+      body_html: `${text}<img src="plimail-inline:${images[0]?.hash}">`,
+      body_text: 'x',
+    });
+    expect((await get(m.id)).data.html).toBe(`${text}<img>`);
+    expect(await inlineImageChars(t.db, m.id)).toBe(0);
+    expect((await withInlineImages(t.db, `${text}x`)).html).toBe(`${text}x`);
+    expect(fetches()).toBe(0);
+  });
+
+  it('takes a body whose images are far too much for one that lost them', async () => {
+    const good = `<p>good</p><img src="${uri(bytes('b'))}">`;
+    const big = compactHtml(`<img src="${uri(bytes('big', 3_000_000))}">`);
+    await saveInlineImages(t.db, big.images);
+    const m = await msg(
+      { body_html: big.html + `<img src="plimail-inline:${big.images[0]?.hash}">`.repeat(20) },
+      'INBOX',
+      good,
+    );
+    expect((await withInlineImages(t.db, await raw(m.id))).missing).toHaveLength(1);
+    expect((await get(m.id)).data.html).toContain(`<p>good</p><img src="${uri(bytes('b'))}"`);
+    expect(warnings).toHaveLength(1);
+    // The fetch fails: the mail still opens.
+    const lost = await msg({
+      body_html: big.html + `<img src="plimail-inline:${big.images[0]?.hash}">`.repeat(20),
+    });
+    deps.engine.failNext('fetchBody');
+    expect((await get(lost.id)).data.html).toBe('<img src="data:,">'.repeat(21));
+  });
+
   it('fetches a body again when an image is lost, says so, and declines a prefetch', async () => {
     const html = `<img src="${uri(bytes('a'))}">`;
     for (const folder of ['INBOX', 'Drafts']) {
@@ -235,7 +405,7 @@ describe('the body route', () => {
   });
 
   it('still opens the mail when the fetch fails or brings nothing, and does not retry at once', async () => {
-    const compact = extractInlineImages(`<p>Hi</p><img src="${uri(bytes('a'))}">`).html;
+    const compact = compactHtml(`<p>Hi</p><img src="${uri(bytes('a'))}">`).html;
     const failing = await msg({ body_html: compact });
     deps.engine.failNext('fetchBody');
     const empty = await msg({ body_html: compact });
@@ -252,12 +422,12 @@ describe('the body route', () => {
   });
 
   it('repairs a stale body that has references: the guard is the raw row', async () => {
-    const stale = extractInlineImages(`<img src="cid:gone@x"><img src="${uri(bytes('a'))}">`);
+    const stale = compactHtml(`<img src="cid:gone@x"><img src="${uri(bytes('a'))}">`);
     const m = await msg({ body_html: stale.html }, 'INBOX', `<p>fresh</p><img src="${uri(bytes('b'))}">`);
     await storeBody(t.db, (await msg()).id, { html: `<img src="${uri(bytes('a'))}">` });
     const { data } = await get(m.id);
     expect(data.html).toContain('fresh');
-    expect(await raw(m.id)).toMatch(/^<p>fresh<\/p><img src="plimail-inline:/);
+    expect(await raw(m.id)).toMatch(/^<!--plimail-inline:1--><p>fresh<\/p><img src="plimail-inline:/);
   });
 
   it('prints the images', async () => {
@@ -365,6 +535,26 @@ describe('the other writers and copies', () => {
     await write(`${html}<img src="${uri(bytes('b'))}">`);
     expect((await get(id)).data.html).toContain(uri(bytes('b')));
     expect(await imageCount()).toBe(2);
+  });
+
+  it('a draft that writes our marker itself comes back as written', async () => {
+    const store = new PgSendStore(t.db);
+    const { images } = compactHtml(`<img src="${uri(bytes('a'))}">`);
+    await saveInlineImages(t.db, images);
+    const plain = `<!--plimail-inline:1--><p>plimail-inline:${images[0]?.hash}</p>`;
+    for (const html of [plain, `${plain}<img src="${uri(bytes('b'))}">`]) {
+      const mail = `From: me@example.org\r\nSubject: d\r\nContent-Type: text/html; charset=utf-8\r\n\r\n${html}`;
+      await store.writeDraftRow(acc, 'Drafts', 901, {
+        messageId: '<f@x>',
+        raw: Buffer.from(mail),
+        keepBody: true,
+      });
+      const [{ id }] = await q("SELECT id FROM messages WHERE account_id = $1 AND uid = '901'", [acc]);
+      const stored = await raw(id);
+      expect((await withInlineImages(t.db, stored)).html?.trim()).toBe(html);
+      const kept = await keepBodySettled(t.db, id, { html: stored, text: null, uid: 901, folder: 'Drafts' });
+      if (kept) expect((await withInlineImages(t.db, kept)).html).toContain(html);
+    }
   });
 
   it('a moved message still has its images', async () => {

@@ -15,7 +15,13 @@
 // workspace). A small in-memory cache keeps recent images; failures are remembered for 10 minutes.
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { deriveKey } from '@plimail/core';
-import { remoteImageRefs, sniffImageType, splitDarkScheme, withoutCidMarker } from '@plimail/mime';
+import {
+  remoteImageRefs,
+  sniffImageType,
+  splitDarkScheme,
+  withoutCidMarker,
+  withoutInlineMarker,
+} from '@plimail/mime';
 import { guardedFetch, type Outbound, OutboundError } from './outbound.ts';
 
 export { sniffImageType };
@@ -85,7 +91,7 @@ export function proxyWidth(value: string | undefined): number | null {
 
 /** The remote image references of a stored body, as served (dark CSS split out) and as stored. */
 export function imageRefsOf(storedHtml: string): Map<string, string> {
-  const stored = withoutCidMarker(storedHtml) ?? '';
+  const stored = withoutInlineMarker(withoutCidMarker(storedHtml) ?? '');
   const served = splitDarkScheme(stored).html;
   return new Map([...remoteImageRefs(served), ...remoteImageRefs(stored)]);
 }

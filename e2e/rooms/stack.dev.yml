@@ -1,0 +1,75 @@
+# The real-call stack on a machine without an image build (the dev VM): the API and web bundles built from this
+# checkout (`pnpm --filter @plimail/api build && pnpm --filter @plimail/web build`) run in a stock node image, next
+# to a throwaway PostgreSQL and the lab LiveKit. Browsers run on the host: everything is published on loopback, the
+# media ports with the same number inside and outside so the ICE candidates (node_ip 127.0.0.1) are right.
+# Own project, throwaway keys from the environment of run-dev.sh. Ports: API 3399, LiveKit 27880 to 27882.
+name: ${ROOMS_STACK_PROJECT:-pli-rooms-e2e}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: plimail
+      POSTGRES_PASSWORD: plimail
+      POSTGRES_DB: plimail
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U plimail -d plimail"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  livekit:
+    image: livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c
+    ports:
+      - "127.0.0.1:27880:7880"
+      - "127.0.0.1:27881:27881/tcp"
+      - "127.0.0.1:27882:27882/udp"
+    environment:
+      LIVEKIT_KEYS: "labkey: lab-secret-0123456789-abcdefghijklmnop"
+      LIVEKIT_CONFIG: |
+        port: 7880
+        log_level: info
+        rtc:
+          tcp_port: 27881
+          udp_port: 27882
+          use_external_ip: false
+          node_ip: 127.0.0.1
+        room:
+          auto_create: true
+          empty_timeout: 20
+          departure_timeout: 5
+          max_participants: 50
+        turn:
+          enabled: false
+        token_revocation:
+          enabled: true
+        webhook:
+          api_key: labkey
+          urls:
+            - http://plimail:3000/api/chat/rooms/livekit-webhook
+
+  plimail:
+    image: node:22-alpine
+    working_dir: /app
+    command: ["node", "--disable-warning=ExperimentalWarning", "dist/server.mjs"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3399:3000"
+    volumes:
+      - ${ROOMS_API_DIST:?}:/app/dist:ro
+      - ${ROOMS_WEB_DIST:?}:/app/public:ro
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DATABASE_URL: postgres://plimail:plimail@postgres:5432/plimail
+      SESSION_SECRET: ${ROOMS_SESSION_SECRET:?}
+      ENCRYPTION_KEY: ${ROOMS_ENCRYPTION_KEY:?}
+      APP_URL: http://localhost:3399
+      LIVEKIT_URL: http://livekit:7880
+      LIVEKIT_PUBLIC_URL: ws://localhost:27880
+      LIVEKIT_API_KEY: labkey
+      LIVEKIT_API_SECRET: lab-secret-0123456789-abcdefghijklmnop

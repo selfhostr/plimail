@@ -17,7 +17,8 @@
 import { createHash } from 'node:crypto';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
-import { imageSize } from '../images/imageSize.ts';
+import { shownSize } from '../images/shownSize.ts';
+import { sniffImageType } from '../images/sniffImageType.ts';
 
 /** Base64 shorter than this stays in the body. */
 export const MIN_INLINE_CHARS = 2048;
@@ -94,22 +95,37 @@ export function expandInlineImages(
   images: ReadonlyMap<string, Pick<InlineImage, 'type' | 'content'>>,
   absent?: string,
 ): { html: string; missing: string[] } {
+  return replaceInlineReferences(
+    html,
+    (hash) => {
+      const image = images.get(hash);
+      return image && `data:${image.type};base64,${image.content.toString('base64')}`;
+    },
+    absent,
+  );
+}
+
+/** As `expandInlineImages`, with the URL `urlOf` gives for each image (undefined: missing). */
+export function replaceInlineReferences(
+  html: string,
+  urlOf: (hash: string) => string | undefined,
+  absent?: string,
+): { html: string; missing: string[] } {
   if (!html.includes(INLINE_SCHEME)) return { html, missing: [] };
-  const uris = new Map<string, string>();
+  const urls = new Map<string, string>();
   const missing = new Set<string>();
   const out = html.replace(REFERENCE, (reference: string, written: string, hash: string) => {
     if (written) return `${INLINE_SCHEME}${written.slice(1)}${hash}`;
-    let uri = uris.get(hash);
-    if (uri === undefined) {
-      const image = images.get(hash);
-      if (!image) {
+    let url = urls.get(hash);
+    if (url === undefined) {
+      url = urlOf(hash);
+      if (url === undefined) {
         missing.add(hash);
         return absent ?? reference;
       }
-      uri = `data:${image.type};base64,${image.content.toString('base64')}`;
-      uris.set(hash, uri);
+      urls.set(hash, url);
     }
-    return uri;
+    return url;
   });
   return { html: out, missing: [...missing] };
 }
@@ -118,7 +134,7 @@ export function expandInlineImages(
 export async function saveInlineImages(db: Database, images: readonly InlineImage[]): Promise<void> {
   // Always in one order: two bodies with the same images stored at once cannot deadlock.
   for (const i of [...images].sort((a, b) => (a.hash < b.hash ? -1 : 1))) {
-    const size = imageSize(i.content, i.type, MAX_SIDE);
+    const size = shownSize(i.content, MAX_SIDE);
     await sql`INSERT INTO mail_inline_images (hash, type, content, width, height)
       VALUES (${Buffer.from(i.hash, 'hex')}, ${i.type}, ${i.content}, ${size?.width ?? null}, ${size?.height ?? null})
       ON CONFLICT (hash) DO UPDATE SET used_at = now()`.execute(db);
@@ -152,6 +168,34 @@ export async function loadInlineImages(
       const hash = Buffer.from(r.hash).toString('hex');
       return [hash, { hash, type: r.type, content: Buffer.from(r.content) }];
     }),
+  );
+}
+
+/** What a page needs to know of an image it loads apart. */
+export interface InlineImageInfo {
+  /** By its first bytes, so what its sender declared does not count; null: not a raster image. */
+  type: string | null;
+  /** The size it is shown at, null when its header does not say. */
+  size: { width: number; height: number } | null;
+}
+
+/** The images the table holds among `hashes`, without reading them: their first bytes only. */
+export async function describeInlineImages(
+  db: Database,
+  hashes: readonly string[],
+): Promise<Map<string, InlineImageInfo>> {
+  if (hashes.length === 0) return new Map();
+  const { rows } = await sql<{ hash: Buffer; head: Buffer; width: number | null; height: number | null }>`
+    SELECT hash, substring(content FROM 1 FOR 16) AS head, width, height FROM mail_inline_images
+     WHERE hash IN (${sql.join(hashes.map((h) => Buffer.from(h, 'hex')))})`.execute(db);
+  return new Map(
+    rows.map((r) => [
+      Buffer.from(r.hash).toString('hex'),
+      {
+        type: sniffImageType(r.head),
+        size: r.width && r.height ? { width: r.width, height: r.height } : null,
+      },
+    ]),
   );
 }
 

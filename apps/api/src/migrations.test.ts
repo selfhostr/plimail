@@ -735,6 +735,10 @@ describe('applying to a database in each state', () => {
       'carddav_books',
       'carddav_cards',
       'chat_attachments',
+      'chat_bot_channels',
+      'chat_bot_commands',
+      'chat_bot_messages',
+      'chat_bots',
       'chat_conversation_members',
       'chat_conversations',
       'chat_message_edits',
@@ -1594,5 +1598,67 @@ describe('0087_chat_rooms', () => {
     await member(a);
     await q('DELETE FROM chat_rooms WHERE id = $1', [id]);
     expect((await q('SELECT count(*)::int AS n FROM chat_room_members')).rows[0]?.n).toBe(0);
+  });
+});
+
+describe('0088_chat_bots', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('keeps bots per org with unique names and prefixes; their rows follow the bot, the channel and the message', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const [a, b] = [
+      (await q("INSERT INTO chat_orgs (name) VALUES ('A') RETURNING id")).rows[0]?.id,
+      (await q("INSERT INTO chat_orgs (name) VALUES ('B') RETURNING id")).rows[0]?.id,
+    ];
+    const bot = (name: string, prefix: string, org: unknown = a, hash = `h-${name}-${org}`) =>
+      q('INSERT INTO chat_bots (org_id, name, prefix, token_hash) VALUES ($1, $2, $3, $4) RETURNING id', [
+        org,
+        name,
+        prefix,
+        hash,
+      ]);
+    const id = (await bot('Snake', '!')).rows[0]?.id;
+    await expect(bot('snake', '?')).rejects.toThrow();
+    await expect(bot('Other', '!')).rejects.toThrow();
+    await expect(bot('Bad', 'ab')).rejects.toThrow();
+    await expect(bot('Long', '!!!')).rejects.toThrow();
+    await expect(bot('Same', '?', a, 'h-Snake-' + a)).rejects.toThrow();
+    await bot('Snake', '!', b);
+    await q(
+      "INSERT INTO chat_bot_commands (bot_id, name, description, position) VALUES ($1, 'play', 'x', 0)",
+      [id],
+    );
+    await expect(
+      q("INSERT INTO chat_bot_commands (bot_id, name, description, position) VALUES ($1, 'Play', 'x', 1)", [
+        id,
+      ]),
+    ).rejects.toThrow();
+    const conv = (
+      await q(
+        "INSERT INTO chat_conversations (org_id, kind, name) VALUES ($1, 'team', 'bots') RETURNING id",
+        [a],
+      )
+    ).rows[0]?.id;
+    await expect(
+      q('INSERT INTO chat_bot_channels (org_id, conversation_id) VALUES ($1, $2)', [b, conv]),
+    ).rejects.toThrow();
+    await q('INSERT INTO chat_bot_channels (org_id, conversation_id) VALUES ($1, $2)', [a, conv]);
+    const msg = (
+      await q(
+        "INSERT INTO chat_messages (org_id, conversation_id, author_name, body) VALUES ($1, $2, 'Snake', 'hi') RETURNING id",
+        [a, conv],
+      )
+    ).rows[0]?.id;
+    await q('INSERT INTO chat_bot_messages (message_id, bot_id) VALUES ($1, $2)', [msg, id]);
+    await applyMigrations(t.db);
+    await q('DELETE FROM chat_bots WHERE id = $1', [id]);
+    expect((await q('SELECT count(*)::int AS n FROM chat_bot_commands')).rows[0]?.n).toBe(0);
+    const row = (await q('SELECT bot_id FROM chat_bot_messages WHERE message_id = $1', [msg])).rows[0];
+    expect(row).toEqual({ bot_id: null });
+    await q('DELETE FROM chat_conversations WHERE id = $1', [conv]);
+    expect((await q('SELECT count(*)::int AS n FROM chat_bot_channels')).rows[0]?.n).toBe(0);
+    expect((await q('SELECT count(*)::int AS n FROM chat_bot_messages')).rows[0]?.n).toBe(0);
   });
 });

@@ -1271,6 +1271,51 @@ const APP_MIGRATIONS: Migration[] = [
       'CREATE INDEX IF NOT EXISTS chat_room_members_user_idx ON chat_room_members (user_id)',
     ],
   },
+  {
+    // specs/api/chat-bots.md: the bots of the team chat. New tables only; no column of an old table changes.
+    // `chat_bots`: one row per bot of an org; only the SHA-256 of its token is kept (`token_hash`, hex, unique).
+    // Names are unique per org (case insensitive) and so are prefixes (two bots never answer one command).
+    // `chat_bot_commands`: what a bot says it understands, replaced as a whole by the bot. `chat_bot_channels`:
+    // the one team of an org that is its bot channel (a conversation of the same org; deleting it removes the
+    // row, and the next bot makes another). `chat_bot_messages`: the messages a bot wrote (authorship; the
+    // message row itself is an ordinary one with no author): `bot_id` becomes null when the bot is deleted, the
+    // message and its author name stay.
+    name: '0088_chat_bots',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS chat_bots (
+        id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        org_id        UUID NOT NULL REFERENCES chat_orgs(id) ON DELETE CASCADE,
+        name          TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 40),
+        prefix        TEXT NOT NULL CHECK (prefix ~ '^[!?.$%&+~;,=-]{1,2}$'),
+        token_hash    TEXT NOT NULL UNIQUE,
+        enabled       BOOLEAN NOT NULL DEFAULT TRUE,
+        created_by    UUID REFERENCES users(id) ON DELETE SET NULL,
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_seen_at  TIMESTAMPTZ
+      )`,
+      'CREATE UNIQUE INDEX IF NOT EXISTS chat_bots_name_key ON chat_bots (org_id, lower(name))',
+      'CREATE UNIQUE INDEX IF NOT EXISTS chat_bots_prefix_key ON chat_bots (org_id, prefix)',
+      `CREATE TABLE IF NOT EXISTS chat_bot_commands (
+        bot_id       UUID NOT NULL REFERENCES chat_bots(id) ON DELETE CASCADE,
+        name         TEXT NOT NULL CHECK (name ~ '^[a-z0-9_-]{1,32}$'),
+        description  TEXT NOT NULL CHECK (length(description) <= 200),
+        usage        TEXT CHECK (length(usage) <= 100),
+        position     INTEGER NOT NULL,
+        PRIMARY KEY (bot_id, name)
+      )`,
+      `CREATE TABLE IF NOT EXISTS chat_bot_channels (
+        org_id           UUID PRIMARY KEY REFERENCES chat_orgs(id) ON DELETE CASCADE,
+        conversation_id  UUID NOT NULL UNIQUE,
+        created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        FOREIGN KEY (conversation_id, org_id) REFERENCES chat_conversations(id, org_id) ON DELETE CASCADE
+      )`,
+      `CREATE TABLE IF NOT EXISTS chat_bot_messages (
+        message_id  UUID PRIMARY KEY REFERENCES chat_messages(id) ON DELETE CASCADE,
+        bot_id      UUID REFERENCES chat_bots(id) ON DELETE SET NULL
+      )`,
+      'CREATE INDEX IF NOT EXISTS chat_bot_messages_bot_idx ON chat_bot_messages (bot_id) WHERE bot_id IS NOT NULL',
+    ],
+  },
 ];
 /**
  * Every migration, apps/api's and the mail engine's (@plimail/core: pending_flag_pushes, ...), run in the

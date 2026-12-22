@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test';
 import { RoomServiceClient, TrackSource } from 'livekit-server-sdk';
-import { LK_HTTP_URL, LK_KEY, LK_SECRET } from '../src/env.ts';
-import { delayUntil, navigate, openChat, Person, roomView } from '../src/person.ts';
-import { Peer, sleep, startPeerServer } from '../src/peers.ts';
 import { LIVEKIT, PLIMAIL, restart, start, stop } from '../src/docker.ts';
-import { PASSWORD, type Member, seedOrg } from '../src/plimail.ts';
+import { LK_HTTP_URL, LK_KEY, LK_SECRET } from '../src/env.ts';
+import { Peer, sleep, startPeerServer } from '../src/peers.ts';
+import { delayUntil, navigate, openChat, Person, roomView } from '../src/person.ts';
+import { type Member, PASSWORD, seedOrg } from '../src/plimail.ts';
 
 // The scenario of lk.spec.ts through the real Plimail (image built from this checkout, real UI, real LiveKit,
 // the webhook reaching the API): run-stack.sh. Selectors follow strings.en.ts of the rooms UI.

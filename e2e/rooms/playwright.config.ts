@@ -38,5 +38,12 @@ export default defineConfig({
       testMatch: /(plimail|dbg)\.spec\.ts/,
       use: { ...use, actionTimeout: 15_000, viewport: { width: 1400, height: 900 } },
     },
+    // The long call (ROOMS_LONG minutes, default 16): run-long.sh up first, see README.md. Not part of a plain run.
+    {
+      name: 'long',
+      testMatch: 'longcall.spec.ts',
+      timeout: 60 * 60_000,
+      use: { ...use, actionTimeout: 15_000, viewport: { width: 1400, height: 900 } },
+    },
   ],
 });

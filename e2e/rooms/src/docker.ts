@@ -12,6 +12,29 @@ function engine(method: string, path: string): Promise<number> {
   });
 }
 
+function getJson(path: string): Promise<unknown> {
+  return new Promise((ok, fail) => {
+    const req = request({ socketPath: '/var/run/docker.sock', method: 'GET', path }, (res) => {
+      let body = '';
+      res.on('data', (c) => {
+        body += c;
+      });
+      res.on('end', () => ok(JSON.parse(body)));
+    });
+    req.on('error', fail);
+    req.end();
+  });
+}
+
+/** Memory in use by a container, in MB, without the page cache (what `docker stats` shows). */
+export async function memoryMB(c: string): Promise<number> {
+  const s = (await getJson(`/containers/${c}/stats?stream=false&one-shot=true`)) as {
+    memory_stats: { usage: number; stats?: { inactive_file?: number; cache?: number } };
+  };
+  const cache = s.memory_stats.stats?.inactive_file ?? s.memory_stats.stats?.cache ?? 0;
+  return Math.round(((s.memory_stats.usage - cache) / 1024 / 1024) * 10) / 10;
+}
+
 const name = (env: string) => {
   const n = process.env[env];
   if (!n) throw new Error(`${env} is not set: run through run-stack.sh`);

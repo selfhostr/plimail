@@ -18,7 +18,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Réglages as iOS has it: the accounts open their form, Tâches only while tasks are on, a back arrow. */
+/** Réglages as iOS has it: the accounts open their form, a back arrow. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
@@ -43,7 +43,7 @@ class SettingsScreenTest {
     @Test
     fun `an account opens its form, and no account is added from the phone`() {
         val actions = Recorder()
-        compose.setContent { PlimailTheme { SettingsScreen(state, actions, tasksOn = false) } }
+        compose.setContent { PlimailTheme { SettingsScreen(state, actions) } }
         compose.onNodeWithText("noe@atelier.ch").performClick()
         compose.onNodeWithContentDescription("Retour").performClick()
         assertEquals(listOf("account:b", "back"), actions.opened)
@@ -54,23 +54,15 @@ class SettingsScreenTest {
     @Test
     fun `the conversation switch is off by default and turns grouping on`() {
         val actions = Recorder()
-        compose.setContent { PlimailTheme { SettingsScreen(state, actions, tasksOn = false) } }
+        compose.setContent { PlimailTheme { SettingsScreen(state, actions) } }
         compose.onNodeWithTag("groupConversationsRow").performScrollTo().assertIsOff().performClick()
         assertEquals(listOf<Any>("group:true"), actions.opened)
     }
 
     @Test
-    fun `Tâches is a row of Courrier only while tasks are on`() {
+    fun `Tâches is not a row of Réglages any more`() {
         val actions = Recorder()
-        compose.setContent { PlimailTheme { SettingsScreen(state, actions, tasksOn = false) } }
+        compose.setContent { PlimailTheme { SettingsScreen(state, actions) } }
         assertEquals(0, compose.onAllNodesWithText("Tâches").fetchSemanticsNodes().size)
-    }
-
-    @Test
-    fun `the Tâches row opens the tasks`() {
-        val actions = Recorder()
-        compose.setContent { PlimailTheme { SettingsScreen(state, actions, tasksOn = true) } }
-        compose.onNodeWithText("Tâches").performScrollTo().performClick()
-        assertEquals(listOf<Any>(SettingsEntry.Tasks), actions.opened)
     }
 }

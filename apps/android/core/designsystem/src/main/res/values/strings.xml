@@ -3,7 +3,6 @@
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
     <string name="tab_mail">Courrier</string>
     <string name="tab_agenda">Agenda</string>
-    <string name="tab_tasks">Tâches</string>
     <string name="tab_contacts">Contacts</string>
     <string name="tab_chat">Messagerie</string>
     <string name="tab_assistant">Assistant</string>

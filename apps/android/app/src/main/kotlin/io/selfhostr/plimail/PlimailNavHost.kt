@@ -27,7 +27,6 @@ import io.selfhostr.plimail.core.designsystem.LocalAssistantAvailable
 import io.selfhostr.plimail.core.designsystem.LocalProfileEntry
 import io.selfhostr.plimail.core.designsystem.LocalShellChrome
 import io.selfhostr.plimail.core.designsystem.ShellChrome
-import io.selfhostr.plimail.core.designsystem.LocalTasksTab
 import io.selfhostr.plimail.core.designsystem.MainTab
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.feature.assistant.AssistantGate
@@ -50,9 +49,6 @@ import io.selfhostr.plimail.feature.maillist.InboxDestination
 import io.selfhostr.plimail.feature.maillist.MailGraph
 import io.selfhostr.plimail.feature.maillist.mailListGraph
 import io.selfhostr.plimail.feature.settings.DevicesDestination
-import io.selfhostr.plimail.feature.tasks.TasksDestination
-import io.selfhostr.plimail.feature.tasks.TasksTabViewModel
-import io.selfhostr.plimail.feature.tasks.tasksGraph
 import io.selfhostr.plimail.feature.settings.SettingsGraph
 import io.selfhostr.plimail.feature.settings.settingsGraph
 import io.selfhostr.plimail.feature.mailread.mailReadGraph
@@ -65,7 +61,6 @@ import io.selfhostr.plimail.feature.mailread.navigateToRead
 @Composable
 fun PlimailNavHost(
     app: AppViewModel = hiltViewModel(),
-    tasksTab: TasksTabViewModel = hiltViewModel(),
     badges: ShellBadgesViewModel = hiltViewModel(),
     profile: MyProfileViewModel = hiltViewModel(),
 ) {
@@ -129,7 +124,6 @@ fun PlimailNavHost(
         val target: Any? = when (tab) {
             MainTab.Mail -> null
             MainTab.Agenda -> AgendaDestination
-            MainTab.Tasks -> TasksDestination
             MainTab.Contacts -> ContactsGraph
             MainTab.Chat -> ChatGraph
         }
@@ -163,22 +157,12 @@ fun PlimailNavHost(
         app.agendaOpened()
     }
 
-    // Réglages > Tâches on the web: the tab exists only while the user turned tasks on. Asked again on each
-    // return to the foreground and after a sign-in; back to the inbox when it goes off under the tab.
-    val tasksOn by tasksTab.enabled.collectAsStateWithLifecycle()
-    LifecycleEventEffect(Lifecycle.Event.ON_START) { if (signedIn) tasksTab.refresh() }
-    LaunchedEffect(signedIn) { if (signedIn) tasksTab.refresh() }
-    LaunchedEffect(tasksOn) {
-        val current = navController.currentDestination
-        if (!tasksOn && current != null && current.hasRoute<TasksDestination>()) onTab(MainTab.Mail)
-    }
-
     val timeFormat by app.timeFormat.collectAsStateWithLifecycle()
     CompositionLocalProvider(
         LocalShellChrome provides chrome,
         LocalTimeFormat provides timeFormat,
         LocalProfileEntry provides profileEntry.takeIf { signedIn },
-        LocalAssistantAvailable provides assistantReady, LocalTasksTab provides (tasksOn && signedIn)) {
+        LocalAssistantAvailable provides assistantReady) {
         NavHost(
             navController = navController,
             startDestination = start,
@@ -203,7 +187,6 @@ fun PlimailNavHost(
                 onTab = onTab,
             )
             agendaGraph(onTab = onTab)
-            tasksGraph(onBack = { navController.popBackStack() })
             contactsGraph(navController, onTab = onTab)
             chatGraph(navController, onTab = onTab)
             // Réglages and Contacts open from Profil, which the avatar of every tab leads to.
@@ -217,7 +200,6 @@ fun PlimailNavHost(
             settingsGraph(
                 navController,
                 onScanQr = { navController.navigate(QrScanDestination) },
-                onOpenTasks = { navController.navigate(TasksDestination) },
             )
             assistantGraph(onBack = { navController.popBackStack() }, onOpenMessage = { navController.navigateToRead(it) })
             mailReadGraph(

@@ -17,7 +17,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -28,24 +27,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /**
- * The sections the app switches between (iOS `MainView`): Courrier, Agenda, Messagerie in the bar, and Tâches (only
- * when the user turned tasks on). Contacts is opened from the icon at the top of Courrier and has no place in the
+ * The sections the app switches between (iOS `MainView`): Courrier, Agenda, Messagerie in the bar. Contacts is opened from the icon at the top of Courrier and has no place in the
  * bar. Réglages is pushed from the Boîtes page and the assistant opens over a mail:
  * neither is a tab.
  */
-enum class MainTab { Mail, Agenda, Tasks, Contacts, Chat }
+enum class MainTab { Mail, Agenda, Contacts, Chat }
 
 /**
  * Whether the assistant is turned on and configured for this user (`ai.getSettings`): the app provides it above
  * the NavHost. False hides its tab and its entry in the reader, so nothing of it shows until it can answer.
  */
 val LocalAssistantAvailable = staticCompositionLocalOf { false }
-
-/**
- * Whether the bottom bar shows « Tâches » (`tasksEnabled` of the preferences, off by default). The app provides
- * it above the NavHost, so no screen has to pass it to [MainTabBar].
- */
-val LocalTasksTab = compositionLocalOf { false }
 
 /** One entry of [PlimailTabBar]: its label comes from the calling module's strings; [selectedIcon] when current. */
 data class TabItem(val tab: MainTab, val label: String, val icon: ImageVector, val selectedIcon: ImageVector = icon)

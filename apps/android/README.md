@@ -38,7 +38,6 @@ JDK 17 and the Android SDK (platform 35). From this folder:
 | `core/testing` | `MainDispatcherExtension` (JUnit 5), `MockServer` (MockWebServer wired like the app), `MemoryMailCache`, `TestNetwork` |
 | `feature/lock` | the lock screen (PIN pad, biometric prompt), drawn over the app by `MainActivity` while locked |
 | `feature/login` | sign-in with password and second factor (TOTP, recovery code, email code); the QR scan (CameraX and ZXing): pair this phone (flow A) or approve a browser (flow B) |
-| `feature/tasks` | Tâches (lists and tasks of the CalDAV accounts: tick, create, edit, delete with « Annuler »), opened from a row of Réglages that shows only while `tasksEnabled` is on in the preferences (`TasksTabViewModel`, `LocalTasksTab`) |
 
 A screen is a `feature/<name>` module with `plugins { id("plimail.android.feature") }`: Compose, Hilt,
 navigation, the core modules and the test stack come with it (`build-logic/`). It exposes a

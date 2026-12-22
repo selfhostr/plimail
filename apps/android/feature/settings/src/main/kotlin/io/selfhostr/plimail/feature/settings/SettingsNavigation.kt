@@ -61,13 +61,12 @@ data class DevicesDestination(val afterRefusal: Boolean = false)
 
 /**
  * Sign-out goes through `SessionRepository`: the app's NavHost sees the state turn `SignedOut` and shows the
- * sign-in. [onScanQr] opens the QR scan of the sign-in module and [onOpenTasks] the Tâches screen (the app wires
- * them, a feature does not depend on another).
+ * sign-in. [onScanQr] opens the QR scan of the sign-in module (the app wires it,
+ * a feature does not depend on another).
  */
 fun NavGraphBuilder.settingsGraph(
     navController: NavController,
     onScanQr: () -> Unit = {},
-    onOpenTasks: () -> Unit = {},
 ) {
     val back: () -> Unit = { navController.popBackStack() }
     navigation<SettingsGraph>(startDestination = SettingsDestination) {
@@ -87,11 +86,10 @@ fun NavGraphBuilder.settingsGraph(
                         SettingsEntry.Lock -> LockSettingsDestination
                         SettingsEntry.Devices -> DevicesDestination()
                         SettingsEntry.Pgp -> PgpDestination
-                        SettingsEntry.ScanQr, SettingsEntry.Tasks -> null
+                        SettingsEntry.ScanQr -> null
                     }
                     when {
                         destination != null -> navController.navigate(destination)
-                        entry == SettingsEntry.Tasks -> onOpenTasks()
                         else -> onScanQr()
                     }
                 },

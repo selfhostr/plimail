@@ -49,7 +49,6 @@ class SettingsScreenshotTest {
         SettingsScreen(
             SettingsUiState(server = "mail.exemple.ch", accounts = accounts, deviceCount = 3, theme = ThemeMode.Dark),
             object : SettingsActions {},
-            tasksOn = true,
         )
     }
 
@@ -59,7 +58,6 @@ class SettingsScreenshotTest {
         SettingsScreen(
             SettingsUiState(server = "mail.exemple.ch", accounts = accounts, deviceCount = 3, theme = ThemeMode.Dark, groupConversations = true),
             object : SettingsActions {},
-            tasksOn = true,
         )
     }
 

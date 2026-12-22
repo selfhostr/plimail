@@ -12,7 +12,6 @@
     <string name="settings_group_accounts">Comptes</string>
     <string name="settings_group_mail">Courrier</string>
     <string name="settings_group_device">Appareil</string>
-    <string name="settings_tasks">Tâches</string>
     <plurals name="settings_account_count">
         <item quantity="one">%d compte</item>
         <item quantity="many">%d comptes</item>

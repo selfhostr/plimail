@@ -53,15 +53,14 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.selfhostr.plimail.core.designsystem.LocalTasksTab
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Symbols
 
 /**
  * The rows of Réglages that open something. [ScanQr]: the QR scan of the sign-in module, to approve a browser
- * that shows a sign-in code (flow B). [Tasks]: the Tâches screen, a row only while tasks are on.
+ * that shows a sign-in code (flow B).
  */
-enum class SettingsEntry { Signatures, Rules, Labels, AutoReply, Tasks, Agenda, Notifications, Appearance, Lock, ScanQr, Devices, Pgp }
+enum class SettingsEntry { Signatures, Rules, Labels, AutoReply, Agenda, Notifications, Appearance, Lock, ScanQr, Devices, Pgp }
 
 interface SettingsActions {
     fun back() {}
@@ -102,7 +101,7 @@ fun SettingsRoute(
  * is added from the phone: each account row opens its form.
  */
 @Composable
-fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, tasksOn: Boolean = LocalTasksTab.current) {
+fun SettingsScreen(state: SettingsUiState, actions: SettingsActions) {
     val colors = PlimailTheme.colors
     var confirm by rememberSaveable { mutableStateOf(false) }
     Surface(modifier = Modifier.fillMaxSize(), color = colors.canvas) {
@@ -139,11 +138,6 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, tasksOn: Bo
                         modifier = Modifier.testTag("groupConversationsRow"),
                         onChange = actions::groupConversations,
                     )
-                    if (tasksOn) {
-                        SettingsLinkRow(Symbols.Checklist, stringResource(R.string.settings_tasks), Modifier.testTag("tasksRow")) {
-                            actions.open(SettingsEntry.Tasks)
-                        }
-                    }
                 }
                 RowGroup(stringResource(R.string.settings_group_agenda)) {
                     SettingsLinkRow(Symbols.CalendarMonth, stringResource(R.string.settings_default_reminder), Modifier.testTag("agendaRow")) {

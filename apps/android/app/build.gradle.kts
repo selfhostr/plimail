@@ -49,7 +49,6 @@ dependencies {
     implementation(project(":feature:mail-list"))
     implementation(project(":feature:contacts"))
     implementation(project(":feature:chat"))
-    implementation(project(":feature:tasks"))
     implementation(project(":feature:settings"))
     implementation(project(":feature:mail-read"))
     implementation(project(":feature:compose"))

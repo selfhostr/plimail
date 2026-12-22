@@ -55,6 +55,8 @@ const keys = {
   calendars: ['calendar.listCalendars'],
   chatMe: ['chat.me'],
   chatConversations: ['chat.conversations'],
+  chatRooms: ['chat.rooms'],
+  chatMessages: ['chat.messages', { id: 'c1' }],
   dueReminders: ['calendar.dueReminders', { from: 'a', to: 'b' }],
 } as const;
 type Name = keyof typeof keys;
@@ -279,7 +281,12 @@ const table: Row[] = [
   {
     name: 'chat conversations',
     event: { type: 'chat', kind: 'conversations' },
-    invalidates: ['chatConversations', 'chatMe'],
+    invalidates: ['chatConversations', 'chatMe', 'chatRooms', 'chatMessages'],
+  },
+  {
+    name: 'chat rooms',
+    event: { type: 'chat', kind: 'rooms' },
+    invalidates: ['chatRooms'],
   },
   {
     name: 'calendar_reminder',

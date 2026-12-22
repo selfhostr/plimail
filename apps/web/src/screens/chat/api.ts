@@ -590,3 +590,57 @@ function withTranscript(data: unknown, attachmentId: string, transcript: ChatVoi
     })),
   };
 }
+
+// Voice rooms (specs/api/chat-rooms.md). The `chat` event of kind `rooms` reads the list again.
+export const roomsKey = ['chat.rooms'] as const;
+export type { ChatRoom, ChatRoomAccess, ChatRoomParticipant } from '@plimail/contract';
+
+export function useRooms(enabled: boolean) {
+  return useQuery({
+    queryKey: roomsKey,
+    queryFn: ({ signal }) => api.call(route('chat.rooms'), {}, { signal }),
+    enabled,
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
+type RoomInput = {
+  name: string;
+  access: 'org' | 'members' | 'hidden';
+  memberIds: string[];
+  limit: number | null;
+};
+
+export function useSaveRoom() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: RoomInput & { id?: string | undefined }) =>
+      id
+        ? api.call(route('chat.updateRoom'), { params: { id }, body })
+        : api.call(route('chat.createRoom'), { body }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: roomsKey }),
+  });
+}
+
+export function useDeleteRoom() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.call(route('chat.deleteRoom'), { params: { id } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: roomsKey }),
+  });
+}
+
+export function useMuteParticipant(id: string) {
+  return useMutation({
+    mutationFn: (identity: string) =>
+      api.call(route('chat.muteRoomParticipant'), { params: { id, identity } }),
+  });
+}
+
+export function useRemoveParticipant(id: string) {
+  return useMutation({
+    mutationFn: (identity: string) =>
+      api.call(route('chat.removeRoomParticipant'), { params: { id, identity } }),
+  });
+}

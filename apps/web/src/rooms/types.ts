@@ -1,0 +1,70 @@
+// The seam between the call (controller.ts) and the media client. livekit-client sits behind `RoomEngine`
+// (livekitEngine.ts); tests and the mock build use a fake (fakeEngine.ts). Types only: nothing here is loaded
+// with the first screen.
+
+/** Why a call ended or could not start. */
+export type CallProblem =
+  | 'full'
+  | 'forbidden'
+  | 'gone'
+  | 'unreachable'
+  | 'unavailable'
+  | 'removed'
+  | 'deleted'
+  | 'otherDevice'
+  | 'lost'
+  | 'failed';
+
+/** Something that went wrong without ending the call. */
+export type CallNotice = 'micDenied' | 'noMic' | 'micFailed' | 'shareDenied' | 'shareFailed';
+
+export type RoomPerson = {
+  identity: string;
+  name: string;
+  local: boolean;
+  /** No open microphone. */
+  muted: boolean;
+  speaking: boolean;
+  sharing: boolean;
+};
+
+export type RoomShare = {
+  id: string;
+  identity: string;
+  name: string;
+  local: boolean;
+  hasAudio: boolean;
+};
+
+export type Snapshot = { people: RoomPerson[]; shares: RoomShare[]; playbackBlocked: boolean };
+
+export type EngineEvent =
+  | { type: 'snapshot'; snapshot: Snapshot }
+  | { type: 'state'; state: 'connected' | 'reconnecting' }
+  | { type: 'closed'; reason: 'removed' | 'deleted' | 'otherDevice' | 'lost' }
+  | { type: 'notice'; notice: CallNotice };
+
+export type ConnectOptions = { micId: string | null; outId: string | null };
+
+export interface RoomEngine {
+  /** Rejects when the media server cannot be reached. A refused or missing microphone is a `notice`, not a rejection. */
+  connect(url: string, token: string, options: ConnectOptions): Promise<void>;
+  /** Leaves the room. No `closed` event follows. */
+  disconnect(): void;
+  setMic(on: boolean): Promise<void>;
+  /** Silences everyone locally. */
+  setDeafened(on: boolean): void;
+  /** `volume` from 0 to 1 for one person. */
+  setVolume(identity: string, volume: number): void;
+  setMicDevice(id: string | null): Promise<void>;
+  setOutputDevice(id: string | null): Promise<void>;
+  startShare(): Promise<void>;
+  stopShare(): Promise<void>;
+  /** Puts the video of a share in `el`; returns what removes it. */
+  attachShare(id: string, el: HTMLVideoElement): () => void;
+  /** Starts the sound the browser blocked until a click. */
+  startAudio(): Promise<void>;
+  subscribe(listener: (e: EngineEvent) => void): () => void;
+}
+
+export type ActiveCall = { id: string; name: string };

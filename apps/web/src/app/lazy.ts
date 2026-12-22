@@ -33,6 +33,7 @@ export const ContactsNav = lazyRouteComponent(
   'ContactsNav',
 );
 export const ChatPage = lazyRouteComponent(() => import('../screens/chat/ChatPage.tsx'), 'ChatPage');
+export const CallBar = lazyRouteComponent(() => import('../rooms/CallBar.tsx'), 'CallBar');
 export const ChatNav = lazyRouteComponent(() => import('../screens/chat/ChatNav.tsx'), 'ChatNav');
 export const SettingsPage = lazyRouteComponent(() => import('../settings/SettingsPage.tsx'), 'SettingsPage');
 export const AdminPage = lazyRouteComponent(() => import('../admin/AdminPage.tsx'), 'AdminPage');

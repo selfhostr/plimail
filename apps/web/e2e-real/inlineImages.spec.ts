@@ -38,6 +38,17 @@ const LOGO = uri(png(120, 60));
 
 const INLINE = /\/api\/mail\/inline\//;
 /** Mailpit is shared and keeps every run's mail: a subject of its own tells this run's from the others'. */
+/** The compact body's marker belongs to the server, which strips it: no answer the browser gets may carry it. */
+const watchMarker = (page: Page) => {
+  const seen: string[] = [];
+  page.on('response', async (r) => {
+    const u = r.url();
+    if (!/\/api\/mail\//.test(u) || INLINE.test(u)) return;
+    const text = await r.text().catch(() => '');
+    if (text.includes('plimail-inline:')) seen.push(u);
+  });
+  return seen;
+};
 const tag = () => Math.random().toString(36).slice(2, 8);
 
 /** The raw message Mailpit received with this subject. */
@@ -84,6 +95,7 @@ test('images are shown once over several mails, the frame does not jump, no cons
   for (const m of mails) await mailbox.append('INBOX', m);
   await mailbox.waitListed(mails);
 
+  const marker = watchMarker(page);
   const errors: string[] = [];
   page.on('console', (m) => {
     // Playwright's own probes of the sandboxed frame (no `allow-scripts` there, by design) log this; the app does not.
@@ -153,6 +165,7 @@ test('images are shown once over several mails, the frame does not jump, no cons
   expect(counts.size).toBe(4);
   expect([...counts.values()].every((n) => n === 1), JSON.stringify([...counts])).toBe(true);
   expect(errors, 'console errors').toEqual([]);
+  expect(marker, 'the server marker never reaches the browser').toEqual([]);
 });
 
 test('offline, with the real service worker: saved pages show their pictures, an old one still opens', async ({

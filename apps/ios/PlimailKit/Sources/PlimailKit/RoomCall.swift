@@ -1,0 +1,495 @@
+public import Foundation
+
+// The state of a call in a voice room, with no UIKit and no media library in it: a small state machine over a
+// `CallMedia` that the app gives (LiveKit in the app, a fake in the tests). Behaviour: specs/api/chat-rooms.md.
+
+/// One person in the call as the media connection sees them.
+public struct CallPeer: Equatable, Sendable, Identifiable {
+    /// The media identity: the user's id for a member, `bot:<id>` for a bot.
+    public var identity: String
+    public var name: String
+    public var isLocal: Bool
+    public var isSpeaking: Bool
+    /// No open microphone.
+    public var isMuted: Bool
+    public var isSharingScreen: Bool
+
+    public var id: String { identity }
+    public var isBot: Bool { identity.hasPrefix("bot:") }
+
+    public init(
+        identity: String, name: String, isLocal: Bool = false, isSpeaking: Bool = false, isMuted: Bool = false,
+        isSharingScreen: Bool = false
+    ) {
+        self.identity = identity
+        self.name = name
+        self.isLocal = isLocal
+        self.isSpeaking = isSpeaking
+        self.isMuted = isMuted
+        self.isSharingScreen = isSharingScreen
+    }
+}
+
+/// Why a call is over or could not start.
+public enum CallEndReason: Equatable, Sendable {
+    case signedOut
+    /// A manager took the user out.
+    case removed
+    case roomDeleted
+    /// The user entered a room from another device.
+    case otherDevice
+    /// The connection was lost and could not be taken back.
+    case connectionLost
+    case full
+    case forbidden
+    /// The room is gone, or the user may not know it.
+    case notFound
+    /// The server has no media server.
+    case unavailable
+    /// The media server does not answer.
+    case unreachable
+    /// Too many joins in a minute.
+    case rateLimited
+    case failed
+
+    /// What the app tells the user.
+    public var text: String {
+        switch self {
+        case .signedOut: "Votre session est terminée."
+        case .removed: "Un responsable vous a retiré du salon."
+        case .roomDeleted: "Le salon a été supprimé."
+        case .otherDevice: "Vous êtes entré dans un salon depuis un autre appareil."
+        case .connectionLost: "La connexion a été perdue."
+        case .full: "Le salon est plein."
+        case .forbidden: "Ce salon est réservé à ses membres."
+        case .notFound: "Ce salon n'existe plus."
+        case .unavailable: "Les salons vocaux ne sont pas disponibles."
+        case .unreachable: "Le serveur audio ne répond pas. Réessayez dans un instant."
+        case .rateLimited: "Trop de tentatives. Réessayez dans un instant."
+        case .failed: "Impossible de rejoindre le salon."
+        }
+    }
+
+    /// The reason of a refused or failed `chat.joinRoom`.
+    public static func forJoin(_ error: any Error) -> CallEndReason {
+        if let coded = error as? ChatAPIError {
+            switch (coded.status, coded.code) {
+            case (_, "chat_room_full"): return .full
+            case (_, "chat_room_forbidden"): return .forbidden
+            case (_, "chat_rooms_unavailable"): return .unavailable
+            case (_, "chat_rooms_unreachable"): return .unreachable
+            case (_, "rate_limited"), (429, _): return .rateLimited
+            case (404, _): return .notFound
+            case (403, _): return .forbidden
+            case (409, _): return .full
+            case (500..., _): return .unreachable
+            default: return .failed
+            }
+        }
+        if case PlimailError.unauthorized = error { return .signedOut }
+        if error is CancellationError { return .failed }
+        // Anything else is the network: no answer from the server.
+        return .unreachable
+    }
+}
+
+/// A thing to tell about without ending the call.
+public enum CallNotice: Equatable, Sendable {
+    /// The microphone is refused: the user listens only.
+    case micDenied
+    /// The microphone would not start.
+    case micFailed
+    /// A phone call or another app took the audio for a while.
+    case interrupted
+
+    public var text: String {
+        switch self {
+        case .micDenied:
+            "Micro refusé : vous écoutez seulement. Autorisez-le dans les Réglages de l'iPhone, puis réactivez-le."
+        case .micFailed: "Le micro ne démarre pas."
+        case .interrupted: "L'audio a été interrompu. Il reprend dès que possible."
+        }
+    }
+}
+
+public enum CallDisconnectCause: Equatable, Sendable {
+    /// The user, or the app, asked for it.
+    case requested
+    case removed
+    case roomDeleted
+    case otherDevice
+    /// The connection was lost and not recovered.
+    case lost
+}
+
+/// What the media connection tells the call.
+public enum CallMediaEvent: Equatable, Sendable {
+    /// Everyone now in the call, the user included.
+    case peers([CallPeer])
+    case reconnecting
+    case reconnected
+    case disconnected(CallDisconnectCause)
+}
+
+/// The media connection of one call. The app implements it over LiveKit (one file), the tests with a fake. A value is
+/// used for one call only.
+public protocol CallMedia: AnyObject, Sendable {
+    func events() -> AsyncStream<CallMediaEvent>
+    func connect(url: String, token: String) async throws
+    func setMicrophone(enabled: Bool) async throws
+    /// 0 to 1, for one person's voice.
+    func setVolume(_ volume: Double, identity: String)
+    /// Silences everyone for the user only.
+    func setDeafened(_ deafened: Bool)
+    /// Asks the media server to send (or stop sending) someone's shared screen: nobody pays for a screen nobody watches.
+    func setWatching(identity: String, _ watching: Bool)
+    func disconnect() async
+}
+
+public struct RoomCallState: Equatable, Sendable {
+    public enum Phase: Equatable, Sendable {
+        case idle
+        case joining
+        case connected
+        case reconnecting
+        /// Over, with the reason, until the app dismisses it.
+        case ended(CallEndReason)
+    }
+
+    public var phase = Phase.idle
+    public var roomId: String?
+    public var roomName = ""
+    public var peers: [CallPeer] = []
+    /// The user's microphone is open.
+    public var micEnabled = false
+    /// The microphone was refused: the user listens only.
+    public var micDenied = false
+    /// Everyone is silenced for the user, and their microphone is closed too, as in a voice channel.
+    public var deafened = false
+    /// A phone call or another app has the audio.
+    public var interrupted = false
+    public var notice: CallNotice?
+    /// Each person's volume, 0 to 1, by identity; absent is 1.
+    public var volumes: [String: Double] = [:]
+    /// Whose shared screen the user is watching.
+    public var watching: String?
+
+    public init() {}
+
+    /// A call is on, or being set up: the bar shows, the audio session is held.
+    public var isActive: Bool {
+        switch phase {
+        case .joining, .connected, .reconnecting: true
+        case .idle, .ended: false
+        }
+    }
+
+    public var endReason: CallEndReason? {
+        if case .ended(let reason) = phase { return reason }
+        return nil
+    }
+
+    public var sharers: [CallPeer] { peers.filter(\.isSharingScreen) }
+    public var me: CallPeer? { peers.first(where: \.isLocal) }
+
+    public func volume(of identity: String) -> Double { volumes[identity] ?? 1 }
+
+    /// The user first, then the others by name.
+    static func ordered(_ peers: [CallPeer]) -> [CallPeer] {
+        peers.sorted {
+            if $0.isLocal != $1.isLocal { return $0.isLocal }
+            let order = $0.name.localizedStandardCompare($1.name)
+            return order == .orderedSame ? $0.identity < $1.identity : order == .orderedAscending
+        }
+    }
+}
+
+/// One call at a time. Joins a room, follows the media, and keeps the state the screens draw. Everything runs on the main
+/// actor; `onChange` is called after each change of `state`.
+@MainActor
+public final class RoomCallController {
+    public private(set) var state = RoomCallState() {
+        didSet { if state != oldValue { onChange?() } }
+    }
+    public var onChange: (@MainActor () -> Void)?
+
+    private let makeMedia: @MainActor () -> any CallMedia
+    private let join: @Sendable (String) async throws -> ChatRoomJoin
+    private let askMicrophone: @MainActor () async -> Bool
+    private var media: (any CallMedia)?
+    private var eventsTask: Task<Void, Never>?
+    /// Each start takes a number: an answer that comes after the user left or joined another room is dropped.
+    private var attempt = 0
+    private var micBeforeDeafen = false
+    private var micBeforeInterruption = false
+    /// When the user's own microphone last changed here: media events older than that can still be on their way.
+    private var micChangedAt = Date.distantPast
+    /// The time, for the tests.
+    public var now: @MainActor () -> Date = { Date() }
+
+    /// - Parameters:
+    ///   - join: `chat.joinRoom` for a room id.
+    ///   - askMicrophone: whether the user lets the app use the microphone (asks the first time).
+    public init(
+        volumes: [String: Double] = [:], makeMedia: @escaping @MainActor () -> any CallMedia,
+        join: @escaping @Sendable (String) async throws -> ChatRoomJoin,
+        askMicrophone: @escaping @MainActor () async -> Bool
+    ) {
+        self.makeMedia = makeMedia
+        self.join = join
+        self.askMicrophone = askMicrophone
+        state.volumes = volumes
+    }
+
+    // MARK: Joining and leaving
+
+    /// Enters a room, leaving the one the user is in first.
+    public func start(roomId: String, roomName: String) async {
+        attempt += 1
+        let mine = attempt
+        await stopMedia()
+        guard mine == attempt else { return }
+        var next = RoomCallState()
+        next.volumes = state.volumes
+        next.phase = .joining
+        next.roomId = roomId
+        next.roomName = roomName
+        micBeforeDeafen = false
+        micBeforeInterruption = false
+        state = next
+
+        let granted: ChatRoomJoin
+        do {
+            granted = try await join(roomId)
+        } catch {
+            guard mine == attempt else { return }
+            state.phase = .ended(CallEndReason.forJoin(error))
+            return
+        }
+        guard mine == attempt else { return }
+
+        let media = makeMedia()
+        self.media = media
+        let stream = media.events()
+        eventsTask = Task { [weak self] in
+            for await event in stream {
+                self?.handle(event, attempt: mine)
+            }
+        }
+        do {
+            try await media.connect(url: granted.url, token: granted.token)
+        } catch {
+            guard mine == attempt else { return }
+            await stopMedia()
+            state.phase = .ended(.unreachable)
+            return
+        }
+        guard mine == attempt else {
+            await media.disconnect()
+            return
+        }
+        if state.phase == .joining { state.phase = .connected }
+        for (identity, volume) in state.volumes { media.setVolume(volume, identity: identity) }
+        await openMicrophone(attempt: mine)
+    }
+
+    /// Leaves the room (the user's choice, a sign-out): the state goes back to idle.
+    public func leave() async {
+        attempt += 1
+        await stopMedia()
+        let volumes = state.volumes
+        state = RoomCallState()
+        state.volumes = volumes
+    }
+
+    /// The app is told the user cannot be in a call any more (the session ended): the call goes, and says why.
+    public func end(_ reason: CallEndReason) async {
+        guard state.isActive else { return }
+        attempt += 1
+        await stopMedia()
+        state.peers = []
+        state.watching = nil
+        state.phase = .ended(reason)
+    }
+
+    /// Clears an ended call once the user has read why.
+    public func dismissEnded() {
+        guard case .ended = state.phase else { return }
+        let volumes = state.volumes
+        state = RoomCallState()
+        state.volumes = volumes
+    }
+
+    public func dismissNotice() { state.notice = nil }
+
+    private func stopMedia() async {
+        eventsTask?.cancel()
+        eventsTask = nil
+        let old = media
+        media = nil
+        await old?.disconnect()
+    }
+
+    // MARK: The microphone and the sound
+
+    private func openMicrophone(attempt mine: Int) async {
+        let allowed = await askMicrophone()
+        guard mine == attempt, state.isActive, let media else { return }
+        guard allowed else {
+            state.micDenied = true
+            state.micEnabled = false
+            state.notice = .micDenied
+            return
+        }
+        state.micDenied = false
+        do {
+            try await media.setMicrophone(enabled: true)
+            guard mine == attempt else { return }
+            state.micEnabled = true
+            micChangedAt = now()
+        } catch {
+            guard mine == attempt else { return }
+            state.micEnabled = false
+            state.notice = .micFailed
+        }
+    }
+
+    /// The microphone button. After a refusal it asks again (iOS answers at once with what the user chose in Réglages);
+    /// while deafened it does nothing.
+    public func toggleMicrophone() async {
+        guard state.isActive, !state.deafened, !state.interrupted, let media else { return }
+        let mine = attempt
+        if state.micDenied || (!state.micEnabled && state.notice == .micFailed) {
+            await openMicrophone(attempt: mine)
+            return
+        }
+        let target = !state.micEnabled
+        state.notice = nil
+        do {
+            try await media.setMicrophone(enabled: target)
+            guard mine == attempt else { return }
+            state.micEnabled = target
+            micChangedAt = now()
+        } catch {
+            guard mine == attempt else { return }
+            state.notice = .micFailed
+        }
+    }
+
+    /// Silences everyone for the user and closes their microphone; coming back reopens it if it was open.
+    public func toggleDeafened() async {
+        guard state.isActive, let media else { return }
+        let mine = attempt
+        let deafen = !state.deafened
+        state.deafened = deafen
+        media.setDeafened(deafen)
+        if deafen {
+            micBeforeDeafen = state.micEnabled
+            if state.micEnabled {
+                state.micEnabled = false
+                try? await media.setMicrophone(enabled: false)
+            }
+        } else if micBeforeDeafen, !state.micDenied, !state.interrupted {
+            micBeforeDeafen = false
+            do {
+                try await media.setMicrophone(enabled: true)
+                guard mine == attempt else { return }
+                state.micEnabled = true
+                micChangedAt = now()
+            } catch {
+                guard mine == attempt else { return }
+                state.notice = .micFailed
+            }
+        }
+    }
+
+    public func setVolume(_ volume: Double, of identity: String) {
+        let clamped = min(1, max(0, volume))
+        state.volumes[identity] = clamped
+        media?.setVolume(clamped, identity: identity)
+    }
+
+    /// Watches the shared screen of `identity`, or nothing.
+    public func watch(_ identity: String?) {
+        guard identity != state.watching else { return }
+        if let old = state.watching { media?.setWatching(identity: old, false) }
+        state.watching = identity
+        if let identity { media?.setWatching(identity: identity, true) }
+    }
+
+    // MARK: The phone
+
+    /// Another app or a phone call took the audio: the microphone closes (the system does it anyway).
+    public func interruptionBegan() async {
+        guard state.isActive, !state.interrupted else { return }
+        state.interrupted = true
+        state.notice = .interrupted
+        micBeforeInterruption = state.micEnabled
+        if state.micEnabled {
+            state.micEnabled = false
+            try? await media?.setMicrophone(enabled: false)
+        }
+    }
+
+    /// The audio is back (the app has put its audio session back): the microphone reopens if it was open.
+    public func interruptionEnded() async {
+        guard state.isActive, state.interrupted, let media else { return }
+        let mine = attempt
+        state.interrupted = false
+        if state.notice == .interrupted { state.notice = nil }
+        guard micBeforeInterruption, !state.deafened, !state.micDenied else { return }
+        micBeforeInterruption = false
+        do {
+            try await media.setMicrophone(enabled: true)
+            guard mine == attempt else { return }
+            state.micEnabled = true
+            micChangedAt = now()
+        } catch {
+            guard mine == attempt else { return }
+            state.notice = .micFailed
+        }
+    }
+
+    // MARK: Media events
+
+    private func handle(_ event: CallMediaEvent, attempt mine: Int) {
+        guard mine == attempt else { return }
+        switch event {
+        case .peers(let list):
+            state.peers = RoomCallState.ordered(list)
+            // A manager's mute closes the user's microphone from outside: the button follows what is true. Not just after
+            // the user's own change: an older picture of the call may still be on its way.
+            if let me = state.me, state.phase == .connected, !state.deafened, !state.interrupted, !state.micDenied,
+                me.isMuted, state.micEnabled, now().timeIntervalSince(micChangedAt) > 2
+            {
+                state.micEnabled = false
+            }
+            // A screen that stopped is no longer watched.
+            if let watching = state.watching, !state.peers.contains(where: { $0.identity == watching && $0.isSharingScreen }) {
+                state.watching = nil
+            }
+        case .reconnecting:
+            if state.phase == .connected { state.phase = .reconnecting }
+        case .reconnected:
+            if state.phase == .reconnecting { state.phase = .connected }
+        case .disconnected(let cause):
+            let reason: CallEndReason
+            switch cause {
+            case .requested: return
+            case .removed: reason = .removed
+            case .roomDeleted: reason = .roomDeleted
+            case .otherDevice: reason = .otherDevice
+            case .lost: reason = .connectionLost
+            }
+            attempt += 1
+            let old = media
+            media = nil
+            eventsTask?.cancel()
+            eventsTask = nil
+            state.peers = []
+            state.watching = nil
+            state.phase = .ended(reason)
+            Task { await old?.disconnect() }
+        }
+    }
+}

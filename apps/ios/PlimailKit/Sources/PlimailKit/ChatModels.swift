@@ -56,18 +56,21 @@ public struct ChatFeatures: Codable, Equatable, Sendable {
     public var voiceTranscription: Bool
     /// The server knows voice notes (v2.2): it sent `voiceTranscription`, true or false.
     public var voiceNotes: Bool
+    /// Voice rooms are set up on the server (`features.rooms`, specs/api/chat-rooms.md); false when absent.
+    public var rooms: Bool
 
     public init(
         gifs: Bool = false, maxAttachmentBytes: Int = 25 * 1024 * 1024, voiceTranscription: Bool = false,
-        voiceNotes: Bool? = nil
+        voiceNotes: Bool? = nil, rooms: Bool = false
     ) {
+        self.rooms = rooms
         self.gifs = gifs
         self.maxAttachmentBytes = maxAttachmentBytes
         self.voiceTranscription = voiceTranscription
         self.voiceNotes = voiceNotes ?? voiceTranscription
     }
 
-    private enum CodingKeys: String, CodingKey { case gifs, maxAttachmentBytes, voiceTranscription }
+    private enum CodingKeys: String, CodingKey { case gifs, maxAttachmentBytes, voiceTranscription, rooms }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -76,6 +79,7 @@ public struct ChatFeatures: Codable, Equatable, Sendable {
         let transcription = try c.decodeIfPresent(Bool.self, forKey: .voiceTranscription)
         voiceTranscription = transcription ?? false
         voiceNotes = transcription != nil
+        rooms = try c.decodeIfPresent(Bool.self, forKey: .rooms) ?? false
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -83,6 +87,7 @@ public struct ChatFeatures: Codable, Equatable, Sendable {
         try c.encode(gifs, forKey: .gifs)
         try c.encode(maxAttachmentBytes, forKey: .maxAttachmentBytes)
         if voiceNotes { try c.encode(voiceTranscription, forKey: .voiceTranscription) }
+        if rooms { try c.encode(true, forKey: .rooms) }
     }
 }
 
@@ -527,6 +532,9 @@ public enum ChatEvent: Equatable, Sendable {
     case delete(ChatMessage)
     /// The transcription or the summary of a voice note changed (v2.2): replaces its `voice.transcript`.
     case voice(conversationId: String, messageId: String, attachmentId: String, transcript: ChatVoiceTranscript)
+    /// A voice room was made, changed or deleted, or someone came, left, muted or shared: read the rooms again
+    /// (specs/api/chat-rooms.md#websocket). Nothing else is in the frame.
+    case roomsChanged
 }
 
 enum ChatCoding {
@@ -613,6 +621,7 @@ extension ChatEvent {
             guard let id = object["conversationId"] as? String, let seq = object["seq"] as? String else { return nil }
             return .read(conversationId: id, seq: seq)
         case "conversations": return .conversationsChanged
+        case "rooms": return .roomsChanged
         case "reaction":
             guard let conversation = object["conversationId"] as? String, let message = object["messageId"] as? String,
                 let raw = object["reactions"], JSONSerialization.isValidJSONObject(raw),
@@ -679,6 +688,14 @@ public struct ChatAPIError: Error, Equatable, Sendable {
         case "ai_not_configured": "L'assistant IA n'est pas configuré sur ce serveur."
         case "ai_quota": "Limite de l'assistant atteinte, réessayez plus tard."
         case "ai_provider_error", "ai_unreachable": "Le service d'IA ne répond pas. Réessayez plus tard."
+        case "chat_room_manager_required":
+            "Seuls le créateur du salon et les administrateurs peuvent le modifier."
+        case "chat_room_exists": "Un salon porte déjà ce nom."
+        case "chat_room_limit": "Le nombre maximal de salons est atteint."
+        case "chat_room_forbidden": "Ce salon est réservé à ses membres."
+        case "chat_room_full": "Le salon est plein."
+        case "chat_rooms_unreachable": "Le serveur audio ne répond pas. Réessayez dans un instant."
+        case "chat_rooms_unavailable": "Les salons vocaux ne sont pas disponibles."
         case "chat_not_found": "Introuvable : il a peut-être été supprimé."
         case "rate_limited": "Trop de demandes. Réessayez dans un instant."
         default:

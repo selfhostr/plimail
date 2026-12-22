@@ -145,6 +145,13 @@ describe('inline images', () => {
     expect(expandInlineImages(html, new Map(), MISSING_IMAGE).html).toBe('<img src="data:,">');
   });
 
+  it('gives the bytes of an image when asked', () => {
+    const bytes = randomBytes(5000);
+    const [image] = extractInlineImages(`<img src="${uri(bytes)}">`).images;
+    expect(image?.uri).toBe(uri(bytes));
+    expect(image?.content.equals(bytes)).toBe(true);
+  });
+
   it('stays linear on hostile CSS', () => {
     const image = uri(randomBytes(3000));
     for (const bad of ['url(', 'url("', "url('", 'url(&quot;', 'url(     ', `url(${' '.repeat(50)}"`]) {

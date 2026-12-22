@@ -32,6 +32,9 @@ export interface InlineImage {
   /** sha256 of the type, a NUL and the bytes, in hex. */
   hash: string;
   type: string;
+  /** The image as a `data:` URI. */
+  uri: string;
+  /** The bytes, decoded from `uri` when first asked for. */
   content: Buffer;
 }
 
@@ -56,6 +59,22 @@ export const MISSING_IMAGE = 'data:,';
 export function inlineImageHash(type: string, content: Uint8Array): string {
   return createHash('sha256').update(type).update('\0').update(content).digest('hex');
 }
+
+/** One image from its URI. The bytes are not kept unless `content` is read. */
+function imageOf(hash: string, type: string, uri: string): InlineImage {
+  let content: Buffer | undefined;
+  return {
+    hash,
+    type,
+    uri,
+    get content() {
+      content ??= bytesOf(uri);
+      return content;
+    },
+  };
+}
+
+const bytesOf = (uri: string): Buffer => Buffer.from(uri.slice(uri.indexOf(',') + 1), 'base64');
 
 /**
  * CSS (a <style> text, or an attribute as written) with the URL of each url() through `map` (null: it stays). A
@@ -108,9 +127,8 @@ export function extractInlineImages(html: string): { html: string; images: Inlin
       if (base64.length % 4 !== 0 || !CANONICAL_END.test(base64.slice(-4))) return null;
       // `//` first (no image starts so): a srcset holding it reads as a remote one, which a reference would hide.
       if (base64.startsWith('//')) return null;
-      const content = Buffer.from(base64, 'base64');
-      const hash = inlineImageHash(type, content);
-      images.set(hash, { hash, type, content });
+      const hash = createHash('sha256').update(type).update('\0').update(base64, 'base64').digest('hex');
+      if (!images.has(hash)) images.set(hash, imageOf(hash, type, uri));
       reference = `${INLINE_SCHEME}${hash}`;
       byUri.set(uri, reference);
     }
@@ -155,25 +173,17 @@ export function inlineHashesOf(html: string | null | undefined): string[] {
  */
 export function expandInlineImages(
   html: string,
-  images: ReadonlyMap<string, Pick<InlineImage, 'type' | 'content'>>,
+  images: ReadonlyMap<string, Pick<InlineImage, 'uri'>>,
   absent?: string,
 ): { html: string; missing: string[] } {
   if (!html.includes(INLINE_SCHEME)) return { html, missing: [] };
-  const uris = new Map<string, string>();
   const missing = new Set<string>();
   const out = html.replace(REFERENCE, (reference: string, written: string, hash: string) => {
     if (written) return `${INLINE_SCHEME}${written.slice(1)}${hash}`;
-    let uri = uris.get(hash);
-    if (uri === undefined) {
-      const image = images.get(hash);
-      if (!image) {
-        missing.add(hash);
-        return absent ?? reference;
-      }
-      uri = `data:${image.type};base64,${image.content.toString('base64')}`;
-      uris.set(hash, uri);
-    }
-    return uri;
+    const image = images.get(hash);
+    if (image) return image.uri;
+    missing.add(hash);
+    return absent ?? reference;
   });
   return { html: out, missing: [...missing] };
 }
@@ -203,20 +213,51 @@ export async function savingImages<T>(
   return db.isTransaction ? run(db) : db.transaction().execute(run);
 }
 
+/** Images of one statement: enough for thousands of small ones, and never many big ones at once. */
+const GROUP_ROWS = 500;
+const GROUP_BYTES = 2 * 1024 * 1024;
+
+function groupsOf<T>(items: readonly T[], sizeOf: (item: T) => number): T[][] {
+  const groups: T[][] = [];
+  let bytes = 0;
+  for (const item of items) {
+    const size = sizeOf(item);
+    let group = groups.at(-1);
+    if (!group || group.length >= GROUP_ROWS || bytes + size > GROUP_BYTES) {
+      group = [];
+      groups.push(group);
+      bytes = 0;
+    }
+    group.push(item);
+    bytes += size;
+  }
+  return groups;
+}
+
+const hashList = (hashes: readonly string[]) =>
+  sql.join(hashes.map((h) => sql`${Buffer.from(h, 'hex')}::bytea`));
+
+/**
+ * The images, as text: the database encodes them, so their bytes never pass through this process. A few at a time,
+ * since each row is in memory twice while it is received.
+ */
 export async function loadInlineImages(
   db: Database,
   hashes: readonly string[],
 ): Promise<Map<string, InlineImage>> {
-  if (hashes.length === 0) return new Map();
-  const { rows } = await sql<{ hash: Buffer; type: string; content: Buffer }>`
-    SELECT hash, type, content FROM mail_inline_images
-     WHERE hash IN (${sql.join(hashes.map((h) => Buffer.from(h, 'hex')))})`.execute(db);
-  return new Map(
-    rows.map((r) => {
-      const hash = Buffer.from(r.hash).toString('hex');
-      return [hash, { hash, type: r.type, content: Buffer.from(r.content) }];
-    }),
-  );
+  const images = new Map<string, InlineImage>();
+  if (hashes.length === 0) return images;
+  const { rows: sizes } = await sql<{ hash: string; bytes: number }>`
+    SELECT encode(hash, 'hex') AS hash, octet_length(content) AS bytes FROM mail_inline_images
+     WHERE hash IN (${hashList(hashes)})`.execute(db);
+  for (const group of groupsOf(sizes, (s) => s.bytes)) {
+    const { rows } = await sql<{ hash: string; type: string; uri: string }>`
+      SELECT encode(hash, 'hex') AS hash, type,
+             'data:' || type || ';base64,' || replace(encode(content, 'base64'), E'\\n', '') AS uri
+        FROM mail_inline_images WHERE hash IN (${hashList(group.map((g) => g.hash))})`.execute(db);
+    for (const r of rows) images.set(r.hash, imageOf(r.hash, r.type, r.uri));
+  }
+  return images;
 }
 
 /** A stored body with its images back in it. `missing`: references whose image is gone. */

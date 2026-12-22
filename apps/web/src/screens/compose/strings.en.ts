@@ -33,7 +33,7 @@ export const tc: Shape<typeof fr> = {
   filesFailed: "The draft attachments couldn't be loaded: it stays closed so they are not lost.",
   showQuote: 'Show original message',
   hideQuote: 'Hide original message',
-  quoteLabel: 'Original message',
+  quoteLabel: 'Original message, editable',
   confirmTitle: 'Send anyway?',
   confirmNoSubject: 'The message has no subject.',
   confirmMissingAttachment: 'The text mentions an attachment, but no file is attached.',

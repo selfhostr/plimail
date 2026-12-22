@@ -37,7 +37,7 @@ export const tc = defineStrings('screens.compose.strings.tc', {
     'Les pièces jointes du brouillon n’ont pas pu être chargées : il reste fermé pour ne pas les perdre.',
   showQuote: "Afficher le message d'origine",
   hideQuote: "Masquer le message d'origine",
-  quoteLabel: "Message d'origine",
+  quoteLabel: "Message d'origine, modifiable",
   confirmTitle: 'Envoyer quand même ?',
   confirmNoSubject: "Le message n'a pas d'objet.",
   confirmMissingAttachment: 'Le texte parle d’une pièce jointe, mais aucun fichier n’est joint.',

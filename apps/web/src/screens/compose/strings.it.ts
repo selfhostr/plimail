@@ -34,7 +34,7 @@ export const tc: Shape<typeof fr> = {
   filesFailed: 'Impossibile caricare gli allegati della bozza: resta chiusa per non perderli.',
   showQuote: 'Mostra il messaggio originale',
   hideQuote: 'Nascondi il messaggio originale',
-  quoteLabel: 'Messaggio originale',
+  quoteLabel: 'Messaggio originale, modificabile',
   confirmTitle: 'Inviare comunque?',
   confirmNoSubject: 'Il messaggio non ha un oggetto.',
   confirmMissingAttachment: 'Il testo menziona un allegato, ma nessun file è allegato.',

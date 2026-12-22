@@ -35,7 +35,7 @@ export const tc: Shape<typeof fr> = {
     'Die Anhänge des Entwurfs konnten nicht geladen werden: Er bleibt geschlossen, damit sie nicht verloren gehen.',
   showQuote: 'Ursprüngliche Nachricht anzeigen',
   hideQuote: 'Ursprüngliche Nachricht ausblenden',
-  quoteLabel: 'Ursprüngliche Nachricht',
+  quoteLabel: 'Ursprüngliche Nachricht, bearbeitbar',
   confirmTitle: 'Trotzdem senden?',
   confirmNoSubject: 'Die Nachricht hat keinen Betreff.',
   confirmMissingAttachment: 'Der Text erwähnt einen Anhang, aber es ist keine Datei angehängt.',

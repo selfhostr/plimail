@@ -327,7 +327,9 @@ test.describe('compose', () => {
     const reply = page.getByRole('region', { name: 'Réponse' });
     await expect(reply.getByRole('button', { name: 'Retirer Mathieu' })).toBeVisible();
     await reply.getByRole('button', { name: "Afficher le message d'origine" }).click();
-    await expect(reply.getByRole('region', { name: "Message d'origine" })).toContainText('a écrit');
+    await expect(
+      reply.frameLocator(`iframe[title="Message d'origine, modifiable"]`).locator('body'),
+    ).toContainText('a écrit');
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await shot(page, 'reply-quote');
     expect(await violations(page)).toEqual([]);
@@ -340,6 +342,22 @@ test.describe('compose', () => {
       'rapport-shadow-run.pdf',
     );
     await shot(page, 'forward-files');
+
+    // The forwarded text is open and edited in place: what is removed leaves neither part of the message.
+    const quote = forward.frameLocator(`iframe[title="Message d'origine, modifiable"]`).locator('body');
+    await expect(quote).toContainText('Message transféré');
+    await quote.click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('Extrait relu');
+    await forward.getByRole('combobox', { name: 'À' }).fill('x@example.test');
+    await page.keyboard.press('Enter');
+    const sending = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/mail/send'));
+    await quote.click();
+    await page.keyboard.press('ControlOrMeta+Enter');
+    const sent = (await sending).postDataJSON() as { quotedBody: string; quotedBodyHtml: string };
+    expect(sent.quotedBody).toBe('\n\nExtrait relu');
+    expect(sent.quotedBodyHtml).toContain('Extrait relu');
+    expect(sent.quotedBodyHtml).not.toContain('transféré');
   });
 
   test('a mailto link opens Écrire with its fields', async ({ page }) => {

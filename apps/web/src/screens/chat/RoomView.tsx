@@ -4,7 +4,7 @@
 // user is not in it.
 import { Button, cx, EmptyState, IconButton } from '@plimail/ui';
 import { useNavigate } from '@tanstack/react-router';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Button as AriaButton,
   Dialog,
@@ -111,7 +111,18 @@ function Shares({ shares, people }: { shares: readonly RoomShare[]; people: Reac
   );
 }
 
-function PersonTile({
+const sameTile = (
+  a: { tile: Tile; live: boolean; room: ChatRoom; compact?: boolean; onError: () => void },
+  b: typeof a,
+) =>
+  a.live === b.live &&
+  a.room === b.room &&
+  a.compact === b.compact &&
+  a.onError === b.onError &&
+  (Object.keys(a.tile) as (keyof Tile)[]).every((k) => a.tile[k] === b.tile[k]);
+
+/** Memoised on what it shows: a speaker's ring moves one tile, not all of them. */
+const PersonTile = memo(function PersonTile({
   tile,
   live,
   room,
@@ -199,11 +210,13 @@ function PersonTile({
       )}
     </li>
   );
-}
+}, sameTile);
 
 function Devices() {
   const r = tc.rooms;
-  const { mics, outputs, prefs } = useCall();
+  const mics = useCall((c) => c.mics);
+  const outputs = useCall((c) => c.outputs);
+  const prefs = useCall((c) => c.prefs);
   return (
     <DialogTrigger onOpenChange={(open) => open && void refreshDevices()}>
       <Button>{r.devices}</Button>
@@ -255,6 +268,7 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
   const call = useCall();
   const [editing, setEditing] = useState(false);
   const [actionFailed, setActionFailed] = useState(false);
+  const onTileError = useCallback(() => setActionFailed(true), []);
   const room = rooms.data?.rooms.find((x) => x.id === roomId);
 
   if (!room) {
@@ -378,27 +392,14 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
           <Shares
             shares={call.shares}
             people={tiles.map((t) => (
-              <PersonTile
-                key={t.identity}
-                tile={t}
-                live={live}
-                room={room}
-                onError={() => setActionFailed(true)}
-                compact
-              />
+              <PersonTile key={t.identity} tile={t} live={live} room={room} onError={onTileError} compact />
             ))}
           />
         )}
         {sharing ? null : tiles.length > 0 ? (
           <ul className={s.grid} aria-label={r.participants}>
             {tiles.map((t) => (
-              <PersonTile
-                key={t.identity}
-                tile={t}
-                live={live}
-                room={room}
-                onError={() => setActionFailed(true)}
-              />
+              <PersonTile key={t.identity} tile={t} live={live} room={room} onError={onTileError} />
             ))}
           </ul>
         ) : (

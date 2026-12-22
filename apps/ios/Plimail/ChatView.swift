@@ -43,7 +43,7 @@ struct ChatView: View {
                     ) { sheet = .group },
                 ]
             }
-            .coversShellBar("chat", !path.isEmpty)
+            .coversShellBar(!path.isEmpty)
             .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Messagerie")
             .navigationDestination(for: String.self) { id in
@@ -398,7 +398,6 @@ struct ChatThreadView: View {
                 }
             }
         }
-        .coversShellBarWhileShown("chatThread")
         .task {
             chat.openId = conversationId
             await chat.loadThread(conversationId)

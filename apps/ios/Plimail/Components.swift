@@ -213,7 +213,7 @@ struct FloatingButton: View {
     let label: String
     var expanded: Bool?
     let action: () -> Void
-    @Environment(ShellChrome.self) private var chrome: ShellChrome?
+    @Environment(ShellPage.self) private var page: ShellPage?
     @State private var titleWidth: CGFloat = 0
 
     init(symbol: String, title: String?, label: String, expanded: Bool? = nil, action: @escaping () -> Void) {
@@ -224,12 +224,12 @@ struct FloatingButton: View {
         self.action = action
     }
 
-    private var showsTitle: Bool { title != nil && (expanded ?? !(chrome?.scrolledDown ?? false)) }
+    private var showsTitle: Bool { title != nil && (expanded ?? !(page?.scrolledDown ?? false)) }
 
     /// Above the bar while it is shown; at the bottom, over the home indicator's margin, when it is hidden.
     private var bottomInset: CGFloat {
-        guard let chrome else { return 16 }
-        return chrome.barVisible ? ShellBar.contentHeight + 16 : 6
+        guard let page else { return 16 }
+        return page.showsBar ? ShellBar.contentHeight + 16 : 6
     }
 
     var body: some View {

@@ -57,6 +57,7 @@ struct AgendaView: View {
     @State private var feedback = AgendaPinchFeedback()
     @State private var targets = AgendaZoomTargets()
     @Environment(ShellChrome.self) private var chrome: ShellChrome?
+    @Environment(ShellPage.self) private var page: ShellPage?
     @Environment(\.shellTabActive) private var tabActive
 
     /// The days the events are loaded for: around the grid's days, around the month on screen, or a month from the
@@ -83,8 +84,8 @@ struct AgendaView: View {
                 .zIndex(1)
             content
         }
-        .onChange(of: mode) { chrome?.scrolledDown = false }
-        .onChange(of: showsYear) { chrome?.scrolledDown = false }
+        .onChange(of: mode) { page?.scrolledDown = false }
+        .onChange(of: showsYear) { page?.scrolledDown = false }
         .background(Color.canvas.ignoresSafeArea())
         .overlay { if !loaded { ProgressView().tint(Color.ink2) } }
         .overlay(alignment: .top) {

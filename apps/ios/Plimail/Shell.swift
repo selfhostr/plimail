@@ -2,13 +2,36 @@ import PlimailKit
 import SwiftUI
 import UIKit
 
-/// What the signed-in shell (the bar of Courrier / Agenda / Messagerie) shares with the screens inside it: the
-/// scrolling lists tell it they were scrolled down or up, and the bar, the compose button and each screen's own
-/// header follow. docs: ios-mockups/SPEC.md.
+/// One tab as the bar sees it, or a screen with a list of its own (Contacts): the scrolling list tells it that it was
+/// scrolled down or up, and the bar, the compose button and the screen's own header follow. Each tab has its own, so
+/// that what is open or scrolled in one never takes the bar from another. docs: ios-mockups/SPEC.md.
 @MainActor @Observable
-final class ShellChrome {
+final class ShellPage {
     /// Set by a list through `reportsScroll()`: true while the user reads down, false once they scroll back up.
     var scrolledDown = false
+    /// A screen is over the tab's root (a message, a conversation, a search). It follows the root's own navigation
+    /// state (`coversShellBar`): a screen that came or left without a word cannot leave it wrong.
+    private(set) var covered = false
+
+    /// False for a screen that only borrows the scrolling of its list (Contacts): there is no bar under it.
+    private let hasBar: Bool
+
+    var showsBar: Bool { hasBar && !scrolledDown && !covered }
+
+    init(hasBar: Bool = true) { self.hasBar = hasBar }
+
+    func cover(_ on: Bool) {
+        guard covered != on else { return }
+        covered = on
+        // The bar and the header are back when the screen goes, wherever the list was left.
+        scrolledDown = false
+    }
+}
+
+/// What the signed-in shell (the bar of Courrier / Agenda / Messagerie) shares with the screens inside it.
+@MainActor @Observable
+final class ShellChrome {
+    private let pages: [MainView.Tab: ShellPage] = [.mail: ShellPage(), .agenda: ShellPage(), .chat: ShellPage()]
     /// Courrier's badge: the unread messages of the inboxes.
     var unread = 0
     /// The profile sheet (photo, status, Réglages, Contacts), opened by the avatar at the left of each tab's title row.
@@ -16,14 +39,8 @@ final class ShellChrome {
     /// The invitations waiting for an answer: the list of "À traiter", and the count on the agenda's bell and on its
     /// tab. One list, so the three always agree; nothing else is counted there, as nothing else waits for the user.
     var invitations: [PendingInvitation] = []
-    /// Screens drawn over the bar (a message, a search, a contact): each names itself while it is up.
-    private(set) var covers: Set<String> = []
 
-    var barVisible: Bool { !scrolledDown && covers.isEmpty }
-
-    func cover(_ key: String, _ on: Bool) {
-        if on { covers.insert(key) } else { covers.remove(key) }
-    }
+    func page(_ tab: MainView.Tab) -> ShellPage { pages[tab] ?? ShellPage() }
 }
 
 private struct ShellTabActiveKey: EnvironmentKey {
@@ -50,47 +67,32 @@ extension View {
         }
     }
 
-    /// While `on`, a screen of this tab covers the bar (a pushed message, a search).
-    func coversShellBar(_ key: String, _ on: Bool) -> some View {
-        modifier(BarCover(key: key, on: on))
-    }
-
-    /// Covers the bar for as long as this pushed screen is on stack. Unlike a tab's root, which stays alive under what
-    /// is pushed on it, this screen really disappears when it is popped, and that is when the cover ends.
-    func coversShellBarWhileShown(_ key: String) -> some View {
-        modifier(ShownCover(key: key))
+    /// On a tab's root: while `on`, a screen of this tab covers the bar (a pushed message, a search). `on` comes from
+    /// the root's own navigation state, never from the appearing and disappearing of the screens: these do not always
+    /// come in pairs, nor in order when one screen takes the place of another.
+    func coversShellBar(_ on: Bool) -> some View {
+        modifier(BarCover(on: on))
     }
 }
 
-private struct ShownCover: ViewModifier {
-    @Environment(ShellChrome.self) private var chrome: ShellChrome?
-    let key: String
-
-    func body(content: Content) -> some View {
-        content
-            .onAppear { chrome?.cover(key, true) }
-            .onDisappear { chrome?.cover(key, false) }
-    }
-}
-
-/// A tab's root names its own cover; it is never removed from the screen while another tab shows (the tabs are only
-/// made transparent), and a screen pushed on it does make it disappear: clearing the cover then would bring the bar
-/// back over the screen that was just pushed. The cover follows `on`, which the root computes from its own state.
 private struct BarCover: ViewModifier {
-    @Environment(ShellChrome.self) private var chrome: ShellChrome?
-    let key: String
+    @Environment(ShellPage.self) private var page: ShellPage?
     let on: Bool
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: on, initial: true) { _, now in chrome?.cover(key, now) }
+            // Not `initial`: a root starts with nothing over it, and saying so would undo what a tapped notification
+            // has just announced (MainView).
+            .onChange(of: on) { _, now in page?.cover(now) }
     }
 }
 
 @available(iOS 18.0, *)
 private struct ScrollReporter: ViewModifier {
-    @Environment(ShellChrome.self) private var chrome: ShellChrome?
+    @Environment(ShellPage.self) private var page: ShellPage?
     @Environment(\.shellTabActive) private var tabActive
+    /// This list folded the bar: it gives it back if it goes (an empty tab, another view of the agenda).
+    @State private var folded = false
     /// Changes before this time are the list being set up or scrolled by the code (opening on 7:00, a month),
     /// not the reader: they only move the reference.
     @State private var mutedUntil = Date.distantFuture
@@ -111,6 +113,14 @@ private struct ScrollReporter: ViewModifier {
     func body(content: Content) -> some View {
         content
         .onAppear { mutedUntil = Date().addingTimeInterval(0.8) }
+        .onChange(of: page?.covered) { _, covered in
+            if covered == false { mutedUntil = Date().addingTimeInterval(0.3) }
+        }
+        .onChange(of: page?.scrolledDown) { _, down in if down != true { folded = false } }
+        .onDisappear {
+            if folded { page?.scrolledDown = false }
+            folded = false
+        }
         .onChange(of: tabActive) { _, active in
             if active { mutedUntil = Date().addingTimeInterval(0.3) }
         }
@@ -119,7 +129,7 @@ private struct ScrollReporter: ViewModifier {
             let travel = geometry.contentSize.height - geometry.containerSize.height + geometry.contentInsets.bottom
             return Metrics(offset: top, maxOffset: travel)
         } action: { _, now in
-            guard let chrome, tabActive else {
+            guard let page, tabActive, !page.covered else {
                 anchor = now.offset
                 last = now.offset
                 return
@@ -128,31 +138,35 @@ private struct ScrollReporter: ViewModifier {
             if Date() < mutedUntil || abs(now.offset - last) > 220 {
                 anchor = now.offset
                 last = now.offset
-                if now.offset <= 8, chrome.scrolledDown { chrome.scrolledDown = false }
+                if now.offset <= 8, page.scrolledDown { page.scrolledDown = false }
                 return
             }
             // At the top (and while the pull to refresh stretches it) everything is shown.
             if now.offset <= 8 {
                 anchor = now.offset
                 last = now.offset
-                if chrome.scrolledDown { chrome.scrolledDown = false }
+                if page.scrolledDown { page.scrolledDown = false }
                 return
             }
             // A list barely taller than the screen does not fold the bar: hiding it grows the list's frame,
             // which shrinks the travel to nothing and bounces the offset, and the bar would come and go.
             // Two thresholds, further apart than the bar is tall, so folding it cannot unfold it again.
-            if now.maxOffset < (chrome.scrolledDown ? Self.unfoldBelow : Self.foldFrom) {
+            if now.maxOffset < (page.scrolledDown ? Self.unfoldBelow : Self.foldFrom) {
                 anchor = now.offset
                 last = now.offset
-                if chrome.scrolledDown { chrome.scrolledDown = false }
+                if page.scrolledDown { page.scrolledDown = false }
                 return
             }
             // The rubber band at the bottom is not a scroll back.
             if now.offset > now.maxOffset { return }
             let down = now.offset > last
             last = now.offset
-            if down != chrome.scrolledDown {
-                if abs(now.offset - anchor) > 24 { chrome.scrolledDown = down; anchor = now.offset }
+            if down != page.scrolledDown {
+                if abs(now.offset - anchor) > 24 {
+                    page.scrolledDown = down
+                    folded = down
+                    anchor = now.offset
+                }
             } else {
                 anchor = now.offset
             }

@@ -81,7 +81,7 @@ enum Removal: Equatable {
 
 /// ios-mockups/Main.png: the burger, the title, the assistant and the search on the top line, the account chips,
 /// the messages in one list, "Nouveau message". The top line and the chips hide while the list is read downward
-/// (`ShellChrome`). Search is its own screen (`searchScreen`). Swipe right: read or unread; left: archive, and all the way:
+/// (`ShellPage`). Search is its own screen (`searchScreen`). Swipe right: read or unread; left: archive, and all the way:
 /// trash, both with "Annuler" in the toast. Pull down: sync. The list reads page after page as it scrolls; the
 /// search asks the server (the loaded list filters at once while it answers). A draft opens in the composer.
 /// Offline, the list is the one this phone kept (`MailCache`), under a "Hors ligne" line, and is read again once
@@ -109,7 +109,7 @@ struct InboxView: View {
     @State private var recents = UserDefaults.standard.stringArray(forKey: "recentSearches") ?? []
     @FocusState private var searchFocused: Bool
     @State private var assistant = AIAvailability.shared
-    @Environment(ShellChrome.self) private var chrome: ShellChrome?
+    @Environment(ShellPage.self) private var page: ShellPage?
     @State private var opening: String?
     @State private var path: [MessageSummary] = []
     /// The long-press selection: nil when not selecting.
@@ -165,7 +165,7 @@ struct InboxView: View {
     }
 
     /// The top line and the chips give way while the list is read downward, and always during a selection.
-    private var showsHeader: Bool { selection != nil || !(chrome?.scrolledDown ?? false) }
+    private var showsHeader: Bool { selection != nil || !(page?.scrolledDown ?? false) }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -195,7 +195,7 @@ struct InboxView: View {
                     .accessibilityIdentifier("composeButton")
                 }
             }
-            .coversShellBar("mail", !path.isEmpty || searching || selection != nil || showingAI)
+            .coversShellBar(!path.isEmpty || searching || selection != nil || showingAI || showingContacts)
             .navigationDestination(isPresented: $showingAI) { AIView() }
             .navigationDestination(isPresented: $showingContacts) { ContactsView() }
             .navigationTitle("Courrier")

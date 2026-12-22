@@ -87,7 +87,6 @@ struct ReadView: View {
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
-        .coversShellBarWhileShown("read")
         .background(PopGestureEnabler())
         .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
         .task(id: current.id) { await load() }

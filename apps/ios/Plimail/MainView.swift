@@ -24,6 +24,9 @@ struct MainView: View {
         _store = State(initialValue: MailStore(client: client, user: user, sample: sample))
     }
 
+    /// The tab on screen decides alone.
+    private var showsBar: Bool { chrome.page(tab).showsBar }
+
     var body: some View {
         ZStack {
             page(.mail) { InboxView() }
@@ -31,16 +34,21 @@ struct MainView: View {
             page(.chat) { ChatView() }
         }
         .background(Color.canvas.ignoresSafeArea())
-        .overlay(alignment: .bottom) {
-            if chrome.barVisible {
-                ShellBar(
-                    tab: $tab, unread: chrome.unread, agendaPending: chrome.invitations.count,
-                    chatUnread: store.chat.totalUnread)
-                    .tracesBar()
-                    .transition(.move(edge: .bottom))
+        // Over the tabs, at the bottom of the screen whatever the keyboard does (it would lift the bar, then drop it).
+        .overlay {
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                if showsBar {
+                    ShellBar(
+                        tab: $tab, unread: chrome.unread, agendaPending: chrome.invitations.count,
+                        chatUnread: store.chat.totalUnread)
+                        .tracesBar()
+                        .transition(.move(edge: .bottom))
+                }
             }
+            .ignoresSafeArea(.keyboard, edges: .bottom)
+            .animation(.easeInOut(duration: 0.22), value: showsBar)
         }
-        .animation(.easeInOut(duration: 0.22), value: chrome.barVisible)
         .showsBarTrace()
         .environment(chrome)
         .tint(Color.ink)
@@ -60,10 +68,11 @@ struct MainView: View {
         // The server is told whether the app is in front and what the user touches (specs/ws.md#activity).
         .onChange(of: scenePhase, initial: true) { _, phase in store.activity.set(visible: phase == .active) }
         .background { ActivityTouches(activity: store.activity).frame(width: 0, height: 0) }
-        .onChange(of: tab) { _, next in
+        .onChange(of: tab) { before, next in
             UserDefaults.standard.set(next.rawValue, forKey: "startTab")
             visited.insert(next)
-            chrome.scrolledDown = false
+            chrome.page(before).scrolledDown = false
+            chrome.page(next).scrolledDown = false
         }
         .environment(store)
         .environment(\.timeFormat, store.preferences.timeFormat)
@@ -100,7 +109,7 @@ struct MainView: View {
                     toast: toast, undo: { store.undoToast() }, dismiss: { store.dismissToast() },
                     seconds: MailStore.undoSeconds)
                     // Above the bar while it is shown, never over it.
-                    .padding(.bottom, chrome.barVisible ? ShellBar.contentHeight + 8 : 8)
+                    .padding(.bottom, showsBar ? ShellBar.contentHeight + 8 : 8)
                     .transition(reduceMotion ? .opacity : .offset(y: 24).combined(with: .opacity))
                     .id(toast.id)
             }
@@ -126,7 +135,10 @@ struct MainView: View {
         }
         // A tapped chat notification opens its conversation in the Messagerie tab (ChatView).
         .onChange(of: ChatLinkCenter.shared.opening, initial: true) { _, id in
-            if id != nil { select(.chat) }
+            guard id != nil else { return }
+            // The conversation opens in the same moment: without this the bar would flash before it.
+            chrome.page(.chat).cover(true)
+            select(.chat)
         }
         // The reminders of the coming days, scheduled on the phone whenever the app comes back.
         .task(id: scenePhase) {
@@ -151,6 +163,7 @@ struct MainView: View {
     @ViewBuilder private func page<Content: View>(_ which: Tab, @ViewBuilder _ content: () -> Content) -> some View {
         if visited.contains(which) {
             content()
+                .environment(chrome.page(which))
                 .environment(\.shellTabActive, tab == which)
                 .opacity(tab == which ? 1 : 0)
                 .allowsHitTesting(tab == which)

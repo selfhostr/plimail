@@ -31,6 +31,7 @@ struct ContactsView: View {
     @State private var shown: Key?
     @State private var creating = false
     @State private var opened: Contact?
+    @State private var page = ShellPage(hasBar: false)
     @Environment(\.dismiss) private var dismiss
     @State private var searching = false
     @FocusState private var searchFocused: Bool
@@ -47,8 +48,8 @@ struct ContactsView: View {
             ) { creating = true }
             .accessibilityIdentifier("newContactButton")
         }
-        // Pushed from Courrier's capsule: it covers the bar while it is on screen.
-        .coversShellBarWhileShown("contacts")
+        // Its own page: reading this list down shrinks its button, not the bar of the tab under it.
+        .environment(page)
         .toolbar(.hidden, for: .navigationBar)
         .navigationTitle("Contacts")
         .navigationDestination(item: $opened) { contact in

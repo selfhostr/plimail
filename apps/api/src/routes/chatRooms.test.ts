@@ -5,8 +5,9 @@ import { createHash } from 'node:crypto';
 import type { ChatRoom, WsServerEvent } from '@plimail/contract';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FAKE_KEY, FAKE_SECRET, FakeLiveKit, webhook } from '../chat/fakeLiveKit.ts';
-import { type LiveKitConfig, livekitRoomName, signJwt, verifyJwt } from '../chat/livekit.ts';
-import { createRooms, type Rooms } from '../chat/rooms.ts';
+import { LiveKitApi, type LiveKitConfig, livekitRoomName, signJwt, verifyJwt } from '../chat/livekit.ts';
+import { activeSessionIds } from '../chat/roomSessions.ts';
+import { createRooms, type Rooms, sessionRef } from '../chat/rooms.ts';
 import { createTestDb, type TestDb } from '../testing/db.ts';
 import { createTestApp, createTestDeps, jsonOf, loginCookie, type TestDeps } from '../testing.ts';
 
@@ -25,6 +26,9 @@ afterAll(async () => {
   await t?.close();
 });
 afterEach(() => {
+  // Every call carried the grant LiveKit asks for that method (DeleteRoom wants roomCreate, not roomAdmin).
+  expect(lk.badGrant).toEqual([]);
+  lk.hang = false;
   lk.calls.length = 0;
   lk.rooms.clear();
   lk.failing = false;
@@ -46,7 +50,14 @@ async function user(name = 'u'): Promise<string> {
   return r?.id as string;
 }
 
-type Options = { livekit?: LiveKitConfig | null; reconcileMs?: number; busyMs?: number };
+type Options = {
+  livekit?: LiveKitConfig | null;
+  reconcileMs?: number;
+  busyMs?: number;
+  sessionIds?: 'real' | ((userId: string) => string[]);
+  joinQueue?: number;
+  timeoutMs?: number;
+};
 
 async function world(opts: Options = {}) {
   const livekit = opts.livekit === undefined ? cfg() : opts.livekit;
@@ -64,6 +75,13 @@ async function world(opts: Options = {}) {
     eventMs: 40,
     reconcileMs: opts.reconcileMs,
     busyMs: opts.busyMs,
+    joinQueue: opts.joinQueue,
+    api: livekit && opts.timeoutMs ? new LiveKitApi(livekit, { timeoutMs: opts.timeoutMs }) : undefined,
+    sessionIds: ((): ((userId: string) => Promise<string[]>) | undefined => {
+      const own = opts.sessionIds;
+      if (own === 'real') return activeSessionIds(deps.sessions, () => t.db);
+      return own ? async (id) => own(id) : undefined;
+    })(),
   });
   deps.rooms = rooms;
   const { app } = createTestApp(deps);
@@ -122,9 +140,15 @@ async function world(opts: Options = {}) {
     });
   };
   /** Someone connects: LiveKit holds them and sends its webhook. */
-  const connect = async (orgId: string, roomId: string, identity: string, mic = true) => {
+  const connect = async (
+    orgId: string,
+    roomId: string,
+    identity: string,
+    mic = true,
+    attributes?: Record<string, string>,
+  ) => {
     const name = livekitRoomName(orgId, roomId);
-    const p = lk.add(name, identity, { mic });
+    const p = lk.add(name, identity, { mic, attributes });
     const res = await hook('participant_joined', name, { participant: p });
     expect(res.status).toBe(200);
     return p;
@@ -751,5 +775,233 @@ describe('token helpers', () => {
     expect(verifyJwt(FAKE_SECRET, `${good}.x`)).toBeNull();
     expect(verifyJwt(FAKE_SECRET, 'a.b')).toBeNull();
     expect(verifyJwt('another-secret-of-more-than-32-characters', good)).toBeNull();
+  });
+});
+
+const ref = (sessionId: string) => sessionRef(FAKE_SECRET, sessionId);
+
+describe('closing a room in LiveKit', () => {
+  it('asks with the roomCreate grant, and closes again at the next reading what LiveKit did not close', async () => {
+    const w = await world();
+    const o = await w.org('closing');
+    const r = await w.make(o.creator, { name: 'Talk', access: 'org' });
+    const name = livekitRoomName(o.id, r.id);
+    await w.connect(o.id, r.id, o.m1);
+    lk.add(name, 'bot:dj'); // a bot is in it too
+    // LiveKit does not answer while the room is deleted
+    lk.failing = true;
+    expect((await w.call(o.creator, 'DELETE', `/api/chat/rooms/${r.id}`)).status).toBe(200);
+    expect(lk.rooms.has(name)).toBe(true);
+    lk.failing = false;
+    await w.rooms.reconcile();
+    expect(lk.rooms.has(name)).toBe(false);
+    expect(lk.called('DeleteRoom').at(-1)?.video).toMatchObject({ roomCreate: true });
+    expect((await w.list(o.m2)).find((x) => x.id === r.id)).toBeUndefined();
+  });
+});
+
+describe('a call belongs to its session', () => {
+  const setup = async () => {
+    const sessions = new Map<string, string[]>();
+    const w = await world({ sessionIds: (id) => sessions.get(id) ?? [] });
+    const o = await w.org('sess');
+    const r = await w.make(o.creator, { name: 'Talk', access: 'org' });
+    const name = livekitRoomName(o.id, r.id);
+    return { w, o, r, name, sessions };
+  };
+  const removed = (id: string) => lk.called('RemoveParticipant').some((c) => c.body.identity === id);
+
+  it('puts an opaque reference of the session in the token, never the session id', async () => {
+    const w = await world({ sessionIds: 'real' });
+    const o = await w.org('tokenref');
+    const r = await w.make(o.creator, { name: 'Talk', access: 'org' });
+    await w.as(o.m1);
+    const [stored] = await w.deps.sessions.listUser(o.m1);
+    const body = await w.ok(o.m1, 'POST', `/api/chat/rooms/${r.id}/join`);
+    const claims = verifyJwt(FAKE_SECRET, body.token) as Row;
+    expect(claims.attributes).toEqual({ s: ref(stored?.id as string) });
+    expect(body.token.includes(stored?.id as string)).toBe(false);
+    expect(JSON.stringify(claims)).not.toContain(stored?.id as string);
+  });
+
+  it('ends the call when its session logs out, and keeps the call of a session that stays', async () => {
+    const w = await world({ sessionIds: 'real' });
+    const o = await w.org('logout');
+    const r = await w.make(o.creator, { name: 'Talk', access: 'org' });
+    const other = await w.org('logout2');
+    const r2 = await w.make(other.creator, { name: 'Talk', access: 'org' });
+    // m1 joins from its session; its call is reported by LiveKit with the token's attributes
+    await w.as(o.m1);
+    const join = await w.ok(o.m1, 'POST', `/api/chat/rooms/${r.id}/join`);
+    const attrs = (verifyJwt(FAKE_SECRET, join.token) as Row).attributes as Record<string, string>;
+    await w.connect(o.id, r.id, o.m1, true, attrs);
+    // someone else's call goes on
+    await w.as(other.m1);
+    const join2 = await w.ok(other.m1, 'POST', `/api/chat/rooms/${r2.id}/join`);
+    await w.connect(
+      other.id,
+      r2.id,
+      other.m1,
+      true,
+      (verifyJwt(FAKE_SECRET, join2.token) as Row).attributes as Record<string, string>,
+    );
+    expect((await w.list(o.m2))[0]?.participants).toHaveLength(1);
+    const out = await w.call(o.m1, 'POST', '/api/auth/logout');
+    expect(out.status).toBe(200);
+    await vi.waitFor(() => expect(removed(o.m1)).toBe(true));
+    expect((await w.list(o.m2))[0]?.participants).toEqual([]);
+    expect(removed(other.m1)).toBe(false);
+  });
+
+  it('ends the calls of the sessions that end, and keeps the call of the session that stays', async () => {
+    const { w, o, r, sessions } = await setup();
+    const a = await w.org('keepa');
+    const ra = await w.make(a.creator, { name: 'Talk', access: 'org' });
+    sessions.set(o.m1, ['S1', 'S2']);
+    sessions.set(a.m1, ['S1', 'S2']);
+    await w.connect(o.id, r.id, o.m1, true, { s: ref('S1') });
+    await w.connect(a.id, ra.id, a.m1, true, { s: ref('S2') });
+    // every session of the user but S2 ends (a password change): S1's call ends, S2's goes on
+    w.deps.hub.closeUser(o.m1, 'S2');
+    w.deps.hub.closeUser(a.m1, 'S2');
+    await vi.waitFor(() => expect(removed(o.m1)).toBe(true));
+    expect(removed(a.m1)).toBe(false);
+    // one session ends alone (a lock): only its call
+    await w.connect(o.id, r.id, o.m2, true, { s: ref('S9') });
+    sessions.set(o.m2, ['S9']);
+    w.deps.hub.closeSession('S9', 'Locked');
+    await vi.waitFor(() => expect(removed(o.m2)).toBe(true));
+  });
+
+  it('ends the call of a session LiveKit reports but memory never heard of (a lost webhook, a restart)', async () => {
+    const { w, o, r, name, sessions } = await setup();
+    sessions.set(o.m1, ['S1']);
+    lk.add(name, o.m1, { attributes: { s: ref('S1') } }); // no webhook came
+    expect(w.rooms.participants(r.id)).toEqual([]);
+    w.deps.hub.closeSession('S1', 'Unauthorized');
+    await vi.waitFor(() => expect(removed(o.m1)).toBe(true));
+    expect(lk.rooms.get(name)?.has(o.m1)).toBeFalsy();
+  });
+
+  it('refuses at arrival a token LiveKit renewed for a session that is gone, or that names none', async () => {
+    const { w, o, r, name, sessions } = await setup();
+    sessions.set(o.m1, ['S1']);
+    sessions.set(o.m2, ['S2']);
+    const tryJoin = async (id: string, attributes?: Record<string, string>) => {
+      const p = lk.add(name, id, { attributes });
+      await w.hook('participant_joined', name, { participant: p });
+    };
+    await tryJoin(o.m1, { s: ref('S1') });
+    await tryJoin(o.m2, { s: ref('S-gone') });
+    await tryJoin(o.admin);
+    const shown = (await w.list(o.m1))[0]?.participants.map((p) => p.identity);
+    expect(shown).toEqual([o.m1]);
+    expect(removed(o.m2)).toBe(true);
+    expect(removed(o.admin)).toBe(true);
+  });
+
+  it('checks the sessions at each reading: one that expired takes its call away', async () => {
+    const { w, o, r, name, sessions } = await setup();
+    sessions.set(o.m1, ['S1']);
+    await w.connect(o.id, r.id, o.m1, true, { s: ref('S1') });
+    await w.rooms.reconcile();
+    expect(removed(o.m1)).toBe(false);
+    sessions.set(o.m1, []); // expired, and no event told us
+    await w.rooms.reconcile();
+    expect(removed(o.m1)).toBe(true);
+    expect(lk.rooms.get(name)?.has(o.m1)).toBeFalsy();
+  });
+});
+
+describe('joins are bounded', () => {
+  it('answers 429 past the per-person rate', async () => {
+    const w = await world();
+    const o = await w.org('rate');
+    const r = await w.make(o.creator, { name: 'Talk', access: 'org' });
+    const statuses: number[] = [];
+    for (let i = 0; i < 21; i++)
+      statuses.push((await w.call(o.m1, 'POST', `/api/chat/rooms/${r.id}/join`)).status);
+    expect(statuses.slice(0, 20).every((x) => x === 200)).toBe(true);
+    expect(statuses[20]).toBe(429);
+    // another person is not held back
+    expect((await w.call(o.m2, 'POST', `/api/chat/rooms/${r.id}/join`)).status).toBe(200);
+  });
+
+  it('does not queue behind a LiveKit that hangs: a few wait, the rest are refused, then 502 at once', async () => {
+    const w = await world({ joinQueue: 2, timeoutMs: 250 });
+    const o = await w.org('hang');
+    const r = await w.make(o.creator, { name: 'Talk', access: 'org' });
+    lk.hang = true;
+    const who = [o.m1, o.m2, o.creator, o.admin];
+    const results = await Promise.all(who.map((u) => w.call(u, 'POST', `/api/chat/rooms/${r.id}/join`)));
+    const codes = results.map((x) => x.status).sort();
+    expect(codes.filter((c) => c === 429).length).toBe(2);
+    expect(codes.filter((c) => c === 502).length).toBe(2);
+    // LiveKit is known unreachable now: the answer is immediate, not another timeout
+    const started = Date.now();
+    expect((await w.call(o.m1, 'POST', `/api/chat/rooms/${r.id}/join`)).status).toBe(502);
+    expect(Date.now() - started).toBeLessThan(150);
+  });
+
+  it('forgets the place held by a token once its owner has arrived', async () => {
+    const w = await world();
+    const o = await w.org('pending');
+    const r = await w.make(o.creator, { name: 'Pair', access: 'org', limit: 2 });
+    await w.connect(o.id, r.id, o.m1);
+    expect((await w.call(o.m2, 'POST', `/api/chat/rooms/${r.id}/join`)).status).toBe(200);
+    const p = await w.connect(o.id, r.id, o.m2);
+    lk.rooms.get(livekitRoomName(o.id, r.id))?.delete(o.m2);
+    await w.hook('participant_left', livekitRoomName(o.id, r.id), { participant: p });
+    expect((await w.call(o.creator, 'POST', `/api/chat/rooms/${r.id}/join`)).status).toBe(200);
+  });
+});
+
+describe('the rooms event goes to those whose view changes', () => {
+  const rooms = (w: Awaited<ReturnType<typeof world>>) =>
+    new Set(w.sent.filter(([, e]) => e.type === 'chat' && e.kind === 'rooms').map(([u]) => u));
+  const quiet = () => new Promise((resolve) => setTimeout(resolve, 150));
+
+  it('keeps a hidden room to its members and the org admins', async () => {
+    const w = await world();
+    const o = await w.org('audience');
+    await quiet();
+    w.sent.length = 0;
+    const r = await w.make(o.creator, { name: 'Secret', access: 'hidden', memberIds: [o.m1] });
+    await quiet();
+    expect([...rooms(w)].sort()).toEqual([o.admin, o.creator, o.m1].sort());
+    // someone arrives: only those who may enter
+    w.sent.length = 0;
+    await w.connect(o.id, r.id, o.m1);
+    await quiet();
+    expect([...rooms(w)].sort()).toEqual([o.creator, o.m1].sort());
+    // opened to the org: those who saw it before and everyone who sees it now
+    w.sent.length = 0;
+    await w.ok(o.creator, 'PATCH', `/api/chat/rooms/${r.id}`, { access: 'org' });
+    await quiet();
+    expect(rooms(w).has(o.m2)).toBe(true);
+    // closed again: m2 saw it before, so m2 learns it is gone
+    w.sent.length = 0;
+    await w.ok(o.creator, 'PATCH', `/api/chat/rooms/${r.id}`, { access: 'hidden', memberIds: [o.m1] });
+    await quiet();
+    expect(rooms(w).has(o.m2)).toBe(true);
+    w.sent.length = 0;
+    await w.ok(o.creator, 'PATCH', `/api/chat/rooms/${r.id}`, { name: 'Renamed' });
+    await quiet();
+    expect(rooms(w).has(o.m2)).toBe(false);
+    expect(rooms(w).has(o.admin)).toBe(true);
+  });
+
+  it('tells those who may enter when a whole room disappears at a reading', async () => {
+    const w = await world();
+    const o = await w.org('vanish');
+    const r = await w.make(o.creator, { name: 'Talk', access: 'org' });
+    await w.connect(o.id, r.id, o.m1);
+    await quiet();
+    w.sent.length = 0;
+    lk.rooms.clear(); // the room ended in LiveKit and no webhook came
+    await w.rooms.reconcile();
+    await quiet();
+    expect(rooms(w).has(o.m2)).toBe(true);
+    expect((await w.list(o.m2))[0]?.participants).toEqual([]);
   });
 });

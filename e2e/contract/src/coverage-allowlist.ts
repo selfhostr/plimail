@@ -31,7 +31,7 @@ const justified: readonly Exemption[] = [
       ['chat.createRoom', ['success', 409]],
       ['chat.updateRoom', ['success', 403, 409]],
       ['chat.deleteRoom', ['success', 403]],
-      ['chat.joinRoom', ['success', 403, 409]],
+      ['chat.joinRoom', ['success', 403, 409, 429]],
       ['chat.muteRoomParticipant', ['success', 403]],
       ['chat.removeRoomParticipant', ['success', 403]],
     ] as const

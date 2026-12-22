@@ -47,10 +47,26 @@ itself, so a removed person could come back on a renewed one: the server checks 
 `participant_joined` it is told of, and removes who has none. A manager's plain removal (access unchanged) does not
 block a rejoin. A manager sees `memberIds` of a room they manage even when they may not enter it.
 
+## Sessions and calls
+
+A call belongs to the session (cookie session or device token) that asked for the join, and ends with it. The token
+carries, as a participant attribute `s`, an opaque reference of that session: a keyed hash (HMAC with the LiveKit
+secret), never the session id, because the other participants can read attributes. The call ends, at once, when its
+session logs out, locks, expires, is revoked (alone, with the others, by an admin, by a password change, set or reset),
+or its device is revoked; every such path closes the session's sockets and the calls follow. Another session of the same
+person keeps its own call when only one session ended. It does not depend on memory: on each `participant_joined` and at
+each reading of LiveKit (every 5 seconds while a room has people, else 30) a member whose token names no open, unlocked
+session of theirs is removed, so a token LiveKit renewed, a lost webhook or an API restart change nothing. A token without
+the attribute is refused at arrival.
+
 ## Shapes
 
 `ChatRoom`, `ChatRoomParticipant` and `ChatRoomJoin`: see the contract. Rooms are sorted by name. Who is in a room is
-kept in memory from the LiveKit webhooks, and read again from LiveKit at start and every 30 seconds.
+kept in memory from the LiveKit webhooks, and read again from LiveKit at start, every 30 seconds, and every 5 seconds
+while any room has people (LiveKit sends no webhook when a microphone is muted, so `muted` follows within 5 seconds;
+with every room empty there is no faster polling). A LiveKit room that has no room of ours (deleted while LiveKit did not
+answer, or a bot still in it) is closed again at each reading until LiveKit has done it. Closing a room (`DeleteRoom`)
+needs LiveKit's `roomCreate` grant, listing `roomList`, the other calls `roomAdmin` on the room.
 
 ## chat.rooms
 
@@ -61,7 +77,8 @@ answer gives empty `participants`, never an error.
 
 `POST /api/chat/rooms`. Body `{ "name", "access", "memberIds"?, "limit"? }`. `memberIds` (ids of the organisation,
 `404 chat_not_found` otherwise) is ignored for `org`. A name already taken by a room the caller can see or not,
-case-insensitive: `409 chat_room_exists`. Over 100 rooms: `409 chat_room_limit`. 201 `{ "room" }`.
+case-insensitive: `409 chat_room_exists`. This tells a member that a hidden room of that name exists; it is kept on
+purpose (names are unique per organisation, and a renamed duplicate would be worse). Over 100 rooms: `409 chat_room_limit`. 201 `{ "room" }`.
 
 ## chat.updateRoom
 
@@ -75,7 +92,9 @@ case-insensitive: `409 chat_room_exists`. Over 100 rooms: `409 chat_room_limit`.
 
 `POST /api/chat/rooms/:id/join`. 200 `{ "url", "token", "identity" }`, `Cache-Control: no-store`. `403
 chat_room_forbidden` for a `members` room the caller sees but may not enter. `409 chat_room_full` when `limit` people
-are in it (the caller coming back does not count). `502 chat_rooms_unreachable` when LiveKit does not answer.
+are in it (the caller coming back does not count). `429 rate_limited` past 20 joins a minute for one person, or when several joins of that room already wait for LiveKit
+(`Retry-After`). `502 chat_rooms_unreachable` when LiveKit does not answer; after a failure the API answers 502 at once for
+5 seconds instead of queueing behind it.
 
 ## chat.muteRoomParticipant
 
@@ -96,6 +115,8 @@ not expired, and `sha256` equal to the hash of the raw body; `401` otherwise. Us
 
 ## WebSocket
 
-A `chat` event of kind `rooms` (no other field) tells the members of the organisation to read `chat.rooms` again: a
-room was created, changed or deleted, or someone came, left, muted or shared. Coalesced: at most one per second and
+A `chat` event of kind `rooms` (no other field) tells people to read `chat.rooms` again: a room was created, changed or
+deleted, or someone came, left, muted or shared. It goes only to those whose view changes: for who is in a room, those who
+may enter it; for a room made, changed or deleted, those who see it now or saw it before, and the organisation admins.
+The members of a hidden room are not told of what happens in another one. Coalesced: at most one per second and
 organisation, the last change always sent. Who speaks is not sent here: livekit-client gives it inside a room.

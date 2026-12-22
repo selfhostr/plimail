@@ -188,6 +188,19 @@ function liveDevices(db: Database, now: number) {
     .where(sql<Date>`COALESCE(device_tokens.last_used_at, device_tokens.created_at)`, '>', activeSince(now));
 }
 
+/** The ids (as `deviceSessionId`) of a user's devices that are signed in now: not revoked, in use, under the current epoch. */
+export async function liveDeviceSessionIds(
+  db: Database,
+  userId: string,
+  now: number,
+  lifetimes: DeviceLifetimes = DEFAULT_DEVICE_LIFETIMES,
+): Promise<string[]> {
+  const rows = await liveDevices(db, now).where('device_tokens.user_id', '=', userId).execute();
+  return rows
+    .filter((r) => r.epoch === Number(r.current_epoch) && tokenExpiry(r, lifetimes) > now)
+    .map((r) => deviceSessionId(r.id));
+}
+
 /**
  * A device the token proves: who it acts for, the epoch it was signed in under (always the current one), when
  * its current token expires, and whether this token is one it replaced less than the grace ago.

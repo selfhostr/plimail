@@ -37,6 +37,24 @@ import Testing
         #expect(StaleNotifications.identifiers(delivered: delivered, states: [Self.two: .unread(folder: "Trash")]).isEmpty)
     }
 
+    @Test func aConversationReadElsewhereLosesItsNotifications() throws {
+        let delivered = [
+            DeliveredChat(identifier: "1", conversationId: "C1"), DeliveredChat(identifier: "2", conversationId: "c1"),
+            DeliveredChat(identifier: "3", conversationId: "c2"), DeliveredChat(identifier: "4", conversationId: "left"),
+        ]
+        #expect(StaleNotifications.identifiers(chats: delivered, unread: ["c1": 0, "c2": 3]) == ["1", "2", "4"])
+        // The list could not be read: nothing is concluded.
+        #expect(StaleNotifications.identifiers(chats: delivered, unread: nil).isEmpty)
+    }
+
+    @Test func onlyAChatNotificationNamesAConversation() throws {
+        let info: [AnyHashable: Any] = [ChatMessageNotification.conversationKey: "c1"]
+        #expect(DeliveredChat(identifier: "1", userInfo: info)?.conversationId == "c1")
+        let mail = try #require(MailLink(accountId: Self.account, messageId: Self.one)).userInfo as [AnyHashable: Any]
+        #expect(DeliveredChat(identifier: "1", userInfo: mail) == nil)
+        #expect(DeliveredMail(identifier: "1", userInfo: info) == nil)
+    }
+
     @Test func theSilentPushHasNoAlert() {
         #expect(SilentPush.isMailChanged(userInfo: ["aps": ["content-available": 1]]))
         #expect(!SilentPush.isMailChanged(userInfo: ["aps": ["alert": ["title": "x"], "content-available": 1]]))

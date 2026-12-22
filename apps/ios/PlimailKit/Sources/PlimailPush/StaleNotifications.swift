@@ -52,7 +52,35 @@ public enum StaleNotifications {
     }
 }
 
-/// The silent push of the instance (`mail_changed`): `content-available` and no alert.
+/// A delivered chat notification.
+public struct DeliveredChat: Equatable, Sendable {
+    public var identifier: String
+    public var conversationId: String
+
+    public init(identifier: String, conversationId: String) {
+        self.identifier = identifier
+        self.conversationId = conversationId
+    }
+
+    /// Nil for a notification that is not a chat message of Plimail.
+    public init?(identifier: String, userInfo: [AnyHashable: Any]) {
+        guard let conversation = ChatMessageNotification.conversationId(userInfo: userInfo) else { return nil }
+        self.init(identifier: identifier, conversationId: conversation)
+    }
+}
+
+extension StaleNotifications {
+    /// The chat notifications to take off the screen: their conversation has nothing unread (read on another device), or
+    /// the user is no longer in it. `unread` is the whole conversation list, count by id; nil when it could not be read:
+    /// then every notification stays.
+    public static func identifiers(chats: [DeliveredChat], unread: [String: Int]?) -> [String] {
+        guard let unread else { return [] }
+        let counts = Dictionary(unread.map { ($0.key.lowercased(), $0.value) }, uniquingKeysWith: max)
+        return chats.filter { (counts[$0.conversationId.lowercased()] ?? 0) == 0 }.map(\.identifier)
+    }
+}
+
+/// The silent push of the instance (`mail_changed`, `chat_read`): `content-available` and no alert.
 public enum SilentPush {
     public static func isMailChanged(userInfo: [AnyHashable: Any]) -> Bool {
         guard let aps = userInfo["aps"] as? [AnyHashable: Any], aps["alert"] == nil else { return false }

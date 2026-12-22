@@ -46,7 +46,7 @@ async function user(name = 'u'): Promise<string> {
   return r?.id as string;
 }
 
-type Options = { livekit?: LiveKitConfig | null; reconcileMs?: number };
+type Options = { livekit?: LiveKitConfig | null; reconcileMs?: number; busyMs?: number };
 
 async function world(opts: Options = {}) {
   const livekit = opts.livekit === undefined ? cfg() : opts.livekit;
@@ -63,6 +63,7 @@ async function world(opts: Options = {}) {
     config: livekit,
     eventMs: 40,
     reconcileMs: opts.reconcileMs,
+    busyMs: opts.busyMs,
   });
   deps.rooms = rooms;
   const { app } = createTestApp(deps);
@@ -686,6 +687,29 @@ describe('reading LiveKit', () => {
     const calls = lk.calls.length;
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(lk.calls.length).toBe(calls);
+  });
+});
+
+describe('muted without a webhook', () => {
+  it('reads LiveKit at the short period while a room has people, and only at the long one when all are empty', async () => {
+    const w = await world({ reconcileMs: 600, busyMs: 30 });
+    const o = await w.org('busy');
+    const r = await w.make(o.creator, { name: 'Talk', access: 'org' });
+    w.rooms.start();
+    await vi.waitFor(() => expect(lk.called('ListRooms').length).toBeGreaterThan(0));
+    // all empty: ticks of 30 ms do not read LiveKit
+    const idle = lk.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(lk.calls.length).toBe(idle);
+    // someone talks; LiveKit sends no webhook when they mute
+    const p = await w.connect(o.id, r.id, o.m1);
+    expect((await w.list(o.m2))[0]?.participants[0]?.muted).toBe(false);
+    const mic = p.tracks[0];
+    if (mic) mic.muted = true;
+    await vi.waitFor(async () => expect((await w.list(o.m2))[0]?.participants[0]?.muted).toBe(true), {
+      timeout: 1000,
+    });
+    await w.rooms.stop();
   });
 });
 

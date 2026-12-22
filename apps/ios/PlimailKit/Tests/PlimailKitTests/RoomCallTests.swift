@@ -12,6 +12,7 @@ final class FakeCallMedia: CallMedia, @unchecked Sendable {
     var microphoneError: (any Error)?
     /// Held until it returns: an answer that comes late. `disconnectGate` is used once.
     var microphoneGate: (@Sendable () async -> Void)?
+    var connectGate: (@Sendable () async -> Void)?
     var disconnectGate: (@Sendable () async -> Void)?
 
     var calls: [String] { lock.withLock { log } }
@@ -25,6 +26,7 @@ final class FakeCallMedia: CallMedia, @unchecked Sendable {
 
     func connect(url: String, token: String) async throws {
         note("connect \(url) \(token)")
+        if let gate = lock.withLock({ connectGate }) { await gate() }
         if let connectError { throw connectError }
     }
 
@@ -429,5 +431,20 @@ final class FakeCallMedia: CallMedia, @unchecked Sendable {
         await settle()
         await s.controller.settled()
         #expect(s.controller.state.phase == .ended(.removed))
+    }
+
+    @Test func deafeningWhileConnectingNeverOpensTheMicrophone() async {
+        let s = make()
+        let gate = Gate()
+        s.media.connectGate = { await gate.wait() }
+        let joining = Task { await s.controller.start(roomId: "r1", roomName: "Cafe") }
+        await settle()
+        await s.controller.toggleDeafened()
+        gate.open()
+        await joining.value
+        #expect(s.controller.state.deafened && !s.controller.state.micEnabled)
+        #expect(!s.media.calls.contains("mic true"), "the microphone was not opened at all")
+        await s.controller.toggleDeafened()
+        #expect(s.controller.state.micEnabled && s.media.calls.last == "mic true")
     }
 }

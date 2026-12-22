@@ -407,7 +407,7 @@ final class ChatBotsUITests: XCTestCase {
         let app = launch()
         let row = element(app, "chat-bots")
         XCTAssertTrue(row.waitForExistence(timeout: 20))
-        XCTAssertFalse(row.label.contains("1"), "no unread count: \(row.label)")
+        XCTAssertFalse(row.label.contains("non lus"), row.label)
         tapWhenReady(row)
         XCTAssertTrue(element(app, "chatAuthor-djsnake").waitForExistence(timeout: 20))
         XCTAssertTrue(element(app, "chatAuthor-djsnake").label.contains("Bot"))

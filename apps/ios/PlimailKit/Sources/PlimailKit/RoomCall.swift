@@ -381,6 +381,13 @@ public final class RoomCallController {
     @discardableResult
     private func setMic(_ on: Bool, attempt mine: Int) async -> Bool {
         guard let media else { return false }
+        // Deafened, or the phone has the audio: the microphone is not even opened, and comes back with the sound.
+        if on, state.deafened || state.interrupted {
+            if state.deafened { micBeforeDeafen = true }
+            if state.interrupted { micBeforeInterruption = true }
+            state.micEnabled = false
+            return false
+        }
         micOperations += 1
         defer { if mine == attempt { micOperations = max(0, micOperations - 1) } }
         do {

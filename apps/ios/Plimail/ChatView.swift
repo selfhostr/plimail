@@ -56,7 +56,7 @@ struct ChatView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Messagerie")
             .navigationDestination(for: String.self) { id in
-                ChatThreadView(conversationId: id)
+                ChatThreadView(conversationId: id).id(id)
             }
         }
         .tint(Color.ink)
@@ -602,6 +602,7 @@ struct ChatThreadView: View {
             }
         }
         .background(Color.surface)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("botCommands")
     }
 

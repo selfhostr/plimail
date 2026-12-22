@@ -6,6 +6,7 @@ import {
   backupMaxBytes,
   type EnvFlagRule,
   envFlag,
+  liveKitFromEnv,
   parseOriginUrl,
   parseTrustProxyHops,
 } from './config.ts';
@@ -264,5 +265,63 @@ describe('backupMaxBytes', () => {
 
   it.each(['50MB', '-1', '1.5e7', '1048575', '2147483649'])('refuses %s', (raw) => {
     expect(() => backupMaxBytes(raw)).toThrow(/^BACKUP_MAX_BYTES must be a whole number of bytes/);
+  });
+});
+
+describe('LIVEKIT_*', () => {
+  const all = {
+    LIVEKIT_URL: 'http://livekit:7880',
+    LIVEKIT_PUBLIC_URL: 'wss://rtc.example.com',
+    LIVEKIT_API_KEY: 'APIkey',
+    LIVEKIT_API_SECRET: 'x'.repeat(32),
+  };
+
+  it('is off without any of them, and on with all four as origins', () => {
+    expect(liveKitFromEnv({})).toBeNull();
+    expect(liveKitFromEnv({ LIVEKIT_URL: '  ' })).toBeNull();
+    expect(apiConfigFromEnv({}, 's').livekit).toBeNull();
+    expect(liveKitFromEnv({ ...all, LIVEKIT_URL: 'ws://livekit:7880' })).toEqual({
+      url: 'http://livekit:7880',
+      publicUrl: 'wss://rtc.example.com',
+      apiKey: 'APIkey',
+      apiSecret: 'x'.repeat(32),
+    });
+    expect(apiConfigFromEnv(all, 's').livekit?.publicUrl).toBe('wss://rtc.example.com');
+    expect(liveKitFromEnv({ ...all, LIVEKIT_PUBLIC_URL: 'https://rtc.example.com' })?.publicUrl).toBe(
+      'wss://rtc.example.com',
+    );
+  });
+
+  it('refuses a part of them, naming what is missing and never a value', () => {
+    for (const name of Object.keys(all)) {
+      const part = { ...all, [name]: '' };
+      expect(() => liveKitFromEnv(part)).toThrow(new RegExp(`${name} is missing`));
+      expect(() => apiConfigFromEnv(part, 's')).toThrow(ApiConfigError);
+    }
+    expect(() => liveKitFromEnv({ LIVEKIT_API_KEY: 'k' })).toThrow(
+      /LIVEKIT_URL, LIVEKIT_PUBLIC_URL, LIVEKIT_API_SECRET are missing/,
+    );
+  });
+
+  it('refuses a short secret, a path, a wrong scheme and warns of a plain ws address on a public host', () => {
+    expect(() => liveKitFromEnv({ ...all, LIVEKIT_API_SECRET: 'short' })).toThrow(/32 characters or more/);
+    expect(() => liveKitFromEnv({ ...all, LIVEKIT_URL: 'http://livekit:7880/x' })).toThrow(/origin only/);
+    expect(() => liveKitFromEnv({ ...all, LIVEKIT_PUBLIC_URL: 'ftp://rtc.example.com' })).toThrow(
+      /LIVEKIT_PUBLIC_URL/,
+    );
+    expect(() => liveKitFromEnv({ ...all, LIVEKIT_PUBLIC_URL: 'wss://u:p@rtc.example.com' })).toThrow(
+      /user name/,
+    );
+    expect(() => liveKitFromEnv({ ...all, LIVEKIT_API_KEY: 'a b' })).toThrow(/spaces/);
+    const plain = { ...all, LIVEKIT_PUBLIC_URL: 'ws://rtc.example.com' };
+    expect(liveKitFromEnv(plain)?.publicUrl).toBe('ws://rtc.example.com');
+    expect(liveKitFromEnv({ ...all, LIVEKIT_PUBLIC_URL: 'ws://localhost:7880' }, true)?.publicUrl).toBe(
+      'ws://localhost:7880',
+    );
+    try {
+      liveKitFromEnv({ ...all, LIVEKIT_API_SECRET: 'tooshort' });
+    } catch (err) {
+      expect(String(err)).not.toContain('tooshort');
+    }
   });
 });

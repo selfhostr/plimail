@@ -48,6 +48,7 @@ import { createCalendarServices } from './calendar/wire.ts';
 import { systemCategoryListDeps } from './categories/sources.ts';
 import { presenceTracker } from './chat/presence.ts';
 import { createChatPusher } from './chat/push.ts';
+import { createRooms } from './chat/rooms.ts';
 import { installCrashHandlers, installSignalHandlers } from './crash.ts';
 import { listDavAccounts } from './davHealth.ts';
 import {
@@ -337,6 +338,10 @@ hub.relay(bus);
 // Created here, before anything that asks it (chat pushes: `chatPresence.isDoNotDisturb`).
 const chatPresence = presenceTracker({ db: () => db, hub, log });
 chatPresence.start();
+// Voice rooms (specs/api/chat-rooms.md): who is in each room, read from LiveKit at start and every 30 seconds.
+// Without LIVEKIT_* it is off. The routes and the paths that remove access reach it through `deps.rooms`.
+const rooms = createRooms({ db, hub, log, config: api.livekit ?? null });
+rooms.start();
 const sendStore = composeSendStore(accountsOf(mailAccounts.store), new PgSendStore(db));
 // One SMTP connector for every session opened with a user's account: sends and calendar invitations.
 const smtp = smtpConnector(sendStore, config.encryptionKey, process.env, log, { tokens });
@@ -399,6 +404,7 @@ const semantic = createSemantic({
 const deps: AppDeps = {
   config: api,
   chatPush,
+  rooms,
   calendar: createCalendarServices({ accounts: mailAccounts, engine, log, smtp }),
   log,
   auth,
@@ -594,6 +600,7 @@ shutdown = createShutdown({
     signatureImageCleanup.stop();
     void reminderPusher.stop();
     void chatPresence.stop();
+    void rooms.stop();
     uploadPurge.stop();
     calendar.sync.stop();
     void calendarFeeds.stop();

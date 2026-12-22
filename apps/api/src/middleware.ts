@@ -39,7 +39,23 @@ export function socketOrigin(appUrl: string | null): string | null {
   }
 }
 
-function contentSecurityPolicy(secure: boolean, socket: string | null): string {
+/**
+ * What `connect-src` adds for the LiveKit server of the voice rooms (`LIVEKIT_PUBLIC_URL`, a `ws(s)://` origin):
+ * livekit-client opens a WebSocket on it and calls it over HTTP. Nothing without one.
+ */
+export function mediaSources(publicUrl: string | null): string {
+  if (!publicUrl) return '';
+  try {
+    const u = new URL(publicUrl);
+    if (u.protocol === 'wss:' || u.protocol === 'https:') return ` wss://${u.host} https://${u.host}`;
+    if (u.protocol === 'ws:' || u.protocol === 'http:') return ` ws://${u.host} http://${u.host}`;
+  } catch {
+    // an address that does not parse adds nothing
+  }
+  return '';
+}
+
+function contentSecurityPolicy(secure: boolean, socket: string | null, media: string): string {
   return `${[
     "default-src 'self'",
     "script-src 'self'",
@@ -48,7 +64,7 @@ function contentSecurityPolicy(secure: boolean, socket: string | null): string {
     // https: stays for the images people write or keep in Écrire and in signatures, shown as written.
     "img-src 'self' data: https: blob:",
     // The app's own /ws only (the WebSocket accepts no other origin); any ws host only without APP_URL (development).
-    `connect-src 'self' ${socket ?? `wss:${secure ? '' : ' ws:'}`}`,
+    `connect-src 'self' ${socket ?? `wss:${secure ? '' : ' ws:'}`}${media}`,
     "frame-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",
@@ -60,8 +76,10 @@ function contentSecurityPolicy(secure: boolean, socket: string | null): string {
 export function securityHeaders(
   trustProxy: boolean,
   appUrl: string | null = null,
+  livekitPublicUrl: string | null = null,
 ): MiddlewareHandler<AppEnv> {
   const socket = socketOrigin(appUrl);
+  const media = mediaSources(livekitPublicUrl);
   return async (c, next) => {
     await next();
     const secure = requestIsSecure(c, trustProxy);
@@ -69,8 +87,9 @@ export function securityHeaders(
       ['X-Content-Type-Options', 'nosniff'],
       ['X-Frame-Options', 'DENY'],
       ['Referrer-Policy', 'same-origin'],
-      ['Permissions-Policy', 'camera=(), microphone=(self), geolocation=()'],
-      ['Content-Security-Policy', contentSecurityPolicy(secure, socket)],
+      // The microphone for the voice notes and the voice rooms, the screen for a room's screen share; no camera.
+      ['Permissions-Policy', 'camera=(), microphone=(self), display-capture=(self), geolocation=()'],
+      ['Content-Security-Policy', contentSecurityPolicy(secure, socket, media)],
     ];
     // Only behind a proxy that says HTTPS: over plain HTTP it would lock a LAN install out.
     const viaProxy = trustProxy && secure && new URL(c.req.url).protocol !== 'https:';
@@ -96,6 +115,9 @@ const CHAT_PHOTO_UPLOAD = /^\/api\/chat\/profile\/photo\/?$/;
 export const CHAT_PHOTO_BYTES = 5 * MB;
 /** A chat webhook posts one short message (specs/api/chat.md#chatwebhookingress). */
 export const CHAT_WEBHOOK_BODY_BYTES = 64 * 1024;
+/** The webhook of LiveKit (specs/api/chat-rooms.md#livekit-webhook): a short JSON event, checked by its token. */
+export const CHAT_ROOMS_WEBHOOK = /^\/api\/chat\/rooms\/livekit-webhook$/;
+export const CHAT_ROOMS_WEBHOOK_BYTES = 64 * 1024;
 /** A .vcf import (`addressBooks.importContacts`) carries a whole address book, photos included. */
 const VCF_IMPORT = /^\/api\/address-books\/[^/]+\/import\/?$/;
 export const VCF_IMPORT_BYTES = 6 * MB;
@@ -145,6 +167,10 @@ export function bodyLimits(chatAttachmentBytes = 26_214_400): MiddlewareHandler<
   });
   const chatHook = bodyLimit({
     maxSize: CHAT_WEBHOOK_BODY_BYTES,
+    onError: (c) => c.json({ error: 'Request too large' }, 413),
+  });
+  const roomsHook = bodyLimit({
+    maxSize: CHAT_ROOMS_WEBHOOK_BYTES,
     onError: (c) => c.json({ error: 'Request too large' }, 413),
   });
   const chatPhoto = bodyLimit({
@@ -200,6 +226,7 @@ export function bodyLimits(chatAttachmentBytes = 26_214_400): MiddlewareHandler<
       return next();
     }
     if (CHAT_WEBHOOK_INGRESS.test(c.req.path) && c.req.method === 'POST') return chatHook(c, next);
+    if (CHAT_ROOMS_WEBHOOK.test(c.req.path) && c.req.method === 'POST') return roomsHook(c, next);
     return small(c, next);
   };
   return async (c, next) => {
@@ -238,6 +265,8 @@ export function csrfGuard(refusals: RefusalLog): MiddlewareHandler<AppEnv> {
     const session = c.get('session');
     if (session.deviceId || session.apiToken || DEVICE_LOGIN.test(c.req.path)) return next();
     if (CHAT_WEBHOOK_INGRESS.test(c.req.path) && c.req.method === 'POST') return next();
+    // LiveKit's server is no browser: its token, bound to the body, is the credential (chat/livekit.ts readWebhook).
+    if (CHAT_ROOMS_WEBHOOK.test(c.req.path) && c.req.method === 'POST') return next();
     // A refusal otherwise leaves no trace. The auth routes of `logAuthRefusals` log their own (once).
     if (!AUTH_REFUSALS_LOGGED.test(c.req.path)) refusals.warn(c, 403, undefined, 'csrf header missing');
     return c.json({ error: 'Missing required X-Requested-With header' }, 403);

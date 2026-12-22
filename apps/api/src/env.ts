@@ -8,7 +8,9 @@ import type { DeviceLifetimes } from './auth/deviceTokens.ts';
 import type { AuthServices } from './auth/services.ts';
 import type { CalendarServices } from './calendar/services.ts';
 import type { CategoryListDeps } from './categories/sources.ts';
+import type { LiveKitConfig } from './chat/livekit.ts';
 import type { ChatPusher } from './chat/push.ts';
+import type { Rooms } from './chat/rooms.ts';
 import type { DavDiscoveryServices } from './davDiscovery/services.ts';
 import type { DavAccountState } from './health.ts';
 import type { Outbound } from './mail/outbound.ts';
@@ -60,6 +62,11 @@ export type ApiConfig = {
   chatAttachmentMaxBytes?: number;
   /** `GIPHY_API_KEY`: fallback of the key set in the administration. Neither: GIF search is off. Never logged. */
   giphyApiKey?: string | null;
+  /**
+   * The LiveKit server of the voice rooms (`LIVEKIT_*`, specs/api/chat-rooms.md#media-server). Null or left out:
+   * no rooms. Never logged: `apiSecret`.
+   */
+  livekit?: LiveKitConfig | null;
 };
 
 /** One row of `users` as the guards need it. */
@@ -147,6 +154,11 @@ export type AppDeps = {
    * Chat pushes to the native apps (chat/push.ts). Absent: no chat push (no VAPID pair or no relay).
    */
   chatPush?: ChatPusher;
+  /**
+   * The voice rooms (chat/rooms.ts): who is in each room, the join tokens, the removal of whoever loses access.
+   * main.ts makes and runs it; absent, the routes make one that is not run in the background (tests).
+   */
+  rooms?: Rooms;
   /** Backup settings for tests: a cheaper passphrase derivation (scrypt N = 2^kdfLogN). Default 2^17. */
   backup?: { kdfLogN?: number };
 };

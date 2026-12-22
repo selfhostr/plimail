@@ -65,6 +65,7 @@ export function registerChatAdminRoutes(api: Api): void {
       if (!former) return c.json(notFound, 404);
       deps.log.info({ orgId: params.id, by: c.get('userId') }, 'chat organisation deleted');
       tellConversations(deps, former);
+      void deps.rooms?.recheck().catch((err) => deps.log.warn({ err }, 'voice rooms not checked'));
       return c.json({ ok: true as const }, 200);
     },
     admin,
@@ -105,6 +106,7 @@ export function registerChatAdminRoutes(api: Api): void {
     async (c, { params }) => {
       if (!(await adminRemoveMember(db, params.id, params.userId))) return c.json(notFound, 404);
       tellConversations(deps, [params.userId]);
+      void deps.rooms?.recheck().catch((err) => deps.log.warn({ err }, 'voice rooms not checked'));
       return c.json({ ok: true as const }, 200);
     },
     admin,

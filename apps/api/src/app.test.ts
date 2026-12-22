@@ -47,7 +47,9 @@ describe('request chain', () => {
     expect(plain.headers.get('x-content-type-options')).toBe('nosniff');
     expect(plain.headers.get('x-frame-options')).toBe('DENY');
     expect(plain.headers.get('referrer-policy')).toBe('same-origin');
-    expect(plain.headers.get('permissions-policy')).toBe('camera=(), microphone=(self), geolocation=()');
+    expect(plain.headers.get('permissions-policy')).toBe(
+      'camera=(), microphone=(self), display-capture=(self), geolocation=()',
+    );
     expect(plain.headers.get('content-security-policy')).toContain("connect-src 'self' ws://localhost:3000;");
     expect(plain.headers.get('strict-transport-security')).toBeNull();
     const tls = await app.request('/api/health', { headers: { 'X-Forwarded-Proto': 'https' } });
@@ -72,6 +74,32 @@ describe('request chain', () => {
     const { app: lan } = createTestApp(createTestDeps({ appUrl: 'http://192.168.1.5:8080' }));
     expect((await lan.request('/api/health')).headers.get('content-security-policy')).toContain(
       "connect-src 'self' ws://192.168.1.5:8080;",
+    );
+  });
+
+  it('adds the LiveKit address to connect-src and lets the page use the microphone and the screen', async () => {
+    const livekit = {
+      url: 'http://livekit:7880',
+      publicUrl: 'wss://rtc.example.com',
+      apiKey: 'k',
+      apiSecret: 's'.repeat(32),
+    };
+    const { app } = createTestApp(createTestDeps({ appUrl: 'https://mail.example.com', livekit }));
+    const res = await app.request('/api/health');
+    expect(res.headers.get('content-security-policy')).toContain(
+      "connect-src 'self' wss://mail.example.com wss://rtc.example.com https://rtc.example.com;",
+    );
+    expect(res.headers.get('permissions-policy')).toBe(
+      'camera=(), microphone=(self), display-capture=(self), geolocation=()',
+    );
+    const { app: dev } = createTestApp(
+      createTestDeps({
+        appUrl: 'http://localhost:3000',
+        livekit: { ...livekit, publicUrl: 'ws://localhost:7880' },
+      }),
+    );
+    expect((await dev.request('/api/health')).headers.get('content-security-policy')).toContain(
+      "connect-src 'self' ws://localhost:3000 ws://localhost:7880 http://localhost:7880;",
     );
   });
 

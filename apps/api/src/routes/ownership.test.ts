@@ -1296,6 +1296,18 @@ const EXEMPT: Record<string, string> = {
   // Team chat: scoped by the caller's org (read from chat_org_members on each request) and by their membership of
   // the conversation; anything else answers 404 chat_not_found and changes nothing. Proved per route in
   // chat.test.ts ("chat: security"). No engine, SMTP or CalDAV.
+  'chat.createRoom':
+    'a room outside the caller’s org, or hidden from them, answers 404 chat_not_found and changes nothing (chatRooms.test.ts, cross-org)',
+  'chat.updateRoom':
+    'a room outside the caller’s org, or hidden from them, answers 404 chat_not_found and changes nothing (chatRooms.test.ts, cross-org)',
+  'chat.deleteRoom':
+    'a room outside the caller’s org, or hidden from them, answers 404 chat_not_found and changes nothing (chatRooms.test.ts, cross-org)',
+  'chat.joinRoom':
+    'a room outside the caller’s org, or hidden from them, answers 404 chat_not_found and changes nothing (chatRooms.test.ts, cross-org)',
+  'chat.muteRoomParticipant':
+    'a room outside the caller’s org, or hidden from them, answers 404 chat_not_found and changes nothing (chatRooms.test.ts, cross-org)',
+  'chat.removeRoomParticipant':
+    'a room outside the caller’s org, or hidden from them, answers 404 chat_not_found and changes nothing (chatRooms.test.ts, cross-org)',
   'chat.createTeam': 'member ids outside the caller’s org answer 404 (chat.test.ts, chat: security)',
   'chat.updateTeam':
     'a team or member id outside the caller’s org answers 404 (chat.test.ts, chat: security)',

@@ -24,6 +24,27 @@ const justified: readonly Exemption[] = [
     reason:
       'ai_disabled needs a transcribed note first (see success): apps/api routes/chatVoice.test.ts covers it',
   },
+  // Voice rooms: the lab has no LiveKit server, so each route answers 404 (not set up) after its input checks.
+  ...(
+    [
+      ['chat.rooms', ['success']],
+      ['chat.createRoom', ['success', 409]],
+      ['chat.updateRoom', ['success', 403, 409]],
+      ['chat.deleteRoom', ['success', 403]],
+      ['chat.joinRoom', ['success', 403, 409]],
+      ['chat.muteRoomParticipant', ['success', 403]],
+      ['chat.removeRoomParticipant', ['success', 403]],
+    ] as const
+  ).flatMap(([route, wants]) =>
+    wants.map(
+      (want): Exemption => ({
+        route,
+        want,
+        reason:
+          'needs LiveKit, which the lab does not run (the run answers 404 chat_rooms_unavailable): apps/api routes/chatRooms.test.ts covers it on a fake LiveKit server',
+      }),
+    ),
+  ),
   {
     route: 'chat.uploadAttachment',
     want: 409,

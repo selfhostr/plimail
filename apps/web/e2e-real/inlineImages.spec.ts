@@ -350,16 +350,18 @@ test('a copy in the reading frame, pasted or dropped in a message, leaves with i
   // Drag and drop of the picture from the reading frame into the body.
   const pane2 = await compose(`Glissé ${T}`);
   const body = pane2.getByRole('textbox', { name: 'Corps du message' });
-  const from = await frame.locator('img').first().boundingBox();
-  const frameBox = await page.locator('iframe').first().boundingBox();
-  const to = await body.boundingBox();
-  if (!from || !frameBox || !to) throw new Error('no box to drag between');
-  // boundingBox() of an element in a frame is already in page coordinates.
-  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(from.x + from.width / 2 + 10, from.y + from.height / 2 + 10, { steps: 5 });
-  await page.mouse.move(to.x + to.width / 2, to.y + 20, { steps: 10 });
-  await page.mouse.up();
+  // Playwright's mouse cannot finish a native drag that leaves the sandboxed (out of process) frame: it hangs on
+  // the first move. So the drop is dispatched into the editor with the very HTML the frame puts in a drag
+  // (its own `<img>` with the signed address), which is what the composer's drop handler receives.
+  const html = await frame.locator('img').first().evaluate((img) => img.outerHTML);
+  await body.evaluate((el, h) => {
+    const data = new DataTransfer();
+    data.setData('text/html', h);
+    const r = el.getBoundingClientRect();
+    el.dispatchEvent(
+      new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true, clientX: r.x + 20, clientY: r.y + 20 }),
+    );
+  }, html);
   await pane2.getByRole('button', { name: /^Envoyer/ }).click();
   await expect
     .poll(async () => {

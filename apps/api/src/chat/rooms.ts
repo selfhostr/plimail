@@ -30,6 +30,11 @@ import {
 import { orgMemberUserIds } from './store.ts';
 
 export const ROOMS_RECONCILE_MS = 30_000;
+/**
+ * While someone is in a room LiveKit is read this often: it sends no webhook when a microphone is muted, so this is
+ * the longest a `muted` flag lags. With every room empty only the slow reading above runs.
+ */
+export const ROOMS_BUSY_RECONCILE_MS = 5_000;
 /** At most one `rooms` event per organisation in this time; the last change is always sent. */
 export const ROOMS_EVENT_MS = 1_000;
 /** A token is good for 60 seconds: the place it holds is kept that long. */
@@ -308,6 +313,8 @@ export type RoomsDeps = {
   api?: LiveKitApi;
   now?: () => number;
   reconcileMs?: number;
+  /** Reading period while a room has people in it. */
+  busyMs?: number;
   eventMs?: number;
 };
 
@@ -682,7 +689,17 @@ export function createRooms(deps: RoomsDeps) {
       if (!enabled || timer) return;
       stopped = false;
       void reconcile();
-      timer = setInterval(() => void reconcile(), deps.reconcileMs ?? ROOMS_RECONCILE_MS);
+      const slow = deps.reconcileMs ?? ROOMS_RECONCILE_MS;
+      const busy = Math.min(deps.busyMs ?? ROOMS_BUSY_RECONCILE_MS, slow);
+      const every = Math.max(1, Math.round(slow / busy));
+      let ticks = 0;
+      timer = setInterval(() => {
+        // Cheap: with every room empty (nothing in memory) LiveKit is read only at the slow period.
+        ticks += 1;
+        if (ticks < every && rooms.size === 0) return;
+        if (ticks >= every) ticks = 0;
+        void reconcile();
+      }, busy);
       timer.unref?.();
     },
     async stop(): Promise<void> {

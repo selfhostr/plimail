@@ -19,7 +19,7 @@
 // - A sender cannot write the marker: the sanitizer removes every comment. Our own drafts are stored unsanitized, so a
 //   whole body that starts with it gets a second one, and comes back with its own.
 // - A body is expanded once. What comes out has no marker, so it is never read as having references again.
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
 import { shownSize } from '../images/shownSize.ts';
@@ -236,6 +236,59 @@ export function expandInlineImages(
       return absent ?? reference;
     });
   return { html, missing: [...missing] };
+}
+
+/** A stored body whose text is about to be rewritten: `html` has no marker, and each reference of ours is `held` + hash. */
+export interface HeldBody {
+  html: string;
+  held: string;
+}
+
+/**
+ * For the passes that run before the images are put back. They delete CSS, which joins the text on both sides, and
+ * that can spell a reference nobody stored. So ours get a random name first, which no text of the sender can have,
+ * and `fillInlineImages` reads that name only. The sender's own text is freed here.
+ */
+export function holdInlineImages(stored: string): HeldBody {
+  const held = `${INLINE_SCHEME}${randomBytes(16).toString('hex')}-`;
+  if (!isCompactBody(stored)) return { html: stored, held };
+  const html = stored
+    .slice(INLINE_MARKER.length)
+    .replace(REFERENCE, (_reference: string, written: string, hash: string) =>
+      written ? `${INLINE_SCHEME}${written.slice(1)}${hash}` : held + hash,
+    );
+  return { html, held };
+}
+
+// What stands on each side of a reference where `compactHtml` writes one: a quote, a parenthesis, a space, a comma.
+const BEFORE_URL = /(?:["'(,\s]|&quot;|&#39;|&#34;)$/;
+const AFTER_URL = /^(?:["'),\s]|&quot;|&#39;|&#34;)/;
+
+/**
+ * Puts the images back in a part of a held body: the URI `images` gives, or `absent`. Also `absent` where a deletion
+ * brought other text next to the reference: `*` before a URL that starts with `/`, or after one that ends with it,
+ * would close or open a CSS comment. Between those characters, a URL of ours changes nothing around it.
+ */
+export function fillInlineImages(
+  part: string,
+  held: string,
+  images: ReadonlyMap<string, Pick<InlineImage, 'uri'>>,
+  absent: string,
+): string {
+  let chars = 0;
+  return part.replace(
+    new RegExp(`${held}([0-9a-f]{64})`, 'g'),
+    (reference: string, hash: string, at: number) => {
+      const end = at + reference.length;
+      const alone =
+        BEFORE_URL.test(part.slice(Math.max(0, at - 6), at)) && AFTER_URL.test(part.slice(end, end + 6));
+      const uri = alone ? images.get(hash)?.uri : undefined;
+      if (uri === undefined) return absent;
+      chars += uri.length;
+      if (chars > MAX_INLINE_CHARS) throw new InlineImagesTooLarge(chars);
+      return uri;
+    },
+  );
 }
 
 /** A stored body for who reads its words or its links only: no marker, the sender's text as written, no image read. */

@@ -214,6 +214,93 @@ describe('serveBody on a body without its images', () => {
     });
   });
 
+  it('drops a reference written as a URL in a draft of ours, next to a real image', () => {
+    const { html, images } = compactHtml(`<img src="${A}">`);
+    const hash = images[0]?.hash;
+    const draft = compactHtml(`<img src="${A}"><img alt="x" src="plimail-inline:${hash}">`);
+    const served = serveBody(row(draft.html, new Map(images.map((i) => [i.hash, i]))), prefs, {
+      remoteImages: false,
+      original: false,
+      sign,
+    });
+    expect(html).toContain(`plimail-inline:${hash}`);
+    expect(served.html).toBe(`<img src="${A}"><img alt="x">`);
+  });
+
+  it('leaves nothing for a second blocking to find, whatever the passes delete and join', () => {
+    const H = compactHtml(`<img src="${A}">`).images[0]?.hash ?? '';
+    const remote = '"https://z.example/a.css"';
+    const pieces = [
+      '/*',
+      '*/',
+      '*',
+      '"',
+      "'",
+      ';',
+      '{}',
+      '(',
+      ')',
+      ' ',
+      '\\',
+      'plimail-in',
+      `line:${H}`,
+      `plimail-inline:${H}`,
+      `@im[data-ogsc]{}port ${remote};`,
+      `@im[data-ogsc]{}port ${remote}`,
+      `@\\69m[data-ogsc]{}port ${remote};`,
+      `@im[data-ogsc]{}port "a.css";`,
+      '[data-ogsc]{}',
+      `url(${A})`,
+      `url("${A}")`,
+      `url(&quot;${A}&quot;)`,
+      `image-set("${A}" 1x)`,
+      `.b{background:url(${REMOTE})}`,
+      `.b{background:\\75rl(${REMOTE})}`,
+      `.b{background:\\75rl(${REMOTE})} /*"*/`,
+      '/*"*',
+      '.z{color:red}',
+    ];
+    const joins = [
+      'plimail-in',
+      `line:${H}`,
+      `plimail-inline:${H.slice(0, 9)}`,
+      H.slice(9),
+      `@im[data-ogsc]{}port ${remote};`,
+      `@im[data-ogsc]{}port ${remote};`,
+      `url(${A})`,
+      '*',
+    ];
+    let seed = 11;
+    const next = (n: number) => {
+      seed = (seed * 48271) % 2147483647;
+      return seed % n;
+    };
+    let named = 0;
+    for (let i = 0; i < 3000; i++) {
+      const some = (n: number, from: string[]) =>
+        Array.from({ length: n }, () => from[next(from.length)]).join('');
+      // Half of them in the shape that works: an open comment, a deletion in the middle, a live rule at the end.
+      const css = next(2)
+        ? some(2 + next(9), pieces)
+        : `.z{color:red}/*"*${some(1 + next(4), joins)}{} .b{background:\\75rl(${REMOTE})} /*"*/`;
+      const style = next(3) ? css : `@media (prefers-color-scheme: dark){${css}}`;
+      const mail = `<img src="${A}"><style>${style}</style><p style="${css.replace(/"/g, '&quot;')}">x</p>`;
+      const { html, images } = compactHtml(sanitizeEmail(mail, { onWarning: () => {} }));
+      const stored = row(html, new Map(images.map((x) => [x.hash, x])));
+      const inline_urls = new Map(
+        images.map((x) => [x.hash, { url: `/api/mail/inline/${x.hash}?s=${'s'.repeat(32)}`, size: null }]),
+      );
+      named += images.length;
+      for (const served of [stored, { ...stored, inline_urls }]) {
+        const answer = serveBody(served, prefs, { remoteImages: false, original: false, sign });
+        for (const part of [answer.html ?? '', `<style>${answer.darkCss ?? ''}</style>`])
+          expect(blockRemoteImages(part), mail.replaceAll(A, 'DATA')).toBe(part);
+      }
+    }
+    expect(named).toBeGreaterThan(2000);
+    // 3,000 mails through the sanitizer and the passes: slow on a busy machine.
+  }, 120_000);
+
   it('shows a lost image as a broken one, never as our reference', () => {
     const { compact } = compare(`<img src="${A}"><style>.a{background:url(${B})}</style>`);
     const served = serveBody(row(compact), prefs, { remoteImages: false, original: false, sign });

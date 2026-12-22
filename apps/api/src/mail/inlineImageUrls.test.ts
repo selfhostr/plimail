@@ -274,6 +274,45 @@ describe('a reference the sender wrote', () => {
   });
 });
 
+describe('a mail whose CSS the blocker joins', () => {
+  const HASH = compactHtml(`<img src="${uri(LOGO)}">`).images[0]?.hash;
+  const REMOTE = '"https://z.example/a.css"';
+  const LIVE = '.b{height:50px;background:\\75rl(https://tracker.example/open/abc.gif)} /*"*/';
+  // The sanitizer removes `[data-ogsc]{}`: the @import it did not see is in the stored body, and blocking removes that.
+  const JOINED: Array<[string, string]> = [
+    ['@import', `.z{color:red}/*"*plimail-in@im[data-ogsc]{}port ${REMOTE};line:${HASH}{} ${LIVE}`],
+    ['capitals', `.z{color:red}/*"*plimail-in@IM[data-ogsc]{}PORT ${REMOTE};line:${HASH}{} ${LIVE}`],
+    ['an escape', `.z{color:red}/*"*plimail-in@\\69m[data-ogsc]{}port ${REMOTE};line:${HASH}{} ${LIVE}`],
+    ['a late escape', `.z{color:red}/*"*plimail-in@imp[data-ogsc]{}o\\72 t ${REMOTE};line:${HASH}{} ${LIVE}`],
+    ['a comment', `.z{color:red}/*"*plimail-in@im[data-ogsc]{}port/**/${REMOTE};line:${HASH}{} ${LIVE}`],
+    [
+      'the hash cut',
+      `.z{color:red}/*"*plimail-inline:${HASH?.slice(0, 9)}@im[data-ogsc]{}port ${REMOTE};${HASH?.slice(9)}{} ${LIVE}`,
+    ],
+  ];
+  const inert = (html: string) => expect(blockRemoteImages(html)).toBe(html);
+
+  it.each(JOINED)('names no image it did not name as stored, through both routes: %s', async (_name, css) => {
+    const u = await person();
+    const dark = `@media (prefers-color-scheme: dark){${css}}`;
+    for (const style of [css, dark]) {
+      const id = await u.mail(`<img src="${uri(LOGO)}"><style>${style}</style><div class="b">x</div>`);
+      for (const query of ['?inlineImages=url', '']) {
+        const { html, darkCss } = await u.body(id, query);
+        inert(html);
+        inert(`<style>${darkCss ?? ''}</style>`);
+        expect(html).toContain(query ? '/api/mail/inline/' : uri(LOGO));
+        expect(`${html}${darkCss}`).not.toMatch(/\*(?:\/api|data:image)/);
+        for (const theme of ['light', 'dark']) {
+          const page = await u.page(id, `${query || '?'}&theme=${theme}`.replace('?&', '?'));
+          inert(page);
+          expect(page).not.toMatch(/\*(?:\/api|data:image)/);
+        }
+      }
+    }
+  });
+});
+
 describe('mail.getInlineImage', () => {
   const urlOf = async (u: Awaited<ReturnType<typeof person>>, bytes: Buffer, type?: string) =>
     (await u.body(await u.mail(`<img src="${uri(bytes, type)}">`))).html.match(URLS)?.[0] as string;

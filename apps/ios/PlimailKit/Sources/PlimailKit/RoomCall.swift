@@ -112,6 +112,19 @@ public enum CallNotice: Equatable, Sendable {
     }
 }
 
+extension CallEndReason {
+    /// What a removal really was. The media server says "removed" for a manager's action, for access lost and for the user's
+    /// own entry from another device: the rooms as the server lists them now tell which.
+    public static func afterRemoval(roomId: String, identity: String, rooms: [ChatRoom]) -> CallEndReason {
+        guard let room = rooms.first(where: { $0.id == roomId }) else { return .roomDeleted }
+        if !room.canJoin { return .forbidden }
+        if rooms.contains(where: { $0.id != roomId && $0.participants.contains { $0.identity == identity } }) {
+            return .otherDevice
+        }
+        return .removed
+    }
+}
+
 public enum CallDisconnectCause: Equatable, Sendable {
     /// The user, or the app, asked for it.
     case requested
@@ -216,6 +229,10 @@ public final class RoomCallController {
     private let makeMedia: @MainActor () -> any CallMedia
     private let join: @Sendable (String) async throws -> ChatRoomJoin
     private let askMicrophone: @MainActor () async -> Bool
+    private let readRooms: (@Sendable () async throws -> [ChatRoom])?
+    private var removalTask: Task<Void, Never>?
+    /// Changes of the microphone that were asked of the media and not answered yet.
+    private var micOperations = 0
     private var media: (any CallMedia)?
     private var eventsTask: Task<Void, Never>?
     /// Each start takes a number: an answer that comes after the user left or joined another room is dropped.
@@ -230,11 +247,14 @@ public final class RoomCallController {
     /// - Parameters:
     ///   - join: `chat.joinRoom` for a room id.
     ///   - askMicrophone: whether the user lets the app use the microphone (asks the first time).
+    ///   - readRooms: `chat.rooms`, to tell why a removal happened.
     public init(
         volumes: [String: Double] = [:], makeMedia: @escaping @MainActor () -> any CallMedia,
         join: @escaping @Sendable (String) async throws -> ChatRoomJoin,
-        askMicrophone: @escaping @MainActor () async -> Bool
+        askMicrophone: @escaping @MainActor () async -> Bool,
+        readRooms: (@Sendable () async throws -> [ChatRoom])? = nil
     ) {
+        self.readRooms = readRooms
         self.makeMedia = makeMedia
         self.join = join
         self.askMicrophone = askMicrophone
@@ -256,6 +276,7 @@ public final class RoomCallController {
         next.roomName = roomName
         micBeforeDeafen = false
         micBeforeInterruption = false
+        micOperations = 0
         state = next
 
         let granted: ChatRoomJoin
@@ -296,7 +317,10 @@ public final class RoomCallController {
     /// Leaves the room (the user's choice, a sign-out): the state goes back to idle.
     public func leave() async {
         attempt += 1
+        let mine = attempt
         await stopMedia()
+        // A room entered while the media was closing is the call now: it is not reset to idle.
+        guard mine == attempt else { return }
         let volumes = state.volumes
         state = RoomCallState()
         state.volumes = volumes
@@ -306,7 +330,9 @@ public final class RoomCallController {
     public func end(_ reason: CallEndReason) async {
         guard state.isActive else { return }
         attempt += 1
+        let mine = attempt
         await stopMedia()
+        guard mine == attempt else { return }
         state.peers = []
         state.watching = nil
         state.phase = .ended(reason)
@@ -320,9 +346,14 @@ public final class RoomCallController {
         state.volumes = volumes
     }
 
+    /// Waits for the reading that tells why a removal happened (for the tests).
+    func settled() async { await removalTask?.value }
+
     public func dismissNotice() { state.notice = nil }
 
     private func stopMedia() async {
+        removalTask?.cancel()
+        removalTask = nil
         eventsTask?.cancel()
         eventsTask = nil
         let old = media
@@ -334,7 +365,7 @@ public final class RoomCallController {
 
     private func openMicrophone(attempt mine: Int) async {
         let allowed = await askMicrophone()
-        guard mine == attempt, state.isActive, let media else { return }
+        guard mine == attempt, state.isActive, media != nil else { return }
         guard allowed else {
             state.micDenied = true
             state.micEnabled = false
@@ -342,38 +373,52 @@ public final class RoomCallController {
             return
         }
         state.micDenied = false
+        await setMic(true, attempt: mine)
+    }
+
+    /// The one way to open or close the microphone. A change asked while the user deafened themselves or a phone call came
+    /// is not allowed to leave the microphone open: it is closed again and remembered for when that ends.
+    @discardableResult
+    private func setMic(_ on: Bool, attempt mine: Int) async -> Bool {
+        guard let media else { return false }
+        micOperations += 1
+        defer { if mine == attempt { micOperations = max(0, micOperations - 1) } }
         do {
-            try await media.setMicrophone(enabled: true)
-            guard mine == attempt else { return }
-            state.micEnabled = true
-            micChangedAt = now()
+            try await media.setMicrophone(enabled: on)
         } catch {
-            guard mine == attempt else { return }
+            guard mine == attempt else { return false }
             state.micEnabled = false
             state.notice = .micFailed
+            return false
         }
+        guard mine == attempt else { return false }
+        if on, state.deafened || state.interrupted {
+            if state.deafened { micBeforeDeafen = true }
+            if state.interrupted { micBeforeInterruption = true }
+            state.micEnabled = false
+            micChangedAt = now()
+            try? await media.setMicrophone(enabled: false)
+            return false
+        }
+        state.micEnabled = on
+        micChangedAt = now()
+        return true
     }
 
     /// The microphone button. After a refusal it asks again (iOS answers at once with what the user chose in Réglages);
     /// while deafened it does nothing.
     public func toggleMicrophone() async {
-        guard state.isActive, !state.deafened, !state.interrupted, let media else { return }
+        guard state.isActive, !state.deafened, !state.interrupted, media != nil else { return }
         let mine = attempt
         if state.micDenied || (!state.micEnabled && state.notice == .micFailed) {
             await openMicrophone(attempt: mine)
             return
         }
-        let target = !state.micEnabled
         state.notice = nil
-        do {
-            try await media.setMicrophone(enabled: target)
-            guard mine == attempt else { return }
-            state.micEnabled = target
-            micChangedAt = now()
-        } catch {
-            guard mine == attempt else { return }
-            state.notice = .micFailed
-        }
+        // The failure leaves the button as it was and says so (`setMic` sets the notice).
+        let target = !state.micEnabled
+        let wasEnabled = state.micEnabled
+        if !(await setMic(target, attempt: mine)), mine == attempt, target == false { state.micEnabled = wasEnabled }
     }
 
     /// Silences everyone for the user and closes their microphone; coming back reopens it if it was open.
@@ -384,21 +429,20 @@ public final class RoomCallController {
         state.deafened = deafen
         media.setDeafened(deafen)
         if deafen {
-            micBeforeDeafen = state.micEnabled
+            micBeforeDeafen = state.micEnabled || micBeforeInterruption
+            micBeforeInterruption = false
             if state.micEnabled {
                 state.micEnabled = false
+                micChangedAt = now()
                 try? await media.setMicrophone(enabled: false)
             }
-        } else if micBeforeDeafen, !state.micDenied, !state.interrupted {
+        } else if micBeforeDeafen, !state.micDenied {
             micBeforeDeafen = false
-            do {
-                try await media.setMicrophone(enabled: true)
-                guard mine == attempt else { return }
-                state.micEnabled = true
-                micChangedAt = now()
-            } catch {
-                guard mine == attempt else { return }
-                state.notice = .micFailed
+            if state.interrupted {
+                // The phone has the audio: the microphone comes back when it gives it back.
+                micBeforeInterruption = true
+            } else {
+                await setMic(true, attempt: mine)
             }
         }
     }
@@ -424,30 +468,28 @@ public final class RoomCallController {
         guard state.isActive, !state.interrupted else { return }
         state.interrupted = true
         state.notice = .interrupted
-        micBeforeInterruption = state.micEnabled
+        micBeforeInterruption = state.micEnabled || micBeforeInterruption
         if state.micEnabled {
             state.micEnabled = false
+            micChangedAt = now()
             try? await media?.setMicrophone(enabled: false)
         }
     }
 
     /// The audio is back (the app has put its audio session back): the microphone reopens if it was open.
     public func interruptionEnded() async {
-        guard state.isActive, state.interrupted, let media else { return }
+        guard state.isActive, state.interrupted, media != nil else { return }
         let mine = attempt
         state.interrupted = false
         if state.notice == .interrupted { state.notice = nil }
-        guard micBeforeInterruption, !state.deafened, !state.micDenied else { return }
+        guard micBeforeInterruption, !state.micDenied else { return }
         micBeforeInterruption = false
-        do {
-            try await media.setMicrophone(enabled: true)
-            guard mine == attempt else { return }
-            state.micEnabled = true
-            micChangedAt = now()
-        } catch {
-            guard mine == attempt else { return }
-            state.notice = .micFailed
+        if state.deafened {
+            // Deafened: the microphone stays closed, and comes back with the sound.
+            micBeforeDeafen = true
+            return
         }
+        await setMic(true, attempt: mine)
     }
 
     // MARK: Media events
@@ -459,10 +501,11 @@ public final class RoomCallController {
             state.peers = RoomCallState.ordered(list)
             // A manager's mute closes the user's microphone from outside: the button follows what is true. Not just after
             // the user's own change: an older picture of the call may still be on its way.
+            // The other way too: the media may publish the microphone again by itself (a full reconnection), and then it is open.
             if let me = state.me, state.phase == .connected, !state.deafened, !state.interrupted, !state.micDenied,
-                me.isMuted, state.micEnabled, now().timeIntervalSince(micChangedAt) > 2
+                micOperations == 0, state.micEnabled == me.isMuted, now().timeIntervalSince(micChangedAt) > 2
             {
-                state.micEnabled = false
+                state.micEnabled = !me.isMuted
             }
             // A screen that stopped is no longer watched.
             if let watching = state.watching, !state.peers.contains(where: { $0.identity == watching && $0.isSharingScreen }) {
@@ -482,14 +525,24 @@ public final class RoomCallController {
             case .lost: reason = .connectionLost
             }
             attempt += 1
+            let mine = attempt
             let old = media
             media = nil
             eventsTask?.cancel()
             eventsTask = nil
+            let identity = state.me?.identity
+            let roomId = state.roomId
             state.peers = []
             state.watching = nil
             state.phase = .ended(reason)
             Task { await old?.disconnect() }
+            if reason == .removed, let readRooms, let roomId, let identity {
+                removalTask = Task { [weak self] in
+                    guard let rooms = try? await readRooms() else { return }
+                    guard let self, mine == self.attempt, self.state.endReason == .removed else { return }
+                    self.state.phase = .ended(.afterRemoval(roomId: roomId, identity: identity, rooms: rooms))
+                }
+            }
         }
     }
 }

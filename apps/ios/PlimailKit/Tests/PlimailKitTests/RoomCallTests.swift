@@ -10,6 +10,9 @@ final class FakeCallMedia: CallMedia, @unchecked Sendable {
     private var log: [String] = []
     var connectError: (any Error)?
     var microphoneError: (any Error)?
+    /// Held until it returns: an answer that comes late. `disconnectGate` is used once.
+    var microphoneGate: (@Sendable () async -> Void)?
+    var disconnectGate: (@Sendable () async -> Void)?
 
     var calls: [String] { lock.withLock { log } }
     private func note(_ line: String) { lock.withLock { log.append(line) } }
@@ -27,13 +30,21 @@ final class FakeCallMedia: CallMedia, @unchecked Sendable {
 
     func setMicrophone(enabled: Bool) async throws {
         note("mic \(enabled)")
+        if enabled, let gate = lock.withLock({ microphoneGate }) { await gate() }
         if let microphoneError { throw microphoneError }
     }
 
     func setVolume(_ volume: Double, identity: String) { note("volume \(identity) \(volume)") }
     func setDeafened(_ deafened: Bool) { note("deafened \(deafened)") }
     func setWatching(identity: String, _ watching: Bool) { note("watching \(identity) \(watching)") }
-    func disconnect() async { note("disconnect") }
+    func disconnect() async {
+        note("disconnect")
+        let gate = lock.withLock { () -> (@Sendable () async -> Void)? in
+            defer { disconnectGate = nil }
+            return disconnectGate
+        }
+        await gate?()
+    }
 }
 
 @MainActor @Suite struct RoomCallTests {
@@ -51,14 +62,14 @@ final class FakeCallMedia: CallMedia, @unchecked Sendable {
 
     private func make(
         allowMicrophone: Bool = true, join: (@Sendable (String) async throws -> ChatRoomJoin)? = nil,
-        volumes: [String: Double] = [:]
+        volumes: [String: Double] = [:], readRooms: (@Sendable () async throws -> [ChatRoom])? = nil
     ) -> Setup {
         let media = FakeCallMedia()
         let clock = Clock()
         let grant = granted
         let controller = RoomCallController(
             volumes: volumes, makeMedia: { media }, join: join ?? { _ in grant },
-            askMicrophone: { allowMicrophone })
+            askMicrophone: { allowMicrophone }, readRooms: readRooms)
         controller.now = { clock.date }
         return Setup(controller: controller, media: media, clock: clock)
     }
@@ -280,5 +291,143 @@ final class FakeCallMedia: CallMedia, @unchecked Sendable {
         await s.controller.start(roomId: "r2", roomName: "Jeux")
         #expect(s.controller.state.roomId == "r2" && s.controller.state.phase == .connected)
         #expect(s.media.calls.filter { $0 == "disconnect" }.count == 1)
+    }
+
+    // MARK: The review's cases
+
+    /// A gate that opens once `open()` is called.
+    private final class Gate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var opened = false
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+        func wait() async {
+            await withCheckedContinuation { continuation in
+                let now = lock.withLock { () -> Bool in
+                    if !opened { waiting.append(continuation) }
+                    return opened
+                }
+                if now { continuation.resume() }
+            }
+        }
+        func open() {
+            let all = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+                opened = true
+                defer { waiting = [] }
+                return waiting
+            }
+            all.forEach { $0.resume() }
+        }
+    }
+
+    @Test func aMicrophonePublishedAgainByTheMediaIsShownOpen() async {
+        let s = make()
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        s.clock.date.addTimeInterval(3)
+        s.media.send(.peers([CallPeer(identity: "me", name: "Moi", isLocal: true, isMuted: true)]))
+        await settle()
+        #expect(!s.controller.state.micEnabled, "a mute from outside closes the button")
+        s.clock.date.addTimeInterval(3)
+        s.media.send(.peers([CallPeer(identity: "me", name: "Moi", isLocal: true, isMuted: false)]))
+        await settle()
+        #expect(s.controller.state.micEnabled, "the microphone is live again: the button says so")
+        // Right after the user's own change an older picture changes nothing.
+        await s.controller.toggleMicrophone()
+        s.media.send(.peers([CallPeer(identity: "me", name: "Moi", isLocal: true, isMuted: false)]))
+        await settle()
+        #expect(!s.controller.state.micEnabled)
+    }
+
+    @Test func deafeningWhileTheMicrophoneOpensLeavesItClosed() async {
+        let s = make()
+        let gate = Gate()
+        s.media.microphoneGate = { await gate.wait() }
+        let joining = Task { await s.controller.start(roomId: "r1", roomName: "Cafe") }
+        await settle()
+        await s.controller.toggleDeafened()
+        gate.open()
+        await joining.value
+        #expect(s.controller.state.deafened && !s.controller.state.micEnabled)
+        #expect(s.media.calls.last == "mic false", "the media was told to close it again")
+        s.media.microphoneGate = nil
+        await s.controller.toggleDeafened()
+        #expect(!s.controller.state.deafened && s.controller.state.micEnabled, "it comes back with the sound")
+    }
+
+    @Test func aPhoneCallWhileTheMicrophoneOpensLeavesItClosed() async {
+        let s = make()
+        let gate = Gate()
+        s.media.microphoneGate = { await gate.wait() }
+        let joining = Task { await s.controller.start(roomId: "r1", roomName: "Cafe") }
+        await settle()
+        await s.controller.interruptionBegan()
+        gate.open()
+        await joining.value
+        #expect(s.controller.state.interrupted && !s.controller.state.micEnabled)
+        #expect(s.media.calls.last == "mic false")
+        s.media.microphoneGate = nil
+        await s.controller.interruptionEnded()
+        #expect(s.controller.state.micEnabled)
+    }
+
+    @Test func leavingThatFinishesAfterANewJoinDoesNotEraseTheNewCall() async {
+        let s = make()
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        let gate = Gate()
+        s.media.disconnectGate = { await gate.wait() }
+        let leaving = Task { await s.controller.leave() }
+        await settle()
+        await s.controller.start(roomId: "r2", roomName: "Jeux")
+        gate.open()
+        await leaving.value
+        #expect(s.controller.state.roomId == "r2" && s.controller.state.phase == .connected)
+    }
+
+    @Test func endingThatFinishesAfterANewJoinDoesNotEraseTheNewCall() async {
+        let s = make()
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        let gate = Gate()
+        s.media.disconnectGate = { await gate.wait() }
+        let ending = Task { await s.controller.end(.signedOut) }
+        await settle()
+        await s.controller.start(roomId: "r2", roomName: "Jeux")
+        gate.open()
+        await ending.value
+        #expect(s.controller.state.roomId == "r2" && s.controller.state.phase == .connected)
+    }
+
+    private func room(_ id: String, canJoin: Bool = true, people: [String] = []) -> ChatRoom {
+        ChatRoom(id: id, name: id, canJoin: canJoin, participants: people.map { ChatRoomParticipant(identity: $0, name: $0) })
+    }
+
+    @Test(arguments: [
+        ([[("r1", true, [String]())]], CallEndReason.removed), ([], .roomDeleted), ([[("r1", false, [String]())]], .forbidden),
+        ([[("r1", true, [String]()), ("r2", true, ["me"])]], .otherDevice),
+    ] as [([[(String, Bool, [String])]], CallEndReason)])
+    func aRemovalIsToldApartByTheRoomsTheServerLists(rooms: [[(String, Bool, [String])]], reason: CallEndReason) {
+        let list = (rooms.first ?? []).map { room($0.0, canJoin: $0.1, people: $0.2) }
+        #expect(CallEndReason.afterRemoval(roomId: "r1", identity: "me", rooms: list) == reason)
+    }
+
+    @Test func aRemovalIsFirstSaidThenRefinedFromTheRooms() async {
+        let others = [room("r1"), room("r2", people: ["me"])]
+        let s = make(readRooms: { others })
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        s.media.send(.peers([me]))
+        await settle()
+        s.media.send(.disconnected(.removed))
+        await settle()
+        await s.controller.settled()
+        #expect(s.controller.state.phase == .ended(.otherDevice))
+    }
+
+    @Test func aRemovalStaysARemovalWhenTheRoomsCannotBeRead() async {
+        let s = make(readRooms: { throw URLError(.notConnectedToInternet) })
+        await s.controller.start(roomId: "r1", roomName: "Cafe")
+        s.media.send(.peers([me]))
+        await settle()
+        s.media.send(.disconnected(.removed))
+        await settle()
+        await s.controller.settled()
+        #expect(s.controller.state.phase == .ended(.removed))
     }
 }

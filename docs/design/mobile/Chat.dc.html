@@ -47,7 +47,7 @@
           </div>
           <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; border-bottom: 1px solid #16191e; padding-bottom: 10px">
             <div style="display: flex; align-items: baseline; gap: 8px">
-              <span style="flex: 1; min-width: 0; font-size: 16px; font-weight: {{c.w}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.name}}<sc-if value="{{c.emoji}}" hint-placeholder-val="{{ false }}"> <span style="font-size: 14px; font-weight: 400" aria-label="Statut">{{c.emoji}}</span></sc-if></span>
+              <span style="flex: 1; min-width: 0; font-size: 16px; font-weight: {{c.w}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.name}}</span>
               <span style="font-size: 12px; color: #8a919c">{{c.time}}</span>
             </div>
             <div style="display: flex; align-items: center; gap: 8px">
@@ -83,7 +83,7 @@ renderVals() {
       { mark: '#', name: 'support', time: 'Hier', preview: 'Vous : 📎 devis.pdf', w: 400, unread: 0, bg: '#1d2128', status: '' }
     ],
     directs: [
-      { mark: '', name: 'Camille Roy', time: '9:15', preview: 'Tu as vu le budget ?', emoji: '📞', w: 400, unread: 0, bg: 'linear-gradient(180deg,#c85a3c,#a8472d)', status: '#3fb950' },
+      { mark: '', name: 'Camille Roy', time: '9:15', preview: 'Tu as vu le budget ?', w: 400, unread: 0, bg: 'linear-gradient(180deg,#c85a3c,#a8472d)', status: '#3fb950' },
       { mark: 'M', name: 'Marc', time: 'Lun.', preview: 'Merci !', w: 400, unread: 0, bg: '#1d2128', status: '#f5a524' },
       { mark: 'S', name: 'Sophie Blanc', time: '12 déc.', preview: '📎 plan-salle-b.png', w: 400, unread: 0, bg: '#1d2128', status: '#ef4444' }
     ]

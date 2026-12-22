@@ -17,43 +17,93 @@
     <h1 style="margin: 0 0 0 4px; font-size: 22px; font-weight: 600">Profil</h1>
   </div>
   <div style="padding: 8px 16px; display: flex; flex-direction: column; gap: 12px">
-    <!-- Opened from Messagerie: the chat photo (a tap changes or removes it, camera badge, note below). Opened from Courrier, Agenda
-         or any other tab: the initial only, no camera badge, no tap, no note; the photo never shows outside Messagerie.
-         The card: photo (a tap changes or removes it), display name (editable), the custom status (a tap opens its sheet:
-         emoji, text of 100 characters at most, "Effacer après" Ne pas effacer / 1 heure / Aujourd'hui / Cette semaine /
-         Date…), then the status below. It shows in the chat only. -->
-    <div style="border-radius: 14px; background: #0b0d10; border: 1px solid #16191e; padding: 18px 14px; display: flex; flex-direction: column; align-items: center; gap: 12px">
-      <div style="position: relative; width: 96px; height: 96px">
-        <div style="width: 96px; height: 96px; border-radius: 48px; background: #1b1f25; font-size: 40px; font-weight: 600; display: flex; align-items: center; justify-content: center" aria-hidden="true">A</div>
-        <span style="position: absolute; right: 2px; bottom: 2px; width: 27px; height: 27px; box-sizing: border-box; border-radius: 14px; background: #3fb950; border: 2px solid #0b0d10"></span>
-        <span style="position: absolute; left: -4px; bottom: -4px; width: 28px; height: 28px; box-sizing: border-box; border-radius: 14px; background: #eceef1; border: 2px solid #0b0d10; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="#07080a" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path></svg></span>
-      </div>
-      <span style="min-height: 44px; display: flex; align-items: center; font-size: 20px; font-weight: 600">Alex Martin</span>
-      <div style="align-self: stretch; min-height: 48px; box-sizing: border-box; padding: 0 14px; border-radius: 12px; background: #111419; display: flex; align-items: center; gap: 10px" aria-label="Statut personnalisé">
-        <span style="font-size: 18px">🏖️</span>
-        <span style="flex: 1; display: flex; flex-direction: column"><span style="font-size: 15px">En vacances</span><span style="font-size: 12px; color: #8a919c">Jusqu'au 3 janv., 23:59</span></span>
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#5d6470" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="m9 5 7 7-7 7"></path></svg>
-      </div>
-    </div>
-    <span style="padding: 0 6px; font-size: 13px; color: #8a919c">La photo ne s'affiche que dans la messagerie, pour les membres de votre organisation.</span>
-    <span style="padding: 4px 6px 0; font-size: 13px; font-weight: 500; color: #8a919c">Statut</span>
+    <!-- Opened from Messagerie: the chat photo (a tap changes or removes it, small camera badge). Opened from Courrier, Agenda
+         or any other tab: the initial only, no camera badge, no tap; the photo never shows outside Messagerie.
+         ONE card: a row with the photo (48) and the editable display name (17, semibold, left-aligned); under a divider the
+         "Statut" row (coloured dot and label, "Automatique" when automatic, chevron: a tap opens the app's menu with the five
+         choices, the current one ticked); under another divider the do-not-disturb toggle, with no text under it.
+         Outside an organisation (no status, no photo) the card is only the avatar and the name.
+         Réglages has its own card: a 56 pt row, semibold title, ink icon. Contacts is reached from Courrier's header, not here.
+         There is no custom status in the app. -->
     <div style="border-radius: 14px; background: #0b0d10; border: 1px solid #16191e; overflow: hidden">
-      <sc-for list="{{status}}" as="s" hint-placeholder-count="5">
-        <div style="min-height: 50px; padding: 0 14px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid #16191e; font-size: 16px">
-          <span style="width: 10px; height: 10px; box-sizing: border-box; border-radius: 5px; background: {{s.dot}}; border: {{s.ring}}"></span>
-          <span style="flex: 1">{{s.name}}</span>
-          <sc-if value="{{s.on}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#eceef1" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg></sc-if>
+      <div style="padding: 10px 14px; display: flex; align-items: center; gap: 12px">
+        <div style="position: relative; width: 52px; height: 52px; display: flex; align-items: center; justify-content: center">
+          <div style="width: 48px; height: 48px; border-radius: 24px; background: #1b1f25; font-size: 20px; font-weight: 600; display: flex; align-items: center; justify-content: center" aria-hidden="true">A</div>
+          <span style="position: absolute; right: 2px; bottom: 2px; width: 14px; height: 14px; box-sizing: border-box; border-radius: 7px; background: #3fb950; border: 2px solid #0b0d10"></span>
+          <span style="position: absolute; left: -3px; bottom: -3px; width: 18px; height: 18px; box-sizing: border-box; border-radius: 9px; background: #eceef1; border: 1.5px solid #0b0d10; display: flex; align-items: center; justify-content: center"><svg width="9" height="9" viewBox="0 0 24 24" fill="#07080a" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path></svg></span>
         </div>
-      </sc-for>
+        <span style="flex: 1; min-height: 44px; display: flex; align-items: center; font-size: 17px; font-weight: 600">Alex Martin</span>
+      </div>
+      <div style="border-top: 1px solid #16191e; min-height: 52px; padding: 0 14px; display: flex; align-items: center; gap: 8px; font-size: 16px">
+        <span style="flex: 1">Statut</span>
+        <span style="width: 10px; height: 10px; box-sizing: border-box; border-radius: 5px; border: 1.5px solid #5d6470"></span>
+        <span style="font-size: 15px; color: #8a919c">Automatique</span>
+        <svg width="11" height="14" viewBox="0 0 11 14" fill="none" stroke="#8a919c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 5 3.5-3L9 5M2 9l3.5 3L9 9"></path></svg>
+      </div>
+      <div style="border-top: 1px solid #16191e; min-height: 52px; padding: 0 14px; display: flex; align-items: center; gap: 12px; font-size: 16px">
+        <span style="flex: 1">Ne pas déranger pendant mes événements</span>
+        <span style="width: 51px; height: 31px; border-radius: 16px; background: #7da9ff; position: relative"><span style="position: absolute; top: 2px; right: 2px; width: 27px; height: 27px; border-radius: 14px; background: #fff"></span></span>
+      </div>
     </div>
-    <div style="border-radius: 14px; background: #0b0d10; border: 1px solid #16191e; min-height: 56px; padding: 0 14px; display: flex; align-items: center; gap: 12px; font-size: 16px">
-      <span style="flex: 1">Ne pas déranger pendant mes événements</span>
-      <span style="width: 51px; height: 31px; border-radius: 16px; background: #7da9ff; position: relative"><span style="position: absolute; top: 2px; right: 2px; width: 27px; height: 27px; border-radius: 14px; background: #fff"></span></span>
+    <!-- The menu the "Statut" row opens (the app's themed menu, under the row): Automatique (ticked), En ligne, Absent,
+         Ne pas déranger, Hors ligne, each with its dot. -->
+    <div style="border-radius: 14px; background: #0b0d10; border: 1px solid #16191e; min-height: 56px; padding: 0 16px; display: flex; align-items: center; gap: 14px; font-size: 17px; font-weight: 600">
+      <a href="Settings.dc.html" style="flex: 1; min-height: 56px; display: flex; align-items: center; gap: 14px; color: #eceef1; text-decoration: none"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#eceef1" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"></path></svg><span style="flex: 1">Réglages</span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#8a919c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"></path></svg></a>
     </div>
-    <span style="padding: 0 6px; font-size: 13px; color: #8a919c">Pendant un événement de votre agenda, les autres vous voient en « Ne pas déranger » et ne vous notifient pas. Rien de l'événement n'est montré.</span>
+    <span style="text-align: center; font-size: 13px; color: #5d6470">Plimail 0.1.21 (21)</span>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #07080a; color: #eceef1; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; position: relative; overflow: hidden">
+  <div style="padding: 56px 8px 8px; display: flex; align-items: center">
+    <a href="Inbox.dc.html" aria-label="Fermer" style="width: 44px; height: 44px; color: #eceef1; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></a>
+    <h1 style="margin: 0 0 0 4px; font-size: 22px; font-weight: 600">Profil</h1>
+  </div>
+  <div style="padding: 8px 16px; display: flex; flex-direction: column; gap: 12px">
+    <!-- Opened from Messagerie: the chat photo (a tap changes or removes it, small camera badge). Opened from Courrier, Agenda
+         or any other tab: the initial only, no camera badge, no tap; the photo never shows outside Messagerie.
+         ONE card: a row with the photo (48) and the editable display name (17, semibold, left-aligned); under a divider the
+         "Statut" row (coloured dot and label, "Automatique" when automatic, chevron: a tap opens the app's menu with the five
+         choices, the current one ticked); under another divider the do-not-disturb toggle, with no text under it.
+         Outside an organisation (no status, no photo) the card is only the avatar and the name.
+         Réglages has its own card: a 56 pt row, semibold title, ink icon. Contacts is reached from Courrier's header, not here.
+         There is no custom status in the app. -->
     <div style="border-radius: 14px; background: #0b0d10; border: 1px solid #16191e; overflow: hidden">
-      <a href="Settings.dc.html" style="min-height: 48px; padding: 0 14px; display: flex; align-items: center; gap: 12px; color: #eceef1; text-decoration: none; font-size: 15px; border-bottom: 1px solid #16191e"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8a919c" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"></path></svg><span style="flex: 1">Réglages</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8a919c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"></path></svg></a>
-      <a href="Contacts.dc.html" style="min-height: 48px; padding: 0 14px; display: flex; align-items: center; gap: 12px; color: #eceef1; text-decoration: none; font-size: 15px; border-bottom: 1px solid #16191e"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8a919c" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="3.5"></circle><path d="M2.5 20c.5-3.5 3-5 6.5-5s6 1.5 6.5 5M16 6a3.5 3.5 0 0 1 0 6.5M18 15c2 .5 3 2 3.5 5"></path></svg><span style="flex: 1">Contacts</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8a919c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"></path></svg></a>
+      <div style="padding: 10px 14px; display: flex; align-items: center; gap: 12px">
+        <div style="position: relative; width: 52px; height: 52px; display: flex; align-items: center; justify-content: center">
+          <div style="width: 48px; height: 48px; border-radius: 24px; background: #1b1f25; font-size: 20px; font-weight: 600; display: flex; align-items: center; justify-content: center" aria-hidden="true">A</div>
+          <span style="position: absolute; right: 2px; bottom: 2px; width: 14px; height: 14px; box-sizing: border-box; border-radius: 7px; background: #3fb950; border: 2px solid #0b0d10"></span>
+          <span style="position: absolute; left: -3px; bottom: -3px; width: 18px; height: 18px; box-sizing: border-box; border-radius: 9px; background: #eceef1; border: 1.5px solid #0b0d10; display: flex; align-items: center; justify-content: center"><svg width="9" height="9" viewBox="0 0 24 24" fill="#07080a" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path></svg></span>
+        </div>
+        <span style="flex: 1; min-height: 44px; display: flex; align-items: center; font-size: 17px; font-weight: 600">Alex Martin</span>
+      </div>
+      <div style="border-top: 1px solid #16191e; min-height: 52px; padding: 0 14px; display: flex; align-items: center; gap: 8px; font-size: 16px">
+        <span style="flex: 1">Statut</span>
+        <span style="width: 10px; height: 10px; box-sizing: border-box; border-radius: 5px; border: 1.5px solid #5d6470"></span>
+        <span style="font-size: 15px; color: #8a919c">Automatique</span>
+        <svg width="11" height="14" viewBox="0 0 11 14" fill="none" stroke="#8a919c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 5 3.5-3L9 5M2 9l3.5 3L9 9"></path></svg>
+      </div>
+      <div style="border-top: 1px solid #16191e; min-height: 52px; padding: 0 14px; display: flex; align-items: center; gap: 12px; font-size: 16px">
+        <span style="flex: 1">Ne pas déranger pendant mes événements</span>
+        <span style="width: 51px; height: 31px; border-radius: 16px; background: #7da9ff; position: relative"><span style="position: absolute; top: 2px; right: 2px; width: 27px; height: 27px; border-radius: 14px; background: #fff"></span></span>
+      </div>
+    </div>
+    <!-- The menu the "Statut" row opens (the app's themed menu, under the row): Automatique (ticked), En ligne, Absent,
+         Ne pas déranger, Hors ligne, each with its dot. -->
+    <div style="border-radius: 14px; background: #0b0d10; border: 1px solid #16191e; min-height: 56px; padding: 0 16px; display: flex; align-items: center; gap: 14px; font-size: 17px; font-weight: 600">
+      <a href="Settings.dc.html" style="flex: 1; min-height: 56px; display: flex; align-items: center; gap: 14px; color: #eceef1; text-decoration: none"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#eceef1" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"></path></svg><span style="flex: 1">Réglages</span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#8a919c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"></path></svg></a>
     </div>
     <span style="text-align: center; font-size: 13px; color: #5d6470">Plimail 0.1.21 (21)</span>
   </div>

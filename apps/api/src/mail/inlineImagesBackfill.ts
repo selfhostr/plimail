@@ -152,8 +152,8 @@ async function convertRow(conn: Database, id: string, opts: BackfillOptions): Pr
     if (images.length === 0) return { kind: hasText ? 'has-reference' : 'no-images' };
     const check = expandInlineImages(html, new Map(images.map((i) => [i.hash, i])));
     if (check.html !== original) return { kind: 'unverified' };
-    await saveInlineImages(trx, images);
     await opts.afterRead?.(id);
+    await saveInlineImages(trx, images);
     const res = await sql`
       UPDATE messages SET body_html = ${html} WHERE id = ${id}::uuid AND md5(body_html) = ${row.h}`.execute(
       trx,

@@ -122,6 +122,7 @@ function pushMessage(
         kind: conversation.kind,
         teamName: conversation.kind === 'team' ? conversation.name : null,
         messageId: message.id,
+        seq: message.seq,
         authorId: message.authorId,
         authorName: message.authorName,
         excerpt: excerptOf(message.title || message.text, {
@@ -489,6 +490,7 @@ export function registerChatRoutes(api: Api): void {
     const userId = c.get('userId');
     const seq = await markRead(db, found.seat.orgId, params.id, userId, body.seq);
     tell(deps, [userId], { type: 'chat', kind: 'read', conversationId: params.id, seq });
+    void deps.chatPush?.read(userId, params.id, seq);
     return c.json({ ok: true as const }, 200);
   });
 

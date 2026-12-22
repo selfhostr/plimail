@@ -84,8 +84,12 @@ test('1. three members join from the UI and hear each other, a fourth comes and 
   }
 });
 
+// LiveKit being restarted by a test answers with a reset for a moment: that counts as nobody there yet.
 const users = (room: { lkName: string }) =>
-  lk.listParticipants(room.lkName).then((l) => l.map((p) => p.identity));
+  lk.listParticipants(room.lkName).then(
+    (l) => l.map((p) => p.identity),
+    () => [] as string[],
+  );
 const inRoom = (room: { lkName: string }, n: number) =>
   expect.poll(async () => (await users(room)).length, { timeout: 30_000 }).toBe(n);
 const alert = (p: Person, text: string) => p.page.getByText(text);

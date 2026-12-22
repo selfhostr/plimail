@@ -689,3 +689,59 @@ test('11. the default microphone can be chosen again', async ({ browser }) => {
     await Promise.all([pa, pb].map((p) => p.close()));
   }
 });
+
+test('12. a full reconnect keeps the microphone state: open, muted, deafened, as the receiving side sees it', async ({
+  browser,
+}) => {
+  test.setTimeout(420_000);
+  for (const state of ['open', 'muted', 'deafened'] as const) {
+    const room = await newRoom();
+    const [pa, pb] = (await people(browser, [ana, ben])) as [Person, Person];
+    const sees = async () => {
+      const a = await pb.stats();
+      await sleep(4000);
+      const b = await pb.stats();
+      return b.audioEnergy - a.audioEnergy;
+    };
+    try {
+      await pa.join(room.name);
+      await pb.join(room.name);
+      await inRoom(room, 2);
+      if (state === 'muted') await pa.btn('Mute microphone').click();
+      if (state === 'deafened') await pa.btn('Deafen').click();
+      const label = state === 'open' ? 'Mute microphone' : state === 'muted' ? 'Unmute microphone' : 'Undeafen';
+      await expect(pa.btn(label).first()).toBeVisible();
+      const before = await sees();
+      if (state === 'open') expect(before, 'ben hears ana before').toBeGreaterThan(0.001);
+      else expect(before, `ben hears nothing from ana (${state}) before`).toBeLessThan(0.0001);
+      expect(await restart(LIVEKIT())).toBe(204);
+      await inRoom(room, 2);
+      for (const p of [pa, pb]) await p.connected();
+      await expect(pa.btn(label).first(), `ana still ${state} after the reconnect`).toBeVisible();
+      const mic = (await lk.listParticipants(room.lkName))
+        .find((x) => x.identity === ana.id)
+        ?.tracks.filter((t) => t.source === TrackSource.MICROPHONE);
+      test.info().annotations.push({
+        type: 'note',
+        description: `${state}: ana's microphone tracks in LiveKit after: ${JSON.stringify(mic?.map((t) => ({ muted: t.muted })))}`,
+      });
+      if (state === 'open') {
+        expect(mic?.some((t) => !t.muted), 'ana has an open microphone track').toBe(true);
+        expect(await sees(), 'ben hears ana after the reconnect').toBeGreaterThan(0.001);
+      } else {
+        expect(mic?.filter((t) => !t.muted) ?? [], `no open microphone (${state})`).toHaveLength(0);
+        expect(await sees(), `ben hears nothing from ana (${state}) after`).toBeLessThan(0.0001);
+      }
+      if (state === 'deafened') {
+        const vol = await pa.page.evaluate(() => [...document.querySelectorAll('audio')].map((a) => a.volume));
+        expect(
+          vol.every((v) => v === 0),
+          `ana's playback stays at zero after the reconnect: ${vol}`,
+        ).toBe(true);
+      }
+    } finally {
+      await Promise.all([pa, pb].map((p) => p.shot(`end-${state}`)));
+      await Promise.all([pa, pb].map((p) => p.close()));
+    }
+  }
+});

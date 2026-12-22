@@ -875,6 +875,20 @@ describe('a call belongs to its session', () => {
     await vi.waitFor(() => expect(removed(o.m2)).toBe(true));
   });
 
+  it('keeps who a webhook put in a room when LiveKit still counts the room as empty', async () => {
+    const { w, o, r, name, sessions } = await setup();
+    sessions.set(o.m1, ['S1']);
+    lk.staleCounts = true;
+    await w.connect(o.id, r.id, o.m1, true, { s: ref('S1') });
+    await w.rooms.reconcile();
+    expect(w.rooms.participants(r.id).map((p) => p.identity)).toEqual([o.m1]);
+    // and what it says of the room later is still read (a muted track, a departure that came late)
+    lk.rooms.get(name)?.delete(o.m1);
+    await w.rooms.reconcile();
+    expect(w.rooms.participants(r.id)).toEqual([]);
+    lk.staleCounts = false;
+  });
+
   it('ends the call of a session LiveKit reports but memory never heard of (a lost webhook, a restart)', async () => {
     const { w, o, r, name, sessions } = await setup();
     sessions.set(o.m1, ['S1']);

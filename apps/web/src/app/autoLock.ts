@@ -3,6 +3,7 @@
 import { route } from '@plimail/client';
 import { useEffect } from 'react';
 import { forgetUnlockedKeys } from '../pgp/session.ts';
+import { useCallLive } from '../rooms/callStore.ts';
 import { api } from './api.ts';
 
 /** `autoLockMinutes` is stored as text by the old backend and sent as a number by newer clients. */
@@ -19,8 +20,11 @@ const ACTIVITY = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', '
  */
 export function useAutoLock(opts: { enabled: boolean; ms: number; onLock: () => void }): void {
   const { enabled, ms, onLock } = opts;
+  // A call is not keyboard or mouse input: while one runs the idle lock is held, and its full delay starts again when
+  // the call ends (the effect runs again, `last` is now). A manual lock still ends the call, on the server.
+  const inCall = useCallLive();
   useEffect(() => {
-    if (!enabled || ms <= 0) return;
+    if (!enabled || ms <= 0 || inCall) return;
     let last = Date.now();
     const bump = () => {
       last = Date.now();
@@ -39,7 +43,7 @@ export function useAutoLock(opts: { enabled: boolean; ms: number; onLock: () => 
       document.removeEventListener('visibilitychange', check);
       for (const e of ACTIVITY) window.removeEventListener(e, bump);
     };
-  }, [enabled, ms, onLock]);
+  }, [enabled, ms, onLock, inCall]);
 }
 
 export function lockNow(): Promise<unknown> {

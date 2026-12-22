@@ -1,0 +1,60 @@
+# Plimail with voice rooms for the real-call test: the image built from this checkout, a throwaway PostgreSQL and
+# the lab LiveKit (webhook to the API). Own project and no published port: the tests run on its network
+# (run-stack.sh). Throwaway secrets come from the environment of run-stack.sh, never from a file.
+name: ${ROOMS_STACK_PROJECT:-pli-rooms-e2e}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: plimail
+      POSTGRES_PASSWORD: plimail
+      POSTGRES_DB: plimail
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U plimail -d plimail"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  livekit:
+    image: livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c
+    environment:
+      LIVEKIT_KEYS: "labkey: lab-secret-0123456789-abcdefghijklmnop"
+      LIVEKIT_CONFIG: |
+        port: 7880
+        log_level: info
+        rtc:
+          tcp_port: 7881
+          udp_port: 7882
+          use_external_ip: false
+        room:
+          auto_create: true
+          empty_timeout: 20
+          departure_timeout: 5
+          max_participants: 50
+        turn:
+          enabled: false
+        # A person removed from a room cannot come back on a token LiveKit had already handed out.
+        token_revocation:
+          enabled: true
+        webhook:
+          api_key: labkey
+          urls:
+            - http://plimail:3000/api/chat/rooms/livekit-webhook
+
+  plimail:
+    image: ${ROOMS_STACK_IMAGE:-pli-rooms-e2e:dev}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://plimail:plimail@postgres:5432/plimail
+      SESSION_SECRET: ${ROOMS_SESSION_SECRET:?}
+      ENCRYPTION_KEY: ${ROOMS_ENCRYPTION_KEY:?}
+      APP_URL: http://localhost:3000
+      LIVEKIT_URL: http://livekit:7880
+      LIVEKIT_PUBLIC_URL: ws://livekit:7880
+      LIVEKIT_API_KEY: labkey
+      LIVEKIT_API_SECRET: lab-secret-0123456789-abcdefghijklmnop

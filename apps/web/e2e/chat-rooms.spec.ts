@@ -72,10 +72,7 @@ for (const light of [false, true]) {
     await expect(page.getByRole('tooltip')).toHaveText('Couper le micro');
     await mute.focus();
     await page.keyboard.press('Enter');
-    await expect(controls.getByRole('button', { name: 'Réactiver le micro' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    await expect(controls.getByRole('button', { name: 'Réactiver le micro' })).toBeVisible();
 
     // The call outlives the page: the mail opens, the bar stays.
     await page

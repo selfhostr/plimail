@@ -1,5 +1,6 @@
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setCallLive } from '../rooms/callStore.ts';
 import { autoLockMs, useAutoLock } from './autoLock.ts';
 
 describe('autoLockMs', () => {
@@ -34,6 +35,20 @@ describe('useAutoLock', () => {
     vi.advanceTimersByTime(50_000);
     expect(onLock).not.toHaveBeenCalled();
     vi.advanceTimersByTime(20_000);
+    expect(onLock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not lock during a call, and counts the whole delay again when it ends', () => {
+    const onLock = vi.fn();
+    renderHook(() => useAutoLock({ enabled: true, ms: 60_000, onLock }));
+    vi.advanceTimersByTime(30_000);
+    act(() => setCallLive(true));
+    vi.advanceTimersByTime(10 * 60_000);
+    expect(onLock).not.toHaveBeenCalled();
+    act(() => setCallLive(false));
+    vi.advanceTimersByTime(59_000); // the 30 s before the call do not count
+    expect(onLock).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(2_000);
     expect(onLock).toHaveBeenCalledTimes(1);
   });
 

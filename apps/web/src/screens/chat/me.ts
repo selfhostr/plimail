@@ -18,7 +18,7 @@ export function useChatMe() {
   });
 }
 
-/** Unread messages over every conversation of the user (`unreadTotal` of chat.me): the badge of the app switcher. */
+/** Unread messages over every conversation of the user (`unreadTotal` of chat.me): the badge of the Discussions icon of the rail. */
 export function useChatUnread(): number {
   return useChatMe().data?.unreadTotal ?? 0;
 }

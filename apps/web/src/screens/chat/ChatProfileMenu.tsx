@@ -1,14 +1,15 @@
-// The profile menu of the app bar (pages/ProfileMenu.tsx) on the Messagerie, for a user in an organisation: laid out
+// The profile menu of the rail (pages/ProfileMenu.tsx) on the Messagerie, for a user in an organisation: laid out
 // as every other menu, with on top the chat photo (a click opens « Change » and « Remove ») beside the name, then the
 // status in one line that unfolds (automatic, online, away, do not disturb, offline, and « do not disturb during my
-// events »), then the pages. The one place the user sets their chat presence: elsewhere the plain menu shows. Loaded
-// apart from the shell (lazy in shell/BottomBar.tsx) so the main bundle does not carry the chat's queries.
-import { cx, IconChevronDown, IconSettings } from '@plimail/ui';
+// events »), then Contacts, Réglages, Se déconnecter and the theme switch. The one place the user sets their chat presence: elsewhere the plain menu shows. Loaded
+// apart from the shell (lazy in shell/Rail.tsx) so the main bundle does not carry the chat's queries.
+import { cx, IconChevronDown, IconContacts, IconSettings } from '@plimail/ui';
 import { useNavigate } from '@tanstack/react-router';
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { IconLogout } from '../../pages/icons.tsx';
 import { ProfileMenu } from '../../pages/ProfileMenu.tsx';
 import { p as ps } from '../../pages/strings.ts';
+import { ThemeSwitch } from '../../pages/ThemeSwitch.tsx';
 import { useSignOut } from '../auth/queries.ts';
 import { Avatar, Presence } from './Avatar.tsx';
 import {
@@ -233,6 +234,10 @@ function Panel({
           </div>
         )}
         <hr className={m.separator} />
+        <button type="button" role="menuitem" className={m.row} data-nav="" onClick={() => go('/contacts')}>
+          <IconContacts />
+          {ps.menu.contacts}
+        </button>
         <button type="button" role="menuitem" className={m.row} data-nav="" onClick={() => go('/settings')}>
           <IconSettings />
           {ps.menu.settings}
@@ -266,6 +271,7 @@ function Panel({
           {ps.menu.logout}
         </button>
       </div>
+      <ThemeSwitch />
       {error && (
         <p className={m.error} role="alert">
           {error}
@@ -280,7 +286,6 @@ export default function ChatProfileMenu(props: {
   label: string;
   className?: string | undefined;
   avatarClass?: string | undefined;
-  nameClass?: string | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {

@@ -1,0 +1,18 @@
+/* The profile menu opened from the avatar of the rail, to its right and bottom aligned: the surface of the other
+   menus (screens/mail/Popover.module.css) at the width of the validated navigation. */
+.popover {
+  box-sizing: border-box;
+  width: 224px;
+  padding: 6px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-card);
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-float);
+  outline: none;
+}
+
+.name {
+  padding: 8px 10px 6px;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+}

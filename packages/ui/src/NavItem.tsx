@@ -31,7 +31,7 @@ export type NavItemProps =
       countUnconfirmed?: never;
     });
 
-/** A link in a navigation list: a folder, a view, or (variant `app`) one of the app switcher icons. */
+/** A link in a navigation list: a folder, a view, or (variant `app`) one of the icons of the rail. */
 export function NavItem(props: NavItemProps) {
   const {
     icon,

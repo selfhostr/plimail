@@ -44,7 +44,7 @@ test.describe('reading pane', () => {
   test('the assistant button opens the column', async ({ page }) => {
     await page.goto('/mail?m=00000000-0000-4000-8000-000000007001');
     await page
-      .locator('aside')
+      .getByRole('navigation', { name: 'Applications' })
       .getByRole('button', { name: /^Assistant/ })
       .click();
     await expect(page.getByRole('region', { name: 'Assistant' })).toBeVisible();

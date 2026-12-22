@@ -38,10 +38,10 @@ import { t } from '../strings.ts';
 import { ts } from '../syncstatus/strings.ts';
 import { applyTheme, toTheme } from '../theme.ts';
 import { ToastRegion } from '../toast/ToastRegion.tsx';
-import { type AppId, BottomBar } from './BottomBar.tsx';
 import { ConnectionBanner } from './ConnectionBanner.tsx';
 import { MailNav } from './MailNav.tsx';
 import { useNarrowWindow } from './narrow.ts';
+import { type AppId, Rail } from './Rail.tsx';
 import s from './Shell.module.css';
 import {
   clampWidth,
@@ -67,7 +67,7 @@ const primaryAction: Partial<Record<AppId, string>> = {
   contacts: t.newContact,
 };
 
-/** The app frame: the left column (per-app top, then the profile and app switcher) and the page. */
+/** The app frame: the rail of the apps, the left column (per-app top, then « À venir ») and the page. */
 export function Shell() {
   const drawn = useFirstScreenDrawn();
   usePwa();
@@ -149,6 +149,7 @@ export function Shell() {
       <a className="skip" href="#main">
         {t.skipToContent}
       </a>
+      <Rail app={app} />
       {overlay && (
         <>
           {/* Holds the folded column's place, so the page does not move under the open one. */}
@@ -236,7 +237,6 @@ export function Shell() {
           )}
         </div>
         <div className={s.hideCompact}>{mailNav && upcomingOn && <Upcoming />}</div>
-        <BottomBar app={app} />
         {!narrow && (
           <>
             {/* The only way to fold or unfold with the mouse: drag this edge under SIDEBAR_SNAP to fold, back past it

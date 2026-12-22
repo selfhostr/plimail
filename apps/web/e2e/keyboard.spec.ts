@@ -73,10 +73,12 @@ for (const path of ['/mail', '/calendar', '/contacts', '/tasks']) {
       stops.filter((s) => !s.inView && !s.label.includes('Aller au contenu')).map((s) => s.label),
     ).toEqual([]);
     expect(stops.length).toBeGreaterThan(5);
-    // The left column comes first, then the page: the focus never goes back to the left once in the page.
-    const firstPage = stops.findIndex((s) => s.left > 260);
+    // The rail and the left column (56 + 260 px) come first, then the page: the focus never goes back to the left
+    // once in the page.
+    const side = 56 + 260;
+    const firstPage = stops.findIndex((s) => s.left > side);
     if (firstPage >= 0)
-      expect(stops.slice(firstPage).filter((s) => s.left < 260 && s.top > 60).length).toBeLessThanOrEqual(0);
+      expect(stops.slice(firstPage).filter((s) => s.left < side && s.top > 60).length).toBeLessThanOrEqual(0);
   });
 }
 

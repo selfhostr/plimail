@@ -1,4 +1,4 @@
-// The left column against apps/web/e2e/mockups/Main.dc.html at 1440×900, and an axe pass on each screen.
+// The rail and the left column against apps/web/e2e/mockups/Main.dc.html at 1440×900, and an axe pass on each screen.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -15,8 +15,8 @@ const outDir = join(import.meta.dirname, '..', 'test-results', 'visual');
 /**
  * Largest share of differing pixels accepted between the app's left column and the mockup's. The mockup draws
  * the changes asked after it: 8 px from an icon to its name, the account rows' chevron, the calendar choice of
- * « À venir » (measured 0.09 %, the bottom bar and the split Écrire button). 0.016 was set while the mockup still
- * lacked them; it stays, as headroom for the bottom bar's changes, and is not to be raised.
+ * « À venir » (measured 0.09 %, the split Écrire button). 0.016 was set while the mockup still lacked them; it
+ * stays, as headroom, and is not to be raised. The rail is compared the same way, apart.
  */
 const MAX_DIFF_RATIO = Number(process.env.SHELL_MAX_DIFF_RATIO ?? 0.016);
 const NOW = new Date('2026-11-30T09:00:00+01:00'); // a Monday: tomorrow is Tuesday, Thursday is three days on
@@ -64,6 +64,34 @@ function sideBySide(images: PNG[], gap = 24): PNG {
   }
   return out;
 }
+
+/** The app's and the mockup's pictures of the same element, compared pixel by pixel, written under test-results/visual. */
+function compare(name: string, expected: PNG, actual: PNG) {
+  expect([actual.width, actual.height]).toEqual([expected.width, expected.height]);
+  const { width, height } = expected;
+  const diff = new PNG({ width, height });
+  const differing = pixelmatch(expected.data, actual.data, diff.data, width, height, { threshold: 0.1 });
+  const ratio = differing / (width * height);
+  writeFileSync(join(outDir, `${name}-mockup.png`), PNG.sync.write(expected));
+  writeFileSync(join(outDir, `${name}-app.png`), PNG.sync.write(actual));
+  writeFileSync(join(outDir, `${name}-diff.png`), PNG.sync.write(diff));
+  console.log(`${name}: ${differing} of ${width * height} pixels differ (${(ratio * 100).toFixed(3)} %)`);
+  return ratio;
+}
+
+test('the rail matches the Main mockup', async ({ page }) => {
+  mkdirSync(outDir, { recursive: true });
+  await openMockup(page);
+  const rail = (p: Page) => p.getByRole('navigation', { name: 'Applications' });
+  const expected = PNG.sync.read(await rail(page).screenshot());
+  await openApp(page);
+  await shellReady(page);
+  // The bell shows only while there is a notice: the mockup has none.
+  await page.addStyleTag({ content: '[data-bell] { display: none !important; }' });
+  expect(compare('rail', expected, PNG.sync.read(await rail(page).screenshot()))).toBeLessThanOrEqual(
+    MAX_DIFF_RATIO,
+  );
+});
 
 test('left column matches the Main mockup', async ({ page }) => {
   mkdirSync(outDir, { recursive: true });

@@ -51,8 +51,9 @@
     animation: none !important;
   }
 
-  /* No interface: the left column, the toolbar's buttons and view switch, errors, the "now" line. */
+  /* No interface: the rail, the left column, the toolbar's buttons and view switch, errors, the "now" line. */
   body[data-agenda-print] aside,
+  body[data-agenda-print] [data-rail],
   body[data-agenda-print] .skip,
   body[data-agenda-print] [data-noprint],
   body[data-agenda-print] [role="alert"],

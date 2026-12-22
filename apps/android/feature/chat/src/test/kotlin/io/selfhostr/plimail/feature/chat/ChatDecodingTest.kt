@@ -27,6 +27,19 @@ class ChatDecodingTest {
     }
 
     @Test
+    fun `chat me says whether the server has voice rooms, an older one does not`() {
+        val on = json.decodeFromString<ChatMe>("""{"org":{"id":"o1","name":"A"},"role":"member","userId":"$ME","features":{"gifs":false,"maxAttachmentBytes":1000,"rooms":true}}""")
+        assertTrue(on.features.rooms)
+        val off = json.decodeFromString<ChatMe>("""{"org":{"id":"o1","name":"A"},"role":"member","userId":"$ME","features":{"gifs":true,"rooms":false}}""")
+        assertFalse(off.features.rooms)
+        // A server from before the rooms: the key is absent.
+        val old = json.decodeFromString<ChatMe>("""{"org":{"id":"o1","name":"A"},"role":"member","userId":"$ME","features":{"gifs":true,"maxAttachmentBytes":1000}}""")
+        assertFalse(old.features.rooms)
+        assertTrue(old.features.gifs)
+        assertFalse(json.decodeFromString<ChatMe>(ME_IN_ORG).features.rooms)
+    }
+
+    @Test
     fun `a team and a direct message`() {
         val body = """{"conversations":[
             ${conversation(TEAM, "team", "support", unread = 3, mentioned = true)},

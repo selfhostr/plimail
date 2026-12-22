@@ -1,0 +1,272 @@
+package io.selfhostr.plimail.feature.rooms
+
+import android.app.Notification
+import android.content.Context
+import android.content.Intent
+import android.media.AudioManager
+import com.twilio.audioswitch.AudioDevice
+import io.livekit.android.LiveKit
+import io.livekit.android.RoomOptions
+import io.livekit.android.events.RoomEvent
+import io.livekit.android.renderer.TextureViewRenderer
+import io.livekit.android.room.Room
+import io.livekit.android.room.participant.Participant
+import io.livekit.android.room.track.RemoteAudioTrack
+import io.livekit.android.room.track.Track
+import io.livekit.android.room.track.VideoTrack
+import io.livekit.android.room.track.screencapture.ScreenCaptureParams
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
+import io.livekit.android.events.DisconnectReason as LkReason
+
+/**
+ * [RoomEngine] over LiveKit's Android SDK: the only class of the app that touches it (or WebRTC). One engine, one
+ * call. [shareNotification] is the notification of the system's screen-capture service, drawn by the app.
+ */
+internal class LiveKitRoomEngine(
+    context: Context,
+) : RoomEngine {
+    private val app = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val bus = MutableSharedFlow<EngineEvent>(extraBufferCapacity = 64)
+    override val events: Flow<EngineEvent> = bus.asSharedFlow()
+
+    private var room: Room? = null
+    private var watch: Job? = null
+    private var closed = false
+    private var deafened = false
+    private val volumes = mutableMapOf<String, Float>()
+    private val bindings = mutableSetOf<Binding>()
+    private var routeListener: ((List<AudioDevice>, AudioDevice?) -> Unit)? = null
+    private var focusListener: AudioManager.OnAudioFocusChangeListener? = null
+
+    override suspend fun connect(url: String, token: String, micAllowed: Boolean) {
+        val r = LiveKit.create(app, RoomOptions(adaptiveStream = true, dynacast = true))
+        room = r
+        watch = scope.launch { r.events.events.collect(::onEvent) }
+        watchAudio(r)
+        try {
+            r.connect(url, token)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            release()
+            throw e
+        }
+        publish()
+        if (micAllowed) {
+            if (!setMic(true)) bus.tryEmit(EngineEvent.Notice(CallNotice.MicFailed))
+        } else {
+            bus.tryEmit(EngineEvent.Notice(CallNotice.MicDenied))
+        }
+    }
+
+    private fun watchAudio(r: Room) {
+        val handler = r.audioSwitchHandler ?: return
+        handler.preferredDeviceList = listOf(
+            AudioDevice.BluetoothHeadset::class.java,
+            AudioDevice.WiredHeadset::class.java,
+            AudioDevice.Earpiece::class.java,
+            AudioDevice.Speakerphone::class.java,
+        )
+        val routes: (List<AudioDevice>, AudioDevice?) -> Unit = { devices, selected -> bus.tryEmit(EngineEvent.Routes(devices.toRoutes(selected))) }
+        routeListener = routes
+        handler.registerAudioDeviceChangeListener(routes)
+        val focus = AudioManager.OnAudioFocusChangeListener { change ->
+            when (change) {
+                AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> bus.tryEmit(EngineEvent.AudioFocus(lost = true))
+                AudioManager.AUDIOFOCUS_GAIN -> bus.tryEmit(EngineEvent.AudioFocus(lost = false))
+            }
+        }
+        focusListener = focus
+        handler.registerOnAudioFocusChangeListener(focus)
+    }
+
+    private fun List<AudioDevice>.toRoutes(selected: AudioDevice?): List<AudioRoute> =
+        mapNotNull { d ->
+            val kind = when (d) {
+                is AudioDevice.Earpiece -> RouteKind.Earpiece
+                is AudioDevice.Speakerphone -> RouteKind.Speaker
+                is AudioDevice.BluetoothHeadset -> RouteKind.Bluetooth
+                is AudioDevice.WiredHeadset -> RouteKind.Wired
+                else -> return@mapNotNull null
+            }
+            AudioRoute(kind, d.name, selected == d)
+        }
+
+    private fun onEvent(e: RoomEvent) {
+        when (e) {
+            is RoomEvent.Disconnected -> onDisconnected(e.reason)
+            is RoomEvent.Reconnecting -> bus.tryEmit(EngineEvent.State(connected = false))
+            is RoomEvent.Reconnected -> {
+                bus.tryEmit(EngineEvent.State(connected = true))
+                publish()
+            }
+            is RoomEvent.TrackSubscribed -> {
+                (e.track as? RemoteAudioTrack)?.let { applyVolume(e.participant.identity?.value, it) }
+                publish()
+            }
+            is RoomEvent.ParticipantConnected, is RoomEvent.ParticipantDisconnected, is RoomEvent.ActiveSpeakersChanged,
+            is RoomEvent.TrackMuted, is RoomEvent.TrackUnmuted, is RoomEvent.TrackPublished, is RoomEvent.TrackUnpublished,
+            is RoomEvent.TrackUnsubscribed, is RoomEvent.ParticipantNameChanged,
+            -> publish()
+            else -> Unit
+        }
+    }
+
+    private fun onDisconnected(reason: LkReason) {
+        if (closed) return
+        val problem = when (reason) {
+            LkReason.CLIENT_INITIATED -> return
+            LkReason.DUPLICATE_IDENTITY -> CallProblem.OtherDevice
+            LkReason.PARTICIPANT_REMOVED -> CallProblem.Removed
+            LkReason.ROOM_DELETED -> CallProblem.Deleted
+            else -> CallProblem.Lost
+        }
+        closed = true
+        release()
+        bus.tryEmit(EngineEvent.Closed(problem))
+    }
+
+    private fun publish() {
+        val r = room ?: return
+        val people = buildList {
+            val me = r.localParticipant
+            add(person(me, local = true))
+            r.remoteParticipants.values.forEach { add(person(it, local = false)) }
+        }
+        val shares = people.filter { it.sharing }.map { RoomShare(it.identity, it.identity, it.name, it.local) }
+        bus.tryEmit(EngineEvent.Snapshot(RoomSnapshot(people, shares)))
+        bindings.toList().forEach { it.bind() }
+    }
+
+    private fun person(p: Participant, local: Boolean): RoomPerson {
+        val identity = p.identity?.value.orEmpty()
+        val mic = p.getTrackPublication(Track.Source.MICROPHONE)
+        return RoomPerson(
+            identity = identity,
+            name = p.name?.takeIf { it.isNotBlank() } ?: identity,
+            local = local,
+            muted = mic == null || mic.muted,
+            speaking = p.isSpeaking,
+            sharing = p.getTrackPublication(Track.Source.SCREEN_SHARE) != null,
+            volume = volumes[identity] ?: 1f,
+            bot = identity.startsWith("bot:"),
+        )
+    }
+
+    override fun disconnect() {
+        if (closed) return
+        closed = true
+        release()
+    }
+
+    private fun release() {
+        watch?.cancel()
+        val r = room
+        room = null
+        if (r != null) {
+            r.audioSwitchHandler?.let { h ->
+                routeListener?.let(h::unregisterAudioDeviceChangeListener)
+                focusListener?.let(h::unregisterOnAudioFocusChangeListener)
+            }
+            bindings.toList().forEach { it.drop() }
+            runCatching { r.disconnect() }
+            runCatching { r.release() }
+        }
+        scope.cancel()
+    }
+
+    override suspend fun setMic(on: Boolean): Boolean {
+        val r = room ?: return false
+        return try {
+            r.localParticipant.setMicrophoneEnabled(on)
+            publish()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SecurityException) {
+            bus.tryEmit(EngineEvent.Notice(CallNotice.MicDenied))
+            false
+        } catch (e: Exception) {
+            bus.tryEmit(EngineEvent.Notice(CallNotice.MicFailed))
+            false
+        }
+    }
+
+    override fun setDeafened(on: Boolean) {
+        deafened = on
+        room?.setSpeakerMute(on)
+    }
+
+    override fun setVolume(identity: String, volume: Float) {
+        volumes[identity] = volume.coerceIn(0f, 1f)
+        val p = room?.remoteParticipants?.values?.firstOrNull { it.identity?.value == identity } ?: return
+        p.audioTrackPublications.forEach { (_, track) -> (track as? RemoteAudioTrack)?.let { applyVolume(identity, it) } }
+        publish()
+    }
+
+    private fun applyVolume(identity: String?, track: RemoteAudioTrack) {
+        track.setVolume((volumes[identity] ?: 1f).toDouble())
+    }
+
+    override fun selectRoute(kind: RouteKind) {
+        val handler = room?.audioSwitchHandler ?: return
+        val device = handler.availableAudioDevices.firstOrNull { d ->
+            when (kind) {
+                RouteKind.Earpiece -> d is AudioDevice.Earpiece
+                RouteKind.Speaker -> d is AudioDevice.Speakerphone
+                RouteKind.Bluetooth -> d is AudioDevice.BluetoothHeadset
+                RouteKind.Wired -> d is AudioDevice.WiredHeadset
+            }
+        }
+        handler.selectDevice(device)
+    }
+
+
+    override fun createShareView(context: Context, shareId: String): ShareView {
+        val renderer = TextureViewRenderer(context)
+        val r = room
+        r?.initVideoRenderer(renderer)
+        val binding = Binding(shareId, renderer)
+        bindings += binding
+        binding.bind()
+        return ShareView(renderer) {
+            bindings -= binding
+            binding.drop()
+        }
+    }
+
+    /** One view showing one person's share: bound to the track while there is one. */
+    private inner class Binding(private val identity: String, private val renderer: TextureViewRenderer) {
+        private var track: VideoTrack? = null
+
+        fun bind() {
+            val r = room ?: return
+            val p: Participant? = if (r.localParticipant.identity?.value == identity) r.localParticipant
+            else r.remoteParticipants.values.firstOrNull { it.identity?.value == identity }
+            val next = p?.getTrackPublication(Track.Source.SCREEN_SHARE)?.track as? VideoTrack
+            if (next === track) return
+            track?.removeRenderer(renderer)
+            track = next
+            next?.addRenderer(renderer)
+        }
+
+        fun drop() {
+            track?.removeRenderer(renderer)
+            track = null
+            runCatching { renderer.release() }
+        }
+    }
+
+    companion object {
+    }
+}

@@ -60,6 +60,10 @@ import io.selfhostr.plimail.core.designsystem.Space
 import io.selfhostr.plimail.core.designsystem.Symbols
 import io.selfhostr.plimail.core.designsystem.Chat
 import io.selfhostr.plimail.core.designsystem.reportsScroll
+import io.selfhostr.plimail.feature.rooms.RoomRef
+import io.selfhostr.plimail.feature.rooms.RoomsSection
+import io.selfhostr.plimail.feature.rooms.rememberRoomsSection
+import io.selfhostr.plimail.feature.rooms.roomsSection
 import io.selfhostr.plimail.core.ui.clockText
 import io.selfhostr.plimail.core.ui.uses24Hour
 import java.time.LocalDate
@@ -80,6 +84,9 @@ internal fun ChatListRoute(
     onNew: () -> Unit,
     onNewGroup: () -> Unit,
     onTab: (MainTab) -> Unit = {},
+    onOpenRoom: (RoomRef) -> Unit = {},
+    onNewRoom: () -> Unit = {},
+    onEditRoom: (String) -> Unit = {},
     viewModel: ChatListViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -87,6 +94,8 @@ internal fun ChatListRoute(
     // The Messagerie tab's badge follows what the server counts, while this list is on screen.
     val chrome = LocalShellChrome.current
     LaunchedEffect(state.unreadTotal) { chrome.chat = state.unreadTotal }
+    // The voice rooms: only when `chat.me` says the server has them; an older server shows the list as it was.
+    val rooms = rememberRoomsSection(state.roomsEnabled, onOpenRoom, onNewRoom, onEditRoom)
     CompositionLocalProvider(LocalChatMedia provides viewModel.media) {
     ChatListScreen(
         state,
@@ -98,6 +107,7 @@ internal fun ChatListRoute(
             override fun retry() = viewModel.retry()
         },
         onTab,
+        rooms,
     )
     }
 }
@@ -110,7 +120,7 @@ internal fun ChatListRoute(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ChatListScreen(state: ChatListUiState, actions: ChatListActions, onTab: (MainTab) -> Unit = {}) {
+internal fun ChatListScreen(state: ChatListUiState, actions: ChatListActions, onTab: (MainTab) -> Unit = {}, rooms: RoomsSection? = null) {
     val colors = PlimailTheme.colors
     Surface(Modifier.fillMaxSize(), color = colors.canvas) {
         Column(Modifier.fillMaxSize()) {
@@ -135,8 +145,8 @@ internal fun ChatListScreen(state: ChatListUiState, actions: ChatListActions, on
                         state.loading && state.rows.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp, color = colors.ink2)
                         }
-                        state.empty -> ChatEmpty(stringResource(R.string.chat_empty), Symbols.Chat)
-                        else -> ConversationList(state, actions)
+                        state.empty && rooms == null -> ChatEmpty(stringResource(R.string.chat_empty), Symbols.Chat)
+                        else -> ConversationList(state, actions, rooms)
                     }
                 }
                 if (!state.noOrg) NewChatButton(actions, Modifier.align(Alignment.BottomEnd).padding(Space.s8))
@@ -147,7 +157,7 @@ internal fun ChatListScreen(state: ChatListUiState, actions: ChatListActions, on
 }
 
 @Composable
-private fun ConversationList(state: ChatListUiState, actions: ChatListActions) {
+private fun ConversationList(state: ChatListUiState, actions: ChatListActions, rooms: RoomsSection?) {
     val listState = rememberLazyListState()
     val today = LocalDate.now()
     LazyColumn(Modifier.fillMaxSize().reportsScroll(listState), state = listState, contentPadding = PaddingValues(bottom = FLOATING_CLEARANCE)) {
@@ -161,6 +171,7 @@ private fun ConversationList(state: ChatListUiState, actions: ChatListActions) {
             item(key = "h:directs") { SectionTitle(stringResource(R.string.chat_directs), first = teams.isEmpty()) }
             items(directs, key = { it.conversation.id }) { row -> ConversationRowView(row, today, last = row == directs.last(), state.photos, state.presence) { actions.open(row.conversation) } }
         }
+        if (rooms != null) roomsSection(rooms)
     }
 }
 

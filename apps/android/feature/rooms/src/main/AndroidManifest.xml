@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- The microphone of a call, asked from the call screen when the user enters a room (refusal: listening only). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- The ongoing notification of a call (Android 13 and later); refusing it does not end the call. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- A Bluetooth headset as the audio output (Android 12 and later). -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Audio routing (earpiece, speaker, headset). -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- The call goes on in a foreground service. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- The proximity sensor turns the screen off at the ear, on the earpiece. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- The phone has no microphone, or no Bluetooth: a call is still possible, listening only. -->
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+
+    <application>
+        <service
+            android:name=".CallService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|mediaPlayback" />
+    </application>
+</manifest>

@@ -19,9 +19,14 @@ data class ChatMe(
     val unreadTotal: Int = 0,
 )
 
-/** What the server offers the chat: GIF search (a provider key is set) and the largest file. */
+/** What the server offers the chat: GIF search (a provider key is set), the largest file and voice rooms. */
 @Serializable
-data class ChatFeatures(val gifs: Boolean = false, val maxAttachmentBytes: Long = DEFAULT_MAX_ATTACHMENT)
+data class ChatFeatures(
+    val gifs: Boolean = false,
+    val maxAttachmentBytes: Long = DEFAULT_MAX_ATTACHMENT,
+    /** Voice rooms are set up on this server (specs/api/chat-rooms.md); absent from an older server, then false. */
+    val rooms: Boolean = false,
+)
 
 internal const val DEFAULT_MAX_ATTACHMENT = 26_214_400L
 

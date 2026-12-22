@@ -1,0 +1,119 @@
+package io.selfhostr.plimail.feature.rooms
+
+import android.content.Context
+import android.content.Intent
+import android.view.View
+import kotlinx.coroutines.flow.Flow
+
+// The seam between the call (CallManager) and the media client. LiveKit's SDK sits behind [RoomEngine]
+// (LiveKitRoomEngine); the tests use a fake. Nothing here knows LiveKit.
+
+/** Why a call ended or could not start. */
+enum class CallProblem {
+    /** `chat_room_full`. */
+    Full,
+
+    /** `chat_room_forbidden`. */
+    Forbidden,
+
+    /** `chat_not_found`: the room is gone, or the user lost it. */
+    Gone,
+
+    /** `chat_rooms_unreachable`, a 5xx, or no network: the audio server does not answer. */
+    Unreachable,
+
+    /** `chat_rooms_unavailable`: this server has no voice rooms. */
+    Unavailable,
+
+    /** A manager took the user out. */
+    Removed,
+
+    /** The room was deleted while the user was in it. */
+    Deleted,
+
+    /** The user entered a room from another device. */
+    OtherDevice,
+
+    /** The connection was lost for good. */
+    Lost,
+
+    /** 429: too many joins. */
+    Busy,
+    Failed,
+}
+
+/** Something that went wrong without ending the call. */
+enum class CallNotice { MicDenied, NoMic, MicFailed, ShareDenied, ShareFailed, NotificationsOff, ActionFailed }
+
+/** One person of the room as the media client sees it. */
+data class RoomPerson(
+    val identity: String,
+    val name: String,
+    val local: Boolean,
+    /** No open microphone. */
+    val muted: Boolean,
+    val speaking: Boolean,
+    val sharing: Boolean,
+    /** 0 to 1, what the user chose for this person (1 for themself and by default). */
+    val volume: Float = 1f,
+    val bot: Boolean = false,
+)
+
+/** A screen shared in the room. */
+data class RoomShare(val id: String, val identity: String, val name: String, val local: Boolean)
+
+data class RoomSnapshot(val people: List<RoomPerson> = emptyList(), val shares: List<RoomShare> = emptyList())
+
+/** Where the sound of the call comes out. */
+enum class RouteKind { Earpiece, Speaker, Bluetooth, Wired }
+
+data class AudioRoute(val kind: RouteKind, val label: String, val selected: Boolean)
+
+sealed interface EngineEvent {
+    data class Snapshot(val snapshot: RoomSnapshot) : EngineEvent
+
+    /** Back to [connected] or lost it for now (the client is trying again). */
+    data class State(val connected: Boolean) : EngineEvent
+
+    /** The call is over and the client will not come back; [reason] says why. */
+    data class Closed(val reason: CallProblem) : EngineEvent
+    data class Notice(val notice: CallNotice) : EngineEvent
+
+    /** The audio outputs changed (a headset plugged, a Bluetooth device gone), or the user chose one. */
+    data class Routes(val routes: List<AudioRoute>) : EngineEvent
+
+    /** The sound was taken from the call (a phone call, another app): the engine closed the microphone itself. */
+    data class AudioFocus(val lost: Boolean) : EngineEvent
+
+}
+
+/** A video of a share put in a view; [release] gives the view's hold on the track back. */
+class ShareView(val view: View, val release: () -> Unit)
+
+interface RoomEngine {
+    val events: Flow<EngineEvent>
+
+    /** Throws when the media server cannot be reached. A refused microphone is a [CallNotice], not a failure. */
+    suspend fun connect(url: String, token: String, micAllowed: Boolean)
+
+    /** Leaves the room. No [EngineEvent.Closed] follows. */
+    fun disconnect()
+
+    /** Opens or closes the microphone; false when it could not be opened (a [CallNotice] has been sent). */
+    suspend fun setMic(on: Boolean): Boolean
+
+    /** Silences everyone locally. */
+    fun setDeafened(on: Boolean)
+
+    fun setVolume(identity: String, volume: Float)
+    fun selectRoute(kind: RouteKind)
+
+
+    /** The video of a share, in a view the caller puts on screen. */
+    fun createShareView(context: Context, shareId: String): ShareView
+}
+
+/** Makes a fresh engine for each call. */
+fun interface RoomEngineFactory {
+    fun create(): RoomEngine
+}

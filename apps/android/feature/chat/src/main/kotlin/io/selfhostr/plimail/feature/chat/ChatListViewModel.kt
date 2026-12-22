@@ -28,6 +28,8 @@ data class ChatListUiState(
     val presence: Map<String, ChatStatus> = emptyMap(),
     val photos: Map<String, String> = emptyMap(),
     val error: ChatError? = null,
+    /** `chat.me` says `features.rooms`: the list shows the voice rooms section. */
+    val roomsEnabled: Boolean = false,
 ) {
     val teams: List<ConversationRow> get() = rows.filter { it.conversation.isTeam }
     val directs: List<ConversationRow> get() = rows.filter { !it.conversation.isTeam }
@@ -65,7 +67,7 @@ internal class ChatListViewModel @Inject constructor(
             try {
                 val seat = repository.me()
                 if (seat.org == null) {
-                    _state.update { it.copy(loading = false, refreshing = false, noOrg = true, org = null, rows = emptyList(), error = null) }
+                    _state.update { it.copy(loading = false, refreshing = false, noOrg = true, org = null, rows = emptyList(), roomsEnabled = false, error = null) }
                     return@launch
                 }
                 // The direct messages carry their peer's photo and status: one read fills the list.
@@ -78,6 +80,7 @@ internal class ChatListViewModel @Inject constructor(
                         noOrg = false,
                         org = seat.org,
                         unreadTotal = seat.unreadTotal,
+                        roomsEnabled = seat.features.rooms,
                         error = null,
                         rows = conversations.map { c -> ConversationRow(c, previewFor(c, seat.userId)) },
                         presence = directory.presence,
@@ -88,7 +91,7 @@ internal class ChatListViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 if (e.isChatGone()) {
-                    _state.update { it.copy(loading = false, refreshing = false, noOrg = true, org = null, rows = emptyList(), error = null) }
+                    _state.update { it.copy(loading = false, refreshing = false, noOrg = true, org = null, rows = emptyList(), roomsEnabled = false, error = null) }
                 } else {
                     // Rows already shown stay: a failed tick of the poll must not blank the list.
                     _state.update {

@@ -19,6 +19,19 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import io.selfhostr.plimail.core.auth.AuthState
+import io.selfhostr.plimail.feature.rooms.CallBarHost
+import io.selfhostr.plimail.feature.rooms.CallDestination
+import io.selfhostr.plimail.feature.rooms.ShareViewDestination
+import io.selfhostr.plimail.feature.rooms.navigateToCall
+import io.selfhostr.plimail.feature.rooms.rememberCallActive
+import io.selfhostr.plimail.feature.rooms.rememberCallTarget
+import io.selfhostr.plimail.feature.rooms.roomsGraph
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.navigation.compose.currentBackStackEntryAsState
 import io.selfhostr.plimail.core.ui.LocalTimeFormat
 import io.selfhostr.plimail.feature.compose.ComposeMode
 import io.selfhostr.plimail.feature.compose.composeGraph
@@ -157,12 +170,28 @@ fun PlimailNavHost(
         app.agendaOpened()
     }
 
+    // A tapped call notification: the call screen of the room the user is in.
+    val openingCall by app.openCall.collectAsStateWithLifecycle()
+    val callTarget = rememberCallTarget()
+    LaunchedEffect(openingCall, signedIn) {
+        if (!openingCall) return@LaunchedEffect
+        if (signedIn) callTarget()?.let { navController.navigateToCall(it) }
+        app.callOpened()
+    }
+
     val timeFormat by app.timeFormat.collectAsStateWithLifecycle()
     CompositionLocalProvider(
         LocalShellChrome provides chrome,
         LocalTimeFormat provides timeFormat,
         LocalProfileEntry provides profileEntry.takeIf { signedIn },
         LocalAssistantAvailable provides assistantReady) {
+        // The call bar over every screen but the call's own; the screens start below it, which took the status bar.
+        val destination = navController.currentBackStackEntryAsState().value?.destination
+        val onCallScreen = destination?.hasRoute(CallDestination::class) == true || destination?.hasRoute(ShareViewDestination::class) == true
+        val callBar = signedIn && rememberCallActive() && !onCallScreen
+        Column(Modifier.fillMaxSize()) {
+        if (signedIn) CallBarHost(hidden = onCallScreen, onOpen = { navController.navigateToCall(it) })
+        Box(Modifier.weight(1f).then(if (callBar) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) {
         NavHost(
             navController = navController,
             startDestination = start,
@@ -200,12 +229,15 @@ fun PlimailNavHost(
                 navController,
                 onScanQr = { navController.navigate(QrScanDestination) },
             )
+            roomsGraph(navController)
             assistantGraph(onBack = { navController.popBackStack() }, onOpenMessage = { navController.navigateToRead(it) })
             mailReadGraph(
                 onBack = { navController.popBackStack() },
                 // The reader's modes have the same names as the composer's.
                 onCompose = { mode, messageId, text -> navController.navigateToCompose(ComposeMode.valueOf(mode.name), messageId, text) },
             )
+        }
+        }
         }
     }
 }

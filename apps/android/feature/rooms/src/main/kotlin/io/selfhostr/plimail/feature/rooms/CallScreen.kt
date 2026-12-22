@@ -1,0 +1,478 @@
+package io.selfhostr.plimail.feature.rooms
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.selfhostr.plimail.core.designsystem.MenuAction
+import io.selfhostr.plimail.core.designsystem.PlimailTheme
+import io.selfhostr.plimail.core.designsystem.PrimaryButton
+import io.selfhostr.plimail.core.designsystem.RoundIconButton
+import io.selfhostr.plimail.core.designsystem.SecondaryButton
+import io.selfhostr.plimail.core.designsystem.Space
+import io.selfhostr.plimail.core.designsystem.Symbols
+import io.selfhostr.plimail.core.designsystem.ThemedMenu
+
+/** What the call screen asks of its owner. */
+internal interface CallActions {
+    fun back() {}
+    fun leave() {}
+    fun toggleMic() {}
+    fun toggleDeafen() {}
+    fun selectRoute(kind: RouteKind) {}
+    fun setVolume(person: RoomPerson, volume: Float) {}
+    fun mute(person: RoomPerson) {}
+    fun remove(person: RoomPerson) {}
+    fun openShare(share: RoomShare) {}
+    fun settings() {}
+    fun dismissNotice() {}
+    fun openAppSettings() {}
+    fun retry() {}
+}
+
+/** The permissions a call can use and does not have yet, to ask together when the user enters a room. */
+internal fun missingCallPermissions(context: Context): Array<String> = buildList {
+    fun missing(p: String) = ContextCompat.checkSelfPermission(context, p) != PackageManager.PERMISSION_GRANTED
+    if (missing(Manifest.permission.RECORD_AUDIO)) add(Manifest.permission.RECORD_AUDIO)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && missing(Manifest.permission.POST_NOTIFICATIONS)) add(Manifest.permission.POST_NOTIFICATIONS)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && missing(Manifest.permission.BLUETOOTH_CONNECT)) add(Manifest.permission.BLUETOOTH_CONNECT)
+}.toTypedArray()
+
+private fun Context.has(permission: String) = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+/**
+ * The call screen of [roomId]. Entering it joins the room (asking for the microphone, the notifications and Bluetooth
+ * first, a refusal of any being fine: listening only, no notification, no headset) unless the user is already in it; leaving
+ * it with back keeps the call going.
+ */
+@Composable
+internal fun CallRoute(
+    roomId: String,
+    roomName: String,
+    onBack: () -> Unit,
+    onOpenShare: (String) -> Unit,
+    onEditRoom: (String) -> Unit,
+    viewModel: CallViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    fun enter() {
+        viewModel.join(roomId, roomName, context.has(Manifest.permission.RECORD_AUDIO))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !context.has(Manifest.permission.POST_NOTIFICATIONS)) viewModel.notificationsOff()
+    }
+
+    val askJoin = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { enter() }
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) viewModel.micGranted() else viewModel.micDenied()
+    }
+
+    fun joinWithPermissions() {
+        val missing = missingCallPermissions(context)
+        if (missing.isEmpty()) enter() else askJoin.launch(missing)
+    }
+    LaunchedEffect(roomId) {
+        val s = viewModel.state.value
+        if (!(s.roomId == roomId && s.active)) joinWithPermissions()
+    }
+
+    CallScreen(
+        state,
+        viewModel.manager.shareViews,
+        object : CallActions {
+            override fun back() = onBack()
+            override fun leave() {
+                viewModel.leave()
+                onBack()
+            }
+            override fun toggleMic() {
+                if (!state.micAllowed) askMic.launch(Manifest.permission.RECORD_AUDIO) else viewModel.toggleMic()
+            }
+            override fun toggleDeafen() = viewModel.toggleDeafen()
+            override fun selectRoute(kind: RouteKind) = viewModel.selectRoute(kind)
+            override fun setVolume(person: RoomPerson, volume: Float) = viewModel.setVolume(person.identity, volume)
+            override fun mute(person: RoomPerson) = viewModel.mute(person.identity)
+            override fun remove(person: RoomPerson) = viewModel.remove(person.identity)
+            override fun openShare(share: RoomShare) = onOpenShare(share.id)
+            override fun settings() = onEditRoom(roomId)
+            override fun dismissNotice() = viewModel.dismissNotice()
+            override fun openAppSettings() {
+                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+            }
+            override fun retry() = joinWithPermissions()
+        },
+    )
+}
+
+/**
+ * The call (the web app's RoomView): who is there with a ring on whoever speaks, the shared screens, and the controls:
+ * microphone, sound, audio output, screen, leave. Stateless: [CallRoute] owns the permissions and the manager.
+ */
+@Composable
+internal fun CallScreen(state: CallState, shareViews: ShareViews, actions: CallActions) {
+    val colors = PlimailTheme.colors
+    Surface(Modifier.fillMaxSize().testTag("callScreen"), color = colors.canvas) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            CallTopBar(state, actions)
+            if (state.phase == CallPhase.Reconnecting) StatusBanner(stringResource(R.string.rooms_state_reconnecting), tag = "reconnecting")
+            state.notice?.let { Notice(it, actions) }
+            if (state.phase == CallPhase.Failed) {
+                FailedCall(state.problem ?: CallProblem.Failed, actions, Modifier.weight(1f))
+            } else {
+                People(state, shareViews, actions, Modifier.weight(1f))
+                Controls(state, actions)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CallTopBar(state: CallState, actions: CallActions) {
+    val colors = PlimailTheme.colors
+    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        RoundIconButton(Symbols.ChevronLeft, stringResource(R.string.rooms_back), actions::back, Modifier.testTag("callBack"))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(
+                state.roomName,
+                style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
+                color = colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(stringResource(state.phase.label), style = TextStyle(fontSize = 13.sp), color = colors.ink2, modifier = Modifier.testTag("callState"))
+        }
+        if (state.canManage) RoundIconButton(Symbols.Settings, stringResource(R.string.rooms_settings), actions::settings, Modifier.testTag("callSettings"))
+    }
+}
+
+@Composable
+private fun StatusBanner(text: String, tag: String) {
+    val colors = PlimailTheme.colors
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(colors.surface2).padding(12.dp).testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, style = TextStyle(fontSize = 14.sp), color = colors.advisory) }
+}
+
+@Composable
+private fun Notice(notice: CallNotice, actions: CallActions) {
+    val colors = PlimailTheme.colors
+    val closeLabel = stringResource(R.string.rooms_close)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(colors.surface2).padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 4.dp)
+            .testTag("callNotice"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            Text(stringResource(notice.message), style = TextStyle(fontSize = 14.sp), color = colors.inkBody)
+            if (notice == CallNotice.MicDenied) {
+                Text(
+                    stringResource(R.string.rooms_open_settings),
+                    style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                    color = colors.info,
+                    modifier = Modifier.padding(top = 6.dp).clickable(role = Role.Button, onClick = actions::openAppSettings),
+                )
+            }
+        }
+        Box(
+            Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = actions::dismissNotice).semantics { contentDescription = closeLabel },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Symbols.Close, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(18.dp)) }
+    }
+}
+
+@Composable
+private fun FailedCall(problem: CallProblem, actions: CallActions, modifier: Modifier) {
+    val colors = PlimailTheme.colors
+    Column(modifier.fillMaxWidth().padding(24.dp).testTag("callFailed"), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(Symbols.Warning, contentDescription = null, tint = colors.warningInk, modifier = Modifier.size(36.dp))
+        Text(
+            stringResource(problem.message),
+            style = TextStyle(fontSize = 16.sp),
+            color = colors.ink,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(vertical = 16.dp),
+        )
+        Column(Modifier.widthIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+            if (problem.canRetry) PrimaryButton(stringResource(R.string.rooms_retry), onClick = actions::retry, modifier = Modifier.testTag("callRetry"))
+            SecondaryButton(stringResource(R.string.rooms_close), onClick = actions::leave, modifier = Modifier.testTag("callClose"))
+        }
+    }
+}
+
+@Composable
+private fun People(state: CallState, shareViews: ShareViews, actions: CallActions, modifier: Modifier) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        modifier = modifier.fillMaxWidth().testTag("callPeople"),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (state.shares.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "h:shares") { SectionLabel(stringResource(R.string.rooms_shares)) }
+            items(state.shares, span = { GridItemSpan(maxLineSpan) }, key = { "share:" + it.id }) { share -> ShareCard(share, shareViews, actions) }
+            item(span = { GridItemSpan(maxLineSpan) }, key = "h:people") { SectionLabel(stringResource(R.string.rooms_participants)) }
+        }
+        if (state.people.isEmpty() && state.phase == CallPhase.Connected) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
+                Text(stringResource(R.string.rooms_empty), style = TextStyle(fontSize = 14.sp), color = PlimailTheme.colors.ink2, modifier = Modifier.padding(8.dp))
+            }
+        }
+        items(state.people, key = { it.identity }) { person -> PersonTile(person, state.canManage, actions) }
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text,
+        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+        color = PlimailTheme.colors.ink2,
+        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp).semantics { heading() },
+    )
+}
+
+@Composable
+private fun ShareCard(share: RoomShare, views: ShareViews, actions: CallActions) {
+    val title = if (share.local) stringResource(R.string.rooms_your_share) else stringResource(R.string.rooms_share_of, share.name)
+    val watch = stringResource(R.string.rooms_watch, share.name)
+    Box(
+        Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp)).background(Color.Black)
+            .clickable(role = Role.Button, onClickLabel = watch) { actions.openShare(share) }
+            .semantics { contentDescription = watch }.testTag("share-${share.id}"),
+    ) {
+        ShareVideo(share.id, views, Modifier.fillMaxSize())
+        Text(
+            title,
+            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+            color = Color.White,
+            modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 8.dp, vertical = 3.dp),
+        )
+        Icon(RoomIcons.Fullscreen, contentDescription = null, tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(20.dp))
+    }
+}
+
+@Composable
+private fun PersonTile(person: RoomPerson, canManage: Boolean, actions: CallActions) {
+    val colors = PlimailTheme.colors
+    var menu by remember { mutableStateOf(false) }
+    val speaking = stringResource(R.string.rooms_speaking)
+    val muted = stringResource(R.string.rooms_muted)
+    val you = stringResource(R.string.rooms_you)
+    val label = if (person.local) "${person.name} ($you)" else person.name
+    Box(
+        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(colors.surface)
+            .semantics(mergeDescendants = true) {
+                contentDescription = label
+                stateDescription = listOfNotNull(speaking.takeIf { person.speaking }, muted.takeIf { person.muted }).joinToString(", ")
+            }
+            .testTag("person-${person.identity}"),
+    ) {
+        Column(Modifier.align(Alignment.Center).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            RoomAvatar(person.name, size = 72.dp, speaking = person.speaking, bot = person.bot)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    label,
+                    style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium),
+                    color = colors.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (person.sharing) Icon(RoomIcons.ScreenShare, contentDescription = null, tint = colors.info, modifier = Modifier.size(16.dp))
+                if (person.muted) Icon(RoomIcons.MicOff, contentDescription = null, tint = colors.ink3, modifier = Modifier.size(16.dp))
+            }
+        }
+        if (!person.local) {
+            val actionsLabel = stringResource(R.string.rooms_person_actions, person.name)
+            Box(Modifier.align(Alignment.TopEnd)) {
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = actionsLabel) { menu = true }
+                        .semantics { contentDescription = actionsLabel }.testTag("personMenu-${person.identity}"),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Symbols.MoreVert, contentDescription = null, tint = colors.ink2, modifier = Modifier.size(20.dp)) }
+                PersonMenu(menu, { menu = false }, person, canManage, actions)
+            }
+        }
+    }
+}
+
+/** The menu of someone else's tile: their volume for the user, and for a manager the mute and the removal. */
+@Composable
+private fun PersonMenu(expanded: Boolean, onDismiss: () -> Unit, person: RoomPerson, canManage: Boolean, actions: CallActions) {
+    val colors = PlimailTheme.colors
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        modifier = Modifier.widthIn(min = 240.dp),
+        shape = RoundedCornerShape(14.dp),
+        containerColor = colors.surfaceRaised,
+        border = androidx.compose.foundation.BorderStroke(0.5.dp, colors.lineStrong),
+    ) {
+        val volume = stringResource(R.string.rooms_volume, person.name)
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text(volume, style = TextStyle(fontSize = 13.sp), color = colors.ink2)
+            Slider(
+                value = person.volume,
+                onValueChange = { actions.setVolume(person, it) },
+                modifier = Modifier.semantics { contentDescription = volume }.testTag("volume-${person.identity}"),
+                colors = SliderDefaults.colors(thumbColor = colors.ink, activeTrackColor = colors.ink, inactiveTrackColor = colors.lineStrong),
+            )
+        }
+        if (canManage) {
+            MenuLine(stringResource(R.string.rooms_mute_them), RoomIcons.MicOff, destructive = false) { onDismiss(); actions.mute(person) }
+            MenuLine(stringResource(R.string.rooms_remove_them), Symbols.Close, destructive = true) { onDismiss(); actions.remove(person) }
+        }
+    }
+}
+
+@Composable
+private fun MenuLine(text: String, icon: ImageVector, destructive: Boolean, onClick: () -> Unit) {
+    val colors = PlimailTheme.colors
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp).testTag("menu-$text"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = if (destructive) colors.warning else colors.ink2, modifier = Modifier.size(20.dp))
+        Text(text, style = TextStyle(fontSize = 16.sp), color = if (destructive) colors.warning else colors.ink)
+    }
+}
+
+@Composable
+private fun Controls(state: CallState, actions: CallActions) {
+    var output by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val micLabel = stringResource(if (state.micMuted) R.string.rooms_unmute else R.string.rooms_mute)
+        ControlButton(if (state.micMuted) RoomIcons.MicOff else RoomIcons.Mic, micLabel, off = state.micMuted, tag = "micButton", onClick = actions::toggleMic)
+        val deafLabel = stringResource(if (state.deafened) R.string.rooms_undeafen else R.string.rooms_deafen)
+        ControlButton(RoomIcons.Headset, deafLabel, off = state.deafened, tag = "deafenButton", onClick = actions::toggleDeafen)
+        if (state.routes.isNotEmpty()) {
+            Box {
+                val outLabel = stringResource(R.string.rooms_output)
+                ControlButton(routeIcon(state.route?.kind), outLabel, off = false, tag = "outputButton", onClick = { output = true })
+                ThemedMenu(
+                    expanded = output,
+                    onDismiss = { output = false },
+                    sections = listOf(
+                        state.routes.map { r ->
+                            MenuAction(
+                                title = if (r.kind == RouteKind.Bluetooth && r.label.isNotBlank()) r.label else stringResource(r.kind.label),
+                                icon = routeIcon(r.kind),
+                                checked = r.selected,
+                                onClick = { actions.selectRoute(r.kind) },
+                            )
+                        },
+                    ),
+                )
+            }
+        }
+        LeaveButton(actions)
+    }
+}
+
+private fun routeIcon(kind: RouteKind?): ImageVector = when (kind) {
+    RouteKind.Bluetooth -> RoomIcons.Bluetooth
+    RouteKind.Wired -> RoomIcons.Headset
+    RouteKind.Earpiece -> Symbols.Call
+    else -> RoomIcons.VolumeUp
+}
+
+/** [off]: the thing is closed (a microphone cut, the sound off): drawn as a warning. [active]: a share is going. */
+@Composable
+private fun ControlButton(icon: ImageVector, label: String, off: Boolean, tag: String, onClick: () -> Unit, active: Boolean = false) {
+    val colors = PlimailTheme.colors
+    val container = when {
+        off -> colors.warning.copy(alpha = 0.18f)
+        active -> colors.info.copy(alpha = 0.2f)
+        else -> colors.surface2
+    }
+    val tint = when {
+        off -> colors.warningInk
+        active -> colors.info
+        else -> colors.ink
+    }
+    Box(
+        Modifier.size(56.dp).clip(CircleShape).background(container).clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics { contentDescription = label }.testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp)) }
+}
+
+@Composable
+private fun LeaveButton(actions: CallActions) {
+    val colors = PlimailTheme.colors
+    val label = stringResource(R.string.rooms_leave)
+    Box(
+        Modifier.size(56.dp).clip(CircleShape).background(colors.warning).clickable(role = Role.Button, onClickLabel = label, onClick = actions::leave)
+            .semantics { contentDescription = label }.testTag("leaveButton"),
+        contentAlignment = Alignment.Center,
+    ) { Icon(RoomIcons.CallEnd, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(24.dp)) }
+}

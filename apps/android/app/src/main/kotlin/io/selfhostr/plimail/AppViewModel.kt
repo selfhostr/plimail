@@ -167,6 +167,19 @@ class AppViewModel @Inject constructor(
         _openAgenda.value = false
     }
 
+    private val _openCall = MutableStateFlow(false)
+
+    /** A tap on the call's notification: the NavHost opens the call screen, then [callOpened]. */
+    val openCall: StateFlow<Boolean> = _openCall.asStateFlow()
+
+    fun openCall() {
+        _openCall.value = true
+    }
+
+    fun callOpened() {
+        _openCall.value = false
+    }
+
     private companion object {
         const val PUSH_SIGN_OUT_MS = 5_000L
         const val STARTUP_MAX_MS = 4_000L

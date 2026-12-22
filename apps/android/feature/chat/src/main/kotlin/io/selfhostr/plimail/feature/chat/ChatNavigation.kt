@@ -6,6 +6,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navigation
 import androidx.navigation.toRoute
 import io.selfhostr.plimail.core.designsystem.MainTab
+import io.selfhostr.plimail.feature.rooms.navigateToCall
+import io.selfhostr.plimail.feature.rooms.navigateToRoomEdit
 import kotlinx.serialization.Serializable
 import javax.inject.Inject
 
@@ -53,6 +55,9 @@ fun NavGraphBuilder.chatGraph(navController: NavController, onTab: (MainTab) -> 
                 onNew = { navController.navigate(NewDirectDestination) { launchSingleTop = true } },
                 onNewGroup = { navController.navigate(NewGroupDestination) { launchSingleTop = true } },
                 onTab = onTab,
+                onOpenRoom = { navController.navigateToCall(it) },
+                onNewRoom = { navController.navigateToRoomEdit(null) },
+                onEditRoom = { navController.navigateToRoomEdit(it) },
             )
         }
         composable<ChatThreadDestination> {

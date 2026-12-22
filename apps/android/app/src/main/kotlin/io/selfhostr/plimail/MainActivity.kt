@@ -49,6 +49,7 @@ import io.selfhostr.plimail.core.ui.OfflineBanner
 import io.selfhostr.plimail.core.ui.UndoCenter
 import io.selfhostr.plimail.feature.agenda.EventToOpen
 import io.selfhostr.plimail.feature.lock.LockGate
+import io.selfhostr.plimail.feature.rooms.EXTRA_OPEN_CALL
 import io.selfhostr.plimail.feature.lock.LockRoute
 import io.selfhostr.plimail.feature.login.StartupScreen
 import io.selfhostr.plimail.feature.settings.AppearanceStore
@@ -103,6 +104,8 @@ class MainActivity : FragmentActivity() {
         intent?.getStringExtra(EXTRA_OPEN_MESSAGE_ID)?.takeIf { it.isNotBlank() }?.let(app::openMessage)
         intent?.getStringExtra(EXTRA_OPEN_CHAT_ID)?.takeIf { it.isNotBlank() }
             ?.let { app.openChat(it, intent?.getStringExtra(EXTRA_OPEN_CHAT_NAME).orEmpty()) }
+        // A tapped call notification: the call screen of the room the user is in.
+        if (intent?.getBooleanExtra(EXTRA_OPEN_CALL, false) == true) app.openCall()
         // A tapped agenda widget.
         if (intent?.getBooleanExtra(EXTRA_OPEN_AGENDA, false) == true) app.openAgenda()
         // A tapped reminder: the Agenda on its event.

@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- French copy of the voice rooms of Messagerie (vouvoiement), the wording of the web app's `tc.rooms`. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="fr">
+    <string name="rooms_title">Salons vocaux</string>
+    <string name="rooms_new">Nouveau salon vocal</string>
+    <string name="rooms_edit">Modifier le salon</string>
+    <string name="rooms_delete">Supprimer le salon</string>
+    <string name="rooms_delete_confirm">Supprimer le salon « %1$s » ? Les personnes connectées en seront déconnectées.</string>
+    <string name="rooms_cancel">Annuler</string>
+    <string name="rooms_close">Fermer</string>
+    <string name="rooms_back">Retour</string>
+    <string name="rooms_no_rooms">Aucun salon vocal.</string>
+    <string name="rooms_actions">Actions du salon %1$s</string>
+    <string name="rooms_row">Salon %1$s</string>
+    <string name="rooms_you_are_in">Vous y êtes</string>
+
+    <string name="rooms_name">Nom du salon</string>
+    <string name="rooms_access">Accès</string>
+    <string name="rooms_access_org">Tout le monde</string>
+    <string name="rooms_access_org_hint">Chaque membre voit le salon et peut y entrer.</string>
+    <string name="rooms_access_members">Membres seulement</string>
+    <string name="rooms_access_members_hint">Les autres voient le salon avec un cadenas.</string>
+    <string name="rooms_access_hidden">Caché</string>
+    <string name="rooms_access_hidden_hint">Seuls les membres savent que le salon existe.</string>
+    <string name="rooms_members">Membres du salon</string>
+    <string name="rooms_members_search">Rechercher une personne</string>
+    <string name="rooms_members_none">Personne à choisir.</string>
+    <string name="rooms_member_pick">Choisir %1$s</string>
+    <string name="rooms_limit">Limite de personnes</string>
+    <string name="rooms_limit_help">De 2 à 50. Vide : 50.</string>
+    <string name="rooms_limit_invalid">La limite doit être un nombre de 2 à 50.</string>
+    <string name="rooms_name_required">Donnez un nom au salon.</string>
+    <string name="rooms_save">Enregistrer</string>
+    <string name="rooms_locked">Réservé aux membres</string>
+    <string name="rooms_count">%1$d sur %2$d</string>
+    <string name="rooms_nobody">Personne</string>
+    <string name="rooms_muted">Micro coupé</string>
+    <string name="rooms_sharing">Partage son écran</string>
+    <string name="rooms_speaking">Parle</string>
+    <string name="rooms_you">vous</string>
+    <plurals name="rooms_in_room">
+        <item quantity="one">%d personne</item>
+        <item quantity="many">%d personnes</item>
+        <item quantity="other">%d personnes</item>
+    </plurals>
+
+    <string name="rooms_join">Rejoindre</string>
+    <string name="rooms_leave">Quitter le salon</string>
+    <string name="rooms_mute">Couper le micro</string>
+    <string name="rooms_unmute">Réactiver le micro</string>
+    <string name="rooms_deafen">Couper le son</string>
+    <string name="rooms_undeafen">Réactiver le son</string>
+    <string name="rooms_share">Partager l’écran</string>
+    <string name="rooms_stop_share">Arrêter le partage</string>
+    <string name="rooms_output">Sortie audio</string>
+    <string name="rooms_output_earpiece">Écouteur du téléphone</string>
+    <string name="rooms_output_speaker">Haut-parleur</string>
+    <string name="rooms_output_bluetooth">Bluetooth</string>
+    <string name="rooms_output_wired">Casque filaire</string>
+    <string name="rooms_settings">Réglages du salon</string>
+
+    <string name="rooms_state_joining">Connexion…</string>
+    <string name="rooms_state_connected">Connecté</string>
+    <string name="rooms_state_reconnecting">Reconnexion…</string>
+    <string name="rooms_state_failed">Déconnecté</string>
+    <string name="rooms_notification_live">Appel en cours</string>
+    <string name="rooms_notification_muted">Appel en cours, micro coupé</string>
+    <string name="rooms_call_bar">Appel en cours, %1$s</string>
+    <string name="rooms_open_call">Ouvrir le salon</string>
+    <string name="rooms_channel">Salons vocaux</string>
+    <string name="rooms_channel_description">Appel en cours dans un salon vocal.</string>
+    <string name="rooms_share_notification">Votre écran est partagé</string>
+    <string name="rooms_listen_only">Écoute seulement</string>
+    <string name="rooms_retry">Réessayer</string>
+    <string name="rooms_open_settings">Réglages</string>
+
+    <string name="rooms_problem_full">Le salon est plein.</string>
+    <string name="rooms_problem_forbidden">Ce salon est réservé à ses membres.</string>
+    <string name="rooms_problem_gone">Ce salon n’existe plus.</string>
+    <string name="rooms_problem_unreachable">Le serveur audio ne répond pas. Réessayez dans un instant.</string>
+    <string name="rooms_problem_unavailable">Les salons vocaux ne sont pas disponibles.</string>
+    <string name="rooms_problem_removed">Un responsable vous a retiré du salon.</string>
+    <string name="rooms_problem_deleted">Le salon a été supprimé.</string>
+    <string name="rooms_problem_other_device">Vous êtes entré dans un salon depuis un autre appareil.</string>
+    <string name="rooms_problem_lost">La connexion a été perdue.</string>
+    <string name="rooms_problem_busy">Trop de tentatives. Réessayez dans un instant.</string>
+    <string name="rooms_problem_failed">Impossible de rejoindre le salon.</string>
+
+    <string name="rooms_notice_mic_denied">Micro refusé : vous écoutez seulement. Autorisez-le dans les réglages de l’application, puis réactivez-le.</string>
+    <string name="rooms_notice_no_mic">Aucun micro trouvé : vous écoutez seulement.</string>
+    <string name="rooms_notice_mic_failed">Le micro ne démarre pas.</string>
+    <string name="rooms_notice_share_denied">Le partage d’écran a été refusé.</string>
+    <string name="rooms_notice_share_failed">Le partage d’écran ne démarre pas.</string>
+    <string name="rooms_notice_notifications">Les notifications sont refusées : l’appel continue, mais sans notification pour le couper.</string>
+    <string name="rooms_notice_action_failed">L’action n’a pas pu être faite.</string>
+
+    <string name="rooms_error_network">Pas de réseau. Réessayez dans un instant.</string>
+    <string name="rooms_error_load">Impossible de charger les salons.</string>
+    <string name="rooms_error_exists">Un salon porte déjà ce nom.</string>
+    <string name="rooms_error_too_many">Le nombre maximal de salons est atteint.</string>
+    <string name="rooms_error_manager">Seuls le créateur du salon et les administrateurs peuvent le modifier.</string>
+    <string name="rooms_error_gone">Ce salon n’existe plus.</string>
+    <string name="rooms_error_save">Le salon n’a pas pu être enregistré.</string>
+    <string name="rooms_error_delete">Le salon n’a pas pu être supprimé.</string>
+    <string name="rooms_error_unavailable">Les salons vocaux ne sont pas disponibles.</string>
+    <string name="rooms_error_manage">L’action n’a pas pu être faite.</string>
+
+    <string name="rooms_person_actions">Actions pour %1$s</string>
+    <string name="rooms_mute_them">Couper son micro</string>
+    <string name="rooms_remove_them">Retirer du salon</string>
+    <string name="rooms_volume">Volume de %1$s</string>
+    <string name="rooms_participants">Participants</string>
+    <string name="rooms_shares">Écrans partagés</string>
+    <string name="rooms_share_of">Écran de %1$s</string>
+    <string name="rooms_your_share">Votre écran</string>
+    <string name="rooms_watch">Afficher l’écran de %1$s</string>
+    <string name="rooms_fullscreen">Plein écran</string>
+    <string name="rooms_exit_fullscreen">Quitter le plein écran</string>
+    <string name="rooms_rotate">Pivoter</string>
+    <string name="rooms_zoom_hint">Pincez pour zoomer, double-tapez pour revenir.</string>
+    <string name="rooms_share_gone">Le partage est terminé.</string>
+    <string name="rooms_empty">Personne dans le salon pour le moment.</string>
+    <string name="rooms_joined">%1$s a rejoint le salon</string>
+    <string name="rooms_left">%1$s a quitté le salon</string>
+</resources>

@@ -62,6 +62,8 @@ import type { AppDeps } from './env.ts';
 import { createApiLogger } from './logging.ts';
 import { BACKGROUND_CLOSE_MS } from './mail/context.ts';
 import type { EngineExtras } from './mail/engine.ts';
+import { startInlineImagesBackfill } from './mail/inlineImagesBackfill.ts';
+import { startInlineImagesCleanup } from './mail/inlineImagesCleanup.ts';
 import { ProtocolEngine, pgProtocolDirectory } from './mail/protocolEngine.ts';
 import { startSnoozeWaker } from './mail/snoozeWaker.ts';
 import { mappingsOf, roleFolder } from './mail/store.ts';
@@ -510,6 +512,10 @@ const reminderPusher = startReminderPusher(
 );
 const signatureImageCleanup = startSignatureImageCleanup(db, log);
 const uploadPurge = startUploadPurge(db, log);
+// Stored bodies keep their images once in mail_inline_images (specs/api/inline-images-jobs.md): the old bodies are converted
+// in the background, then a daily pass removes the images no body names. Both stop at the next row on shutdown.
+const inlineImagesBackfill = startInlineImagesBackfill(db, log);
+const inlineImagesCleanup = startInlineImagesCleanup(db, log);
 
 // What the process asked of mail, DAV and web servers in the last window (a server that blocks an address for
 // too many connections is only understood with numbers).
@@ -598,7 +604,10 @@ shutdown = createShutdown({
     accountsBoot?.cancel();
     cancelInviteCatchUp?.();
   },
-  stopIndexBuild: () => indexBuild.stop(),
+  // The index build and the two inline-image jobs hold a connection each: awaited with the background drain.
+  stopIndexBuild: async () => {
+    await Promise.all([indexBuild.stop(), inlineImagesBackfill.stop(), inlineImagesCleanup.stop()]);
+  },
   closeSockets: () => hub.closeAll(WsCloseCode.goingAway, WsCloseReason.shuttingDown),
   // AI streams last up to the provider timeout: ended first, so closeServer does not wait for them.
   abortStreams: () => deps.ai?.runs.abortAll(),

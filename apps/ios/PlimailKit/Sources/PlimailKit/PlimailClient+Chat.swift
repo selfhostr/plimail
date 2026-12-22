@@ -269,17 +269,14 @@ extension PlimailClient {
         _ = try await manageCall("DELETE", ["chat", "profile", "photo"])
     }
 
-    /// What `PATCH /api/chat/profile` takes: a field left out stays, `null` clears it.
+    /// What `PATCH /api/chat/profile` takes: `null` clears the status. (It also takes a job title, which the app no
+    /// longer edits: a field left out stays as it is.)
     struct ProfileUpdate: Encodable, Sendable {
-        /// `.some(nil)` clears the status.
-        var customStatus: ChatCustomStatus??
-        /// `.some(nil)` clears the job title.
-        var jobTitle: String??
+        var customStatus: ChatCustomStatus?
 
         func encode(to encoder: any Encoder) throws {
             var c = encoder.container(keyedBy: Keys.self)
-            switch customStatus {
-            case .some(.some(let status)):
+            if let status = customStatus {
                 var inner = c.nestedContainer(keyedBy: StatusKeys.self, forKey: .customStatus)
                 try inner.encode(status.text, forKey: .text)
                 if let emoji = status.emoji { try inner.encode(emoji, forKey: .emoji) } else { try inner.encodeNil(forKey: .emoji) }
@@ -288,29 +285,22 @@ extension PlimailClient {
                 } else {
                     try inner.encodeNil(forKey: .expiresAt)
                 }
-            case .some(.none): try c.encodeNil(forKey: .customStatus)
-            case .none: break
-            }
-            switch jobTitle {
-            case .some(.some(let title)): try c.encode(title, forKey: .jobTitle)
-            case .some(.none): try c.encodeNil(forKey: .jobTitle)
-            case .none: break
+            } else {
+                try c.encodeNil(forKey: .customStatus)
             }
         }
 
-        enum Keys: String, CodingKey { case customStatus, jobTitle }
+        enum Keys: String, CodingKey { case customStatus }
         enum StatusKeys: String, CodingKey { case text, emoji, expiresAt }
     }
 
-    /// Sets the user's own custom status and/or job title (`.some(nil)` clears one, `nil` leaves it). A refusal is a
+    /// Sets the user's own custom status (nil clears it). A refusal is a
     /// `ChatAPIError` (`chat_status_too_long`, `chat_status_emoji_invalid`, `chat_status_empty`, `chat_status_expired`,
-    /// `chat_status_expiry_too_far`, `chat_job_title_too_long`).
-    public func chatUpdateProfile(customStatus: ChatCustomStatus?? = nil, jobTitle: String?? = nil) async throws
-        -> ChatProfile
-    {
+    /// `chat_status_expiry_too_far`).
+    public func chatUpdateProfile(customStatus: ChatCustomStatus?) async throws -> ChatProfile {
         struct Body: Decodable { var profile: ChatProfile }
         let body = try await manageCall(
-            "PATCH", ["chat", "profile"], body: ProfileUpdate(customStatus: customStatus, jobTitle: jobTitle), coded: true)
+            "PATCH", ["chat", "profile"], body: ProfileUpdate(customStatus: customStatus), coded: true)
         return try ChatCoding.decoder().decode(Body.self, from: body).profile
     }
 

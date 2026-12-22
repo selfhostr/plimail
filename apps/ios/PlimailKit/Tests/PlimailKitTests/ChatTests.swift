@@ -254,27 +254,26 @@ import Testing
         #expect(day.year == 2027 && day.month == 1 && day.day == 3 && day.hour == 23)
     }
 
-    @Test func theProfileUpdateSendsOnlyWhatChangedAndNullClears() throws {
+    @Test func theProfileUpdateSendsTheStatusAndNullClears() throws {
         func body(_ update: PlimailClient.ProfileUpdate) throws -> [String: Any] {
             try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(update)) as? [String: Any])
         }
         let end = Date(timeIntervalSince1970: 1_800_000_000)
-        let set = try body(.init(customStatus: .some(ChatCustomStatus(text: "En vacances", emoji: "🏖️", expiresAt: end))))
-        #expect(set.keys.contains("jobTitle") == false, "a field left out stays as it is")
+        let set = try body(.init(customStatus: ChatCustomStatus(text: "En vacances", emoji: "🏖️", expiresAt: end)))
+        #expect(set.keys.contains("jobTitle") == false, "the title of the server stays as it is")
         let status = try #require(set["customStatus"] as? [String: Any])
         #expect(status["text"] as? String == "En vacances" && status["emoji"] as? String == "🏖️")
         #expect((status["expiresAt"] as? String)?.hasSuffix("Z") == true)
-        let open = try #require(try body(.init(customStatus: .some(ChatCustomStatus(text: "Ici", emoji: nil))))["customStatus"] as? [String: Any])
+        let open = try #require(try body(.init(customStatus: ChatCustomStatus(text: "Ici", emoji: nil)))["customStatus"] as? [String: Any])
         #expect(open["emoji"] is NSNull && open["expiresAt"] is NSNull)
-        let cleared = try body(.init(customStatus: .some(nil), jobTitle: .some(nil)))
-        #expect(cleared["customStatus"] is NSNull && cleared["jobTitle"] is NSNull)
-        #expect(try body(.init(jobTitle: .some("Gérant")))["jobTitle"] as? String == "Gérant")
+        let cleared = try body(.init(customStatus: nil))
+        #expect(cleared["customStatus"] is NSNull && cleared.count == 1)
     }
 
     @Test func everyCodeOfAChatRefusalHasItsOwnSentence() {
         let codes = [
             "chat_status_too_long", "chat_status_emoji_invalid", "chat_status_empty", "chat_status_expired",
-            "chat_status_expiry_too_far", "chat_job_title_too_long", "chat_team_manager_required", "chat_admin_required",
+            "chat_status_expiry_too_far", "chat_team_manager_required", "chat_admin_required",
             "chat_team_exists", "chat_not_author", "chat_message_webhook", "chat_message_deleted", "chat_message_empty",
             "chat_not_found", "rate_limited",
         ]
@@ -286,7 +285,6 @@ import Testing
             #expect(seen.insert(text).inserted || code == "chat_not_found", "\(code) is not a copy: \(text)")
         }
         #expect(ChatAPIError(status: 400, code: "chat_status_too_long").text.contains("100"))
-        #expect(ChatAPIError(status: 400, code: "chat_job_title_too_long").text.contains("60"))
         // Without a code the status says it; the server's English text is never shown.
         #expect(ChatAPIError(status: 403, code: nil, message: "Forbidden").text.contains("droit"))
         #expect(!ChatAPIError(status: 400, code: nil, message: "Invalid body").text.contains("Invalid"))

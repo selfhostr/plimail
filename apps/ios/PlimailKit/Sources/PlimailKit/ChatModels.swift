@@ -522,16 +522,14 @@ public struct ChatPresenceSettings: Codable, Equatable, Sendable {
     }
 }
 
-/// What the chat shows of a member besides the name: a photo, a custom status and a job title, in the chat only.
+/// What the chat shows of a member besides the name: a photo and a custom status, in the chat only.
+/// The job title is read when the server sends one, and shown nowhere.
 public struct ChatProfile: Codable, Equatable, Sendable {
     public var userId: String
     /// `/api/chat/photos/<userId>?v=<version>`; nil: no photo.
     public var photoUrl: String?
     public var customStatus: ChatCustomStatus?
     public var jobTitle: String?
-
-    /// The longest job title the server takes, in characters.
-    public static let jobTitleLimit = 60
 
     public init(userId: String, photoUrl: String?, customStatus: ChatCustomStatus? = nil, jobTitle: String? = nil) {
         self.userId = userId
@@ -736,7 +734,6 @@ public struct ChatAPIError: Error, Equatable, Sendable {
         case "chat_status_empty": "Écrivez un texte ou choisissez un emoji."
         case "chat_status_expired": "La fin du statut est déjà passée : choisissez un moment à venir."
         case "chat_status_expiry_too_far": "La fin du statut ne peut pas dépasser un an."
-        case "chat_job_title_too_long": "La fonction est trop longue : \(ChatProfile.jobTitleLimit) caractères au plus."
         case "chat_team_manager_required": "Seul le créateur du groupe ou un administrateur de l'organisation peut le modifier."
         case "chat_admin_required": "Seul un administrateur de l'organisation peut le faire."
         case "chat_team_exists": "Un groupe porte déjà ce nom."

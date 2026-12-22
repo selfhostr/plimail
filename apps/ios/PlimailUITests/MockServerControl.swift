@@ -68,11 +68,8 @@ enum MockServerControl {
         return (json["sockets"] as? Int ?? 0, json["activity"] as? [[String: Any]] ?? [])
     }
 
-    /// The custom status and the job title the mock holds for the user.
-    static func chatProfile() -> (status: [String: Any]?, jobTitle: String?)? {
-        guard let json = get("chat") else { return nil }
-        return (json["customStatus"] as? [String: Any], json["jobTitle"] as? String)
-    }
+    /// The custom status the mock holds for the user.
+    static func chatCustomStatus() -> [String: Any]? { get("chat")?["customStatus"] as? [String: Any] }
 
     private static func get(_ path: String) -> [String: Any]? {
         guard let url = URL(string: "\(url)/__mock/\(path)") else { return nil }

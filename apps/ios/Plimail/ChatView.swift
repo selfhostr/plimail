@@ -314,13 +314,12 @@ struct ChatThreadView: View {
     private var conversation: ChatConversation? { chat.conversation(conversationId) }
     private var messages: [ChatMessage] { chat.threads[conversationId] ?? [] }
 
-    /// Under a direct message's name: what the person shows, their job and their custom status, on one line.
+    /// Under a direct message's name: what the person shows and their custom status, on one line.
     private var headerLine: String? {
         guard let peer = conversation?.peer else { return nil }
         let status = chat.status(of: peer.id, fallbackOnline: peer.online)
         let parts = [
-            status == .offline ? nil : PresenceDot.title(status), chat.jobTitle(of: peer.id),
-            chat.customStatus(of: peer.id)?.line,
+            status == .offline ? nil : PresenceDot.title(status), chat.customStatus(of: peer.id)?.line,
         ].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -1157,8 +1156,8 @@ struct ChatNewDirectSheet: View {
                                         Text(status.emoji ?? "💬").font(.system(size: 14))
                                     }
                                 }
-                                if let line = chat.jobTitle(of: person.id) ?? (person.name != person.username ? person.username : nil) {
-                                    Text(line).plimailFont(13).foregroundStyle(Color.ink2).lineLimit(1)
+                                if person.name != person.username {
+                                    Text(person.username).plimailFont(13).foregroundStyle(Color.ink2).lineLimit(1)
                                 }
                             }
                             Spacer()

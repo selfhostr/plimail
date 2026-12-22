@@ -1,8 +1,8 @@
 import XCTest
 
-/// The chat's last server lot against `MockServer/server.mjs`: the activity signal, the custom status and the job
-/// title, open groups, editing and deleting a message, the names behind a reaction, and the photo, status and job read
-/// from the members.
+/// The chat's last server lot against `MockServer/server.mjs`: the activity signal, the custom status, open
+/// groups, editing and deleting a message, the names behind a reaction, and the photo and status read from
+/// the members.
 final class ChatLot4UITests: XCTestCase {
     private var mockURL: String { MockServerControl.url }
     private static let general = "b1000000-0000-4000-8000-000000000001"
@@ -100,16 +100,12 @@ final class ChatLot4UITests: XCTestCase {
     // MARK: Custom profile
 
     @MainActor
-    func testCustomStatusAndJobTitleAreSaved() throws {
+    func testCustomStatusIsSaved() throws {
         let app = launchSignedIn()
         tapWhenReady(app.buttons["tab-chat"])
         tapWhenReady(app.buttons["profileButton"])
-        // A job title is saved when the keyboard goes.
-        let title = app.textFields["profileJobTitle"]
-        tapWhenReady(title)
-        title.typeText("Directeur technique\n")
-        for _ in 0..<30 where MockServerControl.chatProfile()?.jobTitle != "Directeur technique" { usleep(300_000) }
-        XCTAssertEqual(MockServerControl.chatProfile()?.jobTitle, "Directeur technique", "the title reached the server")
+        XCTAssertTrue(app.buttons["profileCustomStatus"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.textFields["Fonction"].exists, "the job title is not edited here")
 
         tapWhenReady(app.buttons["profileCustomStatus"])
         // Nothing to say: the app says so without asking the server.
@@ -126,23 +122,23 @@ final class ChatLot4UITests: XCTestCase {
         let line = app.buttons["profileCustomStatus"]
         XCTAssertTrue(line.waitForExistence(timeout: 20))
         XCTAssertEqual(line.value as? String, "🏖️ En vacances")
-        let saved = MockServerControl.chatProfile()?.status
+        let saved = MockServerControl.chatCustomStatus()
         XCTAssertEqual(saved?["text"] as? String, "En vacances")
         XCTAssertEqual(saved?["emoji"] as? String, "🏖️")
         let end = (saved?["expiresAt"] as? String).flatMap { try? Date($0, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) }
         XCTAssertNotNil(end, "an end was sent")
         XCTAssertEqual(end?.timeIntervalSinceNow ?? 0, 3600, accuracy: 120, "one hour from now")
-        screenshot("lot4-profil-statut-fonction")
+        screenshot("lot4-profil-statut")
 
         // And it goes away.
         tapWhenReady(app.buttons["profileCustomStatus"])
         tapWhenReady(app.buttons["customStatusClear"])
-        for _ in 0..<30 where MockServerControl.chatProfile()?.status != nil { usleep(300_000) }
-        XCTAssertNil(MockServerControl.chatProfile()?.status, "cleared")
+        for _ in 0..<30 where MockServerControl.chatCustomStatus() != nil { usleep(300_000) }
+        XCTAssertNil(MockServerControl.chatCustomStatus(), "cleared")
     }
 
     @MainActor
-    func testADirectMessageShowsTheJobAndTheStatusAndTheStatusEndsByItself() throws {
+    func testADirectMessageShowsTheStatusAndTheStatusEndsByItself() throws {
         let app = launchSignedIn()
         // Given once signed in (the sign-in takes longer than the status lasts), before the Messagerie tab reads it.
         XCTAssertTrue(MockServerControl.giveCamilleAShortStatus())
@@ -154,14 +150,14 @@ final class ChatLot4UITests: XCTestCase {
         tapWhenReady(app.descendants(matching: .any)["chat-Camille Roy"])
         let subtitle = app.staticTexts["chatThreadSubtitle"]
         XCTAssertTrue(subtitle.waitForExistence(timeout: 20))
-        XCTAssertTrue(subtitle.label.contains("Responsable"), "the job: \(subtitle.label)")
+        XCTAssertFalse(subtitle.label.contains("Responsable"), "not the job title the server sends: \(subtitle.label)")
         XCTAssertTrue(subtitle.label.contains("Au téléphone"), "the status: \(subtitle.label)")
         screenshot("lot4-entete-direct")
         // No request, no tap: the status ends and the header draws again without it.
         let gone = NSPredicate(format: "label CONTAINS 'Au téléphone'")
         expectation(for: NSCompoundPredicate(notPredicateWithSubpredicate: gone), evaluatedWith: subtitle)
         waitForExpectations(timeout: 50)
-        XCTAssertTrue(subtitle.label.contains("Responsable"))
+        XCTAssertFalse(subtitle.label.isEmpty)
     }
 
     // MARK: Groups

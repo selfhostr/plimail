@@ -37,13 +37,13 @@ enum ProfileIdentity {
     }
 }
 
-/// What the profile card holds beyond the photo and the name: a custom status (emoji, text, expiry) and a job title,
-/// both shown in the chat next to the name (specs/api/chat-profile.md#chatupdateprofile). To add one: list it in
+/// What the profile card holds beyond the photo and the name: a custom status (emoji, text, expiry), shown in the chat
+/// next to the name (specs/api/chat-profile.md#chatupdateprofile). To add one: list it in
 /// `available` and draw it in `ProfileCard.field(_:)`.
 enum ProfileField: Hashable {
-    case customStatus, jobTitle
+    case customStatus
 
-    static let available: [ProfileField] = [.customStatus, .jobTitle]
+    static let available: [ProfileField] = [.customStatus]
 }
 
 /// The profile sheet opened by the avatar: the card (photo, name, status), then Réglages, Contacts and the version.
@@ -119,9 +119,7 @@ struct ProfileCard: View {
     @State private var name = ""
     @State private var editingName = false
     @FocusState private var nameFocused: Bool
-    @State private var title = ""
     @State private var editingStatus = false
-    @FocusState private var titleFocused: Bool
 
     private var chat: ChatStore { store.chat }
     private var userId: String? { chat.userId }
@@ -221,10 +219,6 @@ struct ProfileCard: View {
         .task { if inOrganisation { await chat.loadMyPresence() } }
         .onAppear {
             name = store.user.displayName ?? ""
-            title = chat.jobTitle(of: userId) ?? ""
-        }
-        .onChange(of: chat.jobTitle(of: userId)) { _, next in
-            if !titleFocused { title = next ?? "" }
         }
         .sheet(isPresented: $editingStatus) {
             CustomStatusSheet().environment(store)
@@ -274,7 +268,6 @@ struct ProfileCard: View {
     @ViewBuilder private func field(_ field: ProfileField) -> some View {
         switch field {
         case .customStatus: statusField
-        case .jobTitle: titleField
         }
     }
 
@@ -306,39 +299,6 @@ struct ProfileCard: View {
         .accessibilityLabel(String(localized: "Statut personnalisé"))
         .accessibilityValue(status?.line ?? "")
         .accessibilityIdentifier("profileCustomStatus")
-    }
-
-    /// The job title, saved when the keyboard goes (at most 60 characters).
-    private var titleField: some View {
-        TextField("", text: $title, prompt: Text("Fonction").foregroundStyle(Color.ink3))
-            .plimailFont(15)
-            .foregroundStyle(Color.ink)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 48)
-            .background(Color.surface2, in: RoundedRectangle(cornerRadius: 12))
-            .submitLabel(.done)
-            .focused($titleFocused)
-            .onChange(of: title) { _, next in
-                if next.count > ChatProfile.jobTitleLimit { title = String(next.prefix(ChatProfile.jobTitleLimit)) }
-            }
-            .onSubmit { Task { await saveTitle() } }
-            .onChange(of: titleFocused) { _, focused in
-                if !focused { Task { await saveTitle() } }
-            }
-            .accessibilityLabel(String(localized: "Fonction"))
-            .accessibilityIdentifier("profileJobTitle")
-    }
-
-    private func saveTitle() async {
-        let trimmed = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        guard trimmed != (chat.jobTitle(of: userId) ?? "") else { return }
-        do {
-            try await chat.updateProfile(jobTitle: .some(trimmed.isEmpty ? nil : trimmed))
-            title = chat.jobTitle(of: userId) ?? ""
-            failure = nil
-        } catch {
-            failure = model.failure(error)
-        }
     }
 
     private func saveName() async {
@@ -589,7 +549,7 @@ struct CustomStatusSheet: View {
         defer { saving = false }
         do {
             let status = ChatCustomStatus(text: cleaned, emoji: emoji.isEmpty ? nil : emoji, expiresAt: chosenExpiry.end())
-            try await chat.updateProfile(customStatus: .some(status))
+            try await chat.updateProfile(customStatus: status)
             dismiss()
         } catch {
             failure = model.failure(error)
@@ -600,7 +560,7 @@ struct CustomStatusSheet: View {
         saving = true
         defer { saving = false }
         do {
-            try await chat.updateProfile(customStatus: .some(nil))
+            try await chat.updateProfile(customStatus: nil)
             dismiss()
         } catch {
             failure = model.failure(error)

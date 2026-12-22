@@ -179,11 +179,6 @@ final class ChatStore {
         }
     }
 
-    func jobTitle(of userId: String?) -> String? {
-        guard let title = person(userId)?.jobTitle, !title.isEmpty else { return nil }
-        return title
-    }
-
     func loadMyPresence() async {
         guard let client, !isSample else { return }
         if let settings = try? await client.chatPresenceSettings() { myPresence = settings }
@@ -209,17 +204,14 @@ final class ChatStore {
         update(member: id) { $0.photoUrl = nil }
     }
 
-    /// Sets the user's own custom status and/or job title (`.some(nil)` clears one, `nil` leaves it).
-    func updateProfile(customStatus: ChatCustomStatus?? = nil, jobTitle: String?? = nil) async throws {
+    /// Sets the user's own custom status (nil clears it).
+    func updateProfile(customStatus: ChatCustomStatus?) async throws {
         if isSample, let id = userId {
-            update(member: id) {
-                if let customStatus { $0.customStatus = customStatus }
-                if let jobTitle { $0.jobTitle = jobTitle }
-            }
+            update(member: id) { $0.customStatus = customStatus }
             return
         }
         guard let client else { return }
-        apply(try await client.chatUpdateProfile(customStatus: customStatus, jobTitle: jobTitle))
+        apply(try await client.chatUpdateProfile(customStatus: customStatus))
     }
 
     /// What the server says of the user's profile, in the member list (and so in the headers and rows).

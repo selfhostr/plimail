@@ -499,8 +499,8 @@ struct ChatGroupSheet: View {
                             ChatPerson(initial: person.initial, userId: person.id, fallbackOnline: person.online)
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(person.name).plimailFont(16).foregroundStyle(Color.ink).lineLimit(1)
-                                if let title = chat.jobTitle(of: person.id) ?? (person.name != person.username ? person.username : nil) {
-                                    Text(title).plimailFont(13).foregroundStyle(Color.ink2).lineLimit(1)
+                                if person.name != person.username {
+                                    Text(person.username).plimailFont(13).foregroundStyle(Color.ink2).lineLimit(1)
                                 }
                             }
                             Spacer()

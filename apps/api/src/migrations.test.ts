@@ -747,6 +747,8 @@ describe('applying to a database in each state', () => {
       'chat_profile_details',
       'chat_profile_photos',
       'chat_reactions',
+      'chat_room_members',
+      'chat_rooms',
       'chat_voice_notes',
       'chat_webhooks',
       'device_token_history',
@@ -1552,5 +1554,45 @@ describe('0084_chat_posts', () => {
     expect((await q('SELECT count(*)::int AS n FROM chat_post_meta')).rows[0]?.n).toBe(0);
     await q('DELETE FROM chat_conversations WHERE id = $1', [team]);
     expect((await q('SELECT count(*)::int AS n FROM chat_posts_channels')).rows[0]?.n).toBe(0);
+  });
+});
+
+describe('0087_chat_rooms', () => {
+  let t: TestDb;
+  afterEach(() => t?.close());
+
+  it('keeps rooms per org with unique names, and a membership goes with the room or the org membership', async () => {
+    t = await createTestDb();
+    const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
+    const [a, b] = [
+      (await q("INSERT INTO chat_orgs (name) VALUES ('A') RETURNING id")).rows[0]?.id,
+      (await q("INSERT INTO chat_orgs (name) VALUES ('B') RETURNING id")).rows[0]?.id,
+    ];
+    const user = (await q("INSERT INTO users (username, password_hash) VALUES ('u', 'x') RETURNING id"))
+      .rows[0]?.id;
+    await q('INSERT INTO chat_org_members (org_id, user_id) VALUES ($1, $2)', [a, user]);
+    const room = (name: string, org: unknown = a, access = 'org', max: number | null = null) =>
+      q(
+        'INSERT INTO chat_rooms (org_id, name, access, max_participants) VALUES ($1, $2, $3, $4) RETURNING id',
+        [org, name, access, max],
+      );
+    const id = (await room('Lobby')).rows[0]?.id;
+    await expect(room('lobby')).rejects.toThrow();
+    await room('Lobby', b);
+    await expect(room('x', a, 'secret')).rejects.toThrow();
+    await expect(room('y', a, 'org', 1)).rejects.toThrow();
+    await expect(room('z', a, 'org', 51)).rejects.toThrow();
+    await room('w', a, 'org', 50);
+    const member = (org: unknown) =>
+      q('INSERT INTO chat_room_members (org_id, room_id, user_id) VALUES ($1, $2, $3)', [org, id, user]);
+    await expect(member(b)).rejects.toThrow();
+    await member(a);
+    await applyMigrations(t.db);
+    await q('DELETE FROM chat_org_members WHERE user_id = $1', [user]);
+    expect((await q('SELECT count(*)::int AS n FROM chat_room_members')).rows[0]?.n).toBe(0);
+    await q('INSERT INTO chat_org_members (org_id, user_id) VALUES ($1, $2)', [a, user]);
+    await member(a);
+    await q('DELETE FROM chat_rooms WHERE id = $1', [id]);
+    expect((await q('SELECT count(*)::int AS n FROM chat_room_members')).rows[0]?.n).toBe(0);
   });
 });

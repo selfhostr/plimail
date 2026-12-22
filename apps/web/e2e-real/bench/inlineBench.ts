@@ -36,6 +36,9 @@ const uri = (b: Buffer) => `data:image/png;base64,${b.toString('base64')}`;
 
 const N = Number(process.env.BENCH_MAILS ?? 50);
 const label = process.argv[2] ?? 'run';
+// The lab mailbox is shared and keeps earlier runs' mail: this run's subjects carry a tag, and are the newest.
+const tag = Math.random().toString(36).slice(2, 6);
+const subjectOf = (i: number) => `Bench ${tag} ${String(i).padStart(2, '0')}`;
 
 function rendererKb(): number {
   const out = execSync('ps -eo rss=,args=', { encoding: 'utf8' });
@@ -53,8 +56,8 @@ try {
   const logo = uri(png(300, 150));
   const mails = Array.from({ length: N }, (_, i) =>
     mailbox.mail({
-      subject: `Bench ${String(i).padStart(2, '0')}`,
-      date: new Date(Date.now() - i * 60_000),
+      subject: subjectOf(i),
+      date: new Date(Date.now() + 3_600_000 - i * 60_000),
       html: `<p>Mail ${i}</p><img src="${logo}"><p>texte</p><img src="${uri(png(320 + i, 200))}">`,
     }),
   );
@@ -84,8 +87,11 @@ try {
   const body: number[] = [];
   const images: number[] = [];
   for (let i = 0; i < N; i++) {
-    const subject = `Bench ${String(i).padStart(2, '0')}`;
+    const subject = subjectOf(i);
     const link = list.locator('[data-row]').filter({ hasText: subject }).getByRole('link');
+    await link.waitFor({ timeout: 15_000 }).catch(async (e) => {
+      throw new Error(`${e.message}\nrows: ${(await list.innerText()).slice(0, 600)}`);
+    });
     await link.scrollIntoViewIfNeeded();
     const t0 = Date.now();
     await link.click();

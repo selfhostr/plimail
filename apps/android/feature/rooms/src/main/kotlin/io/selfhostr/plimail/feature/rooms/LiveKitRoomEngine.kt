@@ -63,11 +63,8 @@ internal class LiveKitRoomEngine(
             throw e
         }
         publish()
-        if (micAllowed) {
-            if (!setMic(true)) bus.tryEmit(EngineEvent.Notice(CallNotice.MicFailed))
-        } else {
-            bus.tryEmit(EngineEvent.Notice(CallNotice.MicDenied))
-        }
+        // The microphone is not opened here: the manager does it once connected, with what the user asked meanwhile.
+        if (!micAllowed) bus.tryEmit(EngineEvent.Notice(CallNotice.MicDenied))
     }
 
     private fun watchAudio(r: Room) {
@@ -157,6 +154,7 @@ internal class LiveKitRoomEngine(
             name = p.name?.takeIf { it.isNotBlank() } ?: identity,
             local = local,
             muted = mic == null || mic.muted,
+            hasMic = mic != null,
             speaking = p.isSpeaking,
             sharing = p.getTrackPublication(Track.Source.SCREEN_SHARE) != null,
             volume = volumes[identity] ?: 1f,
@@ -189,8 +187,13 @@ internal class LiveKitRoomEngine(
     override suspend fun setMic(on: Boolean): Boolean {
         val r = room ?: return false
         return try {
-            r.localParticipant.setMicrophoneEnabled(on)
+            val done = r.localParticipant.setMicrophoneEnabled(on)
             publish()
+            // Closing a microphone that is not published reports false: only opening can fail.
+            if (on && !done) {
+                bus.tryEmit(EngineEvent.Notice(CallNotice.MicFailed))
+                return false
+            }
             true
         } catch (e: CancellationException) {
             throw e
@@ -235,7 +238,7 @@ internal class LiveKitRoomEngine(
     override suspend fun startShare(grant: Intent): Boolean {
         val r = room ?: return false
         return try {
-            r.localParticipant.setScreenShareEnabled(
+            val done = r.localParticipant.setScreenShareEnabled(
                 true,
                 ScreenCaptureParams(
                     mediaProjectionPermissionResultData = grant,
@@ -245,6 +248,10 @@ internal class LiveKitRoomEngine(
                 ),
             )
             publish()
+            if (!done) {
+                bus.tryEmit(EngineEvent.Notice(CallNotice.ShareFailed))
+                return false
+            }
             true
         } catch (e: CancellationException) {
             throw e

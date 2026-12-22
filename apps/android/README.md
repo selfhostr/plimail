@@ -123,3 +123,29 @@ carries them when the repository variables `PLIMAIL_FCM_PROJECT_ID`, `PLIMAIL_FC
 Push stays off until the user turns on "Sur ce téléphone" (which asks for the notification permission on
 Android 13 and later); sign-out unregisters the phone from the instance and the relay and forgets the keys.
 
+
+## Voice rooms (LiveKit) and their licences
+
+`feature/rooms` carries the media of the voice rooms with the LiveKit Android SDK, behind the `RoomEngine`
+interface (only `LiveKitRoomEngine` touches it; tests use a fake). The app has no licence screen; what it ships
+for the rooms, checked in the POMs on Maven Central (and JitPack for the one fork):
+
+| Artifact | Version | Licence |
+|---|---|---|
+| io.livekit:livekit-android | 2.32.0 | Apache-2.0 |
+| io.livekit:livekit-ffi-android | 0.13.2 | Apache-2.0 |
+| io.github.webrtc-sdk:android-prefixed | 150.7871.10 | BSD-3-Clause |
+| com.github.davidliu:audioswitch (fork of Twilio's AudioSwitch) | commit 039a35ae (JitPack) | Apache-2.0 |
+| javax.sip:android-jain-sip-ri (and its parent jain-sip) | 1.3.0-91 | public domain (NIST) |
+| com.google.protobuf:protobuf-javalite | 3.25.9 | BSD-3-Clause |
+| com.auth0.android:jwtdecode | 2.0.2 | MIT |
+| com.vdurmont:semver4j | 3.1.0 | MIT |
+| net.java.dev.jna:jna | 5.19.1 | LGPL-2.1-or-later or Apache-2.0: we take Apache-2.0 |
+
+The AudioSwitch fork is the only artifact outside Maven Central; `settings.gradle.kts` lets JitPack serve that
+group only. The original `com.twilio:audioswitch` (Central) cannot replace it: LiveKit calls members only the fork
+has (`CommDeviceAudioSwitch`, `focusMode`, `audioAttributeUsageType`). Without it the app would need its own
+audio routing and `AudioSwitchHandler` replaced.
+
+The release APK keeps the `arm64-v8a` and `armeabi-v7a` native libraries (WebRTC is about 12 MB per CPU); debug
+adds `x86_64` for emulators.

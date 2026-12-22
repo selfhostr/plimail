@@ -10,6 +10,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.AndroidEntryPoint
@@ -20,6 +21,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -33,9 +35,15 @@ internal class ServiceCallHost @Inject constructor(@ApplicationContext private v
     }
 
     override fun stop() {
-        context.stopService(Intent(context, CallService::class.java))
+        // A service that was started for the foreground and has not entered it yet must not be stopped from outside
+        // (it then fails to call startForeground in time and the app crashes): its onStartCommand sees the call is
+        // over, enters the foreground and stops itself.
+        if (CallService.inForeground) context.stopService(Intent(context, CallService::class.java))
     }
 }
+
+/** Whether the app lets the call go on without its notification when the task is swiped away. */
+internal fun leaveWhenTaskRemoved(notificationsAllowed: Boolean): Boolean = !notificationsAllowed
 
 /**
  * The foreground service that keeps a call alive when its screen is left or the app goes to the background: type
@@ -53,6 +61,12 @@ internal class CallService : Service() {
     private var proximity: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    internal companion object {
+        /** The service is in the foreground (the app may stop it from outside), set and read on the main thread. */
+        @Volatile
+        var inForeground = false
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -73,15 +87,30 @@ internal class CallService : Service() {
     }
 
     private suspend fun follow() {
-        manager.state.collect { state ->
-            if (!state.active) {
-                // A new call may already have started (leave A, join B): its service must not be stopped from under it.
-                if (!manager.state.value.active) stop()
-            } else {
-                getSystemService(android.app.NotificationManager::class.java).notify(CallNotifications.CALL_ID, CallNotifications.call(this, state))
-                proximity(state.route?.kind == RouteKind.Earpiece && !state.sharing && state.phase == CallPhase.Connected)
+        scope.launch {
+            manager.state.collect { state ->
+                if (!state.active) {
+                    // A new call may already have started (leave A, join B): its service must not be stopped from under it.
+                    if (!manager.state.value.active) stop()
+                } else {
+                    proximity(state.route?.kind == RouteKind.Earpiece && !state.sharing && state.phase == CallPhase.Connected)
+                }
             }
         }
+        // The notification only changes with what it shows, not with every snapshot of speakers.
+        manager.state.filter { it.active }
+            .map { notificationKey(it) to it }
+            .distinctUntilChanged { a, b -> a.first == b.first }
+            .collect { (_, state) ->
+                getSystemService(android.app.NotificationManager::class.java).notify(CallNotifications.CALL_ID, CallNotifications.call(this, state))
+            }
+    }
+
+    // The app was swiped away: with notifications refused the call has no visible sign, so it ends; with them allowed
+    // the ongoing notification stays and so does the call.
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (leaveWhenTaskRemoved(NotificationManagerCompat.from(this).areNotificationsEnabled())) manager.leave()
+        super.onTaskRemoved(rootIntent)
     }
 
     @SuppressLint("InlinedApi")
@@ -95,10 +124,12 @@ internal class CallService : Service() {
         }
         try {
             ServiceCompat.startForeground(this, CallNotifications.CALL_ID, notification, type)
+            inForeground = true
         } catch (e: SecurityException) {
             // The microphone type is refused when the app is not in the foreground: keep the call as playback.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mic) {
                 ServiceCompat.startForeground(this, CallNotifications.CALL_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                inForeground = true
             } else {
                 throw e
             }
@@ -128,6 +159,7 @@ internal class CallService : Service() {
     }
 
     override fun onDestroy() {
+        inForeground = false
         releaseProximity()
         scope.cancel()
         super.onDestroy()

@@ -76,7 +76,7 @@
     <string name="rooms_problem_gone">Ce salon n’existe plus.</string>
     <string name="rooms_problem_unreachable">Le serveur audio ne répond pas. Réessayez dans un instant.</string>
     <string name="rooms_problem_unavailable">Les salons vocaux ne sont pas disponibles.</string>
-    <string name="rooms_problem_removed">Un responsable vous a retiré du salon.</string>
+    <string name="rooms_problem_removed">Vous n’êtes plus dans ce salon.</string>
     <string name="rooms_problem_deleted">Le salon a été supprimé.</string>
     <string name="rooms_problem_other_device">Vous êtes entré dans un salon depuis un autre appareil.</string>
     <string name="rooms_problem_lost">La connexion a été perdue.</string>

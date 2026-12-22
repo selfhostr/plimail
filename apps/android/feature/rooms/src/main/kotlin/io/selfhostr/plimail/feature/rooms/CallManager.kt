@@ -6,6 +6,7 @@ import io.selfhostr.plimail.core.auth.SessionRepository
 import io.selfhostr.plimail.core.network.NetworkMonitor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -96,6 +97,12 @@ internal class CallManager(
     /** Microphone changes asked of the engine and not done yet: a snapshot taken meanwhile says nothing about the microphone. */
     private var micBusy = 0
 
+    /** After a full reconnect the engine republishes the microphone by itself: wait for it, then fix what differs. */
+    private var reopenOnPublish = false
+
+    /** The identity the server gave this device in the room: the same person in another room means another device. */
+    private var myIdentity: String? = null
+
     init {
         // A sign-out (or a token the server killed, which signs the device out) ends the call. A session that is only
         // unreadable for now (the Keystore busy) does not.
@@ -127,9 +134,11 @@ internal class CallManager(
                 return@launch
             }
             if (mine != attempt) return@launch
+            myIdentity = grant.identity
             val eng = engines.create()
             engine = eng
-            listen = scope.launch { eng.events.collect(::onEvent) }
+            // Subscribed before connecting: what the engine says while it connects is not replayed.
+            listen = scope.launch(start = CoroutineStart.UNDISPATCHED) { eng.events.collect(::onEvent) }
             try {
                 eng.connect(grant.url, grant.token, micAllowed)
             } catch (e: CancellationException) {
@@ -178,6 +187,7 @@ internal class CallManager(
         engine = null
         micBeforeDeafen = false
         micBeforeFocus = false
+        reopenOnPublish = false
     }
 
     /** Leaves the room (or closes the error of a failed join): back to idle. */
@@ -189,25 +199,12 @@ internal class CallManager(
 
     private fun onEvent(e: EngineEvent) {
         when (e) {
-            is EngineEvent.Snapshot -> _state.update { s ->
-                val me = e.snapshot.people.firstOrNull { it.local }
-                // The engine closing the microphone (a manager's mute) shows as muted. The engine opening it while the
-                // user wants it closed (a republish after a reconnect, a phone call, deafened) is undone, never shown.
-                val engineOpen = me != null && !me.muted
-                if (micBusy == 0 && engineOpen && (s.micMuted || !s.micAllowed)) applyMic(false)
-                s.copy(
-                    people = e.snapshot.people,
-                    shares = e.snapshot.shares,
-                    sharing = me?.sharing ?: false,
-                    micMuted = if (micBusy == 0 && me != null && me.muted) true else s.micMuted,
-                )
-            }
+            is EngineEvent.Snapshot -> onSnapshot(e.snapshot)
             is EngineEvent.State -> {
                 val back = e.connected && !engineUp
                 engineUp = e.connected
                 recomputePhase()
-                // A full reconnect republishes the microphone as the engine had it: put back what the user wants.
-                if (back) reconcileMedia()
+                if (back) afterReconnect()
             }
             is EngineEvent.Closed -> {
                 val mine = attempt
@@ -233,20 +230,52 @@ internal class CallManager(
         micBusy++
         scope.launch {
             try {
-                if (!eng.setMic(open) && open) _state.update { it.copy(micMuted = true) }
+                // A late failure of the room left must not mute the room joined since.
+                if (!eng.setMic(open) && open && eng === engine) _state.update { it.copy(micMuted = true) }
             } finally {
                 micBusy--
             }
         }
     }
 
-    /** Gives the engine the microphone and the sound the user wants, whatever it did by itself. */
+    /** Gives the engine the microphone and the sound the user wants, once connected. */
     private fun reconcileMedia() {
         val s = _state.value
         val eng = engine ?: return
         eng.setDeafened(s.deafened)
-        val wanted = s.micAllowed && !s.micMuted && !s.deafened
-        applyMic(wanted)
+        applyMic(wantsOpen(s))
+    }
+
+    private fun wantsOpen(s: CallState) = s.micAllowed && !s.micMuted && !s.deafened
+
+    /**
+     * A full reconnect republishes the microphone on its own, a moment later. Closing is safe at once; opening is
+     * not (it races the republish): it waits for a snapshot that shows the publication.
+     */
+    private fun afterReconnect() {
+        val s = _state.value
+        engine?.setDeafened(s.deafened)
+        if (wantsOpen(s)) reopenOnPublish = true else applyMic(false)
+    }
+
+    private fun onSnapshot(snapshot: RoomSnapshot) {
+        val s = _state.value
+        val me = snapshot.people.firstOrNull { it.local }
+        var muted = s.micMuted
+        // "No publication yet" says nothing about the microphone (just joined, just reconnected): only a real
+        // publication is read. The engine closing it (a manager's mute) shows as muted; the engine having it open while
+        // the user wants it closed (a republish, a phone call, deafened) is undone, never shown.
+        if (me != null && me.hasMic) {
+            if (me.muted) {
+                if (reopenOnPublish && wantsOpen(s)) applyMic(true) else if (micBusy == 0) muted = true
+            } else if (micBusy == 0 && (s.micMuted || !s.micAllowed)) {
+                applyMic(false)
+            }
+            reopenOnPublish = false
+        }
+        _state.update {
+            it.copy(people = snapshot.people, shares = snapshot.shares, sharing = me?.sharing ?: false, micMuted = if (muted) true else it.micMuted)
+        }
     }
 
     /**
@@ -263,7 +292,11 @@ internal class CallManager(
             return
         }
         val room = rooms.firstOrNull { it.id == id }
+        val me = myIdentity
+        // A move to another device removes this one: the same identity shows up in another room.
+        val movedOn = me != null && rooms.any { it.id != id && it.participants.any { p -> p.identity == me } }
         val why = when {
+            movedOn -> CallProblem.OtherDevice
             room == null -> CallProblem.Deleted
             !room.canJoin -> CallProblem.Forbidden
             else -> CallProblem.Removed

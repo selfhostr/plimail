@@ -28,4 +28,11 @@ class RoomsEventsTest {
             assertFalse(isRoomsEvent(frame), frame)
         }
     }
+
+    @Test
+    fun `the connected frame is the one that tells the server accepted the session`() {
+        assertTrue(isConnectedFrame("""{"type":"connected"}"""))
+        assertFalse(isConnectedFrame("""{"type":"chat","kind":"rooms"}"""))
+        assertFalse(isConnectedFrame("not json"))
+    }
 }

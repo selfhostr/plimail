@@ -89,7 +89,12 @@ class CallServiceTest {
         host.start()
         val started = shadowOf(context as android.app.Application).nextStartedService
         assertEquals(CallService::class.java.name, started.component!!.className)
+        // Not in the foreground yet: stopping from outside would make its startForeground come too late.
         host.stop()
+        assertNull(shadowOf(context).nextStoppedService)
+        CallService.inForeground = true
+        host.stop()
+        CallService.inForeground = false
         val stopped = shadowOf(context).nextStoppedService
         assertEquals(CallService::class.java.name, stopped.component!!.className)
         assertNull(shadowOf(context).nextStartedService)

@@ -3,6 +3,7 @@ package io.selfhostr.plimail.feature.rooms
 import android.content.Context
 import android.content.Intent
 import android.view.View
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -25,14 +26,47 @@ internal class FakeRoomEngine : RoomEngine {
     var route: RouteKind? = null
     var sharing = false
 
+    /** The local microphone has a publication, as in LiveKit: none at first, one once it was opened. */
+    var published = false
+    private var others: List<RoomPerson> = emptyList()
+    private var shares: List<RoomShare> = emptyList()
+
+    /** Held while a microphone change is "in flight" (a slow setMicrophoneEnabled). */
+    var micGate: CompletableDeferred<Unit>? = null
+
     fun emit(event: EngineEvent) {
+        if (event is EngineEvent.Snapshot) {
+            others = event.snapshot.people.filter { !it.local }
+            shares = event.snapshot.shares
+        }
         bus.tryEmit(event)
+    }
+
+    /** What the engine publishes of the local person, as the real one does after each change. */
+    fun snapshotLocal(muted: Boolean = !micOn, hasMic: Boolean = published) {
+        bus.tryEmit(EngineEvent.Snapshot(RoomSnapshot(listOf(RoomPerson(identity = "u1", name = "Moi", local = true, muted = muted, speaking = false, sharing = false, hasMic = hasMic)) + others, shares)))
+    }
+
+    /** A full reconnect: the engine drops the publication, then republishes it a moment later (muted = how it comes back). */
+    fun fullReconnect() {
+        emit(EngineEvent.State(false))
+        emit(EngineEvent.State(true))
+        published = false
+        micOn = false
+        snapshotLocal(muted = true, hasMic = false)
+    }
+
+    fun republish(muted: Boolean) {
+        published = true
+        micOn = !muted
+        snapshotLocal(muted = muted, hasMic = true)
     }
 
     override suspend fun connect(url: String, token: String, micAllowed: Boolean) {
         calls += "connect:$url:$token:$micAllowed"
         connectError?.let { throw it }
-        if (micAllowed && micOpens) micOn = true
+        // As in the real engine: connected, no microphone track yet.
+        snapshotLocal(muted = true, hasMic = false)
     }
 
     override fun disconnect() {
@@ -41,8 +75,11 @@ internal class FakeRoomEngine : RoomEngine {
 
     override suspend fun setMic(on: Boolean): Boolean {
         calls += "mic:$on"
+        micGate?.await()
         if (on && !micOpens) return false
         micOn = on
+        if (on) published = true
+        snapshotLocal()
         return true
     }
 
@@ -144,4 +181,4 @@ internal class FakeRoomsApi : RoomsApi {
 internal val noTicks = RoomTicks { emptyFlow() }
 
 internal fun person(id: String, name: String = id, local: Boolean = false, muted: Boolean = false, speaking: Boolean = false, sharing: Boolean = false) =
-    RoomPerson(id, name, local, muted, speaking, sharing)
+    RoomPerson(identity = id, name = name, local = local, muted = muted, speaking = speaking, sharing = sharing)

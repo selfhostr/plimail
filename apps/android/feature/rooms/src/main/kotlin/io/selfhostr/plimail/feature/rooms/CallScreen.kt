@@ -42,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,6 +103,21 @@ internal fun missingCallPermissions(context: Context): Array<String> = buildList
 
 private fun Context.has(permission: String) = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
+/** What the call screen does when it shows up or the call changes. */
+internal enum class Entry { Join, Leave, Stay }
+
+/**
+ * Only the user's tap joins a room: the screen joins once ([entered] is saved with the screen, so a rotation, an unlock,
+ * the way back from the viewer or from the settings, or a restart of the process does not join again). A screen that
+ * had entered and finds no call any more (left from the notification, removed, restored with nothing) goes back instead
+ * of joining. [asking]: the system's permission dialog of the join is open, the call is not started yet.
+ */
+internal fun entry(entered: Boolean, asking: Boolean, state: CallState): Entry = when {
+    !entered -> Entry.Join
+    state.phase == CallPhase.Idle && !asking -> Entry.Leave
+    else -> Entry.Stay
+}
+
 /**
  * The call screen of [roomId]. Entering it joins the room (asking for the microphone, the notifications and Bluetooth
  * first, a refusal of any being fine: listening only, no notification, no headset) unless the user is already in it; leaving
@@ -119,7 +135,18 @@ internal fun CallRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
+    var entered by rememberSaveable { mutableStateOf(false) }
+    var asking by rememberSaveable { mutableStateOf(false) }
+    var closed by remember { mutableStateOf(false) }
+    fun close() {
+        if (!closed) {
+            closed = true
+            onBack()
+        }
+    }
+
     fun enter() {
+        asking = false
         viewModel.join(roomId, roomName, context.has(Manifest.permission.RECORD_AUDIO))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !context.has(Manifest.permission.POST_NOTIFICATIONS)) viewModel.notificationsOff()
     }
@@ -135,11 +162,22 @@ internal fun CallRoute(
 
     fun joinWithPermissions() {
         val missing = missingCallPermissions(context)
-        if (missing.isEmpty()) enter() else askJoin.launch(missing)
+        if (missing.isEmpty()) {
+            enter()
+        } else {
+            asking = true
+            askJoin.launch(missing)
+        }
     }
-    LaunchedEffect(roomId) {
-        val s = viewModel.state.value
-        if (!(s.roomId == roomId && s.active)) joinWithPermissions()
+    LaunchedEffect(entered, asking, state.phase) {
+        when (entry(entered, asking, state)) {
+            Entry.Join -> {
+                entered = true
+                if (!(state.roomId == roomId && state.active)) joinWithPermissions()
+            }
+            Entry.Leave -> close()
+            Entry.Stay -> Unit
+        }
     }
 
     CallScreen(
@@ -149,7 +187,7 @@ internal fun CallRoute(
             override fun back() = onBack()
             override fun leave() {
                 viewModel.leave()
-                onBack()
+                close()
             }
             override fun toggleMic() {
                 if (!state.micAllowed) askMic.launch(Manifest.permission.RECORD_AUDIO) else viewModel.toggleMic()

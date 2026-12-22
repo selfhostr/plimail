@@ -3,7 +3,9 @@ package io.selfhostr.plimail.feature.rooms
 import android.content.Intent
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.StoredSession
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -615,6 +617,108 @@ class CallManagerTest {
         val r = joined()
         r.api.rooms = ok(RoomsResponse(emptyList()))
         r.engine.emit(EngineEvent.Closed(CallProblem.OtherDevice))
+        runCurrent()
+        assertEquals(CallProblem.OtherDevice, r.manager.state.value.problem)
+    }
+
+    // The review's blockers: "no track yet" is not "muted".
+
+    @Test
+    fun `a join never shows the microphone muted, though the engine has no track yet at connect`() = runTest(StandardTestDispatcher()) {
+        val r = rig()
+        val seen = mutableListOf<Boolean>()
+        backgroundScope.launch { r.manager.state.collect { seen += it.micMuted } }
+        r.manager.join("r1", "Atelier", micAllowed = true)
+        runCurrent()
+        assertTrue(r.engine.micOn)
+        assertFalse(r.manager.state.value.micMuted)
+        assertTrue(seen.none { it }, "muted at some point: $seen")
+        assertEquals(1, r.engine.calls.count { it == "mic:true" })
+    }
+
+    @Test
+    fun `a full reconnect never shows muted, never opens the microphone at once, and reopens it once published`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        val seen = mutableListOf<Boolean>()
+        backgroundScope.launch { r.manager.state.collect { seen += it.micMuted } }
+        runCurrent()
+        r.engine.fullReconnect()
+        runCurrent()
+        assertFalse(r.manager.state.value.micMuted)
+        // Racing the engine's own republish is what must not happen.
+        assertEquals(1, r.engine.calls.count { it == "mic:true" })
+        // The publication comes back closed: now, and only now, the manager opens it.
+        r.engine.republish(muted = true)
+        runCurrent()
+        assertEquals(2, r.engine.calls.count { it == "mic:true" })
+        assertTrue(r.engine.micOn)
+        assertTrue(seen.none { it }, "muted at some point: $seen")
+    }
+
+    @Test
+    fun `a full reconnect that republishes the microphone open needs nothing from the manager`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.engine.fullReconnect()
+        r.engine.republish(muted = false)
+        runCurrent()
+        assertEquals(1, r.engine.calls.count { it == "mic:true" })
+        assertTrue(r.engine.micOn)
+        assertFalse(r.manager.state.value.micMuted)
+    }
+
+    @Test
+    fun `a full reconnect of a call the user muted closes what comes back, and shows muted`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.manager.toggleMic()
+        runCurrent()
+        r.engine.fullReconnect()
+        r.engine.republish(muted = false) // the engine republishes it open on its own
+        runCurrent()
+        assertFalse(r.engine.micOn)
+        assertTrue(r.manager.state.value.micMuted)
+    }
+
+    @Test
+    fun `muting while the join is pending never opens the microphone at all`() = runTest(StandardTestDispatcher()) {
+        val r = rig()
+        r.manager.join("r1", "Atelier", micAllowed = true)
+        r.manager.toggleMic()
+        runCurrent()
+        assertTrue("mic:true" !in r.engine.calls)
+        assertTrue(r.manager.state.value.micMuted)
+    }
+
+    @Test
+    fun `a late failure of the room left does not mute the room joined since`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        val a = r.engine
+        a.micGate = CompletableDeferred()
+        a.micOpens = false
+        r.manager.toggleMic() // closes
+        runCurrent()
+        r.manager.toggleMic() // opens: held in flight, will fail
+        runCurrent()
+        r.manager.join("r2", "Détente", micAllowed = true)
+        runCurrent()
+        assertFalse(r.manager.state.value.micMuted)
+        a.micGate!!.complete(Unit)
+        runCurrent()
+        assertFalse(r.manager.state.value.micMuted)
+        assertEquals("r2", r.manager.state.value.roomId)
+    }
+
+    @Test
+    fun `a removal while the same person is in another room is another device`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.api.rooms = ok(
+            RoomsResponse(
+                listOf(
+                    ChatRoom("r1", "Atelier", canJoin = true, canManage = false),
+                    ChatRoom("r2", "Détente", canJoin = true, canManage = false, participants = listOf(ChatRoomParticipant("u1", name = "Ada"))),
+                ),
+            ),
+        )
+        r.engine.emit(EngineEvent.Closed(CallProblem.Removed))
         runCurrent()
         assertEquals(CallProblem.OtherDevice, r.manager.state.value.problem)
     }

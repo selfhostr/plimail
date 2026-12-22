@@ -31,7 +31,13 @@ android {
         buildConfig = true
     }
     buildTypes {
+        // WebRTC and LiveKit ship a native library per CPU: keep the phones' (64 and 32 bit ARM) in release, and the
+        // emulators' x86_64 in debug only. A bundle for the store splits per device on top of this.
+        debug {
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        }
         release {
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (keystore != null) signingConfig = signingConfigs.getByName("release")

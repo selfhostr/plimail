@@ -24,14 +24,20 @@ import javax.inject.Singleton
  * Any other frame is not: a kind this app does not know, another event, a pong, something that is not JSON.
  */
 internal fun isRoomsEvent(text: String): Boolean {
-    val obj = try {
-        Json.parseToJsonElement(text) as? JsonObject
-    } catch (_: Exception) {
-        null
-    } ?: return false
-    fun JsonObject.str(key: String) = this[key]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }
+    val obj = frame(text) ?: return false
     return obj.str("type") == "chat" && obj.str("kind") == "rooms"
 }
+
+/** The first frame of a session the server accepted (specs/ws.md: `{"type":"connected"}`). */
+internal fun isConnectedFrame(text: String): Boolean = frame(text)?.str("type") == "connected"
+
+private fun frame(text: String): JsonObject? = try {
+    Json.parseToJsonElement(text) as? JsonObject
+} catch (_: Exception) {
+    null
+}
+
+private fun JsonObject.str(key: String) = this[key]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }
 
 /** A tick each time the rooms changed on the server. */
 internal fun interface RoomTicks {
@@ -57,11 +63,11 @@ internal class RoomsEvents @Inject constructor(client: OkHttpClient) : RoomTicks
                     request,
                     object : WebSocketListener() {
                         override fun onOpen(webSocket: WebSocket, response: Response) {
-                            trySend(true)
+                            trySend(Frame.Open)
                         }
 
                         override fun onMessage(webSocket: WebSocket, text: String) {
-                            if (isRoomsEvent(text)) trySend(true)
+                            if (isConnectedFrame(text)) trySend(Frame.Accepted) else if (isRoomsEvent(text)) trySend(Frame.Rooms)
                         }
 
                         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -79,18 +85,17 @@ internal class RoomsEvents @Inject constructor(client: OkHttpClient) : RoomTicks
                 )
                 awaitClose { socket.cancel() }
             }
-            var first = true
             opened.collect {
-                if (first) {
-                    first = false
-                    pause = FIRST_PAUSE_MS
-                }
-                send(Unit)
+                // An upgrade the server then drops (a bad token) is not a good connection: the pause only goes back
+                // to the short one after the server has said `connected`.
+                if (it == Frame.Accepted) pause = FIRST_PAUSE_MS else send(Unit)
             }
             delay(pause)
             pause = (pause * 2).coerceAtMost(MAX_PAUSE_MS)
         }
     }
+
+    private enum class Frame { Open, Accepted, Rooms }
 
     private companion object {
         const val FIRST_PAUSE_MS = 2_000L

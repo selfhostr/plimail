@@ -13,6 +13,9 @@ import androidx.core.content.ContextCompat
 const val EXTRA_OPEN_CALL = "io.selfhostr.plimail.OPEN_CALL"
 
 /** The two ongoing notifications of a call: the call itself (microphone) and the shared screen (mediaProjection). */
+/** What the ongoing notification shows: it is only posted again when one of these changes, not on every snapshot. */
+internal fun notificationKey(s: CallState): List<Any?> = listOf(s.roomName, s.phase, s.micMuted, s.micAllowed)
+
 internal object CallNotifications {
     const val CHANNEL = "voice_rooms"
     const val CALL_ID = 7410

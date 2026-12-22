@@ -52,6 +52,11 @@ data class RoomPerson(
     val local: Boolean,
     /** No open microphone. */
     val muted: Boolean,
+    /**
+     * The microphone has a publication. False just after joining and just after a full reconnect, while the track is
+     * not there yet: "no track yet" says nothing about whether the person is muted.
+     */
+    val hasMic: Boolean = true,
     val speaking: Boolean,
     val sharing: Boolean,
     /** 0 to 1, what the user chose for this person (1 for themself and by default). */

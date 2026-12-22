@@ -30,10 +30,13 @@ room = "2.8.5"
 glance = "1.1.1"
 # Voice rooms: LiveKit client SDK (Apache-2.0), with WebRTC and AudioSwitch behind it.
 livekit = "2.32.0"
+# The fork of Twilio's AudioSwitch (Apache-2.0) that livekit-android 2.32.0 depends on: JitPack only, pinned by commit.
+audioswitch-fork = "039a35aefab7747c557242fa216c9ea11743b604"
 work = "2.10.1"
 
 [libraries]
 livekit-android = { module = "io.livekit:livekit-android", version.ref = "livekit" }
+audioswitch-fork = { module = "com.github.davidliu:audioswitch", version.ref = "audioswitch-fork" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "core-ktx" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity-compose" }
 androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }

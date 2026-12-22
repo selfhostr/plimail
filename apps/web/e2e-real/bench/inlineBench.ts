@@ -86,7 +86,7 @@ try {
   sizes.clear();
   const body: number[] = [];
   const images: number[] = [];
-  // The list's order is the server's, not the one the mails were written in: go down it with the `j` key,
+  // The list's order is the server's, not the one the mails were written in: go down it with `j` (next) and `o` (open),
   // and count a mail as shown when a body number not yet seen is in the frame.
   const seen = new Set<number>();
   const inFrame = async <T>(fn: () => T): Promise<T | null> => {
@@ -107,7 +107,10 @@ try {
   for (let k = 0; k < N; k++) {
     const t0 = Date.now();
     if (k === 0) await list.locator('[data-row]').first().getByRole('link').click();
-    else await page.keyboard.press('j');
+    else {
+      await page.keyboard.press('j');
+      await page.keyboard.press('o');
+    }
     let n = -1;
     await until(`mail ${k}`, async () => {
       const r = await inFrame(() => `${document.body?.textContent ?? ''}|${document.documentElement.scrollHeight}`);

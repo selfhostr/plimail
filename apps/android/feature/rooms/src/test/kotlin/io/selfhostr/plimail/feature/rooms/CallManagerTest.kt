@@ -377,6 +377,20 @@ class CallManagerTest {
         assertEquals("Atelier (renommé)", r.manager.state.value.roomName)
     }
 
+    @Test
+    fun `sharing the screen goes through the engine and the system's stop ends it`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.manager.startShare(Intent())
+        runCurrent()
+        assertTrue(r.engine.sharing)
+        assertTrue(r.manager.state.value.sharing)
+        r.engine.emit(EngineEvent.ShareEnded)
+        runCurrent()
+        assertFalse(r.manager.state.value.sharing)
+        assertFalse(r.engine.sharing)
+        r.manager.shareDenied()
+        assertEquals(CallNotice.ShareDenied, r.manager.state.value.notice)
+    }
 
     @Test
     fun `the audio outputs are the engine's`() = runTest(StandardTestDispatcher()) {

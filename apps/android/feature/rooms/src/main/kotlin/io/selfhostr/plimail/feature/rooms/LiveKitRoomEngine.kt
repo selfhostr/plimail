@@ -33,6 +33,7 @@ import io.livekit.android.events.DisconnectReason as LkReason
  */
 internal class LiveKitRoomEngine(
     context: Context,
+    private val shareNotification: () -> Notification?,
 ) : RoomEngine {
     private val app = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -231,6 +232,33 @@ internal class LiveKitRoomEngine(
         handler.selectDevice(device)
     }
 
+    override suspend fun startShare(grant: Intent): Boolean {
+        val r = room ?: return false
+        return try {
+            r.localParticipant.setScreenShareEnabled(
+                true,
+                ScreenCaptureParams(
+                    mediaProjectionPermissionResultData = grant,
+                    notificationId = SHARE_NOTIFICATION_ID,
+                    notification = shareNotification(),
+                    onStop = { bus.tryEmit(EngineEvent.ShareEnded) },
+                ),
+            )
+            publish()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            bus.tryEmit(EngineEvent.Notice(CallNotice.ShareFailed))
+            false
+        }
+    }
+
+    override suspend fun stopShare() {
+        val r = room ?: return
+        runCatching { r.localParticipant.setScreenShareEnabled(false) }
+        publish()
+    }
 
     override fun createShareView(context: Context, shareId: String): ShareView {
         val renderer = TextureViewRenderer(context)
@@ -268,5 +296,6 @@ internal class LiveKitRoomEngine(
     }
 
     companion object {
+        const val SHARE_NOTIFICATION_ID = 7411
     }
 }

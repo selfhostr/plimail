@@ -58,6 +58,7 @@ internal class CallService : Service() {
         when (intent?.action) {
             CallNotifications.ACTION_MUTE -> manager.toggleMic()
             CallNotifications.ACTION_LEAVE -> manager.leave()
+            CallNotifications.ACTION_STOP_SHARE -> manager.stopShare()
         }
         val state = manager.state.value
         if (!state.active) {

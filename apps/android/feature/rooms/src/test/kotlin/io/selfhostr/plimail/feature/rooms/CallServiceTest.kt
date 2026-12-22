@@ -67,6 +67,13 @@ class CallServiceTest {
         assertTrue(shadowOf(open).isActivity)
     }
 
+    @Test
+    fun `the shared screen has its own notification with a way to stop it`() {
+        val n = CallNotifications.share(context)
+        assertEquals("Votre écran est partagé", n.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals(listOf("Arrêter le partage"), n.titles())
+        assertEquals(CallNotifications.ACTION_STOP_SHARE, shadowOf(n.actions[0].actionIntent).savedIntent.action)
+    }
 
     @Test
     fun `the channel is quiet`() {
@@ -93,6 +100,7 @@ class CallServiceTest {
         val declared = context.packageManager.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty().toSet()
         for (p in listOf(
             "RECORD_AUDIO", "POST_NOTIFICATIONS", "BLUETOOTH_CONNECT", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MICROPHONE",
+            "FOREGROUND_SERVICE_MEDIA_PROJECTION",
         )) {
             assertTrue("$p is declared", "android.permission.$p" in declared)
         }

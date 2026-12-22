@@ -23,6 +23,7 @@ internal class FakeRoomEngine : RoomEngine {
     var isDeaf = false
     val volumes = mutableMapOf<String, Float>()
     var route: RouteKind? = null
+    var sharing = false
 
     fun emit(event: EngineEvent) {
         bus.tryEmit(event)
@@ -58,6 +59,16 @@ internal class FakeRoomEngine : RoomEngine {
         route = kind
     }
 
+    override suspend fun startShare(grant: Intent): Boolean {
+        sharing = true
+        calls += "share:start"
+        return true
+    }
+
+    override suspend fun stopShare() {
+        sharing = false
+        calls += "share:stop"
+    }
 
     override fun createShareView(context: Context, shareId: String): ShareView = ShareView(View(context)) {}
 }

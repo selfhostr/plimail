@@ -19,6 +19,7 @@ internal object CallNotifications {
 
     const val ACTION_MUTE = "io.selfhostr.plimail.rooms.MUTE"
     const val ACTION_LEAVE = "io.selfhostr.plimail.rooms.LEAVE"
+    const val ACTION_STOP_SHARE = "io.selfhostr.plimail.rooms.STOP_SHARE"
 
     fun ensureChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -77,4 +78,17 @@ internal object CallNotifications {
         return builder.build()
     }
 
+    /** What the system's screen-capture service shows while the phone's screen is shared. */
+    fun share(context: Context): Notification {
+        ensureChannel(context)
+        return NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_call)
+            .setContentTitle(context.getString(R.string.rooms_share_notification))
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setOngoing(true)
+            .setSilent(true)
+            .setContentIntent(open(context))
+            .addAction(0, context.getString(R.string.rooms_stop_share), action(context, ACTION_STOP_SHARE, 3))
+            .build()
+    }
 }

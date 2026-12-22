@@ -207,6 +207,10 @@ internal class CallManager(
             }
             is EngineEvent.Routes -> _state.update { it.copy(routes = e.routes) }
             is EngineEvent.AudioFocus -> onAudioFocus(e.lost)
+            EngineEvent.ShareEnded -> {
+                _state.update { it.copy(sharing = false) }
+                scope.launch { engine?.stopShare() }
+            }
         }
     }
 
@@ -297,6 +301,19 @@ internal class CallManager(
         if (_state.value.active) _state.update { it.copy(notice = CallNotice.MicDenied) }
     }
 
+    fun startShare(grant: Intent) {
+        if (!_state.value.active) return
+        scope.launch { if (engine?.startShare(grant) == true) _state.update { it.copy(sharing = true) } }
+    }
+
+    fun shareDenied() {
+        _state.update { it.copy(notice = CallNotice.ShareDenied) }
+    }
+
+    fun stopShare() {
+        _state.update { it.copy(sharing = false) }
+        scope.launch { engine?.stopShare() }
+    }
 
     /** The video of a share, for a view of the call screen or of the viewer; null when there is no call. */
     val shareViews = ShareViews { context, id -> engine?.createShareView(context, id) }

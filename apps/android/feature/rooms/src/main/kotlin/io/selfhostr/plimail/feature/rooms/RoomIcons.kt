@@ -98,6 +98,7 @@ internal abstract class CallBindings {
             RoomEngineFactory {
                 LiveKitRoomEngine(
                     context,
+                    { CallNotifications.share(context) },
                 )
             }
     }

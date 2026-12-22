@@ -81,6 +81,7 @@ internal interface CallActions {
     fun toggleMic() {}
     fun toggleDeafen() {}
     fun selectRoute(kind: RouteKind) {}
+    fun toggleShare() {}
     fun setVolume(person: RoomPerson, volume: Float) {}
     fun mute(person: RoomPerson) {}
     fun remove(person: RoomPerson) {}
@@ -127,6 +128,10 @@ internal fun CallRoute(
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) viewModel.micGranted() else viewModel.micDenied()
     }
+    val askProjection = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) viewModel.startShare(data) else viewModel.shareDenied()
+    }
 
     fun joinWithPermissions() {
         val missing = missingCallPermissions(context)
@@ -151,6 +156,14 @@ internal fun CallRoute(
             }
             override fun toggleDeafen() = viewModel.toggleDeafen()
             override fun selectRoute(kind: RouteKind) = viewModel.selectRoute(kind)
+            override fun toggleShare() {
+                if (state.sharing) {
+                    viewModel.stopShare()
+                } else {
+                    val manager = context.getSystemService(MediaProjectionManager::class.java)
+                    askProjection.launch(manager.createScreenCaptureIntent())
+                }
+            }
             override fun setVolume(person: RoomPerson, volume: Float) = viewModel.setVolume(person.identity, volume)
             override fun mute(person: RoomPerson) = viewModel.mute(person.identity)
             override fun remove(person: RoomPerson) = viewModel.remove(person.identity)
@@ -434,6 +447,8 @@ private fun Controls(state: CallState, actions: CallActions) {
                 )
             }
         }
+        val shareLabel = stringResource(if (state.sharing) R.string.rooms_stop_share else R.string.rooms_share)
+        ControlButton(if (state.sharing) RoomIcons.StopScreenShare else RoomIcons.ScreenShare, shareLabel, off = false, active = state.sharing, tag = "shareButton", onClick = actions::toggleShare)
         LeaveButton(actions)
     }
 }

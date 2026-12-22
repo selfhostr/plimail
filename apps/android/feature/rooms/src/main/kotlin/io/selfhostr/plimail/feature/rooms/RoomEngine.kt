@@ -85,6 +85,8 @@ sealed interface EngineEvent {
     /** The sound was taken from the call (a phone call, another app): the engine closed the microphone itself. */
     data class AudioFocus(val lost: Boolean) : EngineEvent
 
+    /** The system's own stop of the screen share (button of the system, or the projection was revoked). */
+    data object ShareEnded : EngineEvent
 }
 
 /** A video of a share put in a view; [release] gives the view's hold on the track back. */
@@ -108,6 +110,9 @@ interface RoomEngine {
     fun setVolume(identity: String, volume: Float)
     fun selectRoute(kind: RouteKind)
 
+    /** [grant] is what the system's screen capture consent returned. */
+    suspend fun startShare(grant: Intent): Boolean
+    suspend fun stopShare()
 
     /** The video of a share, in a view the caller puts on screen. */
     fun createShareView(context: Context, shareId: String): ShareView

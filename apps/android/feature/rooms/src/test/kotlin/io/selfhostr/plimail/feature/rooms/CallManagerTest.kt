@@ -283,6 +283,8 @@ class CallManagerTest {
     fun `being removed, the room deleted or the call lost ends it with the reason`() = runTest(StandardTestDispatcher()) {
         for (reason in listOf(CallProblem.Removed, CallProblem.Deleted, CallProblem.OtherDevice, CallProblem.Lost)) {
             val r = joined()
+            // The room is still there and the user may enter it: a removal is a manager's.
+            r.api.rooms = ok(RoomsResponse(listOf(ChatRoom("r1", "Atelier", canJoin = true, canManage = false))))
             r.engine.emit(EngineEvent.Closed(reason))
             runCurrent()
             assertEquals(CallPhase.Failed, r.manager.state.value.phase)
@@ -410,5 +412,210 @@ class CallManagerTest {
         runCurrent()
         assertEquals(CallPhase.Connected, r.manager.state.value.phase)
         assertEquals(0, r.host.stops)
+    }
+
+    // The microphone is never open while it is shown muted.
+
+    private fun snapshot(vararg people: RoomPerson) = EngineEvent.Snapshot(RoomSnapshot(people.toList(), emptyList()))
+
+    @Test
+    fun `muting while the join is pending leaves the microphone closed once connected`() = runTest(StandardTestDispatcher()) {
+        val r = rig()
+        r.manager.join("r1", "Atelier", micAllowed = true)
+        r.manager.toggleMic()
+        assertTrue(r.manager.state.value.micMuted)
+        runCurrent()
+        assertTrue(r.manager.state.value.micMuted)
+        assertFalse(r.engine.micOn)
+    }
+
+    @Test
+    fun `deafening while the join is pending deafens and closes the microphone once connected`() = runTest(StandardTestDispatcher()) {
+        val r = rig()
+        r.manager.join("r1", "Atelier", micAllowed = true)
+        r.manager.toggleDeafen()
+        runCurrent()
+        assertTrue(r.engine.isDeaf)
+        assertFalse(r.engine.micOn)
+        assertTrue(r.manager.state.value.micMuted)
+    }
+
+    @Test
+    fun `deafening while the microphone permission is pending keeps it closed when it is granted`() = runTest(StandardTestDispatcher()) {
+        val r = joined(micAllowed = false)
+        r.manager.toggleDeafen()
+        r.manager.micPermissionGranted()
+        runCurrent()
+        assertTrue(r.manager.state.value.deafened)
+        assertTrue(r.manager.state.value.micMuted)
+        assertFalse(r.engine.micOn)
+    }
+
+    @Test
+    fun `a full reconnect that republishes the microphone is undone, and the wanted state comes back`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.manager.toggleMic()
+        runCurrent()
+        assertFalse(r.engine.micOn)
+        r.engine.emit(EngineEvent.State(false))
+        runCurrent()
+        r.engine.micOn = true // the engine publishes the microphone again by itself
+        r.engine.emit(EngineEvent.State(true))
+        runCurrent()
+        assertFalse(r.engine.micOn)
+        assertTrue(r.manager.state.value.micMuted)
+        // Even a snapshot that says "open" while the user wants it closed is not shown, and is undone.
+        r.engine.micOn = true
+        r.engine.emit(snapshot(person("u1", local = true, muted = false)))
+        runCurrent()
+        assertTrue(r.manager.state.value.micMuted)
+        assertFalse(r.engine.micOn)
+    }
+
+    @Test
+    fun `after a reconnect a deafened call is still deafened`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.manager.toggleDeafen()
+        runCurrent()
+        r.engine.isDeaf = false // a new room object forgets it
+        r.engine.emit(EngineEvent.State(false))
+        r.engine.emit(EngineEvent.State(true))
+        runCurrent()
+        assertTrue(r.engine.isDeaf)
+        assertFalse(r.engine.micOn)
+    }
+
+    @Test
+    fun `a reconnect keeps an open microphone open`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.engine.emit(EngineEvent.State(false))
+        r.engine.emit(EngineEvent.State(true))
+        runCurrent()
+        assertTrue(r.engine.micOn)
+        assertFalse(r.manager.state.value.micMuted)
+    }
+
+    @Test
+    fun `a manager's mute shows as muted, and the microphone is not reopened by the next snapshot`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.engine.emit(snapshot(person("u1", local = true, muted = true)))
+        runCurrent()
+        assertTrue(r.manager.state.value.micMuted)
+        r.engine.micOn = true
+        r.engine.emit(snapshot(person("u1", local = true, muted = false)))
+        runCurrent()
+        assertTrue(r.manager.state.value.micMuted)
+        assertFalse(r.engine.micOn)
+        // The user opens it again on purpose: that works.
+        r.manager.toggleMic()
+        runCurrent()
+        assertTrue(r.engine.micOn)
+        assertFalse(r.manager.state.value.micMuted)
+    }
+
+    @Test
+    fun `a phone call keeps the microphone closed whatever the engine publishes meanwhile`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.engine.emit(EngineEvent.AudioFocus(lost = true))
+        runCurrent()
+        assertFalse(r.engine.micOn)
+        r.engine.micOn = true
+        r.engine.emit(snapshot(person("u1", local = true, muted = false)))
+        runCurrent()
+        assertTrue(r.manager.state.value.micMuted)
+        assertFalse(r.engine.micOn)
+        r.engine.emit(EngineEvent.AudioFocus(lost = false))
+        runCurrent()
+        assertTrue(r.engine.micOn)
+        assertFalse(r.manager.state.value.micMuted)
+    }
+
+    // Leaving A and quickly joining B leaves no ghost call.
+
+    @Test
+    fun `leaving a room and joining another at once leaves only the second`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        val a = r.engine
+        r.manager.leave()
+        r.manager.join("r2", "Détente", micAllowed = true)
+        runCurrent()
+        assertEquals(2, r.engines.size)
+        assertEquals(1, a.calls.count { it == "disconnect" })
+        assertEquals(0, r.engines[1].calls.count { it == "disconnect" })
+        assertEquals("r2", r.manager.state.value.roomId)
+        assertEquals(CallPhase.Connected, r.manager.state.value.phase)
+        // The first engine speaking up late changes nothing to the second call.
+        a.emit(EngineEvent.Closed(CallProblem.Lost))
+        a.emit(snapshot(person("ghost")))
+        runCurrent()
+        assertEquals(CallPhase.Connected, r.manager.state.value.phase)
+        assertTrue(r.manager.state.value.people.none { it.identity == "ghost" })
+        // The service was stopped then started again, and ends up started.
+        assertEquals(1, r.host.stops)
+        assertEquals(2, r.host.starts)
+    }
+
+    @Test
+    fun `leaving before the join of the first room is answered never connects it`() = runTest(StandardTestDispatcher()) {
+        val r = rig()
+        r.manager.join("r1", "Atelier", micAllowed = true)
+        r.manager.leave()
+        r.manager.join("r2", "Détente", micAllowed = true)
+        runCurrent()
+        assertEquals(listOf("join:r2"), r.api.sent)
+        assertEquals(1, r.engines.size)
+        assertEquals("r2", r.manager.state.value.roomId)
+        assertEquals(CallPhase.Connected, r.manager.state.value.phase)
+    }
+
+    @Test
+    fun `joining another room without leaving drops the first engine once`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        val a = r.engine
+        r.manager.join("r2", "Détente", micAllowed = true)
+        runCurrent()
+        assertEquals(1, a.calls.count { it == "disconnect" })
+        assertEquals("r2", r.manager.state.value.roomId)
+        assertEquals(1, r.engines[1].calls.count { it.startsWith("connect:") })
+    }
+
+    // After a removal, the reason is read from the rooms.
+
+    private suspend fun TestScope.removedWith(rooms: List<ChatRoom>?): CallProblem? {
+        val r = joined()
+        r.api.rooms = if (rooms == null) failure(503, "chat_rooms_unreachable") else ok(RoomsResponse(rooms))
+        r.engine.emit(EngineEvent.Closed(CallProblem.Removed))
+        runCurrent()
+        assertEquals(CallPhase.Failed, r.manager.state.value.phase)
+        return r.manager.state.value.problem
+    }
+
+    @Test
+    fun `a removal from a room that is gone is a deleted room`() = runTest(StandardTestDispatcher()) {
+        assertEquals(CallProblem.Deleted, removedWith(emptyList()))
+    }
+
+    @Test
+    fun `a removal from a room the user may no longer enter is a lost access`() = runTest(StandardTestDispatcher()) {
+        assertEquals(CallProblem.Forbidden, removedWith(listOf(ChatRoom("r1", "Atelier", canJoin = false, canManage = false))))
+    }
+
+    @Test
+    fun `a removal from a room that is still open is a manager's`() = runTest(StandardTestDispatcher()) {
+        assertEquals(CallProblem.Removed, removedWith(listOf(ChatRoom("r1", "Atelier", canJoin = true, canManage = false))))
+    }
+
+    @Test
+    fun `a removal stays the generic one when the rooms cannot be read`() = runTest(StandardTestDispatcher()) {
+        assertEquals(CallProblem.Removed, removedWith(null))
+    }
+
+    @Test
+    fun `another device taking the identity is not looked up`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.api.rooms = ok(RoomsResponse(emptyList()))
+        r.engine.emit(EngineEvent.Closed(CallProblem.OtherDevice))
+        runCurrent()
+        assertEquals(CallProblem.OtherDevice, r.manager.state.value.problem)
     }
 }

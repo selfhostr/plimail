@@ -93,6 +93,9 @@ internal class CallManager(
     private var micBeforeDeafen = false
     private var micBeforeFocus = false
 
+    /** Microphone changes asked of the engine and not done yet: a snapshot taken meanwhile says nothing about the microphone. */
+    private var micBusy = 0
+
     init {
         // A sign-out (or a token the server killed, which signs the device out) ends the call. A session that is only
         // unreadable for now (the Keystore busy) does not.
@@ -140,6 +143,9 @@ internal class CallManager(
                 eng.disconnect()
                 return@launch
             }
+            // What the user asked while the join was pending (mute, deafen, a permission still being asked) wins over
+            // what the engine did on its own at connect: the microphone is never open while shown muted.
+            reconcileMedia()
             _state.update { if (it.phase == CallPhase.Joining) it.copy(phase = CallPhase.Connected) else it }
             recomputePhase()
             refreshInfo()
@@ -185,21 +191,29 @@ internal class CallManager(
         when (e) {
             is EngineEvent.Snapshot -> _state.update { s ->
                 val me = e.snapshot.people.firstOrNull { it.local }
+                // The engine closing the microphone (a manager's mute) shows as muted. The engine opening it while the
+                // user wants it closed (a republish after a reconnect, a phone call, deafened) is undone, never shown.
+                val engineOpen = me != null && !me.muted
+                if (micBusy == 0 && engineOpen && (s.micMuted || !s.micAllowed)) applyMic(false)
                 s.copy(
                     people = e.snapshot.people,
                     shares = e.snapshot.shares,
                     sharing = me?.sharing ?: false,
-                    // The microphone follows what the engine says, but never opens by itself while deafened or off the call's audio.
-                    micMuted = if (me != null && !s.deafened && !micBeforeFocus && s.micAllowed) me.muted else s.micMuted,
+                    micMuted = if (micBusy == 0 && me != null && me.muted) true else s.micMuted,
                 )
             }
             is EngineEvent.State -> {
+                val back = e.connected && !engineUp
                 engineUp = e.connected
                 recomputePhase()
+                // A full reconnect republishes the microphone as the engine had it: put back what the user wants.
+                if (back) reconcileMedia()
             }
             is EngineEvent.Closed -> {
+                val mine = attempt
                 stop()
                 _state.update { it.copy(phase = CallPhase.Failed, problem = e.reason, people = emptyList(), shares = emptyList(), sharing = false) }
+                if (e.reason == CallProblem.Removed) scope.launch { explainRemoval(mine) }
             }
             is EngineEvent.Notice -> _state.update {
                 val noMic = e.notice == CallNotice.MicDenied || e.notice == CallNotice.NoMic || e.notice == CallNotice.MicFailed
@@ -212,6 +226,49 @@ internal class CallManager(
                 scope.launch { engine?.stopShare() }
             }
         }
+    }
+
+    private fun applyMic(open: Boolean) {
+        val eng = engine ?: return
+        micBusy++
+        scope.launch {
+            try {
+                if (!eng.setMic(open) && open) _state.update { it.copy(micMuted = true) }
+            } finally {
+                micBusy--
+            }
+        }
+    }
+
+    /** Gives the engine the microphone and the sound the user wants, whatever it did by itself. */
+    private fun reconcileMedia() {
+        val s = _state.value
+        val eng = engine ?: return
+        eng.setDeafened(s.deafened)
+        val wanted = s.micAllowed && !s.micMuted && !s.deafened
+        applyMic(wanted)
+    }
+
+    /**
+     * After a removal, says why: the room is gone, the user lost access to it, or a manager took them out. The list is
+     * read again; if it cannot be, the removal stays the generic one.
+     */
+    private suspend fun explainRemoval(mine: Int) {
+        val id = _state.value.roomId ?: return
+        val rooms = try {
+            repository.rooms()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return
+        }
+        val room = rooms.firstOrNull { it.id == id }
+        val why = when {
+            room == null -> CallProblem.Deleted
+            !room.canJoin -> CallProblem.Forbidden
+            else -> CallProblem.Removed
+        }
+        _state.update { if (it.phase == CallPhase.Failed && it.roomId == id && it.problem == CallProblem.Removed && mine == attempt - 1) it.copy(problem = why) else it }
     }
 
     private fun recomputePhase() {
@@ -229,13 +286,13 @@ internal class CallManager(
             if (!s.micMuted && !s.deafened) {
                 micBeforeFocus = true
                 _state.update { it.copy(micMuted = true) }
-                scope.launch { engine?.setMic(false) }
+                applyMic(false)
             }
         } else if (micBeforeFocus) {
             micBeforeFocus = false
             if (!s.deafened && s.micAllowed) {
                 _state.update { it.copy(micMuted = false) }
-                scope.launch { if (engine?.setMic(true) == false) _state.update { it.copy(micMuted = true) } }
+                applyMic(true)
             }
         }
     }
@@ -251,7 +308,7 @@ internal class CallManager(
         }
         val open = s.micMuted
         _state.update { it.copy(micMuted = !open) }
-        scope.launch { if (engine?.setMic(open) == false && open) _state.update { it.copy(micMuted = true) } }
+        applyMic(open)
     }
 
     /** The system just let the app record (asked from the call screen): the microphone opens. */
@@ -263,7 +320,7 @@ internal class CallManager(
         host.start()
         if (!s.deafened) {
             _state.update { it.copy(micMuted = false) }
-            scope.launch { if (engine?.setMic(true) == false) _state.update { it.copy(micMuted = true) } }
+            applyMic(true)
         }
     }
 
@@ -276,7 +333,7 @@ internal class CallManager(
             micBeforeDeafen = !s.micMuted
             engine?.setDeafened(true)
             _state.update { it.copy(deafened = true, micMuted = true) }
-            if (micBeforeDeafen) scope.launch { engine?.setMic(false) }
+            if (micBeforeDeafen) applyMic(false)
         }
     }
 
@@ -285,7 +342,7 @@ internal class CallManager(
         micBeforeDeafen = false
         val open = openMic && _state.value.micAllowed
         _state.update { it.copy(deafened = false, micMuted = if (open) false else it.micMuted) }
-        if (open) scope.launch { if (engine?.setMic(true) == false) _state.update { it.copy(micMuted = true) } }
+        if (open) applyMic(true)
     }
 
     fun setVolume(identity: String, volume: Float) {

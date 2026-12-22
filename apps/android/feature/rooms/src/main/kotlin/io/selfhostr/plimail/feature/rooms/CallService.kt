@@ -75,7 +75,8 @@ internal class CallService : Service() {
     private suspend fun follow() {
         manager.state.collect { state ->
             if (!state.active) {
-                stop()
+                // A new call may already have started (leave A, join B): its service must not be stopped from under it.
+                if (!manager.state.value.active) stop()
             } else {
                 getSystemService(android.app.NotificationManager::class.java).notify(CallNotifications.CALL_ID, CallNotifications.call(this, state))
                 proximity(state.route?.kind == RouteKind.Earpiece && !state.sharing && state.phase == CallPhase.Connected)

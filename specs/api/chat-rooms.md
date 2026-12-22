@@ -49,6 +49,9 @@ block a rejoin. A manager sees `memberIds` of a room they manage even when they 
 
 ## Sessions and calls
 
+A bot ([chat-bots.md](chat-bots.md#voice)) is a participant with the identity `bot:<id>`, `kind: bot`. Its token may publish
+the microphone only and may not subscribe, carries no session attribute, and holds no place of the room's `limit`.
+
 A call belongs to the session (cookie session or device token) that asked for the join, and ends with it. The token
 carries, as a participant attribute `s`, an opaque reference of that session: a keyed hash (HMAC with the LiveKit
 secret), never the session id, because the other participants can read attributes. The call ends, at once, when its

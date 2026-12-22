@@ -1059,11 +1059,13 @@ describe('voice', () => {
 
   it('does not count in the limit of the room, and the room still holds its people', async () => {
     const { w, o, b, room, join } = await scene('org', { limit: 2 });
-    expect((await join()).status).toBe(200);
-    await w.connect(o.id, room.id, `bot:${b.id}`);
-    // limit 2: the bot is there, a second person still enters, a third does not
+    // limit 2, both places taken by people: the bot still gets its token and stays
     expect((await w.call(o.m2, 'POST', `/api/chat/rooms/${room.id}/join`)).status).toBe(200);
     await w.connect(o.id, room.id, o.m2);
+    expect((await join()).status).toBe(200);
+    await w.connect(o.id, room.id, `bot:${b.id}`);
+    await w.rooms.reconcile();
+    await w.rooms.recheck();
     expect(w.present(o.id, room.id, `bot:${b.id}`)).toBe(true);
     expect(w.present(o.id, room.id, o.m2)).toBe(true);
     const third = await w.call(o.creator, 'POST', `/api/chat/rooms/${room.id}/join`);
@@ -1158,6 +1160,18 @@ describe('voice', () => {
           (p) => p.identity,
         ),
       ).toEqual([o.m1]);
+    }
+    // the same when the row changes behind the routes' back: the next reading of LiveKit sends the bot out
+    for (const change of [
+      'UPDATE chat_bots SET enabled = false WHERE id = $1',
+      'DELETE FROM chat_bots WHERE id = $1',
+    ]) {
+      const s2 = await scene();
+      await s2.w.connect(s2.o.id, s2.room.id, `bot:${s2.b.id}`);
+      expect(s2.w.present(s2.o.id, s2.room.id, `bot:${s2.b.id}`)).toBe(true);
+      await q(change, [s2.b.id]);
+      await s2.w.rooms.reconcile();
+      expect([change, s2.w.present(s2.o.id, s2.room.id, `bot:${s2.b.id}`)]).toEqual([change, false]);
     }
     // a bot LiveKit renewed the token of, disabled meanwhile, is refused on arrival
     const { w, o, b, room } = await scene();

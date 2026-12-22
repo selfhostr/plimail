@@ -383,6 +383,8 @@ browser subscription of the user ([push.md#in-a-browser](push.md#in-a-browser)).
 conversation, in this order:
 
 1. Never to the author of the message (a webhook message has no author: every member is a candidate).
+   In the bot channel ([chat-bots.md](chat-bots.md#the-bot-channel)) only a member the message mentions is a candidate;
+   everyone else gets the outcome `silent`, before the rules below.
 2. Not while the member can see it, from the `activity` their clients send on `/ws`
    ([ws.md#activity](../ws.md#activity)), over all their sockets on this process: a visible page or app with
    an activity in the last 2 minutes holds back every chat push; a visible page or app with this conversation

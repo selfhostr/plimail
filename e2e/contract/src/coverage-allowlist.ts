@@ -45,6 +45,25 @@ const justified: readonly Exemption[] = [
       }),
     ),
   ),
+  // Chat bots: what only LiveKit, a flood or two long polls can provoke.
+  ...(
+    [
+      ['botApi.joinVoice', ['success', 403, 409, 429, 502]],
+      ['botApi.messages', [429]],
+      ['botApi.sendMessage', [429]],
+      ['botApi.editMessage', [429]],
+      ['botApi.setVoiceStatus', [429]],
+    ] as const
+  ).flatMap(([route, wants]) =>
+    wants.map(
+      (want): Exemption => ({
+        route,
+        want,
+        reason:
+          'needs LiveKit (the lab runs none) or a per-minute limit of the bot, or two long polls at once: apps/api routes/chatBots.test.ts covers it',
+      }),
+    ),
+  ),
   {
     route: 'chat.uploadAttachment',
     want: 409,

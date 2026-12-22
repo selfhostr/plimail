@@ -16,24 +16,35 @@ and `apps/api/src/chat/bots.ts`. Storage: migration `0088_chat_bots` (new tables
 - The channel is quiet: its messages send no push and no desktop notification, count in no `unread`, `mentioned` nor
   `unreadTotal`, except a message that mentions the reader by name.
 - The web says so to a person who types a known command elsewhere, before sending; the server does nothing special.
+- Quiet means, on every path: no push and no Web Push (the push rules answer `silent` to anyone the message does not
+  mention, before any other rule), no `unread` and no `unreadTotal` count, no `mentioned`. The messages still reach the
+  members' sockets as ordinary `message` events. It cannot be made a posts channel (`400 chat_bot_channel_posts`).
+  Nobody can delete a bot's message (it has no author).
 
 ## Bots and tokens
 
 - Organisation admins create, change and delete bots (`403 chat_admin_required`). Every member sees them.
-- A token is `plb_` and 32 random bytes in base64url. Only its SHA-256 is stored; it is shown once. It opens the
-  `/api/bot/*` routes and nothing else; no session, API token or device token opens these. No CORS.
+- A token is `plb_` and 32 random bytes in base64url. Only its SHA-256 is stored; it is shown once, and looked up by that
+  hash (compared in constant time) and never logged. It opens the `/api/bot/*` routes and nothing else; no session, API
+  token or device token opens these, and a cookie sent with them is ignored. They need no `X-Requested-With` and answer no
+  CORS. A wrong token is `401 bot_token_invalid`; 30 wrong ones from one address in 15 minutes answer 401 with
+  `Retry-After` to that address, even for a good token, until the window passes.
 - Disabling, deleting or renewing the token of a bot ends its long poll and takes it out of its voice room at once.
 - Limits per bot: 60 messages and 120 edits or statuses per minute, 10 room entries per minute, 2 long polls at once
-  (`429 rate_limited`, `Retry-After`).
+  (`429 rate_limited`, `Retry-After`). A poll with `wait=0` is not a long poll.
 
 ## Voice
 
 A bot enters only the room where the person who called it is: `messageId` names a message of the bot channel, written by a
-person at most 5 minutes ago, starting with the bot's prefix, whose author is in a room now. The token has the
+person at most 5 minutes ago, starting with the bot's prefix followed by a letter, digit, `_` or `-` (a name; `! play` and
+`!!` are no command), whose author is in a room now (a `members` or `hidden` room too). The token has the
 identity `bot:<id>`, may publish its sound (source microphone), and may NOT subscribe: a bot hears nobody and sees no
-screen. It takes no place of the room's `limit`. A bot is in one room at a time; a command from another room moves it
+screen. It takes no place of the room's `limit` (LiveKit's own cap of the room leaves room for the bots). It does not depend on a
+session: the session check of the rooms never removes it. It is taken out, at once and wherever LiveKit has it, when the
+bot is disabled, deleted or given a new token, and a connection of a bot that is gone, disabled or of another org is refused
+on arrival. A bot is in one room at a time; a command from another room moves it
 only when no person is left in its room (`409 bot_busy` with the room's name otherwise). It is taken out when nobody has
-been in the room for 5 minutes. A room manager removes it like anyone. A bot whose process restarts waits for a new command.
+been in the room for 5 minutes. A room manager removes it like anyone. A bot whose process restarts waits for a new command. The error text of `bot_busy` names the room it is in.
 
 `ChatRoomParticipant.status` (v2.5) is what the bot shows on its tile.
 
@@ -76,7 +87,9 @@ Prefix taken by another bot of the organisation: `409 chat_bot_prefix_taken`. Mo
 `GET /api/bot/messages?after=<seq>&wait=<0 to 25>`. The messages people wrote in the bot channel after `after`, oldest
 first, at most 100; never those of a bot or a webhook. Without any, the answer waits up to `wait` seconds for one.
 `lastSeq` is what to send next (`after` itself when nothing came). Nothing is stored per bot: a bot that was away
-decides itself what is too old.
+decides itself what is too old. `wait` above 25 is read as 25. A new message of a person wakes the poll at once (the
+server does not poll its database); the poll ends with `401 bot_token_invalid` when its token is renewed or the bot is
+disabled or deleted, and with an empty answer when the server stops.
 
 ## botApi.sendMessage
 
@@ -85,7 +98,8 @@ decides itself what is too old.
 ## botApi.editMessage
 
 `PATCH /api/bot/messages/:id`. One of its own messages, to keep a "now playing" message up to date. 200 `{ "message" }`.
-An edit notifies nobody and does not mark the message as edited (`editedAt` stays null).
+An edit notifies nobody (no push; the members' sockets get the ordinary `edit` event) and does not mark the message as
+edited (`editedAt` stays null). A `card` left out is kept, `null` removes it; mentions are read again from the new text.
 
 ## botApi.joinVoice
 

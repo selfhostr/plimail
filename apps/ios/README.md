@@ -162,6 +162,6 @@ Le média passe par un serveur LiveKit (`specs/api/chat-rooms.md`) ; l'app le pa
   de Noé). À créer : (1) une cible `Broadcast Upload Extension` (`PlimailBroadcast`, bundle `<PLIMAIL_BUNDLE_ID>.broadcast`) ;
   (2) le groupe `group.<PLIMAIL_BUNDLE_ID>` déjà utilisé, activé aussi pour cette cible ; (3) dans l'extension, la classe
   `LKSampleHandler` du SDK (`import LiveKit`) qui envoie les images au processus de l'app ; (4) dans l'app,
-  `ScreenShareExtension` dans `Info.plist` (`RTCAppGroupIdentifier`, `RTCScreenSharingExtension`) et
-  `localParticipant.setScreenShare(enabled: true)` derrière un bouton « Partager l'écran » ; (5) une ligne dans les
-  entitlements et le profil de chaque cible.
+  `localParticipant.setScreenShare(enabled: true)` derrière un bouton « Partager l'écran » (le SDK cherche par défaut le
+  groupe `group.<id>` et l'extension `<id>.broadcast`, sinon les clés `RTCAppGroupIdentifier` et
+  `RTCScreenSharingExtension` de l'`Info.plist`) ; (5) le groupe dans les entitlements et le profil de chaque cible.

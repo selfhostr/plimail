@@ -459,7 +459,7 @@ test('reply, forward, a draft saved again and print: pictures present, never an 
   await frameImagesLoaded(page);
   renders.length = 0;
   await pane.getByRole('button', { name: "Plus d'actions" }).click();
-  await page.getByRole('menuitem', { name: 'Imprimer' }).click();
+  await page.getByRole('menuitem', { name: 'Imprimer', exact: true }).click();
   await expect.poll(() => renders.length).toBeGreaterThan(0);
   expect(renders.every((u) => !u.includes('inlineImages'))).toBe(true);
 });

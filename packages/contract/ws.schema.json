@@ -227,7 +227,8 @@
             "presence",
             "edit",
             "delete",
-            "voice"
+            "voice",
+            "rooms"
           ]
         },
         "conversationId": {

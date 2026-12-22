@@ -8,7 +8,7 @@
 //   candidates down to those it did not see. A batch that fails, or a stop of the app, ends the pass with
 //   nothing deleted.
 // - Phase 2 is one DELETE per chunk of those, and decides alone: the statement looks at all bodies in its own
-//   snapshot (`NOT IN`, one scan, on the references found by a regular expression), so a body that moved or was copied
+//   snapshot (a materialized CTE, one scan, on the references found by a regular expression), so a body that moved or was copied
 //   during phase 1 from a part not read yet to a part already read (a move is a delete and an insert in one
 //   transaction, or an UPDATE, never visible half-done) is still seen exactly once. A body stored after that
 //   snapshot has stored its images too, which sets their `used_at`: the DELETE waits for that row lock and
@@ -55,7 +55,10 @@ export async function removeUnusedInlineImages(
   const result: CleanupResult = { state: 'failed', candidates: 0, deleted: 0 };
   const stopped = () => opts.signal?.aborted === true;
   try {
-    if (!(await backfillDone(db))) return { ...result, state: 'skipped-backfill' };
+    if (!(await backfillDone(db))) {
+      log.info('inline images: the removal of unused images is skipped, the conversion of the stored bodies is not finished');
+      return { ...result, state: 'skipped-backfill' };
+    }
     await db.connection().execute(async (conn) => {
       const lock = await sql<{ ok: boolean }>`SELECT pg_try_advisory_lock(${CLEANUP_LOCK_KEY}) AS ok`.execute(
         conn,
@@ -113,13 +116,17 @@ export async function removeUnusedInlineImages(
             await sql`SELECT set_config('statement_timeout', ${String(DELETE_TIMEOUT_MS)}, true)`.execute(
               trx,
             );
+            // MATERIALIZED: the references are found once. A `NOT IN` over the scan stops being hashed past a few
+            // thousand bodies and costs minutes (149 s at 60 000 bodies); this joins in a second or two.
             const res = await sql`
+              WITH named AS MATERIALIZED (
+                SELECT DISTINCT decode(r[1], 'hex') AS hash
+                  FROM messages m, regexp_matches(m.body_html, ${REFERENCE_RE}, 'g') AS r
+                 WHERE m.body_html IS NOT NULL)
               DELETE FROM mail_inline_images i
                WHERE i.hash IN (SELECT decode(h, 'hex') FROM unnest(${chunk}::text[]) AS h)
                  AND i.used_at < now() - ${UNUSED_GRACE}::interval
-                 AND i.hash NOT IN (
-                   SELECT decode(r[1], 'hex') FROM messages m, regexp_matches(m.body_html, ${REFERENCE_RE}, 'g') AS r
-                    WHERE m.body_html IS NOT NULL)`.execute(trx);
+                 AND NOT EXISTS (SELECT 1 FROM named n WHERE n.hash = i.hash)`.execute(trx);
             return Number(res.numAffectedRows ?? 0);
           });
         }

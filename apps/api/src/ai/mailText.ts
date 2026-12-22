@@ -3,6 +3,7 @@
 // that is only stored as HTML is turned into text here; a body not fetched yet is fetched as when the
 // message is opened. The whole is capped so a long thread cannot make a huge (and costly) request.
 import type { Database, Logger } from '@plimail/core';
+import { withoutInlineMarker } from '@plimail/mime';
 import { sql } from 'kysely';
 import { type BodyRow, bodyRow, fetchBodyInto, hasStoredBody } from '../mail/body.ts';
 import type { MailOps } from '../mail/engine.ts';
@@ -40,7 +41,7 @@ export function htmlToText(html: string): string {
 }
 
 const textOf = (r: { body_text: string | null; body_html: string | null }) =>
-  r.body_text?.trim() ? r.body_text.trim() : r.body_html ? htmlToText(r.body_html) : '';
+  r.body_text?.trim() ? r.body_text.trim() : r.body_html ? htmlToText(withoutInlineMarker(r.body_html)) : '';
 
 function cap(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max)}\n[...]`;

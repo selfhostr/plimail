@@ -8,7 +8,9 @@
 // - store time (sanitizeEmail): a relative or otherwise local reference is removed, and a
 //   protocol-relative one (`//host/x`) is written as https;
 // - serve time (dropLocalImageRefs), for bodies stored before: the same, except that a
-//   protocol-relative reference stays for blockRemoteImages or proxyRemoteImages.
+//   protocol-relative reference stays for blockRemoteImages or proxyRemoteImages, and so does, with `held`, a
+//   reference to an image storage took out of the body (`holdInlineImages`, ../store/inlineImages.ts), the URL of that
+//   image once served. Any other `plimail-inline:` was written by the sender and goes like any other scheme.
 // The test is an allowlist on the URL as written, so any spelling it does not recognize (entities,
 // CSS escapes, control characters) fails closed. CSS whose text still loads such a URL once its
 // escapes are decoded and comments skipped is dropped whole.
@@ -16,7 +18,8 @@ import { mapSrcset } from './remoteImages.ts';
 import { type AttrEdit, editTag, type ScannedAttr, scanTags } from './tags.ts';
 import { decodeAttr, encodeAttr } from './text.ts';
 
-export type LocalUrlPass = 'store' | 'serve';
+/** `held`: as `serve`, in a body whose images storage took out: the references that start so stay. */
+export type LocalUrlPass = 'store' | 'serve' | { held: string };
 
 const KEPT = /^\s*(?:https?:\/\/|cid:|data:)/i;
 const PROTOCOL_RELATIVE = /^\s*\/\//;
@@ -31,6 +34,7 @@ const SIGNATURE_IMAGE =
  */
 export function keptUrl(value: string, pass: LocalUrlPass): string | null {
   if (value.trim() === '' || KEPT.test(value) || SIGNATURE_IMAGE.test(value)) return value;
+  if (typeof pass === 'object' && value.trimStart().startsWith(pass.held)) return value;
   if (PROTOCOL_RELATIVE.test(value)) return pass === 'store' ? `https:${value.trim()}` : value;
   return null;
 }
@@ -116,9 +120,11 @@ function rewriteLocalCss(css: string, pass: LocalUrlPass): string {
 }
 
 // CSS as the browser's tokenizer sees it, for checking only: comments skipped, escapes decoded.
-function decodedCss(css: string): string {
+const decodedCss = (css: string): string => unescapedCss(css.replace(/\/\*[\s\S]*?(?:\*\/|$)/g, ''));
+
+/** CSS text with its escapes decoded. */
+export function unescapedCss(css: string): string {
   return css
-    .replace(/\/\*[\s\S]*?(?:\*\/|$)/g, '')
     .replace(/\\([0-9a-f]{1,6})[ \t\n\r\f]?/gi, (_m, hex: string) => {
       const cp = Number.parseInt(hex, 16);
       return cp > 0 && cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff) ? String.fromCodePoint(cp) : '�';
@@ -138,38 +144,40 @@ export function dropLocalCssUrls(css: string, pass: LocalUrlPass): string {
   if (!css) return css;
   const out = rewriteLocalCss(css, pass);
   const decoded = decodedCss(out);
-  return CLOSINGS.every((close) => rewriteLocalCss(decoded + close, 'serve') === decoded + close) ? out : '';
+  const check = pass === 'store' ? 'serve' : pass;
+  return CLOSINGS.every((close) => rewriteLocalCss(decoded + close, check) === decoded + close) ? out : '';
 }
 
 // --- Serve time ----------------------------------------------------------------------------------
 
 const URL_ATTRS = new Set(['src', 'background', 'poster']);
 
-function styleEdit(attr: ScannedAttr): AttrEdit | null {
+function styleEdit(attr: ScannedAttr, pass: LocalUrlPass): AttrEdit | null {
   const css = decodeAttr(attr.value);
-  const next = dropLocalCssUrls(css, 'serve');
+  const next = dropLocalCssUrls(css, pass);
   if (next === css) return null;
   return next.trim() === '' ? { attr, raw: null } : { attr, raw: ` style="${encodeAttr(next)}"` };
 }
 
 /** A stored body with every local image or CSS reference removed (see the top of this file). */
-export function dropLocalImageRefs(html: string): string {
+export function dropLocalImageRefs(html: string, held?: string): string {
   if (!html) return html;
+  const pass: LocalUrlPass = held ? { held } : 'serve';
   return scanTags(html, {
     tag(tag) {
       const edits: AttrEdit[] = [];
       for (const attr of tag.attrs) {
         if (URL_ATTRS.has(attr.name)) {
-          if (keptUrl(decodeAttr(attr.value), 'serve') === null) edits.push({ attr, raw: null });
+          if (keptUrl(decodeAttr(attr.value), pass) === null) edits.push({ attr, raw: null });
         } else if (attr.name === 'srcset') {
-          if (keptSrcset(decodeAttr(attr.value), 'serve') === null) edits.push({ attr, raw: null });
+          if (keptSrcset(decodeAttr(attr.value), pass) === null) edits.push({ attr, raw: null });
         } else if (attr.name === 'style') {
-          const edit = styleEdit(attr);
+          const edit = styleEdit(attr, pass);
           if (edit) edits.push(edit);
         }
       }
       return edits.length ? editTag(tag, edits) : undefined;
     },
-    style: (css) => dropLocalCssUrls(css, 'serve'),
+    style: (css) => dropLocalCssUrls(css, pass),
   });
 }

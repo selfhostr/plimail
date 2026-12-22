@@ -5,10 +5,22 @@ import type { MessageRef } from '@plimail/contract';
 import type { Database } from '@plimail/core';
 import {
   blockRemoteImages,
+  bodyToStore,
+  checkInlineSize,
+  describeInlineImages,
   detectInlinePgp,
   dropLocalImageRefs,
+  expandInlineImages,
+  fillInlineImages,
+  holdInlineImages,
+  type InlineImage,
+  InlineImagesTooLarge,
+  inlineHashesOf,
+  isCompactBody,
   isStoredBody,
   keepBodySettled,
+  loadInlineImages,
+  MISSING_IMAGE,
   needsCidRefetch,
   needsImageRefetch,
   PGP_ENCRYPTED_SNIPPET,
@@ -25,6 +37,7 @@ import {
 import { sql } from 'kysely';
 import type { MailOps } from './engine.ts';
 import { type ImageSigner, sniffImageType } from './imageProxy.ts';
+import { type InlineImageSigner, type InlineImageUrl, inlineImageUrl } from './inlineImageUrls.ts';
 import { paintsItsOwnColors } from './render.ts';
 import { FOLDER_UID_VALIDITY, IS_DRAFT, refOf } from './store.ts';
 
@@ -56,6 +69,7 @@ export type BodyRow = {
   subject: string | null;
   snippet: string | null;
   from_email: string | null;
+  /** As stored: its images are references (`plimail-inline:`), which `serveBody` puts back. */
   body_html: string | null;
   body_text: string | null;
   attachments: unknown;
@@ -76,6 +90,10 @@ export type BodyRow = {
   uid_validity: string | null;
   /** Drafts are never repaired. */
   is_draft: boolean;
+  /** The images `body_html` names, once read (`withBodyImages`) or just fetched. */
+  inline_images?: ReadonlyMap<string, InlineImage>;
+  /** Those served by URL (`withBodyImages` with a signer): the table holds them, their bytes are not read. */
+  inline_urls?: ReadonlyMap<string, InlineImageUrl>;
 };
 
 /** The user's message (deleted rows included: a deleted row that is still the user's is served). */
@@ -115,6 +133,39 @@ export async function bodyRow(db: Database, userId: string, id: string): Promise
     .where('a.user_id', '=', userId)
     .executeTakeFirst();
   return row as BodyRow | undefined;
+}
+
+/**
+ * The row with the images of its body, for `serveBody`. `missing`: how many of them are gone. With `sign`,
+ * the raster images the table holds are served by URL and not read; any other is read, and served as without it.
+ */
+export async function withBodyImages(
+  db: Database,
+  row: BodyRow,
+  sign?: InlineImageSigner,
+): Promise<{ row: BodyRow; missing: number }> {
+  const hashes = inlineHashesOf(row.body_html);
+  if (hashes.length === 0) return { row, missing: 0 };
+  try {
+    const urls = new Map<string, InlineImageUrl>();
+    if (sign)
+      for (const [hash, { type, size }] of await describeInlineImages(db, hashes))
+        if (type) urls.set(hash, { url: inlineImageUrl(hash, sign), size });
+    // With a CSS @import, URLs for all the images or for none: the passes read such a body with its `data:` URIs in
+    // place (`serveBody`), where they would drop a URL of ours.
+    if (urls.size < hashes.length && CSS_IMPORT.test(row.body_html ?? '')) urls.clear();
+    const wanted = hashes.filter((h) => !urls.has(h) && !row.inline_images?.has(h));
+    const images = new Map([...(row.inline_images ?? []), ...(await loadInlineImages(db, wanted))]);
+    checkInlineSize(row.body_html, (h) => (urls.get(h)?.url ?? images.get(h)?.uri ?? '').length);
+    return {
+      row: { ...row, inline_images: images, ...(sign ? { inline_urls: urls } : {}) },
+      missing: hashes.filter((h) => !urls.has(h) && !images.has(h)).length,
+    };
+  } catch (err) {
+    // No body we store has that much: as if its images were gone.
+    if (!(err instanceof InlineImagesTooLarge)) throw err;
+    return { row: { ...row, inline_images: new Map() }, missing: hashes.length };
+  }
 }
 
 export type Attachment = {
@@ -430,13 +481,14 @@ async function engineMarked(db: Database, row: BodyRow): Promise<boolean> {
  * Fetches the body from the engine, embeds its inline images, sanitizes and stores it (only over the
  * row as read, so a newer body or a reused UID is never overwritten). Throws engine errors. `background`: a
  * hover prefetch (`prefetch=1`), which the engine runs at low priority without counting it as user activity.
+ * `lostImages`: the fetch is for images the stored body names and the database no longer has.
  */
 export async function fetchBodyInto(
   db: Database,
   ops: MailOps,
   row: BodyRow,
   timeoutMs: number,
-  opts: { background?: boolean } = {},
+  { lostImages = false, ...opts }: { background?: boolean; lostImages?: boolean } = {},
 ): Promise<BodyRow> {
   const ref = refOf(row);
   const fetched = await withTimeout(ops.fetchBody(ref, opts), timeoutMs);
@@ -470,14 +522,25 @@ export async function fetchBodyInto(
   }
   const stored = await storedSince(db, row);
   if (stored) return { ...row, ...stored };
+  if (lostImages) {
+    // The engine stored the same body again, images included: the row looks unchanged and is whole.
+    const { row: whole, missing } = await withBodyImages(db, row);
+    if (missing === 0) return whole;
+  }
   // An encrypted message lists as the marker, and the marker is how its row remembers it (see pgpOf).
   const snippet = (await engineMarked(db, row))
     ? PGP_ENCRYPTED_SNIPPET
     : (text ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
-  await storeBody(db, row.id, { html, text, attachments, snippet, cidsComplete: complete }, { over }).catch(
-    () => false,
-  );
-  return { ...row, body_html: html, body_text: text, attachments, snippet };
+  const body = bodyToStore(html, complete);
+  await storeBody(db, row.id, { ...body, text, attachments, snippet }, { over }).catch(() => false);
+  return {
+    ...row,
+    body_html: body.html,
+    body_text: text,
+    attachments,
+    snippet,
+    inline_images: new Map(body.images.map((i) => [i.hash, i])),
+  };
 }
 
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
@@ -520,7 +583,13 @@ export function pgpOf(
   });
 }
 
-/** The served body: dark CSS split out, remote images blocked or proxied for this response only. */
+// A CSS @import, escaped or not, ends at the next `;`, which may be the one of a `data:` URI.
+const CSS_IMPORT = /@import|@[\w-]*\\/i;
+
+/**
+ * The served body: dark CSS split out, remote images blocked or proxied for this response only. The row comes
+ * from `withBodyImages`: an image it does not hold shows as a broken one, never as our reference.
+ */
 export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
   const blocked = imagesBlocked(prefs, row.from_email, opts.remoteImages, opts.senderKnown === true);
   let html: string | null = null;
@@ -529,13 +598,22 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
   let hasBlocked = false;
   let pixels = 0;
   let links = 0;
-  const stored = withoutCidMarker(row.body_html);
+  const uris = new Map<string, { uri: string }>(row.inline_images ?? []);
+  for (const [hash, { url }] of row.inline_urls ?? []) uris.set(hash, { uri: url });
+  // The passes run on the body without its images, put back at the end: they read a reference as they read a
+  // `data:` URI, and megabytes of base64 are not scanned a dozen times. One exception: CSS_IMPORT. Never both, and only
+  // the references stored as ours are filled in: the passes join pieces of the sender's text (`holdInlineImages`).
+  // Not with URLs, which hold no `;` and which the passes would drop as local ones.
+  const settled = withoutCidMarker(row.body_html);
+  const late = isCompactBody(settled) && (!!row.inline_urls?.size || !CSS_IMPORT.test(settled));
+  const body = late ? holdInlineImages(settled) : null;
+  const stored = body ? body.html : settled && expandInlineImages(settled, uris, MISSING_IMAGE).html;
   if (stored) {
     // Local references go first (a body stored before the sanitizer dropped them), then remote images
     // are blocked or proxied, on the whole body: its dark-scheme CSS gets the same treatment. Links
     // lose their click-tracking parameters, which touches no image.
     const linkStats: { links?: number } = {};
-    const local = stripTrackingLinks(dropLocalImageRefs(stored), linkStats);
+    const local = stripTrackingLinks(dropLocalImageRefs(stored, body?.held), linkStats);
     links = linkStats.links ?? 0;
     let shown: string;
     if (blocked) {
@@ -553,6 +631,10 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
     lightOnly = parts.lightOnly || (!darkCss && html !== null && paintsItsOwnColors(html));
     // What drives the "load images" button: a change to the HTML itself, as before.
     hasBlocked = blocked && html !== splitDarkScheme(local).html;
+    if (body) {
+      html = html && fillInlineImages(html, body.held, uris, MISSING_IMAGE);
+      darkCss = darkCss && fillInlineImages(darkCss, body.held, uris, MISSING_IMAGE);
+    }
   }
   const sender = row.sender_email && row.sender_email.toLowerCase() !== (row.from_email ?? '').toLowerCase();
   return {

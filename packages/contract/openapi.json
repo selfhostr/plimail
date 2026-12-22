@@ -27467,6 +27467,15 @@
               "pattern": "^1$",
               "description": "Only `1`."
             }
+          },
+          {
+            "in": "query",
+            "name": "inlineImages",
+            "schema": {
+              "type": "string",
+              "pattern": "^url$",
+              "description": "Only `url`."
+            }
           }
         ],
         "responses": {
@@ -27589,6 +27598,15 @@
               "type": "string",
               "pattern": "^1$",
               "description": "Only `1`."
+            }
+          },
+          {
+            "in": "query",
+            "name": "inlineImages",
+            "schema": {
+              "type": "string",
+              "pattern": "^url$",
+              "description": "Only `url`."
             }
           }
         ],
@@ -28637,6 +28655,94 @@
           },
           "502": {
             "description": "Bad Gateway"
+          }
+        }
+      }
+    },
+    "/api/mail/inline/{hash}": {
+      "get": {
+        "operationId": "mail_getInlineImage",
+        "tags": [
+          "mail"
+        ],
+        "description": "specs/api/mail-read.md#mailgetinlineimage",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "hash",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "s",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "description": "An `ETag` received before: 304 when unchanged.",
+              "type": "string"
+            },
+            "description": "An `ETag` received before: 304 when unchanged."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string",
+                  "description": "Opaque validator of the bytes, to send back in `If-None-Match`."
+                }
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string",
+                  "description": "Opaque validator of the bytes, to send back in `If-None-Match`."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
           }
         }
       }

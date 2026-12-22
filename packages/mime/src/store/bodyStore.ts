@@ -3,6 +3,9 @@
 //   encryptBytes/AAD involved, plain columns. No size limit or eviction here; a body stays until replaced.
 // - body_html holds already-sanitized HTML (the caller sanitizes). When the fetch was complete (every inline image read)
 //   it ends with CIDS_SETTLED so the body is not fetched again for unresolved cid: references.
+// - The images of body_html are kept apart, each once: the column holds references (./inlineImages.ts). `StoredBody`
+//   and `BodyGuard` carry the column as it is; who shows a body puts the images back (`withInlineImages`). A guard
+//   made of the shown HTML would never match its row.
 // - NUL bytes are stripped from text and snippet (PostgreSQL text rejects 0x00). In HTML they become U+FFFD instead:
 //   the sanitizer already removed them, and deleting characters from sanitized HTML could join a `</sty` and a `le>`
 //   into a tag it never saw. HTML with nothing left is stored as NULL.
@@ -19,6 +22,7 @@
 //   only as the very end of the body, where settleCids writes it, so taking it off never joins two pieces of HTML.
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
+import { compactHtml, type InlineImage, isCompactBody, savingImages } from './inlineImages.ts';
 
 // 4: an image sent as an attachment but referenced by its Content-ID is shown (feedback 83). Only a body that
 // still has a cid: reference is fetched again for it: under 3, one with an image attachment and no cid: left
@@ -42,6 +46,8 @@ export interface StoredBodyInput {
   snippet?: string | null;
   /** The fetch read every inline image: mark the HTML as settled. */
   cidsComplete?: boolean;
+  /** `html` comes from `bodyToStore`, with these images: it is stored as it is. */
+  images?: InlineImage[];
 }
 
 export interface StoredAttachment {
@@ -51,14 +57,14 @@ export interface StoredAttachment {
 }
 
 export interface StoredBody {
-  /** HTML as stored, marker included. */
+  /** HTML as stored: markers included, images as references. */
   html: string | null;
   text: string | null;
   attachments: StoredAttachment[];
   snippet: string | null;
 }
 
-/** The row a repair read before fetching; the write lands only while the row still holds this. */
+/** The row a repair read before fetching, as stored; the write lands only while the row still holds this. */
 export interface BodyGuard {
   html: string | null;
   text: string | null;
@@ -106,10 +112,19 @@ export function settleCids(html: string | null, complete: boolean | undefined): 
   return `${withoutCidMarker(html)}${CIDS_SETTLED}`;
 }
 
-/** `body_html` as storeBody writes it: NUL replaced, marked settled when complete, NULL when blank. */
+/** The HTML storeBody keeps, its images still in it: NUL replaced, marked settled when complete, NULL when blank. */
 export function htmlToStore(html: string | null | undefined, complete: boolean | undefined): string | null {
   const cleaned = html ? nulInHtml(html) : null;
   return cleaned?.trim() ? settleCids(cleaned, complete) : null;
+}
+
+/** `body_html` for a fetched body, and the images it names. */
+export function bodyToStore(
+  html: string | null | undefined,
+  complete: boolean | undefined,
+): { html: string | null; images: InlineImage[] } {
+  const whole = htmlToStore(html, complete);
+  return whole === null ? { html: null, images: [] } : compactHtml(whole);
 }
 
 function parseAttachments(value: unknown): StoredAttachment[] {
@@ -143,47 +158,59 @@ export async function storeBody(
   body: StoredBodyInput,
   opts: { over?: BodyGuard } = {},
 ): Promise<boolean> {
-  const html = htmlToStore(body.html, body.cidsComplete);
+  const { html, images } = body.images
+    ? { html: body.html ?? null, images: body.images }
+    : bodyToStore(body.html, body.cidsComplete);
   const attachments = body.attachments ?? [];
   const text = stripNul(body.text ?? (html ? null : ''));
   const snippet = stripNul(body.snippet ?? '');
   if (!html && !body.text && attachments.length === 0) return false;
 
-  let query = db
-    .updateTable('messages')
-    .set({
-      body_html: html,
-      body_text: text,
-      attachments: JSON.stringify(attachments),
-      snippet: sql<string | null>`CASE WHEN ${snippet} != '' THEN ${snippet} ELSE snippet END`,
-    })
-    .where('id', '=', messageId);
-  if (opts.over) {
-    const o = opts.over;
-    query = query
-      .where(sql<boolean>`body_html IS NOT DISTINCT FROM ${o.html}`)
-      .where(sql<boolean>`body_text IS NOT DISTINCT FROM ${o.text}`)
-      .where('uid', '=', String(o.uid))
-      .where('folder', '=', o.folder);
-  }
-  const result = await query.executeTakeFirst();
-  return Number(result.numUpdatedRows) > 0;
+  return savingImages(db, images, async (trx) => {
+    let query = trx
+      .updateTable('messages')
+      .set({
+        body_html: html,
+        body_text: text,
+        attachments: JSON.stringify(attachments),
+        snippet: sql<string | null>`CASE WHEN ${snippet} != '' THEN ${snippet} ELSE snippet END`,
+      })
+      .where('id', '=', messageId);
+    if (opts.over) {
+      const o = opts.over;
+      query = query
+        .where(sql<boolean>`body_html IS NOT DISTINCT FROM ${o.html}`)
+        .where(sql<boolean>`body_text IS NOT DISTINCT FROM ${o.text}`)
+        .where('uid', '=', String(o.uid))
+        .where('folder', '=', o.folder);
+    }
+    const result = await query.executeTakeFirst();
+    return Number(result.numUpdatedRows) > 0;
+  });
 }
 
-/** Marks an existing HTML body settled (a repair fetch that returned no HTML). Same guard rule as storeBody. */
+/**
+ * Marks an existing HTML body settled (a repair fetch that returned no HTML). Same guard rule as storeBody.
+ * Returns the body as stored.
+ */
 export async function keepBodySettled(
   db: Database,
   messageId: string,
   over: BodyGuard,
 ): Promise<string | null> {
-  const kept = settleCids(over.html, true);
-  const result = await db
-    .updateTable('messages')
-    .set({ body_html: kept })
-    .where('id', '=', messageId)
-    .where(sql<boolean>`body_html IS NOT DISTINCT FROM ${over.html}`)
-    .where('uid', '=', String(over.uid))
-    .where('folder', '=', over.folder)
-    .executeTakeFirst();
-  return Number(result.numUpdatedRows) > 0 ? kept : null;
+  const settled = settleCids(over.html, true);
+  // A body stored before its images were kept apart is whole: they are taken out now.
+  const { html: kept, images } =
+    settled === null || isCompactBody(settled) ? { html: settled, images: [] } : compactHtml(settled);
+  return savingImages(db, images, async (trx) => {
+    const result = await trx
+      .updateTable('messages')
+      .set({ body_html: kept })
+      .where('id', '=', messageId)
+      .where(sql<boolean>`body_html IS NOT DISTINCT FROM ${over.html}`)
+      .where('uid', '=', String(over.uid))
+      .where('folder', '=', over.folder)
+      .executeTakeFirst();
+    return Number(result.numUpdatedRows) > 0 ? kept : null;
+  });
 }

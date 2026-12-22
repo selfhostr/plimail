@@ -615,6 +615,11 @@ const CASES: Record<string, Case> = {
     req: (v) =>
       get(`/api/mail/messages/${v.messageId}/image?u=${encodeURIComponent('https://example.org/i.png')}`),
   },
+  'mail.getInlineImage': {
+    status: 404,
+    noControl: 'names an image, not a row: mail/inlineImageUrls.test.ts asks for the one of another user',
+    req: () => get(`/api/mail/inline/${'a'.repeat(64)}?s=x`),
+  },
   'mail.getAttachment': {
     error: MESSAGE,
     req: (v) => get(`/api/mail/messages/${v.messageId}/attachments/2`),

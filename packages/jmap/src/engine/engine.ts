@@ -59,6 +59,7 @@ import {
   type StoredAttachment,
   sanitizeEmail,
   storeBody,
+  withInlineImages,
   withoutCidMarker,
 } from '@plimail/mime';
 import { type JmapAuth, JmapClient, type JmapClientOptions } from '../client.ts';
@@ -894,9 +895,15 @@ export class JmapMailEngine implements MailEngine {
     const r = await this.resolve(ref);
     const stored = await getStoredBody(this.db, r.at.id);
     let body: { html: string | null; text: string | null; attachments: StoredAttachment[] };
-    if (stored && isStoredBody(stored)) {
+    const whole = stored && isStoredBody(stored) ? await withInlineImages(this.db, stored.html) : null;
+    if (whole?.missing.length)
+      this.log.warn(
+        { id: r.at.id, missing: whole.missing.length },
+        'stored JMAP body without its images, fetching it again',
+      );
+    if (stored && whole?.missing.length === 0) {
       body = {
-        html: withoutCidMarker(stored.html),
+        html: withoutCidMarker(whole.html),
         text: stored.text || null,
         attachments: stored.attachments,
       };

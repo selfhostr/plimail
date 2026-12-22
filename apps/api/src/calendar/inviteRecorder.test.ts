@@ -1,3 +1,4 @@
+import { storeBody } from '@plimail/mime';
 import { afterEach, describe, expect, it } from 'vitest';
 import { engineInvitePartReader } from '../mail/inviteParts.ts';
 import { catchUpInvites, createInviteRecorder, selectInviteParts } from './inviteRecorder.ts';
@@ -323,6 +324,19 @@ describe('catch-up', () => {
       .set({ body_text: 'é'.repeat(1_000_000), body_html: 'é'.repeat(1_000_000) })
       .where('id', '=', wide.rowId)
       .execute();
+    expect(await catchUpInvites(deps())).toEqual({ recorded: 0, probed: 0, failed: 0 });
+    expect(kit.deps.engine.calls.filter((c) => c.method === 'fetchRaw')).toHaveLength(0);
+  });
+
+  it('counts the images kept apart from the body', async () => {
+    const acc = await setup();
+    const heavy = await seedMail(acc, {
+      ical: invite('REQUEST', 'heavy-1'),
+      partId: '2',
+      raw: rawInvite(invite('REQUEST', 'heavy-1')),
+    });
+    const image = Buffer.alloc(2_000_000, 'image').toString('base64');
+    await storeBody(kit.pg.db, heavy.rowId, { html: `<img src="data:image/png;base64,${image}">` });
     expect(await catchUpInvites(deps())).toEqual({ recorded: 0, probed: 0, failed: 0 });
     expect(kit.deps.engine.calls.filter((c) => c.method === 'fetchRaw')).toHaveLength(0);
   });

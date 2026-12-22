@@ -594,6 +594,15 @@ test('9. join loop: nobody is removed without a reason', async ({ browser }) => 
       expect(got.length, `loop ${i + 1}`).toBe(3);
     } finally {
       clearInterval(tick);
+      // sign-outs of the same users between rounds (every other round), as the old sessions' late events would hit them
+      if (i % 2 === 0)
+        await Promise.all(
+          ps.map((p) =>
+            p.page.request
+              .post('/api/auth/logout', { headers: { 'X-Requested-With': 'Plimail' } })
+              .catch(() => {}),
+          ),
+        );
       await Promise.all(ps.map((p) => p.close()));
     }
   }

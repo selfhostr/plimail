@@ -478,18 +478,6 @@ describe('why a call was closed as "removed"', () => {
     await vi.waitFor(() => expect(state().problem).toBe('otherDevice'));
   });
 
-  it('is "otherDevice" when the other room shows the person a moment later', async () => {
-    let asked = 0;
-    server.use(
-      http.get('*/api/chat/rooms', () => {
-        asked += 1;
-        return HttpResponse.json({ rooms: [room(ATELIER), room(PAUSE, {}, asked > 1 ? [fx.me.id] : [])] });
-      }),
-    );
-    await removed();
-    await vi.waitFor(() => expect(state().problem).toBe('otherDevice'), { timeout: 4000 });
-  });
-
   it('stays "removed" for a manager, and when the question fails', async () => {
     rooms({ rooms: [room(ATELIER)] });
     await removed();

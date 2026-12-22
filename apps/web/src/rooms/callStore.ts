@@ -31,9 +31,46 @@ export function useActiveCall(): ActiveCall | null {
 /** Enters a room, leaving the one the user is in. */
 export function joinCall(id: string, name: string) {
   setActiveCall({ id, name });
-  void import('./controller.ts').then((c) => c.join(id, name));
+  import('./controller.ts').then(
+    (c) => c.join(id, name),
+    () => {
+      // The chunk did not load (offline, a new version replaced it): nothing was joined, so nothing is held.
+      setActiveCall(null);
+      setCallLive(false);
+      void import('../screens/chat/strings.ts').then(
+        ({ tc }) => say(tc.rooms.chunkFailed, tc.rooms.dismiss),
+        () => say('Voice rooms failed to load.', 'Close'),
+      );
+    },
+  );
+}
+
+function say(text: string, close: string) {
+  void import('../toast/store.ts').then((m) => m.showToast({ text, tone: 'error', close: { label: close } }));
 }
 
 export function leaveCall() {
   if (active) void import('./controller.ts').then((c) => c.leave());
+}
+
+// Whether a call is running (joining, connected or reconnecting), not merely shown: a failed call leaves its bar up.
+// The controller keeps it; the idle lock reads it.
+let live = false;
+const liveListeners = new Set<() => void>();
+
+export function setCallLive(next: boolean) {
+  if (next === live) return;
+  live = next;
+  for (const l of liveListeners) l();
+}
+
+export function useCallLive(): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      liveListeners.add(l);
+      return () => liveListeners.delete(l);
+    },
+    () => live,
+    () => false,
+  );
 }

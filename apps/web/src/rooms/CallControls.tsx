@@ -33,7 +33,6 @@ export function CallControls({ large = false }: { large?: boolean }) {
         <IconButton
           icon={micMuted ? <IconMicOff /> : <IconMic />}
           aria-label={mic}
-          aria-pressed={micMuted}
           isDisabled={!live}
           className={cx(s.control, micMuted && s.controlOff)}
           onPress={() => void toggleMute()}
@@ -43,7 +42,6 @@ export function CallControls({ large = false }: { large?: boolean }) {
         <IconButton
           icon={<IconHeadphones off={deafened} />}
           aria-label={ear}
-          aria-pressed={deafened}
           isDisabled={!live}
           className={cx(s.control, deafened && s.controlOff)}
           onPress={() => void toggleDeafen()}
@@ -54,7 +52,6 @@ export function CallControls({ large = false }: { large?: boolean }) {
           <IconButton
             icon={<IconScreen />}
             aria-label={screen}
-            aria-pressed={sharing}
             isDisabled={!live}
             className={cx(s.control, sharing && s.controlLive)}
             onPress={() => void toggleShare()}

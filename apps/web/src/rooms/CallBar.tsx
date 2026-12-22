@@ -25,8 +25,14 @@ export function CallBar() {
     if (locked || expired) leave();
   }, [locked, expired]);
 
-  // The view of the room itself shows the same name, state and controls.
-  if (!roomId || viewing === roomId) return null;
+  if (!roomId) return null;
+  // The view of the room itself shows the same name, state and controls; its announcements stay.
+  if (viewing === roomId)
+    return (
+      <span className={s.srOnly} role="status" aria-live="polite">
+        {announcement}
+      </span>
+    );
   const failed = phase === 'failed';
   return (
     <section className={cx(s.bar, failed && s.barFailed)} aria-label={r.callBar}>

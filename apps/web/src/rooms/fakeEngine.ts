@@ -57,13 +57,6 @@ export function createFakeEngine(): RoomEngine {
       });
       push();
       emit({ type: 'state', state: 'connected' });
-      if (flag('micDenied')) {
-        mockRooms.setMine({ muted: true });
-        emit({ type: 'notice', notice: 'micDenied' });
-      } else if (flag('noMic')) {
-        mockRooms.setMine({ muted: true });
-        emit({ type: 'notice', notice: 'noMic' });
-      }
     },
     disconnect() {
       stop?.();
@@ -71,8 +64,9 @@ export function createFakeEngine(): RoomEngine {
       mockRooms.left();
     },
     async setMic(on) {
-      if (on && flag('micDenied')) {
-        emit({ type: 'notice', notice: 'micDenied' });
+      if (on && (flag('micDenied') || flag('noMic'))) {
+        mockRooms.setMine({ muted: true });
+        emit({ type: 'notice', notice: flag('micDenied') ? 'micDenied' : 'noMic' });
         return;
       }
       mockRooms.setMine({ muted: !on });

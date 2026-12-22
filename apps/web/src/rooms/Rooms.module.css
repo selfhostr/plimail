@@ -99,15 +99,14 @@
   height: 24px;
 }
 
-.controlsLarge .controlOff,
-.controlsLarge .control[aria-pressed="true"] {
+.controlsLarge .controlOff {
   background: var(--c-surface-raised);
   color: var(--c-warning-ink);
   outline: 2px solid var(--c-warning);
   outline-offset: -2px;
 }
 
-.controlsLarge .controlLive[aria-pressed="true"] {
+.controlsLarge .controlLive {
   background: var(--c-signal);
   color: var(--c-on-primary);
   outline: none;
@@ -118,13 +117,12 @@
   color: var(--c-on-primary);
 }
 
-.control[aria-pressed="true"],
 .controlOff {
   background: var(--c-line);
   color: var(--c-ink);
 }
 
-.controlLive[aria-pressed="true"] {
+.controlLive {
   background: var(--c-signal);
   color: var(--c-on-primary);
 }

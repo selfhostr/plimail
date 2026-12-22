@@ -28,6 +28,8 @@ export class FakeLiveKit {
   readonly badGrant: string[] = [];
   /** Answers 503 to every call while set. */
   failing = false;
+  /** Methods that answer 503 while the rest works. */
+  failMethods = new Set<string>();
   /** Never answers while set (a LiveKit that hangs). */
   hang = false;
   /** Each answer waits this many milliseconds. */
@@ -53,7 +55,8 @@ export class FakeLiveKit {
             return send(401, { code: 'unauthenticated', msg: 'invalid token' });
           }
           if (this.hang) return;
-          if (this.failing) return send(503, { code: 'unavailable', msg: 'down' });
+          if (this.failing || this.failMethods.has(method))
+            return send(503, { code: 'unavailable', msg: 'down' });
           const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>;
           const video = (claims.video ?? {}) as Record<string, unknown>;
           const room = typeof body.room === 'string' ? body.room : '';

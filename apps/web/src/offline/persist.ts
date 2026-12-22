@@ -161,7 +161,11 @@ async function saveRenders(qc: QueryClient, kv: KV, userId: string, ids: string[
         queryKey: bodyKey(id),
         // The reading pane's request, so that this fills its cache and is not a second fetch of the same body.
         queryFn: ({ signal }) =>
-          api.call(route('mail.getBody'), { params: { id }, query: { prefetch: '1', ...INLINE_IMAGES } }, { signal }),
+          api.call(
+            route('mail.getBody'),
+            { params: { id }, query: { prefetch: '1', ...INLINE_IMAGES } },
+            { signal },
+          ),
         staleTime: Number.POSITIVE_INFINITY,
       });
       await qc.prefetchQuery({
@@ -171,7 +175,10 @@ async function saveRenders(qc: QueryClient, kv: KV, userId: string, ids: string[
       const theme = body?.lightOnly ? 'light' : 'dark';
       const key = renderKey(id, theme);
       if (await kv.get('renders', key).catch(() => undefined)) continue;
-      const html = await api.call(route('mail.renderBody'), { params: { id }, query: { theme, ...INLINE_IMAGES } });
+      const html = await api.call(route('mail.renderBody'), {
+        params: { id },
+        query: { theme, ...INLINE_IMAGES },
+      });
       if (typeof html !== 'string') continue;
       const stored: StoredRender = { html, csp: RENDER_BODY_CSP, userId, savedAt: Date.now() };
       await kv.put('renders', key, stored);

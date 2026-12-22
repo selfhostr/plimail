@@ -842,7 +842,9 @@ export function createRooms(deps: RoomsDeps) {
     try {
       const names = (await mine.listRooms()).flatMap((r) => {
         const n = parseLivekitRoomName(r.name);
-        return n && r.numParticipants > 0 ? [n] : [];
+        // Every room is read, whatever its participant count: LiveKit reports the count late (0 for a room that has
+        // people), and a skipped room would hide them, or let someone stay who must be out.
+        return n ? [n] : [];
       });
       // A LiveKit room with no room of ours (it was deleted and LiveKit did not hear, or a bot is still in it) is
       // closed here, again at each reading until LiveKit has really done it.

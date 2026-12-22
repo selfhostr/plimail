@@ -28,6 +28,8 @@ export class FakeLiveKit {
   readonly badGrant: string[] = [];
   /** Answers 503 to every call while set. */
   failing = false;
+  /** A real LiveKit reports `num_participants` late (0 for a room that has people): ListRooms then says 0. */
+  staleCounts = false;
   /** Methods that answer 503 while the rest works. */
   failMethods = new Set<string>();
   /** Never answers while set (a LiveKit that hangs). */
@@ -78,7 +80,10 @@ export class FakeLiveKit {
           switch (method) {
             case 'ListRooms':
               return send(200, {
-                rooms: [...this.rooms].map(([name, p]) => ({ name, numParticipants: p.size })),
+                rooms: [...this.rooms].map(([name, p]) => ({
+                  name,
+                  numParticipants: this.staleCounts ? 0 : p.size,
+                })),
               });
             case 'ListParticipants':
               return people

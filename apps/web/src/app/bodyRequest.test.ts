@@ -13,7 +13,9 @@ describe('how a body is asked for', () => {
     const url = new URL(renderUrl(id, 'dark'), 'https://m.test');
     expect(url.searchParams.get('inlineImages')).toBe('url');
     expect(url.searchParams.get('theme')).toBe('dark');
-    expect(new URL(renderUrl(id, 'light', true), 'https://m.test').searchParams.get('remoteImages')).toBe('1');
+    expect(new URL(renderUrl(id, 'light', true), 'https://m.test').searchParams.get('remoteImages')).toBe(
+      '1',
+    );
   });
 
   it('the page of a print keeps its pictures inside it', async () => {
@@ -25,9 +27,7 @@ describe('how a body is asked for', () => {
         return new Response('no', { status: 500 });
       }),
     );
-    await expect(
-      printMail(id, {} as never, {} as never),
-    ).rejects.toThrow();
+    await expect(printMail(id, {} as never, {} as never)).rejects.toThrow();
     vi.unstubAllGlobals();
     expect(asked).toHaveLength(1);
     expect(asked[0]).not.toContain('inlineImages');

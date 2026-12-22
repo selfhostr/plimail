@@ -24,12 +24,17 @@ function fakeCaches() {
     };
   };
   const store: CachesLike = { open: async (n) => make(n), delete: async (n) => all.delete(n) };
-  return { store, all, entries: () => [...(all.get(INLINE_CACHE)?.keys() ?? [])].map((k) => k.split('/').pop()) };
+  return {
+    store,
+    all,
+    entries: () => [...(all.get(INLINE_CACHE)?.keys() ?? [])].map((k) => k.split('/').pop()),
+  };
 }
 
 const png = (size = 10, status = 200, type = 'image/png') =>
   new Response(new Uint8Array(size), { status, headers: { 'Content-Type': type } });
-const page = (...hashes: string[]) => hashes.map((h) => `<img src="/api/mail/inline/${h}?s=sig.${h}">`).join('');
+const page = (...hashes: string[]) =>
+  hashes.map((h) => `<img src="/api/mail/inline/${h}?s=sig.${h}">`).join('');
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -64,7 +69,10 @@ describe('keeping them for offline reading', () => {
       png(MAX_IMAGE_BYTES + 1),
       png(10),
     ];
-    vi.stubGlobal('fetch', vi.fn(async () => answers.shift() as Response));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => answers.shift() as Response),
+    );
     await keepInlineImages(page('a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'ok'), store);
     expect(entries()).toEqual(['ok']);
   });
@@ -101,7 +109,10 @@ describe('pruning them', () => {
 
   it('drops the pictures no saved page uses any more', async () => {
     const { store, entries } = fakeCaches();
-    vi.stubGlobal('fetch', vi.fn(async () => png()));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => png()),
+    );
     await keepInlineImages(page('aa', 'bb', 'cc'), store);
     await pruneInlineImages(await saved(page('aa'), page('cc')), store);
     expect(entries()).toEqual(['aa', 'cc']);
@@ -109,7 +120,10 @@ describe('pruning them', () => {
 
   it('drops the oldest beyond the size bound, and keeps a picture two pages share', async () => {
     const { store, entries } = fakeCaches();
-    vi.stubGlobal('fetch', vi.fn(async () => png(100)));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => png(100)),
+    );
     await keepInlineImages(page('aa', 'bb', 'cc'), store);
     await pruneInlineImages(await saved(page('aa', 'bb', 'cc'), page('cc')), store, 250);
     expect(entries()).toEqual(['bb', 'cc']);
@@ -119,7 +133,10 @@ describe('pruning them', () => {
 describe('wiping them', () => {
   it('empties them with the rest of the offline copy, at sign-out and when another user signs in', async () => {
     const { store, all } = fakeCaches();
-    vi.stubGlobal('fetch', vi.fn(async () => png()));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => png()),
+    );
     vi.stubGlobal('caches', store);
     await keepInlineImages(page('aa'), store);
     expect(all.has(INLINE_CACHE)).toBe(true);

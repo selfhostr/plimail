@@ -184,11 +184,22 @@ describe('what the offline copy asks for, and keeps', () => {
     const listener = ({ request }: { request: Request }) => {
       const u = new URL(request.url);
       if (/\/messages\/[^/]+\/(body|render)$/.test(u.pathname))
-        asked.push({ path: u.pathname.split('/').pop() as string, inline: u.searchParams.get('inlineImages') });
+        asked.push({
+          path: u.pathname.split('/').pop() as string,
+          inline: u.searchParams.get('inlineImages'),
+        });
     };
     server.events.on('request:start', listener);
     const fetched: string[] = [];
-    const store = { open: async () => ({ match: async () => undefined, put: async (k: string) => void fetched.push(k), delete: async () => true, keys: async () => [] }), delete: async () => true };
+    const store = {
+      open: async () => ({
+        match: async () => undefined,
+        put: async (k: string) => void fetched.push(k),
+        delete: async () => true,
+        keys: async () => [],
+      }),
+      delete: async () => true,
+    };
     vi.stubGlobal('caches', store);
     const kv = memoryStore();
     vi.useFakeTimers({ toFake: ['setTimeout'] });

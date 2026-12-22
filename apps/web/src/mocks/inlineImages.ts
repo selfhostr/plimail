@@ -25,8 +25,11 @@ export const inlineImageHandlers = [
   http.get('*/api/mail/inline/:hash', ({ params }) => {
     const hit = pictures.get(String(params.hash));
     if (!hit) return HttpResponse.json({ error: 'Not found' }, { status: 404 });
-    return new HttpResponse(Uint8Array.from(atob(hit.base64), (c) => c.charCodeAt(0)), {
-      headers: { 'Content-Type': hit.type, 'Cache-Control': 'private, max-age=31536000, immutable' },
-    });
+    return new HttpResponse(
+      Uint8Array.from(atob(hit.base64), (c) => c.charCodeAt(0)),
+      {
+        headers: { 'Content-Type': hit.type, 'Cache-Control': 'private, max-age=31536000, immutable' },
+      },
+    );
   }),
 ];

@@ -907,7 +907,6 @@ export function createRooms(deps: RoomsDeps) {
     // Access, session, and one room at a time, of what was read.
     await recheck();
     await oneRoomEach();
-    await overLimit();
     for (const id of new Set([...before.keys(), ...rooms.keys()])) {
       const room = roomOf(id);
       const was = before.get(id);
@@ -926,20 +925,6 @@ export function createRooms(deps: RoomsDeps) {
     const { rows } = await sql<{ org_id: string; id: string }>`
       SELECT org_id, id FROM chat_rooms WHERE id = ANY(${names.map((n) => n.roomId)}::uuid[])`.execute(db);
     return new Set(rows.map((r) => `${r.org_id}:${r.id}`));
-  }
-
-  /** A room holding more people than its limit sends out the newest ones (a removal that failed at arrival is retried). */
-  async function overLimit(): Promise<void> {
-    for (const [roomId, room] of [...rooms]) {
-      if (room.people.size === 0) continue;
-      const limit = await limitOf(db, room.orgId, roomId);
-      if (limit === undefined) continue; // gone: the other checks close it
-      const max = limit ?? CHAT_ROOM_LIMIT_MAX;
-      const people = [...room.people.values()];
-      if (people.length <= max) continue;
-      people.sort((a, b) => (newer(a, b) ? 1 : -1));
-      for (const e of people.slice(max)) await eject(room.orgId, roomId, e.identity, 'room full', e.sid);
-    }
   }
 
   /** Someone found in two rooms stays in the one they entered last; connections that cannot be ordered are left. */

@@ -62,7 +62,7 @@ connection, or LiveKit not answering, means nothing is removed and the next read
 attribute proves nothing (the event may precede it): only a reference naming no open session is refused at arrival, and
 the reading of LiveKit, which carries the attributes, removes a member left without one. After a failed reading or a
 failed removal the 3 second period is kept until one reading goes through clean. Two connections of one person are
-ordered by LiveKit's date, then by sid; the older one goes. Each removal is logged at info with its reason.
+ordered by LiveKit's date, then by sid; the older one goes. Lowering a room's limit sends nobody out. Each removal is logged at info with its reason.
 
 ## Shapes
 

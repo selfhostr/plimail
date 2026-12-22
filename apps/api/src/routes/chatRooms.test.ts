@@ -1163,23 +1163,17 @@ describe('an honest call is never removed by a decision about another connection
     expect(lk.rooms.get(livekitRoomName(o.id, b.id))?.has(o.m1)).toBe(true);
   });
 
-  it('retries a removal for a full room that failed', async () => {
+  it('lowering the limit under the number of people sends nobody out', async () => {
     const { w, o, sessions } = await setup();
-    const pair = await w.make(o.creator, { name: 'Pair', access: 'org', limit: 2 });
-    const name = livekitRoomName(o.id, pair.id);
-    const at = Math.floor(Date.now() / 1000);
-    for (const u of [o.m1, o.m2, o.admin]) sessions.set(u, ['S1']);
-    const attributes = { s: ref('S1') };
-    await w.connect(o.id, pair.id, o.m1, true, attributes && { s: ref('S1') });
-    await w.connect(o.id, pair.id, o.m2, true, { s: ref('S1') });
-    lk.failMethods.add('RemoveParticipant');
-    const third = lk.add(name, o.admin, { attributes, joinedAt: at + 5 });
-    await w.hook('participant_joined', name, { participant: third });
-    expect(lk.rooms.get(name)?.has(o.admin)).toBe(true);
-    lk.failMethods.clear();
+    const room = await w.make(o.creator, { name: 'Trio', access: 'org', limit: 3 });
+    const name = livekitRoomName(o.id, room.id);
+    for (const u of [o.m1, o.m2, o.admin]) {
+      sessions.set(u, ['S1']);
+      await w.connect(o.id, room.id, u, true, { s: ref('S1') });
+    }
+    await w.ok(o.creator, 'PATCH', `/api/chat/rooms/${room.id}`, { limit: 2 });
     await w.rooms.reconcile();
-    expect(lk.rooms.get(name)?.has(o.admin)).toBe(false);
-    expect(lk.rooms.get(name)?.size).toBe(2);
+    expect(lk.rooms.get(name)?.size).toBe(3);
   });
 
   it('survives 200 random joins, leaves, sign-ins and sign-outs, with late webhooks, without removing an honest call', async () => {

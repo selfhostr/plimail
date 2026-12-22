@@ -1,6 +1,7 @@
+import { extractInlineImages, imageSize, saveInlineImages } from '@plimail/mime';
 import pngjs from 'pngjs';
-import { describe, expect, it } from 'vitest';
-import { imageSize } from './imageSize.ts';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createTestDb, type TestDb } from '../testing/db.ts';
 
 describe('imageSize', () => {
   it('reads PNG, GIF, JPEG, WebP and ICO headers', () => {
@@ -68,5 +69,28 @@ describe('imageSize', () => {
     ).toBeNull();
     expect(imageSize(new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0, 4, 0, 0, 0, 0, 0]), 'image/jpeg')).toBeNull();
     expect(imageSize(new Uint8Array(20), 'image/bmp')).toBeNull();
+  });
+});
+
+describe('the images of stored bodies', () => {
+  let t: TestDb;
+  afterEach(() => t.close());
+
+  it('keeps the pixel size a header declares, beyond the limit of the icons too', async () => {
+    t = await createTestDb();
+    const gif = Buffer.concat([
+      Buffer.from('GIF89a'),
+      Buffer.from([0x2c, 0x01, 0x40, 0x1f]),
+      Buffer.alloc(3000),
+    ]);
+    const uri = (b: Buffer, type: string) => `<img src="data:${type};base64,${b.toString('base64')}">`;
+    const { images } = extractInlineImages(uri(gif, 'image/gif') + uri(Buffer.alloc(3000, 1), 'image/png'));
+    await saveInlineImages(t.db, images);
+    await saveInlineImages(t.db, images);
+    const { rows } = await t.pool.query('SELECT type, width, height FROM mail_inline_images ORDER BY type');
+    expect(rows).toEqual([
+      { type: 'image/gif', width: 300, height: 8000 },
+      { type: 'image/png', width: null, height: null },
+    ]);
   });
 });

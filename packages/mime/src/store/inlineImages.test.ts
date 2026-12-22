@@ -1,6 +1,17 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes as random } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { expandInlineImages, extractInlineImages, inlineHashesOf, MIN_INLINE_CHARS } from './inlineImages.ts';
+import { sanitizeEmail } from '../sanitize/index.ts';
+import {
+  compactHtml,
+  expandInlineImages,
+  extractInlineImages,
+  inlineHashesOf,
+  MIN_INLINE_CHARS,
+  MISSING_IMAGE,
+} from './inlineImages.ts';
+
+/** Random bytes that never start as `//` in base64, which stays in the body. */
+const randomBytes = (n: number) => Buffer.concat([Buffer.from([0x89]), random(n - 1)]);
 
 const uri = (bytes: Buffer, type = 'image/png') => `data:${type};base64,${bytes.toString('base64')}`;
 const back = (html: string) => {
@@ -39,5 +50,86 @@ describe('inline images', () => {
   it('says which image is missing and leaves its reference', () => {
     const { html } = extractInlineImages(`<img src="${uri(randomBytes(5000))}">`);
     expect(expandInlineImages(html, new Map())).toEqual({ html, missing: inlineHashesOf(html) });
+  });
+
+  it('takes out only a URI that stands alone, whatever the quotes around it', () => {
+    const u = uri(randomBytes(5000));
+    const alone = [
+      `<img src="${u}">`,
+      `<img src='${u}'>`,
+      `<td background="${u}">`,
+      `<div style="background:url(${u})">`,
+      `<div style="background:url(&quot;${u}&quot;)">`,
+      `<style>.a{background:url( '${u}' )}</style>`,
+      `<img srcset="${u} 1x, ${u} 2x">`,
+    ];
+    for (const html of alone) {
+      expect(back(html).images, html.slice(0, 40)).toHaveLength(1);
+      expect(back(html).stored).not.toContain('base64');
+      expect(back(html).again.html).toBe(html);
+    }
+    // Inside another URL, or followed by what would make it another token (`url(` would hide from the blocker).
+    const inside = [
+      `<img src="https://x.example/?u=${u}">`,
+      `<img src="x${u}">`,
+      `<style>a{b: ${u.replace(/=+$/, '')}url(https://x.example/a.png)}</style>`,
+      `<img srcset="data:image/png;base64,//${randomBytes(4999).toString('base64')} 1x">`,
+    ];
+    for (const html of inside) expect(back(html).stored, html.slice(0, 40)).toBe(html);
+  });
+
+  it('stores a reference its sender wrote as text, and gives it back as written', () => {
+    const { html: stored, images } = extractInlineImages(`<img src="${uri(randomBytes(5000))}">`);
+    const known = new Map(images.map((i) => [i.hash, i]));
+    const [hash] = images.map((i) => i.hash);
+    for (const text of [`plimail-inline:${hash}`, `plimail-inline:~${hash}`, `plimail-inline:~~${hash}`]) {
+      const kept = compactHtml(`<p>${text}</p>${stored}`);
+      expect(inlineHashesOf(kept.html)).toEqual([]);
+      expect(expandInlineImages(kept.html, known).html).toBe(`<p>${text}</p>${stored}`);
+    }
+    // On a body stored already, the references are ours and stay.
+    expect(extractInlineImages(stored)).toEqual({ html: stored, images: [] });
+  });
+
+  it('no URL of a received mail gets past the sanitizer as a reference', () => {
+    const ref = `plimail-inline:${'a'.repeat(64)}`;
+    const css = (url: string) => `background-image:${url}`;
+    const urls = [
+      `url(${ref})`,
+      `url('${ref}')`,
+      `u\\72l(${ref})`,
+      `u\\72l("${ref}")`,
+      `url(plimail-inl\\69ne:${'a'.repeat(64)})`,
+      `image-set('${ref}' 1x)`,
+    ];
+    const received = [
+      `<img src="${ref}">`,
+      `<img src=" ${ref} ">`,
+      `<img src="PLIMAIL-inline:${'a'.repeat(64)}">`,
+      `<img src="plimail-inline&#58;${'a'.repeat(64)}">`,
+      `<img src="https://x.example/a.png" srcset="${ref} 2x">`,
+      `<table background="${ref}"><tr><td background="${ref}">x</td></tr></table>`,
+      `<a href="${ref}">x</a>`,
+      ...urls.map((u) => `<p style="${css(u.replace(/"/g, '&quot;'))}">x</p>`),
+      ...urls.map((u) => `<style>.a{${css(u)}}</style>`),
+      `<style>@import "${ref}";</style>`,
+    ];
+    for (const html of received) {
+      const clean = sanitizeEmail(html, { onWarning: () => {} });
+      expect(clean.toLowerCase(), html).not.toContain('plimail-inline');
+      expect(clean, html).not.toContain('a'.repeat(64));
+    }
+  });
+
+  it('gives a client nothing of a reference whose image is gone', () => {
+    const { html } = extractInlineImages(`<img src="${uri(randomBytes(5000))}">`);
+    expect(expandInlineImages(html, new Map(), MISSING_IMAGE).html).toBe('<img src="data:,">');
+  });
+
+  it('takes a very large image out and back', () => {
+    const html = `<img src="${uri(Buffer.alloc(30_000_000, 'image'))}">`;
+    const { stored, again } = back(html);
+    expect(stored.length).toBeLessThan(200);
+    expect(again.html === html).toBe(true);
   });
 });

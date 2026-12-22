@@ -8,7 +8,9 @@
 // - store time (sanitizeEmail): a relative or otherwise local reference is removed, and a
 //   protocol-relative one (`//host/x`) is written as https;
 // - serve time (dropLocalImageRefs), for bodies stored before: the same, except that a
-//   protocol-relative reference stays for blockRemoteImages or proxyRemoteImages.
+//   protocol-relative reference stays for blockRemoteImages or proxyRemoteImages, and so does a reference to an
+//   image storage took out of the body (../store/inlineImages.ts), a data: URL once served. One a sender wrote is
+//   dropped at store time like any other scheme.
 // The test is an allowlist on the URL as written, so any spelling it does not recognize (entities,
 // CSS escapes, control characters) fails closed. CSS whose text still loads such a URL once its
 // escapes are decoded and comments skipped is dropped whole.
@@ -17,8 +19,11 @@ import { type AttrEdit, editTag, type ScannedAttr, scanTags } from './tags.ts';
 import { decodeAttr, encodeAttr } from './text.ts';
 
 export type LocalUrlPass = 'store' | 'serve';
+/** `decoded`: the last check of a store-time CSS, which like `serve` leaves protocol-relative URLs alone. */
+type UrlPass = LocalUrlPass | 'decoded';
 
 const KEPT = /^\s*(?:https?:\/\/|cid:|data:)/i;
+const STORED_IMAGE = /^\s*plimail-inline:[0-9a-f]{64}/;
 const PROTOCOL_RELATIVE = /^\s*\/\//;
 // The composer's own signature images (`mail.uploadSignatureImage`): a draft shows them by this
 // path until sending inlines them. Loading one sends nothing anywhere.
@@ -29,8 +34,9 @@ const SIGNATURE_IMAGE =
  * What a reference may stay as: itself, its https form (a protocol-relative one at store time), or
  * null when it must go. Blank stays: it loads nothing.
  */
-export function keptUrl(value: string, pass: LocalUrlPass): string | null {
+export function keptUrl(value: string, pass: UrlPass): string | null {
   if (value.trim() === '' || KEPT.test(value) || SIGNATURE_IMAGE.test(value)) return value;
+  if (pass === 'serve' && STORED_IMAGE.test(value)) return value;
   if (PROTOCOL_RELATIVE.test(value)) return pass === 'store' ? `https:${value.trim()}` : value;
   return null;
 }
@@ -96,7 +102,7 @@ function editImageFunctionStrings(css: string, edit: (value: string, quote: stri
 
 // One pass over CSS as written: local url() emptied, local @imports dropped, local image-set()
 // strings blanked, protocol-relative ones rewritten at store time.
-function rewriteLocalCss(css: string, pass: LocalUrlPass): string {
+function rewriteLocalCss(css: string, pass: UrlPass): string {
   const withImports = css.replace(IMPORT_RULE, (rule, ...g: Array<string | undefined>) => {
     const target = g.slice(0, 5).find((v) => v !== undefined) ?? '';
     return keptUrl(target, pass) === null ? '' : rule;
@@ -138,7 +144,8 @@ export function dropLocalCssUrls(css: string, pass: LocalUrlPass): string {
   if (!css) return css;
   const out = rewriteLocalCss(css, pass);
   const decoded = decodedCss(out);
-  return CLOSINGS.every((close) => rewriteLocalCss(decoded + close, 'serve') === decoded + close) ? out : '';
+  const check = pass === 'store' ? 'decoded' : pass;
+  return CLOSINGS.every((close) => rewriteLocalCss(decoded + close, check) === decoded + close) ? out : '';
 }
 
 // --- Serve time ----------------------------------------------------------------------------------

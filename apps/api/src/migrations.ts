@@ -1226,13 +1226,16 @@ const APP_MIGRATIONS: Migration[] = [
     // reference, `plimail-inline:<hash>`, and the bytes are here.
     // `hash` is the sha256 of the type, a NUL and the bytes. No foreign key to the messages: a body that moves
     // or is copied carries its references as text, and a daily pass removes the images no body names any more,
-    // once `used_at` (set again by each store) is old enough. New table only.
+    // once `used_at` (set again by each store) is old enough. `width` and `height` are the pixels the image's
+    // header declares (null when it does not say), for a page that loads the image apart. New table only.
     name: '0086_mail_inline_images',
     statements: [
       `CREATE TABLE IF NOT EXISTS mail_inline_images (
         hash     BYTEA PRIMARY KEY CHECK (octet_length(hash) = 32),
         type     TEXT NOT NULL,
         content  BYTEA NOT NULL,
+        width    INTEGER,
+        height   INTEGER,
         used_at  TIMESTAMPTZ NOT NULL DEFAULT now()
       )`,
     ],

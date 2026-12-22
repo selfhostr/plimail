@@ -39,8 +39,8 @@ data class MyChat(
  * What the chat profile adds to the user's name: the custom status that has not ended (an emoji, a line and when it
  * ends) and the job title. Both are null while there is none, and the card draws only what is set.
  */
-data class ProfileExtras(val customStatus: ChatCustomStatus? = null, val jobTitle: String? = null) {
-    val any: Boolean get() = customStatus != null || jobTitle != null
+data class ProfileExtras(val customStatus: ChatCustomStatus? = null) {
+    val any: Boolean get() = customStatus != null
 }
 
 /**
@@ -126,7 +126,7 @@ class MyProfileViewModel @Inject internal constructor(
         null
     }
 
-    private fun ChatProfile.extras() = ProfileExtras(customStatus.activeAt(Instant.now())?.takeIf { it.line().isNotEmpty() }, jobTitle.cleanJob())
+    private fun ChatProfile.extras() = ProfileExtras(customStatus.activeAt(Instant.now())?.takeIf { it.line().isNotEmpty() })
 
     private fun mineFrom(userId: String?, settings: ChatPresenceSettings?, profile: ChatProfile?, before: MyChat) = if (userId == null) MyChat() else before.copy(
         userId = userId,
@@ -174,16 +174,16 @@ class MyProfileViewModel @Inject internal constructor(
     }
 
     /**
-     * Saves the custom [status] (blank emoji and text: none) and the [jobTitle] (blank: none) together. The server's
+     * Saves the custom [status] (blank emoji and text: none). The server's
      * answer is what shows; a refusal (a 400 with a code) stays in [MyProfileState.extrasError] for the editor.
      */
-    fun saveExtras(status: ChatCustomStatus?, jobTitle: String?) {
+    fun saveExtras(status: ChatCustomStatus?) {
         if (_state.value.extrasBusy) return
         val clean = status?.let { it.copy(emoji = it.emoji?.trim()?.takeIf(String::isNotEmpty), text = it.text.trim()) }?.takeIf { it.line().isNotEmpty() }
         _state.update { it.copy(extrasBusy = true, extrasError = null) }
         viewModelScope.launch {
             try {
-                val saved = repository.updateProfile(setStatus = true, status = clean, setJob = true, jobTitle = jobTitle.cleanJob())
+                val saved = repository.updateProfile(status = clean)
                 _state.update { it.copy(extras = saved.extras(), extrasBusy = false) }
             } catch (e: CancellationException) {
                 throw e

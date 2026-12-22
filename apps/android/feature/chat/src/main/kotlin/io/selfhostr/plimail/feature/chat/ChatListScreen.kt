@@ -234,9 +234,6 @@ private fun ConversationRowView(
                             Text(it, style = TextStyle(fontSize = 14.sp), modifier = Modifier.semantics { contentDescription = status.line() }.testTag("rowStatus-${c.id}"))
                         }
                     }
-                    c.peer?.jobTitle.cleanJob()?.let {
-                        Text(it, style = TextStyle(fontSize = 12.sp), color = colors.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("rowJob-${c.id}"))
-                    }
                     Text(
                         row.preview ?: if (c.lastMessageAt == null) stringResource(R.string.chat_no_message) else "",
                         style = TextStyle(fontSize = 14.sp, fontWeight = if (unread) FontWeight.Medium else FontWeight.Normal),

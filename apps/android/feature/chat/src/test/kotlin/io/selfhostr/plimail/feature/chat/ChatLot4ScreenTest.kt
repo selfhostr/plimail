@@ -63,13 +63,13 @@ class ChatLot4ScreenTest {
         displayName = "Noé Lauper",
         chatOn = true,
         mine = MyChat(userId = ME, chosen = null, effective = ChatStatus.Online, calendarDnd = true, photo = "/api/chat/photos/$ME?v=3"),
-        extras = ProfileExtras(ChatCustomStatus("🌴", "En vacances", inTwoDays), "Directrice technique"),
+        extras = ProfileExtras(ChatCustomStatus("🌴", "En vacances", inTwoDays)),
     )
 
     // --- Profil ---
 
     @Test
-    fun profileWithStatusAndJob() = shot("profile_status") { ProfileScreen(me, "0.1.21", object : ProfileActions {}) }
+    fun profileWithStatus() = shot("profile_status") { ProfileScreen(me, "0.1.21", object : ProfileActions {}) }
 
     @Test
     fun profileEditorWithAnError() = shot("profile_error") {
@@ -77,20 +77,18 @@ class ChatLot4ScreenTest {
     }
 
     @Test
-    fun theEditorSavesTheStatusWithItsEndAndTheJobTitle() {
-        val saved = mutableListOf<Pair<ChatCustomStatus?, String?>>()
+    fun theEditorSavesTheStatusWithItsEnd() {
+        val saved = mutableListOf<ChatCustomStatus?>()
         val empty = me.copy(extras = ProfileExtras())
-        ui { ProfileScreen(empty, "0.1.21", object : ProfileActions { override fun saveExtras(status: ChatCustomStatus?, jobTitle: String?) { saved += status to jobTitle } }) }
+        ui { ProfileScreen(empty, "0.1.21", object : ProfileActions { override fun saveExtras(status: ChatCustomStatus?) { saved += status } }) }
         compose.onNodeWithTag("extrasSave").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithTag("suggest-🌴").performScrollTo().performClick()
         compose.onNodeWithTag("statusText").performScrollTo().performTextInput("En vacances")
         compose.onNodeWithTag("end-Today").performScrollTo().performClick()
-        compose.onNodeWithTag("jobField").performScrollTo().performTextInput("Gérante")
         compose.onNodeWithTag("extrasSave").performScrollTo().assertIsEnabled().performClick()
-        val (status, job) = saved.single()
+        val status = saved.single()
         assertEquals("🌴", status!!.emoji)
         assertEquals("En vacances", status.text)
-        assertEquals("Gérante", job)
         // « Aujourd’hui » ends at the coming midnight, ISO 8601.
         val end = Instant.parse(status.expiresAt)
         assertTrue(end.isAfter(Instant.now()))
@@ -98,13 +96,12 @@ class ChatLot4ScreenTest {
     }
 
     @Test
-    fun theStatusTextStopsAtOneHundredCharactersAndTheJobAtSixty() {
+    fun theStatusTextStopsAtOneHundredCharacters() {
         ui { ProfileScreen(me.copy(extras = ProfileExtras()), "0.1.21", object : ProfileActions {}) }
         compose.onNodeWithTag("statusText").performScrollTo().performTextInput("x".repeat(130))
         compose.onNodeWithTag("statusCount").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("100 / 100").assertExists()
-        compose.onNodeWithTag("jobField").performScrollTo().performTextInput("y".repeat(90))
-        compose.onNodeWithText("y".repeat(60)).assertExists()
+        compose.onNodeWithTag("jobField").assertDoesNotExist()
     }
 
     @Test
@@ -123,16 +120,16 @@ class ChatLot4ScreenTest {
 
     @Test
     fun aStatusThatHasEndedIsNotDrawn() {
-        ui { ProfileScreen(me.copy(extras = ProfileExtras(ChatCustomStatus("🌴", "En vacances", "2020-01-01T00:00:00Z"), null)), "0.1.21", object : ProfileActions {}) }
+        ui { ProfileScreen(me.copy(extras = ProfileExtras(ChatCustomStatus("🌴", "En vacances", "2020-01-01T00:00:00Z"))), "0.1.21", object : ProfileActions {}) }
         compose.onNodeWithTag("profileCustomStatus").assertDoesNotExist()
     }
 
     @Test
-    fun clearingTheStatusKeepsTheJobTitle() {
-        val saved = mutableListOf<Pair<ChatCustomStatus?, String?>>()
-        ui { ProfileScreen(me, "0.1.21", object : ProfileActions { override fun saveExtras(status: ChatCustomStatus?, jobTitle: String?) { saved += status to jobTitle } }) }
+    fun clearingTheStatusSendsNoStatus() {
+        val saved = mutableListOf<ChatCustomStatus?>()
+        ui { ProfileScreen(me, "0.1.21", object : ProfileActions { override fun saveExtras(status: ChatCustomStatus?) { saved += status } }) }
         compose.onNodeWithTag("extrasClear").performScrollTo().performClick()
-        assertEquals(listOf<Pair<ChatCustomStatus?, String?>>(null to "Directrice technique"), saved)
+        assertEquals(listOf<ChatCustomStatus?>(null), saved)
     }
 
     // --- Lists and the bar of a direct message ---
@@ -145,13 +142,13 @@ class ChatLot4ScreenTest {
     )
 
     @Test
-    fun theListShowsAPersonsStatusEmojiAndJobTitleAndHidesOnceEnded() {
+    fun theListShowsAPersonsStatusEmojiButNotTheJobTitle() {
         var peer by mutableStateOf(lea)
         val list = { ChatListUiState(loading = false, org = ChatOrg("o1", "Atelier Lac"), rows = listOf(ConversationRow(ChatConversation("d1", "direct", "Léa Martin", peer, lastMessageAt = Instant.now().toString()), "Salut"))) }
         ui { ChatListScreen(list(), object : ChatListActions {}) }
         compose.onNodeWithTag("rowStatus-d1", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithTag("rowJob-d1", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Gérante", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("rowJob-d1", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("Gérante", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test
@@ -160,7 +157,7 @@ class ChatLot4ScreenTest {
         val list = ChatListUiState(loading = false, org = ChatOrg("o1", "Atelier Lac"), rows = listOf(ConversationRow(ChatConversation("d1", "direct", "Léa Martin", gone, lastMessageAt = Instant.now().toString()), "Salut")))
         ui { ChatListScreen(list, object : ChatListActions {}) }
         compose.onNodeWithTag("rowStatus-d1", useUnmergedTree = true).assertDoesNotExist()
-        compose.onNodeWithTag("rowJob-d1", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("rowJob-d1", useUnmergedTree = true).assertDoesNotExist()
     }
 
     private fun directThread(peer: ChatMember = lea) = ChatThreadUiState(
@@ -179,17 +176,15 @@ class ChatLot4ScreenTest {
     fun directMessageHeader() = shot("direct_header") { ChatThreadScreen(directThread(), object : ChatThreadActions {}) }
 
     @Test
-    fun theBarOfADirectMessageSaysJobAndStatusUntilTheStatusEnds() {
+    fun theBarOfADirectMessageSaysTheStatusUntilItEnds() {
         var state by mutableStateOf(directThread())
         ui { ChatThreadScreen(state, object : ChatThreadActions {}) }
         compose.onNodeWithTag("threadSubtitle").assertIsDisplayed()
-        compose.onNodeWithText("Gérante · 🍽️ Déjeuner").assertIsDisplayed()
+        compose.onNodeWithText("🍽️ Déjeuner").assertIsDisplayed()
         state = directThread(lea.copy(customStatus = ChatCustomStatus("🍽️", "Déjeuner", "2020-01-01T00:00:00Z")))
         compose.waitForIdle()
-        compose.onNodeWithText("Gérante").assertIsDisplayed()
-        state = directThread(lea.copy(jobTitle = null, customStatus = null))
-        compose.waitForIdle()
         compose.onNodeWithTag("threadSubtitle").assertDoesNotExist()
+        compose.onNodeWithText("Gérante").assertDoesNotExist()
         compose.onNodeWithTag("groupInfoButton").assertDoesNotExist()
     }
 

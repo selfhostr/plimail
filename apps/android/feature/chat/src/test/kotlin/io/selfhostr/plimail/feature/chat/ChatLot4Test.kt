@@ -47,10 +47,10 @@ class ChatCustomStatusTest {
     }
 
     @Test
-    fun `a person's line is the job title then the status that has not ended`() {
+    fun `a person's line is the status that has not ended, never the job title`() {
         val lea = ChatMember(LEA, "lea", "Léa", jobTitle = " Gérante ", customStatus = ChatCustomStatus("🍽️", "Déjeuner", "2026-12-18T11:00:00Z"))
-        assertEquals("Gérante · 🍽️ Déjeuner", lea.subtitle(now))
-        assertEquals("Gérante", lea.subtitle(now.plusSeconds(3600)))
+        assertEquals("🍽️ Déjeuner", lea.subtitle(now))
+        assertNull(lea.subtitle(now.plusSeconds(3600)))
         assertNull(lea.copy(jobTitle = null, customStatus = null).subtitle(now))
     }
 
@@ -286,7 +286,7 @@ class ChatLot4ThreadTest {
         val s = vm.state.until { it.peerId != null }
         assertEquals(LEA, s.peerId)
         assertEquals("Gérante", s.peer!!.jobTitle)
-        assertEquals("Gérante · 💻 Au bureau", s.peer!!.subtitle(Instant.now()))
+        assertEquals("💻 Au bureau", s.peer!!.subtitle(Instant.now()))
         assertEquals("/api/chat/photos/$LEA?v=1", s.photos[LEA])
         assertEquals(ChatStatus.Online, s.presence[LEA])
         // One read of the members; no presence, no profiles, no list of conversations to find the peer.
@@ -365,7 +365,7 @@ class ChatLot4ProfileTest {
         """{"profile":{"userId":"$ME","photoUrl":null,"customStatus":$status,"jobTitle":${job?.let { "\"$it\"" } ?: "null"}}}"""
 
     @Test
-    fun `my status and job title are read with my profile, a status that has ended is not shown`() = runTest {
+    fun `my status is read with my profile, a status that has ended is not shown`() = runTest {
         val soon = Instant.now().plusSeconds(3600)
         routes.on(
             "GET /api/chat/profiles", 200,
@@ -376,7 +376,6 @@ class ChatLot4ProfileTest {
         vm.refresh()
         val s = vm.state.until { it.extras.any }
         assertEquals(ChatCustomStatus("🌴", "En vacances", soon.toString()), s.extras.customStatus)
-        assertEquals("Gérant", s.extras.jobTitle)
         assertEquals("/api/chat/photos/$ME?v=2", s.mine.photo)
 
         routes.reset("GET /api/chat/profiles")
@@ -390,14 +389,13 @@ class ChatLot4ProfileTest {
     }
 
     @Test
-    fun `saving sends the status whole and the job title, and shows what the server answers`() = runTest {
+    fun `saving sends the status whole and no job title, and shows what the server answers`() = runTest {
         val vm = vm()
         val end = "2026-12-19T00:00:00Z"
         routes.on("PATCH /api/chat/profile", 200, profile("""{"text":"Déjeuner","emoji":"🍽️","expiresAt":"${Instant.now().plusSeconds(7200)}"}""", "Gérant"))
-        vm.saveExtras(ChatCustomStatus(" 🍽️ ", "  Déjeuner ", end), " Gérant ")
+        vm.saveExtras(ChatCustomStatus(" 🍽️ ", "  Déjeuner ", end))
         val s = vm.state.until { !it.extrasBusy && it.extras.any }
-        assertEquals("""{"customStatus":{"text":"Déjeuner","emoji":"🍽️","expiresAt":"$end"},"jobTitle":"Gérant"}""", routes.calls("PATCH /api/chat/profile").single().body.readUtf8())
-        assertEquals("Gérant", s.extras.jobTitle)
+        assertEquals("""{"customStatus":{"text":"Déjeuner","emoji":"🍽️","expiresAt":"$end"}}""", routes.calls("PATCH /api/chat/profile").single().body.readUtf8())
         assertEquals("🍽️", s.extras.customStatus!!.emoji)
         assertNull(s.extrasError)
     }
@@ -406,18 +404,18 @@ class ChatLot4ProfileTest {
     fun `a status with no end sends null, and an emoji alone is a status with an empty text`() = runTest {
         val vm = vm()
         routes.on("PATCH /api/chat/profile", 200, profile("""{"text":"","emoji":"🌴","expiresAt":null}""", null))
-        vm.saveExtras(ChatCustomStatus("🌴", "", null), null)
+        vm.saveExtras(ChatCustomStatus("🌴", "", null))
         vm.state.until { !it.extrasBusy && it.extras.customStatus != null }
-        assertEquals("""{"customStatus":{"text":"","emoji":"🌴","expiresAt":null},"jobTitle":null}""", routes.calls("PATCH /api/chat/profile").single().body.readUtf8())
+        assertEquals("""{"customStatus":{"text":"","emoji":"🌴","expiresAt":null}}""", routes.calls("PATCH /api/chat/profile").single().body.readUtf8())
     }
 
     @Test
-    fun `a blank status clears it, a blank job title clears the title`() = runTest {
+    fun `a blank status clears it`() = runTest {
         val vm = vm()
         routes.on("PATCH /api/chat/profile", 200, profile("null", null))
-        vm.saveExtras(ChatCustomStatus("  ", "   ", null), "   ")
+        vm.saveExtras(ChatCustomStatus("  ", "   ", null))
         vm.state.until { !it.extrasBusy && it.extrasError == null && routes.calls("PATCH /api/chat/profile").isNotEmpty() }
-        assertEquals("""{"customStatus":null,"jobTitle":null}""", routes.calls("PATCH /api/chat/profile").single().body.readUtf8())
+        assertEquals("""{"customStatus":null}""", routes.calls("PATCH /api/chat/profile").single().body.readUtf8())
         assertFalse(vm.state.value.extras.any)
     }
 
@@ -430,12 +428,11 @@ class ChatLot4ProfileTest {
             "chat_status_empty" to ChatError.StatusEmpty,
             "chat_status_expired" to ChatError.StatusExpired,
             "chat_status_expiry_too_far" to ChatError.StatusTooFar,
-            "chat_job_title_too_long" to ChatError.JobTooLong,
         )
         for ((code, error) in cases) {
             routes.reset("PATCH /api/chat/profile")
             routes.on("PATCH /api/chat/profile", 400, """{"error":"English text","code":"$code"}""")
-            vm.saveExtras(ChatCustomStatus("🌴", "x", null), null)
+            vm.saveExtras(ChatCustomStatus("🌴", "x", null))
             assertEquals(error, vm.state.until { !it.extrasBusy && it.extrasError == error }.extrasError, code)
             vm.dismissExtrasError()
             assertNull(vm.state.value.extrasError)
@@ -443,7 +440,7 @@ class ChatLot4ProfileTest {
         // A 400 without a code (the schema's own) and a network failure fall back to the generic line.
         routes.reset("PATCH /api/chat/profile")
         routes.on("PATCH /api/chat/profile", 400, """{"error":"Invalid body"}""")
-        vm.saveExtras(ChatCustomStatus("🌴", "x", null), null)
+        vm.saveExtras(ChatCustomStatus("🌴", "x", null))
         assertEquals(ChatError.Profile, vm.state.until { !it.extrasBusy && it.extrasError != null }.extrasError)
     }
 
@@ -455,7 +452,7 @@ class ChatLot4ProfileTest {
         vm.refresh()
         vm.state.until { it.extras.any }
         routes.on("PATCH /api/chat/profile", 400, """{"error":"x","code":"chat_status_expired"}""")
-        vm.saveExtras(ChatCustomStatus("💻", "Au bureau", "2020-01-01T00:00:00Z"), null)
+        vm.saveExtras(ChatCustomStatus("💻", "Au bureau", "2020-01-01T00:00:00Z"))
         val s = vm.state.until { !it.extrasBusy && it.extrasError != null }
         assertEquals("Au bureau", s.extras.customStatus!!.text)
     }

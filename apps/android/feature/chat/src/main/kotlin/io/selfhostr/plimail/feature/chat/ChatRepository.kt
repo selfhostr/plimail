@@ -146,24 +146,21 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi) {
         softly { api.profiles().bodyOrThrow().profiles.firstOrNull { it.userId == userId } }
 
     /**
-     * Sets the caller's custom status and/or job title; a key not given stays. [status] null with [setStatus] clears it.
+     * Sets the caller's custom status; [status] null clears it. The job title is not sent: the server keeps what it has.
      * The status goes out whole: an empty emoji and an empty text are not sent.
      */
-    suspend fun updateProfile(setStatus: Boolean, status: ChatCustomStatus?, setJob: Boolean, jobTitle: String?): ChatProfile {
+    suspend fun updateProfile(status: ChatCustomStatus?): ChatProfile {
         val body = buildJsonObject {
-            if (setStatus) {
-                put(
-                    "customStatus",
-                    status?.let {
-                        buildJsonObject {
-                            put("text", JsonPrimitive(it.text))
-                            put("emoji", it.emoji?.let(::JsonPrimitive) ?: JsonNull)
-                            put("expiresAt", it.expiresAt?.let(::JsonPrimitive) ?: JsonNull)
-                        }
-                    } ?: JsonNull,
-                )
-            }
-            if (setJob) put("jobTitle", jobTitle?.let(::JsonPrimitive) ?: JsonNull)
+            put(
+                "customStatus",
+                status?.let {
+                    buildJsonObject {
+                        put("text", JsonPrimitive(it.text))
+                        put("emoji", it.emoji?.let(::JsonPrimitive) ?: JsonNull)
+                        put("expiresAt", it.expiresAt?.let(::JsonPrimitive) ?: JsonNull)
+                    }
+                } ?: JsonNull,
+            )
         }
         return api.updateProfile(body).bodyOrThrow().profile
     }

@@ -100,7 +100,6 @@
     <string name="chat_error_status_empty">Le statut a besoin d’un texte ou d’un emoji.</string>
     <string name="chat_error_status_expired">La fin du statut est déjà passée : choisissez une échéance à venir.</string>
     <string name="chat_error_status_too_far">La fin du statut ne peut pas dépasser un an.</string>
-    <string name="chat_error_job_too_long">La fonction est trop longue (60 caractères au plus).</string>
 
     <string name="chat_group_info">Groupe</string>
     <string name="chat_group_members_count">Membres (%1$d)</string>
@@ -160,8 +159,6 @@
     <string name="profile_end_date">Date…</string>
     <string name="profile_end_on">Le %1$s</string>
     <string name="profile_date_ok">Choisir</string>
-    <string name="profile_job">Fonction</string>
-    <string name="profile_job_hint">Par exemple : Gérant</string>
     <string name="profile_extras_save">Enregistrer</string>
     <string name="profile_status_clear">Retirer le statut</string>
     <string name="profile_settings">Réglages</string>

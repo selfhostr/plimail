@@ -192,14 +192,14 @@ class ProfileScreenTest {
     }
 
     @Test
-    fun theCustomStatusAndTheJobTitleAppearOnlyOnceTheServerSendsThem() {
+    fun theCustomStatusAppearsOnlyOnceTheServerSendsItAndTheJobTitleNever() {
         var state by mutableStateOf(me)
         compose.setContent { PlimailTheme { ProfileScreen(state, "0.1.20", object : ProfileActions {}) } }
         compose.onAllNodesWithTagCount("profileJob", 0)
         compose.onAllNodesWithTagCount("profileCustomStatus", 0)
-        state = me.copy(extras = ProfileExtras(ChatCustomStatus("🌴", "En vacances"), "Directrice technique"))
+        state = me.copy(extras = ProfileExtras(ChatCustomStatus("🌴", "En vacances")))
         compose.waitForIdle()
-        compose.onNodeWithTag("profileJob").assertIsDisplayed()
+        compose.onAllNodesWithTagCount("profileJob", 0)
         compose.onNodeWithTag("profileCustomStatus").assertIsDisplayed()
     }
 

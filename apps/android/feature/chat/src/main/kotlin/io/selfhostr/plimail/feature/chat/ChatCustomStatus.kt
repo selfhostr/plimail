@@ -7,9 +7,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
 
-/** Longest status text and job title the server takes (graphemes, after trimming). */
+/** Longest status text the server takes (graphemes, after trimming). */
 internal const val STATUS_TEXT_MAX = 100
-internal const val JOB_TITLE_MAX = 60
 
 /**
  * The status once its end is past: the server stops sending an expired one but no event says when, so a screen that
@@ -24,12 +23,9 @@ internal fun ChatCustomStatus?.activeAt(now: Instant): ChatCustomStatus? {
 /** « 🌴 En vacances »: the emoji and the text on one line (either may be missing). */
 internal fun ChatCustomStatus.line(): String = listOfNotNull(emoji?.takeIf { it.isNotBlank() }, text.takeIf { it.isNotBlank() }).joinToString(" ")
 
-/** The job title as shown, null when blank. */
-internal fun String?.cleanJob(): String? = this?.trim()?.takeIf { it.isNotEmpty() }
-
-/** What a person's line under their name says: the job title, then the status that has not ended. */
+/** What a person's line under their name says: the status that has not ended (the job title is not shown any more). */
 internal fun ChatMember.subtitle(now: Instant): String? =
-    listOfNotNull(jobTitle.cleanJob(), customStatus.activeAt(now)?.line()?.takeIf { it.isNotEmpty() }).joinToString(" · ").ifEmpty { null }
+    customStatus.activeAt(now)?.line()?.takeIf { it.isNotEmpty() }
 
 /** When a status ends: the choices of the editor. */
 enum class StatusExpiry { Never, OneHour, Today, ThisWeek, Date }

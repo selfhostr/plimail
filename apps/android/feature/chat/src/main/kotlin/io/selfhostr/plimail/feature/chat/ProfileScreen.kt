@@ -93,7 +93,7 @@ internal interface ProfileActions {
     fun dismissNameError() {}
     fun setStatus(status: ChatStatus?) {}
     fun setCalendarDnd(on: Boolean) {}
-    fun saveExtras(status: ChatCustomStatus?, jobTitle: String?) {}
+    fun saveExtras(status: ChatCustomStatus?) {}
     fun dismissExtrasError() {}
     fun setPhoto(uri: String) {}
     fun removePhoto() {}
@@ -157,7 +157,7 @@ internal fun ProfileRoute(
                 override fun dismissNameError() = viewModel.dismissNameError()
                 override fun setStatus(status: ChatStatus?) = viewModel.setStatus(status)
                 override fun setCalendarDnd(on: Boolean) = viewModel.setCalendarDnd(on)
-                override fun saveExtras(status: ChatCustomStatus?, jobTitle: String?) = viewModel.saveExtras(status, jobTitle)
+                override fun saveExtras(status: ChatCustomStatus?) = viewModel.saveExtras(status)
                 override fun dismissExtrasError() = viewModel.dismissExtrasError()
                 override fun setPhoto(uri: String) = viewModel.setPhoto(uri)
                 override fun removePhoto() = viewModel.removePhoto()
@@ -284,11 +284,10 @@ private fun ProfileCard(state: MyProfileState, actions: ProfileActions, chatPhot
     }
 }
 
-/** The job title and the custom status that has not ended, under the name: nothing is drawn while there is none. */
+/** The custom status that has not ended, under the name: nothing is drawn while there is none. */
 @Composable
 private fun ProfileExtraLines(extras: ProfileExtras) {
     val colors = PlimailTheme.colors
-    extras.jobTitle?.let { Text(it, style = TextStyle(fontSize = 14.sp), color = colors.ink2, modifier = Modifier.padding(top = Space.s2).testTag("profileJob")) }
     extras.customStatus.activeAt(Instant.now())?.line()?.takeIf { it.isNotEmpty() }?.let {
         Text(
             it,
@@ -315,26 +314,24 @@ internal fun firstGrapheme(text: String): String {
 }
 
 /**
- * « Statut personnalisé » and « Fonction »: an emoji, a line (100 characters at most), when the status ends, and the job
- * title (60), saved together. The server's own refusals are told in words under the buttons.
+ * « Statut personnalisé »: an emoji, a line (100 characters at most) and when the status ends. The server's own
+ * refusals are told in words under the buttons.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ExtrasEditor(state: MyProfileState, actions: ProfileActions) {
     val colors = PlimailTheme.colors
     val current = state.extras.customStatus.activeAt(Instant.now())
-    val job0 = state.extras.jobTitle.orEmpty()
-    var emoji by remember(current, job0) { mutableStateOf(current?.emoji.orEmpty()) }
-    var text by remember(current, job0) { mutableStateOf(current?.text.orEmpty()) }
-    var job by remember(current, job0) { mutableStateOf(job0) }
-    var end by remember(current, job0) { mutableStateOf(if (current?.expiresAt != null) EndChoice.Keep else EndChoice.Never) }
+    var emoji by remember(current) { mutableStateOf(current?.emoji.orEmpty()) }
+    var text by remember(current) { mutableStateOf(current?.text.orEmpty()) }
+    var end by remember(current) { mutableStateOf(if (current?.expiresAt != null) EndChoice.Keep else EndChoice.Never) }
     var date by remember { mutableStateOf<LocalDate?>(null) }
     var picking by remember { mutableStateOf(false) }
     val zone = remember { ZoneId.systemDefault() }
     val dateFormat = remember { DateTimeFormatter.ofPattern("d MMM", Locale.FRENCH) }
     val busy = state.extrasBusy
     val hasStatus = emoji.isNotBlank() || text.isNotBlank()
-    val changed = emoji.trim() != current?.emoji.orEmpty() || text.trim() != current?.text.orEmpty() || job.trim() != job0 ||
+    val changed = emoji.trim() != current?.emoji.orEmpty() || text.trim() != current?.text.orEmpty() ||
         (hasStatus && end != EndChoice.Keep && !(end == EndChoice.Never && current?.expiresAt == null))
     val keptEnd = current?.expiresAt?.let(::parseInstant)
 
@@ -431,25 +428,6 @@ private fun ExtrasEditor(state: MyProfileState, actions: ProfileActions) {
                 ) { Text(label, style = TextStyle(fontSize = 14.sp, fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal), color = colors.ink) }
             }
         }
-        SheetTitle(stringResource(R.string.profile_job))
-        val jobHint = stringResource(R.string.profile_job_hint)
-        Box(
-            Modifier.fillMaxWidth().padding(horizontal = Space.s8).heightIn(min = Size.touch).clip(RoundedCornerShape(14.dp)).background(colors.surface2)
-                .border(1.dp, colors.lineStrong, RoundedCornerShape(14.dp)).padding(horizontal = Space.s8),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            if (job.isEmpty()) Text(jobHint, style = TextStyle(fontSize = 16.sp), color = colors.ink3, maxLines = 1)
-            BasicTextField(
-                value = job,
-                onValueChange = { job = it.replace('\n', ' ').take(JOB_TITLE_MAX) },
-                enabled = !busy,
-                singleLine = true,
-                textStyle = TextStyle(fontSize = 16.sp, color = colors.ink),
-                cursorBrush = SolidColor(colors.ink),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                modifier = Modifier.fillMaxWidth().testTag("jobField").semantics { contentDescription = jobHint },
-            )
-        }
         state.extrasError?.let { ChatNotice(stringResource(it.message), Modifier.testTag("extrasError")) }
         Row(Modifier.fillMaxWidth().padding(horizontal = Space.s8, vertical = Space.s4), horizontalArrangement = Arrangement.spacedBy(Space.s4), verticalAlignment = Alignment.CenterVertically) {
             val save = stringResource(R.string.profile_extras_save)
@@ -460,7 +438,7 @@ private fun ExtrasEditor(state: MyProfileState, actions: ProfileActions) {
                             EndChoice.Keep -> current?.expiresAt
                             else -> expiryAt(end.toExpiry(), Instant.now(), zone, date)?.toString()
                         }
-                        actions.saveExtras(if (hasStatus) ChatCustomStatus(emoji.trim().ifEmpty { null }, text.trim(), expires) else null, job.trim().ifEmpty { null })
+                        actions.saveExtras(if (hasStatus) ChatCustomStatus(emoji.trim().ifEmpty { null }, text.trim(), expires) else null)
                     }
                     .semantics { contentDescription = save }.testTag("extrasSave"),
                 contentAlignment = Alignment.Center,
@@ -472,7 +450,7 @@ private fun ExtrasEditor(state: MyProfileState, actions: ProfileActions) {
                 val clear = stringResource(R.string.profile_status_clear)
                 Box(
                     Modifier.heightIn(min = Size.touch).clip(CircleShape).clickable(enabled = !busy, role = Role.Button) {
-                        actions.saveExtras(null, job.trim().ifEmpty { null })
+                        actions.saveExtras(null)
                     }.padding(horizontal = Space.s8).testTag("extrasClear"),
                     contentAlignment = Alignment.Center,
                 ) { Text(clear, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium), color = colors.warningInk) }

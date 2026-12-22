@@ -84,11 +84,14 @@ export function problemOf(err: unknown): CallProblem {
         return 'forbidden';
       case 'chat_not_found':
         return 'gone';
+      case 'rate_limited':
+        return 'rateLimited';
       case 'chat_rooms_unreachable':
         return 'unreachable';
       case 'chat_rooms_unavailable':
         return 'unavailable';
       default:
+        if (err.status === 429) return 'rateLimited';
         return err.status >= 500 ? 'unreachable' : 'failed';
     }
   }

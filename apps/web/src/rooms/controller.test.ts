@@ -1,6 +1,7 @@
 // The call's state machine against the mock server and the fake media (rooms/fakeEngine.ts): joining, the
 // answers of the server, a manager's removal, a refused microphone, deafening, the volumes kept, and one call at a
 // time.
+import { ApiError } from '@plimail/client';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mockRooms } from '../mocks/chatRooms.ts';
@@ -224,6 +225,13 @@ describe('what happens in the call', () => {
 describe('problemOf', () => {
   it('is "failed" for anything it does not know', () => {
     expect(problemOf(new Error('x'))).toBe('failed');
+  });
+
+  it('is "rateLimited" for a 429, by code or by status', () => {
+    expect(problemOf(new ApiError('chat.joinRoom', 429, { error: 'Slow down', code: 'rate_limited' }))).toBe(
+      'rateLimited',
+    );
+    expect(problemOf(new ApiError('chat.joinRoom', 429, { error: 'Slow down' }))).toBe('rateLimited');
   });
 });
 

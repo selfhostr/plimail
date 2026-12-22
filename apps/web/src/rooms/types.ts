@@ -8,6 +8,7 @@ export type CallProblem =
   | 'forbidden'
   | 'gone'
   | 'unreachable'
+  | 'rateLimited'
   | 'unavailable'
   | 'removed'
   | 'deleted'

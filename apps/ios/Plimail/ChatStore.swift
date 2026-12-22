@@ -584,6 +584,7 @@ final class ChatStore {
         guard let index = conversations.firstIndex(where: { $0.id == id }),
             let last = threads[id]?.last?.seq ?? conversations[index].lastMessage?.seq
         else { return }
+        if !isSample { PushCenter.shared.clearChat(id) }
         let conversation = conversations[index]
         guard conversation.unread > 0 || ChatThread.isAfter(last, conversation.lastReadSeq) else { return }
         conversations[index].unread = 0

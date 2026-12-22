@@ -45,7 +45,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return [.banner, .list, .badge]
     }
 
-    /// The instance's silent push (`mail_changed`): mail was read, moved or deleted on another device. Runs in the
+    /// The instance's silent push (`mail_changed`, `chat_read`): mail was read, moved or deleted, or a conversation read, on
+    /// another device. Runs in the
     /// background for a few seconds; a phone where the app was force-quit gets nothing, and the app clears on return.
     // Main actor (UIApplicationDelegate's): `userInfo` is not Sendable, so it must not cross into a nonisolated method.
     func application(
@@ -222,12 +223,49 @@ final class PushCenter {
         }
     }
 
+    /// Takes off the screen what was dealt with on another device: mail and chat. True when something was removed.
+    @discardableResult
+    func clearStale() async -> Bool {
+        async let mail = clearStaleMail()
+        async let chat = clearStaleChats()
+        let removed = await (mail, chat)
+        return removed.0 || removed.1
+    }
+
+    /// Takes off the screen the notifications of the conversations with nothing left to read. One read of the list; when
+    /// it fails (offline, an error), they all stay.
+    private func clearStaleChats() async -> Bool {
+        guard let client = client ?? AppModel.savedClient(), client.hasCredential else { return false }
+        let center = UNUserNotificationCenter.current()
+        // Before the list: a message that arrives in between is not among them.
+        let delivered = await center.deliveredNotifications()
+            .compactMap { DeliveredChat(identifier: $0.request.identifier, userInfo: $0.request.content.userInfo) }
+        guard !delivered.isEmpty, let conversations = try? await client.chatConversations() else { return false }
+        let unread = Dictionary(conversations.map { ($0.id, $0.unread) }, uniquingKeysWith: max)
+        let stale = StaleNotifications.identifiers(chats: delivered, unread: unread)
+        guard !stale.isEmpty else { return false }
+        center.removeDeliveredNotifications(withIdentifiers: stale)
+        return true
+    }
+
+    /// The conversation was read in the app: its notifications go.
+    func clearChat(_ conversationId: String) {
+        Task {
+            let center = UNUserNotificationCenter.current()
+            let delivered = await center.deliveredNotifications()
+                .compactMap { DeliveredChat(identifier: $0.request.identifier, userInfo: $0.request.content.userInfo) }
+            let read = StaleNotifications.identifiers(
+                chats: delivered.filter { $0.conversationId.caseInsensitiveCompare(conversationId) == .orderedSame },
+                unread: [:])
+            if !read.isEmpty { center.removeDeliveredNotifications(withIdentifiers: read) }
+        }
+    }
+
     /// Takes off the screen the notifications of mail that is gone, read, or no longer in the folder it arrived in.
     /// Each message is looked up on the server; one that cannot be (offline, an error) keeps its notification, so a
     /// new mail is never removed by mistake. True when something was removed.
-    @discardableResult
-    func clearStale(client: PlimailClient? = nil) async -> Bool {
-        guard let client = client ?? self.client ?? AppModel.savedClient(), client.hasCredential else { return false }
+    private func clearStaleMail() async -> Bool {
+        guard let client = client ?? AppModel.savedClient(), client.hasCredential else { return false }
         let center = UNUserNotificationCenter.current()
         let delivered = await center.deliveredNotifications()
             .compactMap { DeliveredMail(identifier: $0.request.identifier, userInfo: $0.request.content.userInfo) }

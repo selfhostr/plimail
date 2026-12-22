@@ -68,7 +68,7 @@ ordered by LiveKit's date, then by sid; the older one goes. Each removal is logg
 
 `ChatRoom`, `ChatRoomParticipant` and `ChatRoomJoin`: see the contract. Rooms are sorted by name. Who is in a room is
 kept in memory from the LiveKit webhooks, and read again from LiveKit at start, every 30 seconds, and every 3 seconds
-while any room has people (LiveKit sends no webhook when a microphone is muted, so `muted` follows within 5 seconds;
+while any room has people (LiveKit sends no webhook when a microphone is muted, so `muted` follows within about 5 seconds: LiveKit v1.14.1 stores a track mute at once (`onTrackUpdated`, then `StoreParticipant`), so the delay is ours, a reading of at most 3 seconds plus the event coalescing of at most 1 second, then the client's own refresh;
 with every room empty there is no faster polling). A LiveKit room that has no room of ours (deleted while LiveKit did not
 answer, or a bot still in it) is closed again at each reading until LiveKit has done it. Closing a room (`DeleteRoom`)
 needs LiveKit's `roomCreate` grant, listing `roomList`, the other calls `roomAdmin` on the room.

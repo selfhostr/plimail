@@ -36,6 +36,9 @@ services:
           max_participants: 50
         turn:
           enabled: false
+        # A person removed from a room cannot come back on a token LiveKit had already handed out.
+        token_revocation:
+          enabled: true
         webhook:
           api_key: labkey
           urls:

@@ -4,7 +4,7 @@
 import { ApiError, NetworkError, route } from '@plimail/client';
 import { create } from 'zustand';
 import { api } from '../app/api.ts';
-import { setActiveCall } from './callStore.ts';
+import { setActiveCall, setCallLive } from './callStore.ts';
 import { cue } from './cues.ts';
 import { loadPrefs, type RoomPrefs, savePrefs } from './prefs.ts';
 import type { CallNotice, CallProblem, EngineEvent, RoomEngine, RoomPerson, RoomShare } from './types.ts';
@@ -51,6 +51,9 @@ const initial = (): CallState => ({
 
 export const useCall = create<CallState>(() => initial());
 const set = useCall.setState;
+useCall.subscribe((s) =>
+  setCallLive(s.phase === 'joining' || s.phase === 'connected' || s.phase === 'reconnecting'),
+);
 const get = useCall.getState;
 
 let factory: () => Promise<RoomEngine> = async () => {

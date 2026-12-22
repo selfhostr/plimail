@@ -37,3 +37,25 @@ export function joinCall(id: string, name: string) {
 export function leaveCall() {
   if (active) void import('./controller.ts').then((c) => c.leave());
 }
+
+// Whether a call is running (joining, connected or reconnecting), not merely shown: a failed call leaves its bar up.
+// The controller keeps it; the idle lock reads it.
+let live = false;
+const liveListeners = new Set<() => void>();
+
+export function setCallLive(next: boolean) {
+  if (next === live) return;
+  live = next;
+  for (const l of liveListeners) l();
+}
+
+export function useCallLive(): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      liveListeners.add(l);
+      return () => liveListeners.delete(l);
+    },
+    () => live,
+    () => false,
+  );
+}

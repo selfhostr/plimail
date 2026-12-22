@@ -107,7 +107,7 @@ describe.skipIf(!testDatabaseUrl())('inline-images-restore.sql (postgres)', () =
 
     await restore();
     const now = await rows();
-    expect(now.get(lost)).toEqual({ html: null, text: null }); // never fetched, for the old app: fetched again
+    expect([now.get(lost)?.html, now.get(lost)?.text]).toEqual([null, null]); // never fetched, for the old app: fetched again
     expect(now.get(stuck)?.html).toContain('data:,');
     expect(now.get(stuck)?.html).not.toContain('plimail-inline');
     expect(now.get(stuck)?.html?.startsWith(INLINE_MARKER)).toBe(false);

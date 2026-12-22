@@ -3,7 +3,6 @@
 import {
   compactHtml,
   expandInlineImages,
-  extractInlineImages,
   INLINE_MARKER,
   inlineHashesOf,
   keepBodySettled,
@@ -335,7 +334,7 @@ describe.skipIf(!testDatabaseUrl())('inline images backfill (postgres)', () => {
   it('saves the images outside the row transaction: a live store of the same image is not held up', async () => {
     const original = bodyWith(70);
     const id = await addMessage(t, original, { uid: 810 });
-    const { images } = extractInlineImages(original);
+    const { images } = compactHtml(original);
     const pg = t.pool as unknown as { connect(): Promise<any> };
     const holder = await pg.connect();
     try {

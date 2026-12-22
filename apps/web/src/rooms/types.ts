@@ -17,7 +17,7 @@ export type CallProblem =
   | 'failed';
 
 /** Something that went wrong without ending the call. */
-export type CallNotice = 'micDenied' | 'noMic' | 'micFailed' | 'shareDenied' | 'shareFailed';
+export type CallNotice = 'micDenied' | 'noMic' | 'micFailed' | 'shareDenied' | 'shareFailed' | 'audioFailed';
 
 export type RoomPerson = {
   identity: string;
@@ -45,13 +45,26 @@ export type EngineEvent =
   | { type: 'closed'; reason: 'removed' | 'deleted' | 'otherDevice' | 'lost' }
   | { type: 'notice'; notice: CallNotice };
 
-export type ConnectOptions = { micId: string | null; outId: string | null };
+export type ConnectOptions = {
+  micId: string | null;
+  outId: string | null;
+  /** Saved local volume per identity, applied before anyone is heard. */
+  volumes: Record<string, number>;
+};
 
 export interface RoomEngine {
-  /** Rejects when the media server cannot be reached. A refused or missing microphone is a `notice`, not a rejection. */
+  /**
+   * Rejects when the media server cannot be reached. Does not open the microphone: the controller asks for it with
+   * `setMic(true)` once the room is joined.
+   */
   connect(url: string, token: string, options: ConnectOptions): Promise<void>;
   /** Leaves the room. No `closed` event follows. */
   disconnect(): void;
+  /**
+   * Wants the microphone open or closed. The engine keeps the wanted state: asking to close while an opening waits on
+   * the browser's permission prompt closes it as soon as the opening settles. A refused or missing microphone is a
+   * `notice`, not a rejection.
+   */
   setMic(on: boolean): Promise<void>;
   /** Silences everyone locally. */
   setDeafened(on: boolean): void;

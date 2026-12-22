@@ -74,6 +74,12 @@ let heard = new Set<string>();
 let first = true;
 let hooked = false;
 let mutedBeforeDeafen = false;
+/** Microphone openings the browser has not answered yet. */
+let micPending = 0;
+/** After a reconnection the people come back one by one: no sound for them until this instant. */
+let quietUntil = 0;
+const QUIET_MS = 3000;
+let selfIdentity = '';
 
 export function problemOf(err: unknown): CallProblem {
   if (err instanceof ApiError) {
@@ -101,50 +107,99 @@ export function problemOf(err: unknown): CallProblem {
 
 function release() {
   attempt++;
+  micPending = 0;
   unsubscribe?.();
   unsubscribe = null;
   engine?.disconnect();
   engine = null;
 }
 
+/** What LiveKit calls "removed" also covers a move to another device and lost access: the server says which. */
+async function whyRemoved(roomId: string, identity: string): Promise<CallProblem> {
+  try {
+    const { rooms } = await api.call(route('chat.rooms'), {});
+    const room = rooms.find((r) => r.id === roomId);
+    if (!room) return 'gone';
+    if (!room.canJoin) return 'forbidden';
+    if (rooms.some((r) => r.id !== roomId && r.participants.some((p) => p.identity === identity)))
+      return 'otherDevice';
+  } catch {
+    // The question failed: a manager is the likeliest answer.
+  }
+  return 'removed';
+}
+
+/** The microphone and the screen must agree: a person shown as muted never has an open microphone. */
+function reconcileMic() {
+  const mine = get().people.find((p) => p.local);
+  if (!mine || !engine) return;
+  if (!mine.muted && get().micMuted) {
+    // Open while the screen says muted (a permission prompt answered late): closed at once.
+    void engine.setMic(false);
+  } else if (mine.muted && !get().micMuted && micPending === 0 && !get().deafened) {
+    // Closed by a manager, or by a failure: the screen says so.
+    set({ micMuted: true });
+  }
+}
+
+/** Asks the engine for a microphone state, and tells the screen to wait for the answer meanwhile. */
+async function wantMic(on: boolean) {
+  const e = engine;
+  if (!e) return;
+  micPending++;
+  try {
+    await e.setMic(on);
+  } finally {
+    micPending = Math.max(0, micPending - 1);
+    if (engine === e) reconcileMic();
+  }
+}
+
 function onEvent(e: EngineEvent) {
-  if (e.type === 'state') return set({ phase: e.state });
+  if (e.type === 'state') {
+    // Everyone is read again after a reconnection: no burst of sounds for people who never left.
+    if (e.state === 'reconnecting' || get().phase === 'reconnecting') {
+      first = true;
+      quietUntil = Date.now() + QUIET_MS;
+    }
+    return set({ phase: e.state });
+  }
   if (e.type === 'notice') {
     if (e.notice === 'micDenied' || e.notice === 'noMic' || e.notice === 'micFailed') set({ micMuted: true });
     return set({ notice: e.notice });
   }
   if (e.type === 'closed') {
+    const roomId = get().roomId;
     release();
     cue.leave();
-    return set({ phase: 'failed', problem: e.reason, people: [], shares: [] });
+    set({ phase: 'failed', problem: e.reason, people: [], shares: [] });
+    if (e.reason === 'removed' && roomId) {
+      const mine = attempt;
+      void whyRemoved(roomId, selfIdentity).then((problem) => {
+        if (mine === attempt && get().phase === 'failed') set({ problem });
+      });
+    }
+    return;
   }
   const { people, shares, playbackBlocked } = e.snapshot;
   const now = new Set(people.map((p) => p.identity));
   let announcement = get().announcement;
-  if (!first) {
+  const quiet = Date.now() < quietUntil;
+  if (!first && !quiet) {
     const names = new Map(people.map((p) => [p.identity, p.name]));
-    for (const id of now) {
-      if (heard.has(id)) continue;
-      cue.join();
-      announcement = tr().joined(names.get(id) ?? '');
-    }
-    for (const id of heard) {
-      if (now.has(id)) continue;
-      cue.leave();
-      announcement = tr().left(lastNames.get(id) ?? '');
-    }
+    const came = [...now].filter((id) => !heard.has(id));
+    const went = [...heard].filter((id) => !now.has(id));
+    // One sound each way however many people moved at once.
+    if (came.length > 0) cue.join();
+    if (went.length > 0) cue.leave();
+    for (const id of came) announcement = tr().joined(names.get(id) ?? '');
+    for (const id of went) announcement = tr().left(lastNames.get(id) ?? '');
   }
   first = false;
   heard = now;
   for (const p of people) lastNames.set(p.identity, p.name);
-  const mine = people.find((p) => p.local);
-  set({
-    people,
-    shares,
-    playbackBlocked,
-    announcement,
-    ...(mine && !get().deafened ? { micMuted: mine.muted } : {}),
-  });
+  set({ people, shares, playbackBlocked, announcement });
+  reconcileMic();
 }
 
 const lastNames = new Map<string, string>();
@@ -161,7 +216,7 @@ function hookPage() {
   if (hooked || typeof window === 'undefined') return;
   hooked = true;
   // Closing the page leaves the room at once instead of waiting for the server to notice.
-  window.addEventListener('pagehide', () => engine?.disconnect());
+  window.addEventListener('pagehide', () => leave());
   navigator.mediaDevices?.addEventListener?.('devicechange', () => void refreshDevices());
 }
 
@@ -188,6 +243,8 @@ export async function join(id: string, name: string) {
   release();
   if (had) cue.leave();
   const mine = ++attempt;
+  // Until the first microphone answer the screen is not told the microphone is closed: it is only not open yet.
+  micPending = 1;
   heard = new Set();
   first = true;
   setActiveCall({ id, name });
@@ -205,7 +262,7 @@ export async function join(id: string, name: string) {
     release();
     set({ phase: 'failed', problem });
   };
-  let granted: { url: string; token: string };
+  let granted: { url: string; token: string; identity: string };
   try {
     granted = await api.call(route('chat.joinRoom'), { params: { id } });
   } catch (err) {
@@ -223,15 +280,25 @@ export async function join(id: string, name: string) {
   unsubscribe = next.subscribe(onEvent);
   const { prefs } = get();
   try {
-    await next.connect(granted.url, granted.token, { micId: prefs.micId, outId: prefs.outId });
+    selfIdentity = granted.identity;
+    await next.connect(granted.url, granted.token, {
+      micId: prefs.micId,
+      outId: prefs.outId,
+      volumes: prefs.volumes,
+    });
   } catch {
     return fail('unreachable');
   }
   if (mine !== attempt) return;
-  for (const [identity, v] of Object.entries(prefs.volumes)) next.setVolume(identity, v);
   set((s) => ({ phase: s.phase === 'reconnecting' ? s.phase : 'connected' }));
   cue.join();
   void refreshDevices();
+  // The microphone last: its permission prompt can stay open a long time, and the room is already there.
+  void wantMic(true).then(() => {
+    if (mine !== attempt) return;
+    micPending = Math.max(0, micPending - 1);
+    reconcileMic();
+  });
 }
 
 /** Leaves the room and clears the call, bar included. */
@@ -245,9 +312,9 @@ export function leave() {
 
 export async function toggleMute() {
   if (!engine || get().deafened) return;
-  const on = get().micMuted;
-  set({ micMuted: !on, notice: null });
-  await engine.setMic(on);
+  const open = get().micMuted;
+  set({ micMuted: !open, notice: null });
+  await wantMic(open);
 }
 
 export async function toggleDeafen() {
@@ -257,11 +324,11 @@ export async function toggleDeafen() {
   if (deafened) {
     mutedBeforeDeafen = get().micMuted;
     set({ deafened, micMuted: true });
-    await engine.setMic(false);
+    await wantMic(false);
   } else {
     // Back to what the person had before deafening.
     set({ deafened, micMuted: mutedBeforeDeafen });
-    if (!mutedBeforeDeafen) await engine.setMic(true);
+    if (!mutedBeforeDeafen) await wantMic(true);
   }
 }
 
@@ -301,7 +368,11 @@ export async function chooseOutput(id: string | null) {
 }
 
 export async function startAudio() {
-  await engine?.startAudio();
+  try {
+    await engine?.startAudio();
+  } catch {
+    set({ notice: 'audioFailed' });
+  }
 }
 
 export function dismissNotice() {

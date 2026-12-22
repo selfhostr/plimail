@@ -242,7 +242,9 @@ describe('saving the images of a body', () => {
     await saveInlineImages(t.db, images);
     await age(8);
     const drop = (trx: Database, i: number) =>
-      sql`DELETE FROM mail_inline_images WHERE hash = ${Buffer.from(images[i]?.hash ?? '', 'hex')}`.execute(trx);
+      sql`DELETE FROM mail_inline_images WHERE hash = ${Buffer.from(images[i]?.hash ?? '', 'hex')}`.execute(
+        trx,
+      );
     let saved: Promise<void> | undefined;
     await t.db.transaction().execute(async (trx) => {
       // Postgres stops the one whose timer ends first: the store.

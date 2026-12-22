@@ -53,7 +53,7 @@ struct ProfileSheet: View {
                         NavigationLink { SettingsView() } label: {
                             HStack(spacing: 14) {
                                 Image(systemName: "gearshape")
-                                    .plimailFont(20)
+                                    .font(.system(size: 20))
                                     .foregroundStyle(Color.ink)
                                     .frame(width: 24)
                                     .accessibilityHidden(true)
@@ -147,7 +147,7 @@ struct ProfileCard: View {
                             ChatPerson(initial: ProfileIdentity.initial(store), userId: userId, size: 48, showsStatus: inOrganisation, fallbackOnline: true, showsPhoto: fromChat)
                             if inOrganisation && fromChat {
                                 Image(systemName: "camera.fill")
-                                    .plimailFont(8, weight: .semibold)
+                                    .font(.system(size: 8, weight: .semibold))  // fixed: the badge does not grow with the text
                                     .foregroundStyle(Color.canvas)
                                     .frame(width: 18, height: 18)
                                     .background(Color.ink, in: Circle())
@@ -181,6 +181,7 @@ struct ProfileCard: View {
                     .plimailFont(16)
                     .tint(Color.info)
                     .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
                     .frame(minHeight: 52)
                     .accessibilityIdentifier("chatCalendarDnd")
                 }

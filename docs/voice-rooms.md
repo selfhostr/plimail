@@ -22,16 +22,16 @@ its environment (`LIVEKIT_KEYS`, `LIVEKIT_CONFIG`): no file of the repository ho
 
 What the built-in config sets, and why:
 
-| Setting | Value | Why |
-| --- | --- | --- |
-| `rtc.udp_port` | 7882 | one UDP port for every call (mux), so one firewall rule instead of a range |
-| `rtc.tcp_port` | 7881 | ICE over TCP, for networks that block UDP |
-| `room.auto_create` | true | a room exists only when someone with a valid token enters it; the API creates none |
-| `room.empty_timeout` | 60 s | an empty room is closed one minute after it was created or emptied |
-| `room.departure_timeout` | 20 s | a room is closed 20 s after its last person left |
-| `room.max_participants` | 50 | same ceiling as the API (`CHAT_ROOM_LIMIT_MAX`) |
-| `webhook.urls` | `http://plimail:3000/api/chat/rooms/livekit-webhook` | the API learns who came and left; it checks the signature |
-| `turn.enabled` | false | see below |
+| Setting                  | Value                                                | Why                                                                                |
+| ------------------------ | ---------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `rtc.udp_port`           | 7882                                                 | one UDP port for every call (mux), so one firewall rule instead of a range         |
+| `rtc.tcp_port`           | 7881                                                 | ICE over TCP, for networks that block UDP                                          |
+| `room.auto_create`       | true                                                 | a room exists only when someone with a valid token enters it; the API creates none |
+| `room.empty_timeout`     | 60 s                                                 | an empty room is closed one minute after it was created or emptied                 |
+| `room.departure_timeout` | 20 s                                                 | a room is closed 20 s after its last person left                                   |
+| `room.max_participants`  | 50                                                   | same ceiling as the API (`CHAT_ROOM_LIMIT_MAX`)                                    |
+| `webhook.urls`           | `http://plimail:3000/api/chat/rooms/livekit-webhook` | the API learns who came and left; it checks the signature                          |
+| `turn.enabled`           | false                                                | see below                                                                          |
 
 Signalling (`7880`) is bound to `127.0.0.1`: only the reverse proxy reaches it.
 
@@ -74,13 +74,13 @@ Only the signalling goes through the proxy. The media does not: a proxy cannot c
 
 ## Ports to open
 
-| Port | Protocol | Public | For |
-| --- | --- | --- | --- |
-| 443 | TCP | yes | the signalling, through your proxy (and Plimail itself) |
-| 7882 | UDP | yes | audio and video, the normal path |
-| 7881 | TCP | yes | the same media over TCP, the fallback |
-| 7880 | TCP | no (127.0.0.1) | signalling behind the proxy |
-| 3478 UDP, 5349 TCP | | optional | embedded TURN, see below |
+| Port               | Protocol | Public         | For                                                     |
+| ------------------ | -------- | -------------- | ------------------------------------------------------- |
+| 443                | TCP      | yes            | the signalling, through your proxy (and Plimail itself) |
+| 7882               | UDP      | yes            | audio and video, the normal path                        |
+| 7881               | TCP      | yes            | the same media over TCP, the fallback                   |
+| 7880               | TCP      | no (127.0.0.1) | signalling behind the proxy                             |
+| 3478 UDP, 5349 TCP |          | optional       | embedded TURN, see below                                |
 
 Open 7882/udp and 7881/tcp on the host firewall and, for a host behind a router, forward both to it.
 

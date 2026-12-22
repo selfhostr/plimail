@@ -3,11 +3,11 @@
 Real-call tests of the voice rooms, with Chromium (fake microphone, a screen picked without a prompt). Not part of
 `pnpm test`: run by hand. Operator guide: `docs/voice-rooms.md`.
 
-| Project | Needs | What it proves |
-| --- | --- | --- |
-| `lk` | the lab LiveKit | 3 browser contexts hear each other (bytes, audio energy and level from `getStats`), a screen share is received and decoded, a removed person is out, tokens without rights are refused, webhooks are signed |
-| `lk-udp-blocked` | the lab LiveKit, UDP dropped | the same scenario with the media over TCP (selected ICE pair is `tcp`) |
-| `plimail` | the API and the web with `LIVEKIT_*` set to the lab LiveKit | the same scenario from the UI of three members of one organisation, plus the access rules of the API |
+| Project          | Needs                                                       | What it proves                                                                                                                                                                                              |
+| ---------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lk`             | the lab LiveKit                                             | 3 browser contexts hear each other (bytes, audio energy and level from `getStats`), a screen share is received and decoded, a removed person is out, tokens without rights are refused, webhooks are signed |
+| `lk-udp-blocked` | the lab LiveKit, UDP dropped                                | the same scenario with the media over TCP (selected ICE pair is `tcp`)                                                                                                                                      |
+| `plimail`        | the API and the web with `LIVEKIT_*` set to the lab LiveKit | the same scenario from the UI of three members of one organisation, plus the access rules of the API                                                                                                        |
 
 ## LiveKit alone, on the build VM
 

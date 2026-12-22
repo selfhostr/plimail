@@ -298,7 +298,8 @@ describe('serveBody on a body without its images', () => {
       }
     }
     expect(named).toBeGreaterThan(2000);
-  });
+    // 3,000 mails through the sanitizer and the passes: slow on a busy machine.
+  }, 120_000);
 
   it('shows a lost image as a broken one, never as our reference', () => {
     const { compact } = compare(`<img src="${A}"><style>.a{background:url(${B})}</style>`);

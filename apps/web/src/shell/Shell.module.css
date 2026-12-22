@@ -328,6 +328,7 @@
    --space-10 per level (MailNav.tsx), arrow included, so a level's arrow sits under its parent's icon and the
    row's background (the folder being read, a drop) takes the arrow in with the rest. */
 .folderRow {
+  --row-lead: var(--space-12);
   display: flex;
   align-items: center;
   min-width: 0;
@@ -369,6 +370,12 @@
 .foldSpace {
   flex-shrink: 0;
   width: var(--space-12);
+}
+
+/* Above the lit background of a drop, which starts under it. */
+.folderRow > .fold {
+  position: relative;
+  z-index: 1;
 }
 
 /* A folder being dragged (screens/mail/folderMove.ts): the places that would refuse it are greyed, the one

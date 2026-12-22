@@ -75,3 +75,30 @@ test('a mail dragged onto a folder of another account goes across', async ({ pag
   await go(page, `/mail/${PERSO}/Archive`);
   await expect(list.getByRole('link', { name: poste })).toBeVisible();
 });
+
+test('a mail held over a folder lights its whole line, and drops at its very left', async ({ page }) => {
+  const list = await open(page);
+  const nav = page.getByRole('navigation', { name: 'Boîtes aux lettres' });
+  const line = nav.locator('[data-folder-drop="Archive"]').first();
+  const mail = await list.getByRole('link', { name: poste }).boundingBox();
+  const box = await line.boundingBox();
+  if (!mail || !box) throw new Error('nothing to drag');
+  await page.mouse.move(mail.x + 60, mail.y + mail.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(mail.x + 40, mail.y + mail.height / 2 + 10, { steps: 4 });
+  // In the empty column in front of the icon.
+  await page.mouse.move(box.x + 6, box.y + box.height / 2, { steps: 8 });
+  await page.mouse.move(box.x + 7, box.y + box.height / 2);
+  await expect(line.locator('[class*="dropping"]')).toBeVisible();
+  await capture(page, 'over');
+  const lit = await line.evaluate((row) => {
+    const drop = row.querySelector('[class*="drop"][class*="ping"] > [class*="drop"]');
+    if (!drop) return null;
+    const before = getComputedStyle(drop, '::before');
+    return { width: Number.parseFloat(before.width), shadow: before.boxShadow, row: row.clientWidth };
+  });
+  expect(lit?.shadow).toContain('inset');
+  expect(lit?.width).toBeCloseTo(lit?.row ?? 0, 0);
+  await page.mouse.up();
+  await expect(page.getByText('Mail déplacé vers Perso › Archives.')).toBeVisible();
+});

@@ -588,7 +588,13 @@ allow-popups-to-escape-sandbox">`). The frontend never renders the HTML itself.
 - **Query.**
   - `theme`: `dark` (default) or `light`. Anything else is a 400.
   - `remoteImages=1`: show remote images for this view, as in `mail.getBody`.
-  - `inlineImages=url`: the images of the body as URLs, as in `mail.getBody`.
+  - `inlineImages=url`: the images of the body as URLs, as in `mail.getBody`. The page then holds one more
+    `<style>`, ahead of the email's own, that gives each `<img>` its natural size before it is loaded
+    (`contain-intrinsic-size` from the width and height in `mail_inline_images`), so the page has its final height at
+    once. The markup is the one of `mail.getBody`: a client that shows that HTML itself reserves no room. Not
+    covered, and moving once when the image arrives: an unknown size (BMP, AVIF, and files whose metadata browsers
+    read differently), an `<img srcset>`, and an email whose CSS sets `aspect-ratio`, `image-orientation`,
+    `contain-intrinsic-*` or an image as `content`.
 - **Body.** The same stored body and the same pipeline as `mail.getBody`: a missing body is fetched from
   IMAP (at most 40 s) and stored, a stored body due a repair gets the same 8 s repair; same sanitized
   HTML, same local-reference and remote-image rules (blocked by default, allowed by the user's preference, the sender

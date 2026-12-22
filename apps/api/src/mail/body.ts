@@ -6,9 +6,9 @@ import type { Database } from '@plimail/core';
 import {
   blockRemoteImages,
   bodyToStore,
+  describeInlineImages,
   detectInlinePgp,
   dropLocalImageRefs,
-  expandInlineImages,
   type InlineImage,
   inlineHashesOf,
   isStoredBody,
@@ -21,6 +21,7 @@ import {
   parseHeadersOnly,
   pgpBodyKind,
   proxyRemoteImages,
+  replaceInlineReferences,
   sanitizeEmail,
   splitDarkScheme,
   storeBody,
@@ -31,6 +32,7 @@ import {
 import { sql } from 'kysely';
 import type { MailOps } from './engine.ts';
 import { type ImageSigner, sniffImageType } from './imageProxy.ts';
+import { type InlineImageSigner, type InlineImageUrl, inlineImageUrl } from './inlineImageUrls.ts';
 import { paintsItsOwnColors } from './render.ts';
 import { FOLDER_UID_VALIDITY, IS_DRAFT, refOf } from './store.ts';
 
@@ -85,6 +87,8 @@ export type BodyRow = {
   is_draft: boolean;
   /** The images `body_html` names, once read (`withBodyImages`) or just fetched. */
   inline_images?: ReadonlyMap<string, InlineImage>;
+  /** Those served by URL (`withBodyImages` with a signer): the table holds them, their bytes are not read. */
+  inline_urls?: ReadonlyMap<string, InlineImageUrl>;
 };
 
 /** The user's message (deleted rows included: a deleted row that is still the user's is served). */
@@ -126,13 +130,28 @@ export async function bodyRow(db: Database, userId: string, id: string): Promise
   return row as BodyRow | undefined;
 }
 
-/** The row with the images of its body, for `serveBody`. `missing`: how many of them are gone. */
-export async function withBodyImages(db: Database, row: BodyRow): Promise<{ row: BodyRow; missing: number }> {
+/**
+ * The row with the images of its body, for `serveBody`. `missing`: how many of them are gone. With `sign`,
+ * the raster images the table holds are served by URL and not read; any other is read, and served as without it.
+ */
+export async function withBodyImages(
+  db: Database,
+  row: BodyRow,
+  sign?: InlineImageSigner,
+): Promise<{ row: BodyRow; missing: number }> {
   const hashes = inlineHashesOf(row.body_html);
-  const wanted = hashes.filter((h) => !row.inline_images?.has(h));
-  if (wanted.length === 0) return { row, missing: 0 };
-  const images = new Map([...(row.inline_images ?? []), ...(await loadInlineImages(db, wanted))]);
-  return { row: { ...row, inline_images: images }, missing: hashes.filter((h) => !images.has(h)).length };
+  if (hashes.length === 0) return { row, missing: 0 };
+  const urls = new Map<string, InlineImageUrl>();
+  if (sign)
+    for (const [hash, { type, size }] of await describeInlineImages(db, hashes))
+      if (type) urls.set(hash, { url: inlineImageUrl(hash, sign), size });
+  const wanted = hashes.filter((h) => !urls.has(h) && !row.inline_images?.has(h));
+  const read = wanted.length ? await loadInlineImages(db, wanted) : [];
+  const images = new Map([...(row.inline_images ?? []), ...read]);
+  return {
+    row: { ...row, inline_images: images, ...(sign ? { inline_urls: urls } : {}) },
+    missing: hashes.filter((h) => !urls.has(h) && !images.has(h)).length,
+  };
 }
 
 export type Attachment = {
@@ -565,12 +584,18 @@ export function serveBody(row: BodyRow, prefs: ImagePrefs, opts: BodyOptions) {
   let hasBlocked = false;
   let pixels = 0;
   let links = 0;
-  const whole = (part: string | null) =>
-    part && expandInlineImages(part, row.inline_images ?? new Map(), MISSING_IMAGE).html;
+  const urlOf = (hash: string) => {
+    const served = row.inline_urls?.get(hash);
+    if (served) return served.url;
+    const image = row.inline_images?.get(hash);
+    return image && `data:${image.type};base64,${image.content.toString('base64')}`;
+  };
+  const whole = (part: string | null) => part && replaceInlineReferences(part, urlOf, MISSING_IMAGE).html;
   // The passes run on the body without its images, put back at the end: they read a reference as they read a
-  // `data:` URI, and megabytes of base64 are not scanned a dozen times. One exception: CSS_IMPORT.
+  // `data:` URI, and megabytes of base64 are not scanned a dozen times. One exception: CSS_IMPORT. Not with URLs, which
+  // hold no `;` and which the passes would drop as local ones.
   const compact = withoutCidMarker(row.body_html);
-  const stored = compact && CSS_IMPORT.test(compact) ? whole(compact) : compact;
+  const stored = compact && !row.inline_urls && CSS_IMPORT.test(compact) ? whole(compact) : compact;
   if (stored) {
     // Local references go first (a body stored before the sanitizer dropped them), then remote images
     // are blocked or proxied, on the whole body: its dark-scheme CSS gets the same treatment. Links

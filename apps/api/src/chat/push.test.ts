@@ -43,6 +43,7 @@ function setup(opts: {
 }) {
   let clock = opts.start ?? Date.UTC(2026, 11, 17, 12, 0);
   const bodies: Array<{ userId: string; device: string; json: Record<string, unknown> }> = [];
+  const options: unknown[] = [];
   const owners = new Map<string, string>();
   for (const [u, list] of Object.entries(opts.devices ?? {})) for (const d of list) owners.set(d.id, u);
   const logs: Array<Record<string, unknown> & { msg: string }> = [];
@@ -86,7 +87,8 @@ function setup(opts: {
               removeIds: async () => {},
               touch: async () => {},
             },
-            send: async (target, body) => {
+            send: async (target, body, sent) => {
+              options.push(sent);
               bodies.push({
                 userId: owners.get((target as PushDeviceTarget).id) ?? '',
                 device: (target as PushDeviceTarget).id,
@@ -114,7 +116,7 @@ function setup(opts: {
     now: () => clock,
     env: {},
   });
-  return { pusher, bodies, web, removed, logs, tick: (ms: number) => (clock += ms) };
+  return { pusher, bodies, options, web, removed, logs, tick: (ms: number) => (clock += ms) };
 }
 
 const msg = (over: Partial<ChatPushMessage> = {}): ChatPushMessage => ({
@@ -122,6 +124,7 @@ const msg = (over: Partial<ChatPushMessage> = {}): ChatPushMessage => ({
   kind: 'team',
   teamName: 'support',
   messageId: 'e0000000-0000-4000-8000-000000000005',
+  seq: '10',
   authorId: AUTHOR,
   authorName: 'Ann',
   excerpt: 'the disk is full',
@@ -321,5 +324,63 @@ describe('chat push', () => {
       expect(s.removed).toEqual([1]);
       expect(s.web.map((w) => w.endpoint)).toEqual(['ok']);
     });
+  });
+});
+
+describe('chat read push', () => {
+  const CONVERSATION = msg().conversationId;
+  const phones = () => ({
+    [BOB]: [
+      device('iphone', { platform: 'ios' }),
+      device('pixel', { features: ['chat', 'chat_read'] }),
+      device('old-android'),
+    ],
+  });
+  const reads = (s: ReturnType<typeof setup>) => s.bodies.filter((b) => b.json.type === 'chat_read');
+
+  it('takes a pushed message off the phones once it is read elsewhere, silently, and once', async () => {
+    const s = setup({ devices: phones() });
+    await s.pusher.notify(msg(), [BOB]);
+    s.options.length = 0;
+    expect(await s.pusher.read(BOB, CONVERSATION, '10')).toBe(2);
+    expect(reads(s).map((b) => b.device)).toEqual(['iphone', 'pixel']);
+    expect(reads(s)[0]?.json).toEqual({
+      v: 1,
+      type: 'chat_read',
+      key: `chat:${CONVERSATION}`,
+      conversationId: CONVERSATION,
+      messageId: msg().messageId,
+    });
+    expect(s.options).toEqual([
+      { ttl: 3600, urgency: 'low', topic: 'sync' },
+      { ttl: 3600, urgency: 'low' },
+    ]);
+    expect(await s.pusher.read(BOB, CONVERSATION, '11')).toBe(0);
+    expect(reads(s)).toHaveLength(2);
+  });
+
+  it('sends nothing for a conversation no phone was told about', async () => {
+    const s = setup({ devices: phones(), attention: { [BOB]: 'active' } });
+    await s.pusher.notify(msg(), [BOB]);
+    expect(await s.pusher.read(BOB, CONVERSATION, '10')).toBe(0);
+    expect(s.bodies).toEqual([]);
+  });
+
+  it('keeps the notification of a message newer than what was read', async () => {
+    const s = setup({ devices: phones() });
+    await s.pusher.notify(msg({ seq: '9' }), [BOB]);
+    s.tick(11_000);
+    await s.pusher.notify(msg({ seq: '10', messageId: 'newer' }), [BOB]);
+    expect(await s.pusher.read(BOB, CONVERSATION, '9')).toBe(0);
+    expect(reads(s)).toEqual([]);
+    expect(await s.pusher.read(BOB, CONVERSATION, '10')).toBe(2);
+    expect(reads(s)[0]?.json.messageId).toBe('newer');
+  });
+
+  it('counts an answer as a read', async () => {
+    const s = setup({ devices: phones() });
+    await s.pusher.notify(msg(), [BOB]);
+    await s.pusher.notify(msg({ authorId: BOB, seq: '11' }), [AUTHOR, BOB]);
+    expect(reads(s)).toHaveLength(2);
   });
 });

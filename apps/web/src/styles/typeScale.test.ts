@@ -11,6 +11,8 @@ const ui = join(src, '..', '..', '..', 'packages', 'ui', 'src');
 
 /** Font sizes drawn to the size of a glyph rather than read as text: avatar initials, emoji, file-type plates. */
 const GLYPHS: Record<string, string[]> = {
+  // The name beside the logo on the sign-in page: a wordmark, drawn to the logo's height.
+  'screens/auth/Auth.module.css': ['38px'],
   'screens/auth/LockScreen.module.css': ['28px'],
   'screens/contacts/Detail.module.css': ['24px'],
   'screens/mail/ReadingPane.module.css': ['16px'],

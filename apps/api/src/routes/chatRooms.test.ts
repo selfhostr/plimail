@@ -894,6 +894,7 @@ describe('a call belongs to its session', () => {
     sessions.set(o.m1, ['S1']);
     lk.add(name, o.m1, { attributes: { s: ref('S1') } }); // no webhook came
     expect(w.rooms.participants(r.id)).toEqual([]);
+    sessions.set(o.m1, []); // the store no longer lists it when its end is announced
     w.deps.hub.closeSession('S1', 'Unauthorized');
     await vi.waitFor(() => expect(removed(o.m1)).toBe(true));
     expect(lk.rooms.get(name)?.has(o.m1)).toBeFalsy();

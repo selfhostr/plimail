@@ -970,6 +970,7 @@ describe('the bot channel is quiet', () => {
       kind: 'team' as const,
       teamName: 'bots',
       messageId: 'm',
+      seq: '1',
       authorId: null,
       authorName: 'Snake',
       excerpt: 'x',

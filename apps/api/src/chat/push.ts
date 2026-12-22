@@ -16,12 +16,18 @@ import {
   type PushDeviceTarget,
   type PushSender,
   type PushStore,
+  SYNC_TOPIC,
   truncateGraphemes,
 } from '@plimail/push';
 import { pushDisabled } from '../push/guard.ts';
 
 /** The feature an install declares (`features` of push.registerDevice) to get chat pushes. */
 export const CHAT_PUSH_FEATURE = 'chat';
+/**
+ * The feature an Android install declares to be told that a conversation was read elsewhere (`chat_read`). The iPhone
+ * app needs none: it gets the silent push it already knows from mail, and looks at its notifications again.
+ */
+export const CHAT_READ_FEATURE = 'chat_read';
 export const CHAT_PUSH_COALESCE_MS = 10_000;
 export const CHAT_PUSH_TTL_SECONDS = 3600;
 const NAME_BYTES = 120;
@@ -34,6 +40,8 @@ export type ChatPushMessage = {
   /** The team's name (null for a direct message: the author's name is shown). */
   teamName: string | null;
   messageId: string;
+  /** The message's place in the conversation (`ChatMessage.seq`). */
+  seq: string;
   /** Null for a webhook message: every member is a candidate. */
   authorId: string | null;
   authorName: string;
@@ -76,6 +84,12 @@ export type ChatPushOutcome =
 export type ChatPusher = {
   /** Pushes the message to each member; resolves with what was decided per member. Never rejects. */
   notify(message: ChatPushMessage, memberIds: readonly string[]): Promise<Map<string, ChatPushOutcome>>;
+  /**
+   * The user read the conversation up to `seq`, on any device: their phones take its notification off. Nothing goes
+   * out unless one was pushed since the last read (Apple drops silent pushes beyond a few an hour) and `seq` covers it.
+   * Resolves with the installs reached; never rejects.
+   */
+  read(userId: string, conversationId: string, seq: string): Promise<number>;
 };
 
 /** The decrypted JSON of one install (push.md#chat-message); `excerpt` only with previews. */
@@ -92,6 +106,17 @@ export function chatPushBody(message: ChatPushMessage, userId: string, device: P
   };
   if (device.previews && message.excerpt) payload.excerpt = truncateGraphemes(message.excerpt, EXCERPT_BYTES);
   return JSON.stringify(payload);
+}
+
+/** The decrypted JSON of a read (push.md#chat-read): the notification to remove, only if it still is that message's. */
+export function chatReadBody(conversationId: string, messageId: string): string {
+  return JSON.stringify({
+    v: 1,
+    type: 'chat_read',
+    key: `chat:${conversationId}`,
+    conversationId,
+    messageId,
+  });
 }
 
 /** The Web Push to a browser (push.md#in-a-browser): the shape of the new mail push, `kind` set, no `messageId`. */
@@ -126,10 +151,45 @@ export function createChatPusher(deps: ChatPushDeps): ChatPusher {
   const now = deps.now ?? Date.now;
   /** `<userId>|<conversationId>` -> when the last push went. */
   const last = new Map<string, number>();
+  /** `<userId>|<conversationId>` -> the last message pushed to the user's apps and not read since. */
+  const shown = new Map<string, { messageId: string; seq: string }>();
+
+  async function read(userId: string, conversationId: string, seq: string): Promise<number> {
+    const key = `${userId}|${conversationId}`;
+    const pushed = shown.get(key);
+    if (!deps.fanout || !pushed || BigInt(seq) < BigInt(pushed.seq)) return 0;
+    shown.delete(key);
+    if (pushDisabled(deps.env ?? process.env)) return 0;
+    const body = () => chatReadBody(conversationId, pushed.messageId);
+    const send = { ttl: CHAT_PUSH_TTL_SECONDS, urgency: 'low' } as const;
+    const [ios, android] = await Promise.all([
+      fanOutToDevices(deps.fanout, userId, body, {
+        platform: 'ios',
+        feature: CHAT_PUSH_FEATURE,
+        send: { ...send, topic: SYNC_TOPIC },
+      }),
+      fanOutToDevices(deps.fanout, userId, body, { platform: 'android', feature: CHAT_READ_FEATURE, send }),
+    ]);
+    deps.log.info({ userId, conversationId, apps: ios + android }, 'chat read push');
+    return ios + android;
+  }
+
+  async function readQuietly(userId: string, conversationId: string, seq: string): Promise<number> {
+    try {
+      return await read(userId, conversationId, seq);
+    } catch (err) {
+      deps.log.warn({ err, userId, conversationId }, 'chat read push failed');
+      return 0;
+    }
+  }
+
   type Decision = { outcome: ChatPushOutcome; apps?: number; web?: number };
   async function decide(message: ChatPushMessage, userId: string): Promise<Decision> {
-    if (message.authorId && userId.toLowerCase() === message.authorId.toLowerCase())
+    if (message.authorId && userId.toLowerCase() === message.authorId.toLowerCase()) {
+      // Answering is reading: the store moves the author's read mark to their own message.
+      await readQuietly(userId, message.conversationId, message.seq);
       return { outcome: 'author' };
+    }
     // Before anything else: a quiet conversation pushes nobody it does not mention, whatever their rules say.
     if (message.quiet && !message.mentions.includes(userId)) return { outcome: 'silent' };
     const seen = deps.attention(userId, message.conversationId);
@@ -157,6 +217,11 @@ export function createChatPusher(deps: ChatPushDeps): ChatPusher {
       toApps(message, userId).catch(failed('apps')),
       toBrowsers(message, userId).catch(failed('web')),
     ]);
+    if (apps > 0) {
+      shown.delete(key); // reinsert last, so the cap evicts the oldest
+      shown.set(key, { messageId: message.messageId, seq: message.seq });
+      if (shown.size > COALESCE_CAP) shown.delete(shown.keys().next().value as string);
+    }
     return { outcome: apps + web > 0 ? 'sent' : 'none', apps, web };
   }
 
@@ -195,6 +260,7 @@ export function createChatPusher(deps: ChatPushDeps): ChatPusher {
   }
 
   return {
+    read: readQuietly,
     async notify(message, memberIds) {
       const out = new Map<string, ChatPushOutcome>();
       if (pushDisabled(deps.env ?? process.env)) return out;

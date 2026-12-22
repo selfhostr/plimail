@@ -165,6 +165,29 @@ delivery rules as new mail, TTL 1 hour, urgency high. The decrypted JSON:
   `previews: true`; without it the app shows the author and the conversation alone.
 - An install that did not declare `chat` never gets it.
 
+### Chat read
+
+When the user reads a conversation on any device (`chat.markRead`, or an answer of theirs), and one of its messages was
+pushed to their apps since the last read, the instance tells the apps to take that notification off. TTL 1 hour, urgency
+low. The decrypted JSON:
+
+```json
+{
+  "v": 1,
+  "type": "chat_read",
+  "key": "chat:6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f",
+  "conversationId": "6f1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f",
+  "messageId": "7a1c2b1e-1d2a-4c3b-9e8f-0a1b2c3d4e5f"
+}
+```
+
+- iOS (installs with `chat`): a silent push (Topic `sync`), as when mail changed. The app asks `chat.conversations` and
+  removes the notifications of the conversations with nothing unread. Apple delivers a few silent pushes an hour and none
+  to an app the user force-quit: the app does the same each time it comes to the front.
+- Android (installs that declared `chat_read`): the app removes the notification `key`, unless it already shows a newer
+  message than `messageId`.
+- What was pushed is kept in memory: a read after a restart of the instance sends nothing.
+
 ### In a browser
 
 The same message also goes, under the same rules and the same 10 s window, to every browser subscription of the

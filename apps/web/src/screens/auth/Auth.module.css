@@ -1,30 +1,210 @@
-/* Signed-out pages: the whole window in the canvas colour, one column of 360 px in the middle. Sizes,
-   radii and colours are the mockups' (Réglages heading and hint, search field, buttons of Main). */
+/* Signed-out pages: the whole window in the canvas colour, one column of 360 px in the middle, the licence at the
+   very foot. */
 
 .page {
   box-sizing: border-box;
   display: flex;
-  align-items: center;
-  justify-content: center;
+  flex-direction: column;
   height: 100%;
   overflow: auto;
-  padding: 48px var(--space-12);
   background: var(--c-canvas);
+}
+
+.main {
+  display: flex;
+  flex: 1 0 auto;
+  align-items: center;
+  justify-content: center;
+  padding: 48px var(--space-12) var(--space-12);
 }
 
 .column {
   display: flex;
   flex-direction: column;
   width: 360px;
-  max-height: 100%;
+  max-width: 100%;
+}
+
+.license {
+  flex-shrink: 0;
+  padding: 0 var(--space-12) 20px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-sm);
+  text-align: center;
 }
 
 .brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
   margin: 0 0 32px;
   color: var(--c-ink);
   font-size: var(--fs-xl);
   font-weight: var(--fw-semibold);
   letter-spacing: -0.02em;
+}
+
+.logo {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  fill: none;
+  stroke: var(--c-ink);
+  stroke-width: 4.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.logoTile {
+  fill: var(--c-surface-2);
+  stroke: var(--c-line-strong);
+  stroke-width: 1;
+}
+
+.signIn .brand {
+  justify-content: center;
+  gap: var(--space-8);
+  margin-bottom: 36px;
+  font-size: 38px;
+  line-height: 60px;
+  letter-spacing: -0.03em;
+}
+
+.signIn .logo {
+  width: 60px;
+  height: 60px;
+}
+
+/* The two fields in one box, the arrow that sends them at the end of the second. */
+.duo {
+  overflow: hidden;
+  border: 1px solid var(--c-line-strong);
+  border-radius: 14px;
+  background: var(--c-surface-2);
+}
+
+.duo:focus-within {
+  border-color: var(--c-ink-2);
+}
+
+.duoInvalid,
+.duoInvalid:focus-within {
+  border-color: var(--c-warning);
+}
+
+.duoRow {
+  display: flex;
+  align-items: center;
+}
+
+.duoRow + .duoRow {
+  border-top: 1px solid var(--c-line-strong);
+}
+
+.duoRow input {
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  height: 50px;
+  padding: 0 var(--space-8);
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--c-ink);
+  font: var(--fs-lg) var(--font-ui);
+}
+
+.duoRow input::placeholder {
+  color: var(--c-ink-3);
+  opacity: 1;
+}
+
+/* The browser paints the fields it fills in its own colour, over the box: this puts the box's back. */
+.duoRow input:-webkit-autofill {
+  box-shadow: 0 0 0 60px var(--c-surface-2) inset;
+  -webkit-text-fill-color: var(--c-ink);
+  caret-color: var(--c-ink);
+}
+
+.go {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  margin-right: var(--space-4);
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--c-primary);
+  color: var(--c-on-primary);
+  cursor: pointer;
+}
+
+.go:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.go:focus-visible,
+.quiet:focus-visible {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 2px;
+}
+
+/* The two other ways to sign in, on one line, with the same space between them as at each end (the buttons' own
+   padding, which only shows on hover, is taken back so that it does not count). */
+.others {
+  display: flex;
+  justify-content: space-evenly;
+  margin-top: var(--space-4);
+}
+
+.others > button {
+  margin-inline: calc(-1 * var(--space-4));
+}
+
+.quiet {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: 40px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--c-ink);
+  font: var(--fw-medium) var(--fs-md) var(--font-ui);
+  cursor: pointer;
+}
+
+.quiet svg {
+  width: 18px;
+  height: 18px;
+}
+
+.quiet:hover {
+  background: var(--c-surface-2);
+}
+
+.quiet:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.forgot {
+  align-self: center;
+  margin-top: var(--space-4);
+  color: var(--c-ink-2);
+  font-size: var(--fs-md);
+  text-decoration: none;
+}
+
+.forgot:hover {
+  color: var(--c-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .title {
@@ -65,7 +245,7 @@
 
 .input {
   box-sizing: border-box;
-  height: var(--size-control);
+  height: 44px;
   padding: 0 var(--space-6);
   border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-block);
@@ -112,12 +292,8 @@
 .submit {
   justify-content: center;
   width: 100%;
+  height: 44px;
   margin-top: var(--space-2);
-}
-
-.wide {
-  justify-content: center;
-  width: 100%;
 }
 
 .alertSlot:empty {
@@ -150,23 +326,6 @@
   line-height: 1.45;
 }
 
-.divider {
-  display: flex;
-  align-items: center;
-  gap: var(--space-6);
-  margin: var(--space-10) 0;
-  color: var(--c-ink-3);
-  font-size: var(--fs-sm);
-}
-
-.divider::before,
-.divider::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--c-line);
-}
-
 .links {
   display: flex;
   flex-wrap: wrap;
@@ -174,6 +333,10 @@
   margin: var(--space-12) 0 0;
   color: var(--c-ink-2);
   font-size: var(--fs-md);
+}
+
+.signIn .links {
+  justify-content: center;
 }
 
 .links a,
@@ -188,12 +351,6 @@
 .inline:hover {
   color: var(--c-ink-bright);
   text-decoration-color: currentColor;
-}
-
-.forgot {
-  align-self: flex-end;
-  margin-top: calc(-1 * var(--space-2));
-  font-size: var(--fs-sm);
 }
 
 .linkButton {

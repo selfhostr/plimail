@@ -3,6 +3,7 @@ import type { a as fr } from './strings.ts';
 
 export const a: Shape<typeof fr> = {
   brand: 'Plimail',
+  license: 'Open source, MIT license',
   username: 'Username',
   password: 'Password',
   newPassword: 'New password',
@@ -14,11 +15,9 @@ export const a: Shape<typeof fr> = {
 
   login: {
     title: 'Sign in',
-    hint: 'Sign in to read your mail.',
     submit: 'Sign in',
     forgot: 'Forgot your password?',
-    or: 'or',
-    passkey: 'Sign in with a passkey',
+    passkey: 'Passkey',
     noAccount: 'No account yet?',
     register: 'Create an account',
     passwordOff: 'Password sign-in is turned off on this server.',

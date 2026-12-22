@@ -223,7 +223,7 @@ describe('reading', () => {
     expect(frame.getAttribute('sandbox')).toBe(
       'allow-same-origin allow-popups allow-popups-to-escape-sandbox',
     );
-    expect(frame.getAttribute('src')).toBe(`/api/mail/messages/${thread}/render?theme=dark`);
+    expect(frame.getAttribute('src')).toBe(`/api/mail/messages/${thread}/render?theme=dark&inlineImages=url`);
 
     await waitFor(() => expect(calls).toContain(`PATCH /api/mail/messages/${thread}/read`));
     const row = rowOf(await link(/^Mathieu, Re: shadow run G3, 09:52, avec pièces jointes(, \w+)?$/));
@@ -282,7 +282,7 @@ describe('reading', () => {
     // No second rectangle around the body, inside the frame.
     expect(document.querySelector('[data-body-box]')).toBeNull();
     expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toBe(
-      `/api/mail/messages/${thread}/render?theme=light`,
+      `/api/mail/messages/${thread}/render?theme=light&inlineImages=url`,
     );
   });
 
@@ -295,7 +295,7 @@ describe('reading', () => {
     await userEvent.click(await link(bankRow));
     await waitFor(() =>
       expect(within(reading()).getByTitle('Contenu du mail').getAttribute('src')).toBe(
-        `/api/mail/messages/${bank}/render?theme=light`,
+        `/api/mail/messages/${bank}/render?theme=light&inlineImages=url`,
       ),
     );
     expect(localStorage.getItem('plimail.mail.readingTheme')).toBe('light');

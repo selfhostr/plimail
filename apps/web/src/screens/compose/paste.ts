@@ -3,12 +3,17 @@
 // parsed into an inert document (DOMParser runs no script and loads nothing); the editor's schema then
 // keeps only what its bar can make.
 
+import { INLINE_IMAGE_PATH } from '../../app/bodyRequest.ts';
+
 const DROP =
   'script,style,meta,link,title,head,xml,template,iframe,object,embed,form,input,button,select,textarea,svg,math';
 const UNWRAP = 'span,font,o\\:p,center,section,article,header,footer,main,aside,nav';
 const KEEP_ATTRS: Record<string, readonly string[]> = { a: ['href'], img: ['src', 'alt'] };
 
 function safeImageSrc(src: string): boolean {
+  // The reading frame's pictures are addresses into this session (app/bodyRequest.ts): in a message that leaves
+  // they would be broken images for the recipient, and they name this server.
+  if (INLINE_IMAGE_PATH.test(src)) return false;
   return /^data:image\/(png|jpeg|gif|webp);base64,/i.test(src) || /^https:\/\//i.test(src);
 }
 

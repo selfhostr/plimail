@@ -655,6 +655,49 @@ describe('the sender picker', () => {
   });
 });
 
+describe('a selection pasted from the reading frame', () => {
+  const clipboard = (html: string) => ({
+    clipboardData: { getData: (type: string) => (type === 'text/html' ? html : ''), files: [], items: [] },
+  });
+  const frameHtml = '<p>vu</p><img src="/api/mail/inline/ab12?s=sig">';
+
+  it('keeps its pictures as data pictures, and cannot be sent while one is still being fetched', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    server.use(
+      http.get('*/api/mail/inline/:hash', async () => {
+        await gate;
+        return new HttpResponse(new Uint8Array([137, 80, 78, 71]), {
+          headers: { 'Content-Type': 'image/png' },
+        });
+      }),
+    );
+    const { pane } = await openNew();
+    await addTo('sophie.martin@perso.test');
+    await addSubject();
+    fireEvent.paste(bodyEditor(), clipboard(frameHtml));
+    await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
+    expect(await within(pane).findByText(/Attendez la fin de l’ajout des pièces jointes/)).toBeTruthy();
+    expect(composeState.sends).toHaveLength(0);
+    release();
+    await waitFor(() => expect(bodyEditor().querySelector('img[src^="data:image/png"]')).toBeTruthy());
+    await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
+    await waitFor(() => expect(composeState.sends).toHaveLength(1));
+    expect((composeState.sends[0] as Sent).body).not.toContain('/api/mail/inline');
+  });
+
+  it('drops a picture that cannot be fetched, and says so, rather than keep a dead address', async () => {
+    server.use(http.get('*/api/mail/inline/:hash', () => new HttpResponse(null, { status: 404 })));
+    const { pane } = await openNew();
+    fireEvent.paste(bodyEditor(), clipboard(frameHtml));
+    expect(await within(pane).findByRole('alert')).toBeTruthy();
+    expect(bodyEditor().querySelector('img[src]')).toBeNull();
+    expect(bodyEditor().textContent).toContain('vu');
+  });
+});
+
 describe('Écrire in a window of its own', () => {
   it('the icon beside Écrire opens an empty message there at once, with no menu', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue({} as Window);
@@ -852,6 +895,34 @@ describe('reply and forward', () => {
       await userEvent.click(within(pane).getByRole('button', { name: /^Envoyer/ }));
       expect(await within(pane).findByText(/Les pièces jointes font 30 Mo, plus que les 25 Mo/)).toBeTruthy();
       expect(composeState.sends).toHaveLength(0);
+    });
+  });
+  describe('the pictures of the body it asks for', () => {
+    const asked: { id: string; inline: string | null }[] = [];
+    beforeEach(() => {
+      asked.length = 0;
+      server.use(
+        http.get(`*${route('mail.getBody').path}`, ({ params, request }) => {
+          asked.push({
+            id: String(params.id),
+            inline: new URL(request.url).searchParams.get('inlineImages'),
+          });
+          return params.id === message.id ? HttpResponse.json(messageBody) : undefined;
+        }),
+      );
+    });
+
+    it('a reply reads the body as the reading pane does, so that both share one cached answer', async () => {
+      await openWith('reply', 'Réponse');
+      await waitFor(() => expect(asked.length).toBeGreaterThan(0));
+      expect(asked.every((a) => a.inline === 'url')).toBe(true);
+    });
+
+    it('a draft reopened asks for its pictures inside the HTML: it is saved and sent as it stands', async () => {
+      await renderApp('/mail');
+      act(() => useCompose.getState().openCompose({ mode: 'draft', messageId: message.id }));
+      await waitFor(() => expect(asked.length).toBeGreaterThan(0));
+      expect(asked.every((a) => a.inline === null)).toBe(true);
     });
   });
 });

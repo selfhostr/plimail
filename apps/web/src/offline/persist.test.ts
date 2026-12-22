@@ -1,5 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { bodyKey } from '../app/bodyRequest.ts';
 import { flatList } from '../mocks/mailFixtures.ts';
 import { server } from '../mocks/server.ts';
 import { OFFLINE_DB } from '../pwa/swCore.ts';
@@ -170,5 +171,51 @@ describe('saving the newest messages for offline reading', () => {
       });
     }
     expect(await callsAfterList(kv, WARM_DELAY_MS + 1_000)).toEqual([]);
+  });
+});
+
+describe('what the offline copy asks for, and keeps', () => {
+  const list = flatList(new Date(), { folder: 'INBOX', limit: 2 }).messages;
+  const key = ['mail.listMessages', { folder: 'INBOX', threaded: 'true' }];
+
+  it('asks for the pictures as URLs, under the key the reading pane uses, and keeps the ones the page names', async () => {
+    Object.defineProperty(navigator, 'serviceWorker', { value: { controller: {} }, configurable: true });
+    const asked: { path: string; inline: string | null }[] = [];
+    const listener = ({ request }: { request: Request }) => {
+      const u = new URL(request.url);
+      if (/\/messages\/[^/]+\/(body|render)$/.test(u.pathname))
+        asked.push({
+          path: u.pathname.split('/').pop() as string,
+          inline: u.searchParams.get('inlineImages'),
+        });
+    };
+    server.events.on('request:start', listener);
+    const fetched: string[] = [];
+    const store = {
+      open: async () => ({
+        match: async () => undefined,
+        put: async (k: string) => void fetched.push(k),
+        delete: async () => true,
+        keys: async () => [],
+      }),
+      delete: async () => true,
+    };
+    vi.stubGlobal('caches', store);
+    const kv = memoryStore();
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    const qc = new QueryClient();
+    const stop = startPersistence(qc, kv, 'u1');
+    qc.setQueryData(key, { pages: [{ messages: list, total: list.length }], pageParams: [0] });
+    await vi.advanceTimersByTimeAsync(WARM_DELAY_MS + 1_000);
+    vi.useRealTimers();
+    await new Promise((r) => setTimeout(r, 300));
+    stop();
+    server.events.removeListener('request:start', listener);
+    vi.unstubAllGlobals();
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.every((a) => a.inline === 'url')).toBe(true);
+    expect(asked.map((a) => a.path)).toContain('render');
+    // The body is cached under the key of the reading pane's query, not under one of its own.
+    expect(qc.getQueryData(bodyKey(list[0]?.id ?? ''))).toBeTruthy();
   });
 });

@@ -15,6 +15,7 @@ import s from './Compose.module.css';
 import { type ComposeFontValue, composeStyleOf } from './defaults.ts';
 import { ParagraphLayout } from './layout.ts';
 import { cleanPastedHtml } from './paste.ts';
+import { hasInlineImage } from './pasteInline.ts';
 
 export type EditorChange = { html: string; text: string };
 
@@ -77,6 +78,11 @@ export function useComposeEditor(opts: {
   onSend: () => void;
   /** Pictures pasted into the text. */
   onPasteImages: (files: File[]) => void;
+  /**
+   * HTML pasted or dropped that names pictures of the reading side: the composer fetches them and inserts the
+   * result itself. True once it has taken it over.
+   */
+  onPasteInline: (html: string) => boolean;
   /** Files dropped on the text: they are attached. */
   onDropFiles: (files: File[]) => void;
   /** A tile of a mail dragged from the reading pane. */
@@ -95,6 +101,8 @@ export function useComposeEditor(opts: {
     editorProps: {
       transformPastedHTML: cleanPastedHtml,
       handlePaste: (_view, event) => {
+        const html = event.clipboardData?.getData('text/html') ?? '';
+        if (hasInlineImage(html) && latest.current.onPasteInline(html)) return true;
         const images = filesOf(event.clipboardData).filter((f) => f.type.startsWith('image/'));
         if (!images.length) return false;
         latest.current.onPasteImages(images);
@@ -108,6 +116,11 @@ export function useComposeEditor(opts: {
           return true;
         }
         const files = moved ? [] : filesOf(event.dataTransfer);
+        const html = moved ? '' : (event.dataTransfer?.getData('text/html') ?? '');
+        if (!files.length && hasInlineImage(html) && latest.current.onPasteInline(html)) {
+          event.preventDefault();
+          return true;
+        }
         if (!files.length) return false;
         event.preventDefault();
         latest.current.onDropFiles(files);

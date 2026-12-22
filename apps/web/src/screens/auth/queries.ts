@@ -2,6 +2,7 @@ import { route } from '@plimail/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { api } from '../../app/api.ts';
+import { forgetOffline } from '../../offline/offline.ts';
 import { forgetUnlockedKeys } from '../../pgp/session.ts';
 import { type Notice, safeRedirect } from './session.ts';
 
@@ -54,6 +55,8 @@ export function useSignOut() {
     }
     queryClient.clear();
     forgetUnlockedKeys();
+    // Stored mail, the flag queue, the last user and the saved pictures: a signed-out browser keeps none of it.
+    await forgetOffline();
     if (endSessionUrl && /^https:\/\//.test(endSessionUrl)) {
       window.location.assign(endSessionUrl);
       return;

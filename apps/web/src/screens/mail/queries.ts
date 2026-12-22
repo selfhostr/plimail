@@ -9,6 +9,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { type Account, api, type Folder, preferencesQuery } from '../../app/api.ts';
+import { INLINE_IMAGES } from '../../app/bodyRequest.ts';
 import { isPushUp, pushedStale } from '../../app/push.ts';
 import { flagQueue, isOffline } from '../../offline/offline.ts';
 import { ot } from '../../offline/strings.ts';
@@ -176,7 +177,8 @@ export function bodyQuery(id: string) {
     queryKey: keys.body(id),
     queryFn: ({ signal }: { signal: AbortSignal }) =>
       // The contract's route with the safety fields asked on #49 (`safety/routes.ts`), which zod would drop.
-      api.call(getBodyRoute, { params: { id } }, { signal }),
+      // Images as URLs (app/bodyRequest.ts): the cached body stays small.
+      api.call(getBodyRoute, { params: { id }, query: INLINE_IMAGES }, { signal }),
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: KEEP_READ_MAIL_MS,
     retry: retryUnlessGone,

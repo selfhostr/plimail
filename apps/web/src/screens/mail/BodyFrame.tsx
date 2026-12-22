@@ -3,6 +3,7 @@
 // in a new tab and forward the list's shortcut keys.
 import { buildPath, buildQuery, route } from '@plimail/client';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { INLINE_IMAGES } from '../../app/bodyRequest.ts';
 import { t } from '../../strings.ts';
 import { openMailto } from '../compose/mailto.ts';
 import s from './ReadingPane.module.css';
@@ -12,11 +13,19 @@ export const SANDBOX = 'allow-same-origin allow-popups allow-popups-to-escape-sa
 
 export type BodyTheme = 'dark' | 'light';
 
-/** `remoteImages`: this view only, as `mail.getBody` takes it (the sender is not added to any list). */
-export function renderUrl(id: string, theme: BodyTheme, remoteImages = false): string {
+/**
+ * `remoteImages`: this view only, as `mail.getBody` takes it (the sender is not added to any list).
+ * `inline`: the images as URLs the frame fetches itself (app/bodyRequest.ts); false is the page with its images
+ * inside, for what is read once and at once (print).
+ */
+export function renderUrl(id: string, theme: BodyTheme, remoteImages = false, inline = true): string {
   return (
     buildPath(route('mail.renderBody').path, { id }) +
-    buildQuery({ theme, remoteImages: remoteImages ? '1' : undefined })
+    buildQuery({
+      theme,
+      remoteImages: remoteImages ? '1' : undefined,
+      ...(inline ? INLINE_IMAGES : {}),
+    })
   );
 }
 

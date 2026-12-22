@@ -5,6 +5,7 @@
 //   it shows through this server's proxy get their original address back.
 // Its text already holds the signature and the quote it was saved with: both stay in the editor, and the
 // server is asked for no second signature.
+import { INLINE_IMAGE_PATH } from '../../app/bodyRequest.ts';
 import { type Attachment, type ComposeDraft, emptyDraft, type Recipient } from './draft.ts';
 import type { Body, Message } from './reply.ts';
 
@@ -15,11 +16,19 @@ const toRecipients = (list: readonly Address[] | null | undefined): Recipient[] 
 
 const PROXY = /^\/api\/mail\/messages\/[^/]+\/image\?u=([^&]+)/;
 
-/** `img` sources that point into the draft become what the sender wrote. The HTML is never in the page. */
+/**
+ * `img` sources that point into the draft become what the sender wrote. The HTML is never in the page.
+ * A picture addressed `/api/mail/inline/` (the reading side's form of a body, which a draft does not ask for)
+ * is dropped: sent, it would be a broken image for the recipient.
+ */
 export function restoreImageSources(html: string): string {
-  if (!html.includes('/image?u=')) return html;
+  if (!html.includes('/image?u=') && !INLINE_IMAGE_PATH.test(html)) return html;
   const doc = new DOMParser().parseFromString(html, 'text/html');
   for (const img of doc.body.querySelectorAll('img[src]')) {
+    if (INLINE_IMAGE_PATH.test(img.getAttribute('src') ?? '')) {
+      img.remove();
+      continue;
+    }
     const m = PROXY.exec(img.getAttribute('src') ?? '');
     if (!m) continue;
     let original = '';

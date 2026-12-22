@@ -8,6 +8,8 @@ import { route } from '@plimail/client';
 import { RENDER_BODY_CSP } from '@plimail/contract';
 import type { InfiniteData, Query, QueryClient, QueryKey } from '@tanstack/react-query';
 import { api } from '../app/api.ts';
+import { bodyKey, INLINE_IMAGES } from '../app/bodyRequest.ts';
+import { keepInlineImages, pruneInlineImages } from './inlineImages.ts';
 import type { KV } from './store.ts';
 
 /** Newest messages of each opened folder kept for offline reading. */
@@ -130,11 +132,13 @@ export async function hydrate(qc: QueryClient, kv: KV, userId: string): Promise<
   return n;
 }
 
-async function savedRender(kv: KV, id: string): Promise<boolean> {
+/** The saved page's HTML, null when none is saved. */
+async function savedRender(kv: KV, id: string): Promise<string | null> {
   for (const theme of ['dark', 'light'] as const) {
-    if (await kv.get('renders', renderKey(id, theme)).catch(() => undefined)) return true;
+    const hit = await kv.get<StoredRender>('renders', renderKey(id, theme)).catch(() => undefined);
+    if (hit) return hit.html ?? '';
   }
-  return false;
+  return null;
 }
 
 /**
@@ -147,11 +151,21 @@ async function saveRenders(qc: QueryClient, kv: KV, userId: string, ids: string[
     if (offline()) return;
     try {
       // Saved by an earlier visit: a message does not change, so there is nothing to fetch for it again.
-      if (await savedRender(kv, id)) continue;
+      const saved = await savedRender(kv, id);
+      if (saved) {
+        // Its pictures may have been lost with the network the last time: only the missing ones are fetched.
+        await keepInlineImages(saved);
+        continue;
+      }
       const body = await qc.fetchQuery({
-        queryKey: ['mail.getBody', { id }],
+        queryKey: bodyKey(id),
+        // The reading pane's request, so that this fills its cache and is not a second fetch of the same body.
         queryFn: ({ signal }) =>
-          api.call(route('mail.getBody'), { params: { id }, query: { prefetch: '1' } }, { signal }),
+          api.call(
+            route('mail.getBody'),
+            { params: { id }, query: { prefetch: '1', ...INLINE_IMAGES } },
+            { signal },
+          ),
         staleTime: Number.POSITIVE_INFINITY,
       });
       await qc.prefetchQuery({
@@ -161,14 +175,20 @@ async function saveRenders(qc: QueryClient, kv: KV, userId: string, ids: string[
       const theme = body?.lightOnly ? 'light' : 'dark';
       const key = renderKey(id, theme);
       if (await kv.get('renders', key).catch(() => undefined)) continue;
-      const html = await api.call(route('mail.renderBody'), { params: { id }, query: { theme } });
+      const html = await api.call(route('mail.renderBody'), {
+        params: { id },
+        query: { theme, ...INLINE_IMAGES },
+      });
       if (typeof html !== 'string') continue;
       const stored: StoredRender = { html, csp: RENDER_BODY_CSP, userId, savedAt: Date.now() };
       await kv.put('renders', key, stored);
+      await keepInlineImages(html);
     } catch {
       // A body the server cannot give now is simply not available offline; reading it online still works.
     }
   }
+  // The size bound holds as soon as pictures are added, not only at the next prune.
+  await pruneInlineImages(kv);
 }
 
 /** How long after a list arrives its newest messages are saved for offline reading. */
@@ -185,6 +205,7 @@ export function startPersistence(qc: QueryClient, kv: KV, userId: string): () =>
     const drop = toPrune(entries, await kv.keys('renders'));
     for (const k of drop.queries) await kv.delete('queries', k);
     for (const k of drop.renders) await kv.delete('renders', k);
+    await pruneInlineImages(kv);
   };
 
   const save = (query: Query) => {

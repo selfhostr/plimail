@@ -29,7 +29,7 @@ function imagesLoaded(doc: Document): Promise<void> {
 }
 
 async function rendered(id: string) {
-  const res = await fetch(renderUrl(id, 'light'), { credentials: 'same-origin' });
+  const res = await fetch(renderUrl(id, 'light', false, false), { credentials: 'same-origin' });
   if (!res.ok) throw new Error(`render ${res.status}`);
   return splitRendered(new DOMParser().parseFromString(await res.text(), 'text/html'));
 }

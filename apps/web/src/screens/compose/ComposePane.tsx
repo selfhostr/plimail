@@ -9,6 +9,7 @@ import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-compone
 import { type Identity, identitiesOf, identityOption } from '../../accounts/identities.ts';
 import { replyIdentity } from '../../accounts/reply.ts';
 import { type Account, api, useAccounts } from '../../app/api.ts';
+import { bodyFullKey, bodyKey, INLINE_IMAGES } from '../../app/bodyRequest.ts';
 import { formatDate } from '../../i18n/core.ts';
 import { usePgpCompose } from '../../pgp/ComposePgp.tsx';
 import { pgpErrorText } from '../../pgp/send.ts';
@@ -71,6 +72,8 @@ import {
 import { composeUser, dropLocal, holdLocal, keepLocal, readLocal } from './localDraft.ts';
 import { EncryptedMark, OptionsButton } from './Options.tsx';
 import { Picker } from './Picker.tsx';
+import { cleanPastedHtml } from './paste.ts';
+import { resolveInlineImages } from './pasteInline.ts';
 import { offerDraft } from './popout.ts';
 import { QuoteFold } from './Quote.tsx';
 import { type Field, RecipientRow } from './Recipients.tsx';
@@ -169,8 +172,15 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
     enabled: needsMessage,
   });
   const body = useQuery({
-    queryKey: ['mail.getBody', { id }],
-    queryFn: ({ signal }) => api.call(route('mail.getBody'), { params: { id: id ?? '' } }, { signal }),
+    // Only a draft is saved again with this HTML, so only a draft needs the pictures inside it; the others read
+    // text and file lists, and share the reading pane's body (app/bodyRequest.ts).
+    queryKey: isDraft ? bodyFullKey(id ?? '') : bodyKey(id ?? ''),
+    queryFn: ({ signal }) =>
+      api.call(
+        route('mail.getBody'),
+        { params: { id: id ?? '' }, ...(isDraft ? {} : { query: INLINE_IMAGES }) },
+        { signal },
+      ),
     enabled: needsMessage,
   });
   // The original as it is quoted, with its inline images: only for a mail that has HTML (a text one is quoted
@@ -196,9 +206,9 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
   });
   const threadBodies = useQueries({
     queries: threadIds.map((mid) => ({
-      queryKey: ['mail.getBody', { id: mid }],
+      queryKey: bodyKey(mid),
       queryFn: ({ signal }: { signal: AbortSignal }) =>
-        api.call(route('mail.getBody'), { params: { id: mid } }, { signal }),
+        api.call(route('mail.getBody'), { params: { id: mid }, query: INLINE_IMAGES }, { signal }),
     })),
   });
   const threadFailed = threadMessages.some((q) => q.isError);
@@ -886,12 +896,54 @@ export function ComposeForm(props: {
     }
   };
 
+  /**
+   * HTML pasted or dropped from the reading frame, its pictures fetched and written in as `data:` images. Held in
+   * `readers` meanwhile, so the message cannot be sent, scheduled or saved away while a picture is still missing.
+   */
+  const pasteInline = (html: string): boolean => {
+    const id = `paste-${crypto.randomUUID()}`;
+    const controller = new AbortController();
+    readers.current.set(id, controller);
+    // The room a picture takes is held from the moment it is read, as for a pasted file.
+    const held: number[] = [];
+    void resolveInlineImages(html, {
+      origin: window.location.origin,
+      signal: controller.signal,
+      fetchImage: (src, signal) => fetch(src, { credentials: 'same-origin', signal }),
+      room: () => roomLeft(usedBytes(draftRef.current) + reserved.current),
+      readDataUrl: async (blob) => {
+        reserved.current += blob.size;
+        held.push(blob.size);
+        return readDataUrl(blob, () => {}, controller.signal);
+      },
+    })
+      .then(({ html: resolved, attach, failed }) => {
+        for (const n of held.splice(0)) reserved.current -= n;
+        readers.current.delete(id);
+        if (finished.current) return;
+        const now = new Date();
+        const files = attach.map((b) => new File([b], pastedName(b.type, now), { type: b.type }));
+        if (files.length) {
+          setError(tc.pastedAttached(files[0]?.name ?? ''));
+          addFiles(files);
+        }
+        if (failed) setError(t.composer.readFailed(pastedName('image/png', now)));
+        editorRef.current?.chain().focus().insertContent(cleanPastedHtml(resolved)).run();
+      })
+      .catch(() => {
+        for (const n of held.splice(0)) reserved.current -= n;
+        readers.current.delete(id);
+      });
+    return true;
+  };
+
   const editor = useComposeEditor({
     html: initial.html,
     font: initial.font,
     onChange: ({ html, text }) => update({ html, text }),
     onSend: () => request(null),
     onPasteImages: pasteImages,
+    onPasteInline: pasteInline,
     onDropFiles: addFiles,
     onDropAttachment: addAttachmentOf,
   });

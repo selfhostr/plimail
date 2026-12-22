@@ -44,7 +44,7 @@ const screens: { name: string; session?: 'signedOut' | 'locked'; open: (page: Pa
     name: 'login',
     open: async (page) => {
       await page.goto('/login');
-      await expect(page.getByRole('button', { name: "Se connecter avec une clé d'accès" })).toBeVisible();
+      await expect(page.getByRole('button', { name: "Clé d'accès" })).toBeVisible();
     },
   },
   {

@@ -45,6 +45,7 @@ vi.mock('livekit-client', async (orig) => {
         get isMicrophoneEnabled() {
           return room.micOpen;
         },
+        trackPublications: new Map<string, { track?: { stop: () => void } }>(),
         getTrackPublication: () => undefined,
         setMicrophoneEnabled: (on: boolean) => {
           room.micCalls.push(on);
@@ -223,6 +224,23 @@ describe('the microphone, against permission prompts answered late', () => {
     fake().micFailWith = null;
     await engine.setMic(false);
     expect(fake().micOpen).toBe(false);
+  });
+});
+
+describe('leaving while the microphone prompt is open', () => {
+  it('stops the microphone that the late answer opens', async () => {
+    const { engine } = await connected();
+    const room = fake() as FR & { localParticipant: { trackPublications: Map<string, unknown> } };
+    room.holdMic = true;
+    const opening = engine.setMic(true);
+    await vi.waitFor(() => expect(room.micPending).toHaveLength(1));
+    engine.disconnect();
+    const stop = vi.fn();
+    // The browser answers after the person left, and the track lands in the publications.
+    room.localParticipant.trackPublications.set('mic', { track: { stop } });
+    room.micPending[0]?.resolve();
+    await opening;
+    expect(stop).toHaveBeenCalled();
   });
 });
 

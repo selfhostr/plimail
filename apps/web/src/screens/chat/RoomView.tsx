@@ -22,6 +22,7 @@ import {
   chooseMic,
   chooseOutput,
   dismissNotice,
+  leave,
   refreshDevices,
   setVolume,
   startAudio,
@@ -115,17 +116,20 @@ function PersonTile({
   live,
   room,
   compact = false,
+  onError,
 }: {
   tile: Tile;
   live: boolean;
   room: ChatRoom;
   compact?: boolean;
+  onError: () => void;
 }) {
   const r = tc.rooms;
   const volume = useCall((c) => c.prefs.volumes[tile.identity] ?? 1);
   const mute = useMuteParticipant(room.id);
   const remove = useRemoveParticipant(room.id);
   const manage = live && !tile.local && room.canManage;
+  const failed = () => onError();
   return (
     <li
       className={cx(s.tile, compact && s.tileCompact, tile.speaking && s.tileSpeaking)}
@@ -174,10 +178,16 @@ function PersonTile({
                 </label>
                 {manage && (
                   <>
-                    <Button isDisabled={tile.muted} onPress={() => mute.mutate(tile.identity)}>
+                    <Button
+                      isDisabled={tile.muted}
+                      onPress={() => mute.mutate(tile.identity, { onError: failed })}
+                    >
                       {r.muteThem}
                     </Button>
-                    <Button className={s.panelDanger} onPress={() => remove.mutate(tile.identity)}>
+                    <Button
+                      className={s.panelDanger}
+                      onPress={() => remove.mutate(tile.identity, { onError: failed })}
+                    >
                       {r.removeThem}
                     </Button>
                   </>
@@ -244,14 +254,49 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
   const members = useMembers().data?.members ?? [];
   const call = useCall();
   const [editing, setEditing] = useState(false);
+  const [actionFailed, setActionFailed] = useState(false);
   const room = rooms.data?.rooms.find((x) => x.id === roomId);
 
   if (!room) {
+    // The list did not load (or has no such room) while a call to this room runs: the call must stay in hand.
+    const mine = call.roomId === roomId && call.phase !== 'idle';
+    if (mine) {
+      return (
+        <div className={s.page}>
+          <header className={s.head}>
+            <IconRoom />
+            <h2 className={s.title}>{call.roomName}</h2>
+            <span className={s.sub} role="status">
+              {call.phase === 'failed' && call.problem
+                ? r.problems[call.problem]
+                : r.state[call.phase === 'idle' ? 'joining' : call.phase]}
+            </span>
+          </header>
+          <div className={s.body}>
+            {rooms.isError && (
+              <p className={cx(s.alert, s.alertBad)} role="alert">
+                <span className={s.alertText}>{r.loadError}</span>
+                <Button onPress={() => void rooms.refetch()}>{tc.retry}</Button>
+              </p>
+            )}
+          </div>
+          <div className={s.dock}>
+            {call.phase === 'failed' ? <Button onPress={leave}>{r.dismiss}</Button> : <CallControls large />}
+          </div>
+        </div>
+      );
+    }
     return (
       <div className={s.page}>
         <div className={chat.blank}>
           {rooms.isSuccess && (
             <EmptyState level={1} icon={<IconRoom />} title={r.problems.gone} description="" />
+          )}
+          {rooms.isError && (
+            <p className={cx(s.alert, s.alertBad)} role="alert">
+              <span className={s.alertText}>{r.loadError}</span>
+              <Button onPress={() => void rooms.refetch()}>{tc.retry}</Button>
+            </p>
           )}
         </div>
       </div>
@@ -309,6 +354,12 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
             )}
           </p>
         )}
+        {actionFailed && (
+          <p className={cx(s.alert, s.alertBad)} role="alert">
+            <span className={s.alertText}>{r.actionFailed}</span>
+            <Button onPress={() => setActionFailed(false)}>{r.dismiss}</Button>
+          </p>
+        )}
         {live && call.notice && (
           <p className={s.alert} role="status">
             <span className={s.alertText}>{r.notices[call.notice]}</span>
@@ -327,14 +378,27 @@ export function RoomView({ roomId, selfId }: { roomId: string; selfId: string })
           <Shares
             shares={call.shares}
             people={tiles.map((t) => (
-              <PersonTile key={t.identity} tile={t} live={live} room={room} compact />
+              <PersonTile
+                key={t.identity}
+                tile={t}
+                live={live}
+                room={room}
+                onError={() => setActionFailed(true)}
+                compact
+              />
             ))}
           />
         )}
         {sharing ? null : tiles.length > 0 ? (
           <ul className={s.grid} aria-label={r.participants}>
             {tiles.map((t) => (
-              <PersonTile key={t.identity} tile={t} live={live} room={room} />
+              <PersonTile
+                key={t.identity}
+                tile={t}
+                live={live}
+                room={room}
+                onError={() => setActionFailed(true)}
+              />
             ))}
           </ul>
         ) : (

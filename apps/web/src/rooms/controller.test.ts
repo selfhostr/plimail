@@ -2,12 +2,13 @@
 // answers of the server, a manager's removal, a refused microphone, deafening, the volumes kept, and one call at a
 // time.
 import { ApiError } from '@plimail/client';
+import { renderHook } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockRooms } from '../mocks/chatRooms.ts';
 import * as fx from '../mocks/fixtures.ts';
 import { server } from '../mocks/server.ts';
-import { getActiveCall } from './callStore.ts';
+import { getActiveCall, useCallLive } from './callStore.ts';
 import {
   attachShare,
   dismissNotice,
@@ -21,12 +22,13 @@ import {
   toggleShare,
   useCall,
 } from './controller.ts';
+import { cue } from './cues.ts';
 import { createFakeEngine } from './fakeEngine.ts';
-import type { RoomEngine } from './types.ts';
+import type { ConnectOptions, EngineEvent, RoomEngine, Snapshot } from './types.ts';
 
 const ATELIER = fx.id(7101);
-const PAUSE = fx.id(7102);
 const DIRECTION = fx.id(7104);
+const PAUSE = fx.id(7102);
 const state = () => useCall.getState();
 
 beforeEach(() => {
@@ -254,5 +256,228 @@ describe('the engine contract', () => {
         'subscribe',
       ].sort(),
     );
+  });
+});
+
+/** An engine the test drives by hand. */
+function stub() {
+  const listeners = new Set<(e: EngineEvent) => void>();
+  const calls = { mic: [] as boolean[], connect: [] as ConnectOptions[], disconnect: 0 };
+  const engine: RoomEngine = {
+    async connect(_u, _t, o) {
+      calls.connect.push(o);
+    },
+    disconnect() {
+      calls.disconnect++;
+    },
+    async setMic(on) {
+      calls.mic.push(on);
+    },
+    setDeafened() {},
+    setVolume() {},
+    async setMicDevice() {},
+    async setOutputDevice() {},
+    async startShare() {},
+    async stopShare() {},
+    attachShare: () => () => {},
+    async startAudio() {},
+    subscribe(l) {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+  };
+  const emit = (e: EngineEvent) => {
+    for (const l of listeners) l(e);
+  };
+  const snap = (people: { id: string; muted?: boolean; local?: boolean }[]): Snapshot => ({
+    people: people.map((p) => ({
+      identity: p.id,
+      name: p.id,
+      local: p.local ?? false,
+      muted: p.muted ?? false,
+      speaking: false,
+      sharing: false,
+    })),
+    shares: [],
+    playbackBlocked: false,
+  });
+  return { engine, calls, emit, snap };
+}
+
+describe('the microphone and what the screen says of it', () => {
+  it('closes a microphone found open while the screen says muted (a late permission answer)', async () => {
+    const t = stub();
+    setEngineFactory(async () => t.engine);
+    await join(ATELIER, 'Atelier');
+    await vi.waitFor(() => expect(t.calls.mic).toEqual([true]));
+    await toggleDeafen();
+    expect(state().micMuted).toBe(true);
+    t.calls.mic.length = 0;
+    // The prompt is answered: the microphone is open in the room although the screen says muted.
+    t.emit({ type: 'snapshot', snapshot: t.snap([{ id: 'me', local: true, muted: false }]) });
+    expect(t.calls.mic).toEqual([false]);
+    expect(state().micMuted).toBe(true);
+  });
+
+  it('does not show muted while the first opening waits on the prompt', async () => {
+    const t = stub();
+    let answer: () => void = () => {};
+    t.engine.setMic = (on) => {
+      t.calls.mic.push(on);
+      return new Promise<void>((r) => {
+        answer = r;
+      });
+    };
+    setEngineFactory(async () => t.engine);
+    await join(ATELIER, 'Atelier');
+    t.emit({ type: 'snapshot', snapshot: t.snap([{ id: 'me', local: true, muted: true }]) });
+    expect(state().micMuted).toBe(false);
+    answer();
+    await vi.waitFor(() => expect(state().micMuted).toBe(true));
+  });
+
+  it('follows a manager closing the microphone', async () => {
+    const t = stub();
+    setEngineFactory(async () => t.engine);
+    await join(ATELIER, 'Atelier');
+    await vi.waitFor(() => expect(t.calls.mic).toEqual([true]));
+    await new Promise((r) => setTimeout(r, 0));
+    t.emit({ type: 'snapshot', snapshot: t.snap([{ id: 'me', local: true, muted: true }]) });
+    expect(state().micMuted).toBe(true);
+  });
+
+  it('gives the saved volumes to the engine at connection, and asks for the microphone only after', async () => {
+    setVolume('bob', 0.2);
+    const t = stub();
+    setEngineFactory(async () => t.engine);
+    await join(ATELIER, 'Atelier');
+    expect(t.calls.connect[0]?.volumes).toMatchObject({ bob: 0.2 });
+    expect(t.calls.connect.length).toBe(1);
+  });
+});
+
+describe('why a call was closed as "removed"', () => {
+  const rooms = (body: Record<string, unknown>) =>
+    server.use(http.get('*/api/chat/rooms', () => HttpResponse.json(body)));
+  const room = (id: string, over: Record<string, unknown> = {}, who: string[] = []) => ({
+    id,
+    name: id,
+    access: 'org',
+    limit: null,
+    createdBy: null,
+    canJoin: true,
+    canManage: false,
+    memberIds: [],
+    participants: who.map((w) => ({
+      identity: w,
+      kind: 'member',
+      userId: w,
+      name: w,
+      joinedAt: '2026-01-01T00:00:00Z',
+      muted: false,
+      sharingScreen: false,
+    })),
+    ...over,
+  });
+
+  async function removed() {
+    const t = stub();
+    setEngineFactory(async () => t.engine);
+    await join(ATELIER, 'Atelier');
+    t.emit({ type: 'closed', reason: 'removed' });
+  }
+
+  it('is "gone" when the room is no longer listed', async () => {
+    rooms({ rooms: [] });
+    await removed();
+    await vi.waitFor(() => expect(state().problem).toBe('gone'));
+  });
+
+  it('is "forbidden" when the access is lost', async () => {
+    rooms({ rooms: [room(ATELIER, { canJoin: false })] });
+    await removed();
+    await vi.waitFor(() => expect(state().problem).toBe('forbidden'));
+  });
+
+  it('is "otherDevice" when the person is in another room', async () => {
+    rooms({ rooms: [room(ATELIER), room(PAUSE, {}, [fx.me.id])] });
+    await removed();
+    await vi.waitFor(() => expect(state().problem).toBe('otherDevice'));
+  });
+
+  it('stays "removed" for a manager, and when the question fails', async () => {
+    rooms({ rooms: [room(ATELIER)] });
+    await removed();
+    await vi.waitFor(() => expect(state().problem).toBe('removed'));
+    leave();
+    server.use(http.get('*/api/chat/rooms', () => HttpResponse.error()));
+    await removed();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(state().problem).toBe('removed');
+  });
+});
+
+describe('sounds, the page, and the idle lock', () => {
+  it('makes one sound for a whole room coming back after a reconnection', async () => {
+    const t = stub();
+    setEngineFactory(async () => t.engine);
+    await join(ATELIER, 'Atelier');
+    const join1 = vi.spyOn(cue, 'join');
+    const leave1 = vi.spyOn(cue, 'leave');
+    t.emit({ type: 'snapshot', snapshot: t.snap([{ id: 'me', local: true }, { id: 'a' }, { id: 'b' }]) });
+    join1.mockClear();
+    leave1.mockClear();
+    t.emit({ type: 'state', state: 'reconnecting' });
+    t.emit({ type: 'snapshot', snapshot: t.snap([{ id: 'me', local: true }]) });
+    t.emit({ type: 'state', state: 'connected' });
+    t.emit({ type: 'snapshot', snapshot: t.snap([{ id: 'me', local: true }, { id: 'a' }, { id: 'b' }]) });
+    expect(join1).not.toHaveBeenCalled();
+    expect(leave1).not.toHaveBeenCalled();
+    // Later, in the quiet of the call.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 10_000);
+    // Two people arriving together: one sound.
+    t.emit({
+      type: 'snapshot',
+      snapshot: t.snap([{ id: 'me', local: true }, { id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }]),
+    });
+    expect(join1).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it('leaves when the page is hidden for good', async () => {
+    await join(ATELIER, 'Atelier');
+    window.dispatchEvent(new Event('pagehide'));
+    expect(state().phase).toBe('idle');
+    expect(getActiveCall()).toBeNull();
+  });
+
+  it('holds the idle lock only while a call runs, and frees it on every way a call ends', async () => {
+    const live = () => renderHook(() => useCallLive()).result.current;
+    expect(live()).toBe(false);
+    await join(ATELIER, 'Atelier');
+    expect(live()).toBe(true);
+    leave();
+    expect(live()).toBe(false);
+    // A refused join.
+    mockRooms.failNextJoin(409, 'chat_room_full');
+    await join(ATELIER, 'Atelier');
+    expect(live()).toBe(false);
+    leave();
+    // A media server that cannot be reached.
+    setEngineFactory(async () => ({ ...createFakeEngine(), connect: () => Promise.reject(new Error('x')) }));
+    await join(ATELIER, 'Atelier');
+    expect(live()).toBe(false);
+    leave();
+    // A manager closing the call, and an engine that cannot even be created.
+    setEngineFactory(async () => createFakeEngine());
+    await join(ATELIER, 'Atelier');
+    expect(live()).toBe(true);
+    mockRooms.close('removed');
+    expect(live()).toBe(false);
+    leave();
+    setEngineFactory(() => Promise.reject(new Error('chunk')));
+    await join(ATELIER, 'Atelier');
+    expect(live()).toBe(false);
   });
 });

@@ -2,16 +2,19 @@
 // room's view, the call bar that outlives the page, the dialog, and the manager's menu.
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setMyChatRole } from '../../mocks/chat.ts';
 import { mockRooms } from '../../mocks/chatRooms.ts';
 import * as fx from '../../mocks/fixtures.ts';
-import { leave, setEngineFactory } from '../../rooms/controller.ts';
+import { server } from '../../mocks/server.ts';
+import { join, leave, setEngineFactory } from '../../rooms/controller.ts';
 import { createFakeEngine } from '../../rooms/fakeEngine.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 
 const ATELIER = fx.id(7101);
 const DIRECTION = fx.id(7103);
+const PAUSE = fx.id(7102);
 
 beforeEach(() => {
   localStorage.clear();
@@ -81,23 +84,18 @@ describe('a room and the call bar', () => {
     expect(mockRooms.currentId()).toBeNull();
   });
 
-  it('mutes, deafens and tells the state with aria-pressed', async () => {
+  it('mutes and deafens: the label says the next action, and the button never claims two states', async () => {
     const user = userEvent.setup();
     await renderApp(`/chat?room=${ATELIER}`);
     await user.click(await screen.findByRole('button', { name: 'Rejoindre' }));
     const bar = await screen.findByRole('group', { name: 'Appel en cours' });
     const mute = within(bar).getByRole('button', { name: 'Couper le micro' });
-    expect(mute.getAttribute('aria-pressed')).toBe('false');
+    expect(mute.hasAttribute('aria-pressed')).toBe(false);
     await user.click(mute);
-    await waitFor(() =>
-      expect(
-        within(bar).getByRole('button', { name: 'Réactiver le micro' }).getAttribute('aria-pressed'),
-      ).toBe('true'),
-    );
+    await waitFor(() => expect(within(bar).getByRole('button', { name: 'Réactiver le micro' })).toBeTruthy());
     await user.click(within(bar).getByRole('button', { name: 'Couper le son' }));
-    expect(within(bar).getByRole('button', { name: 'Réactiver le son' }).getAttribute('aria-pressed')).toBe(
-      'true',
-    );
+    const undeafen = within(bar).getByRole('button', { name: 'Réactiver le son' });
+    expect(undeafen.hasAttribute('aria-pressed')).toBe(false);
   });
 
   it('says why a room could not be joined, and lets the user close the bar', async () => {
@@ -138,7 +136,6 @@ describe('a room and the call bar', () => {
   it('lets a manager mute and remove a person, and not anyone else', async () => {
     const user = userEvent.setup();
     // "Détente" was created by the caller: the caller manages it.
-    const PAUSE = fx.id(7102);
     await renderApp(`/chat?room=${PAUSE}`);
     mockRooms.come(PAUSE, fx.id(901));
     await user.click(await screen.findByRole('button', { name: 'Rejoindre' }));
@@ -175,6 +172,48 @@ describe('a room and the call bar', () => {
     await screen.findByRole('list', { name: 'Participants' });
     await user.click(await screen.findByRole('button', { name: 'Actions pour Théo Rossier' }));
     expect(screen.queryByRole('button', { name: 'Couper son micro' })).toBeNull();
+  });
+});
+
+describe('when things fail', () => {
+  it('keeps mute and leave in hand when the list of rooms does not load', async () => {
+    const user = userEvent.setup();
+    await join(ATELIER, 'Atelier');
+    server.use(http.get('*/api/chat/rooms', () => HttpResponse.json({ error: 'down' }, { status: 500 })));
+    await renderApp(`/chat?room=${ATELIER}`);
+    const controls = await screen.findByRole('group', { name: 'Appel en cours' });
+    expect((await screen.findByRole('alert')).textContent).toContain('Impossible de charger le salon.');
+    await user.click(within(controls).getByRole('button', { name: 'Couper le micro' }));
+    await user.click(within(controls).getByRole('button', { name: 'Quitter le salon' }));
+    await waitFor(() => expect(mockRooms.currentId()).toBeNull());
+  });
+
+  it('keeps the announcements in a live region on the room view too', async () => {
+    const user = userEvent.setup();
+    await renderApp(`/chat?room=${ATELIER}`);
+    await user.click(await screen.findByRole('button', { name: 'Rejoindre' }));
+    await screen.findByRole('group', { name: 'Appel en cours' });
+    expect(screen.queryByRole('region', { name: 'Appel en cours' })).toBeNull();
+    act(() => mockRooms.come(ATELIER, fx.id(903)));
+    await waitFor(() =>
+      expect(screen.getAllByRole('status').some((el) => el.textContent?.includes('Julien Favre'))).toBe(true),
+    );
+  });
+
+  it('says when a manager action fails', async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.post('*/api/chat/rooms/:id/participants/:identity/mute', () =>
+        HttpResponse.json({ error: 'down' }, { status: 502 }),
+      ),
+    );
+    await renderApp(`/chat?room=${PAUSE}`);
+    mockRooms.come(PAUSE, fx.id(901));
+    await user.click(await screen.findByRole('button', { name: 'Rejoindre' }));
+    await user.click(await screen.findByRole('button', { name: 'Actions pour Théo Rossier' }));
+    await user.click(await screen.findByRole('button', { name: 'Couper son micro' }));
+    // The open panel hides the page from the accessibility tree: the alert is looked for there too.
+    expect((await screen.findByRole('alert', { hidden: true })).textContent).toContain('L’action a échoué.');
   });
 });
 

@@ -1,6 +1,6 @@
 // The pixel size of a raster image, read from its header only (nothing is decoded): PNG (IHDR), GIF
 // (logical screen), JPEG (first SOF marker), WebP (VP8, VP8L, VP8X) and ICO (largest directory entry).
-// Used by the sender favicons (mail/senderFavicon.ts) to refuse icons too small to look sharp.
+// Used by the sender favicons (apps/api, to refuse icons too small to look sharp) and the images of stored bodies.
 
 export type ImageSize = { width: number; height: number };
 
@@ -89,11 +89,15 @@ function sizeOf(bytes: Uint8Array, type: string): ImageSize | null {
 
 /**
  * Width and height of an image of a sniffed `type`, or null when its header does not say, declares a zero
- * side, or a side larger than IMAGE_MAX_SIDE (every format, checked here once).
+ * side, or a side larger than `maxSide` (every format, checked here once).
  */
-export function imageSize(bytes: Uint8Array, type: string): ImageSize | null {
+export function imageSize(
+  bytes: Uint8Array,
+  type: string,
+  maxSide: number = IMAGE_MAX_SIDE,
+): ImageSize | null {
   const size = sizeOf(bytes, type);
   if (!size) return null;
-  const ok = (n: number) => Number.isInteger(n) && n > 0 && n <= IMAGE_MAX_SIDE;
+  const ok = (n: number) => Number.isInteger(n) && n > 0 && n <= maxSide;
   return ok(size.width) && ok(size.height) ? size : null;
 }

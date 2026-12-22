@@ -27,9 +27,9 @@
 import { isIP } from 'node:net';
 import { domainToASCII } from 'node:url';
 import { netMeter } from '@plimail/core';
+import { imageSize } from '@plimail/mime';
 import { icoAsPng } from './faviconIco.ts';
 import { sniffImageType } from './imageProxy.ts';
-import { imageSize } from './imageSize.ts';
 import { type GuardedResponse, guardedFetch, type Outbound, OutboundError } from './outbound.ts';
 import { ICANN_PUBLIC_SUFFIXES } from './publicSuffixList.ts';
 

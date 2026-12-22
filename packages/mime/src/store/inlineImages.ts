@@ -14,6 +14,7 @@
 import { createHash } from 'node:crypto';
 import type { Database } from '@plimail/core';
 import { sql } from 'kysely';
+import { imageSize } from '../images/imageSize.ts';
 
 /** Base64 shorter than this stays in the body. */
 export const MIN_INLINE_CHARS = 2048;
@@ -25,6 +26,9 @@ export interface InlineImage {
   type: string;
   content: Buffer;
 }
+
+/** The largest side a JPEG or a WebP can have: here a size only reserves room on a page. */
+const MAX_SIDE = 65_535;
 
 const DATA_IMAGE = /data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/]+={0,2})/g;
 const REFERENCE = /plimail-inline:([0-9a-f]{64})/g;
@@ -85,8 +89,9 @@ export function expandInlineImages(
 export async function saveInlineImages(db: Database, images: readonly InlineImage[]): Promise<void> {
   // Always in one order: two bodies with the same images stored at once cannot deadlock.
   for (const i of [...images].sort((a, b) => (a.hash < b.hash ? -1 : 1))) {
-    await sql`INSERT INTO mail_inline_images (hash, type, content)
-      VALUES (${Buffer.from(i.hash, 'hex')}, ${i.type}, ${i.content})
+    const size = imageSize(i.content, i.type, MAX_SIDE);
+    await sql`INSERT INTO mail_inline_images (hash, type, content, width, height)
+      VALUES (${Buffer.from(i.hash, 'hex')}, ${i.type}, ${i.content}, ${size?.width ?? null}, ${size?.height ?? null})
       ON CONFLICT (hash) DO UPDATE SET used_at = now()`.execute(db);
   }
 }

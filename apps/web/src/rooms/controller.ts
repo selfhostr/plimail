@@ -133,6 +133,25 @@ async function explain(roomId: string, identity: string, rest: CallProblem): Pro
   return rest;
 }
 
+/** How long after each other the rooms are asked why a call ended. */
+const ASK_AGAIN_MS = 1500;
+
+/**
+ * A move to another tab or device takes the person out of this room before they are in the other one: a removal the
+ * rooms do not explain yet is asked again, twice, so it is not put on a manager by mistake.
+ */
+async function explainEnd(roomId: string, reason: 'removed' | 'lost', mine: number): Promise<void> {
+  const current = () => mine === attempt && get().phase === 'failed';
+  for (let left = reason === 'removed' ? 2 : 0; ; left--) {
+    const problem = await explain(roomId, selfIdentity, reason);
+    if (!current()) return;
+    set({ problem });
+    if (problem !== reason || left === 0) return;
+    await new Promise((done) => setTimeout(done, ASK_AGAIN_MS));
+    if (!current()) return;
+  }
+}
+
 /** The microphone and the screen must agree: a person shown as muted never has an open microphone. */
 function reconcileMic() {
   const mine = get().people.find((p) => p.local);
@@ -204,10 +223,7 @@ function onEvent(e: EngineEvent) {
     set({ phase: 'failed', problem: e.reason, people: [], shares: [] });
     // Once connected, an ending is explained by reading the rooms: never "the audio server does not answer".
     if ((e.reason === 'removed' || e.reason === 'lost') && roomId) {
-      const mine = attempt;
-      void explain(roomId, selfIdentity, e.reason).then((problem) => {
-        if (mine === attempt && get().phase === 'failed') set({ problem });
-      });
+      void explainEnd(roomId, e.reason, attempt);
     }
     return;
   }

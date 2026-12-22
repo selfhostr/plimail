@@ -9,7 +9,14 @@ import { addMessage, bodyWith, seedAccount, silentLog } from './inlineImages.fix
 const LOW = '00000000-0000-4000-8000-000000000000';
 const MID = '00000000-0000-4000-8000-000000000005';
 const HIGH = 'ffffffff-0000-4000-8000-000000000001';
-const KNOWN_BODY_COLUMNS: string[] = [];
+const KNOWN_BODY_COLUMNS = [
+  'chat_messages.body',
+  'mail_autoreply_settings.body_html',
+  'mail_autoreply_settings.body_text',
+  'messages.body_html',
+  'messages.body_text',
+  'signatures.html',
+];
 const FAST = { pauseMs: 0, batch: 1 };
 
 describe.skipIf(!testDatabaseUrl())('inline images cleanup (postgres)', () => {

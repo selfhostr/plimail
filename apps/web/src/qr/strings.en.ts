@@ -61,7 +61,7 @@ export const qr: Shape<typeof fr> = {
     genericDenied: 'The phone wasn’t connected.',
   },
   login: {
-    link: 'Sign in with your phone',
+    link: 'Sign in by phone',
     title: 'Sign in with your phone',
     hint: 'Scan this code with the Plimail app, already signed in on your phone.',
     qrLabel: 'Sign-in QR code',

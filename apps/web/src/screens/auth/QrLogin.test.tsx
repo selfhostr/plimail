@@ -15,7 +15,7 @@ afterEach(() => localStorage.removeItem('plimail.mock.qr'));
 async function openQr() {
   const user = userEvent.setup();
   const view = await renderApp('/login');
-  await user.click(await screen.findByRole('button', { name: 'Se connecter avec le téléphone' }));
+  await user.click(await screen.findByRole('button', { name: 'Connexion par téléphone' }));
   await screen.findByRole('img', { name: 'Code QR de connexion' });
   return { user, ...view };
 }
@@ -106,9 +106,9 @@ describe('sign in with the phone: a server without the routes', () => {
     localStorage.setItem('plimail.mock.qr', 'off');
     const user = userEvent.setup();
     await renderApp('/login');
-    await user.click(await screen.findByRole('button', { name: 'Se connecter avec le téléphone' }));
+    await user.click(await screen.findByRole('button', { name: 'Connexion par téléphone' }));
     expect(await screen.findByText(/Bientôt disponible/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Se connecter avec le téléphone' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Connexion par téléphone' })).toBeNull();
     expect(screen.getByLabelText('Mot de passe')).toBeTruthy();
   });
 });

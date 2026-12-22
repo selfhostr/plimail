@@ -50,3 +50,21 @@ export function IconLock(props: SVGProps<SVGSVGElement>) {
     </Small>
   );
 }
+
+export function IconArrow(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Small width={18} height={18} {...props}>
+      <path d="M5 12h14" />
+      <path d="m13 6 6 6-6 6" />
+    </Small>
+  );
+}
+
+export function IconPhone(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Small {...props}>
+      <rect x="6.5" y="2.5" width="11" height="19" rx="2.5" />
+      <path d="M11 18.5h2" />
+    </Small>
+  );
+}

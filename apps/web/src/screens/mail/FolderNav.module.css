@@ -2,10 +2,17 @@
 
 .row {
   position: relative;
+  isolation: isolate;
 }
 
-.drop {
+/* What takes the mails dropped on a folder, and what lights up: the whole line, the arrow's column in front of the
+   icon included (`--row-lead`, set by the line in shell/Shell.module.css; none in Favoris). */
+.drop::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 calc(-1 * var(--row-lead, 0px));
   border-radius: var(--radius-item);
+  content: "";
 }
 
 /* Shown on hover, on focus and while its menu is open; it covers the count, which is still spoken. */
@@ -27,7 +34,7 @@
   display: inline-flex;
 }
 
-.dropping .drop {
+.dropping .drop::before {
   background: var(--c-selected);
   box-shadow: inset 0 0 0 1px var(--c-selected-line);
 }

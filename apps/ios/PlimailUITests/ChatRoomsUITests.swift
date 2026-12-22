@@ -432,23 +432,27 @@ final class ChatBotsUITests: XCTestCase {
     @MainActor
     func testACommandTypedElsewhereIsHeldBack() throws {
         let app = launch()
+        // The mock's own conversations already hold a message of the user: only what is added counts.
+        let before = MockServerControl.sentMessages().count
         tapWhenReady(element(app, "chat-general"))
         let field = element(app, "chatField")
         tapWhenReady(field)
         field.typeText("!play un titre")
         tapWhenReady(element(app, "chatSendButton"))
         XCTAssertTrue(element(app, "botGoToChannel").waitForExistence(timeout: 10), "the notice")
-        XCTAssertTrue(MockServerControl.sentMessages().isEmpty, "nothing was sent")
+        XCTAssertEqual(MockServerControl.sentMessages().count, before, "nothing was sent")
         // Staying: the text goes where it was typed.
         element(app, "botSendHere").tap()
         let deadline = Date().addingTimeInterval(15)
-        while Date() < deadline, MockServerControl.sentMessages().isEmpty { usleep(300_000) }
-        XCTAssertEqual(MockServerControl.sentMessages().count, 1)
+        while Date() < deadline, MockServerControl.sentMessages().count == before { usleep(300_000) }
+        XCTAssertEqual(MockServerControl.sentMessages().count, before + 1)
     }
 
     @MainActor
     func testTheNoticeCarriesTheTextToTheBotChannel() throws {
         let app = launch()
+        // The mock's own conversations already hold a message of the user: only what is added counts.
+        let before = MockServerControl.sentMessages().count
         tapWhenReady(element(app, "chat-general"))
         let field = element(app, "chatField")
         tapWhenReady(field)
@@ -457,20 +461,22 @@ final class ChatBotsUITests: XCTestCase {
         tapWhenReady(element(app, "botGoToChannel"))
         XCTAssertTrue(element(app, "chatAuthor-djsnake").waitForExistence(timeout: 20), "the bot channel is open")
         XCTAssertEqual(element(app, "chatField").value as? String, "!skip", "the text is kept")
-        XCTAssertTrue(MockServerControl.sentMessages().isEmpty)
+        XCTAssertEqual(MockServerControl.sentMessages().count, before)
     }
 
     @MainActor
     func testAWordThatIsNoCommandIsSentAsIs() throws {
         let app = launch()
+        // The mock's own conversations already hold a message of the user: only what is added counts.
+        let before = MockServerControl.sentMessages().count
         tapWhenReady(element(app, "chat-general"))
         let field = element(app, "chatField")
         tapWhenReady(field)
         field.typeText("!inconnu")
         tapWhenReady(element(app, "chatSendButton"))
         let deadline = Date().addingTimeInterval(15)
-        while Date() < deadline, MockServerControl.sentMessages().isEmpty { usleep(300_000) }
-        XCTAssertEqual(MockServerControl.sentMessages().count, 1)
+        while Date() < deadline, MockServerControl.sentMessages().count == before { usleep(300_000) }
+        XCTAssertEqual(MockServerControl.sentMessages().count, before + 1)
         XCTAssertFalse(element(app, "botGoToChannel").exists)
     }
 

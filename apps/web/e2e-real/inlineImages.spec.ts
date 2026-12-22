@@ -215,7 +215,7 @@ test('offline, with the real service worker: saved pages show their pictures, an
   // And a start from nothing but the stored copy: the shell, the lists, the page and its pictures.
   await page.reload();
   await expect
-    .soft(page.locator('#root > *'), 'the app starts offline (it does not on the base build either, see report)')
+    .soft(page.locator('#root > *'), 'the app starts offline from its stored copy')
     .not.toHaveCount(0, { timeout: 15_000 });
   if ((await page.locator('#root > *').count()) > 0) {
     await row(page, mails[1]?.subject ?? '').getByRole('link').click();

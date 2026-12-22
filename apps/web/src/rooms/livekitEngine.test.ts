@@ -226,6 +226,61 @@ describe('the microphone, against permission prompts answered late', () => {
   });
 });
 
+describe('a full reconnection, in LiveKit order', () => {
+  /** Reconnecting, tracks unpublished, tracks published again, Reconnected, then the track reported muted. */
+  function fullReconnect(r: FR & { localParticipant: unknown }) {
+    r.fire(RoomEvent.Reconnecting);
+    r.micOpen = false;
+    r.fire(RoomEvent.LocalTrackUnpublished);
+    r.micOpen = true;
+    r.fire(RoomEvent.LocalTrackPublished);
+  }
+  const mutedEvent = (r: FR & { localParticipant: unknown }) =>
+    r.fire(RoomEvent.TrackMuted, { source: 'microphone' }, r.localParticipant);
+
+  it('brings an open microphone back open, and tells nobody it was closed', async () => {
+    const { engine, events } = await connected();
+    await engine.setMic(true);
+    const r = fake() as FR & { localParticipant: unknown };
+    fullReconnect(r);
+    r.fire(RoomEvent.Reconnected);
+    r.micOpen = false; // the republished track is reported muted
+    mutedEvent(r);
+    await vi.waitFor(() => expect(r.micOpen).toBe(true));
+    expect(events.filter((e) => e.type === 'micClosed')).toEqual([]);
+  });
+
+  it('leaves a closed microphone closed', async () => {
+    const { engine, events } = await connected();
+    await engine.setMic(true);
+    await engine.setMic(false);
+    const r = fake() as FR & { localParticipant: unknown };
+    r.micCalls.length = 0;
+    r.fire(RoomEvent.Reconnecting);
+    r.fire(RoomEvent.Reconnected);
+    mutedEvent(r);
+    await new Promise((res) => setTimeout(res, 0));
+    expect(r.micOpen).toBe(false);
+    expect(r.micCalls.every((c) => c === false)).toBe(true);
+    expect(events.filter((e) => e.type === 'micClosed')).toEqual([]);
+  });
+
+  it('still tells a manager closing the microphone, and does not reopen it', async () => {
+    const { engine, events } = await connected();
+    await engine.setMic(true);
+    const r = fake() as FR & { localParticipant: unknown };
+    // Well after any reconnection.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 60_000);
+    r.micOpen = false;
+    mutedEvent(r);
+    vi.useRealTimers();
+    expect(events).toContainEqual({ type: 'micClosed' });
+    await new Promise((res) => setTimeout(res, 0));
+    expect(r.micOpen).toBe(false);
+  });
+});
+
 describe('devices', () => {
   it('asks the default microphone not exactly, a chosen one exactly', async () => {
     const { engine } = await connected();

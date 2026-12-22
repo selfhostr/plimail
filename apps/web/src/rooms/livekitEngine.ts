@@ -12,6 +12,7 @@ import {
 import type { CallNotice, ConnectOptions, EngineEvent, RoomEngine, RoomPerson, RoomShare } from './types.ts';
 
 /** Text-friendly sharing: 1080p at 15 fps, detail over motion. */
+const QUIET_MS = 3000;
 const SHARE = { width: 1920, height: 1080, frameRate: 15 } as const;
 
 export function noticeOf(err: unknown, share: boolean): CallNotice {
@@ -57,6 +58,11 @@ export function createLivekitEngine(): RoomEngine {
   /** What the person wants of the microphone. The room is brought to it, whatever order the browser answers in. */
   let wantMic = false;
   let micChain: Promise<void> = Promise.resolve();
+  /** True while our own change of the microphone runs: the mute event it raises is ours, not a manager's. */
+  let ownMicChange = false;
+  /** A full reconnection unpublishes and republishes the tracks, and mutes events come with it: not a manager. */
+  let reconnecting = false;
+  let quietUntil = 0;
   const volumes = new Map<string, number>();
   /** The elements of the remote audio tracks, by track: `track.detach()` no longer finds them once unsubscribed. */
   const elements = new Map<string, HTMLMediaElement>();
@@ -119,7 +125,20 @@ export function createLivekitEngine(): RoomEngine {
     })
     .on(RoomEvent.ParticipantDisconnected, push)
     .on(RoomEvent.ActiveSpeakersChanged, push)
-    .on(RoomEvent.TrackMuted, push)
+    .on(RoomEvent.TrackMuted, (pub, p) => {
+      if (p === room.localParticipant && pub.source === Track.Source.Microphone) {
+        if (ownMicChange) return push();
+        if (reconnecting || Date.now() < quietUntil) {
+          // A reconnection's republishing, not a decision: the microphone comes back as it was wanted.
+          void mic(wantMic);
+        } else if (wantMic) {
+          // A manager closed it (the server asks the client to mute): that becomes the wish.
+          wantMic = false;
+          emit({ type: 'micClosed' });
+        }
+      }
+      push();
+    })
     .on(RoomEvent.TrackUnmuted, push)
     .on(RoomEvent.TrackPublished, push)
     .on(RoomEvent.TrackUnpublished, push)
@@ -141,8 +160,18 @@ export function createLivekitEngine(): RoomEngine {
       elements.delete(pub.trackSid);
       push();
     })
-    .on(RoomEvent.Reconnecting, () => emit({ type: 'state', state: 'reconnecting' }))
-    .on(RoomEvent.Reconnected, () => emit({ type: 'state', state: 'connected' }))
+    .on(RoomEvent.Reconnecting, () => {
+      reconnecting = true;
+      emit({ type: 'state', state: 'reconnecting' });
+    })
+    .on(RoomEvent.Reconnected, () => {
+      reconnecting = false;
+      quietUntil = Date.now() + QUIET_MS;
+      applyAll();
+      // The tracks were published again: the microphone is brought back to what was wanted, open or closed.
+      void mic(wantMic);
+      emit({ type: 'state', state: 'connected' });
+    })
     .on(RoomEvent.Disconnected, (reason) => {
       if (leaving || !joined) return;
       emit({ type: 'closed', reason: closedReason(reason) });
@@ -162,6 +191,8 @@ export function createLivekitEngine(): RoomEngine {
         wantMic = false;
         emit({ type: 'notice', notice: noticeOf(err, false) });
         return;
+      } finally {
+        ownMicChange = false;
       }
     }
   };

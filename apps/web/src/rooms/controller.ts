@@ -114,32 +114,43 @@ function release() {
   engine = null;
 }
 
-/** What LiveKit calls "removed" also covers a move to another device and lost access: the server says which. */
-async function whyRemoved(roomId: string, identity: string): Promise<CallProblem> {
+/**
+ * What ended a call (or a join) is told by the server, not guessed from LiveKit's reason: "removed" also covers a move
+ * to another device and lost access, and a deleted room often shows up as a lost connection. `rest` is the answer when
+ * the rooms say nothing more.
+ */
+async function explain(roomId: string, identity: string, rest: CallProblem): Promise<CallProblem> {
   try {
     const { rooms } = await api.call(route('chat.rooms'), {});
     const room = rooms.find((r) => r.id === roomId);
-    if (!room) return 'gone';
+    if (!room) return 'deleted';
     if (!room.canJoin) return 'forbidden';
     if (rooms.some((r) => r.id !== roomId && r.participants.some((p) => p.identity === identity)))
       return 'otherDevice';
   } catch {
-    // The question failed: a manager is the likeliest answer.
+    // The question failed: keep the answer we have.
   }
-  return 'removed';
+  return rest;
 }
 
 /** The microphone and the screen must agree: a person shown as muted never has an open microphone. */
 function reconcileMic() {
   const mine = get().people.find((p) => p.local);
   if (!mine || !engine) return;
-  if (!mine.muted && get().micMuted) {
+  if (!mine.muted && get().micMuted && get().phase === 'connected') {
     // Open while the screen says muted (a permission prompt answered late): closed at once.
     void engine.setMic(false);
-  } else if (mine.muted && !get().micMuted && micPending === 0 && !get().deafened) {
-    // Closed by a manager, or by a failure: the screen says so.
-    set({ micMuted: true });
   }
+  // The wish (`micMuted`) moves only with the person's action, a manager's mute (`micClosed`) or a failure (a notice):
+  // never with a passing snapshot, which a reconnection fills with unpublished and republished tracks.
+}
+
+/** A microphone change settled: the screen and the room must agree. */
+function afterMic(opened: boolean) {
+  reconcileMic();
+  // An opening settled and the microphone is still closed (the engine said nothing): the screen says so.
+  const mine = get().people.find((p) => p.local);
+  if (opened && micPending === 0 && get().phase === 'connected' && mine?.muted) set({ micMuted: true });
 }
 
 /** Asks the engine for a microphone state, and tells the screen to wait for the answer meanwhile. */
@@ -151,7 +162,7 @@ async function wantMic(on: boolean) {
     await e.setMic(on);
   } finally {
     micPending = Math.max(0, micPending - 1);
-    if (engine === e) reconcileMic();
+    if (engine === e) afterMic(on);
   }
 }
 
@@ -164,6 +175,7 @@ function onEvent(e: EngineEvent) {
     }
     return set({ phase: e.state });
   }
+  if (e.type === 'micClosed') return set({ micMuted: true });
   if (e.type === 'notice') {
     if (e.notice === 'micDenied' || e.notice === 'noMic' || e.notice === 'micFailed') set({ micMuted: true });
     return set({ notice: e.notice });
@@ -173,9 +185,10 @@ function onEvent(e: EngineEvent) {
     release();
     cue.leave();
     set({ phase: 'failed', problem: e.reason, people: [], shares: [] });
-    if (e.reason === 'removed' && roomId) {
+    // Once connected, an ending is explained by reading the rooms: never "the audio server does not answer".
+    if ((e.reason === 'removed' || e.reason === 'lost') && roomId) {
       const mine = attempt;
-      void whyRemoved(roomId, selfIdentity).then((problem) => {
+      void explain(roomId, selfIdentity, e.reason).then((problem) => {
         if (mine === attempt && get().phase === 'failed') set({ problem });
       });
     }
@@ -287,7 +300,9 @@ export async function join(id: string, name: string) {
       volumes: prefs.volumes,
     });
   } catch {
-    return fail('unreachable');
+    // The room may have been deleted, or closed to this person, between the token and the connection.
+    const why = await explain(id, selfIdentity, 'unreachable');
+    return fail(why === 'deleted' ? 'gone' : why);
   }
   if (mine !== attempt) return;
   set((s) => ({ phase: s.phase === 'reconnecting' ? s.phase : 'connected' }));
@@ -297,7 +312,7 @@ export async function join(id: string, name: string) {
   void wantMic(true).then(() => {
     if (mine !== attempt) return;
     micPending = Math.max(0, micPending - 1);
-    reconcileMic();
+    afterMic(true);
   });
 }
 

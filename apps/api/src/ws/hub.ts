@@ -123,6 +123,9 @@ export type ChatAttention = 'active' | 'foreground';
  */
 export const WS_STALE_MS = 75_000;
 
+/** A session that ended (`sessionId`), or every session of a user but one (`userId`, `exceptSessionId`). */
+export type SessionEnd = { sessionId: string } | { userId: string; exceptSessionId?: string };
+
 export class WsHub {
   readonly wss: WebSocketServer;
   private readonly clients = new Set<Client>();
@@ -308,8 +311,30 @@ export class WsHub {
     }
   }
 
+  private readonly endListeners = new Set<(end: SessionEnd) => void>();
+
+  /**
+   * Called as each session ends or locks (every path that closes its sockets: logout, lock, expiry, revocation,
+   * password change or reset, device revoked). The voice rooms end the call that belongs to it.
+   */
+  onSessionEnd(listener: (end: SessionEnd) => void): () => void {
+    this.endListeners.add(listener);
+    return () => this.endListeners.delete(listener);
+  }
+
+  private ended(end: SessionEnd): void {
+    for (const listener of this.endListeners) {
+      try {
+        listener(end);
+      } catch (err) {
+        this.opts.log.error({ err }, 'session end listener failed');
+      }
+    }
+  }
+
   /** Logout (`Unauthorized`) or lock (`Locked`): the sockets of one session, on the next tick. */
   closeSession(sessionId: string, reason: 'Unauthorized' | 'Locked'): void {
+    this.ended({ sessionId });
     setImmediate(() => {
       for (const c of this.clients) if (c.sessionId === sessionId) c.ws.close(WsCloseCode.policy, reason);
     });
@@ -317,6 +342,7 @@ export class WsHub {
 
   /** All sessions of a user ended (password change, reset): their sockets, except `exceptSessionId`'s. */
   closeUser(userId: string, exceptSessionId?: string): void {
+    this.ended({ userId, exceptSessionId });
     setImmediate(() => {
       for (const c of this.clients) {
         if (c.userId === userId && c.sessionId !== exceptSessionId) {

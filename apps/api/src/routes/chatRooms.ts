@@ -15,6 +15,7 @@ import { sql } from 'kysely';
 import { clientIp, tooMany } from '../auth/http.ts';
 import { rateLimitAddress } from '../auth/limits.ts';
 import { LiveKitError, readWebhook, WEBHOOK_BODY_MAX } from '../chat/livekit.ts';
+import { activeSessionIds } from '../chat/roomSessions.ts';
 import {
   createRoomRow,
   createRooms,
@@ -22,12 +23,14 @@ import {
   listRoomRecords,
   mayEnter,
   mayManageRoom,
+  RoomBusyError,
   RoomFullError,
   RoomLimitError,
   RoomNameTakenError,
   type RoomRecord,
   roomRecord,
   updateRoomRow,
+  viewersOf,
 } from '../chat/rooms.ts';
 import { orgMemberIds, orgOf } from '../chat/store.ts';
 import type { AppEnv } from '../env.ts';
@@ -38,6 +41,8 @@ export const ROOMS_UNAVAILABLE = 'chat_rooms_unavailable';
 export const ROOM_MANAGER_REQUIRED = 'chat_room_manager_required';
 export const ROOM_FORBIDDEN = 'chat_room_forbidden';
 /** Wrong or forged webhooks one address may send per window before 429. */
+/** Joins one person may ask per window before 429. */
+export const JOIN_LIMIT = { max: 20, windowMs: 60 * 1000 };
 export const ROOMS_HOOK_FAILURE_LIMIT = { max: 60, windowMs: 60 * 1000 };
 
 type Ctx = Context<AppEnv>;
@@ -63,7 +68,19 @@ const webhookRoute = {
 export function registerChatRoomRoutes(api: Api): void {
   const { deps } = api;
   const { db, log } = deps;
-  const rooms = deps.rooms ?? createRooms({ db, hub: deps.hub, log, config: deps.config.livekit ?? null });
+  const rooms =
+    deps.rooms ??
+    createRooms({
+      db,
+      hub: deps.hub,
+      log,
+      config: deps.config.livekit ?? null,
+      sessionIds: activeSessionIds(
+        deps.sessions,
+        () => deps.db,
+        () => deps.config.deviceLifetimes,
+      ),
+    });
   deps.rooms = rooms;
   const byId = Object.fromEntries(chatRoomRoutes.map((r) => [r.id, r])) as {
     [R in (typeof chatRoomRoutes)[number] as R['id']]: R;
@@ -124,7 +141,7 @@ export function registerChatRoomRoutes(api: Api): void {
     }
     const room = await roomRecord(db, userId, id);
     if (!room) return notFound(c);
-    rooms.changed(seat.orgId);
+    rooms.changed(seat.orgId, { see: id });
     return c.json({ room: rooms.present(room, userId) }, 201);
   });
 
@@ -136,6 +153,7 @@ export function registerChatRoomRoutes(api: Api): void {
     if (!mayManageRoom(room, userId)) return managerRequired(c);
     const ids = body.memberIds?.map((i) => i.toLowerCase());
     if (ids && !(await allInOrg(room.orgId, ids))) return notFound(c);
+    const before = await viewersOf(db, room.id);
     try {
       await updateRoomRow(db, room, {
         name: body.name,
@@ -149,7 +167,7 @@ export function registerChatRoomRoutes(api: Api): void {
     }
     // Whoever the change shuts out is disconnected before the answer.
     await enforce();
-    rooms.changed(room.orgId);
+    rooms.changed(room.orgId, { see: room.id, users: before });
     const after = await roomRecord(db, userId, room.id);
     // A creator who made their own room hidden stays in it; an admin always sees it.
     return after ? c.json({ room: rooms.present(after, userId) }, 200) : notFound(c);
@@ -160,8 +178,9 @@ export function registerChatRoomRoutes(api: Api): void {
     if (found instanceof Response) return found;
     const { room } = found;
     if (!mayManageRoom(room, c.get('userId'))) return managerRequired(c);
+    const before = await viewersOf(db, room.id);
     if (!(await deleteRoomRow(db, room.orgId, room.id))) return notFound(c);
-    await rooms.closeRoom(room.orgId, room.id);
+    await rooms.closeRoom(room.orgId, room.id, before);
     return c.json({ ok: true as const }, 200);
   });
 
@@ -171,15 +190,28 @@ export function registerChatRoomRoutes(api: Api): void {
     const { room } = found;
     if (!mayEnter(room)) return forbidden(c);
     const userId = c.get('userId');
+    const sessionId = c.get('session').id;
+    if (!sessionId) return c.json({ error: 'Not authenticated' }, 401);
+    // Each join asks LiveKit: a person may not queue them (the limit is per person, not per address).
+    const attempt = deps.auth.limiter.consume(
+      `chat-room-join:${userId}`,
+      JOIN_LIMIT.max,
+      JOIN_LIMIT.windowMs,
+    );
+    if (attempt.limited)
+      return tooMany(c, attempt.resetMs, { error: 'Too many requests', code: 'rate_limited' });
     const { rows } = await sql<{ name: string }>`
       SELECT coalesce(nullif(display_name, ''), username) AS name FROM users WHERE id = ${userId}::uuid`.execute(
       db,
     );
     try {
-      const join = await rooms.join(room, { id: userId, name: rows[0]?.name ?? userId });
+      const join = await rooms.join(room, { id: userId, name: rows[0]?.name ?? userId }, sessionId);
       c.header('Cache-Control', 'no-store');
       return c.json(join, 200);
     } catch (err) {
+      if (err instanceof RoomBusyError) {
+        return tooMany(c, 5_000, { error: 'This room is busy, try again', code: 'rate_limited' });
+      }
       if (err instanceof RoomFullError) {
         return c.json({ error: 'This room is full', code: 'chat_room_full' }, 409);
       }

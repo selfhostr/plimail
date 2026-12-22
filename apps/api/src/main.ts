@@ -48,6 +48,7 @@ import { createCalendarServices } from './calendar/wire.ts';
 import { systemCategoryListDeps } from './categories/sources.ts';
 import { presenceTracker } from './chat/presence.ts';
 import { createChatPusher } from './chat/push.ts';
+import { activeSessionIds } from './chat/roomSessions.ts';
 import { createRooms } from './chat/rooms.ts';
 import { installCrashHandlers, installSignalHandlers } from './crash.ts';
 import { listDavAccounts } from './davHealth.ts';
@@ -340,7 +341,17 @@ const chatPresence = presenceTracker({ db: () => db, hub, log });
 chatPresence.start();
 // Voice rooms (specs/api/chat-rooms.md): who is in each room, read from LiveKit at start and every 30 seconds.
 // Without LIVEKIT_* it is off. The routes and the paths that remove access reach it through `deps.rooms`.
-const rooms = createRooms({ db, hub, log, config: api.livekit ?? null });
+const rooms = createRooms({
+  db,
+  hub,
+  log,
+  config: api.livekit ?? null,
+  sessionIds: activeSessionIds(
+    sessions,
+    () => db,
+    () => api.deviceLifetimes,
+  ),
+});
 rooms.start();
 const sendStore = composeSendStore(accountsOf(mailAccounts.store), new PgSendStore(db));
 // One SMTP connector for every session opened with a user's account: sends and calendar invitations.

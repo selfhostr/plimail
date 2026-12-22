@@ -15,6 +15,7 @@ export type FakePerson = {
   name: string;
   joinedAt: string;
   tracks: FakeTrack[];
+  attributes?: Record<string, string>;
 };
 export type FakeCall = { method: string; body: Record<string, unknown>; video: Record<string, unknown> };
 
@@ -23,8 +24,12 @@ export class FakeLiveKit {
   readonly rooms = new Map<string, Map<string, FakePerson>>();
   /** Calls whose token was refused: a test that expects none checks this. */
   badAuth = 0;
+  /** Methods called with a token that lacks the grant LiveKit asks for. */
+  readonly badGrant: string[] = [];
   /** Answers 503 to every call while set. */
   failing = false;
+  /** Never answers while set (a LiveKit that hangs). */
+  hang = false;
   origin = '';
   private server: Server | null = null;
   private seq = 0;
@@ -44,11 +49,25 @@ export class FakeLiveKit {
           this.badAuth++;
           return send(401, { code: 'unauthenticated', msg: 'invalid token' });
         }
+        if (this.hang) return;
         if (this.failing) return send(503, { code: 'unavailable', msg: 'down' });
         const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>;
         const video = (claims.video ?? {}) as Record<string, unknown>;
-        this.calls.push({ method, body, video });
         const room = typeof body.room === 'string' ? body.room : '';
+        // The grants LiveKit's RoomService asks for: roomCreate (CreateRoom, DeleteRoom), roomList (ListRooms),
+        // roomAdmin on that room (the others).
+        const needs: Record<string, string> = {
+          CreateRoom: 'roomCreate',
+          DeleteRoom: 'roomCreate',
+          ListRooms: 'roomList',
+        };
+        const grant = needs[method] ?? 'roomAdmin';
+        const have = video[grant] === true && (grant !== 'roomAdmin' || video.room === room);
+        if (!have) {
+          this.badGrant.push(method);
+          return send(401, { code: 'unauthenticated', msg: 'permissions denied' });
+        }
+        this.calls.push({ method, body, video });
         const people = this.rooms.get(room);
         switch (method) {
           case 'ListRooms':
@@ -97,9 +116,14 @@ export class FakeLiveKit {
   }
 
   /** Puts someone in a room, as LiveKit would when they connect; returns what its webhook carries. */
-  add(room: string, identity: string, opts: { name?: string; mic?: boolean; sid?: string } = {}): FakePerson {
+  add(
+    room: string,
+    identity: string,
+    opts: { name?: string; mic?: boolean; sid?: string; attributes?: Record<string, string> } = {},
+  ): FakePerson {
     const n = ++this.seq;
     const person: FakePerson = {
+      attributes: opts.attributes ?? {},
       sid: opts.sid ?? `PA_${n}`,
       identity,
       name: opts.name ?? identity,

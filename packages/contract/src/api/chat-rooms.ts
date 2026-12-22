@@ -139,6 +139,7 @@ export const chatRoomRoutes = defineRoutes([
       403: CodedErrorBody,
       404: NotFound,
       409: CodedErrorBody,
+      429: CodedErrorBody,
       502: CodedErrorBody,
     },
     spec: `${SPEC}#chatjoinroom`,

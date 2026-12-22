@@ -854,4 +854,29 @@ describe('reply and forward', () => {
       expect(composeState.sends).toHaveLength(0);
     });
   });
+  describe('the pictures of the body it asks for', () => {
+    const asked: { id: string; inline: string | null }[] = [];
+    beforeEach(() => {
+      asked.length = 0;
+      server.use(
+        http.get(`*${route('mail.getBody').path}`, ({ params, request }) => {
+          asked.push({ id: String(params.id), inline: new URL(request.url).searchParams.get('inlineImages') });
+          return params.id === message.id ? HttpResponse.json(messageBody) : undefined;
+        }),
+      );
+    });
+
+    it('a reply reads the body as the reading pane does, so that both share one cached answer', async () => {
+      await openWith('reply', 'Réponse');
+      await waitFor(() => expect(asked.length).toBeGreaterThan(0));
+      expect(asked.every((a) => a.inline === 'url')).toBe(true);
+    });
+
+    it('a draft reopened asks for its pictures inside the HTML: it is saved and sent as it stands', async () => {
+      await renderApp('/mail');
+      act(() => useCompose.getState().openCompose({ mode: 'draft', messageId: message.id }));
+      await waitFor(() => expect(asked.length).toBeGreaterThan(0));
+      expect(asked.every((a) => a.inline === null)).toBe(true);
+    });
+  });
 });

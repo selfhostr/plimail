@@ -20,6 +20,7 @@ import * as fx from './fixtures.ts';
 import { labelHandlers } from './labels.ts';
 import { mailActionHandlers } from './mailActions2.ts';
 import { mailExtraHandlers } from './mailExtras.ts';
+import { inlineImageHandlers, withInlineUrls } from './inlineImages.ts';
 import * as mail from './mailFixtures.ts';
 import { notifyRulesHandlers, withNotificationFolders } from './notifyRules.ts';
 import { echoFlags, listAccounts, onboardingHandlers, setBroadcaster } from './onboardingMock.ts';
@@ -87,10 +88,13 @@ export const mailHandlers = [
     const m = mail.findMail(String(params.id));
     return m ? HttpResponse.json(mail.detail(new Date(), m)) : notFound();
   }),
-  http.get(path('mail.getBody'), ({ params }) => {
+  http.get(path('mail.getBody'), ({ params, request }) => {
     if (perf.has(String(params.id))) return HttpResponse.json(perf.body(String(params.id)));
     const m = mail.findMail(String(params.id));
-    return m ? HttpResponse.json(mail.body(m)) : notFound();
+    if (!m) return notFound();
+    const b = mail.body(m);
+    const urls = new URL(request.url).searchParams.get('inlineImages') === 'url';
+    return HttpResponse.json({ ...b, html: withInlineUrls(b.html, urls) });
   }),
   http.get(path('mail.getAttachmentScan'), ({ params }) => {
     if (perf.has(String(params.id))) return HttpResponse.json({ attachments: [] });
@@ -105,7 +109,8 @@ export const mailHandlers = [
     const m = mail.findMail(String(params.id));
     if (!m) return new HttpResponse('Not found', { status: 404 });
     const images = q.get('remoteImages') === '1';
-    return new HttpResponse(mail.renderDocument(m, theme, new URL(interUrl, request.url).href, images), {
+    const doc = mail.renderDocument(m, theme, new URL(interUrl, request.url).href, images);
+    return new HttpResponse(withInlineUrls(doc, q.get('inlineImages') === 'url'), {
       headers: { 'Content-Type': 'text/html; charset=utf-8' },
     });
   }),
@@ -353,6 +358,7 @@ export function resetPreferences() {
 }
 
 export const handlers = [
+  ...inlineImageHandlers,
   signatureSwitch,
   ...pgpRawHandlers,
   ...syncHandlers,

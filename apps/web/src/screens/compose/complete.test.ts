@@ -191,6 +191,15 @@ describe('pasted HTML', () => {
   });
 });
 
+describe('pictures copied out of the reading frame', () => {
+  it('are dropped, whatever the address form: sent, they would be broken images naming this server', () => {
+    const out = cleanPastedHtml(
+      '<p>a</p><img src="https://mail.example.test/api/mail/inline/abc123?s=sig"><img src="/api/mail/inline/abc123?s=sig"><img src="data:image/png;base64,AAAA">',
+    );
+    expect(out).toBe('<p>a</p><img src="data:image/png;base64,AAAA">');
+  });
+});
+
 describe('file limits', () => {
   it('counts the decoded size and the data pictures of the text', () => {
     expect(decodedSize('AAAA')).toBe(3);
@@ -256,6 +265,15 @@ describe('a draft reopened from Drafts', () => {
     expect(restoreImageSources(body?.html ?? '')).toBe(
       '<p>Bonjour</p><img src="https://cdn.x.test/logo.png">',
     );
+  });
+
+  it('never keeps a picture addressed into the reading side: sent, it would be broken for the recipient', () => {
+    const html =
+      '<p>a</p><img src="/api/mail/inline/abc123?s=sig"><img src="https://x.test/p.png"><img src="data:image/png;base64,AAAA">';
+    expect(restoreImageSources(html)).toBe(
+      '<p>a</p><img src="https://x.test/p.png"><img src="data:image/png;base64,AAAA">',
+    );
+    expect(savedDraftOf(m, { ...body, html } as Body, 'account:acc', []).html).not.toContain('/api/mail/inline');
   });
 
   it('turns a text-only draft into escaped paragraphs', () => {

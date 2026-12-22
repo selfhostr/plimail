@@ -1,9 +1,11 @@
 // The service worker: the application shell for a start without a network, Web Push, and a clean update. It never caches
-// `/api`, `/ws` or a mail body (see `strategyFor`). Offline, a body document the page saved in IndexedDB
+// `/api`, `/ws` or a mail body (see `strategyFor`), except the pictures of saved pages (`inlineImageKey`). Offline, a body document the page saved in IndexedDB
 // answers a failed render request (`offlineRenderKey`). Built to `/sw.js` by `vite.config.ts`.
 import {
   appIsInForeground,
   cardFor,
+  INLINE_CACHE,
+  inlineImageKey,
   OFFLINE_DB,
   offlineRenderHeaders,
   offlineRenderKey,
@@ -114,6 +116,22 @@ sw.addEventListener('fetch', ((event: FetchEv) => {
   if (renderKey) {
     event.respondWith(
       fetch(request).catch(async (err) => (await savedRender(renderKey)) ?? Promise.reject(err)),
+    );
+    return;
+  }
+  const imageKey = inlineImageKey(request, url, sw.location.origin);
+  if (imageKey) {
+    // A picture of a page saved for offline reading comes from Cache Storage; any other goes to the network.
+    event.respondWith(
+      (async () => {
+        try {
+          const hit = await (await caches.open(INLINE_CACHE)).match(imageKey);
+          if (hit) return hit;
+        } catch {
+          // no cache: the network answers
+        }
+        return fetch(request);
+      })(),
     );
     return;
   }

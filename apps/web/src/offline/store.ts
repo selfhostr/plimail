@@ -6,10 +6,15 @@
 // Private mail lives here: everything is tagged with its user and wiped when another user or a dead session
 // shows up (`wipeOffline`).
 
+import { wipeInlineImages } from './inlineImages.ts';
+
 export const DB_NAME = 'plimail-offline';
 export const DB_VERSION = 1;
 export type StoreName = 'queries' | 'renders' | 'queue';
 const STORES: StoreName[] = ['queries', 'renders', 'queue'];
+
+/** What `inlineImages.ts` reads of a saved page. */
+export type StoredRenderLike = { html?: string };
 
 export type KV = {
   get<T>(store: StoreName, key: string): Promise<T | undefined>;
@@ -98,4 +103,5 @@ export function setOfflineStore(kv: KV | null) {
 /** Forgets every offline copy: a session died, or another user signed in. */
 export async function wipeOffline(kv: KV = offlineStore()) {
   await Promise.all(STORES.map((s) => kv.clear(s).catch(() => undefined)));
+  await wipeInlineImages();
 }

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   appIsInForeground,
   cardFor,
+  INLINE_CACHE,
+  inlineImageKey,
   parsePrefs,
   parsePush,
   shellPage,
@@ -298,5 +300,29 @@ describe('a team chat message', () => {
       '/chat',
     );
     expect(cardFor({ ...chat, key: undefined }, { hideContent: false }).options.tag).toBeUndefined();
+  });
+});
+
+describe('the pictures of saved pages', () => {
+  const key = (path: string, method = 'GET', from = origin) =>
+    inlineImageKey({ method }, new URL(path, from), origin);
+
+  it('are one entry per hash, whatever the signature', () => {
+    expect(key('/api/mail/inline/ab12-_Z?s=one')).toBe(`${origin}/api/mail/inline/ab12-_Z`);
+    expect(key('/api/mail/inline/ab12-_Z?s=two')).toBe(`${origin}/api/mail/inline/ab12-_Z`);
+  });
+
+  it('are the only API path the worker answers itself: nothing else, no other origin, no write', () => {
+    expect(key('/api/mail/messages/x/body')).toBeNull();
+    expect(key('/api/mail/inline/a/b')).toBeNull();
+    expect(key('/api/mail/inline/')).toBeNull();
+    expect(key('/api/mail/inline/ab12', 'POST')).toBeNull();
+    expect(key('/api/mail/inline/ab12', 'GET', 'https://evil.test')).toBeNull();
+    expect(get('/api/mail/inline/ab12')).toBe('network');
+  });
+
+  it('live in the cache the page writes (a worker cannot import page modules)', async () => {
+    const { INLINE_CACHE: page } = await import('../offline/inlineImages.ts');
+    expect(INLINE_CACHE).toBe(page);
   });
 });

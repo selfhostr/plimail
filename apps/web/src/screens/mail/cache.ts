@@ -3,6 +3,7 @@
 // each other. The server's answer then replaces everything through invalidation.
 import type { CallResult, RouteById } from '@plimail/client';
 import type { InfiniteData, QueryClient, QueryKey } from '@tanstack/react-query';
+import { bodyKey } from '../../app/bodyRequest.ts';
 
 export type ListPage = CallResult<RouteById<'mail.listMessages'>>;
 export type Row = ListPage['messages'][number];
@@ -16,7 +17,7 @@ export const keys = {
   lists: ['mail.listMessages'] as const,
   threads: ['mail.getThread'] as const,
   message: (id: string) => ['mail.getMessage', { id }] as const,
-  body: (id: string) => ['mail.getBody', { id }] as const,
+  body: bodyKey,
 };
 
 type Lists = InfiniteData<ListPage, number>;

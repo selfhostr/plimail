@@ -34,6 +34,28 @@ export type Strategy = 'immutable' | 'shell-page' | 'shell-file' | 'network';
  */
 export const OFFLINE_DB = { name: 'plimail-offline', version: 1, renders: 'renders' } as const;
 
+/**
+ * Cache Storage's one private cache: the pictures of the rendered pages saved for offline reading
+ * (`offline/inlineImages.ts`), one entry per hash. Named here again for the same reason as `OFFLINE_DB`.
+ */
+export const INLINE_CACHE = 'plimail-inline-v1';
+
+const INLINE_IMAGE_ROUTE = /^\/api\/mail\/inline\/([\w-]+)$/;
+
+/**
+ * The cache key of a request for a mail picture: its path, without the signature (one entry per hash, whatever
+ * the signature of the page that asked). The worker answers from the cache when it has the picture and goes to
+ * the network otherwise; it never stores one itself (the page does, only for the pages it saved).
+ */
+export function inlineImageKey(
+  request: { method: string },
+  url: { origin: string; pathname: string },
+  origin: string,
+): string | null {
+  if (request.method !== 'GET' || url.origin !== origin) return null;
+  return INLINE_IMAGE_ROUTE.test(url.pathname) ? `${origin}${url.pathname}` : null;
+}
+
 const RENDER_PATH =
   /^\/api\/mail\/messages\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/render$/i;
 

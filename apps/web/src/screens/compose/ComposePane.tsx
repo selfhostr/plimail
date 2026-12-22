@@ -9,6 +9,7 @@ import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-compone
 import { type Identity, identitiesOf, identityOption } from '../../accounts/identities.ts';
 import { replyIdentity } from '../../accounts/reply.ts';
 import { type Account, api, useAccounts } from '../../app/api.ts';
+import { bodyFullKey, bodyKey, INLINE_IMAGES } from '../../app/bodyRequest.ts';
 import { formatDate } from '../../i18n/core.ts';
 import { usePgpCompose } from '../../pgp/ComposePgp.tsx';
 import { pgpErrorText } from '../../pgp/send.ts';
@@ -169,8 +170,15 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
     enabled: needsMessage,
   });
   const body = useQuery({
-    queryKey: ['mail.getBody', { id }],
-    queryFn: ({ signal }) => api.call(route('mail.getBody'), { params: { id: id ?? '' } }, { signal }),
+    // Only a draft is saved again with this HTML, so only a draft needs the pictures inside it; the others read
+    // text and file lists, and share the reading pane's body (app/bodyRequest.ts).
+    queryKey: isDraft ? bodyFullKey(id ?? '') : bodyKey(id ?? ''),
+    queryFn: ({ signal }) =>
+      api.call(
+        route('mail.getBody'),
+        { params: { id: id ?? '' }, ...(isDraft ? {} : { query: INLINE_IMAGES }) },
+        { signal },
+      ),
     enabled: needsMessage,
   });
   // The original as it is quoted, with its inline images: only for a mail that has HTML (a text one is quoted
@@ -196,9 +204,9 @@ function ComposeLoader({ session }: { session: ComposeSession }) {
   });
   const threadBodies = useQueries({
     queries: threadIds.map((mid) => ({
-      queryKey: ['mail.getBody', { id: mid }],
+      queryKey: bodyKey(mid),
       queryFn: ({ signal }: { signal: AbortSignal }) =>
-        api.call(route('mail.getBody'), { params: { id: mid } }, { signal }),
+        api.call(route('mail.getBody'), { params: { id: mid }, query: INLINE_IMAGES }, { signal }),
     })),
   });
   const threadFailed = threadMessages.some((q) => q.isError);

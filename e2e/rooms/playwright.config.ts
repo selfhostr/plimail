@@ -35,7 +35,7 @@ export default defineConfig({
     { name: 'lk-udp-blocked', testMatch: 'udp-blocked.spec.ts', use },
     {
       name: 'plimail',
-      testMatch: 'plimail.spec.ts',
+      testMatch: /(plimail|dbg)\.spec\.ts/,
       use: { ...use, actionTimeout: 15_000, viewport: { width: 1400, height: 900 } },
     },
   ],

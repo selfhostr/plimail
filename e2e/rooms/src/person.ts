@@ -8,6 +8,38 @@ import {
 } from '@playwright/test';
 import { BASE_URL, type Member, PC_HOOK, received, signInUi } from './plimail.ts';
 
+/**
+ * A new account lands on the mailbox wizard. Skipping it holds only until the next page load, so go to a screen
+ * by the app's own router, never `goto`, once signed in.
+ */
+export async function openChat(page: Page, path = '/chat') {
+  const skipped = await page
+    .getByRole('button', { name: 'Skip', exact: true })
+    .click({ timeout: 8000 })
+    .then(
+      () => true,
+      () => false,
+    );
+  // Skipping sends the app to the mailbox; wait for that, or it would overrule the next navigation.
+  if (skipped) await page.getByText('No accounts').first().waitFor({ timeout: 15_000 });
+  await navigate(page, path);
+}
+
+/** A client-side navigation by a link of the app (the router keeps the call and the skipped wizard). */
+export async function navigate(page: Page, path: string) {
+  const link = page.locator(`a[href="${path}"], a[href^="${path.split('?')[0]}"]`).first();
+  const found = await link.waitFor({ timeout: 10_000 }).then(
+    () => true,
+    () => false,
+  );
+  if (found) await link.click();
+  else
+    await page.evaluate((to) => {
+      history.pushState({}, '', to);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }, path);
+}
+
 /** A member in a real browser: signed in through the UI, with the PeerConnection hook for getStats. */
 export class Person {
   readonly m: Member;
@@ -35,7 +67,7 @@ export class Person {
     const p = new Person(m, context, page);
     p.watch(page);
     await signInUi(page, m.username);
-    await page.goto('/chat');
+    await openChat(page);
     return p;
   }
 

@@ -84,6 +84,8 @@ export type Received = {
   audioLevel: number;
   videoBytes: number;
   framesDecoded: number;
+  /** Video streams that have decoded a frame. */
+  videoStreams: number;
   pair: string | null;
 };
 
@@ -95,6 +97,7 @@ export async function received(page: Page): Promise<Received> {
       audioLevel: 0,
       videoBytes: 0,
       framesDecoded: 0,
+      videoStreams: 0,
       pair: null as string | null,
     };
     for (const pc of (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs ?? []) {
@@ -108,6 +111,7 @@ export async function received(page: Page): Promise<Received> {
         if (s.type === 'inbound-rtp' && s.kind === 'video') {
           out.videoBytes += s.bytesReceived ?? 0;
           out.framesDecoded += s.framesDecoded ?? 0;
+          if ((s.framesDecoded ?? 0) > 0) out.videoStreams += 1;
         }
         if (s.type === 'transport' && s.selectedCandidatePairId) {
           const local = report.get(report.get(s.selectedCandidatePairId)?.localCandidateId);

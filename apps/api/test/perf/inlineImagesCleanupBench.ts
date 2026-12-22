@@ -2,8 +2,9 @@
 // references each, 2 200 images of which 200 are named by no body).
 //   PLIMAIL_TEST_DATABASE_URL=postgres://... node test/perf/inlineImagesCleanupBench.ts 12000 16000 60000
 // One throwaway database per size, dropped at the end.
-import { removeUnusedInlineImages } from '../../src/mail/inlineImagesCleanup.ts';
+
 import { BACKFILL_KEY } from '../../src/mail/inlineImagesBackfill.ts';
+import { removeUnusedInlineImages } from '../../src/mail/inlineImagesCleanup.ts';
 import { createTestDb } from '../../src/testing/db.ts';
 
 const sizes = process.argv.slice(2).map(Number);
@@ -43,6 +44,14 @@ for (const n of sizes) {
     },
   });
   const end = Date.now();
-  console.log(JSON.stringify({ bodies: n, ...res, scan_s: (t1 - t0) / 1000, delete_s: (end - t1) / 1000, total_s: (end - t0) / 1000 }));
+  console.log(
+    JSON.stringify({
+      bodies: n,
+      ...res,
+      scan_s: (t1 - t0) / 1000,
+      delete_s: (end - t1) / 1000,
+      total_s: (end - t0) / 1000,
+    }),
+  );
   await t.close();
 }

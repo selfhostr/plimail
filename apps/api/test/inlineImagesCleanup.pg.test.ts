@@ -9,6 +9,7 @@ import { addMessage, bodyWith, seedAccount, silentLog } from './inlineImages.fix
 const LOW = '00000000-0000-4000-8000-000000000000';
 const MID = '00000000-0000-4000-8000-000000000005';
 const HIGH = 'ffffffff-0000-4000-8000-000000000001';
+const KNOWN_BODY_COLUMNS: string[] = [];
 const FAST = { pauseMs: 0, batch: 1 };
 
 describe.skipIf(!testDatabaseUrl())('inline images cleanup (postgres)', () => {
@@ -192,5 +193,17 @@ describe.skipIf(!testDatabaseUrl())('inline images cleanup (postgres)', () => {
       await other.query('SELECT pg_advisory_unlock($1)', [CLEANUP_LOCK_KEY]);
       other.release();
     }
+  });
+
+  it('knows every column that can hold a stored body (a new one must be scanned or ruled out here)', async () => {
+    const { rows } = await t.pool.query(
+      `SELECT table_name || '.' || column_name AS c FROM information_schema.columns
+        WHERE table_schema = 'public' AND data_type IN ('text', 'character varying', 'jsonb', 'bytea')
+          AND (column_name ILIKE '%html%' OR column_name ILIKE '%body%')
+        ORDER BY 1`,
+    );
+    // messages.body_html is the only column the jobs scan. The others are text a person typed or an encrypted payload,
+    // never a copy of a stored body (a body leaves `messages` expanded, as whole HTML).
+    expect(rows.map((r) => r.c)).toEqual(KNOWN_BODY_COLUMNS);
   });
 });

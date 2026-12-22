@@ -1,7 +1,7 @@
 // scripts/inline-images-restore.sql: conversion, then restore, gives back the bodies byte for byte.
 import { readFileSync } from 'node:fs';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { INLINE_MARKER } from '@plimail/mime';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BACKFILL_KEY, runInlineImagesBackfill } from '../src/mail/inlineImagesBackfill.ts';
 import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
 import { addMessage, bodyOf, bodyWith, dataUri, seedAccount, silentLog } from './inlineImages.fixtures.ts';
@@ -22,7 +22,10 @@ describe.skipIf(!testDatabaseUrl())('inline-images-restore.sql (postgres)', () =
 
   const rows = async () =>
     new Map<string, { html: string | null; text: string | null }>(
-      (await t.pool.query('SELECT id, body_html AS html, body_text AS text FROM messages')).rows.map((r) => [r.id, r]),
+      (await t.pool.query('SELECT id, body_html AS html, body_text AS text FROM messages')).rows.map((r) => [
+        r.id,
+        r,
+      ]),
     );
   const restore = async () => {
     await t.pool.query(doBlock);
@@ -60,7 +63,9 @@ describe.skipIf(!testDatabaseUrl())('inline-images-restore.sql (postgres)', () =
     let wrong = 0;
     for (const [id, html] of originals) if (restored.get(id)?.html !== html) wrong++;
     expect(wrong).toBe(0);
-    expect((await t.pool.query('SELECT 1 FROM system_settings WHERE key = $1', [BACKFILL_KEY])).rows).toHaveLength(0);
+    expect(
+      (await t.pool.query('SELECT 1 FROM system_settings WHERE key = $1', [BACKFILL_KEY])).rows,
+    ).toHaveLength(0);
 
     // a second run finds no marked body and changes nothing
     await restore();
@@ -85,7 +90,9 @@ describe.skipIf(!testDatabaseUrl())('inline-images-restore.sql (postgres)', () =
     await runInlineImagesBackfill(t.db, silentLog(), FAST);
     // an interrupted run: the first three were restored (as the script would have), the rest still marked
     const ids = [...originals.keys()];
-    await t.pool.query(`UPDATE messages SET body_html = 'RESTORED-BY-HAND' WHERE id = ANY($1::uuid[])`, [ids.slice(0, 3)]);
+    await t.pool.query(`UPDATE messages SET body_html = 'RESTORED-BY-HAND' WHERE id = ANY($1::uuid[])`, [
+      ids.slice(0, 3),
+    ]);
     await restore();
     const now = await rows();
     for (const id of ids.slice(0, 3)) expect(now.get(id)?.html).toBe('RESTORED-BY-HAND');
@@ -100,10 +107,19 @@ describe.skipIf(!testDatabaseUrl())('inline-images-restore.sql (postgres)', () =
     await t.pool.query('DELETE FROM system_settings WHERE key = $1', [BACKFILL_KEY]);
     // one of the two images of `lost`, and the one of `stuck`, are gone
     const hash = (id: string, n: number) =>
-      t.pool.query('SELECT body_html FROM messages WHERE id = $1', [id]).then((r) => [...(r.rows[0].body_html as string).matchAll(/plimail-inline:([0-9a-f]{64})/g)][n]?.[1]);
-    await t.pool.query("DELETE FROM mail_inline_images WHERE hash = decode($1, 'hex')", [await hash(lost, 0)]);
-    await t.pool.query("DELETE FROM mail_inline_images WHERE hash = decode($1, 'hex')", [await hash(stuck, 0)]);
-    await t.pool.query(`INSERT INTO unfetchable_uids (account_id, folder, uid) SELECT account_id, folder, uid FROM messages WHERE id = $1`, [stuck]);
+      t.pool
+        .query('SELECT body_html FROM messages WHERE id = $1', [id])
+        .then((r) => [...(r.rows[0].body_html as string).matchAll(/plimail-inline:([0-9a-f]{64})/g)][n]?.[1]);
+    await t.pool.query("DELETE FROM mail_inline_images WHERE hash = decode($1, 'hex')", [
+      await hash(lost, 0),
+    ]);
+    await t.pool.query("DELETE FROM mail_inline_images WHERE hash = decode($1, 'hex')", [
+      await hash(stuck, 0),
+    ]);
+    await t.pool.query(
+      `INSERT INTO unfetchable_uids (account_id, folder, uid) SELECT account_id, folder, uid FROM messages WHERE id = $1`,
+      [stuck],
+    );
 
     await restore();
     const now = await rows();
@@ -115,10 +131,17 @@ describe.skipIf(!testDatabaseUrl())('inline-images-restore.sql (postgres)', () =
 
   it('goes on after a body that fails, and leaves it marked', async () => {
     await t.pool.query('DELETE FROM messages');
-    const ids = [await addMessage(t, bodyWith(300), { uid: 3100 }), await addMessage(t, bodyWith(301), { uid: 3101 })];
+    const ids = [
+      await addMessage(t, bodyWith(300), { uid: 3100 }),
+      await addMessage(t, bodyWith(301), { uid: 3101 }),
+    ];
     await runInlineImagesBackfill(t.db, silentLog(), FAST);
-    await t.pool.query(`CREATE OR REPLACE FUNCTION public.test_boom() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'boom'; END $$`);
-    await t.pool.query(`CREATE TRIGGER test_boom BEFORE UPDATE ON messages FOR EACH ROW WHEN (OLD.uid = 3100) EXECUTE FUNCTION public.test_boom()`);
+    await t.pool.query(
+      `CREATE OR REPLACE FUNCTION public.test_boom() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'boom'; END $$`,
+    );
+    await t.pool.query(
+      `CREATE TRIGGER test_boom BEFORE UPDATE ON messages FOR EACH ROW WHEN (OLD.uid = 3100) EXECUTE FUNCTION public.test_boom()`,
+    );
     try {
       await restore();
     } finally {

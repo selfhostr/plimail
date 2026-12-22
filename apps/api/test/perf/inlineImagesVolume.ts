@@ -68,13 +68,19 @@ if (mode === 'seed' || mode === 'seedbig') {
   if (mode === 'seedbig') {
     // Two bodies at the limits: one of 17 MB (one image of 13 MB), one of 31.6 MB (three of 7.9 MB).
     const big = (bytes: number) => `data:image/png;base64,${randomBytes(bytes).toString('base64')}`;
-    const bodies = [`<p>a</p><img src="${big(13 * MB)}">`, `<p>b</p>${[1, 2, 3].map(() => `<img src="${big(7.9 * MB)}">`).join('')}`];
+    const bodies = [
+      `<p>a</p><img src="${big(13 * MB)}">`,
+      `<p>b</p>${[1, 2, 3].map(() => `<img src="${big(7.9 * MB)}">`).join('')}`,
+    ];
     for (const [i, html] of bodies.entries())
       await pool.query(
         `INSERT INTO messages (account_id, uid, folder, message_id, subject, body_html, body_text) VALUES ('00000000-0000-4000-8000-0000000000a1', $1, 'INBOX', $2, 's', $3, 't')`,
         [i + 1, `<big${i}@x>`, html],
       );
-    console.log('seeded big bodies (MB)', bodies.map((b) => Math.round(b.length / MB)));
+    console.log(
+      'seeded big bodies (MB)',
+      bodies.map((b) => Math.round(b.length / MB)),
+    );
     await db.destroy();
     process.exit(0);
   }

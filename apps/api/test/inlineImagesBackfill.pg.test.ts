@@ -13,21 +13,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   BACKFILL_KEY,
   BACKFILL_LOCK_KEY,
-  readBackfillMarker,
   backfillDone,
+  readBackfillMarker,
   runInlineImagesBackfill,
   startInlineImagesBackfill,
 } from '../src/mail/inlineImagesBackfill.ts';
 import { removeUnusedInlineImages } from '../src/mail/inlineImagesCleanup.ts';
 import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
-import {
-  addMessage,
-  bodyOf,
-  bodyWith,
-  dataUri,
-  seedAccount,
-  silentLog,
-} from './inlineImages.fixtures.ts';
+import { addMessage, bodyOf, bodyWith, dataUri, seedAccount, silentLog } from './inlineImages.fixtures.ts';
 
 const FAST = { pauseMs: 0, pausePerMbMs: 0 };
 
@@ -140,12 +133,13 @@ describe.skipIf(!testDatabaseUrl())('inline images backfill (postgres)', () => {
 
   it('runs against concurrent stores and a concurrent cleanup without losing an image', async () => {
     const bodies: string[] = [];
-    for (let i = 0; i < 60; i++) bodies.push(await addMessage(t, bodyWith(1 + (i % 4), 100 + i), { uid: 5000 + i }));
+    for (let i = 0; i < 60; i++)
+      bodies.push(await addMessage(t, bodyWith(1 + (i % 4), 100 + i), { uid: 5000 + i }));
     // every image is old, so the cleanup may take any that no body names: the conversion saves each before its body
-    await t.pool.query(
-      `INSERT INTO system_settings (key, value) VALUES ($1, $2)`,
-      [BACKFILL_KEY, JSON.stringify({ cursor: null, done_at: '2026-01-01T00:00:00Z', retry: bodies })],
-    );
+    await t.pool.query(`INSERT INTO system_settings (key, value) VALUES ($1, $2)`, [
+      BACKFILL_KEY,
+      JSON.stringify({ cursor: null, done_at: '2026-01-01T00:00:00Z', retry: bodies }),
+    ]);
     let stop = false;
     const cleaner = (async () => {
       while (!stop) {
@@ -169,10 +163,15 @@ describe.skipIf(!testDatabaseUrl())('inline images backfill (postgres)', () => {
     stop = true;
     await cleaner;
     expect(res).toMatchObject({ state: 'done', converted: 60 });
-    const all = (await t.pool.query('SELECT id, body_html FROM messages')).rows as { id: string; body_html: string }[];
+    const all = (await t.pool.query('SELECT id, body_html FROM messages')).rows as {
+      id: string;
+      body_html: string;
+    }[];
     expect(all).toHaveLength(100);
     const have = new Set(
-      (await t.pool.query("SELECT encode(hash,'hex') AS h FROM mail_inline_images")).rows.map((r) => r.h as string),
+      (await t.pool.query("SELECT encode(hash,'hex') AS h FROM mail_inline_images")).rows.map(
+        (r) => r.h as string,
+      ),
     );
     const missing = all.flatMap((r) => inlineHashesOf(r.body_html)).filter((h) => !have.has(h));
     expect(missing).toEqual([]);

@@ -57,7 +57,9 @@ export async function removeUnusedInlineImages(
   const stopped = () => opts.signal?.aborted === true;
   try {
     if (!(await backfillDone(db))) {
-      log.info('inline images: the removal of unused images is skipped, the conversion of the stored bodies is not finished');
+      log.info(
+        'inline images: the removal of unused images is skipped, the conversion of the stored bodies is not finished',
+      );
       return { ...result, state: 'skipped-backfill' };
     }
     await db.connection().execute(async (conn) => {

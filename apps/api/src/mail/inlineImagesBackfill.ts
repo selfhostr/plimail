@@ -179,7 +179,9 @@ async function convertRow(conn: Database, id: string, opts: BackfillOptions): Pr
       await sql`SELECT set_config('lock_timeout', ${String(opts.lockWaitMs ?? ROW_LOCK_WAIT_MS)}, true),
                        set_config('statement_timeout', ${String(ROW_TIMEOUT_MS)}, true)`.execute(trx);
       const res = await sql`
-        UPDATE messages SET body_html = ${html} WHERE id = ${id}::uuid AND md5(body_html) = ${row.h}`.execute(trx);
+        UPDATE messages SET body_html = ${html} WHERE id = ${id}::uuid AND md5(body_html) = ${row.h}`.execute(
+        trx,
+      );
       return Number(res.numAffectedRows ?? 0) === 1;
     });
     if (!updated) return { kind: 'changed' };
@@ -276,7 +278,10 @@ export async function runInlineImagesBackfill(
               else if (outcome.kind === 'changed') stats.changed++;
               else if (outcome.kind === 'unverified') {
                 stats.unverified++;
-                log.warn({ id }, 'inline images: expanding the converted body does not give the original, left as it is');
+                log.warn(
+                  { id },
+                  'inline images: expanding the converted body does not give the original, left as it is',
+                );
               }
             }
           } catch (err) {
@@ -338,7 +343,9 @@ export async function runInlineImagesBackfill(
               break;
             }
             const { rows } = await sql<{ size: string }>`
-              SELECT octet_length(body_html)::text AS size FROM messages WHERE id = ${id}::uuid`.execute(conn);
+              SELECT octet_length(body_html)::text AS size FROM messages WHERE id = ${id}::uuid`.execute(
+              conn,
+            );
             if (rows[0]) await handle(id, Number(rows[0].size), true);
             else retry.delete(id);
             await sleep(pauseFor(Number(rows[0]?.size ?? 0)), signal);
@@ -352,7 +359,7 @@ export async function runInlineImagesBackfill(
             trying: null,
             skipped: [...skipped],
             retry: [...retry],
-            converted: (marker?.converted as number | undefined ?? 0) + stats.converted,
+            converted: ((marker?.converted as number | undefined) ?? 0) + stats.converted,
           });
         }
       } finally {

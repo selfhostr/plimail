@@ -1,5 +1,5 @@
 // The daily removal of unused images (src/mail/inlineImagesCleanup.ts), race by race, on a real PostgreSQL.
-import { extractInlineImages, saveInlineImages } from '@plimail/mime';
+import { compactHtml, saveInlineImages } from '@plimail/mime';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { BACKFILL_KEY } from '../src/mail/inlineImagesBackfill.ts';
 import { CLEANUP_LOCK_KEY, removeUnusedInlineImages } from '../src/mail/inlineImagesCleanup.ts';
@@ -30,7 +30,7 @@ describe.skipIf(!testDatabaseUrl())('inline images cleanup (postgres)', () => {
 
   /** An image stored the way a body does it, `age` ago; returns the body that names it. */
   async function store(seed: number, age: string): Promise<{ hash: string; html: string }> {
-    const { html, images } = extractInlineImages(bodyWith(seed));
+    const { html, images } = compactHtml(bodyWith(seed));
     await saveInlineImages(t.db, images);
     const hash = (images[0] as { hash: string }).hash;
     await t.pool.query(
@@ -125,7 +125,7 @@ describe.skipIf(!testDatabaseUrl())('inline images cleanup (postgres)', () => {
     const img = await store(1, '30 days');
     const res = await run({
       beforeDelete: async () => {
-        await saveInlineImages(t.db, extractInlineImages(bodyWith(1)).images);
+        await saveInlineImages(t.db, compactHtml(bodyWith(1)).images);
       },
     });
     expect(res.deleted).toBe(0);

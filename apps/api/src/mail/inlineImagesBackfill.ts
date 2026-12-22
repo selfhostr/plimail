@@ -11,15 +11,23 @@
 //   that md5, so a body stored meanwhile is never overwritten, and with a lock wait of a few seconds: a row held
 //   by someone else is tried again at the end. Nothing else of the row changes: `plimail_sync_messages_upd` has
 //   no `body_html` in its WHEN list, so no client is told.
-// - Resumable without a migration: one `system_settings` row keeps the cursor, the end, the ids that failed, and
+// - Resumable without a migration: one `system_settings` row keeps the cursor, the end, the ids to retry, and
 //   the id of a big body being tried. A started walk goes on from its cursor; a finished one is never run again.
 //   A body over 1 MB is written down as `trying` before it is read: a process killed on it (memory) finds the id
 //   at the next start and skips it, instead of dying on it for ever. A finished walk is marked done even with
-//   failed ids (listed in the row and logged), or the cleanup would be off for ever behind one bad row.
+//   rows that still fail (their ids are in the row, logged, and tried again at the end of the pass and at every
+//   start, never dropped), or the cleanup would be off for ever behind one bad row.
 //   `inline-images-restore.sql` deletes the row, so the walk runs again after a rollback and a new upgrade.
 // - One walk at a time over all processes: a session advisory lock on the connection the walk holds.
 import type { Database, Logger } from '@plimail/core';
-import { compactHtml, expandInlineImages, MIN_INLINE_CHARS, saveInlineImages } from '@plimail/mime';
+import {
+  compactHtml,
+  expandInlineImages,
+  INLINE_MARKER,
+  isCompactBody,
+  MIN_INLINE_CHARS,
+  saveInlineImages,
+} from '@plimail/mime';
 import { sql } from 'kysely';
 
 export const BACKFILL_KEY = 'inline_images_backfill';
@@ -37,8 +45,6 @@ export const MAX_BODY_BYTES = 32 * 1024 * 1024;
 export const BIG_BODY_BYTES = 1024 * 1024;
 /** How long a row's UPDATE waits for a lock someone else holds; the row is tried again at the end. */
 export const ROW_LOCK_WAIT_MS = 3_000;
-/** The start of a compact body (the readers count references only in a body that starts with it). */
-export const COMPACT_MARK = '<!--plimail-inline:1-->';
 /** Candidates fetched per query (ids and sizes only). */
 const BATCH = 100;
 /** Errors in a row after which the walk gives up (the database is probably gone). */
@@ -95,8 +101,8 @@ type Marker = {
   trying?: string | null;
   /** Ids a process died on: never tried again. */
   skipped?: string[];
-  /** Ids that failed on every try. */
-  failed?: string[];
+  /** Ids that failed or stayed locked: tried again at the end of the pass, then at every start, until they pass. */
+  retry?: string[];
   [k: string]: unknown;
 };
 
@@ -160,7 +166,7 @@ async function convertRow(conn: Database, id: string, opts: BackfillOptions): Pr
   const row = rows[0];
   if (!row || row.body_html === null || row.h === null) return { kind: 'gone' };
   const original = row.body_html;
-  if (original.startsWith(COMPACT_MARK)) return { kind: 'compact' };
+  if (isCompactBody(original)) return { kind: 'compact' };
   const { html, images } = compactHtml(original);
   if (images.length === 0) return { kind: 'no-images' };
   const check = expandInlineImages(html, new Map(images.map((i) => [i.hash, i])));
@@ -203,11 +209,13 @@ export async function runInlineImagesBackfill(
   const minBytes = opts.minBytes ?? MIN_INLINE_CHARS;
   const signal = opts.signal;
   const t0 = Date.now();
-  const failed: string[] = [];
+  /** Ids to try again: at the end of this pass, and at the next start if they still fail. */
+  const retry = new Set<string>();
   let state = 'failed' as BackfillResult['state'];
   try {
     const marker = await readBackfillMarker(db);
-    if (marker?.done_at) return { ...stats, state: 'skipped-done' };
+    const earlier = marker?.retry ?? [];
+    if (marker?.done_at && earlier.length === 0) return { ...stats, state: 'skipped-done' };
     await db.connection().execute(async (conn) => {
       const lock = await sql<{
         ok: boolean;
@@ -217,9 +225,10 @@ export async function runInlineImagesBackfill(
         return;
       }
       try {
+        const finished = marker?.done_at ?? null;
         let cursor = marker?.cursor ?? null;
         const skipped = new Set(marker?.skipped ?? []);
-        failed.push(...(marker?.failed ?? []));
+        for (const id of earlier) retry.add(id);
         if (marker?.trying) {
           // The process that was trying this body did not come back from it: not again.
           skipped.add(marker.trying);
@@ -227,52 +236,56 @@ export async function runInlineImagesBackfill(
           log.warn({ id: marker.trying }, 'inline images: a body the last run died on is skipped');
         }
         const save = (trying: string | null) =>
-          writeMarker(conn, { cursor, done_at: null, trying, skipped: [...skipped], failed });
+          writeMarker(conn, {
+            cursor,
+            done_at: finished,
+            trying,
+            skipped: [...skipped],
+            retry: [...retry],
+            converted: marker?.converted,
+          });
         await save(null);
-        const locked: string[] = [];
+        /** Rows to try again at the end of this pass. */
+        const later: string[] = [...earlier];
         let streak = 0;
-        const handle = async (id: string, bytes: number, last: boolean) => {
+        const handle = async (id: string, bytes: number, final: boolean) => {
           if (bytes > (opts.maxBytes ?? MAX_BODY_BYTES)) {
             stats.tooBig++;
+            retry.delete(id);
             log.warn({ id, bytes }, 'inline images: body too big to convert, left as it is');
             return;
           }
           if (bytes > BIG_BODY_BYTES) await save(id);
           try {
             const outcome = await convertRow(conn, id, opts);
-            switch (outcome.kind) {
-              case 'converted':
+            streak = 0;
+            if (outcome.kind === 'locked') {
+              if (final) {
+                stats.locked++;
+                retry.add(id);
+              } else later.push(id);
+            } else {
+              retry.delete(id);
+              if (outcome.kind === 'converted') {
                 stats.converted++;
                 stats.bytesBefore += outcome.before;
                 stats.bytesAfter += outcome.after;
                 stats.images += outcome.images;
-                break;
-              case 'no-images':
-                stats.noImages++;
-                break;
-              case 'compact':
-                stats.alreadyCompact++;
-                break;
-              case 'changed':
-                stats.changed++;
-                break;
-              case 'locked':
-                if (last) {
-                  stats.locked++;
-                  failed.push(id);
-                } else locked.push(id);
-                break;
-              case 'unverified':
+              } else if (outcome.kind === 'no-images') stats.noImages++;
+              else if (outcome.kind === 'compact') stats.alreadyCompact++;
+              else if (outcome.kind === 'changed') stats.changed++;
+              else if (outcome.kind === 'unverified') {
                 stats.unverified++;
                 log.warn({ id }, 'inline images: expanding the converted body does not give the original, left as it is');
-                break;
+              }
             }
-            streak = 0;
           } catch (err) {
-            stats.errors++;
             streak++;
-            failed.push(id);
-            log.warn({ err, id }, 'inline images: a body could not be converted, left as it is');
+            log.warn({ err, id }, 'inline images: a body could not be converted, it is tried again later');
+            if (final) {
+              stats.errors++;
+              retry.add(id);
+            } else later.push(id);
             if (streak >= MAX_CONSECUTIVE_ERRORS) throw err;
           }
           if (bytes > BIG_BODY_BYTES) await save(null);
@@ -284,7 +297,7 @@ export async function runInlineImagesBackfill(
               : PAUSE_MS + PAUSE_PER_MB_MS * (bytes / 1_048_576),
             PAUSE_MAX_MS,
           );
-        for (;;) {
+        while (!finished) {
           if (signal?.aborted) {
             state = 'stopped';
             break;
@@ -293,7 +306,7 @@ export async function runInlineImagesBackfill(
             SELECT id, octet_length(body_html)::text AS size FROM messages
              WHERE ${cursor === null ? sql`true` : sql`id > ${cursor}::uuid`}
                AND body_html IS NOT NULL AND octet_length(body_html) > ${minBytes}
-               AND substr(body_html, 1, ${COMPACT_MARK.length}) <> ${COMPACT_MARK}
+               AND NOT starts_with(body_html, ${INLINE_MARKER})
              ORDER BY id LIMIT ${BATCH}`.execute(conn);
           if (batch.length === 0) {
             state = 'done';
@@ -315,9 +328,11 @@ export async function runInlineImagesBackfill(
           // The place is kept after each batch: a restart goes on from here, not from the start.
           await save(null);
         }
-        // Rows someone held for more than a few seconds: once more, now that the walk is over.
+        if (finished) state = 'done';
+        // Rows that were locked or failed, once more now that the walk is over; those that still fail stay in
+        // the marker and are tried at every start.
         if (state === 'done') {
-          for (const id of locked) {
+          for (const id of new Set(later)) {
             if (signal?.aborted) {
               state = 'stopped';
               break;
@@ -325,6 +340,7 @@ export async function runInlineImagesBackfill(
             const { rows } = await sql<{ size: string }>`
               SELECT octet_length(body_html)::text AS size FROM messages WHERE id = ${id}::uuid`.execute(conn);
             if (rows[0]) await handle(id, Number(rows[0].size), true);
+            else retry.delete(id);
             await sleep(pauseFor(Number(rows[0]?.size ?? 0)), signal);
           }
         }
@@ -332,13 +348,11 @@ export async function runInlineImagesBackfill(
         else if (state === 'done') {
           await writeMarker(conn, {
             cursor,
-            done_at: new Date().toISOString(),
+            done_at: finished ?? new Date().toISOString(),
             trying: null,
             skipped: [...skipped],
-            failed,
-            converted: stats.converted,
-            unverified: stats.unverified,
-            too_big: stats.tooBig,
+            retry: [...retry],
+            converted: (marker?.converted as number | undefined ?? 0) + stats.converted,
           });
         }
       } finally {
@@ -352,7 +366,7 @@ export async function runInlineImagesBackfill(
   if (state === 'skipped-busy') {
     log.info('inline images: another process converts the stored bodies');
   } else if (state !== 'skipped-done') {
-    const left = stats.unverified + stats.tooBig + stats.errors + stats.changed + stats.locked + stats.skippedAfterCrash;
+    const left = stats.unverified + stats.tooBig + retry.size + stats.skippedAfterCrash;
     log.info(
       {
         state,
@@ -365,21 +379,20 @@ export async function runInlineImagesBackfill(
         left,
         leftUnverified: stats.unverified,
         leftTooBig: stats.tooBig,
-        leftError: stats.errors,
-        leftChangedMeanwhile: stats.changed,
-        leftLocked: stats.locked,
+        leftToRetry: retry.size,
         leftSkippedAfterCrash: stats.skippedAfterCrash,
-        failedIds: failed.slice(0, 50),
+        changedMeanwhile: stats.changed,
+        retryIds: [...retry].slice(0, 50),
         seconds: Math.round((Date.now() - t0) / 1000),
       },
       state === 'done'
         ? 'inline images: the stored bodies were converted'
         : 'inline images: the conversion of the stored bodies did not reach its end, it goes on at the next start',
     );
-    if (state === 'done' && failed.length > 0)
+    if (state === 'done' && retry.size > 0)
       log.warn(
-        { ids: failed.slice(0, 50), count: failed.length },
-        'inline images: these bodies could not be converted and keep their images inside; the cleanup of unused images runs anyway',
+        { ids: [...retry].slice(0, 50), count: retry.size },
+        'inline images: these bodies could not be converted yet and keep their images inside; they are tried again at every start',
       );
   }
   return { ...stats, state };

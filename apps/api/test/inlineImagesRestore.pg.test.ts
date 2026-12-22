@@ -1,7 +1,8 @@
 // scripts/inline-images-restore.sql: conversion, then restore, gives back the bodies byte for byte.
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { BACKFILL_KEY, COMPACT_MARK, runInlineImagesBackfill } from '../src/mail/inlineImagesBackfill.ts';
+import { INLINE_MARKER } from '@plimail/mime';
+import { BACKFILL_KEY, runInlineImagesBackfill } from '../src/mail/inlineImagesBackfill.ts';
 import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
 import { addMessage, bodyOf, bodyWith, dataUri, seedAccount, silentLog } from './inlineImages.fixtures.ts';
 
@@ -30,7 +31,7 @@ describe.skipIf(!testDatabaseUrl())('inline-images-restore.sql (postgres)', () =
 
   it('puts every image back, in every batch, byte for byte, and a second run changes nothing', async () => {
     expect(doBlock).toContain('LIMIT 200');
-    expect(doBlock).toContain(COMPACT_MARK);
+    expect(doBlock).toContain(INLINE_MARKER);
     expect(after).toContain('DELETE FROM system_settings');
     const originals = new Map<string, string>();
     // 450 bodies: three batches; two image types, an image used twice, a small image the conversion leaves, and
@@ -52,7 +53,7 @@ describe.skipIf(!testDatabaseUrl())('inline-images-restore.sql (postgres)', () =
     expect(res.state).toBe('done');
     expect(res.converted).toBeGreaterThan(300);
     const compact = await rows();
-    expect([...compact.values()].filter((r) => r.html?.startsWith(COMPACT_MARK)).length).toBe(res.converted);
+    expect([...compact.values()].filter((r) => r.html?.startsWith(INLINE_MARKER)).length).toBe(res.converted);
 
     await restore();
     const restored = await rows();
@@ -109,7 +110,7 @@ describe.skipIf(!testDatabaseUrl())('inline-images-restore.sql (postgres)', () =
     expect(now.get(lost)).toEqual({ html: null, text: null }); // never fetched, for the old app: fetched again
     expect(now.get(stuck)?.html).toContain('data:,');
     expect(now.get(stuck)?.html).not.toContain('plimail-inline');
-    expect(now.get(stuck)?.html?.startsWith(COMPACT_MARK)).toBe(false);
+    expect(now.get(stuck)?.html?.startsWith(INLINE_MARKER)).toBe(false);
   });
 
   it('goes on after a body that fails, and leaves it marked', async () => {
@@ -124,7 +125,7 @@ describe.skipIf(!testDatabaseUrl())('inline-images-restore.sql (postgres)', () =
       await t.pool.query('DROP TRIGGER test_boom ON messages');
     }
     const now = await rows();
-    expect(now.get(ids[0] as string)?.html?.startsWith(COMPACT_MARK)).toBe(true);
+    expect(now.get(ids[0] as string)?.html?.startsWith(INLINE_MARKER)).toBe(true);
     expect(now.get(ids[1] as string)?.html).toContain('data:image');
     await restore(); // the cause fixed, the second run finishes it
     expect((await rows()).get(ids[0] as string)?.html).toContain('data:image');

@@ -15,6 +15,7 @@
 //   then fails its `used_at` condition. Nothing counts the references.
 // - One pass at a time over all processes (session advisory lock).
 import type { Database, Logger } from '@plimail/core';
+import { INLINE_MARKER } from '@plimail/mime';
 import { sql } from 'kysely';
 import { backfillDone } from './inlineImagesBackfill.ts';
 
@@ -91,7 +92,8 @@ export async function removeUnusedInlineImages(
                  ORDER BY id LIMIT ${opts.batch ?? SCAN_BATCH})
               SELECT (SELECT id::text FROM b ORDER BY id DESC LIMIT 1) AS last,
                      array(SELECT DISTINCT m[1] FROM b,
-                             regexp_matches(b.body_html, ${REFERENCE_RE}, 'g') AS m) AS hashes`.execute(conn);
+                             regexp_matches(b.body_html, ${REFERENCE_RE}, 'g') AS m
+                             WHERE starts_with(b.body_html, ${INLINE_MARKER})) AS hashes`.execute(conn);
             const row = scanned.rows[0];
             if (!row || row.last === null) break;
             for (const h of row.hashes) unseen.delete(h);
@@ -122,7 +124,7 @@ export async function removeUnusedInlineImages(
               WITH named AS MATERIALIZED (
                 SELECT DISTINCT decode(r[1], 'hex') AS hash
                   FROM messages m, regexp_matches(m.body_html, ${REFERENCE_RE}, 'g') AS r
-                 WHERE m.body_html IS NOT NULL)
+                 WHERE starts_with(m.body_html, ${INLINE_MARKER}))
               DELETE FROM mail_inline_images i
                WHERE i.hash IN (SELECT decode(h, 'hex') FROM unnest(${chunk}::text[]) AS h)
                  AND i.used_at < now() - ${UNUSED_GRACE}::interval

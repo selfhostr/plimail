@@ -1,8 +1,10 @@
 // The conversion of the stored bodies (src/mail/inlineImagesBackfill.ts) on a real PostgreSQL: the hooks run other
 // queries while a row's transaction is open, which a single-connection PGlite cannot do.
 import {
+  compactHtml,
   expandInlineImages,
   extractInlineImages,
+  INLINE_MARKER,
   inlineHashesOf,
   keepBodySettled,
   loadInlineImages,
@@ -12,12 +14,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   BACKFILL_KEY,
   BACKFILL_LOCK_KEY,
-  COMPACT_MARK,
   readBackfillMarker,
   backfillDone,
   runInlineImagesBackfill,
   startInlineImagesBackfill,
 } from '../src/mail/inlineImagesBackfill.ts';
+import { removeUnusedInlineImages } from '../src/mail/inlineImagesCleanup.ts';
 import { createTestDb, type TestDb, testDatabaseUrl } from '../src/testing/db.ts';
 import {
   addMessage,
@@ -106,7 +108,7 @@ describe.skipIf(!testDatabaseUrl())('inline images backfill (postgres)', () => {
   });
 
   it('does not touch a compact body (it starts with the marker), whatever it holds', async () => {
-    const compact = `${COMPACT_MARK}<p>plimail-inline:${'c'.repeat(64)}</p>${'x'.repeat(3000)}`;
+    const compact = `${INLINE_MARKER}<p>plimail-inline:${'c'.repeat(64)}</p>${'x'.repeat(3000)}`;
     const id = await addMessage(t, compact);
     const res = await runInlineImagesBackfill(t.db, silentLog(), FAST);
     expect(res).toMatchObject({ state: 'done', converted: 0, noImages: 0 });
@@ -135,6 +137,46 @@ describe.skipIf(!testDatabaseUrl())('inline images backfill (postgres)', () => {
     await runInlineImagesBackfill(t.db, silentLog(), FAST);
     expect(await keepBodySettled(t.db, id2, { ...guard, uid: 901 })).toBeNull();
     expect(await bodyOf(t, id2)).not.toContain('data:image');
+  });
+
+  it('runs against concurrent stores and a concurrent cleanup without losing an image', async () => {
+    const bodies: string[] = [];
+    for (let i = 0; i < 60; i++) bodies.push(await addMessage(t, bodyWith(1 + (i % 4), 100 + i), { uid: 5000 + i }));
+    // every image is old, so the cleanup may take any that no body names: the conversion saves each before its body
+    await t.pool.query(
+      `INSERT INTO system_settings (key, value) VALUES ($1, $2)`,
+      [BACKFILL_KEY, JSON.stringify({ cursor: null, done_at: '2026-01-01T00:00:00Z', retry: bodies })],
+    );
+    let stop = false;
+    const cleaner = (async () => {
+      while (!stop) {
+        await removeUnusedInlineImages(t.db, silentLog(), { pauseMs: 0, batch: 10 });
+        await new Promise((r) => setTimeout(r, 5));
+      }
+    })();
+    const writer = (async () => {
+      for (let i = 0; i < 40 && !stop; i++) {
+        const { html, images } = compactHtml(bodyWith(1 + (i % 4), 500 + i));
+        await t.pool.query(
+          "UPDATE mail_inline_images SET used_at = now() - interval '30 days' WHERE hash = ANY(SELECT decode(h,'hex') FROM unnest($1::text[]) h)",
+          [images.map((x) => x.hash)],
+        );
+        await saveInlineImages(t.db, images);
+        await addMessage(t, html, { uid: 6000 + i });
+      }
+    })();
+    const res = await runInlineImagesBackfill(t.db, silentLog(), FAST);
+    await writer;
+    stop = true;
+    await cleaner;
+    expect(res).toMatchObject({ state: 'done', converted: 60 });
+    const all = (await t.pool.query('SELECT id, body_html FROM messages')).rows as { id: string; body_html: string }[];
+    expect(all).toHaveLength(100);
+    const have = new Set(
+      (await t.pool.query("SELECT encode(hash,'hex') AS h FROM mail_inline_images")).rows.map((r) => r.h as string),
+    );
+    const missing = all.flatMap((r) => inlineHashesOf(r.body_html)).filter((h) => !have.has(h));
+    expect(missing).toEqual([]);
   });
 
   it('never overwrites a body stored between the read and the update', async () => {
@@ -204,12 +246,18 @@ describe.skipIf(!testDatabaseUrl())('inline images backfill (postgres)', () => {
       expect(res).toMatchObject({ state: 'done', converted: 2, errors: 1 });
       // done all the same: one bad row must not switch the cleanup off for ever
       expect(await backfillDone(t.db)).toBe(true);
-      expect((await readBackfillMarker(t.db))?.failed).toEqual([ids[1]]);
+      expect((await readBackfillMarker(t.db))?.retry).toEqual([ids[1]]);
       expect(log.lines.filter((l) => l.level === 'warn').length).toBeGreaterThanOrEqual(2);
       expect(JSON.stringify(log.lines)).toContain(ids[1] as string);
     } finally {
       await t.pool.query('DROP TRIGGER test_boom ON messages');
     }
+    // the next start tries it again, and only it: the walk is not run again
+    const again = await runInlineImagesBackfill(t.db, silentLog(), FAST);
+    expect(again).toMatchObject({ state: 'done', converted: 1 });
+    expect(await bodyOf(t, ids[1] as string)).toContain(INLINE_MARKER);
+    expect((await readBackfillMarker(t.db))?.retry).toEqual([]);
+    expect((await runInlineImagesBackfill(t.db, silentLog(), FAST)).state).toBe('skipped-done');
   });
 
   it('writes a big body down before trying it, and skips one a process died on', async () => {
@@ -277,7 +325,7 @@ describe.skipIf(!testDatabaseUrl())('inline images backfill (postgres)', () => {
       await t.pool.query('DELETE FROM system_settings WHERE key = $1', [BACKFILL_KEY]);
       const res = await runInlineImagesBackfill(t.db, silentLog(), { ...FAST, lockWaitMs: 100 });
       expect(res).toMatchObject({ state: 'done', locked: 1 });
-      expect((await readBackfillMarker(t.db))?.failed).toEqual([id2]);
+      expect((await readBackfillMarker(t.db))?.retry).toEqual([id2]);
       await holder2.query('ROLLBACK');
     } finally {
       holder2.release();

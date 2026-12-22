@@ -114,6 +114,9 @@ function release() {
   engine = null;
 }
 
+/** A removal nothing explains yet is asked about again after these delays. */
+const EXPLAIN_AGAIN_MS = [700, 1500, 3000] as const;
+
 /**
  * What ended a call (or a join) is told by the server, not guessed from LiveKit's reason: "removed" also covers a move
  * to another device and lost access, and a deleted room often shows up as a lost connection. `rest` is the answer when
@@ -188,9 +191,18 @@ function onEvent(e: EngineEvent) {
     // Once connected, an ending is explained by reading the rooms: never "the audio server does not answer".
     if ((e.reason === 'removed' || e.reason === 'lost') && roomId) {
       const mine = attempt;
-      void explain(roomId, selfIdentity, e.reason).then((problem) => {
-        if (mine === attempt && get().phase === 'failed') set({ problem });
-      });
+      const current = () => mine === attempt && get().phase === 'failed';
+      const ask = async (delays: readonly number[]) => {
+        const problem = await explain(roomId, selfIdentity, e.reason as CallProblem);
+        if (!current()) return;
+        set({ problem });
+        // The old call is cut a moment before the server lists the person in the room they entered elsewhere.
+        const [wait, ...rest] = delays;
+        if (problem !== 'removed' || wait === undefined) return;
+        await new Promise((r) => setTimeout(r, wait));
+        if (current()) await ask(rest);
+      };
+      void ask(EXPLAIN_AGAIN_MS);
     }
     return;
   }

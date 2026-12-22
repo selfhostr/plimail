@@ -273,7 +273,9 @@ describe('a draft reopened from Drafts', () => {
     expect(restoreImageSources(html)).toBe(
       '<p>a</p><img src="https://x.test/p.png"><img src="data:image/png;base64,AAAA">',
     );
-    expect(savedDraftOf(m, { ...body, html } as Body, 'account:acc', []).html).not.toContain('/api/mail/inline');
+    expect(savedDraftOf(m, { ...body, html } as Body, 'account:acc', []).html).not.toContain(
+      '/api/mail/inline',
+    );
   });
 
   it('turns a text-only draft into escaped paragraphs', () => {

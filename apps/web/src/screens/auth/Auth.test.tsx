@@ -1,7 +1,9 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { INLINE_CACHE } from '../../offline/inlineImages.ts';
+import { memoryStore, setOfflineStore } from '../../offline/store.ts';
 import { resetMockSession } from '../../mocks/authHandlers.ts';
 import * as fx from '../../mocks/fixtures.ts';
 import { mock } from '../../mocks/handlers.ts';
@@ -211,6 +213,30 @@ describe('a session that expires or locks while the app is open', () => {
     await user().click(screen.getByRole('button', { name: 'Se déconnecter' }));
     await heading('Connexion');
     expect(router.state.location.search).toEqual({ notice: 'signedOut' });
+  });
+
+  it('signing out leaves no private data in the browser: stored mail, the queue, the user and the saved images', async () => {
+    resetMockSession('locked');
+    const kv = memoryStore();
+    setOfflineStore(kv);
+    await kv.put('queries', 'k', { userId: 'u' });
+    await kv.put('renders', 'm:dark', { html: '<img src="/api/mail/inline/ab12?s=x">' });
+    await kv.put('queue', 'q', { messageId: 'm' });
+    localStorage.setItem('plimail-offline-user', 'u');
+    const entries = new Map([['https://x/api/mail/inline/ab12', new Response('x')]]);
+    const names = new Set([INLINE_CACHE]);
+    vi.stubGlobal('caches', {
+      open: async () => ({ keys: async () => [...entries.keys()].map((url) => ({ url })) }),
+      delete: async (n: string) => names.delete(n),
+    });
+    await renderApp('/mail');
+    await heading('Session verrouillée');
+    await user().click(screen.getByRole('button', { name: 'Se déconnecter' }));
+    await heading('Connexion');
+    await waitFor(() => expect(names.has(INLINE_CACHE)).toBe(false));
+    for (const store of ['queries', 'renders', 'queue'] as const) expect(await kv.keys(store)).toEqual([]);
+    expect(localStorage.getItem('plimail-offline-user')).toBeNull();
+    vi.unstubAllGlobals();
   });
 
   it('the fifth wrong PIN signs out and says why', async () => {

@@ -2,8 +2,8 @@
 // rendering"). No scripts, no forms; `allow-same-origin` only lets this side measure the height, open links
 // in a new tab and forward the list's shortcut keys.
 import { buildPath, buildQuery, route } from '@plimail/client';
-import { INLINE_IMAGES } from '../../app/bodyRequest.ts';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { INLINE_IMAGES } from '../../app/bodyRequest.ts';
 import { t } from '../../strings.ts';
 import { openMailto } from '../compose/mailto.ts';
 import s from './ReadingPane.module.css';

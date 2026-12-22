@@ -59,6 +59,8 @@ import {
   safeFilename,
   TOTAL_MAX_BYTES,
 } from './files.ts';
+import { cleanPastedHtml } from './paste.ts';
+import { resolveInlineImages } from './pasteInline.ts';
 import { setFormatBar, useFormatBar } from './formatBar.ts';
 import { watchHeldSend } from './held.ts';
 import {
@@ -894,12 +896,54 @@ export function ComposeForm(props: {
     }
   };
 
+  /**
+   * HTML pasted or dropped from the reading frame, its pictures fetched and written in as `data:` images. Held in
+   * `readers` meanwhile, so the message cannot be sent, scheduled or saved away while a picture is still missing.
+   */
+  const pasteInline = (html: string): boolean => {
+    const id = `paste-${crypto.randomUUID()}`;
+    const controller = new AbortController();
+    readers.current.set(id, controller);
+    // The room a picture takes is held from the moment it is read, as for a pasted file.
+    const held: number[] = [];
+    void resolveInlineImages(html, {
+      origin: window.location.origin,
+      signal: controller.signal,
+      fetchImage: (src, signal) => fetch(src, { credentials: 'same-origin', signal }),
+      room: () => roomLeft(usedBytes(draftRef.current) + reserved.current),
+      readDataUrl: async (blob) => {
+        reserved.current += blob.size;
+        held.push(blob.size);
+        return readDataUrl(blob, () => {}, controller.signal);
+      },
+    })
+      .then(({ html: resolved, attach, failed }) => {
+        for (const n of held.splice(0)) reserved.current -= n;
+        readers.current.delete(id);
+        if (finished.current) return;
+        const now = new Date();
+        const files = attach.map((b) => new File([b], pastedName(b.type, now), { type: b.type }));
+        if (files.length) {
+          setError(tc.pastedAttached(files[0]?.name ?? ''));
+          addFiles(files);
+        }
+        if (failed) setError(t.composer.readFailed(pastedName('image/png', now)));
+        editorRef.current?.chain().focus().insertContent(cleanPastedHtml(resolved)).run();
+      })
+      .catch(() => {
+        for (const n of held.splice(0)) reserved.current -= n;
+        readers.current.delete(id);
+      });
+    return true;
+  };
+
   const editor = useComposeEditor({
     html: initial.html,
     font: initial.font,
     onChange: ({ html, text }) => update({ html, text }),
     onSend: () => request(null),
     onPasteImages: pasteImages,
+    onPasteInline: pasteInline,
     onDropFiles: addFiles,
     onDropAttachment: addAttachmentOf,
   });

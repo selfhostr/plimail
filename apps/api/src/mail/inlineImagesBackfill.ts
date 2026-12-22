@@ -45,6 +45,10 @@ export const MAX_BODY_BYTES = 32 * 1024 * 1024;
 export const BIG_BODY_BYTES = 1024 * 1024;
 /** How long a row's UPDATE waits for a lock someone else holds; the row is tried again at the end. */
 export const ROW_LOCK_WAIT_MS = 3_000;
+/** A big body a process died on is tried this many times before it is skipped for good. */
+export const BIG_BODY_TRIES = 3;
+/** After a failed walk (the database went away), the next try comes this long after. */
+export const BACKFILL_RETRY_MS = 10 * 60_000;
 /** Candidates fetched per query (ids and sizes only). */
 const BATCH = 100;
 /** Errors in a row after which the walk gives up (the database is probably gone). */
@@ -91,6 +95,8 @@ export type BackfillOptions = {
   lockWaitMs?: number;
   /** Test hook: called after the row was read, before its images are saved and its UPDATE runs. */
   afterRead?: (id: string) => Promise<void>;
+  /** Test hook: called between the first read of the marker and the advisory lock. */
+  afterMarkerRead?: () => Promise<void>;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 };
 
@@ -99,8 +105,10 @@ type Marker = {
   done_at: string | null;
   /** The big body being tried when the marker was written. */
   trying?: string | null;
-  /** Ids a process died on: never tried again. */
+  /** Ids a process died on three times: never tried again. */
   skipped?: string[];
+  /** Times a big body was started without coming back, by id. */
+  attempts?: Record<string, number>;
   /** Ids that failed or stayed locked: tried again at the end of the pass, then at every start, until they pass. */
   retry?: string[];
   [k: string]: unknown;
@@ -142,6 +150,18 @@ async function writeMarker(db: Database, marker: Marker): Promise<void> {
   await sql`INSERT INTO system_settings (key, value, updated_at)
     VALUES (${BACKFILL_KEY}, ${JSON.stringify(marker)}, now())
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`.execute(db);
+}
+
+/**
+ * The walk ended on an error (the connection went away): the big body it was on did not kill a process, so it
+ * does not count as a try, and the next start does not take it for one that did.
+ */
+async function forgetTry(db: Database): Promise<void> {
+  const marker = await readBackfillMarker(db);
+  if (!marker?.trying) return;
+  const attempts = { ...(marker.attempts ?? {}) };
+  attempts[marker.trying] = Math.max(0, (attempts[marker.trying] ?? 1) - 1);
+  await writeMarker(db, { ...marker, trying: null, attempts });
 }
 
 const defaultSleep = (ms: number, signal?: AbortSignal) =>
@@ -216,8 +236,8 @@ export async function runInlineImagesBackfill(
   let state = 'failed' as BackfillResult['state'];
   try {
     const marker = await readBackfillMarker(db);
-    const earlier = marker?.retry ?? [];
-    if (marker?.done_at && earlier.length === 0) return { ...stats, state: 'skipped-done' };
+    if (marker?.done_at && (marker.retry ?? []).length === 0) return { ...stats, state: 'skipped-done' };
+    await opts.afterMarkerRead?.();
     await db.connection().execute(async (conn) => {
       const lock = await sql<{
         ok: boolean;
@@ -227,15 +247,24 @@ export async function runInlineImagesBackfill(
         return;
       }
       try {
+        // Read again under the lock: a process that finished just before would otherwise have its end overwritten.
+        const marker = await readBackfillMarker(conn);
+        for (const id of marker?.retry ?? []) retry.add(id);
+        if (marker?.done_at && retry.size === 0) {
+          state = 'skipped-done';
+          return;
+        }
         const finished = marker?.done_at ?? null;
         let cursor = marker?.cursor ?? null;
         const skipped = new Set(marker?.skipped ?? []);
-        for (const id of earlier) retry.add(id);
+        const attempts: Record<string, number> = { ...(marker?.attempts ?? {}) };
         if (marker?.trying) {
-          // The process that was trying this body did not come back from it: not again.
-          skipped.add(marker.trying);
-          stats.skippedAfterCrash++;
-          log.warn({ id: marker.trying }, 'inline images: a body the last run died on is skipped');
+          // The process that was trying this body did not come back from it. Three times: not again.
+          if ((attempts[marker.trying] ?? 0) >= BIG_BODY_TRIES) {
+            skipped.add(marker.trying);
+            stats.skippedAfterCrash++;
+            log.warn({ id: marker.trying }, 'inline images: a body the last runs died on is skipped');
+          } else log.warn({ id: marker.trying, tries: attempts[marker.trying] }, 'inline images: a run died on this body, it is tried again');
         }
         const save = (trying: string | null) =>
           writeMarker(conn, {
@@ -243,12 +272,13 @@ export async function runInlineImagesBackfill(
             done_at: finished,
             trying,
             skipped: [...skipped],
+            attempts,
             retry: [...retry],
             converted: marker?.converted,
           });
         await save(null);
         /** Rows to try again at the end of this pass. */
-        const later: string[] = [...earlier];
+        const later: string[] = [...retry];
         let streak = 0;
         const handle = async (id: string, bytes: number, final: boolean) => {
           if (bytes > (opts.maxBytes ?? MAX_BODY_BYTES)) {
@@ -257,7 +287,10 @@ export async function runInlineImagesBackfill(
             log.warn({ id, bytes }, 'inline images: body too big to convert, left as it is');
             return;
           }
-          if (bytes > BIG_BODY_BYTES) await save(id);
+          if (bytes > BIG_BODY_BYTES) {
+            attempts[id] = (attempts[id] ?? 0) + 1;
+            await save(id);
+          }
           try {
             const outcome = await convertRow(conn, id, opts);
             streak = 0;
@@ -265,7 +298,10 @@ export async function runInlineImagesBackfill(
               if (final) {
                 stats.locked++;
                 retry.add(id);
-              } else later.push(id);
+              } else {
+                later.push(id);
+                retry.add(id);
+              }
             } else {
               retry.delete(id);
               if (outcome.kind === 'converted') {
@@ -290,10 +326,16 @@ export async function runInlineImagesBackfill(
             if (final) {
               stats.errors++;
               retry.add(id);
-            } else later.push(id);
+            } else {
+              later.push(id);
+              retry.add(id);
+            }
             if (streak >= MAX_CONSECUTIVE_ERRORS) throw err;
           }
-          if (bytes > BIG_BODY_BYTES) await save(null);
+          if (bytes > BIG_BODY_BYTES) {
+            delete attempts[id];
+            await save(null);
+          }
         };
         const pauseFor = (bytes: number) =>
           Math.min(
@@ -369,6 +411,7 @@ export async function runInlineImagesBackfill(
   } catch (err) {
     log.error({ err }, 'inline images: the conversion of the stored bodies stopped on an error');
     state = 'failed';
+    await forgetTry(db).catch(() => {});
   }
   if (state === 'skipped-busy') {
     log.info('inline images: another process converts the stored bodies');
@@ -411,13 +454,18 @@ export type InlineImagesBackfill = { done: Promise<BackfillResult>; stop(): Prom
 export function startInlineImagesBackfill(
   db: Database,
   log: Pick<Logger, 'info' | 'warn' | 'error'>,
-  opts: BackfillOptions & { delayMs?: number } = {},
+  opts: BackfillOptions & { delayMs?: number; retryMs?: number } = {},
 ): InlineImagesBackfill {
   const controller = new AbortController();
-  const done = (async () => {
+  const done = (async (): Promise<BackfillResult> => {
     await defaultSleep(opts.delayMs ?? BACKFILL_START_DELAY_MS, controller.signal);
-    if (controller.signal.aborted) return { ...emptyStats(), state: 'stopped' as const };
-    return runInlineImagesBackfill(db, log, { ...opts, signal: controller.signal });
+    for (;;) {
+      if (controller.signal.aborted) return { ...emptyStats(), state: 'stopped' };
+      const res = await runInlineImagesBackfill(db, log, { ...opts, signal: controller.signal });
+      // The database went away (a restart): go on by itself from the cursor, not at the next start of the app.
+      if (res.state !== 'failed') return res;
+      await defaultSleep(opts.retryMs ?? BACKFILL_RETRY_MS, controller.signal);
+    }
   })();
   return {
     done,

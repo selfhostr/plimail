@@ -8,6 +8,10 @@
 -- without its images and saves it so, for good. `messages.body_html` is the only column that holds a compact body.
 -- A final check counts the bodies still marked and raises an error if there is one (psql stops there with
 -- ON_ERROR_STOP, and the marker row below is NOT removed): do not start the old image before it passes.
+-- Each body loses exactly one marker per run: the ids restored in the first phase are not looked at in the second
+-- (a draft the user wrote that starts with the marker itself is stored with a second one; see inlineImages.ts). A
+-- second run cannot tell such a body from a compact one and takes its marker off: that case, a user's own text that
+-- is exactly our comment, is not protected across runs, and the final check below counts it as marked.
 -- Batches of 200 bodies, one commit per batch, each body locked only until its batch commits; needs PostgreSQL
 -- 11+ and autocommit (psql's default; not inside BEGIN, not with psql -1):
 --   docker compose exec -T db psql -U <user> -d <database> -v ON_ERROR_STOP=1 < apps/api/scripts/inline-images-restore.sql
@@ -39,6 +43,7 @@ DECLARE
   blanked bigint := 0;
   failed bigint := 0;
   phase int;
+  done uuid[] := ARRAY[]::uuid[];
 BEGIN
   FOR phase IN 1..2 LOOP
   last_id := NULL;
@@ -49,6 +54,7 @@ BEGIN
     FOR r IN
       SELECT id, account_id, folder, uid, body_html FROM messages
        WHERE id = ANY(ids) AND starts_with(body_html, mark)
+         AND NOT (id = ANY(done))
          AND (phase = 2 OR flags @> '["\\Draft"]'::jsonb)
        ORDER BY id FOR NO KEY UPDATE
     LOOP
@@ -82,6 +88,7 @@ BEGIN
           refetch := refetch + 1;
         END IF;
         bodies := bodies + 1;
+        done := done || r.id;
       EXCEPTION WHEN OTHERS THEN
         failed := failed + 1;
         RAISE WARNING 'inline images restore: message % left as it was: %', r.id, SQLERRM;

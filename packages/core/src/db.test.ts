@@ -1,3 +1,5 @@
+import { EventEmitter } from 'node:events';
+import type pg from 'pg';
 import { describe, expect, it } from 'vitest';
 import { CONNECT_TIMEOUT_MS, createPool, poolOptions } from './db.ts';
 import { createLogger } from './logger.ts';
@@ -11,6 +13,24 @@ describe('createPool', () => {
     expect(() => pool.emit('error', new Error('idle client died'), {} as never)).not.toThrow();
     expect(lines.join('')).toContain('idle client died');
     await pool.end();
+  });
+
+  it('logs the error of a client that is in use, once, and not that of an idle one a second time', () => {
+    const lines: string[] = [];
+    const log = createLogger({ logLevel: 'info' }, { write: (s) => void lines.push(s) });
+    const pool = createPool({ databaseUrl: 'postgres://u:p@127.0.0.1:1/d' }, log);
+    const client = new EventEmitter() as unknown as pg.Client;
+    pool.emit('connect', client);
+    expect(client.listenerCount('error')).toBe(1);
+    // in use: only our listener
+    expect(() => client.emit('error', new Error('connection terminated'))).not.toThrow();
+    expect(lines.join('')).toContain('postgres client error');
+    // idle: the pool's listener is there too, and logs; ours says nothing
+    lines.length = 0;
+    client.on('error', (err) => pool.emit('error', err, client));
+    client.emit('error', new Error('idle one'));
+    expect(lines.filter((l) => l.includes('idle one'))).toHaveLength(1);
+    void pool.end();
   });
 });
 

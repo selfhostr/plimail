@@ -32,6 +32,15 @@ export function createPool(config: PoolConfig, log: Logger): pg.Pool {
   pool.on('error', (err) => {
     log.error({ err }, 'postgres pool error');
   });
+  // A client in use has no 'error' listener of the pool (it is taken off at checkout): the connection of a job
+  // that holds one (a restart of Postgres) would be an uncaught exception. One listener per client, for its whole
+  // life. While it is idle the pool's own listener logs, so this one stays silent then (two listeners).
+  pool.on('connect', (client) => {
+    client.on('error', (err) => {
+      if (client.listenerCount('error') > 1) return;
+      log.error({ err }, 'postgres client error');
+    });
+  });
   return pool;
 }
 

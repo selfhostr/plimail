@@ -229,9 +229,13 @@ final class ChatUITests: XCTestCase {
         tapWhenReady(app.buttons["tab-chat"])
         XCTAssertTrue(app.descendants(matching: .any)["chat-general"].waitForExistence(timeout: 20))
         tapWhenReady(app.buttons["profileButton"])
+        tapWhenReady(app.buttons["profileStatusRow"])
         tapWhenReady(app.buttons["status-dnd"])
         XCTAssertTrue(waitForStatus("dnd"), "the status reached the server")
+        XCTAssertEqual(app.buttons["profileStatusRow"].value as? String, "Ne pas déranger")
         screenshot("chat-s-statut")
+        tapWhenReady(app.buttons["profileStatusRow"])
+        screenshot("chat-s-statut-menu")
         tapWhenReady(app.buttons["status-auto"])
         XCTAssertTrue(waitForStatus(nil), "and back to automatic")
     }

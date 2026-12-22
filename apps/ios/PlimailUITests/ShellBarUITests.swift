@@ -281,26 +281,6 @@ final class ShellBarUITests: XCTestCase {
 
     // MARK: Scrolling
 
-    /// The contacts opened from the profile are read down, then closed: Messagerie's short list cannot be scrolled up
-    /// to bring the bar back.
-    @MainActor
-    func testTheContactsOfTheProfileReadDown() throws {
-        XCTAssertTrue(MockServerControl.addManyContacts())
-        let app = launchSignedIn()
-        tapWhenReady(app.buttons["tab-chat"])
-        XCTAssertTrue(app.descendants(matching: .any)["chat-general"].waitForExistence(timeout: 20))
-        tapWhenReady(app.buttons["profileButton"])
-        tapWhenReady(app.buttons["profileContactsRow"])
-        XCTAssertTrue(app.staticTexts["Voisin 01"].waitForExistence(timeout: 20), "the contacts are listed")
-        usleep(900_000)
-        for _ in 0..<2 { app.swipeUp(velocity: .slow) }
-        screenshot("contacts-lus")
-        tapWhenReady(app.buttons["contactsBack"])
-        tapWhenReady(app.buttons["profileCloseButton"])
-        XCTAssertTrue(app.buttons["profileCloseButton"].waitForNonExistence(timeout: 10))
-        assertBar(app, "Messagerie's list after the contacts")
-    }
-
     @MainActor
     func testTheContactsOfCourrierReadDown() throws {
         XCTAssertTrue(MockServerControl.addManyContacts())

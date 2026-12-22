@@ -1,7 +1,6 @@
 import XCTest
 
-/// The avatar at the left of every tab's title row and the profile sheet it opens (photo, name, status, then Réglages
-/// and Contacts), against `MockServer/server.mjs`. Signed in by a pairing QR.
+/// The avatar at the left of every tab's title row and the profile sheet it opens (photo, name, status, then Réglages), against `MockServer/server.mjs`. Signed in by a pairing QR.
 final class ProfileUITests: XCTestCase {
     private var mockURL: String { MockServerControl.url }
 
@@ -92,12 +91,69 @@ final class ProfileUITests: XCTestCase {
         screenshot("profile-reglages")
     }
 
+    /// Photo, name, status menu and do-not-disturb in one card, Réglages under it: all there without scrolling, with
+    /// no custom status and no Contacts row.
     @MainActor
-    func testContactsOpenFromTheProfile() throws {
+    func testTheProfileIsCompact() throws {
+        let app = launchSignedIn()
+        tapWhenReady(app.buttons["tab-chat"])
+        XCTAssertTrue(app.descendants(matching: .any)["chat-general"].waitForExistence(timeout: 20))
+        tapWhenReady(app.buttons["profileButton"])
+        let settings = app.buttons["settingsButton"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        XCTAssertTrue(settings.isHittable, "Réglages needs no scrolling")
+        XCTAssertGreaterThanOrEqual(settings.frame.height, 56)
+        XCTAssertTrue(app.staticTexts["appVersion"].exists)
+        XCTAssertTrue(app.textFields["profileNameField"].isHittable)
+        XCTAssertTrue(app.buttons["chatPhotoButton"].frame.height < 70, "the photo is small")
+        XCTAssertTrue(app.switches["chatCalendarDnd"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["profileContactsRow"].exists, "Contacts is not here")
+        XCTAssertFalse(app.buttons["profileCustomStatus"].exists, "no custom status")
+        XCTAssertFalse(app.staticTexts["Ajouter un statut"].exists)
+        XCTAssertFalse(app.staticTexts["Contacts"].exists)
+        // No explanatory text under the toggle or the photo.
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Pendant un événement'")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'La photo ne s'")).firstMatch.exists)
+
+        let row = app.buttons["profileStatusRow"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertEqual(row.value as? String, "Automatique")
+        tapWhenReady(row)
+        for id in ["auto", "online", "away", "dnd", "offline"] {
+            XCTAssertTrue(app.buttons["status-\(id)"].waitForExistence(timeout: 10), "choice \(id)")
+        }
+        screenshot("profile-statut-menu")
+        tapWhenReady(app.buttons["status-away"])
+        for _ in 0..<30 where MockServerControl.chatPresenceStatus() != "away" { usleep(300_000) }
+        XCTAssertEqual(MockServerControl.chatPresenceStatus(), "away")
+        XCTAssertEqual(app.buttons["profileStatusRow"].value as? String, "Absent")
+    }
+
+    /// At a very large text size the card grows but Réglages stays reachable (the sheet scrolls).
+    @MainActor
+    func testTheProfileAtALargeTextSize() throws {
+        let app = launchSignedIn(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        tapWhenReady(app.buttons["tab-chat"])
+        XCTAssertTrue(app.descendants(matching: .any)["chat-general"].waitForExistence(timeout: 20))
+        tapWhenReady(app.buttons["profileButton"])
+        XCTAssertTrue(app.switches["chatCalendarDnd"].waitForExistence(timeout: 20))
+        sleep(1)
+        screenshot("profile-grand-texte")
+        for _ in 0..<3 where !app.buttons["settingsButton"].isHittable { app.swipeUp() }
+        XCTAssertTrue(app.buttons["settingsButton"].isHittable)
+    }
+
+    /// Outside an organisation there is no status and no photo: the avatar and the name only.
+    @MainActor
+    func testWithoutAnOrganisationTheCardIsTheAvatarAndTheName() throws {
+        XCTAssertTrue(MockServerControl.leaveChatOrganisation())
         let app = launchSignedIn()
         tapWhenReady(app.buttons["profileButton"])
-        tapWhenReady(app.buttons["profileContactsRow"])
-        XCTAssertTrue(app.staticTexts["Camille Durand"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.textFields["profileNameField"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["settingsButton"].isHittable)
+        XCTAssertFalse(app.buttons["profileStatusRow"].exists)
+        XCTAssertFalse(app.switches["chatCalendarDnd"].exists)
+        screenshot("profile-sans-organisation")
     }
 
     @MainActor
@@ -138,8 +194,16 @@ final class ProfileUITests: XCTestCase {
             visibleAvatar(app).tap()
             XCTAssertTrue(app.buttons["profileCloseButton"].waitForExistence(timeout: 10))
             sleep(2)
-            screenshot("\(theme)-profil")
+            screenshot("\(theme)-profil-courrier")
             app.buttons["profileCloseButton"].tap()
+            tapWhenReady(app.buttons["tab-chat"])
+            XCTAssertTrue(app.staticTexts["chatTitle"].waitForExistence(timeout: 20))
+            visibleAvatar(app).tap()
+            XCTAssertTrue(app.buttons["profileCloseButton"].waitForExistence(timeout: 10))
+            sleep(2)
+            screenshot("\(theme)-profil-messagerie")
+            app.buttons["profileCloseButton"].tap()
+            tapWhenReady(app.buttons["tab-mail"])
             tapWhenReady(app.buttons["mailboxesButton"])
             XCTAssertTrue(app.descendants(matching: .any)["allMailboxes"].waitForExistence(timeout: 15))
             sleep(1)

@@ -150,6 +150,16 @@ test('3. the room list shows who is there, muted and sharing, to someone outside
       (v) => seen(ana.id)(v),
     );
     await pb.join(room.name);
+    // once someone has joined, the list seen from outside never loses them (a reading that skipped rooms
+    // LiveKit counts as empty dropped people for up to 24 s)
+    const gone: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      const v = await roomView(dan.api, room.id);
+      if (i > 3 && !(seen(ana.id)(v) && seen(ben.id)(v))) gone.push(`${i}s:${v.length}`);
+      else if (i <= 3 && !seen(ana.id)(v)) gone.push(`${i}s:${v.length}`);
+      await sleep(1000);
+    }
+    expect(gone, 'nobody who joined vanishes from chat.rooms for 40 s').toEqual([]);
     delays.mute = await delayUntil(
       dan.api,
       room.id,

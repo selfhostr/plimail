@@ -22,6 +22,8 @@ const image = (seed: number, size = 3000, type = 'image/png') => {
 const A = image(1);
 const B = image(2, 4001, 'image/jpeg');
 const TINY = image(3, 60);
+/** Base64 that starts with `//`, which a srcset reads as a remote URL. */
+const SLASHES = `data:image/png;base64,//${A.slice(A.indexOf(',') + 1).slice(4)}AA`;
 const REMOTE = 'https://cdn.example/a.png';
 
 const FRAGMENTS = [
@@ -34,6 +36,7 @@ const FRAGMENTS = [
   `<img src="${A}"><img src="${A}"><img src="${B}"><img src="${A}">`,
   `<img src="${REMOTE}" srcset="${A} 1x, https://cdn.example/b.png 2x">`,
   `<img src="${A}" srcset="${A} 1x,${B} 2x, ${TINY} 3x">`,
+  `<img src="${A}" srcset="${SLASHES} 1x">`,
   `<table background="${A}"><tr><td background='${B}' bgcolor="#fff">x</td></tr></table>`,
   `<table background="${REMOTE}"><tr><td>x</td></tr></table>`,
   `<div style="background:url(${A}) no-repeat">x</div>`,

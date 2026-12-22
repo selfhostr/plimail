@@ -324,6 +324,7 @@ describe('JMAP bodies', () => {
   it('keeps the images of a body apart, gives them back, and reads the blob again when one is lost', async () => {
     const logo = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(3000, 'logo')]);
     const uri = `data:image/png;base64,${logo.toString('base64')}`;
+    const photo = `data:image/png;base64,${Buffer.concat([logo, logo]).toString('base64')}`;
     store.add(
       [
         'Message-ID: <img@fake.test>',
@@ -331,7 +332,7 @@ describe('JMAP bodies', () => {
         'Subject: Img',
         'Content-Type: text/html; charset=utf-8',
         '',
-        `<p>Hi</p><img src="${uri}">`,
+        `<p>Hi</p><img src="${uri}"><img src="${photo}">`,
         '',
       ].join('\n'),
     );
@@ -344,9 +345,13 @@ describe('JMAP bodies', () => {
     expect(await raw()).toMatch(/plimail-inline:[0-9a-f]{64}/);
     expect(await raw()).not.toContain('base64');
     expect(await engine.fetchBody(ref(row as never))).toMatchObject({ html: first.html });
-    await t.pool.query('DELETE FROM mail_inline_images');
+    // One of the two is lost: the guard is the row as stored, not the body half put back.
+    await t.pool.query("UPDATE messages SET snippet = 'before' WHERE uid = $1", [row?.uid]);
+    await t.pool.query('DELETE FROM mail_inline_images WHERE octet_length(content) < 5000');
     expect(await engine.fetchBody(ref(row as never))).toMatchObject({ html: first.html });
-    expect((await t.pool.query('SELECT 1 FROM mail_inline_images')).rows).toHaveLength(1);
+    expect((await t.pool.query('SELECT 1 FROM mail_inline_images')).rows).toHaveLength(2);
+    const [now] = (await t.pool.query('SELECT snippet FROM messages WHERE uid = $1', [row?.uid])).rows;
+    expect(now.snippet).toBe('Hi');
   });
 
   it('refuses a ref whose Message-ID is not the message at that UID', async () => {

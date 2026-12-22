@@ -73,7 +73,7 @@ describe('inline images', () => {
       `<img src="https://x.example/?u=${u}">`,
       `<img src="x${u}">`,
       `<style>a{b: ${u.replace(/=+$/, '')}url(https://x.example/a.png)}</style>`,
-      `<img srcset="data:image/png;base64,//${randomBytes(4999).toString('base64')} 1x">`,
+      `<img srcset="${uri(Buffer.concat([Buffer.from([0xff, 0xff]), random(5000)]))} 1x">`,
     ];
     for (const html of inside) expect(back(html).stored, html.slice(0, 40)).toBe(html);
   });

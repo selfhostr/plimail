@@ -251,7 +251,6 @@ export function registerChatRoutes(api: Api): void {
         org: seat ? { id: seat.orgId, name: seat.orgName } : null,
         role: seat?.role ?? null,
         userId: c.get('userId'),
-        ...(seat?.external ? { external: true } : {}),
         features: {
           gifs,
           maxAttachmentBytes: maxFileBytes(deps),

@@ -941,12 +941,12 @@ export const chatHandlers = [
           org: ORG,
           role: roleOf(fx.me.id).role,
           userId: fx.me.id,
-          ...(roleOf(fx.me.id).external ? { external: true } : {}),
           features: {
             gifs: !gifsOff(),
             maxAttachmentBytes: MAX_BYTES,
             voiceTranscription: !sttOff(),
             rooms: !roomsOff(),
+            createChannels: !roleOf(fx.me.id).external,
           },
           calendarDnd: db().mySettings.calendarDnd,
           unreadTotal: db()

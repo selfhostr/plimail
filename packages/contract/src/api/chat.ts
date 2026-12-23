@@ -468,8 +468,6 @@ export const chatRoutes = defineRoutes([
         org: ChatOrg.nullable(),
         role: ChatRole.nullable(),
         userId: z.string(),
-        /** True for an external person (specs/api/chat.md#external-people); left out otherwise. */
-        external: z.boolean().optional(),
         features: ChatFeatures,
         /** Unread messages over all the caller's conversations (the tab badge); 0 outside an org. */
         unreadTotal: z.number().int().nonnegative(),

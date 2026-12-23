@@ -108,10 +108,11 @@ describe('mail sidebar', () => {
     await renderApp(`/mail/${asso}/INBOX`);
     const fold = await within(nav()).findByRole('button', { name: 'Replier Projets' });
     expect(within(nav()).getByRole('link', { name: /^Copropriété/ })).toBeTruthy();
-    // The arrow is part of its folder's row, before the name: the row's background takes it in.
+    // The arrow is part of its folder's row, after the name (at the right): the row's background takes it in.
     const projets = fold.closest('[data-folder-drop]') as HTMLElement;
     expect(projets.dataset.folderDrop).toBe('Projets');
-    expect(fold.nextElementSibling?.textContent).toBe('Projets');
+    expect(fold.previousElementSibling?.textContent).toContain('Projets');
+    expect(projets.firstElementChild).not.toBe(fold);
     await user.click(fold);
     expect(within(nav()).queryByRole('link', { name: /^Copropriété/ })).toBeNull();
     expect(JSON.parse(localStorage.getItem('plimail.folders.collapsed') ?? '[]')).toEqual([
@@ -119,6 +120,41 @@ describe('mail sidebar', () => {
     ]);
     await user.click(within(nav()).getByRole('button', { name: 'Déplier Projets' }));
     expect(within(nav()).getByRole('link', { name: 'Rénovation' })).toBeTruthy();
+    localStorage.clear();
+  });
+
+  it('puts every arrow on the right: the account\'s thicker than a folder\'s, the slot reserved for the rest', async () => {
+    const user = userEvent.setup();
+    localStorage.clear();
+    await renderApp(`/mail/${asso}/INBOX`);
+    const fold = await within(nav()).findByRole('button', { name: 'Replier Projets' });
+    // The account: its name comes first, the arrow is the last thing of the row's button.
+    const account = within(nav()).getByRole('button', { name: /^Association/ });
+    expect(account.getAttribute('aria-expanded')).toBe('true');
+    expect(account.firstElementChild?.tagName).not.toBe('svg');
+    const accountArrow = account.lastElementChild as SVGElement;
+    expect(accountArrow.tagName.toLowerCase()).toBe('svg');
+    // A folder's arrow is its own button with its label and state, and the same 16 px size.
+    const folderArrow = fold.querySelector('svg') as SVGElement;
+    expect(fold.getAttribute('aria-expanded')).toBe('true');
+    expect(accountArrow.getAttribute('width')).toBe('16');
+    expect(folderArrow.getAttribute('width')).toBe('16');
+    expect(Number(accountArrow.getAttribute('stroke-width'))).toBeGreaterThan(
+      Number(folderArrow.getAttribute('stroke-width')) + 0.5,
+    );
+    // The row of a folder without subfolders has no arrow and no empty placeholder in front: its link is the
+    // row's first child, and its padding keeps the arrow's place so the counts line up.
+    const inbox = within(nav())
+      .getAllByRole('link', { name: /^Réception/ })
+      .map((l) => l.closest('[data-folder-drop]') as HTMLElement)
+      .find((r) => r.dataset.folderDrop === 'INBOX') as HTMLElement;
+    expect(inbox.querySelector('button[aria-expanded]')).toBeNull();
+    expect(inbox.firstElementChild?.querySelector('a')).toBeTruthy();
+    // The arrow folds; the click does not open the folder.
+    const here = window.location.pathname;
+    await user.click(fold);
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    expect(window.location.pathname).toBe(here);
     localStorage.clear();
   });
 

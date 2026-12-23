@@ -17,6 +17,7 @@ import {
 } from '@plimail/ui';
 import { useNavigate, useParams, useRouterState } from '@tanstack/react-router';
 import {
+  type CSSProperties,
   type DragEvent,
   type KeyboardEvent,
   type ReactNode,
@@ -96,6 +97,15 @@ const roleIcon: Record<FolderRole, ReactNode> = {
 };
 
 const DRAG_TYPE = 'application/x-plimail-account';
+
+/** The arrows of the column are 16 px; an account's is drawn a little thicker than a folder's (user's wish). */
+const ACCOUNT_ARROW_STROKE = 2.2;
+const FOLDER_ARROW_STROKE = 1.5;
+
+/** A subfolder steps in by 28 px a level (its icon under its parent's name), 12 px beyond the third. */
+export function indentOf(depth: number): number {
+  return Math.min(depth, 3) * 28 + Math.max(0, depth - 3) * 12;
+}
 
 /** The first two letters of an account's name. */
 export function initials(name: string): string {
@@ -319,8 +329,14 @@ function FavoriteFolders(props: {
         aria-controls={listId}
         onClick={() => setOpen(!open)}
       >
-        <IconChevronDown aria-hidden="true" className={cx(s.chevron, !open && s.chevronClosed)} />
         {t.folderActions.favorites}
+        <IconChevronDown
+          aria-hidden="true"
+          width={16}
+          height={16}
+          strokeWidth={FOLDER_ARROW_STROKE}
+          className={cx(s.chevron, s.chevronEnd, !open && s.chevronClosed)}
+        />
       </button>
       {keys.length === 0 ? <p className={s.favHint}>{t.folderActions.favoritesDrop}</p> : null}
       <div id={listId} hidden={!open}>
@@ -559,9 +575,8 @@ function AccountFolders(props: {
       onPress={onToggle}
       onKeyDown={onKey}
     >
-      <IconChevronDown aria-hidden="true" className={cx(s.chevron, !isOpen && s.chevronClosed)} />
-      {showColor ? <AccountDot color={accountColor(account)} /> : null}
       <span className={s.accountName}>{account.name}</span>
+      {showColor ? <AccountDot color={accountColor(account)} /> : null}
       {account.notifications_muted ? (
         <>
           <MutedMark />
@@ -578,6 +593,13 @@ function AccountFolders(props: {
           {badge}
         </Badge>
       ) : null}
+      <IconChevronDown
+        aria-hidden="true"
+        width={16}
+        height={16}
+        strokeWidth={ACCOUNT_ARROW_STROKE}
+        className={cx(s.chevron, !isOpen && s.chevronClosed)}
+      />
     </AriaButton>
   );
   return (
@@ -711,18 +733,6 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
             : undefined
         }
       >
-        {expandable ? (
-          <AriaButton
-            className={s.fold}
-            aria-expanded={!folded}
-            aria-label={`${folded ? t.unfold : t.fold} ${folderLabel(f)}`}
-            onPress={() => toggle(key(f.path))}
-          >
-            <IconChevronDown aria-hidden="true" className={cx(s.chevron, folded && s.chevronClosed)} />
-          </AriaButton>
-        ) : (
-          <span aria-hidden="true" className={s.foldSpace} />
-        )}
         {f.no_select ? (
           <AriaButton
             className={s.noselect}
@@ -757,6 +767,22 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
             reorder={reorder}
           />
         )}
+        {expandable ? (
+          <AriaButton
+            className={s.fold}
+            aria-expanded={!folded}
+            aria-label={`${folded ? t.unfold : t.fold} ${folderLabel(f)}`}
+            onPress={() => toggle(key(f.path))}
+          >
+            <IconChevronDown
+              aria-hidden="true"
+              width={16}
+              height={16}
+              strokeWidth={FOLDER_ARROW_STROKE}
+              className={cx(s.chevron, folded && s.chevronClosed)}
+            />
+          </AriaButton>
+        ) : null}
       </FolderDropZone>
     );
   });
@@ -773,15 +799,14 @@ function FolderRows(props: { accountId: string; folders: Folder[]; activeFolder:
             aria-expanded={showHidden}
             onPress={() => setShowHidden((v) => !v)}
           >
-            <span aria-hidden="true" className={s.fold}>
+            {t.folderActions.hiddenFolders(hiddenFolders.length)}
+            <span aria-hidden="true" className={s.hiddenGlyph}>
               {showHidden ? '▾' : '▸'}
             </span>
-            {t.folderActions.hiddenFolders(hiddenFolders.length)}
           </AriaButton>
           {showHidden &&
             hiddenFolders.map((f) => (
               <div key={f.id} className={s.folderRow}>
-                <span aria-hidden="true" className={s.foldSpace} />
                 <FolderNavItem
                   folder={f}
                   href={folderHref(accountId, f.path)}
@@ -832,7 +857,7 @@ function FolderDropZone(props: {
     | undefined;
   onLinger?: (() => void) | undefined;
   className?: string;
-  /** How deep the folder is in its account's tree: its row, arrow included, steps in by --space-10 a level. */
+  /** How deep the folder is in its account's tree: its row steps in by `indentOf(depth)`. */
   depth?: number;
   onKeyDown?: ((e: KeyboardEvent) => void) | undefined;
   children: ReactNode;
@@ -884,7 +909,11 @@ function FolderDropZone(props: {
         over === 'after' && s.placeAfter,
         isSource && s.dragSource,
       )}
-      style={props.depth ? { marginLeft: `calc(${props.depth} * var(--space-10))` } : undefined}
+      style={
+        props.depth
+          ? ({ paddingLeft: indentOf(props.depth), '--row-lead': `${indentOf(props.depth)}px` } as CSSProperties)
+          : undefined
+      }
       data-indent={props.depth || undefined}
       data-folder-drop={target ?? ''}
       data-drop-zone={over ?? undefined}

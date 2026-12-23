@@ -186,7 +186,13 @@ export function ChatNav() {
                 href={`/chat?c=${c.id}`}
                 icon={
                   <div className={n.face}>
-                    <Avatar name={c.name} userId={c.peer?.id} online={c.peer?.online ?? false} small bleed={0.1} />
+                    <Avatar
+                      name={c.name}
+                      userId={c.peer?.id}
+                      online={c.peer?.online ?? false}
+                      small
+                      bleed={0.1}
+                    />
                   </div>
                 }
                 isActive={search.c === c.id}

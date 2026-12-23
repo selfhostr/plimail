@@ -4,8 +4,8 @@ import { type CSSProperties, useState } from 'react';
 import { avatarStyle } from '../../avatarStyle.ts';
 import { statusOfMember, useMember } from './api.ts';
 import s from './Chat.module.css';
-import { Decoration, decorationRoot } from './decorations/Decoration.tsx';
 import d from './decorations/Decoration.module.css';
+import { Decoration, decorationRoot } from './decorations/Decoration.tsx';
 import { initials, type Status } from './model.ts';
 import { tc } from './strings.ts';
 

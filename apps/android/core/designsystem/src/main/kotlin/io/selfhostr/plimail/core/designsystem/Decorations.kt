@@ -55,10 +55,13 @@ fun rememberAvatarDecoration(sizeDp: Int, userId: String? = null, address: Strin
     val id = decorationFor(book, userId, address, sizeDp.toFloat(), trusted)
     val version = book.version
     val big = usesBigImage(sizeDp.toFloat())
-    val image by produceState<ImageBitmap?>(null, source, id, big, version) {
-        value = if (source == null || id == null || version == null) null else source.image(id, big, version)
+    // The image is kept with what it was read for: an avatar that changes person (a mail shown in place of another)
+    // never wears the frame of the one before while its own is read, and a late answer for the old one is not shown.
+    val read by produceState<Pair<Triple<String, Boolean, String>, ImageBitmap?>?>(null, source, id, big, version) {
+        value = if (source == null || id == null || version == null) null
+        else Triple(id, big, version).let { key -> key to source.image(id, big, version) }
     }
-    val loaded = image
+    val loaded = read?.takeIf { it.first == Triple(id, big, version) }?.second
     if (id == null || loaded == null) return null
     return AvatarDecoration(loaded, decorationDiameter(sizeDp.toFloat(), id).dp, statusDotInset(sizeDp.toFloat()).dp)
 }

@@ -108,6 +108,66 @@ class ReadViewModelTest {
         assertTrue(routes.requests.none { it.path!!.contains("thumbnail") })
     }
 
+    private suspend fun verdictOf(extra: String, body: String = bodyJson()): Boolean? {
+        routes["GET /api/mail/messages/$MESSAGE"] = json(200, messageJson(extra = extra))
+        routes["GET /api/mail/messages/$MESSAGE/body"] = json(200, body)
+        routes["PATCH /api/mail/messages/$MESSAGE/read"] = json(200, """{"ok":true,"is_read":true}""")
+        return vm().ready().message!!.senderVerified
+    }
+
+    @Test
+    fun `the sender's verdict is true only when the server says true`() = runTest {
+        assertEquals(true, verdictOf(""","sender_verified":true"""))
+        assertEquals(false, verdictOf(""","sender_verified":false"""))
+        assertNull(verdictOf(""","sender_verified":null"""))
+        // An older server sends no such member.
+        assertNull(verdictOf(""))
+    }
+
+    @Test
+    fun `the frame needs a true verdict, a folder outside junk, and a mail that is not the user's own`() = runTest {
+        suspend fun shown(extra: String, folder: String = "INBOX", from: String? = null): Boolean {
+            var json = messageJson(extra = extra).replace(""""folder":"INBOX"""", """"folder":"$folder"""")
+            if (from != null) json = json.replace("camille.rochat@exemple.ch", from)
+            routes["GET /api/mail/messages/$MESSAGE"] = json(200, json)
+            routes["GET /api/mail/messages/$MESSAGE/body"] = json(200, bodyJson())
+            routes["PATCH /api/mail/messages/$MESSAGE/read"] = json(200, """{"ok":true,"is_read":true}""")
+            return vm().ready().message!!.showsSenderDecoration
+        }
+        val yes = ""","sender_verified":true"""
+        assertTrue(shown(yes))
+        assertFalse(shown(yes, folder = "Junk"))
+        assertFalse(shown(""))
+        assertFalse(shown(""","sender_verified":null"""))
+        // Their own reply in a conversation (the account's address).
+        assertFalse(shown(yes, from = "Moi@exemple.ch"))
+    }
+
+    @Test
+    fun `the body says the verdict again and the message follows`() = runTest {
+        val body = bodyJson().replace(""""senderEmail":null""", """"senderEmail":null,"senderVerified":true""")
+        assertEquals(true, verdictOf(""","sender_verified":null""", body))
+    }
+
+    @Test
+    fun `a body that says nothing leaves the message's verdict as it was`() = runTest {
+        assertEquals(false, verdictOf(""","sender_verified":false""", bodyJson().replace(""""senderEmail":null""", """"senderEmail":null,"senderVerified":null""")))
+    }
+
+    @Test
+    fun `the other messages of a thread carry their own verdict`() = runTest {
+        basics()
+        // The opened one is the message's own answer, which wins over its line in the thread.
+        routes["GET /api/mail/messages/$MESSAGE"] = json(200, messageJson(extra = ""","sender_verified":false"""))
+        routes["GET /api/mail/thread"] = json(
+            200,
+            """{"messages":[${threadItemJson(EARLIER).dropLast(1)},"sender_verified":true},${threadItemJson(MESSAGE).dropLast(1)},"sender_verified":false}]}""",
+        )
+        routes["GET /api/mail/messages/$EARLIER/body"] = json(200, bodyJson(blocked = false, attachments = "[]"))
+        val s = vm(threadId = "<t1@exemple.ch>").ready()
+        assertEquals(listOf(true, false), s.thread.map { it.senderVerified })
+    }
+
     @Test
     fun `a read message is not marked again, and an image attachment gets a thumbnail`() = runTest {
         basics(read = true)

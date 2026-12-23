@@ -697,8 +697,9 @@ internal fun MailRow.toItem(
         toRecipients = recipients != null,
         faviconDomain = faviconDomain(if (recipients != null) recipients.firstOrNull()?.email else fromEmail),
         senderAddress = if (recipients != null) recipients.firstOrNull()?.email else fromEmail,
-        // The list has no authentication result (only the opened mail's body carries it): no frame beside a sender here.
-        senderTrusted = mayShowSenderDecoration(isJunkFolder(folder), auth = null),
+        // A frame beside the sender only when the server vouches for them, never for a recipient (the avatar of a
+        // mail of the user's own is the first recipient's) and never in junk.
+        senderTrusted = recipients == null && fromEmail?.trim()?.lowercase() !in own && mayShowSenderDecoration(isJunkFolder(folder), senderVerified),
         accountId = accountId,
     )
 }

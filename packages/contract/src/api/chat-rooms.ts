@@ -33,6 +33,8 @@ export const ChatRoomParticipant = z.object({
   joinedAt: z.string(),
   /** No open microphone. */
   muted: z.boolean(),
+  /** The person turned their sound off: they hear nothing (and their microphone is closed). Absent: no. Since v2.6. */
+  deafened: z.boolean().optional(),
   sharingScreen: z.boolean(),
   /** The camera is on. */
   camera: z.boolean(),
@@ -164,6 +166,22 @@ export const chatRoomRoutes = defineRoutes([
       502: CodedErrorBody,
     },
     spec: `${SPEC}#chatmuteroomparticipant`,
+  },
+  {
+    id: 'chat.roomPresence',
+    method: 'POST',
+    path: '/api/chat/rooms/:id/presence',
+    auth: 'session',
+    params: RoomParams,
+    body: z.object({ deafened: z.boolean() }),
+    responses: {
+      200: OkBody,
+      400: ErrorBody,
+      401: ErrorBody,
+      404: NotFound,
+      429: CodedErrorBody,
+    },
+    spec: `${SPEC}#chatroompresence`,
   },
   {
     id: 'chat.removeRoomParticipant',

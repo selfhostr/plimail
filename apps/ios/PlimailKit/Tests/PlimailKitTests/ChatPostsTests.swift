@@ -190,4 +190,32 @@ import Testing
         #expect(prompt(hook, user: "u2") == nil)
         #expect(prompt(hook, user: "u2", hooks: ["w1"]) == .post)
     }
+
+    @Test func theGreyLineAndAFallbackNameLoseTheirMarks() {
+        var row = post("p", 1)
+        row.preview = "**Déploiement** terminé, voir [le journal](https://e.ch) et `ok`"
+        #expect(row.previewLine == "A : Déploiement terminé, voir le journal et ok")
+        row.preview = "Rien de neuf. 2 * 3 * 4 snake_case"
+        #expect(row.previewLine == "A : Rien de neuf. 2 * 3 * 4 snake_case")
+        row.preview = nil
+        row.heading = nil
+        row.title = "# **Gras** titre"
+        #expect(row.name == "Gras titre")
+        row.title = nil
+        row.excerpt = "_Sauvegarde_ de [nuit](https://e.ch)"
+        #expect(row.name == "Sauvegarde de nuit")
+        // The server's own heading is shown as it is.
+        row.heading = "- tiret"
+        #expect(row.name == "- tiret")
+    }
+
+    @Test func theOpenPostFallsBackToAPlainTitle() throws {
+        let detail = try decode(
+            ChatPostDetail.self,
+            """
+            {"post":{"id":"p","seq":"1","conversationId":"c","authorId":"u","authorName":"A","text":"x","title":"**Écrit**",
+              "createdAt":"2026-12-17T09:30:00.000Z"},"replies":[]}
+            """)
+        #expect(detail.title == "Écrit")
+    }
 }

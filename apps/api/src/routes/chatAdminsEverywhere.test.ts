@@ -207,10 +207,20 @@ describe('the organisation admins', () => {
     await w.set(w.boss, 'admin');
     await w.ok(w.ann, 'POST', `/api/chat/conversations/${team.id}/messages`, { text: 'one more' });
     const shown = async (who: string) =>
-      ((await w.ok(who, 'GET', '/api/chat/conversations')).conversations as Row[]).find((c) => c.id === team.id);
-    expect(await shown(w.boss)).toMatchObject({ notifications: 'none', hidden: true, unread: 0, hasNew: true });
+      ((await w.ok(who, 'GET', '/api/chat/conversations')).conversations as Row[]).find(
+        (c) => c.id === team.id,
+      );
+    expect(await shown(w.boss)).toMatchObject({
+      notifications: 'none',
+      hidden: true,
+      unread: 0,
+      hasNew: true,
+    });
     expect(await shown(w.chief)).toMatchObject({ notifications: 'all', hidden: false, unread: 1 });
-    expect((await w.rooms(w.boss)).find((r) => r.id === room.id)).toMatchObject({ hidden: true, canJoin: true });
+    expect((await w.rooms(w.boss)).find((r) => r.id === room.id)).toMatchObject({
+      hidden: true,
+      canJoin: true,
+    });
     // Still in it: whoever hides a channel has not left it.
     expect(await w.inTeam(w.ann, team.id)).toContain(w.boss);
   });

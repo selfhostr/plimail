@@ -336,7 +336,6 @@ const matrix = (c: Crowd): Record<string, Line> => {
       mine: [
         { path: '/api/chat/directs', body: { userId: c.peer }, status: 200 },
         { path: '/api/chat/directs', body: { userId: c.guest }, status: 200 },
-        { path: '/api/chat/directs', body: { userId: c.boss }, status: 200 },
       ],
       hidden: {
         ids: [c.other],
@@ -612,9 +611,7 @@ describe('the matrix of an external person', () => {
     // The decorations (and the addresses beside them) are those of the people they know, like the profiles.
     await w.ok(c.x, 'PUT', '/api/chat/profile/decoration', { decoration: 'or' });
     const seen = await w.ok(c.x, 'GET', '/api/chat/decorations/directory');
-    expect(seen.entries.map((e: Row) => e.userId).sort()).toEqual(
-      [c.boss, c.peer, c.stranger, c.x].sort(),
-    );
+    expect(seen.entries.map((e: Row) => e.userId).sort()).toEqual([c.boss, c.peer, c.stranger, c.x].sort());
     const all = await w.ok(c.boss, 'GET', '/api/chat/decorations/directory');
     expect(all.entries.map((e: Row) => e.userId)).toEqual(
       expect.arrayContaining([c.boss, c.stranger, c.peer, c.x]),

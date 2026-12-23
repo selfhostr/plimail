@@ -328,6 +328,7 @@ private struct ChatRowView: View {
                         .lineLimit(1)
                     if conversation.peer?.isExternal == true { ExternalTag() }
                     if conversation.isMuted { MutedMark() }
+                    if store.chat.typing(conversation.id).isEmpty == false { TypingDots() }
                     Spacer(minLength: 0)
                     if let at = conversation.lastMessageAt {
                         Text(at.listLabel(timeFormat))
@@ -1199,6 +1200,8 @@ struct ChatThreadView: View {
 
     private var composer: some View {
         VStack(spacing: 0) {
+            // Who is typing: kept whether someone is or not, never moves the field. Not while a post is being written.
+            if mode != .posts { ChatTypingLine(conversationId: conversationId, parentId: postId) }
             if let editing {
                 HStack(spacing: 8) {
                     Image(systemName: "pencil").plimailFont(14).foregroundStyle(Color.ink2)
@@ -1274,7 +1277,15 @@ struct ChatThreadView: View {
                     .padding(.vertical, 10)
                     .background(Color.surface2, in: RoundedRectangle(cornerRadius: 22))
                     .accessibilityLabel(fieldPrompt)
-                    .onChange(of: draft) { store.activity.interact() }
+                    .onChange(of: draft) { old, new in
+                        store.activity.interact()
+                        if ChatTyping.isSignal(
+                            old: old, new: new, focused: focused, editing: editing != nil, newPost: mode == .posts,
+                            bots: chat.bots)
+                        {
+                            chat.sayTyping(conversationId: conversationId, parentId: postId)
+                        }
+                    }
                     .accessibilityIdentifier("chatField")
                 if showsMic {
                     Button { openRecorder() } label: {

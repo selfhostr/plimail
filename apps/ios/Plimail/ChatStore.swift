@@ -95,6 +95,12 @@ final class ChatStore {
     /// What the user does with the app, for the server (set by `MailStore`, which owns the socket).
     @ObservationIgnored var activity: LiveActivity?
 
+    /// Who is typing, from the server's `chat_typing` (ChatStore+Typing.swift).
+    var typists = ChatTypists()
+    @ObservationIgnored var typingThrottle = TypingThrottle()
+    @ObservationIgnored var typingExpiry: Task<Void, Never>?
+    @ObservationIgnored var typingClock: @MainActor () -> Date = { Date() }
+
     private let client: PlimailClient?
     private let isSample: Bool
 
@@ -910,6 +916,7 @@ final class ChatStore {
     func handle(_ event: ChatEvent) {
         switch event {
         case .message(let message):
+            messageEndsTyping(message)
             noteLiveArrival(message)
             received(message)
             postsLive(message)

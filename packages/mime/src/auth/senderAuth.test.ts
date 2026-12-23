@@ -69,18 +69,6 @@ describe('the headers the servers we know write', () => {
       reason: 'not_top',
     });
   });
-
-  // Names observed in production on 2026-12-23 (a diagnostic of the running instance, names only): the topmost Received
-  // of Infomaniak mail says "by mda-3-0422.mail.infomaniak.ch" and the first Authentication-Results is named
-  // "mx.infomaniak.com". The results inside the header are assumed. This older test is an assumed shape (invented).
-  it('Infomaniak: one header with its host, version number allowed (assumed shape)', () => {
-    const b = block(
-      'Authentication-Results: mail.infomaniak.com 1;',
-      ' dkim=pass header.d=sender.com; dmarc=pass header.from=sender.com',
-      'Received: from relay.sender.com by smtp-1.infomaniak.com with ESMTPS id 5',
-    );
-    expect(judge(b, 'anna@sender.com', 'smtp-1.infomaniak.com').verified).toBe(true);
-  });
 });
 
 describe('Infomaniak, as measured in production on 2026-12-23 (names and positions only)', () => {

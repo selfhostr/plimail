@@ -18,11 +18,14 @@ import {
   AI_SEARCH_MAX_SEARCHES,
   AI_SEARCH_MAX_SHOWN,
   AI_SEARCH_MODEL_SNIPPET,
+  type AiEventItem,
   type AiFoundMessage,
+  type AiRead,
 } from '@plimail/contract';
 import type { Database, Logger } from '@plimail/core';
 import { SearchTimeoutError, searchMessages } from '../mail/search.ts';
 import type { SemanticService } from '../semantic/service.ts';
+import type { CalendarSession } from './events.ts';
 import type { ToolCall, ToolDef } from './providers.ts';
 
 /** Longest query the model may run, as the search route takes it. */
@@ -114,9 +117,9 @@ export function assistantToolsTask(now: Date): string {
   ].join(' ');
 }
 
-/** The refs a text cites as `[m1]`, once each, in order of appearance. */
+/** The refs a text cites as `[m1]` or `[e1]`, once each, in order of appearance. */
 export function citedRefs(text: string): string[] {
-  return [...new Set([...text.matchAll(/\[(m\d{1,4})\]/g)].map((m) => m[1] as string))];
+  return [...new Set([...text.matchAll(/\[([me]\d{1,4})\]/g)].map((m) => m[1] as string))];
 }
 
 const cut = (v: unknown, max = AI_SEARCH_MAX_FIELD): string | null => {
@@ -157,6 +160,8 @@ export class SearchSession {
   /** `read_mail`: the text of one of the user's messages, by row id (undefined when not theirs). */
   private readonly read: ((id: string) => Promise<string | undefined>) | undefined;
   reads = 0;
+  /** The calendar tools, when the request asked for the calendar. */
+  private readonly calendar: CalendarSession | undefined;
 
   constructor(o: {
     db: Database;
@@ -166,6 +171,7 @@ export class SearchSession {
     /** Search by meaning: the model's searches use it like the user's own. */
     semantic?: SemanticService;
     read?: (id: string) => Promise<string | undefined>;
+    calendar?: CalendarSession;
   }) {
     this.db = o.db;
     this.log = o.log;
@@ -173,17 +179,24 @@ export class SearchSession {
     this.semantic = o.semantic;
     this.timeoutMs = o.timeoutMs;
     this.read = o.read;
+    this.calendar = o.calendar;
   }
 
-  /** Runs one call of the model and gives what goes back to it, as text. `onSearch` sees each query run. */
-  async call(c: ToolCall, onSearch: (query: string) => Promise<void> | void): Promise<string> {
+  /** Runs one call of the model and gives what goes back to it, as text. `onSearch` sees each query run, `onRead` each read. */
+  async call(
+    c: ToolCall,
+    onSearch: (query: string) => Promise<void> | void,
+    onRead: (read: AiRead) => Promise<void> | void = () => {},
+  ): Promise<string> {
     if (c.name === 'show_results') {
       const refs = Array.isArray(c.args.refs) ? c.args.refs.filter((r) => typeof r === 'string') : [];
       // Only refs this request gave out: anything else names nothing.
       this.chosen = [...new Set(refs as string[])].filter((r) => this.byRef.has(r));
       return JSON.stringify({ shown: this.chosen.length });
     }
-    if (c.name === 'read_mail' && this.read) return this.readMail(c);
+    if (c.name === 'read_mail' && this.read) return this.readMail(c, onRead);
+    const fromCalendar = await this.calendar?.call(c.name, c.args, onRead);
+    if (fromCalendar !== undefined) return fromCalendar;
     if (c.name !== 'search_mail') return JSON.stringify({ error: 'unknown tool' });
     const built = this.queryOf(c.args);
     if ('error' in built) return JSON.stringify(built);
@@ -280,7 +293,7 @@ export class SearchSession {
   }
 
   /** `read_mail`: only a ref this request gave out, read again through the user's accounts. */
-  private async readMail(c: ToolCall): Promise<string> {
+  private async readMail(c: ToolCall, onRead: (read: AiRead) => Promise<void> | void): Promise<string> {
     const ref = typeof c.args.ref === 'string' ? c.args.ref.trim() : '';
     const found = this.byRef.get(ref);
     if (!found) return JSON.stringify({ error: 'unknown ref: read only a ref search_mail gave' });
@@ -296,6 +309,8 @@ export class SearchSession {
       return JSON.stringify({ error: 'the message could not be read' });
     }
     if (text === undefined) return JSON.stringify({ error: 'the message could not be read' });
+    const { ref: _ref, ...message } = found;
+    await onRead({ message });
     return JSON.stringify({
       ref,
       date: found.date?.slice(0, 10) ?? null,
@@ -342,6 +357,14 @@ export class SearchSession {
     return citedRefs(text)
       .map((r) => this.byRef.get(r))
       .filter((m): m is AiFoundMessage => m !== undefined)
+      .slice(0, AI_SEARCH_MAX_SHOWN);
+  }
+
+  /** The same for the events it cites as `[eN]`. */
+  eventsCitedBy(text: string): AiEventItem[] {
+    return citedRefs(text)
+      .map((r) => this.calendar?.get(r))
+      .filter((e): e is AiEventItem => e !== undefined)
       .slice(0, AI_SEARCH_MAX_SHOWN);
   }
 }

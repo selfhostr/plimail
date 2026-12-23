@@ -514,7 +514,7 @@ function PostMessage(props: {
       previews={m.previews}
       conversationId={m.conversationId}
       messageId={m.id}
-      own={mayEditMessage(m, props.viewer)}
+      own={!m.webhook && !m.botId && m.authorId === props.viewer.userId}
     />
   );
   const files = !m.deletedAt && (

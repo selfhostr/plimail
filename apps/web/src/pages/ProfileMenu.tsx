@@ -14,6 +14,7 @@ import {
   MenuTrigger,
   Popover,
 } from 'react-aria-components';
+import { avatarStyle } from '../avatarStyle.ts';
 import { useSignOut } from '../screens/auth/queries.ts';
 import p from '../screens/mail/Popover.module.css';
 import { IconLogout } from './icons.tsx';
@@ -42,6 +43,7 @@ export function ProfileMenu({
   className,
   avatarClass,
   avatar,
+  color,
   panel,
   panelClass,
   open,
@@ -53,6 +55,8 @@ export function ProfileMenu({
   avatarClass?: string | undefined;
   /** In place of the initial (the chat photo with its status). Decorative: the name is said by the button. */
   avatar?: ReactNode;
+  /** The colour of the avatar when it is the initial (`avatarColor` of the user). */
+  color?: number | undefined;
   /** The whole popover, in place of the plain menu: a user in an organisation has their profile in it (chat/ProfileMenuPanel.tsx). */
   panel?: (close: () => void) => ReactNode;
   panelClass?: string | undefined;
@@ -78,7 +82,7 @@ export function ProfileMenu({
             {avatar}
           </span>
         ) : (
-          <span aria-hidden="true" className={avatarClass} title={name}>
+          <span aria-hidden="true" className={avatarClass} title={name} style={avatarStyle(color)}>
             {name.charAt(0).toUpperCase()}
           </span>
         )}

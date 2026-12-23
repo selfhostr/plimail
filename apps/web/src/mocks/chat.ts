@@ -451,6 +451,8 @@ const member = (p: Person): ChatMember => ({
   id: p.id,
   username: p.username,
   displayName: p.displayName,
+  // The server gives each user a palette index; the mock's follow the order of the people (the caller is first).
+  avatarColor: Math.max(0, db().people.indexOf(p)),
   role: db().roles.get(p.id) ?? 'member',
   online: shown(p).status !== 'offline',
   photoUrl: db().photos.has(p.id) ? `/api/chat/photos/${p.id}?v=${db().photos.get(p.id)}` : null,

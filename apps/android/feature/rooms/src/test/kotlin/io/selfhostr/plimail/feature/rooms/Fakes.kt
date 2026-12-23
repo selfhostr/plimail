@@ -22,6 +22,9 @@ internal class FakeRoomEngine : RoomEngine {
     var micOpens = true
     val calls = mutableListOf<String>()
     var micOn = false
+
+    /** The engine answers yes to an opening but nothing gets published (a late failure, a token that did not allow it). */
+    var publishNothing = false
     var isDeaf = false
     val volumes = mutableMapOf<String, Float>()
     var route: RouteKind? = null
@@ -95,7 +98,7 @@ internal class FakeRoomEngine : RoomEngine {
         micGate?.await()
         if (on && !micOpens) return false
         micOn = on
-        if (on) published = true
+        if (on && !publishNothing) published = true
         snapshotLocal()
         return true
     }
@@ -114,6 +117,9 @@ internal class FakeRoomEngine : RoomEngine {
     /** The camera films (the light is on). */
     var filming = false
     var cameraResult = CameraResult.On
+
+    /** Answers of the next starts, one each, before [cameraResult] applies again. */
+    val cameraResults = ArrayDeque<CameraResult>()
     var cameraGate: CompletableDeferred<Unit>? = null
     var front = true
     var flipOk = true
@@ -135,7 +141,8 @@ internal class FakeRoomEngine : RoomEngine {
                 snapshotLocal()
                 return@withLock CameraResult.Off
             }
-            if (cameraResult == CameraResult.On && !captureRefused) filming = true
+            val result = cameraResults.removeFirstOrNull() ?: cameraResult
+            if (result == CameraResult.On && !captureRefused) filming = true
             try {
                 cameraGate?.await()
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -145,7 +152,7 @@ internal class FakeRoomEngine : RoomEngine {
                 throw e
             }
             snapshotLocal()
-            cameraResult
+            result
         }
     }
 

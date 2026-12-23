@@ -253,6 +253,9 @@ internal class CallManager(
         micBeforeFocus = false
         reopenOnPublish = false
         cameraBeforeBackground = false
+        cameraReopenedRecently = false
+        micVerify?.cancel()
+        micVerify = null
         remoteDeafened = emptySet()
         presenceSeq++
         presenceJob?.cancel()
@@ -278,6 +281,8 @@ internal class CallManager(
             is EngineEvent.State -> {
                 val back = e.connected && !engineUp
                 if (!e.connected && engineUp) {
+                    // The reconnect has its own way to republish the microphone (afterReconnect).
+                    micVerify?.cancel()
                     val me = _state.value.me
                     republishExpected = me != null && me.hasMic && !me.muted
                 }
@@ -305,25 +310,74 @@ internal class CallManager(
         }
     }
 
+    /** A camera reopened after a loss is lost again before this is over: that is Android cutting it, not a blip (no new round). */
+    private var cameraReopenedRecently = false
+    private var reopening = false
+
     /**
      * Android refused or lost the camera: closed for good at once. Leaving the app makes Android cut the camera some
      * 700 ms before the app hears it left the front, so the verdict waits a moment: if the app left meanwhile it was
-     * that (the camera comes back with the front, no notice); otherwise it is shown off, with the notice.
+     * that (the camera comes back with the front, no notice). A very short absence never reaches the front's end (the
+     * lifecycle waits 700 ms before saying the app left): with the app in front when the wait ends the camera is opened
+     * again, a few tries over about 3 s (the screen may still be coming back, another app may hold the camera), and only
+     * a failure of those says so. The button stays on and busy meanwhile; an off, a leave or leaving the front cancels the
+     * tries at once. One round per loss, and none when the camera is lost again within [CAMERA_REOPEN_QUIET_MS].
      */
     private fun onCameraError() {
-        if (!_state.value.camera) return
+        // While the tries run, each one answers for itself (a failure is its result): no new round from their errors.
+        if (!_state.value.camera || reopening) return
         cameraGen++
         cameraJob?.cancel()
         cameraRepublish = false
         _state.update { it.copy(cameraBusy = true) }
         stopCameraOnEngine()
         val gen = cameraGen
+        val eng = engine ?: return
+        val retry = !cameraReopenedRecently
         cameraJob = scope.launch {
             delay(CAMERA_ERROR_GRACE_MS)
             if (gen != cameraGen) return@launch
-            cameraJob = null
             // Had the app left the front meanwhile, onAppFront took over (it cancels this wait and remembers the camera).
-            _state.update { it.copy(camera = false, cameraBusy = false, notice = CallNotice.CameraFailed) }
+            var last = CameraResult.Failed
+            if (retry && appIsFront && _state.value.active && eng === engine) {
+              reopening = true
+              try {
+                for (i in 0 until CAMERA_REOPEN_TRIES) {
+                    last = try {
+                        eng.setCamera(true)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        CameraResult.Failed
+                    }
+                    if (gen != cameraGen || eng !== engine) {
+                        // Turned off, left or removed meanwhile: whoever did that owns the state; what opened is closed.
+                        if (last == CameraResult.On && (eng !== engine || !_state.value.camera)) withContext(NonCancellable) { runCatching { eng.setCamera(false) } }
+                        return@launch
+                    }
+                    if (last == CameraResult.On) {
+                        cameraJob = null
+                        finishCameraStart(eng, last)
+                        cameraReopenedRecently = true
+                        scope.launch {
+                            delay(CAMERA_REOPEN_QUIET_MS)
+                            cameraReopenedRecently = false
+                        }
+                        return@launch
+                    }
+                    if (last != CameraResult.Failed) break
+                    delay(CAMERA_REOPEN_GAP_MS)
+                    if (gen != cameraGen || !appIsFront) return@launch
+                }
+                // Whatever half-opened by the last try is closed before saying so.
+                withContext(NonCancellable) { runCatching { eng.setCamera(false) } }
+                if (gen != cameraGen) return@launch
+              } finally {
+                reopening = false
+              }
+            }
+            cameraJob = null
+            finishCameraStart(eng, if (last == CameraResult.On) CameraResult.Failed else last)
         }
     }
 
@@ -337,9 +391,55 @@ internal class CallManager(
         scope.launch {
             try {
                 // A late failure of the room left must not mute the room joined since.
-                if (!eng.setMic(open) && open && eng === engine) _state.update { it.copy(micMuted = true) }
+                val done = eng.setMic(open)
+                if (!done && open && eng === engine) _state.update { it.copy(micMuted = true) }
+                if (open && done && eng === engine) verifyMicPublished(eng) else if (!open) micVerify?.cancel()
             } finally {
                 micBusy--
+            }
+        }
+    }
+
+    private var micVerify: Job? = null
+
+    /**
+     * A microphone the engine says it opened must show up as a publication: the state says "on" only as long as it is
+     * true. The engine can answer yes while nothing is published (a publication that failed late, a token that did not
+     * allow it, an engine rebuilt under it); the server then hears nothing for as long as the call lasts. A few seconds
+     * after an opening the reading is checked: no publication, it is opened again (twice), and then the button says
+     * muted, with the notice, rather than on.
+     */
+    private fun verifyMicPublished(eng: RoomEngine) {
+        micVerify?.cancel()
+        micVerify = scope.launch {
+            for (i in 0 until MIC_VERIFY_CHECKS) {
+                delay(MIC_VERIFY_MS)
+                val s = _state.value
+                // Down, joining, changing, or no longer wanted: the paths of those own the microphone.
+                if (eng !== engine || !s.active || !engineUp || reopenOnPublish || s.phase == CallPhase.Joining || micBusy > 0 || !wantsOpen(s)) return@launch
+                if (s.me?.hasMic == true) return@launch
+                if (i < MIC_VERIFY_CHECKS - 1) {
+                    micBusy++
+                    try {
+                        eng.setMic(true)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                    } finally {
+                        micBusy--
+                    }
+                } else {
+                    _state.update { it.copy(micMuted = true, notice = CallNotice.MicFailed) }
+                    micBusy++
+                    try {
+                        eng.setMic(false)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                    } finally {
+                        micBusy--
+                    }
+                }
             }
         }
     }
@@ -648,16 +748,21 @@ internal class CallManager(
                 if (result == CameraResult.On && (eng !== engine || !wanted)) withContext(NonCancellable) { runCatching { eng.setCamera(false) } }
                 return@launch
             }
-            cameraRepublish = false
-            _state.update {
-                when (result) {
-                    CameraResult.On -> it.copy(camera = true, cameraBusy = false, cameraFront = true, cameraFlippable = eng.canFlipCamera(), notice = if (it.notice == CallNotice.CameraFailed) null else it.notice)
-                    CameraResult.Off -> it.copy(camera = false, cameraBusy = false)
-                    CameraResult.Denied -> it.copy(camera = false, cameraBusy = false, notice = CallNotice.CameraDenied)
-                    CameraResult.NoCamera -> it.copy(camera = false, cameraBusy = false, notice = CallNotice.NoCamera)
-                    CameraResult.Unsupported -> it.copy(camera = false, cameraBusy = false, notice = CallNotice.CameraUnsupported)
-                    CameraResult.Failed -> it.copy(camera = false, cameraBusy = false, notice = CallNotice.CameraFailed)
-                }
+            finishCameraStart(eng, result)
+        }
+    }
+
+    /** What a finished start (or reopening) shows: on, or off with the reason. */
+    private fun finishCameraStart(eng: RoomEngine, result: CameraResult) {
+        cameraRepublish = false
+        _state.update {
+            when (result) {
+                CameraResult.On -> it.copy(camera = true, cameraBusy = false, cameraFront = true, cameraFlippable = eng.canFlipCamera(), notice = if (it.notice == CallNotice.CameraFailed) null else it.notice)
+                CameraResult.Off -> it.copy(camera = false, cameraBusy = false)
+                CameraResult.Denied -> it.copy(camera = false, cameraBusy = false, notice = CallNotice.CameraDenied)
+                CameraResult.NoCamera -> it.copy(camera = false, cameraBusy = false, notice = CallNotice.NoCamera)
+                CameraResult.Unsupported -> it.copy(camera = false, cameraBusy = false, notice = CallNotice.CameraUnsupported)
+                CameraResult.Failed -> it.copy(camera = false, cameraBusy = false, notice = CallNotice.CameraFailed)
             }
         }
     }
@@ -843,6 +948,15 @@ internal const val REPUBLISH_WAIT_MS = 25_000L
 /** How many times a 404 of chat.roomPresence is asked again, and how long apart (milliseconds). */
 internal const val PRESENCE_TRIES = 4
 internal const val PRESENCE_RETRY_MS = 1_000L
+
+/** After a camera loss with the app in front: the tries to open it again, their gap, and the quiet time after a reopening. */
+internal const val CAMERA_REOPEN_TRIES = 3
+internal const val CAMERA_REOPEN_GAP_MS = 1_000L
+internal const val CAMERA_REOPEN_QUIET_MS = 5_000L
+
+/** An opened microphone is looked for in the published tracks this many times, this far apart (milliseconds). */
+internal const val MIC_VERIFY_CHECKS = 3
+internal const val MIC_VERIFY_MS = 3_000L
 
 /** How long a camera error waits for the news that the app left the front (Android cuts the camera first). */
 internal const val CAMERA_ERROR_GRACE_MS = 1_000L

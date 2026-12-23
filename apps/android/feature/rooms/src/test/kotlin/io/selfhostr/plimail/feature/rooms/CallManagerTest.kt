@@ -942,6 +942,198 @@ class CallManagerTest {
         assertTrue(r.engine.sending)
     }
 
+    // ---- a camera lost with the app still in front (a very short absence), and a microphone nothing carries
+
+    private fun TestScope.camLost(r: Rig) {
+        r.engine.emit(EngineEvent.CameraError)
+        runCurrent()
+    }
+
+    private fun Rig.cameraOpens() = engine.calls.count { it == "camera:true" }
+
+    @Test
+    fun `a camera cut by a short absence is opened again with no notice and the button stays on`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        cameraOn(r)
+        camLost(r)
+        assertFalse(r.engine.filming)
+        assertTrue(r.manager.state.value.camera)
+        assertTrue(r.manager.state.value.cameraBusy)
+        advanceTimeBy(CAMERA_ERROR_GRACE_MS + 1)
+        runCurrent()
+        assertTrue(r.manager.state.value.camera)
+        assertFalse(r.manager.state.value.cameraBusy)
+        assertTrue(r.engine.filming)
+        assertNull(r.manager.state.value.notice)
+    }
+
+    @Test
+    fun `the tries go on while the screen comes back, and only a failure of all says so`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        cameraOn(r)
+        r.engine.cameraResults += listOf(CameraResult.Failed, CameraResult.On)
+        camLost(r)
+        advanceTimeBy(CAMERA_ERROR_GRACE_MS + CAMERA_REOPEN_GAP_MS + 10)
+        runCurrent()
+        assertTrue(r.manager.state.value.camera)
+        assertTrue(r.engine.filming)
+        assertNull(r.manager.state.value.notice)
+        // And when every try fails: off, with the notice, nothing filming, bounded tries.
+        val r2 = joined()
+        cameraOn(r2)
+        r2.engine.cameraResult = CameraResult.Failed
+        camLost(r2)
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertFalse(r2.manager.state.value.camera)
+        assertFalse(r2.manager.state.value.cameraBusy)
+        assertEquals(CallNotice.CameraFailed, r2.manager.state.value.notice)
+        assertFalse(r2.engine.filming)
+        assertEquals(1 + CAMERA_REOPEN_TRIES, r2.cameraOpens())
+    }
+
+    @Test
+    fun `an off while the tries run ends off with no notice and nothing filming`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        cameraOn(r)
+        camLost(r)
+        val gate = CompletableDeferred<Unit>()
+        r.engine.cameraGate = gate
+        advanceTimeBy(CAMERA_ERROR_GRACE_MS + 1)
+        runCurrent()
+        assertTrue(r.manager.state.value.cameraBusy)
+        assertNull(r.manager.toggleCamera(true))
+        runCurrent()
+        r.engine.cameraGate = null
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertFalse(r.manager.state.value.camera)
+        assertFalse(r.manager.state.value.cameraBusy)
+        assertNull(r.manager.state.value.notice)
+        assertFalse(r.engine.filming)
+        assertEquals(2, r.cameraOpens())
+    }
+
+    @Test
+    fun `leaving the front while the tries run cancels them, and the camera comes back with the front`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        cameraOn(r)
+        r.engine.cameraResult = CameraResult.Failed
+        camLost(r)
+        advanceTimeBy(CAMERA_ERROR_GRACE_MS + 1)
+        runCurrent()
+        r.front.value = false
+        runCurrent()
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertFalse(r.manager.state.value.camera)
+        assertNull(r.manager.state.value.notice)
+        assertFalse(r.engine.filming)
+        assertEquals(2, r.cameraOpens())
+        r.engine.cameraResult = CameraResult.On
+        r.front.value = true
+        runCurrent()
+        assertTrue(r.manager.state.value.camera)
+        assertTrue(r.engine.filming)
+    }
+
+    @Test
+    fun `leaving the call while the tries run leaves nothing open`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        cameraOn(r)
+        r.engine.cameraResult = CameraResult.Failed
+        camLost(r)
+        advanceTimeBy(CAMERA_ERROR_GRACE_MS + 1)
+        runCurrent()
+        r.manager.leave()
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertFalse(r.engine.filming)
+        assertEquals(2, r.cameraOpens())
+    }
+
+    @Test
+    fun `a camera lost again soon after the reopening is not reopened again, a later loss is`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        cameraOn(r)
+        camLost(r)
+        advanceTimeBy(CAMERA_ERROR_GRACE_MS + 1)
+        runCurrent()
+        assertTrue(r.engine.filming)
+        assertEquals(2, r.cameraOpens())
+        // Android cuts it again at once: no new round, the camera is shown off with the notice.
+        camLost(r)
+        advanceTimeBy(CAMERA_ERROR_GRACE_MS + 1)
+        runCurrent()
+        assertEquals(2, r.cameraOpens())
+        assertFalse(r.manager.state.value.camera)
+        assertEquals(CallNotice.CameraFailed, r.manager.state.value.notice)
+        assertFalse(r.engine.filming)
+        // Started again by the user, later: a loss gets its round again.
+        advanceTimeBy(CAMERA_REOPEN_QUIET_MS + 1)
+        r.manager.dismissNotice()
+        cameraOn(r)
+        camLost(r)
+        advanceTimeBy(CAMERA_ERROR_GRACE_MS + 1)
+        runCurrent()
+        assertTrue(r.manager.state.value.camera)
+        assertTrue(r.engine.filming)
+    }
+
+    @Test
+    fun `a microphone the engine says is open but publishes nothing is opened again, then shown muted with the notice`() = runTest(StandardTestDispatcher()) {
+        val r = rig()
+        r.manager.join("r1", "Atelier", true)
+        runCurrent()
+        // The publication goes away without anyone saying so, and the engine no longer manages to publish.
+        r.engine.publishNothing = true
+        r.engine.published = false
+        r.engine.snapshotLocal(muted = false, hasMic = false)
+        runCurrent()
+        assertFalse(r.manager.state.value.micMuted)
+        advanceTimeBy(MIC_VERIFY_MS * MIC_VERIFY_CHECKS + 100)
+        runCurrent()
+        assertTrue(r.manager.state.value.micMuted)
+        assertEquals(CallNotice.MicFailed, r.manager.state.value.notice)
+        assertFalse(r.engine.sending)
+        assertEquals(listOf("mic:true", "mic:true", "mic:true", "mic:false"), r.engine.calls.filter { it.startsWith("mic:") })
+    }
+
+    @Test
+    fun `a microphone that gets published at the second try stays open, with no notice`() = runTest(StandardTestDispatcher()) {
+        val r = rig()
+        r.manager.join("r1", "Atelier", true)
+        runCurrent()
+        r.engine.publishNothing = true
+        r.engine.published = false
+        r.engine.snapshotLocal(muted = false, hasMic = false)
+        runCurrent()
+        advanceTimeBy(MIC_VERIFY_MS - 100)
+        r.engine.publishNothing = false
+        advanceTimeBy(200)
+        runCurrent()
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertFalse(r.manager.state.value.micMuted)
+        assertNull(r.manager.state.value.notice)
+        assertTrue(r.engine.sending)
+    }
+
+    @Test
+    fun `a microphone that is published, or one the user closed, is left alone`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(1, r.engine.calls.count { it == "mic:true" })
+        assertFalse(r.manager.state.value.micMuted)
+        r.manager.toggleMic()
+        runCurrent()
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertTrue(r.manager.state.value.micMuted)
+        assertNull(r.manager.state.value.notice)
+    }
+
     // ---- crossed-out headphones (chat.roomPresence)
 
     @Test
@@ -1247,17 +1439,20 @@ class CallManagerTest {
         val r = joined()
         cameraOn(r)
         assertTrue(r.manager.state.value.camera)
+        // The camera cannot be opened again: after the tries it is shown off, with the notice.
+        r.engine.cameraResult = CameraResult.Failed
         r.engine.emit(EngineEvent.CameraError)
         runCurrent()
         // Closed at once; the verdict waits a moment for the news that the app left the front.
         assertFalse(r.engine.filming)
-        advanceTimeBy(CAMERA_ERROR_GRACE_MS + 1)
+        advanceTimeBy(CAMERA_ERROR_GRACE_MS + CAMERA_REOPEN_GAP_MS * CAMERA_REOPEN_TRIES + 100)
         runCurrent()
         assertFalse(r.manager.state.value.camera)
         assertFalse(r.manager.state.value.cameraBusy)
         assertEquals(CallNotice.CameraFailed, r.manager.state.value.notice)
         assertFalse(r.engine.filming)
         // The next start works again.
+        r.engine.cameraResult = CameraResult.On
         r.manager.dismissNotice()
         cameraOn(r)
         assertTrue(r.manager.state.value.camera)

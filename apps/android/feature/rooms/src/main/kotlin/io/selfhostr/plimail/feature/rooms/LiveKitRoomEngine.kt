@@ -28,6 +28,7 @@ import io.livekit.android.room.track.CameraPosition
 import io.livekit.android.room.track.LocalAudioTrackOptions
 import io.livekit.android.room.track.RemoteAudioTrack
 import io.livekit.android.room.track.Track
+import io.livekit.android.room.track.RemoteTrackPublication
 import io.livekit.android.room.track.VideoTrack
 import io.livekit.android.room.track.screencapture.ScreenCaptureParams
 import kotlinx.coroutines.CancellationException
@@ -37,6 +38,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -88,8 +90,51 @@ internal class LiveKitRoomEngine(
             throw e
         }
         publish()
+        videoWatch = scope.launch {
+            while (isActive) {
+                delay(WATCH_PERIOD_MS)
+                runCatching { watchVideos() }
+            }
+        }
         // The microphone is not opened here: the manager does it once connected, with what the user asked meanwhile.
         if (!micAllowed) bus.tryEmit(EngineEvent.Notice(CallNotice.MicDenied))
+    }
+
+    private val watchdog = VideoWatchdog { SystemClock.elapsedRealtime() }
+    private var videoWatch: Job? = null
+
+    /**
+     * Once a second, for each remote picture on screen: is it frozen by the media stack (see [VideoWatchdog])? Audio is
+     * never touched, only the publication of that picture is unsubscribed and subscribed again.
+     */
+    private fun watchVideos() {
+        val keys = mutableSetOf<String>()
+        for (b in bindings.toList()) {
+            val pub = b.remotePublication() ?: continue
+            val key = "${b.identity}/${b.source}"
+            keys += key
+            val track = pub.track as? VideoTrack
+            val watched = track != null && pub.subscribed && !pub.muted && b.attached() && b.renderer.isShown
+            if (!watched) {
+                watchdog.check(key, VideoWatchdog.Sample(false, 0, 0))
+                continue
+            }
+            track!!.getRTCStats { report ->
+                val packets = report.statsMap.values
+                    .filter { it.type == "inbound-rtp" && it.members["kind"] == "video" }
+                    .sumOf { (it.members["packetsReceived"] as? Number)?.toLong() ?: 0L }
+                val action = watchdog.check(key, VideoWatchdog.Sample(true, b.renderer.frames, packets))
+                if (action is VideoWatchdog.Action.Resubscribe) scope.launch { resubscribe(pub, key, action.attempt) }
+            }
+        }
+        watchdog.retain(keys)
+    }
+
+    private suspend fun resubscribe(pub: RemoteTrackPublication, key: String, attempt: Int) {
+        android.util.Log.w("RoomEngine", "video frozen, subscribing again: $key, try $attempt")
+        runCatching { pub.setSubscribed(false) }
+        delay(RESUBSCRIBE_GAP_MS)
+        runCatching { pub.setSubscribed(true) }
     }
 
     private fun watchAudio(r: Room) {
@@ -348,7 +393,7 @@ internal class LiveKitRoomEngine(
     }
 
     override fun createCameraView(context: Context, identity: String, fill: Boolean): ShareView {
-        val renderer = TextureViewRenderer(context)
+        val renderer = CountingRenderer(context)
         room?.initVideoRenderer(renderer)
         renderer.setScalingType(if (fill) ScalingType.SCALE_ASPECT_FILL else ScalingType.SCALE_ASPECT_FIT)
         val binding = Binding(identity, renderer, Track.Source.CAMERA)
@@ -369,6 +414,7 @@ internal class LiveKitRoomEngine(
 
     private fun release() {
         watch?.cancel()
+        videoWatch?.cancel()
         cameraClosed = true
         closeCamera()
         val r = room
@@ -499,7 +545,7 @@ internal class LiveKitRoomEngine(
     }
 
     override fun createShareView(context: Context, shareId: String): ShareView {
-        val renderer = TextureViewRenderer(context)
+        val renderer = CountingRenderer(context)
         val r = room
         r?.initVideoRenderer(renderer)
         val binding = Binding(shareId, renderer)
@@ -531,9 +577,9 @@ internal class LiveKitRoomEngine(
 
     /** One view showing one person's share: bound to the track while there is one. */
     private inner class Binding(
-        private val identity: String,
-        private val renderer: TextureViewRenderer,
-        private val source: Track.Source = Track.Source.SCREEN_SHARE,
+        val identity: String,
+        val renderer: CountingRenderer,
+        val source: Track.Source = Track.Source.SCREEN_SHARE,
     ) {
         private var track: VideoTrack? = null
 
@@ -551,6 +597,13 @@ internal class LiveKitRoomEngine(
         }
 
         fun attached() = renderer.isAttachedToWindow
+
+        /** The publication of another person this view shows (null for the local person, who is not subscribed to). */
+        fun remotePublication(): RemoteTrackPublication? {
+            val r = room ?: return null
+            val p = r.remoteParticipants.values.firstOrNull { it.identity?.value == identity } ?: return null
+            return p.getTrackPublication(source) as? RemoteTrackPublication
+        }
 
         fun bind() {
             val r = room ?: return
@@ -580,6 +633,10 @@ internal class LiveKitRoomEngine(
 
         /** How long a switch of camera may take before it counts as failed (the old camera goes on filming). */
         const val FLIP_WAIT_MS = 3_000L
+
+        /** How often the pictures are looked at, and how long a subscription stays off before it is asked for again. */
+        const val WATCH_PERIOD_MS = 1_000L
+        const val RESUBSCRIBE_GAP_MS = 700L
     }
 }
 
@@ -616,3 +673,15 @@ internal const val RENDERER_ATTACH_GRACE_MS = 5_000L
  */
 internal fun renderersToDrop(live: List<RendererInfo>): List<Int> =
     live.filter { !it.attached && it.looseMs > RENDERER_ATTACH_GRACE_MS }.map { it.id }
+
+/** The view of a remote picture, counting the frames it is given (what the watchdog reads; static screens give few). */
+internal class CountingRenderer(context: Context) : TextureViewRenderer(context) {
+    @Volatile
+    var frames = 0L
+        private set
+
+    override fun onFrame(frame: livekit.org.webrtc.VideoFrame) {
+        frames++
+        super.onFrame(frame)
+    }
+}

@@ -9,6 +9,7 @@ import {
   RoomEvent,
   type ScreenShareCaptureOptions,
   Track,
+  VideoPresets,
 } from 'livekit-client';
 import type { Denoiser } from './denoise.ts';
 import type { CallNotice, ConnectOptions, EngineEvent, RoomEngine, RoomPerson, RoomShare } from './types.ts';
@@ -17,16 +18,19 @@ import type { CallNotice, ConnectOptions, EngineEvent, RoomEngine, RoomPerson, R
 const QUIET_MS = 3000;
 const SHARE = { width: 1920, height: 1080, frameRate: 15 } as const;
 
-export function noticeOf(err: unknown, share: boolean): CallNotice {
+const NOTICES = {
+  mic: { denied: 'micDenied', none: 'noMic', failed: 'micFailed' },
+  cam: { denied: 'camDenied', none: 'noCam', failed: 'camFailed' },
+  share: { denied: 'shareDenied', none: 'shareFailed', failed: 'shareFailed' },
+} as const;
+
+export function noticeOf(err: unknown, what: keyof typeof NOTICES): CallNotice {
   const name = err instanceof Error ? err.name : '';
   if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError')
-    return share ? 'shareDenied' : 'micDenied';
-  if (
-    !share &&
-    (name === 'NotFoundError' || name === 'OverconstrainedError' || name === 'DevicesNotFoundError')
-  )
-    return 'noMic';
-  return share ? 'shareFailed' : 'micFailed';
+    return NOTICES[what].denied;
+  if (name === 'NotFoundError' || name === 'OverconstrainedError' || name === 'DevicesNotFoundError')
+    return NOTICES[what].none;
+  return NOTICES[what].failed;
 }
 
 export function closedReason(
@@ -65,6 +69,10 @@ export function createLivekitEngine(): RoomEngine {
   /** A full reconnection unpublishes and republishes the tracks, and mutes events come with it: not a manager. */
   let reconnecting = false;
   let quietUntil = 0;
+  /** The camera, as the microphone: the wish, and one change at a time. */
+  let wantCam = false;
+  let camId: string | null = null;
+  let camChain: Promise<void> = Promise.resolve();
   let wantDenoise = true;
   /** One for the call, made with the first microphone that needs it. */
   let denoiser: Promise<Denoiser> | null = null;
@@ -82,6 +90,7 @@ export function createLivekitEngine(): RoomEngine {
     dynacast: true,
     webAudioMix: needsWebAudioMix(),
     audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    videoCaptureDefaults: { resolution: VideoPresets.h720.resolution },
     publishDefaults: { screenShareEncoding: { maxBitrate: 2_500_000, maxFramerate: SHARE.frameRate } },
   });
 
@@ -91,6 +100,11 @@ export function createLivekitEngine(): RoomEngine {
   };
 
   const everyone = (): Participant[] => [room.localParticipant, ...room.remoteParticipants.values()];
+  /** The camera of a person when there is a picture to show. */
+  const cameraOf = (p: Participant) => {
+    const pub = p.getTrackPublication(Track.Source.Camera);
+    return pub?.track && !pub.isMuted ? pub : undefined;
+  };
   const personOf = (p: Participant): RoomPerson => ({
     identity: p.identity,
     name: p.name || p.identity,
@@ -98,6 +112,7 @@ export function createLivekitEngine(): RoomEngine {
     muted: !p.isMicrophoneEnabled,
     speaking: p.isSpeaking,
     sharing: p.isScreenShareEnabled,
+    camera: cameraOf(p)?.trackSid ?? null,
   });
   const sharesOf = (p: Participant): RoomShare[] => {
     const pub = p.getTrackPublication(Track.Source.ScreenShare);
@@ -138,6 +153,7 @@ export function createLivekitEngine(): RoomEngine {
     .on(RoomEvent.ParticipantDisconnected, push)
     .on(RoomEvent.ActiveSpeakersChanged, push)
     .on(RoomEvent.TrackMuted, (pub, p) => {
+      if (p === room.localParticipant && pub.source === Track.Source.Camera) camStopped();
       if (p === room.localParticipant && pub.source === Track.Source.Microphone) {
         if (ownMicChange) return push();
         if (reconnecting || Date.now() < quietUntil) {
@@ -159,7 +175,10 @@ export function createLivekitEngine(): RoomEngine {
       if (pub.source === Track.Source.Microphone) void denoise();
       push();
     })
-    .on(RoomEvent.LocalTrackUnpublished, push)
+    .on(RoomEvent.LocalTrackUnpublished, (pub) => {
+      if (pub?.source === Track.Source.Camera) camStopped();
+      push();
+    })
     .on(RoomEvent.AudioPlaybackStatusChanged, push)
     .on(RoomEvent.TrackSubscribed, (track, pub, p) => {
       if (track.kind === Track.Kind.Audio) {
@@ -186,6 +205,7 @@ export function createLivekitEngine(): RoomEngine {
       applyAll();
       // The tracks were published again: the microphone is brought back to what was wanted, open or closed.
       void mic(wantMic);
+      void cam(wantCam);
       emit({ type: 'state', state: 'connected' });
     })
     .on(RoomEvent.Disconnected, (reason) => {
@@ -205,7 +225,7 @@ export function createLivekitEngine(): RoomEngine {
         );
       } catch (err) {
         wantMic = false;
-        emit({ type: 'notice', notice: noticeOf(err, false) });
+        emit({ type: 'notice', notice: noticeOf(err, 'mic') });
         return;
       } finally {
         ownMicChange = false;
@@ -267,6 +287,31 @@ export function createLivekitEngine(): RoomEngine {
     return micChain;
   };
 
+  /** The camera went off without being asked (unplugged, taken by the system): it does not come back by itself. */
+  const camStopped = () => {
+    if (!reconnecting && Date.now() >= quietUntil) wantCam = false;
+  };
+  const reconcileCam = async () => {
+    for (let i = 0; i < 4 && !leaving; i++) {
+      const want = wantCam;
+      if (want === room.localParticipant.isCameraEnabled) return;
+      try {
+        await room.localParticipant.setCameraEnabled(want, want && camId ? { deviceId: camId } : undefined);
+      } catch (err) {
+        wantCam = false;
+        if (!leaving) emit({ type: 'notice', notice: noticeOf(err, 'cam') });
+        return;
+      }
+      // Left while the browser's prompt was open: the camera it opened is closed.
+      if (leaving) return stopLocalTracks();
+    }
+  };
+  const cam = (on: boolean) => {
+    wantCam = on;
+    camChain = camChain.then(reconcileCam).then(push);
+    return camChain;
+  };
+
   const publishShare = async () => {
     const ownAudio =
       'restrictOwnAudio' in ((navigator.mediaDevices?.getSupportedConstraints?.() ?? {}) as object);
@@ -307,6 +352,7 @@ export function createLivekitEngine(): RoomEngine {
   return {
     async connect(url: string, token: string, o: ConnectOptions) {
       micId = o.micId;
+      camId = o.camId;
       wantDenoise = o.denoise;
       // Fetched while the room connects, to be there when the microphone opens; a failure is told then.
       if (wantDenoise) loadDenoiser().catch(() => {});
@@ -321,6 +367,7 @@ export function createLivekitEngine(): RoomEngine {
     disconnect() {
       leaving = true;
       wantMic = false;
+      wantCam = false;
       void room.disconnect().then(stopLocalTracks, stopLocalTracks);
       closeDenoiser();
       for (const el of elements.values()) el.remove();
@@ -328,6 +375,30 @@ export function createLivekitEngine(): RoomEngine {
       audio.remove();
     },
     setMic: mic,
+    setCamera: cam,
+    async setCameraDevice(id) {
+      const before = camId;
+      camId = id;
+      // A camera that is off opens the chosen one next time.
+      if (!room.localParticipant.isCameraEnabled) return;
+      try {
+        await room.switchActiveDevice('videoinput', id ?? 'default', id !== null);
+      } catch (err) {
+        camId = before;
+        emit({ type: 'notice', notice: noticeOf(err, 'cam') });
+        await cam(false);
+      }
+      push();
+    },
+    attachCamera(identity, el) {
+      const p = everyone().find((x) => x.identity === identity);
+      const track = p && cameraOf(p)?.track;
+      if (!track || track.kind !== Track.Kind.Video) return () => {};
+      track.attach(el);
+      return () => {
+        track.detach(el);
+      };
+    },
     setDeafened(on) {
       deafened = on;
       applyAll();
@@ -345,7 +416,7 @@ export function createLivekitEngine(): RoomEngine {
         // Exact only for a device the person picked: "default" asked exactly kills the microphone on Firefox and Safari.
         await room.switchActiveDevice('audioinput', id ?? 'default', id !== null);
       } catch (err) {
-        emit({ type: 'notice', notice: noticeOf(err, false) });
+        emit({ type: 'notice', notice: noticeOf(err, 'mic') });
         micId = before;
         // Put the previous microphone back; if that fails too, the room says the microphone is off.
         try {
@@ -372,7 +443,7 @@ export function createLivekitEngine(): RoomEngine {
       try {
         await publishShare();
       } catch (err) {
-        emit({ type: 'notice', notice: noticeOf(err, true) });
+        emit({ type: 'notice', notice: noticeOf(err, 'share') });
       }
       push();
     },

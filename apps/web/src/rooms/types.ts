@@ -24,7 +24,10 @@ export type CallNotice =
   | 'shareDenied'
   | 'shareFailed'
   | 'audioFailed'
-  | 'denoiseFailed';
+  | 'denoiseFailed'
+  | 'camDenied'
+  | 'noCam'
+  | 'camFailed';
 
 export type RoomPerson = {
   identity: string;
@@ -34,6 +37,8 @@ export type RoomPerson = {
   muted: boolean;
   speaking: boolean;
   sharing: boolean;
+  /** The id of the camera's picture when there is one to show; null: camera off, or not received yet. */
+  camera: string | null;
 };
 
 export type RoomShare = {
@@ -56,6 +61,7 @@ export type EngineEvent =
 
 export type ConnectOptions = {
   micId: string | null;
+  camId: string | null;
   outId: string | null;
   /** The noise reduction of the microphone. */
   denoise: boolean;
@@ -77,6 +83,14 @@ export interface RoomEngine {
    * `notice`, not a rejection.
    */
   setMic(on: boolean): Promise<void>;
+  /**
+   * Wants the camera on or off; off at every join. As for the microphone: the last wish wins over a late permission, a
+   * refusal is a `notice`. Off really stops the camera.
+   */
+  setCamera(on: boolean): Promise<void>;
+  setCameraDevice(id: string | null): Promise<void>;
+  /** Puts the camera of a person in `el`; returns what removes it. */
+  attachCamera(identity: string, el: HTMLVideoElement): () => void;
   /** Silences everyone locally. */
   setDeafened(on: boolean): void;
   /** `volume` from 0 to 1 for one person. */

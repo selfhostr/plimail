@@ -19,6 +19,7 @@ import { sql } from 'kysely';
 import type { SessionEnd, WsHub } from '../ws/hub.ts';
 import {
   BOT_ATTRIBUTE,
+  isCamera,
   isMicrophone,
   isScreen,
   joinToken,
@@ -301,7 +302,7 @@ type Live = {
   seenMs: number | null;
   /** Read from LiveKit itself (a reading), not only from a webhook: its session reference is then final. */
   confirmed: boolean;
-  tracks: Map<string, { microphone: boolean; screen: boolean; muted: boolean }>;
+  tracks: Map<string, { microphone: boolean; screen: boolean; camera: boolean; muted: boolean }>;
   /** Tracks reported gone: a late `track_published` of one is ignored. */
   deadTracks: Set<string>;
 };
@@ -338,11 +339,17 @@ const live = (p: LiveKitParticipant, nowMs: number, confirmed = false): Live => 
 
 function setTrack(entry: Live, t: LiveKitTrack): void {
   if (entry.deadTracks.has(t.sid)) return;
-  entry.tracks.set(t.sid, { microphone: isMicrophone(t.source), screen: isScreen(t.source), muted: t.muted });
+  entry.tracks.set(t.sid, {
+    microphone: isMicrophone(t.source),
+    screen: isScreen(t.source),
+    camera: isCamera(t.source),
+    muted: t.muted,
+  });
 }
 
 const isMuted = (e: Live): boolean => ![...e.tracks.values()].some((t) => t.microphone && !t.muted);
 const isSharing = (e: Live): boolean => [...e.tracks.values()].some((t) => t.screen && !t.muted);
+const isFilmed = (e: Live): boolean => [...e.tracks.values()].some((t) => t.camera && !t.muted);
 
 const shown = (e: Live): ChatRoomParticipant => ({
   identity: e.identity,
@@ -352,13 +359,14 @@ const shown = (e: Live): ChatRoomParticipant => ({
   joinedAt: new Date(e.joinedAtMs).toISOString(),
   muted: isMuted(e),
   sharingScreen: isSharing(e),
+  camera: isFilmed(e),
 });
 
 /** What a room shows of its people, to tell whether a reading changed anything. */
 const signature = (room: LiveRoom | undefined): string =>
   room
     ? [...room.people.values()]
-        .map((e) => `${e.identity}|${e.sid}|${isMuted(e)}|${isSharing(e)}`)
+        .map((e) => `${e.identity}|${e.sid}|${isMuted(e)}|${isSharing(e)}|${isFilmed(e)}`)
         .sort()
         .join(';')
     : '';

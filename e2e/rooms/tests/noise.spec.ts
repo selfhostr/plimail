@@ -39,7 +39,7 @@ test('others hear the voice, not the keyboard; the switch works during the call'
     return 10 * Math.log10(((await ben.stats()).audioEnergy - from) / 12 + 1e-10);
   };
   const flip = async () => {
-    await ana.btn('Devices').click();
+    await ana.btn('Microphone and speakers').click();
     const box = ana.page.getByRole('checkbox', { name: 'Noise reduction' });
     const was = await box.isChecked();
     await box.click();

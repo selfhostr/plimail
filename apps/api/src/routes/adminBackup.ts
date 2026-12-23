@@ -4,9 +4,15 @@
 // across processes. Nothing here logs or stores a passphrase or a secret.
 import { randomBytes } from 'node:crypto';
 import { adminRoutes, BACKUP_PASSPHRASE_MIN } from '@plimail/contract';
+import {
+  ADMIN_CONFIRMATION_MS,
+  type AdminConfirmation,
+  adminConfirmedUntil,
+} from '../auth/adminConfirmation.ts';
 import { logAuthEvent } from '../auth/events.ts';
 import { clientIp, tooMany } from '../auth/http.ts';
 import { consumeLoginAttempt, SECOND_FACTOR_LIMIT } from '../auth/limits.ts';
+import { mfaRequiredOf } from '../auth/mfaPolicy.ts';
 import { verifyPassword } from '../auth/password.ts';
 import { markReauthenticated } from '../auth/sessionEpoch.ts';
 import { readSettings } from '../auth/settings.ts';
@@ -30,7 +36,7 @@ import { byId, type Ctx } from './helpers.ts';
 const ADMIN: RouteOptions = { guard: 'admin' };
 
 /** How long a confirmation of the admin's identity opens backups and restores. */
-export const BACKUP_CONFIRMATION_MS = 5 * 60 * 1000;
+export const BACKUP_CONFIRMATION_MS = ADMIN_CONFIRMATION_MS;
 /** How long the download link of a prepared backup works (once). */
 export const BACKUP_TOKEN_MS = 60 * 1000;
 
@@ -43,7 +49,6 @@ const JOB_RUNNING = {
   code: 'job_running',
 };
 
-type Confirmation = { userId: string; until: number };
 type Prepared = { token: string; userId: string; expiresAt: number; archive: Buffer; filename: string };
 type ReauthKind = 'password' | 'totp' | 'totpSetup' | 'oidc';
 type ReauthUser = {
@@ -62,10 +67,7 @@ export function registerAdminBackupRoutes(api: Api): void {
   // One prepared archive at a time: a new prepare drops the one before.
   let prepared: Prepared | null = null;
 
-  const confirmedUntil = (c: Ctx): number | null => {
-    const conf = c.get('session').data.backupConfirmation as Confirmation | undefined;
-    return conf && conf.userId === c.get('userId') && conf.until > now() ? conf.until : null;
-  };
+  const confirmedUntil = (c: Ctx): number | null => adminConfirmedUntil(c, now());
 
   const reauthUser = (userId: string) =>
     deps.db
@@ -78,7 +80,7 @@ export function registerAdminBackupRoutes(api: Api): void {
     const s = await readSettings(deps.db, ['internal_auth_disabled', 'mfa_enforcement']);
     if (!user.password_hash || s.internal_auth_disabled === 'true') return 'oidc';
     if (user.totp_enabled) return 'totp';
-    if (s.mfa_enforcement === 'required') return 'totpSetup';
+    if (await mfaRequiredOf(deps.db, user.id, s)) return 'totpSetup';
     return 'password';
   };
 
@@ -155,8 +157,8 @@ export function registerAdminBackupRoutes(api: Api): void {
         return c.json({ error: 'Sign in with a password to back up or restore this server.', reauth }, 400);
       }
       const until = now() + BACKUP_CONFIRMATION_MS;
-      c.get('session').data.backupConfirmation = { userId: user.id, until } satisfies Confirmation;
-      deps.log.info({ admin: user.username }, 'admin confirmed their identity for backup and restore');
+      c.get('session').data.backupConfirmation = { userId: user.id, until } satisfies AdminConfirmation;
+      deps.log.info({ admin: user.username }, 'admin confirmed their identity');
       return c.json({ confirmedUntil: new Date(until).toISOString() });
     },
     ADMIN,
@@ -406,7 +408,7 @@ export function registerAdminBackupRoutes(api: Api): void {
           markReauthenticated(session.data, now());
           session.data.backupConfirmation = {
             userId: String(kept.id),
-            until: (confirmation as Confirmation).until,
+            until: (confirmation as AdminConfirmation).until,
           };
         } else if (!kept) {
           session.destroy();

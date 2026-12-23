@@ -31,6 +31,7 @@ import {
   SECOND_FACTOR_LIMIT,
 } from '../auth/limits.ts';
 import { SystemEmailNotConfigured } from '../auth/mailer.ts';
+import { mfaRequiredOf } from '../auth/mfaPolicy.ts';
 import {
   equalizeTiming,
   hashPassword,
@@ -450,7 +451,8 @@ export function registerAuthRoutes(api: Api): void {
         return c.json(await completeSignIn(c, user, 'login_success', user.session_epoch));
       }
       const now = deps.auth.now();
-      if (user.totp_enabled || (policy.mfa_enforcement ?? 'off') === 'required') {
+      const mfaRequired = await mfaRequiredOf(deps.db, user.id, policy);
+      if (user.totp_enabled || mfaRequired) {
         session.data.pendingSessionEpoch = user.session_epoch;
       }
       if (user.totp_enabled) {
@@ -459,7 +461,7 @@ export function registerAuthRoutes(api: Api): void {
         session.data.pendingMethod = 'totp';
         return c.json({ requiresTOTP: true as const, deviceTrustAvailable });
       }
-      if ((policy.mfa_enforcement ?? 'off') === 'required') {
+      if (mfaRequired) {
         session.data.pendingUserId = user.id;
         session.data.pendingTOTPExpiry = now + EMAIL_CODE_MS;
         if (user.recovery_email) {

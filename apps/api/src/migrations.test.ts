@@ -1749,12 +1749,13 @@ describe('0093_admin_user_accounts', () => {
   it('ends the exemption of a person when their two-factor turns on, and only then', async () => {
     t = await createTestDb();
     const q = (text: string, values: unknown[] = []) => t.pool.query(text, values);
-    const [ann, bob] = (await q("INSERT INTO users (username) VALUES ('ann'), ('bob') RETURNING id")).rows.map(
-      (r) => r.id,
-    );
+    const [ann, bob] = (
+      await q("INSERT INTO users (username) VALUES ('ann'), ('bob') RETURNING id")
+    ).rows.map((r) => r.id);
     await applyMigrations(t.db);
     await q('INSERT INTO user_mfa_exemptions (user_id) VALUES ($1), ($2)', [ann, bob]);
-    const exempt = async () => (await q('SELECT user_id FROM user_mfa_exemptions')).rows.map((r) => r.user_id);
+    const exempt = async () =>
+      (await q('SELECT user_id FROM user_mfa_exemptions')).rows.map((r) => r.user_id);
     await q("UPDATE users SET display_name = 'Ann' WHERE id = $1", [ann]);
     await q('UPDATE users SET totp_enabled = FALSE WHERE id = $1', [ann]);
     expect((await exempt()).sort()).toEqual([ann, bob].sort());
@@ -1774,7 +1775,9 @@ describe('0093_admin_user_accounts', () => {
       await q("INSERT INTO auth_events (event_type, success) VALUES ('admin_mail_add', TRUE) RETURNING id")
     ).rows[0]?.id;
     await expect(q('INSERT INTO auth_event_details VALUES ($1, $2)', [id, ''])).rejects.toThrow();
-    await expect(q('INSERT INTO auth_event_details VALUES ($1, $2)', [id, 'x'.repeat(501)])).rejects.toThrow();
+    await expect(
+      q('INSERT INTO auth_event_details VALUES ($1, $2)', [id, 'x'.repeat(501)]),
+    ).rejects.toThrow();
     await q('INSERT INTO auth_event_details VALUES ($1, $2)', [id, 'ann@example.test']);
     await q('DELETE FROM auth_events WHERE id = $1', [id]);
     expect((await q('SELECT count(*)::int AS n FROM auth_event_details')).rows[0]?.n).toBe(0);

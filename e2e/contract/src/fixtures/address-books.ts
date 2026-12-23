@@ -118,6 +118,18 @@ export default defineFixtures({
       legacySkip: NEW,
     },
   ],
+  'addressBooks.testAccount': [
+    { name: 'not found', params: { id: NO_ID }, body: {}, expectStatus: 404, legacySkip: NEW },
+    {
+      name: 'ok',
+      before: async (ctx) => {
+        await ensureBook(ctx);
+      },
+      params: (ctx) => ({ id: account(ctx).id }),
+      body: {},
+      legacySkip: NEW,
+    },
+  ],
   'addressBooks.removeAccount': [
     { name: 'not found', params: { id: NO_ID }, expectStatus: 404, legacySkip: NEW },
     {

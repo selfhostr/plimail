@@ -25,6 +25,7 @@ import {
   USER_COLUMNS,
 } from '../auth/http.ts';
 import { rateLimitAddress } from '../auth/limits.ts';
+import { mfaRequiredOf } from '../auth/mfaPolicy.ts';
 import { verifyPassword } from '../auth/password.ts';
 import {
   describeUserAgent,
@@ -47,7 +48,6 @@ import {
   verifierMatches,
 } from '../auth/qrStore.ts';
 import { sessionEpochOf, sessionEpochSql } from '../auth/sessionEpoch.ts';
-import { readSetting } from '../auth/settings.ts';
 import { NotificationStore } from '../notifications/store.ts';
 import type { Api } from '../route.ts';
 import { requireReauth } from './auth.ts';
@@ -165,7 +165,7 @@ export function registerAuthQrRoutes(api: Api): void {
 
   /** The `mfa_enforcement = required` check: the account must hold some second factor. */
   async function mfaMissing(userId: string): Promise<boolean> {
-    if ((await readSetting(deps.db, 'mfa_enforcement')) !== 'required') return false;
+    if (!(await mfaRequiredOf(deps.db, userId))) return false;
     const row = await deps.db
       .selectFrom('users')
       .select([

@@ -329,6 +329,10 @@ describe('auth', () => {
       .values({ key: 'mfa_enforcement', value: 'required' })
       .execute();
     expect((await dav('PROPFIND', '/carddav/')).status).toBe(403);
+    // Unless an administrator is preparing their account.
+    await kit.pg.pool.query('INSERT INTO user_mfa_exemptions (user_id) SELECT id FROM users');
+    expect((await dav('PROPFIND', '/carddav/')).status).toBe(207);
+    await kit.pg.pool.query('DELETE FROM user_mfa_exemptions');
     await kit.pg.db.deleteFrom('system_settings').execute();
 
     await kit.pg.db

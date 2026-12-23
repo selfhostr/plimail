@@ -217,6 +217,12 @@ const justified: readonly Exemption[] = [
     reason: 'would call a real AI provider: apps/api/src/routes/aiAdmin.test.ts has a fake one',
   },
 
+  ...(['success', 400, 403, 404, 409, 429, 500, 502] as const).map((want) => ({
+    route: 'adminAccounts.*',
+    want,
+    reason:
+      'the handlers the accounts, calendar, addressBooks and dav fixtures cover, run for another person: what differs is in apps/api/src/routes/adminAccounts.test.ts',
+  })),
   // Backup: a real backup or restore of the lab instance would wipe the run's own data.
   {
     route: 'admin.backupConfirm',

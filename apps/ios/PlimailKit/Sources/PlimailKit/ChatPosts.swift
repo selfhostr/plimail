@@ -1,0 +1,318 @@
+import Foundation
+
+// Posts channels (specs/api/chat.md#posts-channels): the rows of the list, the open post, and every rule the screens
+// follow, here so that Linux tests cover them. The wording and the mark rules are the web's (Posts.tsx, postMark.ts).
+
+/// The state of a webhook's post (its card's `status`).
+public enum ChatPostStatus: String, Codable, Equatable, Sendable {
+    case ok, warn, bad
+
+    /// What a screen reader says in place of the colour (the web's `tc.status`).
+    public var words: String {
+        switch self {
+        case .ok: "OK"
+        case .warn: "Attention"
+        case .bad: "Échec"
+        }
+    }
+}
+
+/// A row of `chat.posts`. Every field after `webhookId` may be missing on an older server: the name then falls back to
+/// `title`, then `excerpt`.
+public struct ChatPostSummary: Decodable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var title: String?
+    public var authorId: String?
+    public var authorName: String
+    public var createdAt: Date
+    public var lastActivityAt: Date
+    /// `lastActivityAt` as the server wrote it: what `before` takes to read the next page, with no rounding.
+    public var cursor: String
+    public var replyCount: Int
+    public var excerpt: String
+    public var deleted: Bool
+    public var webhookId: String?
+    public var heading: String?
+    public var preview: String?
+    public var status: ChatPostStatus?
+
+    public init(
+        id: String, title: String? = nil, authorId: String? = nil, authorName: String, createdAt: Date,
+        lastActivityAt: Date, cursor: String = "", replyCount: Int = 0, excerpt: String = "", deleted: Bool = false,
+        webhookId: String? = nil, heading: String? = nil, preview: String? = nil, status: ChatPostStatus? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.authorId = authorId
+        self.authorName = authorName
+        self.createdAt = createdAt
+        self.lastActivityAt = lastActivityAt
+        self.cursor = cursor
+        self.replyCount = replyCount
+        self.excerpt = excerpt
+        self.deleted = deleted
+        self.webhookId = webhookId
+        self.heading = heading
+        self.preview = preview
+        self.status = status
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, authorId, authorName, createdAt, lastActivityAt, replyCount, excerpt, deleted, webhookId
+        case heading, preview, status
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decodeIfPresent(String.self, forKey: .title)
+        authorId = try c.decodeIfPresent(String.self, forKey: .authorId)
+        authorName = try c.decode(String.self, forKey: .authorName)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        lastActivityAt = try c.decode(Date.self, forKey: .lastActivityAt)
+        cursor = try c.decode(String.self, forKey: .lastActivityAt)
+        replyCount = try c.decodeIfPresent(Int.self, forKey: .replyCount) ?? 0
+        excerpt = try c.decodeIfPresent(String.self, forKey: .excerpt) ?? ""
+        deleted = try c.decodeIfPresent(Bool.self, forKey: .deleted) ?? false
+        webhookId = try c.decodeIfPresent(String.self, forKey: .webhookId)
+        heading = try c.decodeIfPresent(String.self, forKey: .heading)
+        preview = try c.decodeIfPresent(String.self, forKey: .preview)
+        // An unknown state is no state: the row simply has no dot.
+        status = (try? c.decodeIfPresent(String.self, forKey: .status)).flatMap(ChatPostStatus.init(rawValue:))
+    }
+
+    /// What names the post: the server's heading, else (an older server) the title, the start of the text.
+    public var name: String {
+        for candidate in [heading, title, excerpt] {
+            if let candidate, !candidate.isEmpty { return candidate }
+        }
+        return ChatPostWords.noTitle
+    }
+
+    /// The grey line under the name: « Author : preview », or the author alone; a deleted post has none.
+    public var previewLine: String {
+        if deleted { return "" }
+        let text = (preview ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? authorName : "\(authorName) : \(text)"
+    }
+
+    /// The mark before the name and the name without the emoji it began with. Nothing for a deleted post.
+    public var mark: (mark: ChatPostMark?, title: String) {
+        ChatPostMark.split(name: name, status: status)
+    }
+
+    /// What a screen reader hears for the whole row: the name, who, how it stands, the replies (never the colour alone).
+    public func spoken(time: String) -> String {
+        [
+            deleted ? ChatPostWords.deleted : name, authorName, status?.words,
+            replyCount > 0 ? ChatPostWords.replies(replyCount) : nil, time,
+        ]
+        .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+}
+
+/// `chat.posts`: a page of the list, newest activity first.
+public struct ChatPostsPage: Decodable, Equatable, Sendable {
+    public var posts: [ChatPostSummary]
+    public var hasMore: Bool
+
+    public init(posts: [ChatPostSummary], hasMore: Bool) {
+        self.posts = posts
+        self.hasMore = hasMore
+    }
+}
+
+/// `chat.post`: one post with its replies, oldest first.
+public struct ChatPostDetail: Decodable, Equatable, Sendable {
+    public var post: ChatMessage
+    public var replies: [ChatMessage]
+    public var heading: String?
+    /// Where `post.text` goes on when the heading is its first line (UTF-16 units, as the server counts), else 0.
+    public var bodyStart: Int?
+
+    public init(post: ChatMessage, replies: [ChatMessage], heading: String? = nil, bodyStart: Int? = nil) {
+        self.post = post
+        self.replies = replies
+        self.heading = heading
+        self.bodyStart = bodyStart
+    }
+
+    /// The title of the open post: the heading, else the title as written, else « Sans titre ».
+    public var title: String {
+        for candidate in [heading, post.title] {
+            if let candidate, !candidate.isEmpty { return candidate }
+        }
+        return ChatPostWords.noTitle
+    }
+
+    /// The state of a webhook's post, from its card.
+    public var status: ChatPostStatus? { post.card?.status.flatMap(ChatPostStatus.init(rawValue:)) }
+
+    /// The post as the body shows it: without the heading line it began with, and the card without the title the
+    /// heading already says.
+    public var shownPost: ChatMessage {
+        var shown = post
+        shown.text = ChatPostBody.text(post.text, bodyStart: bodyStart ?? 0)
+        if let card = shown.card, let cardTitle = card.title, cardTitle == title || cardTitle == heading {
+            shown.card?.title = nil
+        }
+        return shown
+    }
+
+    public var liveReplies: Int { replies.filter { !$0.isDeleted }.count }
+}
+
+public enum ChatPostWords {
+    public static let noTitle = "Sans titre"
+    public static let deleted = "Message supprimé"
+    public static let none = "Aucun post pour le moment."
+    public static let more = "Posts plus anciens"
+    public static let titleField = "Titre"
+    public static let publish = "Publier"
+    public static let loadError = "Impossible de charger les messages."
+    public static let titleRequired = "Donnez un titre au post."
+    public static let bodyRequired = "Écrivez le texte du post."
+    public static let failed = "Le post n’a pas pu être publié."
+    public static let deletePost = "Supprimer le post"
+    public static let deleteReply = "Supprimer la réponse"
+
+    public static func replies(_ n: Int) -> String { n == 0 ? "Aucune réponse" : "\(n) réponse\(n > 1 ? "s" : "")" }
+    public static func composer(_ name: String) -> String { "Écrire un post dans \(name)" }
+}
+
+/// The mark that may open a post's name: the webhook's state, or the emoji the title starts with. Nothing else takes its
+/// place: a post with neither has no mark and no empty room for one (web: postMark.ts).
+public enum ChatPostMark: Equatable, Sendable {
+    /// A coloured dot: a webhook's state, or a coloured circle the title started with.
+    case dot(status: ChatPostStatus, fromEmoji: Bool)
+    /// Any other emoji the title started with.
+    case emoji(String)
+
+    private static let circles: [Character: ChatPostStatus] = ["🔴": .bad, "🟠": .warn, "🟡": .warn, "🟢": .ok]
+
+    /// An emoji however composed (a flag, a family, a skin tone): a digit or « # » is not one.
+    static func isEmoji(_ grapheme: Character) -> Bool {
+        grapheme.unicodeScalars.contains {
+            $0.properties.isEmojiPresentation || $0.value == 0xFE0F || (0x1F1E6...0x1F1FF).contains($0.value)
+        }
+    }
+
+    /// The name of a post split into its mark and the title that goes after it. A webhook's state wins over an emoji
+    /// (which is left out of the title all the same). A title made of an emoji only stays as it is, with no mark of its own.
+    public static func split(name: String, status: ChatPostStatus?) -> (mark: ChatPostMark?, title: String) {
+        guard let first = name.first, isEmoji(first) else {
+            return (status.map { .dot(status: $0, fromEmoji: false) }, name)
+        }
+        let rest = String(name.dropFirst().drop(while: { $0.isWhitespace }))
+        if rest.isEmpty { return (status.map { .dot(status: $0, fromEmoji: false) }, name) }
+        if let status { return (.dot(status: status, fromEmoji: false), rest) }
+        if let circle = circles[first] { return (.dot(status: circle, fromEmoji: true), rest) }
+        return (.emoji(String(first)), rest)
+    }
+}
+
+public enum ChatPostBody {
+    /// `text` from `bodyStart` (UTF-16 units: the server counts as JavaScript does), without the blank line that follows
+    /// the heading.
+    public static func text(_ text: String, bodyStart: Int) -> String {
+        guard bodyStart > 0 else { return text }
+        let units = Array(text.utf16)
+        guard bodyStart < units.count else { return "" }
+        let rest = String(decoding: units[bodyStart...], as: UTF16.self)
+        // JavaScript's `replace(/^\s*\n/, '')`: the leading blank space up to and including its last line break.
+        var lastBreak: String.Index?
+        var index = rest.startIndex
+        while index < rest.endIndex, rest[index].isWhitespace {
+            if rest[index].isNewline { lastBreak = index }
+            index = rest.index(after: index)
+        }
+        if let lastBreak { return String(rest[rest.index(after: lastBreak)...]) }
+        return rest
+    }
+}
+
+/// One day of the list: the posts whose last activity fell on it, in the order they come.
+public struct ChatPostDay: Equatable, Sendable, Identifiable {
+    public var date: Date
+    public var posts: [ChatPostSummary]
+    public var id: Date { date }
+}
+
+public enum ChatPostList {
+    /// The posts grouped by the day of their last activity.
+    public static func days(_ posts: [ChatPostSummary], calendar: Calendar = .current) -> [ChatPostDay] {
+        var days: [ChatPostDay] = []
+        for post in posts {
+            let day = calendar.startOfDay(for: post.lastActivityAt)
+            if let index = days.firstIndex(where: { $0.date == day }) {
+                days[index].posts.append(post)
+            } else {
+                days.append(ChatPostDay(date: day, posts: [post]))
+            }
+        }
+        return days
+    }
+
+    private static func order(_ a: ChatPostSummary, _ b: ChatPostSummary) -> Bool {
+        a.lastActivityAt != b.lastActivityAt ? a.lastActivityAt > b.lastActivityAt : a.id > b.id
+    }
+
+    /// The next (older) page added to the list, without doubles.
+    public static func appended(_ list: [ChatPostSummary], page: [ChatPostSummary]) -> [ChatPostSummary] {
+        var byId: [String: ChatPostSummary] = [:]
+        for post in list + page { byId[post.id] = post }
+        return byId.values.sorted(by: order)
+    }
+
+    /// The first page read again over a list that may hold older pages: what the page says replaces what the list had in
+    /// its range (a post deleted meanwhile leaves), the older pages stay.
+    public static func refreshed(_ list: [ChatPostSummary], firstPage: ChatPostsPage) -> [ChatPostSummary] {
+        guard firstPage.hasMore, let oldest = firstPage.posts.last else { return firstPage.posts.sorted(by: order) }
+        let ids = Set(firstPage.posts.map(\.id))
+        let older = list.filter { !ids.contains($0.id) && $0.lastActivityAt < oldest.lastActivityAt }
+        return (firstPage.posts + older).sorted(by: order)
+    }
+
+    /// Whether the list has to be read again for this message of the channel, and which open post.
+    public static func affected(by message: ChatMessage) -> (postId: String, isReply: Bool) {
+        (message.parentId ?? message.id, message.parentId != nil)
+    }
+}
+
+/// What the composer of a posts channel checks before « Publier » (the web's `submit`).
+public enum ChatPostDraft {
+    public static let titleLimit = 200
+
+    /// The message to show, nil when the post can go.
+    public static func problem(title: String, text: String, hasFiles: Bool) -> String? {
+        if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return ChatPostWords.titleRequired }
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !hasFiles { return ChatPostWords.bodyRequired }
+        return nil
+    }
+
+    /// The title as sent: trimmed, at most 200 characters.
+    public static func sent(title: String) -> String {
+        String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(titleLimit))
+    }
+
+    /// The title field shows once the user is in the field or has written something (the web's `withTitle`).
+    public static func showsTitle(inside: Bool, title: String, text: String, hasFiles: Bool) -> Bool {
+        inside || !title.isEmpty || !text.isEmpty || hasFiles
+    }
+}
+
+extension ChatDeleteRights {
+    /// The confirmation for a row of the list: as for the post's message.
+    public static func prompt(
+        forPost post: ChatPostSummary, in conversation: ChatConversation, userId: String?, isAdmin: Bool,
+        mineWebhooks: Set<String>
+    ) -> ChatDeletePrompt? {
+        let message = ChatMessage(
+            id: post.id, seq: "0", conversationId: conversation.id, authorId: post.authorId, authorName: post.authorName,
+            webhook: post.webhookId != nil, text: "", createdAt: post.createdAt, deletedAt: post.deleted ? post.lastActivityAt : nil,
+            webhookId: post.webhookId)
+        return prompt(
+            for: message, in: conversation, userId: userId, isAdmin: isAdmin, mineWebhooks: mineWebhooks,
+            loadedReplies: post.replyCount)
+    }
+}

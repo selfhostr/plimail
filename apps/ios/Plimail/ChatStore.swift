@@ -46,6 +46,19 @@ final class ChatStore {
     /// The webhooks the user made, by conversation: who may delete a webhook's message (read only where one can show).
     private(set) var mineWebhooks: [String: Set<String>] = [:]
     private(set) var hasOlder: [String: Bool] = [:]
+
+    /// How far a posts screen is: reading, there, or failed (the screen offers a retry when nothing is shown).
+    enum PostsLoad: Equatable { case loading, ready, failed }
+    /// The posts of each posts channel, newest activity first, and whether older ones can be read.
+    private(set) var postLists: [String: [ChatPostSummary]] = [:]
+    private(set) var postsHasMore: [String: Bool] = [:]
+    private(set) var postsLoad: [String: PostsLoad] = [:]
+    /// The posts opened on this phone, by post id: the post and its replies.
+    private(set) var postDetails: [String: ChatPostDetail] = [:]
+    private(set) var postLoad: [String: PostsLoad] = [:]
+    /// Reads under way, and the ones asked for meanwhile: a burst of live events costs one more read, not one each.
+    private var reading: Set<String> = []
+    private var readAgain: Set<String> = []
     private(set) var members: [ChatMember] = []
     /// What a member shows now, from a live `presence` frame (by user id): it is newer than the status that `members` and
     /// the conversations' peers came with, until they are read again.
@@ -373,9 +386,11 @@ final class ChatStore {
     /// Sends `text` and `files`; the message appears once the server has stored it. The files go up first, one after
     /// the other (`progress` gets the share of all the bytes sent, 0 to 1); when one fails the ones already up are
     /// dropped and the error is thrown, so that nothing is half sent and the draft stays whole.
-    func send(_ text: String, files: [ChatDraftFile] = [], in id: String, progress: (@Sendable (Double) -> Void)? = nil)
-        async throws
-    {
+    @discardableResult
+    func send(
+        _ text: String, files: [ChatDraftFile] = [], in id: String, title: String? = nil, parentId: String? = nil,
+        progress: (@Sendable (Double) -> Void)? = nil
+    ) async throws -> ChatMessage? {
         if isSample {
             let sent = files.map {
                 ChatAttachment(
@@ -386,9 +401,9 @@ final class ChatStore {
                 id: UUID().uuidString, seq: String((threads[id]?.last?.order ?? 0) + 1), conversationId: id,
                 authorId: me?.userId, authorName: "Moi", text: text, createdAt: Date(), attachments: sent)
             received(message)
-            return
+            return message
         }
-        guard let client else { return }
+        guard let client else { return nil }
         let largest = features.maxAttachmentBytes
         if let big = files.first(where: { $0.data.count > largest }) {
             throw ChatSendError.tooLarge(big.filename, largest)
@@ -407,9 +422,12 @@ final class ChatStore {
                 uploaded.append(attachment)
                 done += file.data.count
             }
-            let message = try await client.chatSend(conversationId: id, text: text, attachmentIds: uploaded.map(\.id))
+            let message = try await client.chatSend(
+                conversationId: id, text: text, attachmentIds: uploaded.map(\.id), title: title, parentId: parentId)
             progress?(1)
             received(message)
+            postsLive(message)
+            return message
         } catch {
             for attachment in uploaded {
                 try? await client.chatDeleteAttachment(conversationId: id, attachmentId: attachment.id)
@@ -495,6 +513,12 @@ final class ChatStore {
     }
 
     private func setReactions(_ reactions: [ChatReaction], of messageId: String, in id: String) {
+        patchDetails { message in
+            guard message.id == messageId else { return nil }
+            var changed = message
+            changed.reactions = reactions
+            return changed
+        }
         guard let index = threads[id]?.firstIndex(where: { $0.id == messageId }) else { return }
         threads[id]?[index].reactions = reactions
     }
@@ -532,12 +556,14 @@ final class ChatStore {
         // A manager's delete of a post takes its replies with it: the thread and the list are read again.
         await loadThread(message.conversationId)
         await refresh()
+        await reloadPosts(message.conversationId, touching: ChatPostList.affected(by: message).postId)
     }
 
     /// Puts a message the server changed (an edit, a delete) in its place in its thread and, when it is the one the list
     /// previews, in the list.
     private func replace(_ message: ChatMessage) {
         let id = message.conversationId
+        patchDetails { $0.id == message.id ? message : nil }
         if let index = threads[id]?.firstIndex(where: { $0.id == message.id }) { threads[id]?[index] = message }
         guard !message.isDeleted, let index = conversations.firstIndex(where: { $0.id == id }),
             conversations[index].lastMessage?.seq == message.seq
@@ -612,12 +638,121 @@ final class ChatStore {
         Task { try? await client.chatMarkRead(conversationId: id, seq: last) }
     }
 
+    // MARK: Posts
+
+    /// Runs `work` unless the same read is under way, in which case it runs once more when that one ends.
+    private func coalesced(_ key: String, _ work: () async -> Void) async {
+        if reading.contains(key) {
+            readAgain.insert(key)
+            return
+        }
+        reading.insert(key)
+        repeat {
+            readAgain.remove(key)
+            await work()
+        } while readAgain.contains(key)
+        reading.remove(key)
+    }
+
+    /// The newest page of a posts channel's list, over what is already there (the older pages stay). A failure with a
+    /// list on screen leaves it; with none, the screen offers a retry.
+    func loadPosts(_ id: String) async {
+        guard let client, !isSample else { postsLoad[id] = .ready; postLists[id] = postLists[id] ?? []; return }
+        if postLists[id] == nil { postsLoad[id] = .loading }
+        await coalesced("L:" + id) {
+            do {
+                let page = try await client.chatPosts(conversationId: id)
+                let known = postLists[id] != nil
+                postLists[id] = ChatPostList.refreshed(postLists[id] ?? [], firstPage: page)
+                if !known || !page.hasMore { postsHasMore[id] = page.hasMore }
+                postsLoad[id] = .ready
+            } catch {
+                if postLists[id] == nil { postsLoad[id] = .failed }
+            }
+        }
+    }
+
+    /// The next, older page of the list.
+    func loadMorePosts(_ id: String) async {
+        guard let client, !isSample, postsHasMore[id] == true, let last = postLists[id]?.last else { return }
+        guard let page = try? await client.chatPosts(conversationId: id, before: last.cursor) else { return }
+        postLists[id] = ChatPostList.appended(postLists[id] ?? [], page: page.posts)
+        postsHasMore[id] = page.hasMore
+    }
+
+    /// One post with its replies. A failure with the post on screen leaves it.
+    func loadPost(_ conversationId: String, _ postId: String) async {
+        guard let client, !isSample else { return }
+        if postDetails[postId] == nil { postLoad[postId] = .loading }
+        await coalesced("P:" + postId) {
+            do {
+                postDetails[postId] = try await client.chatPost(conversationId: conversationId, postId: postId)
+                postLoad[postId] = .ready
+            } catch {
+                if postDetails[postId] == nil { postLoad[postId] = .failed }
+            }
+        }
+    }
+
+    /// Whether `messageId` (a pushed message) is a post of this posts channel: then it is the post to open. A reply, or
+    /// anything else, is not (the push does not say which post a reply belongs to).
+    func resolvePost(conversationId: String, messageId: String) async -> String? {
+        guard let client, !isSample, conversation(conversationId)?.isPostsChannel == true else { return nil }
+        guard let detail = try? await client.chatPost(conversationId: conversationId, postId: messageId) else { return nil }
+        postDetails[messageId] = detail
+        postLoad[messageId] = .ready
+        return messageId
+    }
+
+    /// A message of a posts channel arrived, was edited or deleted: the list, and the post it belongs to when open here,
+    /// are read again.
+    private func postsLive(_ message: ChatMessage) {
+        let id = message.conversationId
+        guard !isSample, conversation(id)?.isPostsChannel == true else { return }
+        if postLists[id] != nil { Task { await loadPosts(id) } }
+        let post = ChatPostList.affected(by: message).postId
+        if postDetails[post] != nil { Task { await loadPost(id, post) } }
+    }
+
+    /// After a delete: the list, and the open post when it is the one touched, are read again.
+    private func reloadPosts(_ id: String, touching post: String) async {
+        guard !isSample, conversation(id)?.isPostsChannel == true else { return }
+        await loadPosts(id)
+        if postDetails[post] != nil { await loadPost(id, post) }
+    }
+
+    /// Deletes a post from the list (its replies go with it for a manager); the list and the thread are read again.
+    func deletePost(_ post: ChatPostSummary, in id: String) async throws {
+        guard let client, !isSample else { return }
+        let gone = try await client.chatDeleteMessage(conversationId: id, messageId: post.id)
+        replace(gone)
+        await loadThread(id)
+        await refresh()
+        await reloadPosts(id, touching: post.id)
+    }
+
+    /// Changes one message wherever an open post holds it: `change` returns its new form, nil when it is another.
+    private func patchDetails(_ change: (ChatMessage) -> ChatMessage?) {
+        for (id, detail) in postDetails {
+            var next = detail
+            if let new = change(detail.post) {
+                next.post = new
+            } else if let index = detail.replies.firstIndex(where: { change($0) != nil }), let new = change(detail.replies[index]) {
+                next.replies[index] = new
+            } else {
+                continue
+            }
+            postDetails[id] = next
+        }
+    }
+
     // MARK: Live
 
     func handle(_ event: ChatEvent) {
         switch event {
         case .message(let message):
             received(message)
+            postsLive(message)
         case .read(let id, let seq):
             guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
             if !ChatThread.isAfter(seq, conversations[index].lastReadSeq) { return }
@@ -641,10 +776,12 @@ final class ChatStore {
             Task { await refresh() }
         case .edit(let message):
             replace(message)
+            postsLive(message)
         case .voice(let id, let messageId, let attachmentId, let transcript):
             setTranscript(transcript, attachmentId: attachmentId, messageId: messageId, in: id)
         case .delete(let message):
             replace(message)
+            postsLive(message)
             // The previews, the unread counts and the badge may change.
             if !isSample { Task { await refresh() } }
         case .botsChanged:

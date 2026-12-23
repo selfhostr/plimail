@@ -51,6 +51,13 @@ import Testing
         #expect(ChatMessageNotification.conversationId(userInfo: [ChatMessageNotification.conversationKey: ""]) == nil)
     }
 
+    @Test func aTapCarriesTheMessageToo() throws {
+        let notification = try shown(payload())
+        #expect(ChatMessageNotification.messageId(userInfo: notification.userInfo) == "7a1c2b1e")
+        #expect(ChatMessageNotification.messageId(userInfo: ["p": "x"]) == nil)
+        #expect(ChatMessageNotification.messageId(userInfo: [ChatMessageNotification.messageKey: ""]) == nil)
+    }
+
     @Test func aPayloadItDoesNotKnowIsNotAChatMessage() {
         #expect(ChatMessagePush.parse(payload(v: 2)) == nil)
         #expect(ChatMessagePush.parse(payload(type: "new_mail")) == nil)

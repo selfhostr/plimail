@@ -16,6 +16,8 @@ struct CallScreen: View {
     @State private var removing: CallPeer?
     @State private var volumeFor: String?
     @State private var showsAudioSettings = false
+    /// The camera shown full screen (its person's identity); it closes by itself when that camera goes off.
+    @State private var fullCamera: String?
     @State private var knownPeople: [String: String] = [:]
 
     private var state: RoomCallState { call.state }
@@ -30,6 +32,7 @@ struct CallScreen: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         if !sharers.isEmpty { sharesSection }
+                        camerasSection
                         peopleSection
                     }
                     .padding(.horizontal, 20)
@@ -71,6 +74,9 @@ struct CallScreen: View {
             for id in Set(old).subtracting(new) {
                 if let name = knownPeople[id] { UIAccessibility.post(notification: .announcement, argument: String(localized: "\(name) a quitté le salon")) }
             }
+        }
+        .onChange(of: state.peers) { _, peers in
+            fullCamera = CallCameraLayout.fullScreen(fullCamera, peers: peers)
         }
         .onChange(of: state.peers, initial: true) { _, peers in
             for peer in peers { knownPeople[peer.identity] = peer.name }
@@ -242,6 +248,54 @@ struct CallScreen: View {
         }
     }
 
+    // MARK: Cameras
+
+    private var cameraLayout: CallCameraLayout { CallCameraLayout.make(peers: state.peers, screenShown: !sharers.isEmpty) }
+
+    private func cameraTile(_ tile: CallCameraLayout.Tile, height: CGFloat? = nil) -> some View {
+        CallCameraTile(tile: tile, fixedHeight: height, suppressed: fullCamera == tile.identity) { fullCamera = tile.identity }
+    }
+
+    /// The cameras as large tiles above the rows (small ones in a strip under a shared screen). Only the tiles on screen
+    /// hold a video view, so the pictures that are off screen are not received.
+    @ViewBuilder private var camerasSection: some View {
+        let layout = cameraLayout
+        Group {
+            switch layout.arrangement {
+            case .none:
+                EmptyView()
+            case .single, .stacked:
+                VStack(spacing: 8) {
+                    ForEach(layout.tiles) { cameraTile($0) }
+                }
+            case .sideBySide:
+                HStack(spacing: 8) {
+                    ForEach(layout.tiles) { cameraTile($0) }
+                }
+            case .grid:
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: CallCameraLayout.columns), spacing: 8
+                ) {
+                    ForEach(layout.tiles) { cameraTile($0) }
+                }
+            case .strip:
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 8) {
+                        ForEach(layout.tiles) { cameraTile($0, height: 96) }
+                    }
+                }
+            }
+        }
+        .accessibilityIdentifier("callCameras")
+        .fullScreenCover(
+            isPresented: Binding(get: { fullCamera != nil }, set: { if !$0 { fullCamera = nil } })
+        ) {
+            if let identity = fullCamera, let tile = layout.tile(identity) {
+                CallCameraFullScreen(tile: tile) { fullCamera = nil }
+            }
+        }
+    }
+
     private var peopleSection: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Participants").plimailFont(13, weight: .medium).foregroundStyle(Color.ink2)
@@ -258,26 +312,12 @@ struct CallScreen: View {
 
     private func personRow(_ person: CallPeer) -> some View {
         let speaking = person.isSpeaking && !person.isMuted
-        // Read so that the tile is drawn again when a camera picture arrives or goes.
-        let _ = call.cameraRevision
         return VStack(spacing: 0) {
             HStack(spacing: 12) {
-                if person.hasCamera, let picture = call.cameraView(for: person) {
-                    // The picture replaces the avatar (cover, 16:9); the ring, the name and the muted icon stay.
-                    picture
-                        .frame(width: 112, height: 63)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10).stroke(speaking ? speakingGreen : Color.clear, lineWidth: 3)
-                        )
-                        .accessibilityHidden(true)
-                        .accessibilityIdentifier("callCameraTile-\(person.name)")
-                } else {
-                    InitialAvatar(initial: String(person.name.first ?? "?").uppercased(), size: 44)
-                        .padding(3)
-                        .overlay(Circle().stroke(speaking ? speakingGreen : Color.clear, lineWidth: 3))
-                        .accessibilityHidden(true)
-                }
+                InitialAvatar(initial: String(person.name.first ?? "?").uppercased(), size: 44)
+                    .padding(3)
+                    .overlay(Circle().stroke(speaking ? speakingGreen : Color.clear, lineWidth: 3))
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(person.isLocal ? String(localized: "\(person.name) (vous)") : person.name)
                         .plimailFont(16, weight: .medium).foregroundStyle(Color.ink).lineLimit(1)
@@ -290,20 +330,8 @@ struct CallScreen: View {
                 if person.isSharingScreen {
                     Image(systemName: "rectangle.on.rectangle").plimailFont(14).foregroundStyle(Color.info)
                 }
-                if person.isLocal, person.hasCamera, state.cameraEnabled {
-                    Button {
-                        call.switchCamera()
-                    } label: {
-                        Image(systemName: "camera.rotate")
-                            .plimailFont(16, weight: .semibold)
-                            .foregroundStyle(Color.ink2)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(state.cameraBusy)
-                    .accessibilityLabel(String(localized: "Changer de caméra"))
-                    .accessibilityIdentifier("callSwitchCamera")
+                if person.hasCamera {
+                    Image(systemName: "video.fill").plimailFont(14).foregroundStyle(Color.info)
                 }
                 if !person.isLocal {
                     ThemedMenu(sections: { [MenuSection(personActions(person))] }) {
@@ -685,5 +713,150 @@ enum Orientation {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
         let mask: UIInterfaceOrientationMask = landscape ? .landscape : .portrait
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
+    }
+}
+
+
+// MARK: A camera tile
+
+/// One person's picture: the name, the muted icon and the speaking ring on top, the flip button on the user's own. It holds a
+/// video view only while it is on screen (the others are then not received), and shows the avatar while there is no picture.
+private struct CallCameraTile: View {
+    let tile: CallCameraLayout.Tile
+    /// A strip's tile has a height and takes its width from the shape; the others fill the width they are given.
+    let fixedHeight: CGFloat?
+    /// Shown full screen: the tile lets go of the picture.
+    let suppressed: Bool
+    let open: () -> Void
+    @State private var visible = false
+    private let call = CallCenter.shared
+
+    var body: some View {
+        // Read so that the tile is drawn again when a picture arrives or goes.
+        let _ = call.cameraRevision
+        let person = CallPeer(identity: tile.identity, name: tile.name, isLocal: tile.isLocal)
+        let speaking = tile.isSpeaking && !tile.isMuted
+        ZStack {
+            Color.surface2
+            if visible, !suppressed, let picture = call.cameraView(for: person) {
+                picture
+            } else {
+                InitialAvatar(initial: String(tile.name.first ?? "?").uppercased(), size: 56)
+            }
+        }
+        .modifier(CameraShape(aspect: tile.aspect, height: fixedHeight))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(alignment: .bottomLeading) {
+            HStack(spacing: 4) {
+                if tile.isMuted { Image(systemName: "mic.slash.fill").plimailFont(11) }
+                Text(tile.isLocal ? String(localized: "\(tile.name) (vous)") : tile.name).plimailFont(12, weight: .medium).lineLimit(1)
+            }
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Color.black.opacity(0.55), in: Capsule())
+            .padding(6)
+        }
+        .overlay(alignment: .topTrailing) {
+            if tile.isLocal { CallFlipButton() }
+        }
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(speaking ? speakingGreen : Color.clear, lineWidth: 3))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: open)
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(tile.isLocal ? String(localized: "Votre caméra") : String(localized: "Caméra de \(tile.name)"))
+        .accessibilityHint(String(localized: "Affiche en plein écran"))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("callCameraTile-\(tile.name)")
+    }
+}
+
+/// The shape of a tile: its aspect at the width it is given, or a fixed height and the width that shape makes.
+private struct CameraShape: ViewModifier {
+    let aspect: Double
+    let height: CGFloat?
+
+    func body(content: Content) -> some View {
+        if let height {
+            content.frame(width: height * aspect, height: height)
+        } else {
+            content.aspectRatio(aspect, contentMode: .fit)
+        }
+    }
+}
+
+/// Moves the user's camera to the other side.
+private struct CallFlipButton: View {
+    @Bindable private var call = CallCenter.shared
+
+    var body: some View {
+        Button {
+            call.switchCamera()
+        } label: {
+            Image(systemName: "camera.rotate")
+                .plimailFont(15, weight: .semibold)
+                .foregroundStyle(Color.white)
+                .frame(width: 36, height: 36)
+                .background(Color.black.opacity(0.55), in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(call.state.cameraBusy)
+        .accessibilityLabel(String(localized: "Changer de caméra"))
+        .accessibilityIdentifier("callSwitchCamera")
+    }
+}
+
+/// A camera shown full screen, the whole picture visible. A tap or the close button comes back; the call screen closes it
+/// when that camera goes off.
+private struct CallCameraFullScreen: View {
+    let tile: CallCameraLayout.Tile
+    let close: () -> Void
+    private let call = CallCenter.shared
+
+    var body: some View {
+        let _ = call.cameraRevision
+        let person = CallPeer(identity: tile.identity, name: tile.name, isLocal: tile.isLocal)
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if let picture = call.cameraView(for: person, fit: true) {
+                picture.ignoresSafeArea()
+            } else {
+                InitialAvatar(initial: String(tile.name.first ?? "?").uppercased(), size: 96)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(perform: close)
+        .overlay(alignment: .topLeading) {
+            Text(tile.isLocal ? String(localized: "\(tile.name) (vous)") : tile.name)
+                .plimailFont(14, weight: .medium)
+                .foregroundStyle(Color.white)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Color.black.opacity(0.55), in: Capsule())
+                .padding(16)
+        }
+        .overlay(alignment: .topTrailing) {
+            HStack(spacing: 0) {
+                if tile.isLocal { CallFlipButton() }
+                Button(action: close) {
+                    Image(systemName: "xmark")
+                        .plimailFont(15, weight: .semibold)
+                        .foregroundStyle(Color.white)
+                        .frame(width: 36, height: 36)
+                        .background(Color.black.opacity(0.55), in: Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "Fermer"))
+                .accessibilityIdentifier("callCameraClose")
+            }
+            .padding(8)
+        }
+        .accessibilityIdentifier("callCameraFullScreen")
     }
 }

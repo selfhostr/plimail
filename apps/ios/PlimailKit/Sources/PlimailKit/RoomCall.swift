@@ -15,13 +15,16 @@ public struct CallPeer: Equatable, Sendable, Identifiable {
     public var isSharingScreen: Bool
     /// A camera is published and not muted (the media is also what tells the picture is there).
     public var hasCamera: Bool
+    /// Width over height of the camera picture, when the media knows it; 16:9 otherwise.
+    public var cameraAspect: Double
 
     public var id: String { identity }
     public var isBot: Bool { identity.hasPrefix("bot:") }
 
     public init(
         identity: String, name: String, isLocal: Bool = false, isSpeaking: Bool = false, isMuted: Bool = false,
-        isSharingScreen: Bool = false, hasCamera: Bool = false
+        isSharingScreen: Bool = false, hasCamera: Bool = false,
+        cameraAspect: Double = 16.0 / 9.0
     ) {
         self.identity = identity
         self.name = name
@@ -30,6 +33,7 @@ public struct CallPeer: Equatable, Sendable, Identifiable {
         self.isMuted = isMuted
         self.isSharingScreen = isSharingScreen
         self.hasCamera = hasCamera
+        self.cameraAspect = cameraAspect
     }
 }
 

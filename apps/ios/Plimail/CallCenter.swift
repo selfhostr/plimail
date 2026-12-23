@@ -177,9 +177,9 @@ final class CallCenter {
     func switchCamera() { Task { await controller.switchCamera() } }
 
     /// The picture of someone's camera for their tile, nil while there is none (the avatar shows then).
-    func cameraView(for person: CallPeer) -> AnyView? {
+    func cameraView(for person: CallPeer, fit: Bool = false) -> AnyView? {
         (media as? CallCameraProviding)?.cameraView(
-            identity: person.identity, isLocal: person.isLocal, mirrored: state.cameraFacing == .front)
+            identity: person.identity, isLocal: person.isLocal, mirrored: state.cameraFacing == .front, fit: fit)
     }
 
     /// Changes when a camera picture arrives or goes, so that the tiles are drawn again.

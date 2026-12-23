@@ -18,7 +18,8 @@ protocol CallScreenProviding: AnyObject {
 /// What a tile needs to show someone's camera instead of the avatar; nil while there is no picture.
 @MainActor
 protocol CallCameraProviding: AnyObject {
-    func cameraView(identity: String, isLocal: Bool, mirrored: Bool) -> AnyView?
+    /// `fit`: the whole picture inside the frame (full screen); otherwise it covers its tile.
+    func cameraView(identity: String, isLocal: Bool, mirrored: Bool, fit: Bool) -> AnyView?
 }
 
 /// A change counter the screen view reads, so that it is drawn again when a track arrives or goes.
@@ -269,10 +270,13 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
         let microphones = participant.audioTracks.filter { $0.source == .microphone }
         let muted = microphones.isEmpty || microphones.allSatisfy { $0.isMuted }
         let sharing = participant.videoTracks.contains { $0.source == .screenShareVideo && !$0.isMuted }
-        let filming = participant.videoTracks.contains { $0.source == .camera && !$0.isMuted }
+        let camera = participant.videoTracks.first { $0.source == .camera && !$0.isMuted }
+        // The picture's shape, once the media knows its size (the tile is 16:9 until then).
+        let shape = camera?.dimensions.flatMap { $0.height > 0 ? Double($0.width) / Double($0.height) : nil } ?? 16.0 / 9.0
         return CallPeer(
             identity: identity, name: name, isLocal: isLocal, isSpeaking: participant.isSpeaking, isMuted: muted,
-            isSharingScreen: sharing, hasCamera: filming)
+            isSharingScreen: sharing, hasCamera: camera != nil,
+            cameraAspect: shape)
     }
 
     /// Tells the call who is in the room now (only when something changed).
@@ -425,12 +429,12 @@ final class LiveKitCallMedia: NSObject, CallMedia, RoomDelegate, @unchecked Send
 
 extension LiveKitCallMedia: CallCameraProviding {
     @MainActor
-    func cameraView(identity: String, isLocal: Bool, mirrored: Bool) -> AnyView? {
+    func cameraView(identity: String, isLocal: Bool, mirrored: Bool, fit: Bool) -> AnyView? {
         guard let track = cameraTrack(identity: identity, isLocal: isLocal) else { return nil }
         // Cover: the picture fills its tile. Mirrored for its owner only, and only the front camera (a mirror shows the
         // person themselves the way they see themselves; the others always get the true picture).
         return AnyView(
-            SwiftUIVideoView(track, layoutMode: .fill, mirrorMode: isLocal && mirrored ? .mirror : .off))
+            SwiftUIVideoView(track, layoutMode: fit ? .fit : .fill, mirrorMode: isLocal && mirrored ? .mirror : .off))
     }
 }
 

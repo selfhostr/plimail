@@ -204,6 +204,13 @@ test('a member becomes external, is written to, sees nothing else, then is put i
     .click();
   await expect(l.page.getByRole('article').getByText('Me voilà.')).toBeVisible();
   await shot(l.page, '11-lea-voit-sophie-dans-le-salon');
+  for (const [b, name] of [
+    [l, '12-lea-clair'],
+    [s, '13-sophie-clair'],
+  ] as const) {
+    await b.page.emulateMedia({ colorScheme: 'light' });
+    await shot(b.page, name);
+  }
 
   for (const b of [s, l]) {
     expect(await b.contract.drifts()).toEqual([]);

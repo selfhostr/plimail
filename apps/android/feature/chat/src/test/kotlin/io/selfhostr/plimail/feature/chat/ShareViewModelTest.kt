@@ -6,6 +6,7 @@ import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.StoredSession
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
+import io.selfhostr.plimail.core.testing.TestNetwork
 import io.selfhostr.plimail.core.ui.share.Outgoing
 import io.selfhostr.plimail.core.ui.share.ShareFailure
 import io.selfhostr.plimail.core.ui.share.ShareStore
@@ -35,7 +36,9 @@ class ShareViewModelTest {
     lateinit var dir: File
     private val mock = MockServer(token = "plmd_t")
     private val routes = Routes(mock.server)
-    private val repository = ChatRepository(mock.api<ChatApi>())
+    private val recents = RecentChats()
+    private val repository = ChatRepository(mock.api<ChatApi>(), recents)
+    private val network = TestNetwork()
     private val store by lazy { ShareStore(dir) }
     private val scheduler = object : ShareScheduler {
         val sent = mutableListOf<Pair<String, Boolean>>()
@@ -65,7 +68,7 @@ class ShareViewModelTest {
         return id
     }
 
-    private fun vm(id: String) = ShareViewModel(SavedStateHandle(mapOf("id" to id)), repository, store, scheduler, NoMedia)
+    private fun vm(id: String) = ShareViewModel(SavedStateHandle(mapOf("id" to id)), repository, store, scheduler, network, NoMedia)
 
     /** What the system does when the screen leaves the stack. */
     private fun ShareViewModel.clear() = ViewModelStore().also { it.put("vm", this) }.clear()
@@ -166,6 +169,57 @@ class ShareViewModelTest {
         vm.mail()
         assertEquals("", store.item(id)!!.text)
         assertEquals("Titre", store.item(id)!!.subject)
+    }
+
+    /** Closes the connection instead of answering, as without network. */
+    private fun cut() {
+        network.online.value = false
+        mock.server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest) =
+                okhttp3.mockwebserver.MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
+        }
+    }
+
+    @Test
+    fun `without network, the conversations last known are offered and the send waits`() = runTest {
+        answers()
+        vm(item("a")).state.until { !it.loading }
+        cut()
+        val id = item("b", files = 1)
+        val vm = vm(id)
+        val s = vm.state.until { !it.loading }
+        assertEquals(ChatError.Network, s.error)
+        assertEquals(listOf("Léa", "annonces", "caché", "Omar"), s.targets.map { it.name })
+        assertEquals(1000, s.maxBytes)
+        vm.select(s.targets.first())
+        vm.send()
+        assertEquals(listOf(id to false), scheduler.sent)
+
+        // Another account, or none: nothing of the last one.
+        recents.clear()
+        assertTrue(vm(item("c")).state.until { !it.loading }.targets.isEmpty())
+    }
+
+    @Test
+    fun `nothing known - the list comes by itself when the network is back`() = runTest {
+        val real = mock.server.dispatcher
+        cut()
+        val vm = vm(item("a"))
+        assertEquals(ChatError.Network, vm.state.until { !it.loading }.error)
+        assertTrue(vm.state.value.targets.isEmpty())
+        answers()
+        mock.server.dispatcher = real
+        network.online.value = true
+        assertEquals(4, vm.state.until { it.targets.isNotEmpty() }.targets.size)
+        assertNull(vm.state.until { !it.loading }.error)
+    }
+
+    @Test
+    fun `an answer asked before a sign-out is not kept`() {
+        val asked = recents.turn
+        recents.clear()
+        recents.read(asked, conversations = listOf(ChatConversation("1", "team", "x")))
+        assertNull(recents.known.conversations)
     }
 
     @Test

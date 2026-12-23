@@ -80,6 +80,27 @@ class HangingProvider : ContentProvider() {
     override fun update(uri: Uri, v: ContentValues?, s: String?, a: Array<out String>?) = 0
 }
 
+/** Gives its file once [gate] opens; `refused` never. */
+class SlowProvider : ContentProvider() {
+    override fun onCreate() = true
+    override fun query(uri: Uri, p: Array<out String>?, s: String?, a: Array<out String>?, o: String?): Cursor? = null
+    override fun getType(uri: Uri) = "video/mp4"
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        gate.await()
+        if (uri.lastPathSegment == "refused") throw SecurityException("the grant ended with the activity")
+        return ParcelFileDescriptor.open(File.createTempFile("slow", null).apply { writeText("bonjour") }, ParcelFileDescriptor.MODE_READ_ONLY)
+    }
+
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, s: String?, a: Array<out String>?) = 0
+    override fun update(uri: Uri, v: ContentValues?, s: String?, a: Array<out String>?) = 0
+
+    companion object {
+        @Volatile
+        var gate = java.util.concurrent.CountDownLatch(0)
+    }
+}
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class ShareEntryTest {
@@ -278,17 +299,72 @@ class ShareEntryTest {
         assertNotNull("the queued share was deleted", store.item(id))
     }
 
-    @Test
-    fun `leaving before the hand-off deletes the copy`() {
-        val controller = Robolectric.buildActivity(ShareEntryActivity::class.java, send(outside("a.txt"))).create()
+    private fun wait(what: String, condition: () -> Boolean) {
         val end = System.currentTimeMillis() + 10_000
-        while (store.items.value.isEmpty() && System.currentTimeMillis() < end) Thread.sleep(10)
-        ShadowLooper.idleMainLooper()
-        assertNull(shadowOf(context).nextStartedActivity)
+        while (!condition()) {
+            assertTrue(what, System.currentTimeMillis() < end)
+            Thread.sleep(10)
+            ShadowLooper.idleMainLooper()
+        }
+    }
+
+    private fun notices() = shadowOf(context.getSystemService(android.app.NotificationManager::class.java)).allNotifications
+        .map { it.extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString() }
+
+    /** The user goes home during the copy: the system destroys the activity, which is not in the recents. */
+    private fun leftDuring(uri: Uri): org.robolectric.android.controller.ActivityController<ShareEntryActivity> {
+        shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val controller = Robolectric.buildActivity(ShareEntryActivity::class.java, send(uri)).setup()
+        assertFalse(controller.get().isFinishing)
+        controller.pause().stop()
         controller.get().finish()
         controller.destroy()
-        assertTrue(store.items.value.isEmpty())
+        return controller
     }
+
+    @Test
+    fun `home during the copy - it goes on, and the user is called back`() {
+        SlowProvider.gate = java.util.concurrent.CountDownLatch(1)
+        slow()
+        leftDuring(Uri.parse("content://com.slow/film.mp4"))
+        assertTrue(store.items.value.isEmpty())
+        SlowProvider.gate.countDown()
+        wait("the copy ends") { notices().isNotEmpty() }
+        assertEquals("film.mp4", store.items.value.single().files.single().name)
+        assertTrue(store.items.value.single().toOpen)
+        assertEquals(listOf("Votre partage est prêt : choisissez à qui l’envoyer"), notices())
+        assertFalse(store.lost.value)
+    }
+
+    @Test
+    fun `home during a copy that then fails - the app says so at its next opening`() {
+        SlowProvider.gate = java.util.concurrent.CountDownLatch(1)
+        slow()
+        leftDuring(Uri.parse("content://com.slow/refused"))
+        assertFalse(store.lost.value)
+        SlowProvider.gate.countDown()
+        wait("said") { store.lost.value }
+        assertTrue(store.items.value.isEmpty())
+        store.lostSeen()
+    }
+
+    @Test
+    fun `back gives the share up, without a word`() {
+        SlowProvider.gate = java.util.concurrent.CountDownLatch(1)
+        slow()
+        val controller = Robolectric.buildActivity(ShareEntryActivity::class.java, send(Uri.parse("content://com.slow/a"))).setup()
+        controller.get().onBackPressedDispatcher.onBackPressed()
+        assertTrue(controller.get().isFinishing)
+        controller.pause().stop().destroy()
+        SlowProvider.gate.countDown()
+        wait("nothing stays") { File(context.noBackupFilesDir, "shares").list().orEmpty().isEmpty() }
+        assertFalse(store.lost.value)
+        assertTrue(notices().isEmpty())
+    }
+
+    private fun slow() = Robolectric.buildContentProvider(SlowProvider::class.java).create(
+        ProviderInfo().also { it.authority = "com.slow"; it.packageName = "com.slow"; it.name = SlowProvider::class.java.name; it.grantUriPermissions = true },
+    )
 
     @Test
     fun `opens only signed in and unlocked`() {

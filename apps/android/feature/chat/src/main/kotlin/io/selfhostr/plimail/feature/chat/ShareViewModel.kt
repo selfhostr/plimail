@@ -7,6 +7,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import io.selfhostr.plimail.core.auth.AuthState
 import io.selfhostr.plimail.core.auth.shareOwner
 import io.selfhostr.plimail.core.auth.SessionRepository
+import io.selfhostr.plimail.core.network.NetworkMonitor
 import io.selfhostr.plimail.core.ui.share.Outgoing
 import io.selfhostr.plimail.core.ui.share.ShareFailure
 import io.selfhostr.plimail.core.ui.share.ShareStore
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -102,6 +104,7 @@ internal class ShareViewModel @Inject constructor(
     private val repository: ChatRepository,
     private val store: ShareStore,
     private val scheduler: ShareScheduler,
+    network: NetworkMonitor,
     val media: ChatMedia,
 ) : ViewModel() {
     private val id: String = saved.get<String>("id").orEmpty()
@@ -114,6 +117,7 @@ internal class ShareViewModel @Inject constructor(
     private var handedOver = false
     private var unsaved = false
     private var saving: Job? = null
+    private var loading: Job? = null
 
     init {
         val item = store.item(id)
@@ -131,19 +135,43 @@ internal class ShareViewModel @Inject constructor(
                     selected = saved.get<String>(TARGET) ?: item.target?.let { t -> "c:$t" },
                 )
             }
+            showKnown()
             load()
+            viewModelScope.launch {
+                network.online.collectLatest { online ->
+                    // Back online is a moment before a server can be reached: a few tries, then « Réessayer ».
+                    var tries = 0
+                    while (online && tries++ < TRIES) {
+                        loading?.join()
+                        if (_state.value.error != ChatError.Network) break
+                        if (tries > 1) delay(TRY_AGAIN_MS)
+                        load()
+                    }
+                }
+            }
         }
     }
 
-    fun retry() = load()
+    /** What the phone last read of this account's chat, until the server answers, or instead of it without network. */
+    private fun showKnown() {
+        val known = repository.known()
+        val seat = known.seat?.takeIf { it.org != null } ?: return
+        val conversations = known.conversations ?: return
+        _state.update { it.copy(targets = shareTargets(conversations, known.members, seat.userId), maxBytes = seat.features.maxAttachmentBytes) }
+    }
+
+    fun retry() {
+        load()
+    }
 
     private fun load() {
+        loading?.cancel()
         _state.update { it.copy(loading = true, error = null) }
-        viewModelScope.launch {
+        loading = viewModelScope.launch {
             try {
                 val me = repository.me()
                 if (me.org == null) {
-                    _state.update { it.copy(loading = false, noOrg = true) }
+                    _state.update { it.copy(loading = false, noOrg = true, targets = emptyList()) }
                     return@launch
                 }
                 val targets = shareTargets(repository.conversations(), repository.membersOrNull().orEmpty(), me.userId)
@@ -151,7 +179,8 @@ internal class ShareViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(loading = false, error = e.toChatError(ChatError.Load)) }
+                val error = e.toChatError(ChatError.Load)
+                _state.update { it.copy(loading = false, error = error, targets = if (error == ChatError.Gone) emptyList() else it.targets) }
             }
         }
     }
@@ -239,6 +268,8 @@ internal class ShareViewModel @Inject constructor(
         const val TARGET = "shareTarget"
         const val SAVED_TEXT = 20_000
         const val SAVE_AFTER_MS = 500L
+        const val TRIES = 6
+        const val TRY_AGAIN_MS = 5_000L
     }
 }
 
@@ -263,6 +294,11 @@ internal class ShareOutboxViewModel(
 
     val rows: StateFlow<List<OutgoingRow>> = combine(store.items, progress.sent, auth) { items, sent, a -> outgoingRows(items, sent, a.shareOwner) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, outgoingRows(store.items.value, progress.sent.value, auth.value.shareOwner))
+
+    /** A share the phone could not take, said until [lostSeen]. */
+    val lost: StateFlow<Boolean> = store.lost
+
+    fun lostSeen() = store.lostSeen()
 
     fun retry(id: String) {
         store.tryUpdate(id) { item ->

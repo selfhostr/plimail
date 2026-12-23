@@ -160,7 +160,15 @@ internal fun ShareScreen(state: ShareUiState, actions: ShareActions) {
                     else -> items(state.shown, key = { it.key }) { target -> TargetRow(target, target.key == state.selected) { actions.select(target) } }
                 }
             }
-            if (state.error != null && state.targets.isNotEmpty()) Line(stringResource(state.error.message), warning = true)
+            if (state.error != null && state.targets.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        // Chosen from what the phone knows: the send waits for the network by itself.
+                        Line(stringResource(if (state.error == ChatError.Network) R.string.share_offline else state.error.message), warning = true)
+                    }
+                    TextAction(stringResource(R.string.chat_retry), "shareReload", actions::retry)
+                }
+            }
             state.problem?.let { Line(problemText(it, state), warning = true) }
             MessageBar(state, actions)
         }
@@ -323,7 +331,8 @@ fun SharePendingBanner() {
 fun rememberSharesPending(): Boolean {
     val viewModel: ShareOutboxViewModel = hiltViewModel()
     val rows by viewModel.rows.collectAsStateWithLifecycle()
-    return rows.isNotEmpty()
+    val lost by viewModel.lost.collectAsStateWithLifecycle()
+    return rows.isNotEmpty() || lost
 }
 
 /** The bar over every screen while a share goes to a conversation: its progress, or why it did not go. */
@@ -331,14 +340,21 @@ fun rememberSharesPending(): Boolean {
 fun ShareOutboxHost() {
     val viewModel: ShareOutboxViewModel = hiltViewModel()
     val rows by viewModel.rows.collectAsStateWithLifecycle()
-    ShareOutboxBar(rows, viewModel::retry, viewModel::delete)
+    val lost by viewModel.lost.collectAsStateWithLifecycle()
+    ShareOutboxBar(rows, viewModel::retry, viewModel::delete, lost, viewModel::lostSeen)
 }
 
 @Composable
-internal fun ShareOutboxBar(rows: List<OutgoingRow>, onRetry: (String) -> Unit, onDelete: (String) -> Unit) {
-    if (rows.isEmpty()) return
+internal fun ShareOutboxBar(rows: List<OutgoingRow>, onRetry: (String) -> Unit, onDelete: (String) -> Unit, lost: Boolean = false, onLostSeen: () -> Unit = {}) {
+    if (rows.isEmpty() && !lost) return
     val colors = PlimailTheme.colors
     Column(Modifier.fillMaxWidth().background(colors.surface2).statusBarsPadding().testTag("shareOutbox")) {
+        if (lost) {
+            Row(Modifier.fillMaxWidth().padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { Line(stringResource(R.string.share_lost), warning = true) }
+                IconButton(Symbols.Close, stringResource(R.string.chat_close), "shareLostSeen", onLostSeen)
+            }
+        }
         // The failed ones first: they are the ones that need the user.
         val sorted = rows.sortedBy { it.failure == null }
         sorted.take(ROWS_SHOWN).forEach { row -> OutboxRow(row, { onRetry(row.id) }, { onDelete(row.id) }) }

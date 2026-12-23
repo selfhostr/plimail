@@ -46,8 +46,12 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi, priv
     private var seat: ChatSeat? = null
 
     suspend fun me(): ChatSeat {
+        val asked = recents.turn
         val me = api.me().bodyOrThrow()
-        return ChatSeat(me.org, me.userId, me.role, me.features, me.unreadTotal, me.createChannels && me.features.createChannels).also { seat = it }
+        return ChatSeat(me.org, me.userId, me.role, me.features, me.unreadTotal, me.createChannels && me.features.createChannels).also {
+            seat = it
+            recents.read(asked, seat = it)
+        }
     }
 
     /** The caller's own id (to tell their messages), read once. */
@@ -56,13 +60,21 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi, priv
     /** What the server offers (GIFs, the largest file), read once. */
     suspend fun features(): ChatFeatures = (seat ?: me()).features
 
-    suspend fun conversations(): List<ChatConversation> =
-        api.conversations().bodyOrThrow().conversations.also(recents::read)
+    suspend fun conversations(): List<ChatConversation> {
+        val asked = recents.turn
+        return api.conversations().bodyOrThrow().conversations.also { recents.read(asked, conversations = it) }
+    }
 
     /** The bots and the bot channel; null on an older server (no such route) and on any failure. */
     internal suspend fun bots(): ChatBotList? = softly { api.bots().bodyOrThrow() }
 
-    suspend fun members(): List<ChatMember> = api.members().bodyOrThrow().members
+    suspend fun members(): List<ChatMember> {
+        val asked = recents.turn
+        return api.members().bodyOrThrow().members.also { recents.read(asked, members = it) }
+    }
+
+    /** What this account's chat held when it was last read, without the network. */
+    fun known(): RecentChats.Known = recents.known
 
     /** The members, or null when they cannot be read (the list then keeps the ones it had). */
     suspend fun membersOrNull(): List<ChatMember>? = softly { members() }

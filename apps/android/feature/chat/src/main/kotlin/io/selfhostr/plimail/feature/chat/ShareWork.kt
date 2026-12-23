@@ -101,6 +101,12 @@ object ShareWork {
         WorkManager.getInstance(context).enqueueUniqueWork("share-expiry-$id", ExistingWorkPolicy.KEEP, request)
     }
 
+    /** The copy of [id] ended after its screen was gone: the user is called back to choose where it goes. */
+    fun ready(context: Context, id: String) = ShareNotices.ready(context, id)
+
+    /** The share screen opens on [id]. */
+    fun shown(context: Context, id: String) = ShareNotices.cancel(context, id)
+
     internal fun sweep(context: Context) {
         ShareStore.of(context).sweep().forEach {
             cancel(context, it.id)
@@ -121,6 +127,7 @@ object ShareWork {
                 resume(app)
             }
         }
+        scope.launch { ShareStore.of(app).lost.collect { if (it) ShareNotices.lost(app) else ShareNotices.cancelLost(app) } }
         scope.launch { ShareStore.of(app).erased.collect { cancel(app, it) } }
         scope.launch {
             // Shared while signed in, even with the app locked: this account's.
@@ -230,6 +237,7 @@ internal object ShareNotices {
     private const val NOTICE_ID = 5
 
     private const val HELD = "share-held"
+    private const val LOST = "share-lost"
 
     /** A foreground notification has a number and no tag: far from the other numbers of the app, one per share. */
     private const val FOREGROUND_ID = 0x5A0000
@@ -247,6 +255,14 @@ internal object ShareNotices {
         post(context, HELD, NoticeKind.Chat.channelId, android.R.drawable.stat_notify_error, R.string.share_notice_held) { setAutoCancel(true) }
 
     fun cancelHeld(context: Context) = cancel(context, HELD)
+
+    fun ready(context: Context, id: String) =
+        post(context, id, NoticeKind.Chat.channelId, android.R.drawable.stat_sys_upload_done, R.string.share_notice_ready) { setAutoCancel(true) }
+
+    fun lost(context: Context) =
+        post(context, LOST, NoticeKind.Chat.channelId, android.R.drawable.stat_notify_error, R.string.share_lost) { setAutoCancel(true).setOnlyAlertOnce(true) }
+
+    fun cancelLost(context: Context) = cancel(context, LOST)
 
     fun sending(context: Context, id: String) =
         post(context, id, CHANNEL, android.R.drawable.stat_sys_upload, R.string.share_notice_sending) { setOngoing(true).setProgress(0, 0, true) }

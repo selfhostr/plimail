@@ -5,13 +5,12 @@ import {
   columnWidths,
   dayCount,
   dayHours,
-  listBlocks,
-  loadHeight,
+  lastDayOf,
+  listDays,
   monthWeeks,
   nextUp,
-  weekGroups,
+  underWay,
   weekHours,
-  weeksFrom,
 } from './agendaViews.ts';
 import { daySegmentsIn } from './layout.ts';
 import { addDays, isoDay, parseIsoDay } from './zone.ts';
@@ -233,7 +232,7 @@ describe('daySegmentsIn', () => {
   });
 });
 
-describe('dayCount and loadHeight', () => {
+describe('dayCount', () => {
   const d = day('2026-12-17');
   it('counts the all-day events that cover the day and the timed ones on it', () => {
     const events = [
@@ -245,44 +244,58 @@ describe('dayCount and loadHeight', () => {
     expect(dayCount(events, day('2026-12-18'), zone)).toBe(2);
     expect(dayCount(events, day('2026-12-19'), zone)).toBe(0);
   });
-  it('draws a stub for a free day and grows with the load up to a ceiling', () => {
-    expect(loadHeight(0)).toBe(10);
-    expect(loadHeight(1)).toBe(12);
-    expect(loadHeight(3)).toBe(20);
-    expect(loadHeight(40)).toBe(29);
+});
+
+describe('listDays', () => {
+  const days = Array.from({ length: 10 }, (_, i) => addDays(day('2026-12-23'), i));
+  const lists = (events: Occurrence[], from = days) => {
+    const { running, byDay } = listDays(events, from, zone);
+    return {
+      running: running.map((o) => o.id),
+      byDay: [...byDay]
+        .filter(([, l]) => l.length > 0)
+        .map(([t, l]) => [isoDay(new Date(t)), l.map((o) => o.id)]),
+    };
+  };
+  it('puts apart what runs over days on the first one, and the rest once, on the day it begins', () => {
+    const events = [
+      timed('call', '2026-12-23', '10:30', '11:30'),
+      occ('expo', '2026-12-01', '2027-01-11', true),
+      occ('holidays', '2026-12-23', '2027-01-04', true),
+      occ('bill', '2026-12-23', '2026-12-24', true),
+      occ('ski', '2026-12-28', '2026-12-31', true),
+      occ('over', '2026-12-20', '2026-12-23', true),
+    ];
+    expect(lists(events)).toEqual({
+      running: ['expo', 'holidays'],
+      byDay: [
+        ['2026-12-23', ['bill', 'call']],
+        ['2026-12-28', ['ski']],
+      ],
+    });
+  });
+  it('keeps a night on the day it begins, and has it under way the day after', () => {
+    const night = occ('night', at('2026-12-23', '22:00'), at('2026-12-24', '01:00'));
+    expect(lists([night])).toEqual({ running: [], byDay: [['2026-12-23', ['night']]] });
+    expect(lists([night], days.slice(1)).running).toEqual(['night']);
+    expect(lastDayOf(night, zone)).toBeNull();
+    const hike = occ('hike', at('2026-12-23', '17:00'), at('2026-12-25', '16:00'));
+    expect(lists([hike]).byDay).toEqual([['2026-12-23', ['hike']]]);
+    expect(isoDay(lastDayOf(hike, zone) as Date)).toBe('2026-12-25');
   });
 });
 
-describe('weeks of the list', () => {
-  it('reaches back to the start of the week of the anchor and forward by whole weeks', () => {
-    const { first, count } = weeksFrom(day('2026-12-16'), 30, 1);
-    expect(isoDay(first)).toBe('2026-12-14');
-    expect(count).toBe(35);
-    expect(weeksFrom(day('2026-12-14'), 28, 1).count).toBe(28);
-    expect(isoDay(weeksFrom(day('2026-12-16'), 30, 0).first)).toBe('2026-12-13');
-  });
-  it('cuts days into weeks', () => {
-    const days = Array.from({ length: 14 }, (_, i) => addDays(day('2026-12-14'), i));
-    expect(weekGroups(days, 1).map((w) => w.length)).toEqual([7, 7]);
-    expect(weekGroups(days.slice(2, 10), 1).map((w) => w.length)).toEqual([5, 3]);
-    expect(weekGroups([], 1)).toEqual([]);
-  });
-  it('lists the busy days from the anchor on and merges consecutive free days', () => {
-    const days = week('2026-12-21');
-    const busy = new Set(['2026-12-21', '2026-12-22', '2026-12-24', '2026-12-25']);
-    const blocks = listBlocks(days, day('2026-12-21'), (d) => (busy.has(isoDay(d)) ? isoDay(d) : null));
-    expect(blocks.map((b) => (b.kind === 'day' ? b.item : b.days.map(isoDay).join('+')))).toEqual([
-      '2026-12-21',
-      '2026-12-22',
-      '2026-12-23',
-      '2026-12-24',
-      '2026-12-25',
-      '2026-12-26+2026-12-27',
-    ]);
-  });
-  it('leaves out the days before the anchor', () => {
-    const blocks = listBlocks(week('2026-12-14'), day('2026-12-16'), () => 'x');
-    expect(blocks).toHaveLength(5);
+describe('underWay', () => {
+  it('is the timed event going on that began last', () => {
+    const now = new Date(at('2026-12-16', '11:20'));
+    const events = [
+      occ('trip', '2026-12-16', '2026-12-17', true),
+      timed('long', '2026-12-16', '08:00', '18:00'),
+      timed('call', '2026-12-16', '11:00', '12:00'),
+      timed('done', '2026-12-16', '11:10', '11:20'),
+    ];
+    expect(underWay(events, now)?.id).toBe('call');
+    expect(underWay([], now)).toBeNull();
   });
 });
 

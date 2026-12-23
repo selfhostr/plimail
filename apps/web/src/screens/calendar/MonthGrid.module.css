@@ -191,3 +191,33 @@
 .more[data-hovered] {
   color: var(--c-ink);
 }
+
+/* A day as narrow as on a phone: the name in the little room there is, the hour is in the details. */
+@container agenda (max-width: 560px) {
+  .cell {
+    padding-right: var(--space-1);
+    padding-left: var(--space-1);
+  }
+
+  .number {
+    align-self: center;
+  }
+
+  .event {
+    padding: 0 var(--space-1);
+  }
+
+  .event [data-dots],
+  .bar [data-dots] {
+    margin-right: var(--space-1);
+  }
+
+  .bars .bar {
+    padding: 0 var(--space-2);
+  }
+
+  .time,
+  .barTime {
+    display: none;
+  }
+}

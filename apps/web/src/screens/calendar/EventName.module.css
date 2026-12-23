@@ -2,7 +2,6 @@
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
-  gap: var(--space-1);
   margin-right: var(--space-4);
   vertical-align: middle;
 }
@@ -12,9 +11,16 @@
   height: 8px;
   border-radius: var(--radius-round);
   background: var(--dot, var(--c-ink-2));
+  /* The dots overlap by a hair; the ground shows between them. */
+  box-shadow: 0 0 0 1.5px var(--ring, var(--c-canvas));
+}
+
+.dot + .dot {
+  margin-left: -2px;
 }
 
 .plus {
+  margin-left: var(--space-2);
   color: var(--c-ink-2);
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
@@ -60,16 +66,31 @@
   }
 }
 
-/* The face of an event that stands for several: the page's neutral, not one of the calendars' colours. While it is
-   dragged it is the one event that moves, in that event's colour. */
-button.merged[data-card]:not([data-ask]) {
-  background: color-mix(in srgb, var(--c-ink) 15%, var(--c-canvas));
+/* The neutral face: a bar over days, and a card that stands for several events. The dots say whose they are. A
+   group that is dragged is the one event that moves, in that event's colour (.held). */
+button.face[data-card][data-bar]:not([data-ask]),
+button.face[data-card][data-merged]:not([data-ask]) {
+  --ring: color-mix(in srgb, var(--c-ink) 12%, var(--c-canvas));
+  background: var(--ring);
   color: var(--c-ink);
 }
 
-button.merged[data-card][data-past]:not([data-ask]) {
-  background: color-mix(in srgb, var(--c-ink) 8%, var(--c-canvas));
+button.face[data-card][data-bar][data-past]:not([data-ask]),
+button.face[data-card][data-merged][data-past]:not([data-ask]) {
+  --ring: color-mix(in srgb, var(--c-ink) 7%, var(--c-canvas));
   color: var(--c-ink-soft);
+}
+
+.until {
+  margin-left: var(--space-4);
+  white-space: nowrap;
+  color: var(--c-ink-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-regular);
+}
+
+.run > .dots + .until {
+  margin-left: 0;
 }
 
 .held .dots {

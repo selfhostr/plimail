@@ -282,7 +282,7 @@ describe('who manages a team', () => {
     setMyChatRole('member');
     const user = userEvent.setup();
     await renderApp(`/chat?c=${GENERAL}`);
-    await user.click(await screen.findByRole('button', { name: 'Nouveau' }));
+    await user.click(await screen.findByRole('button', { name: 'Nouveau message' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Nouvelle équipe' }));
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText('Nom de l’équipe'), 'achats');

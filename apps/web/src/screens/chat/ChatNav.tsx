@@ -1,6 +1,6 @@
-// The top of the left column on the Discussions screen: a search with a « + » beside it, the text teams with their
+// The top of the left column on the Discussions screen: « Nouveau message » (a menu: message, team, voice room), the search, the text teams with their
 // unread counters, the voice rooms, then the people: the bots, and those the user has a conversation with.
-import { cx, IconButton, IconPlus, IconSearch, NavItem } from '@plimail/ui';
+import { Button, cx, IconCompose, IconSearch, NavItem } from '@plimail/ui';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Menu, MenuItem, MenuTrigger, Popover } from 'react-aria-components';
@@ -51,7 +51,7 @@ export function ChatNav() {
   const rooms = me?.features.rooms === true;
   const roomsReady = useRooms(rooms).isSuccess;
   if (!me?.org) return null;
-  // Someone who makes no team or room is not shown an empty list of them.
+  // Someone who makes no team or room is not shown an empty list of them, nor a button that would open nothing.
   const creates = me.features.createChannels !== false;
   const teamsShown = creates || conversations.some((c) => c.kind === 'team' && !c.bots);
 
@@ -85,6 +85,33 @@ export function ChatNav() {
 
   return (
     <>
+      {(creates || members.length > 1) && (
+        <MenuTrigger>
+          <Button variant="primary" icon={<IconCompose />} className={n.primary} data-create>
+            {tc.newMessage}
+          </Button>
+          <Popover placement="bottom start" offset={6} className={m.popover} aria-label={tb.menu.create}>
+            <Menu className={p.menu} onAction={(key) => setCreating(key as 'message' | 'team' | 'room')}>
+              <MenuItem id="message" className={p.item}>
+                <IconMessage size={16} />
+                {tc.newMessage}
+              </MenuItem>
+              {creates && (
+                <MenuItem id="team" className={p.item}>
+                  <IconHash size={16} />
+                  {tc.newTeam}
+                </MenuItem>
+              )}
+              {creates && roomsReady && (
+                <MenuItem id="room" className={p.item}>
+                  <IconRoom size={16} />
+                  {tc.rooms.newRoom}
+                </MenuItem>
+              )}
+            </Menu>
+          </Popover>
+        </MenuTrigger>
+      )}
       <search className={n.top}>
         <label className={n.field}>
           <IconSearch size="sm" />
@@ -97,31 +124,6 @@ export function ChatNav() {
             onChange={(e) => setQuery(e.target.value)}
           />
         </label>
-        {(creates || members.length > 1) && (
-          <MenuTrigger>
-            <IconButton icon={<IconPlus />} aria-label={tb.menu.create} className={n.create} data-create />
-            <Popover placement="bottom end" offset={6} className={m.popover} aria-label={tb.menu.create}>
-              <Menu className={p.menu} onAction={(key) => setCreating(key as 'message' | 'team' | 'room')}>
-                <MenuItem id="message" className={p.item}>
-                  <IconMessage size={16} />
-                  {tc.newMessage}
-                </MenuItem>
-                {creates && (
-                  <MenuItem id="team" className={p.item}>
-                    <IconHash size={16} />
-                    {tc.newTeam}
-                  </MenuItem>
-                )}
-                {creates && roomsReady && (
-                  <MenuItem id="room" className={p.item}>
-                    <IconRoom size={16} />
-                    {tc.rooms.newRoom}
-                  </MenuItem>
-                )}
-              </Menu>
-            </Popover>
-          </MenuTrigger>
-        )}
       </search>
       <nav aria-label={tc.nav} className={n.nav}>
         {teamsShown && (
@@ -152,7 +154,7 @@ export function ChatNav() {
         <h3 className={n.title} id="chat-people">
           {tc.people}
         </h3>
-        <ul className={n.list} aria-labelledby="chat-people">
+        <ul className={cx(n.list, n.people)} aria-labelledby="chat-people">
           {channel &&
             botRows.map((b) => (
               // biome-ignore lint/a11y/noNoninteractiveElementInteractions: the menu of the link inside

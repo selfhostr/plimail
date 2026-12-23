@@ -52,7 +52,7 @@ describe('the chat page', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((i) => i.textContent),
-    ).toEqual(['Envoyer un message', 'Marquer comme lu']);
+    ).toEqual(['Envoyer un message', 'Marquer comme lu', 'Masquer']);
     await user.keyboard('{Escape}');
     await waitFor(() => expect(document.activeElement).toBe(row));
     fireEvent.contextMenu(row, { clientX: 40, clientY: 40 });

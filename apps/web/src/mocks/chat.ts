@@ -12,6 +12,7 @@ import type {
   ChatAttachment,
   ChatCard,
   ChatConversation,
+  ChatConversationSettings,
   ChatGif,
   ChatGifSettings,
   ChatMember,
@@ -60,6 +61,8 @@ type Conv = {
   posts?: boolean;
   /** The organisation's bot channel (chatBots.ts). */
   bots?: boolean;
+  /** What the caller chose for it (specs/api/chat.md#mute-and-hide). */
+  chosen?: ChatConversationSettings;
 };
 type Hook = ChatWebhook & { conversationId: string };
 
@@ -501,6 +504,9 @@ const excerptOf = (m: ChatMessage) => {
   return m.gifs.reduce((text, g) => text.replace(g.url, 'GIF'), m.text);
 };
 
+const settingsOfConv = (c: Conv): ChatConversationSettings =>
+  c.chosen ?? { notifications: 'all', hidden: false };
+
 function summary(c: Conv): ChatConversation {
   const s = db();
   const last = s.messages.filter((m) => m.conversationId === c.id && !m.deletedAt);
@@ -512,13 +518,17 @@ function summary(c: Conv): ChatConversation {
   );
   const peer =
     c.kind === 'direct' ? s.people.find((p) => p.id !== fx.me.id && c.members.has(p.id)) : undefined;
+  const chosen = settingsOfConv(c);
+  const silent = chosen.hidden || chosen.notifications === 'none';
   return {
     id: c.id,
     kind: c.kind,
     name: c.kind === 'team' ? (c.name ?? '') : (peer?.displayName ?? peer?.username ?? ''),
     peer: peer ? member(peer) : null,
-    unread: unread.length,
-    mentioned: unread.some((m) => m.mentions.includes(fx.me.id)),
+    ...chosen,
+    unread: silent ? 0 : unread.length,
+    hasNew: silent && unread.length > 0,
+    mentioned: !silent && unread.some((m) => m.mentions.includes(fx.me.id)),
     lastMessageAt: last.at(-1)?.createdAt ?? null,
     lastReadSeq: String(read),
     createdBy: c.kind === 'team' ? (c.createdBy ?? null) : null,
@@ -587,6 +597,8 @@ function post(
 ): ChatMessage {
   const s = db();
   seq += 1n;
+  // A hidden direct message is back with the next message.
+  if (c.kind === 'direct' && c.chosen) c.chosen.hidden = false;
   const mentions = s.people
     .filter(
       (p) =>
@@ -945,6 +957,7 @@ export const chatHandlers = [
       };
       s.convs.push(c);
     }
+    if (c.chosen) c.chosen.hidden = false;
     return { conversation: summary(c) };
   }),
   mockRoute(route('chat.conversationMembers'), ({ params }) => {
@@ -1135,6 +1148,13 @@ export const chatHandlers = [
       }),
     );
     return { summary: t.summary, transcript: t };
+  }),
+  mockRoute(route('chat.setConversationSettings'), async ({ request, params }) => {
+    const c = mine(params.id);
+    if (!c) return notFound();
+    c.chosen = { ...settingsOfConv(c), ...(await body<Partial<ChatConversationSettings>>(request)) };
+    broadcast?.(JSON.stringify({ type: 'chat', kind: 'conversations' }));
+    return { settings: c.chosen };
   }),
   mockRoute(route('chat.markRead'), async ({ request, params }) => {
     const c = mine(params.id);

@@ -12,9 +12,11 @@ import { BotAvatar } from './BotAvatar.tsx';
 import s from './Chat.module.css';
 import n from './ChatNav.module.css';
 import { IconEdit, IconLock, IconMicOff, IconRoom, IconScreen } from './icons.tsx';
+import q from './mute.module.css';
+import { MoreButton, useHide } from './mute.tsx';
 import type { MenuPerson } from './PersonMenu.tsx';
 import { RoomDialog } from './RoomDialog.tsx';
-import { hasRoomMenu, RoomMenu } from './RoomMenu.tsx';
+import { RoomMenu } from './RoomMenu.tsx';
 import { tc } from './strings.ts';
 
 /**
@@ -138,7 +140,10 @@ export function RoomsNav({
   const r = tc.rooms;
   const search = useSearch({ strict: false }) as { room?: string };
   const navigate = useNavigate();
-  const rooms = useRooms(enabled).data?.rooms ?? [];
+  const all = useRooms(enabled).data?.rooms ?? [];
+  // What the user hid is at the foot of the column (HiddenNav).
+  const rooms = all.filter((x) => !x.hidden);
+  const hide = useHide();
   const activeId = useActiveCall()?.id;
   const live = useLivePeople(activeId);
   // A call that failed is still shown: its room is one to enter again, not to leave.
@@ -166,11 +171,7 @@ export function RoomsNav({
           return (
             <li key={room.id}>
               {/* biome-ignore lint/a11y/noStaticElementInteractions: the menu of the link inside */}
-              <div
-                className={n.roomRow}
-                {...(hasRoomMenu(room, running && room.id === activeId) &&
-                  menuOn((at) => setMenu({ id: room.id, at })))}
-              >
+              <div className={cx(n.roomRow, q.holder)} {...menuOn((at) => setMenu({ id: room.id, at }))}>
                 <NavItem
                   href={`/chat?room=${room.id}`}
                   icon={<IconRoom />}
@@ -198,10 +199,11 @@ export function RoomsNav({
                     size="sm"
                     icon={<IconEdit size={16} />}
                     aria-label={`${r.editRoom} : ${room.name}`}
-                    className={n.roomEdit}
+                    className={cx(n.roomEdit, q.before)}
                     onPress={() => setEditing({ room })}
                   />
                 )}
+                <MoreButton name={room.name} open={(at) => setMenu({ id: room.id, at })} />
               </div>
               {participants.length > 0 && (
                 <ul className={cx(n.list, n.voices)} aria-label={r.inRoom(participants.length)}>
@@ -216,7 +218,7 @@ export function RoomsNav({
           );
         })}
       </ul>
-      {rooms.length === 0 && <p className={s.navEmpty}>{r.noRooms}</p>}
+      {all.length === 0 && <p className={s.navEmpty}>{r.noRooms}</p>}
       {menu && menuRoom && (
         <RoomMenu
           room={menuRoom}
@@ -225,6 +227,7 @@ export function RoomsNav({
           onClose={() => setMenu(null)}
           onAction={(action) => {
             if (action === 'leave') return leaveCall();
+            if (action === 'hide') return hide('room', menuRoom.id);
             if (action !== 'join') return setEditing({ room: menuRoom, deleting: action === 'delete' });
             joinCall(menuRoom.id, menuRoom.name);
             void navigate({ to: '/chat', search: { room: menuRoom.id } });

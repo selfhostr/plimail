@@ -21,6 +21,7 @@ import { BotAvatar } from './BotAvatar.tsx';
 import { IconCheck, IconMessage, IconMicOff, IconOut } from './icons.tsx';
 import m from './Menus.module.css';
 import { tb } from './moreStrings.ts';
+import { settingsItems, useSettingsAction } from './mute.tsx';
 import { tc } from './strings.ts';
 
 export type MenuPerson = {
@@ -70,6 +71,7 @@ function PersonMenu({ person, at, onClose }: { person: MenuPerson; at: MenuPoint
   const navigate = useNavigate();
   const openDirect = useOpenDirect();
   const markRead = useMarkRead();
+  const setSettings = useSettingsAction();
   const mute = useMuteParticipant(room?.id ?? '');
   const remove = useRemoveParticipant(room?.id ?? '');
   const botChannel = useConversations().data?.conversations.find((c) => c.bots)?.id;
@@ -81,6 +83,7 @@ function PersonMenu({ person, at, onClose }: { person: MenuPerson; at: MenuPoint
     void showToast({ text: tc.rooms.actionFailed, tone: 'error', close: { label: tc.rooms.dismiss } });
   const act = (key: string) => {
     onClose();
+    if (conversation && setSettings(conversation, key)) return;
     if (key === 'message') {
       if (userId === null) return botChannel && open(botChannel);
       return void openDirect.mutateAsync(userId).then((d) => open(d.conversation.id), failed);
@@ -103,7 +106,7 @@ function PersonMenu({ person, at, onClose }: { person: MenuPerson; at: MenuPoint
           </MenuItem>,
         ]
       : []),
-    ...(conversation && conversation.unread > 0 && conversation.lastMessage
+    ...(conversation && (conversation.unread > 0 || conversation.hasNew) && conversation.lastMessage
       ? [
           <MenuItem key="read" id="read" className={p.item}>
             <IconCheck size={16} />
@@ -126,6 +129,13 @@ function PersonMenu({ person, at, onClose }: { person: MenuPerson; at: MenuPoint
             <IconOut size={16} />
             {tc.rooms.removeThem}
           </MenuItem>,
+        ]
+      : []),
+    // The bots share one conversation: hiding it from the row of one would take them all away.
+    ...(conversation
+      ? [
+          <Separator key="settings" className={p.separator} />,
+          ...settingsItems(conversation, userId !== null),
         ]
       : []),
   ];

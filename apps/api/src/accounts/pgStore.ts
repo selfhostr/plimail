@@ -181,7 +181,11 @@ export class PgAccountStore implements AccountStore {
         await sql`INSERT INTO account_notification_places (account_id, places)
           VALUES (${id}::uuid, ${notification_places})
           ON CONFLICT (account_id) DO UPDATE SET places = EXCLUDED.places`.execute(this.db);
-      if (Object.keys(rest).length === 0 && folder_mappings === undefined && notification_folders === undefined)
+      if (
+        Object.keys(rest).length === 0 &&
+        folder_mappings === undefined &&
+        notification_folders === undefined
+      )
         return this.find(userId, id);
     }
     if (notification_folders !== undefined) {

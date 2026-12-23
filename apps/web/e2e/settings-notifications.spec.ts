@@ -37,7 +37,9 @@ for (const theme of ['dark', 'light'] as const)
       await paint();
       await page.locator('[data-settings-content]').evaluate((box) => box.scrollTo(0, 0));
       await shot('table');
-      await page.getByRole('switch', { name: 'Notifications de général : Téléphone' }).scrollIntoViewIfNeeded();
+      await page
+        .getByRole('switch', { name: 'Notifications de général : Téléphone' })
+        .scrollIntoViewIfNeeded();
       await shot('chat');
       expect(await violations(page)).toEqual([]);
       const over = await page.evaluate(() => {

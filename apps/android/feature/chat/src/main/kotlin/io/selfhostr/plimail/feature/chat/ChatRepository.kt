@@ -46,7 +46,7 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi) {
 
     suspend fun me(): ChatSeat {
         val me = api.me().bodyOrThrow()
-        return ChatSeat(me.org, me.userId, me.role, me.features, me.unreadTotal, me.createChannels).also { seat = it }
+        return ChatSeat(me.org, me.userId, me.role, me.features, me.unreadTotal, me.createChannels && me.features.createChannels).also { seat = it }
     }
 
     /** The caller's own id (to tell their messages), read once. */
@@ -61,6 +61,9 @@ internal class ChatRepository @Inject constructor(private val api: ChatApi) {
     internal suspend fun bots(): ChatBotList? = softly { api.bots().bodyOrThrow() }
 
     suspend fun members(): List<ChatMember> = api.members().bodyOrThrow().members
+
+    /** The members, or null when they cannot be read (the list then keeps the ones it had). */
+    suspend fun membersOrNull(): List<ChatMember>? = softly { members() }
 
     suspend fun openDirect(userId: String): ChatConversation = api.openDirect(OpenDirectBody(userId)).bodyOrThrow().conversation
 

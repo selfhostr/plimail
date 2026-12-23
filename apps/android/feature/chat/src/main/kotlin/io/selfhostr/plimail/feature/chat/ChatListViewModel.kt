@@ -27,6 +27,12 @@ data class ChatListUiState(
     val unreadTotal: Int = 0,
     /** The user's own order of the teams (`chatOrder` of the preferences); empty when never set or unreadable. */
     val order: ChatOrder = ChatOrder(),
+    /** Everyone of the organisation the user may write to (`chat.members`), for « Personnes »; empty when it could not be read. */
+    val members: List<ChatMember> = emptyList(),
+    val myId: String = "",
+    /** The person whose conversation is being opened, and the conversation once it is there (the screen opens it). */
+    val opening: String? = null,
+    val opened: ChatConversation? = null,
     val presence: Map<String, ChatStatus> = emptyMap(),
     val photos: Map<String, String> = emptyMap(),
     val error: ChatError? = null,
@@ -42,7 +48,9 @@ data class ChatListUiState(
     val directs: List<ConversationRow> get() = sections.directs
     val hidden: List<ConversationRow> get() = sections.hidden
     val unread: Int get() = badgeCount(rows.map { it.conversation })
-    val empty: Boolean get() = !loading && error == null && !noOrg && rows.isEmpty()
+    /** The lines of « Personnes »: the conversations with a person, then the members who have none. */
+    val people: List<PersonEntry> get() = sections.let { peopleEntries(it.directs, it.hidden.filter { r -> !r.conversation.isTeam }, members, myId) }
+    val empty: Boolean get() = !loading && error == null && !noOrg && rows.isEmpty() && members.none { it.id != myId }
 }
 
 /**
@@ -81,6 +89,7 @@ internal class ChatListViewModel @Inject constructor(
                 // The direct messages carry their peer's photo and status: one read fills the list.
                 val conversations = repository.conversations()
                 val order = repository.chatOrder()
+                val members = repository.membersOrNull()
                 val directory = ChatDirectory.of(conversations.mapNotNull { it.peer })
                 _state.update {
                     it.copy(
@@ -90,6 +99,8 @@ internal class ChatListViewModel @Inject constructor(
                         org = seat.org,
                         unreadTotal = seat.unreadTotal,
                         order = order ?: it.order,
+                        members = members ?: it.members,
+                        myId = seat.userId,
                         roomsEnabled = seat.features.rooms,
                         canCreateChannels = seat.createChannels,
                         error = null,
@@ -134,6 +145,24 @@ internal class ChatListViewModel @Inject constructor(
             reload(refreshing = false)
         }
     }
+
+    /** A tap on a member who has no conversation yet: it is made now, as the web does, and opened. */
+    fun openPerson(member: ChatMember) {
+        if (_state.value.opening != null) return
+        _state.update { it.copy(opening = member.id) }
+        viewModelScope.launch {
+            try {
+                val conversation = repository.openDirect(member.id)
+                _state.update { it.copy(opening = null, opened = conversation) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(opening = null, notice = e.toChatError(ChatError.Load)) }
+            }
+        }
+    }
+
+    fun openedHandled() = _state.update { it.copy(opened = null) }
 
     fun noticeShown() = _state.update { it.copy(notice = null) }
 

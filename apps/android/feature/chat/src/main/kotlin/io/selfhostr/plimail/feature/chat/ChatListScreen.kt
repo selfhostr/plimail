@@ -79,6 +79,7 @@ internal interface ChatListActions {
     fun retry() {}
     fun setSettings(conversation: ChatConversation, notifications: String?, hidden: Boolean?) {}
     fun noticeShown() {}
+    fun openPerson(member: ChatMember) {}
 }
 
 @Composable
@@ -97,6 +98,11 @@ internal fun ChatListRoute(
     // The Messagerie tab's badge follows what the server counts, while this list is on screen.
     val chrome = LocalShellChrome.current
     LaunchedEffect(state.unreadTotal) { chrome.chat = state.unreadTotal }
+    LaunchedEffect(state.opened) {
+        val conversation = state.opened ?: return@LaunchedEffect
+        viewModel.openedHandled()
+        onOpen(conversation)
+    }
     // The voice rooms: only when `chat.me` says the server has them; an older server shows the list as it was.
     val rooms = rememberRoomsSection(state.roomsEnabled, onOpenRoom, onNewRoom, onEditRoom, canCreate = state.canCreateChannels)
     CompositionLocalProvider(LocalChatMedia provides viewModel.media) {
@@ -110,6 +116,7 @@ internal fun ChatListRoute(
             override fun retry() = viewModel.retry()
             override fun setSettings(conversation: ChatConversation, notifications: String?, hidden: Boolean?) = viewModel.setSettings(conversation, notifications, hidden)
             override fun noticeShown() = viewModel.noticeShown()
+            override fun openPerson(member: ChatMember) = viewModel.openPerson(member)
         },
         onTab,
         rooms,
@@ -172,14 +179,20 @@ private fun ConversationList(state: ChatListUiState, actions: ChatListActions, r
     var hiddenOpen by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize().reportsScroll(listState), state = listState, contentPadding = PaddingValues(bottom = FLOATING_CLEARANCE)) {
         val teams = state.teams
-        val directs = state.directs
+        val people = state.people
         if (teams.isNotEmpty()) {
             item(key = "h:teams") { SectionTitle(stringResource(R.string.chat_teams), first = true) }
             items(teams, key = { it.conversation.id }) { row -> ConversationRowView(row, today, last = row == teams.last(), state.photos, state.presence, onSettings = actions::setSettings) { actions.open(row.conversation) } }
         }
-        if (directs.isNotEmpty()) {
+        if (people.isNotEmpty()) {
             item(key = "h:directs") { SectionTitle(stringResource(R.string.chat_directs), first = teams.isEmpty()) }
-            items(directs, key = { it.conversation.id }) { row -> ConversationRowView(row, today, last = row == directs.last(), state.photos, state.presence, onSettings = actions::setSettings) { actions.open(row.conversation) } }
+            items(people, key = { it.key }) { entry ->
+                val last = entry == people.last()
+                when (entry) {
+                    is PersonEntry.Existing -> ConversationRowView(entry.row, today, last = last, state.photos, state.presence, onSettings = actions::setSettings) { actions.open(entry.row.conversation) }
+                    is PersonEntry.Other -> MemberRow(entry.member, state.opening == entry.member.id, last, state.photos[entry.member.id], state.presence[entry.member.id]) { actions.openPerson(entry.member) }
+                }
+            }
         }
         if (rooms != null) roomsSection(rooms)
         val hidden = state.hidden

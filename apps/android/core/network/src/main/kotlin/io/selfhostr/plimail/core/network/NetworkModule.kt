@@ -14,6 +14,7 @@ import io.selfhostr.plimail.api.endpoints.LabelsApi
 import io.selfhostr.plimail.api.endpoints.MailApi
 import io.selfhostr.plimail.api.endpoints.MailSendApi
 import io.selfhostr.plimail.api.endpoints.NotificationsApi
+import io.selfhostr.plimail.api.endpoints.OauthApi
 import io.selfhostr.plimail.api.endpoints.PushApi
 import io.selfhostr.plimail.api.endpoints.SearchApi
 import io.selfhostr.plimail.api.endpoints.SenderFaviconsApi
@@ -110,6 +111,10 @@ object NetworkModule {
     @Provides
     @Singleton
     fun tasksApi(retrofit: Retrofit): TasksApi = retrofit.create(TasksApi::class.java)
+
+    @Provides
+    @Singleton
+    fun oauthApi(retrofit: Retrofit): OauthApi = retrofit.create(OauthApi::class.java)
 
     @Provides
     @Singleton

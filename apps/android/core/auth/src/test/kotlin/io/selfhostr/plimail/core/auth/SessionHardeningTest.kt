@@ -51,6 +51,23 @@ class SessionHardeningTest {
     }
 
     @Test
+    fun `the window is secure while a secret shows, PIN or not`() = runTest {
+        val lock = lock()
+        val (a, b) = Any() to Any()
+        lock.secure.test {
+            assertFalse(awaitItem())
+            lock.setSecret(a, true)
+            assertTrue(awaitItem())
+            lock.setSecret(b, true)
+            lock.setSecret(a, false)
+            assertTrue(lock.secureNow())
+            lock.setSecret(b, false)
+            assertFalse(awaitItem())
+            assertFalse(lock.secureNow())
+        }
+    }
+
+    @Test
     fun `a wall clock set back does not skip the lock`() {
         enabled()
         val lock = lock()

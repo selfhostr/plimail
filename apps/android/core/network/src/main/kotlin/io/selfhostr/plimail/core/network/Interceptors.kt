@@ -1,7 +1,9 @@
 package io.selfhostr.plimail.core.network
 
 import okhttp3.Interceptor
+import okhttp3.RequestBody
 import okhttp3.Response
+import okio.BufferedSink
 
 /**
  * The generated client is built once against [PLACEHOLDER_BASE]; this sends each call to the current server
@@ -59,6 +61,25 @@ class PublicNoRedirectInterceptor : Interceptor {
             throw RedirectRefusedException()
         }
         return response
+    }
+}
+
+/**
+ * `accounts.create` is sent once: OkHttp sends a request again by itself when a kept connection drops before the answer,
+ * even one the server already acted on, and the server takes the same address twice. The caller sees the failure instead.
+ */
+class SentOnceInterceptor : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        val body = request.body
+        if (request.method != "POST" || body == null || !request.url.encodedPath.endsWith("/api/accounts")) return chain.proceed(request)
+        val once = object : RequestBody() {
+            override fun contentType() = body.contentType()
+            override fun contentLength() = body.contentLength()
+            override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
+            override fun isOneShot() = true
+        }
+        return chain.proceed(request.newBuilder().post(once).build())
     }
 }
 

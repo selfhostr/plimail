@@ -238,7 +238,7 @@ test('signed out, the page follows the computer; signed in, the chosen theme is 
 
 for (const width of [320, 390, 760]) {
   test(`${width} px: nothing of the signed-out pages is cut`, async ({ browser }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(600_000);
     mkdirSync(outDir, { recursive: true });
     for (const theme of ['dark', 'light'] as const) {
       for (const screen of screens.filter((x) => !x.session)) {

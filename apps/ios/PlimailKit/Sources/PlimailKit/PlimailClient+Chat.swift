@@ -67,15 +67,21 @@ extension PlimailClient {
     }
 
     /// Sends `text` and the files uploaded to this conversation (`attachmentIds`, in this order).
-    public func chatSend(conversationId: String, text: String, attachmentIds: [String] = []) async throws -> ChatMessage {
+    /// In a posts channel `title` starts a post and `parentId` answers one (`chat_not_posts` elsewhere).
+    public func chatSend(
+        conversationId: String, text: String, attachmentIds: [String] = [], title: String? = nil, parentId: String? = nil
+    ) async throws -> ChatMessage {
         struct Input: Encodable, Sendable {
             var text: String
             var attachmentIds: [String]?
+            var title: String?
+            var parentId: String?
         }
         struct Body: Decodable { var message: ChatMessage }
         let data = try await manageCall(
             "POST", ["chat", "conversations", conversationId, "messages"],
-            body: Input(text: text, attachmentIds: attachmentIds.isEmpty ? nil : attachmentIds))
+            body: Input(
+                text: text, attachmentIds: attachmentIds.isEmpty ? nil : attachmentIds, title: title, parentId: parentId))
         return try ChatCoding.decoder().decode(Body.self, from: data).message
     }
 
@@ -293,5 +299,24 @@ extension PlimailClient {
         struct Body: Decodable { var webhooks: [ChatWebhook] }
         let data = try await manageCall("GET", ["chat", "conversations", conversationId, "webhooks"], coded: true)
         return try ChatCoding.decoder().decode(Body.self, from: data).webhooks
+    }
+}
+
+extension PlimailClient {
+    /// A page of the posts of a posts channel, newest activity first. `before` is the `cursor` of the last post of the
+    /// page before (`chat_not_posts` when the channel is not one).
+    public func chatPosts(conversationId: String, before: String? = nil, limit: Int = 30) async throws -> ChatPostsPage {
+        var query = [URLQueryItem(name: "limit", value: String(limit))]
+        if let before { query.append(URLQueryItem(name: "before", value: before)) }
+        let data = try await manageCall(
+            "GET", ["chat", "conversations", conversationId, "posts"], query: query, coded: true)
+        return try ChatCoding.decoder().decode(ChatPostsPage.self, from: data)
+    }
+
+    /// One post with its replies, oldest first (`chat_not_found` when the message is not a post of this channel).
+    public func chatPost(conversationId: String, postId: String) async throws -> ChatPostDetail {
+        let data = try await manageCall(
+            "GET", ["chat", "conversations", conversationId, "posts", postId], coded: true)
+        return try ChatCoding.decoder().decode(ChatPostDetail.self, from: data)
     }
 }

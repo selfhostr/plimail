@@ -63,7 +63,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             return
         }
         if let conversation = ChatMessageNotification.conversationId(userInfo: response.notification.request.content.userInfo) {
-            await MainActor.run { ChatLinkCenter.shared.open(conversation) }
+            let message = ChatMessageNotification.messageId(userInfo: response.notification.request.content.userInfo)
+            await MainActor.run { ChatLinkCenter.shared.open(conversation, message: message) }
             return
         }
         guard let link = MailLink(userInfo: response.notification.request.content.userInfo) else { return }

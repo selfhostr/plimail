@@ -8,8 +8,13 @@ import UIKit
 final class ChatLinkCenter {
     static let shared = ChatLinkCenter()
     var opening: String?
+    /// The message the notification was about: in a posts channel, the post to open when that message is one.
+    var message: String?
 
-    func open(_ conversationId: String) { opening = conversationId }
+    func open(_ conversationId: String, message: String? = nil) {
+        self.message = message
+        opening = conversationId
+    }
 }
 
 // MARK: Reactions

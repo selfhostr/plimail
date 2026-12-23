@@ -415,13 +415,16 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
     public var webhookId: String?
     /// The post a reply answers (posts channels only); nil for a post or an ordinary message.
     public var parentId: String?
+    /// The title a post was given (posts channels), as written; the open post carries the server's `heading` too.
+    public var title: String?
 
     public init(
         id: String, seq: String, conversationId: String, authorId: String?, authorName: String, webhook: Bool = false,
         text: String, card: ChatCard? = nil, createdAt: Date, attachments: [ChatAttachment] = [],
         reactions: [ChatReaction] = [], gifs: [ChatGifLink] = [], editedAt: Date? = nil, deletedAt: Date? = nil,
-        botId: String? = nil, webhookId: String? = nil, parentId: String? = nil
+        botId: String? = nil, webhookId: String? = nil, parentId: String? = nil, title: String? = nil
     ) {
+        self.title = title
         self.webhookId = webhookId
         self.parentId = parentId
         self.botId = botId
@@ -443,7 +446,7 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, seq, conversationId, authorId, authorName, webhook, text, card, createdAt, attachments, reactions, gifs
-        case editedAt, deletedAt, botId, webhookId, parentId
+        case editedAt, deletedAt, botId, webhookId, parentId, title
     }
 
     /// A v1 server sends no files, reactions or GIF links: they decode as none.
@@ -466,6 +469,7 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
         botId = try c.decodeIfPresent(String.self, forKey: .botId)
         webhookId = try c.decodeIfPresent(String.self, forKey: .webhookId)
         parentId = try c.decodeIfPresent(String.self, forKey: .parentId)
+        title = try c.decodeIfPresent(String.self, forKey: .title)
     }
 
     /// Written by a bot of the organisation.

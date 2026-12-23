@@ -10,7 +10,7 @@ struct ChatView: View {
     @Environment(MailStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.timeFormat) private var timeFormat
-    @State private var path: [String] = []
+    @State private var path: [ChatRoute] = []
     @State private var sheet: NewChat?
     @State private var choosingNew = false
     @State private var roomSheet: RoomSheet?
@@ -55,8 +55,13 @@ struct ChatView: View {
             .coversShellBar(!path.isEmpty)
             .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Messagerie")
-            .navigationDestination(for: String.self) { id in
-                ChatThreadView(conversationId: id).id(id)
+            .navigationDestination(for: ChatRoute.self) { route in
+                switch route {
+                case .conversation(let id):
+                    ChatThreadView(conversationId: id, openPost: { path.append(.post(id, $0)) }).id(id)
+                case .post(let id, let postId):
+                    ChatThreadView(conversationId: id, postId: postId).id(postId)
+                }
             }
         }
         .tint(Color.ink)
@@ -68,8 +73,21 @@ struct ChatView: View {
         // A tapped notification opens its conversation (ChatLinkCenter, the app delegate).
         .onChange(of: ChatLinkCenter.shared.opening, initial: true) { _, id in
             guard let id else { return }
-            path = [id]
+            path = [.conversation(id)]
+            let message = ChatLinkCenter.shared.message
+            ChatLinkCenter.shared.message = nil
             ChatLinkCenter.shared.opening = nil
+            // A posts channel opens on the post the notification is about, when that message is a post (a reply does not
+            // say which post it answers: the list stays).
+            if let message {
+                Task {
+                    if chat.phase != .ready { await chat.refresh() }
+                    guard path == [.conversation(id)],
+                        let post = await chat.resolvePost(conversationId: id, messageId: message)
+                    else { return }
+                    path.append(.post(id, post))
+                }
+            }
         }
         .sheet(item: $sheet) { which in
             Group {
@@ -77,12 +95,12 @@ struct ChatView: View {
                 case .direct:
                     ChatNewDirectSheet { conversation in
                         sheet = nil
-                        path = [conversation.id]
+                        path = [.conversation(conversation.id)]
                     }
                 case .group:
                     ChatNewGroupSheet { conversation in
                         sheet = nil
-                        path = [conversation.id]
+                        path = [.conversation(conversation.id)]
                     }
                 }
             }
@@ -224,7 +242,7 @@ struct ChatView: View {
     private func row(_ conversation: ChatConversation) -> some View {
         ChatRowView(conversation: conversation, me: chat.userId)
             .contentShape(Rectangle())
-            .onTapGesture { path.append(conversation.id) }
+            .onTapGesture { path.append(.conversation(conversation.id)) }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("chat-\(conversation.name)")
@@ -339,6 +357,10 @@ struct UnreadBadge: View {
 /// composer under them.
 struct ChatThreadView: View {
     let conversationId: String
+    /// The open post of a posts channel (nil: the channel's list, or an ordinary thread).
+    var postId: String?
+    /// Opens a post of the list (it is pushed on the stack).
+    var openPost: (String) -> Void = { _ in }
     @Environment(MailStore.self) private var store
     @Environment(AppModel.self) private var model
     @Environment(\.timeFormat) private var timeFormat
@@ -365,6 +387,18 @@ struct ChatThreadView: View {
     /// The voice recorder, while one is open: it takes the place of the composer's field.
     @State private var recorder: VoiceRecorderModel?
     @FocusState private var focused: Bool
+    @FocusState private var titleFocused: Bool
+    /// The title of the post being written (a posts channel's composer).
+    @State private var postTitle = ""
+    @State private var deletingRow: ChatPostSummary?
+    @State private var deletingOpenPost = false
+    /// A post was opened from the list: the list leaving the screen is not the user leaving the channel.
+    @State private var postOpened = false
+
+    /// What the screen is: an ordinary thread, the posts list of a posts channel, or one post with its replies. An older
+    /// server (no `posts` on the conversation) stays on the thread.
+    private enum Mode: Hashable { case messages, posts, post }
+    private var mode: Mode { postId != nil ? .post : (conversation?.isPostsChannel == true ? .posts : .messages) }
 
     struct ViewedImage: Identifiable {
         let path: String
@@ -380,6 +414,7 @@ struct ChatThreadView: View {
     private var chat: ChatStore { store.chat }
     private var conversation: ChatConversation? { chat.conversation(conversationId) }
     private var messages: [ChatMessage] { chat.threads[conversationId] ?? [] }
+    private var detail: ChatPostDetail? { postId.flatMap { chat.postDetails[$0] } }
 
     /// Under a direct message's name: what the person shows.
     private var headerLine: String? {
@@ -388,7 +423,15 @@ struct ChatThreadView: View {
         return status == .offline ? nil : PresenceDot.title(status)
     }
 
-    var body: some View {
+    @ViewBuilder private var content: some View {
+        switch mode {
+        case .messages: messagesContent
+        case .posts: postsContent
+        case .post: postContent
+        }
+    }
+
+    @ViewBuilder private var messagesContent: some View {
         let rows = ChatThread.rows(messages, me: chat.userId)
         ScrollViewReader { proxy in
             ScrollView {
@@ -435,14 +478,163 @@ struct ChatThreadView: View {
                 }
             }
         }
+    }
+
+    // MARK: Posts channel
+
+    /// What a screen of posts shows while nothing is there: reading, failed (with a retry), or empty.
+    @ViewBuilder private func postsState(_ load: ChatStore.PostsLoad?, empty: Bool, text: String, retry: @escaping () -> Void)
+        -> some View
+    {
+        if empty {
+            switch load {
+            case .failed:
+                EmptyState(text: ChatPostWords.loadError, symbol: "exclamationmark.triangle", retry: retry)
+                    .accessibilityIdentifier("postsError")
+            case .ready:
+                EmptyState(text: text, symbol: "text.bubble").accessibilityIdentifier("postsEmpty")
+            default:
+                ProgressView().accessibilityLabel(String(localized: "Chargement…")).accessibilityIdentifier("postsLoading")
+            }
+        }
+    }
+
+    /// The list of posts: by day of last activity, newest first, a long press for the delete tool.
+    private var postsContent: some View {
+        let list = chat.postLists[conversationId] ?? []
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(ChatPostList.days(list)) { day in
+                    PostDayHeader(date: day.date)
+                    ForEach(day.posts) { post in
+                        PostRowView(post: post, time: timeFormat.time(post.lastActivityAt))
+                            .onTapGesture {
+                                postOpened = true
+                                openPost(post.id)
+                            }
+                            .themedContextMenu(isEnabled: rowPrompt(post) != nil) {
+                                [
+                                    MenuSection([
+                                        MenuAction(
+                                            title: ChatPostWords.deletePost, symbol: "trash", role: .destructive,
+                                            identifier: "postRowDelete"
+                                        ) { deletingRow = post }
+                                    ])
+                                ]
+                            }
+                        RowDivider()
+                    }
+                }
+                if chat.postsHasMore[conversationId] == true {
+                    Button {
+                        Task { await chat.loadMorePosts(conversationId) }
+                    } label: {
+                        Text(ChatPostWords.more).plimailFont(13, weight: .medium).foregroundStyle(Color.info)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .accessibilityIdentifier("postsOlderButton")
+                    .onAppear { Task { await chat.loadMorePosts(conversationId) } }
+                }
+            }
+        }
+        .overlay {
+            postsState(chat.postsLoad[conversationId], empty: list.isEmpty, text: ChatPostWords.none) {
+                Task { await chat.loadPosts(conversationId) }
+            }
+        }
+    }
+
+    /// One post: its heading, its body (without the heading line), then its replies, oldest first.
+    private var postContent: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    if let detail {
+                        if !detail.post.isDeleted { PostHeadingView(detail: detail) }
+                        VStack(spacing: 0) {
+                            ForEach(ChatThread.rows([detail.shownPost], me: chat.userId)) { row in
+                                bubbleRow(row)
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        if !detail.replies.isEmpty {
+                            Text(ChatPostWords.replies(detail.replies.count))
+                                .plimailFont(13, weight: .semibold).foregroundStyle(Color.ink2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 2)
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                        VStack(spacing: 0) {
+                            ForEach(ChatThread.rows(detail.replies, me: chat.userId)) { row in
+                                if let day = row.dayHeader { DayLabel(date: day) }
+                                bubbleRow(row)
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                    }
+                    Color.clear.frame(height: 8).id("bottom")
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: detail?.replies.last?.id) {
+                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
+            .overlay {
+                if let postId {
+                    postsState(chat.postLoad[postId], empty: detail == nil, text: ChatPostWords.loadError) {
+                        Task { await chat.loadPost(conversationId, postId) }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A message row as the thread draws it (reactions, files, the long press), for the open post and its replies.
+    private func bubbleRow(_ row: ChatRow) -> some View {
+        BubbleRow(
+            row: row, showsName: true,
+            openImage: { viewing = ViewedImage(path: $0, title: $1) },
+            openFile: { attachment in Task { await open(attachment) } },
+            voiceTranscription: chat.features.voiceTranscription,
+            summarize: { attachment in try await chat.summarize(attachment, of: row.message) },
+            react: { emoji in Task { await react(emoji, on: row.message) } },
+            showActions: { if !row.message.isDeleted { actions = row.message } },
+            showNames: { reactionNames = $0 },
+            markdown: true
+        )
+        .id(row.id)
+    }
+
+    /// What deleting a row of the list asks (see `ChatDeleteRights`), nil when the user may not.
+    private func rowPrompt(_ post: ChatPostSummary) -> ChatDeletePrompt? {
+        guard let conversation else { return nil }
+        return ChatDeleteRights.prompt(
+            forPost: post, in: conversation, userId: chat.userId, isAdmin: chat.me?.isAdmin == true,
+            mineWebhooks: chat.mineWebhooks[conversationId] ?? [])
+    }
+
+    private func removeRow(_ post: ChatPostSummary) async {
+        do {
+            try await chat.deletePost(post, in: conversationId)
+        } catch {
+            fail(error)
+        }
+    }
+
+    var body: some View {
+        content
         .background(Color.canvas.ignoresSafeArea())
-        .safeAreaInset(edge: .bottom, spacing: 0) { composer }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            // Nobody answers a post that is not there (yet) or is deleted.
+            if mode != .post || detail?.post.isDeleted == false { composer }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.canvas, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
-                    Text(conversation?.name ?? "").plimailFont(16, weight: .semibold).foregroundStyle(Color.ink).lineLimit(1)
+                    Text(mode == .post ? (detail?.title ?? ChatPostWords.noTitle) : (conversation?.name ?? ""))
+                        .plimailFont(16, weight: .semibold).foregroundStyle(Color.ink).lineLimit(1)
                         .accessibilityIdentifier("chatThreadTitle")
                     if let line = headerLine {
                         Text(line).plimailFont(11).foregroundStyle(Color.ink2).lineLimit(1)
@@ -450,7 +642,25 @@ struct ChatThreadView: View {
                     }
                 }
             }
-            if let conversation, chat.canManage(conversation) {
+            if mode == .post, let detail, deletePrompt(detail.post) != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    // Room for « Modifier » (title and text) beside it: the web's post menu.
+                    ThemedMenu(actions: {
+                        [
+                            MenuAction(
+                                title: ChatPostWords.deletePost, symbol: "trash", role: .destructive,
+                                identifier: "postDelete"
+                            ) { deletingOpenPost = true }
+                        ]
+                    }) {
+                        Image(systemName: "ellipsis.circle").plimailFont(18).foregroundStyle(Color.ink)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(String(localized: "Plus d'actions"))
+                    .accessibilityIdentifier("postMenu")
+                }
+            }
+            if mode != .post, let conversation, chat.canManage(conversation) {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { managing = true } label: {
                         Image(systemName: "person.2").plimailFont(18).foregroundStyle(Color.ink)
@@ -461,14 +671,29 @@ struct ChatThreadView: View {
                 }
             }
         }
-        .task {
+        .task(id: mode) {
             chat.openId = conversationId
-            // A command sent here instead of where it was typed: the text is in the field.
-            if let carried = chat.takeCarriedDraft(for: conversationId), draft.isEmpty { draft = carried }
-            await chat.loadThread(conversationId)
+            switch mode {
+            case .messages:
+                // A command sent here instead of where it was typed: the text is in the field.
+                if let carried = chat.takeCarriedDraft(for: conversationId), draft.isEmpty { draft = carried }
+                await chat.loadThread(conversationId)
+            case .posts:
+                // Reading the channel marks it read, as a thread does: its newest messages are read too.
+                async let posts: Void = chat.loadPosts(conversationId)
+                await chat.loadThread(conversationId)
+                await posts
+            case .post:
+                if let postId { await chat.loadPost(conversationId, postId) }
+            }
+        }
+        .onAppear {
+            postOpened = false
+            if mode != .messages { chat.openId = conversationId }
         }
         .onDisappear {
-            if chat.openId == conversationId { chat.openId = nil }
+            // A post keeps the channel open (the list under it is still the channel); the list leaving for a post too.
+            if mode != .post, !postOpened, chat.openId == conversationId { chat.openId = nil }
             VoicePlayback.shared.stop()
             recorder?.cancel()
             recorder = nil
@@ -476,7 +701,8 @@ struct ChatThreadView: View {
         // Leaving the screen finishes the file at once (an unfinished MP4 cannot be played): the user finds the take.
         .onChange(of: scenePhase) { _, phase in if phase == .background { recorder?.appWentToBackground() } }
         .sheet(item: $actions) { message in
-            let mine = isMine(message)
+            // « Modifier » is for ordinary threads: the title and text of a post are edited elsewhere (later).
+            let mine = isMine(message) && mode == .messages
             let prompt = deletePrompt(message)
             ChatMessageActions(
                 message: message, isMine: mine, deletePrompt: prompt, react: { emoji in Task { await react(emoji, on: message) } },
@@ -484,6 +710,32 @@ struct ChatThreadView: View {
             )
             .presentationDetents([.height(ChatMessageActions.height(for: message, isMine: mine, canDelete: prompt != nil)), .large])
             .presentationDragIndicator(.visible)
+        }
+        .themedConfirmation(
+            deletingRow.flatMap(rowPrompt)?.title, isPresented: Binding(get: { deletingRow != nil }, set: { if !$0 { deletingRow = nil } }),
+            message: deletingRow.flatMap(rowPrompt)?.text
+        ) {
+            guard let post = deletingRow else { return [] }
+            return [
+                MenuAction(title: String(localized: "Supprimer"), symbol: "trash", role: .destructive, identifier: "postRowDeleteConfirm") {
+                    Task { await removeRow(post) }
+                }
+            ]
+        }
+        .themedConfirmation(
+            detail.flatMap { deletingOpenPost ? deletePrompt($0.post)?.title : nil },
+            isPresented: $deletingOpenPost,
+            message: detail.flatMap { deletePrompt($0.post)?.text }
+        ) {
+            guard let post = detail?.post else { return [] }
+            return [
+                MenuAction(title: String(localized: "Supprimer"), symbol: "trash", role: .destructive, identifier: "postDeleteConfirm") {
+                    Task {
+                        await remove(post)
+                        leave()
+                    }
+                }
+            ]
         }
         .sheet(item: $reactionNames) { reaction in
             ChatReactionNames(reaction: reaction, me: chat.userId)
@@ -559,6 +811,8 @@ struct ChatThreadView: View {
 
     private var canSend: Bool {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A post says what is missing when « Publier » is pressed (the title, the text): the button stays available.
+        if mode == .posts { return !sending && text.utf16.count <= 4000 }
         if let editing {
             // An empty text is allowed only on a message that carries files; the same text changes nothing.
             return (!text.isEmpty || !editing.attachments.isEmpty) && text != editing.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -567,9 +821,25 @@ struct ChatThreadView: View {
         return (!text.isEmpty || !files.isEmpty) && !sending && text.utf16.count <= 4000
     }
 
+    /// The field's placeholder (and its spoken name): a message, the text of a post, or the answer to the open post.
+    private var fieldPrompt: String {
+        switch mode {
+        case .messages: String(localized: "Message")
+        case .posts: String(localized: "Texte du post")
+        case .post: String(localized: "Répondre")
+        }
+    }
+
+    /// The title line of a post being written shows once the user is in the composer or has written something.
+    private var showsTitleField: Bool {
+        mode == .posts
+            && ChatPostDraft.showsTitle(
+                inside: focused || titleFocused, title: postTitle, text: draft, hasFiles: !files.isEmpty)
+    }
+
     /// The microphone takes the send button's place while nothing is written, when the server knows voice notes (v2.2).
     private var showsMic: Bool {
-        chat.features.voiceNotes && editing == nil && files.isEmpty
+        mode == .messages && chat.features.voiceNotes && editing == nil && files.isEmpty
             && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -647,7 +917,10 @@ struct ChatThreadView: View {
     /// What deleting `message` asks, nil when the user may not (see `ChatDeleteRights`).
     private func deletePrompt(_ message: ChatMessage) -> ChatDeletePrompt? {
         guard let conversation else { return nil }
-        let replies = (chat.threads[conversationId] ?? []).filter { $0.parentId == message.id && !$0.isDeleted }.count
+        let replies =
+            mode == .post
+            ? (detail?.liveReplies ?? 0)
+            : (chat.threads[conversationId] ?? []).filter { $0.parentId == message.id && !$0.isDeleted }.count
         return ChatDeleteRights.prompt(
             for: message, in: conversation, userId: chat.userId, isAdmin: chat.me?.isAdmin == true,
             mineWebhooks: chat.mineWebhooks[conversationId] ?? [], loadedReplies: replies)
@@ -707,9 +980,28 @@ struct ChatThreadView: View {
             if let recorder {
                 VoiceComposerBar(model: recorder, send: { Task { await sendVoice(recorder) } }, close: { self.recorder = nil })
             } else {
+            if showsTitleField {
+                TextField(
+                    "", text: $postTitle, prompt: Text(ChatPostWords.titleField).foregroundStyle(Color.ink2))
+                    .plimailFont(16, weight: .semibold)
+                    .foregroundStyle(Color.ink)
+                    .focused($titleFocused)
+                    .submitLabel(.next)
+                    .onSubmit { focused = true }
+                    .onChange(of: postTitle) { _, value in
+                        if value.count > ChatPostDraft.titleLimit { postTitle = String(value.prefix(ChatPostDraft.titleLimit)) }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(Color.surface2, in: RoundedRectangle(cornerRadius: 22))
+                    .padding(.horizontal, 8)
+                    .padding(.top, 8)
+                    .accessibilityLabel(ChatPostWords.titleField)
+                    .accessibilityIdentifier("postTitleField")
+            }
             HStack(alignment: .bottom, spacing: 6) {
                 if editing == nil { attachMenu }
-                if chat.features.gifs, editing == nil {
+                if chat.features.gifs, editing == nil, mode == .messages {
                     Button { pickingGif = true } label: {
                         Text("GIF")
                             .font(.system(size: 12, weight: .bold))
@@ -723,7 +1015,7 @@ struct ChatThreadView: View {
                     .accessibilityLabel("GIF")
                     .accessibilityIdentifier("chatGifButton")
                 }
-                TextField("", text: $draft, prompt: Text("Message").foregroundStyle(Color.ink2), axis: .vertical)
+                TextField("", text: $draft, prompt: Text(fieldPrompt).foregroundStyle(Color.ink2), axis: .vertical)
                     .plimailFont(16)
                     .foregroundStyle(Color.ink)
                     .lineLimit(1...5)
@@ -731,7 +1023,7 @@ struct ChatThreadView: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
                     .background(Color.surface2, in: RoundedRectangle(cornerRadius: 22))
-                    .accessibilityLabel("Message")
+                    .accessibilityLabel(fieldPrompt)
                     .onChange(of: draft) { store.activity.interact() }
                     .accessibilityIdentifier("chatField")
                 if showsMic {
@@ -748,15 +1040,24 @@ struct ChatThreadView: View {
                     Button {
                         Task { await send() }
                     } label: {
-                        Image(systemName: "arrow.up")
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(Color.onPrimary)
-                            .frame(width: 44, height: 44)
-                            .background(Color.primaryFill.opacity(canSend ? 1 : 0.35), in: Circle())
+                        if showsTitleField {
+                            Text(ChatPostWords.publish)
+                                .plimailFont(15, weight: .semibold)
+                                .foregroundStyle(Color.onPrimary)
+                                .padding(.horizontal, 16)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .background(Color.primaryFill.opacity(canSend ? 1 : 0.35), in: Capsule())
+                        } else {
+                            Image(systemName: "arrow.up")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(Color.onPrimary)
+                                .frame(width: 44, height: 44)
+                                .background(Color.primaryFill.opacity(canSend ? 1 : 0.35), in: Circle())
+                        }
                     }
                     .disabled(!canSend)
-                    .accessibilityLabel("Envoyer")
-                    .accessibilityIdentifier("chatSendButton")
+                    .accessibilityLabel(showsTitleField ? ChatPostWords.publish : String(localized: "Envoyer"))
+                    .accessibilityIdentifier(showsTitleField ? "postPublishButton" : "chatSendButton")
                 }
             }
             .padding(.horizontal, 8)
@@ -924,6 +1225,10 @@ struct ChatThreadView: View {
             }
             return
         }
+        if mode == .posts {
+            await publish(text)
+            return
+        }
         guard !text.isEmpty || !files.isEmpty else { return }
         // A known command of a bot, typed where no bot reads: asked before it goes, the text stays in the field.
         if !skippingBotCheck, let match = chat.misplacedCommand(text, in: conversationId) {
@@ -939,12 +1244,43 @@ struct ChatThreadView: View {
         }
         do {
             try await chat.send(
-                text, files: files, in: conversationId,
+                text, files: files, in: conversationId, parentId: postId,
                 progress: { share in Task { @MainActor in progress = share } })
             draft = ""
             files = []
         } catch {
             // The text and the files stay: nothing is lost on a failed send.
+            fail(error)
+        }
+    }
+
+    /// « Publier »: a title and a text (or files) are asked for, then the post is sent and opens.
+    private func publish(_ text: String) async {
+        if let problem = ChatPostDraft.problem(title: postTitle, text: text, hasFiles: !files.isEmpty) {
+            store.show(problem, isError: true)
+            return
+        }
+        sending = true
+        progress = files.isEmpty ? nil : 0
+        defer {
+            sending = false
+            progress = nil
+        }
+        do {
+            let sent = try await chat.send(
+                text, files: files, in: conversationId, title: ChatPostDraft.sent(title: postTitle),
+                progress: { share in Task { @MainActor in progress = share } })
+            draft = ""
+            postTitle = ""
+            files = []
+            focused = false
+            titleFocused = false
+            if let sent {
+                postOpened = true
+                openPost(sent.id)
+            }
+        } catch {
+            // The title, the text and the files stay: nothing is lost on a failed publish.
             fail(error)
         }
     }
@@ -959,7 +1295,8 @@ struct ChatThreadView: View {
 
     private func react(_ emoji: String, on message: ChatMessage) async {
         // The thread's copy is the one the latest reactions are on.
-        let current = messages.first { $0.id == message.id } ?? message
+        let held = detail.map { [$0.post] + $0.replies } ?? []
+        let current = held.first { $0.id == message.id } ?? messages.first { $0.id == message.id } ?? message
         do {
             try await chat.toggleReaction(emoji, on: current)
         } catch {
@@ -1042,6 +1379,8 @@ private struct BubbleRow: View {
     let react: (String) -> Void
     let showActions: () -> Void
     let showNames: (ChatReaction) -> Void
+    /// The text is Markdown (the post and the replies of a posts channel); an ordinary thread stays plain text.
+    var markdown = false
     @Environment(\.timeFormat) private var timeFormat
 
     private var message: ChatMessage { row.message }
@@ -1215,7 +1554,13 @@ private struct BubbleRow: View {
                     Text("\(field.label) : \(field.value)").plimailFont(14)
                 }
             }
-            if !message.shownText.isEmpty { Text(message.shownText).plimailFont(16) }
+            if !message.shownText.isEmpty {
+                if markdown {
+                    PostMarkdownView(text: message.shownText).tint(row.isMine ? Color.onPrimary : Color.info)
+                } else {
+                    Text(message.shownText).plimailFont(16)
+                }
+            }
             if message.isEdited {
                 Text("(modifié)").plimailFont(11)
                     .foregroundStyle(row.isMine ? Color.onPrimary.opacity(0.7) : Color.ink3)

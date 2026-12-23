@@ -43,6 +43,8 @@ public struct ChatMessageNotification: Equatable, Sendable {
     public static let fallbackBody = "Nouveau message"
     /// The key the notification's `userInfo` carries the conversation under.
     public static let conversationKey = "chatConversationId"
+    /// The pushed message, when the push names it: a posts channel opens the post if it is one.
+    public static let messageKey = "chatMessageId"
 
     /// Title: the conversation's name, else the author's. Body: the excerpt, else "Nouveau message". Thread: the
     /// conversation, so its messages stack.
@@ -59,10 +61,16 @@ public struct ChatMessageNotification: Equatable, Sendable {
         categoryIdentifier = Self.category
         conversationId = push.conversationId
         userInfo = [Self.conversationKey: push.conversationId]
+        if let messageId = push.messageId, !messageId.isEmpty { userInfo[Self.messageKey] = messageId }
     }
 
     /// The conversation a delivered notification opens, nil for any other notification.
     public static func conversationId(userInfo: [AnyHashable: Any]) -> String? {
         (userInfo[conversationKey] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// The message a delivered notification is about, nil when it does not say.
+    public static func messageId(userInfo: [AnyHashable: Any]) -> String? {
+        (userInfo[messageKey] as? String).flatMap { $0.isEmpty ? nil : $0 }
     }
 }

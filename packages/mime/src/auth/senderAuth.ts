@@ -249,3 +249,33 @@ export function addressHash(address: string): string {
 }
 
 export const sealMessageId = bare;
+
+/** What a row keeps of a header block until the store judges it: the stamp of the server and the seal fingerprint. */
+export type SenderEvidence = { stamp: AuthStamp; seal: string | null };
+
+/** `h` is the parsed header block (`parseHeadersOnly`). Nothing in it is trusted yet: the judge decides. */
+export function evidenceOf(
+  block: Uint8Array | string,
+  h: {
+    messageId: string | null;
+    subject: string;
+    from: readonly { email: string }[];
+    to: readonly { email: string }[];
+    cc: readonly { email: string }[];
+    date: string | null;
+  },
+): SenderEvidence | null {
+  const from = h.from[0]?.email;
+  if (!from) return null;
+  const seal = h.messageId
+    ? sealDigest({
+        messageId: h.messageId,
+        from,
+        to: h.to.map((a) => a.email),
+        cc: h.cc.map((a) => a.email),
+        date: h.date,
+        subject: h.subject,
+      })
+    : null;
+  return { stamp: stampOf(block, from), seal };
+}

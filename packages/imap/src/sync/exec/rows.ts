@@ -1,6 +1,6 @@
 // Turns what a header FETCH returned into a `messages` row, the way the old engine filled it.
 
-import { type Addr, parseHeadersOnly } from '@plimail/mime';
+import { type Addr, evidenceOf, parseHeadersOnly, type SenderEvidence } from '@plimail/mime';
 import type {
   FetchMessageObject,
   FetchQueryObject,
@@ -53,6 +53,8 @@ export type MessageRow = {
   senderName: string | null;
   senderEmail: string | null;
   deliveryAddresses: string[];
+  /** What the header block says about who vouches for the sender; the store turns it into `sender_verified`. */
+  senderEvidence?: SenderEvidence | null;
 };
 
 /**
@@ -155,6 +157,7 @@ export function rowFromHeaders(msg: FetchMessageObject, labelStore: boolean): Me
     providerThreadId: labelStore ? (msg.threadId ?? null) : null,
     ...sender(msg, fromEmail),
     deliveryAddresses: deliveryAddresses(msg.headers),
+    senderEvidence: evidenceOf(msg.headers, h),
   };
 }
 

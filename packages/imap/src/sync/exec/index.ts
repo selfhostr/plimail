@@ -19,6 +19,7 @@ export {
   resolveFolderRoles,
 } from './roles.ts';
 export { capField, detectBulk, type MessageRow } from './rows.ts';
+export { type SenderCounts, senderStats } from './senderStats.ts';
 export {
   type InsertedRow,
   LOCAL_WINS_SECONDS,

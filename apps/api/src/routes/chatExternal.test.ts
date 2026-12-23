@@ -592,13 +592,15 @@ describe('the matrix of an external person', () => {
     expect((await w.ok(c.x, 'GET', '/api/chat/rooms')).rooms).toEqual([]);
     expect(await w.ok(c.x, 'GET', '/api/chat/bots')).toEqual({ bots: [], channelId: null });
     const { presence } = await w.ok(c.x, 'GET', '/api/chat/presence');
-    expect(presence.map((p: Row) => p.userId).sort()).toEqual([c.boss, c.guest, c.peer, c.stranger, c.x].sort());
+    expect(presence.map((p: Row) => p.userId).sort()).toEqual(
+      [c.boss, c.guest, c.peer, c.stranger, c.x].sort(),
+    );
     const { profiles } = await w.ok(c.x, 'GET', '/api/chat/profiles');
     expect(profiles.map((p: Row) => p.userId).sort()).toEqual([c.boss, c.guest, c.peer, c.stranger, c.x].sort());
     // The decorations (and the addresses beside them) are those of the people they know, like the profiles.
     await w.ok(c.x, 'PUT', '/api/chat/profile/decoration', { decoration: 'or' });
     const seen = await w.ok(c.x, 'GET', '/api/chat/decorations/directory');
-    expect(seen.entries.map((e: Row) => e.userId).sort()).toEqual([c.peer, c.x].sort());
+    expect(seen.entries.map((e: Row) => e.userId).sort()).toEqual([c.boss, c.peer, c.stranger, c.x].sort());
     const all = await w.ok(c.boss, 'GET', '/api/chat/decorations/directory');
     expect(all.entries.map((e: Row) => e.userId)).toEqual(
       expect.arrayContaining([c.boss, c.stranger, c.peer, c.x]),

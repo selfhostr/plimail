@@ -32,11 +32,21 @@ export const n = defineStrings('settings.notifications.strings.n', {
   deniedHelp:
     "Ce navigateur bloque les notifications de Plimail : rien n'arrivera tant qu'elles sont bloquées. Autorisez-les dans les réglages du site (l'icône à gauche de l'adresse), puis rechargez la page.",
   unsupported: 'Ce navigateur ne gère pas les notifications push (service worker ou PushManager absent).',
-  accountsTitle: 'Par compte',
-  accountsLabel: 'Comptes qui notifient',
+  table: {
+    title: 'Par source',
+    source: 'Source',
+    computer: 'Ordinateur',
+    phone: 'Téléphone',
+    mail: 'Courrier',
+    chat: 'Messagerie',
+    calendar: 'Rappels de l’agenda',
+    all: (count: number) => `Toutes les conversations (${count})`,
+    fewer: 'Seulement celles qui diffèrent',
+    cell: (name: string, place: string) => `Notifications de ${name} : ${place}`,
+    reminders: (account: string) => `Rappels de ${account}`,
+  },
   accountsEmpty: "Aucun compte mail pour l'instant.",
   muted: (name: string) => `Notifications de ${name}`,
-  mutedHint: 'Réglage valable pour tous vos appareils.',
   // Folders of each account
   foldersToggle: (name: string) => `Dossiers qui notifient pour ${name}`,
   foldersSummary: (labels: string[]) =>

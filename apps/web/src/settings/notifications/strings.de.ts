@@ -33,11 +33,21 @@ export const n: Shape<typeof fr> = {
     'Dieser Browser blockiert die Benachrichtigungen von Plimail, solange kommt nichts an. In den Website-Einstellungen (Symbol links neben der Adresse) erlauben, dann die Seite neu laden.',
   unsupported:
     'Dieser Browser unterstützt keine Push-Benachrichtigungen (Service Worker oder PushManager fehlt).',
-  accountsTitle: 'Nach Konto',
-  accountsLabel: 'Konten mit Benachrichtigung',
+  table: {
+    title: 'Nach Quelle',
+    source: 'Quelle',
+    computer: 'Computer',
+    phone: 'Telefon',
+    mail: 'E-Mail',
+    chat: 'Chat',
+    calendar: 'Kalendererinnerungen',
+    all: (count: number) => `Alle Unterhaltungen (${count})`,
+    fewer: 'Nur die abweichenden',
+    cell: (name: string, place: string) => `Benachrichtigungen von ${name}: ${place}`,
+    reminders: (account: string) => `Erinnerungen von ${account}`,
+  },
   accountsEmpty: 'Noch kein E-Mail-Konto.',
   muted: (name: string) => `Benachrichtigungen von ${name}`,
-  mutedHint: 'Diese Einstellung gilt für alle Geräte.',
   // Folders of each account
   foldersToggle: (name: string) => `Ordner mit Benachrichtigung für ${name}`,
   foldersSummary: (labels: string[]) =>

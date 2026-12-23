@@ -23,6 +23,7 @@ export type Part = { id: PartId; Content: ComponentType };
 /** A tab with one page shows it directly; a tab with several gives each its title and its address. */
 export const sectionContent: Record<SectionId, ComponentType | Part[]> = {
   general: GeneralFields,
+  notifications: NotificationsSection,
   accounts: [
     { id: 'accounts', Content: AccountsSection },
     { id: 'data', Content: DataSection },
@@ -33,7 +34,6 @@ export const sectionContent: Record<SectionId, ComponentType | Part[]> = {
     { id: 'autoreply', Content: AutoreplySection },
     { id: 'signatures', Content: SignaturesSection },
     { id: 'labels', Content: LabelsSection },
-    { id: 'notifications', Content: NotificationsSection },
   ],
   calendar: [
     { id: 'calendar', Content: CalendarSection },

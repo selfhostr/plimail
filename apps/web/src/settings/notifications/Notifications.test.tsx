@@ -228,8 +228,8 @@ describe('settings notifications, per account', () => {
     await waitFor(() =>
       expect(screen.getByRole('switch', { name: 'Notifications de Perso' })).toHaveProperty('checked', false),
     );
-    const list = screen.getByRole('list', { name: 'Comptes qui notifient' });
-    expect(within(list).getByRole('switch', { name: 'Notifications de Gmail' })).toHaveProperty(
+    const table = screen.getByRole('region', { name: 'Par source' });
+    expect(within(table).getByRole('switch', { name: 'Notifications de Gmail' })).toHaveProperty(
       'checked',
       true,
     );

@@ -532,3 +532,14 @@
   white-space: pre-wrap;
   word-break: break-all;
 }
+
+/* The setting a search led to, for a moment (search/reveal.ts). */
+.row,
+.group > .card {
+  transition: background-color var(--motion-slow) var(--motion-standard);
+}
+
+.row[data-found],
+.group[data-found] > .card {
+  background: var(--c-selected);
+}

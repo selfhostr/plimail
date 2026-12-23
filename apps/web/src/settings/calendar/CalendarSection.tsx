@@ -45,7 +45,7 @@ type Cal = {
 
 const LIST_KEY = 'calendar.listCalendars';
 
-function useCalendars() {
+export function useCalendars() {
   return useQuery({
     queryKey: [LIST_KEY, { query: { all: '1' } }],
     queryFn: ({ signal }) => api.call(route('calendar.listCalendars'), { query: { all: '1' } }, { signal }),
@@ -69,7 +69,7 @@ function useUpdate() {
   });
 }
 
-function useUpdateAccount() {
+export function useUpdateAccount() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (v: { id: string; reminders: boolean }) =>
@@ -109,8 +109,19 @@ function EditDialog({ cal, onClose }: { cal: Cal; onClose: () => void }) {
   );
 }
 
+/** The accounts of the calendars, in their order, each with its calendars. */
+export function byAccountOf(calendars: readonly Cal[]) {
+  const groups = new Map<string, { name: string; items: Cal[] }>();
+  for (const cal of calendars) {
+    const g = groups.get(cal.accountId) ?? { name: cal.accountName, items: [] };
+    g.items.push(cal);
+    groups.set(cal.accountId, g);
+  }
+  return [...groups.entries()];
+}
+
 /** The account's reminders switch, when its calendars have one (a subscription or a share has none). */
-function accountSwitch(items: Cal[]): { on: boolean } | null {
+export function accountSwitch(items: Cal[]): { on: boolean } | null {
   const own = items.filter((cal) => cal.reminders !== undefined);
   const first = own[0];
   return first ? { on: first.accountReminders !== false } : null;
@@ -122,15 +133,7 @@ function Calendars() {
   const updateAccount = useUpdateAccount();
   const [editing, setEditing] = useState<Cal | null>(null);
 
-  const byAccount = useMemo(() => {
-    const groups = new Map<string, { name: string; items: Cal[] }>();
-    for (const cal of calendars.data ?? []) {
-      const g = groups.get(cal.accountId) ?? { name: cal.accountName, items: [] };
-      g.items.push(cal);
-      groups.set(cal.accountId, g);
-    }
-    return [...groups.entries()];
-  }, [calendars.data]);
+  const byAccount = useMemo(() => byAccountOf(calendars.data ?? []), [calendars.data]);
 
   if (calendars.isPending)
     return (

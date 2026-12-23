@@ -1,15 +1,14 @@
-import { route } from '@plimail/client';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api, useMe } from '../../app/api.ts';
-import { AppBadge } from '../../pwa/AppBadge.tsx';
+import { useMe } from '../../app/api.ts';
+import { Badges } from '../../pwa/Badges.tsx';
 import { HideContent } from '../../pwa/HideContent.tsx';
 import { Grid, Group, PrimaryButton, Row, Status, TextButton } from '../kit/Kit.tsx';
 import { k } from '../kit/strings.ts';
 import { pt } from './copy.ts';
 import { CopyBraveAddress, PushProblem } from './PushProblem.tsx';
 import { usePushState } from './pushStore.ts';
-import { AccountRules, MutedThreads, QuietHoursGroup, Vips } from './Rules.tsx';
+import { MutedThreads, QuietHoursGroup, Vips } from './Rules.tsx';
 import { SoundGroup } from './Sound.tsx';
+import { SourcesTable } from './SourcesTable.tsx';
 import { n } from './strings.ts';
 
 function BrowserPush() {
@@ -56,32 +55,21 @@ function BrowserPush() {
           {failure.cause === 'brave' && <CopyBraveAddress />}
         </PushProblem>
       )}
+      <HideContent />
     </Group>
   );
 }
 
-/** Muting an account is the account's own flag; its folders are the rules' business (`Rules.tsx`). */
-function PerAccount() {
-  const queryClient = useQueryClient();
-  const mute = useMutation({
-    mutationFn: (v: { id: string; muted: boolean }) =>
-      api.call(route('accounts.update'), { params: { id: v.id }, body: { notifications_muted: v.muted } }),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['accounts.list'] }),
-  });
-  return <AccountRules onMute={(id, muted) => mute.mutate({ id, muted })} muteError={mute.isError} />;
-}
-
-/** Réglages > Notifications. */
+/** Réglages > Notifications: everything that notifies, in one place. */
 export function NotificationsSection() {
   return (
     <Grid>
+      <SourcesTable />
       <BrowserPush />
       <SoundGroup />
-      <HideContent />
-      <AppBadge />
-      <PerAccount />
-      <Vips />
+      <Badges />
       <QuietHoursGroup />
+      <Vips />
       <MutedThreads />
     </Grid>
   );

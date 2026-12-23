@@ -345,7 +345,6 @@ describe('settings page', () => {
     for (const [old, tab, part] of [
       ['signatures', 'mail', 'signatures'],
       ['rules', 'mail', 'rules'],
-      ['notifications', 'mail', 'notifications'],
       ['contacts', 'calendar', 'contacts'],
       ['data', 'accounts', 'data'],
       ['advanced', 'system', 'advanced'],

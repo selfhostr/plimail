@@ -4,10 +4,11 @@ import type { ReactNode } from 'react';
 import { t } from '../strings.ts';
 
 /** The tabs of the settings, in the order of the left column. */
-export type SectionId = 'general' | 'accounts' | 'mail' | 'calendar' | 'security' | 'ai' | 'system';
+export type SectionId = 'general' | 'notifications' | 'accounts' | 'mail' | 'calendar' | 'security' | 'ai' | 'system';
 
 export const sectionIds: readonly SectionId[] = [
   'general',
+  'notifications',
   'accounts',
   'mail',
   'calendar',
@@ -31,7 +32,6 @@ export type PartId =
   | 'labels'
   | 'rules'
   | 'autoreply'
-  | 'notifications'
   | 'calendar'
   | 'contacts'
   | 'about'
@@ -46,7 +46,6 @@ export const legacySections: Record<string, { tab: SectionId; part: PartId; redi
   signatures: { tab: 'mail', part: 'signatures', redirect: true },
   rules: { tab: 'mail', part: 'rules', redirect: true },
   autoreply: { tab: 'mail', part: 'autoreply', redirect: true },
-  notifications: { tab: 'mail', part: 'notifications', redirect: true },
   contacts: { tab: 'calendar', part: 'contacts', redirect: true },
   data: { tab: 'accounts', part: 'data', redirect: true },
   advanced: { tab: 'system', part: 'advanced', redirect: true },
@@ -81,6 +80,7 @@ export function Icon({ d, children }: { d?: string; children?: ReactNode }) {
 }
 
 const paths = {
+  notifications: 'M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4',
   accounts: 'M12 13a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1.5-4 4.5-6 8-6s6.5 2 8 6',
   mail: 'M3 7h18v12H3zM3 7l9 6 9-6',
   calendar: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4',

@@ -5,6 +5,7 @@ import { useUnreadCounts } from '../app/api.ts';
 import { useChatUnread } from '../screens/chat/me.ts';
 import { tcs } from '../screens/chat/shellStrings.ts';
 import { foldersQuery } from '../screens/mail/queries.ts';
+import { usePreferencesQuery } from '../settings/prefs.ts';
 import { folderLabel } from '../shell/folders.ts';
 import { t } from '../strings.ts';
 import { p } from './strings.ts';
@@ -32,6 +33,8 @@ export function TitleSync() {
   const folderPath = rest.length ? decodeURIComponent(rest.join('/')) : undefined;
   const counts = useUnreadCounts().data;
   const chatUnread = useChatUnread();
+  /** « Pastille de l'onglet » (Réglages › Notifications). */
+  const shown = usePreferencesQuery().data?.showFaviconBadge !== false;
   const scoped = first === 'mail' && account !== undefined && folderPath !== undefined;
   const folders = useQuery({ ...foldersQuery(account ?? ''), enabled: scoped });
   let title: string;
@@ -40,11 +43,11 @@ export function TitleSync() {
     if (scoped) {
       const f = folders.data?.find((x) => x.path === folderPath);
       // a count the server has not confirmed lately is not put in the title as a fact
-      title = titleOf(f ? folderLabel(f) : t.mail, f && !f.counts_stale ? (f.unread_count ?? 0) : 0);
+      title = titleOf(f ? folderLabel(f) : t.mail, shown && f && !f.counts_stale ? (f.unread_count ?? 0) : 0);
     } else {
-      title = titleOf(t.folders.inbox, counts?.complete ? counts.total : 0);
+      title = titleOf(t.folders.inbox, shown && counts?.complete ? counts.total : 0);
     }
-  } else if (first === 'chat') title = titleOf(tcs.app, chatUnread);
+  } else if (first === 'chat') title = titleOf(tcs.app, shown ? chatUnread : 0);
   else if (first === 'admin') title = titleOf(t.admin.title);
   else title = titleOf(pageOf(pathname) ?? t.mail);
   useEffect(() => {

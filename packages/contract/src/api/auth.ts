@@ -205,6 +205,8 @@ export const Preferences = z.object({
   tasksEnabled: z.boolean().optional(),
   /** The unread count on the icon of the installed web app (taskbar, dock). Absent: on. */
   showAppBadge: z.boolean().optional(),
+  /** The unread count in the title of the browser's tab. Absent: on. */
+  showFaviconBadge: z.boolean().optional(),
   /** New key: the sounds of the app (a new mail, a sent message) are on. Absent: on. */
   soundsEnabled: z.boolean().optional(),
   /** New key: the user's saved searches ("smart folders"), replaced as a whole. Absent: none. */

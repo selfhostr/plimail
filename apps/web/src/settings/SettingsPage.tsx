@@ -94,7 +94,7 @@ export function SettingsPage({
                     <IconClose width={18} height={18} aria-hidden="true" />
                   </button>
                 </header>
-                <div className={s.scroll}>
+                <div className={s.scroll} data-settings-content="">
                   {/* Keyed by the tab: another tab is another page, which fades in rather than swapping under the pointer. */}
                   <div
                     key={admin ? `admin/${admin}` : sub ? `${section}/${sub}` : section}

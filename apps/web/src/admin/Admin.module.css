@@ -31,6 +31,19 @@
   width: auto;
 }
 
+/* A member of an organisation: the role and the actions go under the name before they squeeze it. */
+@container (max-width: 560px) {
+  .page li > div:has(> span > .pick) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+    padding-block: var(--space-6);
+  }
+
+  .page li > div > span:has(> .pick) {
+    flex-wrap: wrap;
+  }
+}
+
 /* On a phone the control goes under its label. */
 @container (max-width: 420px) {
   .page div:has(> span > :is(.ctl, fieldset)) {

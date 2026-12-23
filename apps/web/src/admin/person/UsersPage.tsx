@@ -108,11 +108,11 @@ function Person({ person }: { person: PersonDetail }) {
       </div>
       {actions.said}
       <Grid>
-        <Group title={adu.security} wide>
-          <div className={s.wholeLabel}>
+        <div className={s.wholeLabel}>
+          <Group title={adu.security} wide>
             <TwoFactor person={person} guard={guard} />
-          </div>
-        </Group>
+          </Group>
+        </div>
         <AccountsScopeContext value={scope}>
           <MailAccounts />
           <CaldavGroup />

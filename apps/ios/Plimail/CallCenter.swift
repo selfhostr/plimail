@@ -59,7 +59,11 @@ final class CallCenter {
                 guard let client = await self?.client else { throw PlimailError.unauthorized(nil) }
                 return try await client.chatRooms()
             },
-            askCamera: { await Self.cameraPermission() })
+            askCamera: { await Self.cameraPermission() },
+            announceDeafened: { [weak self] id, deafened in
+                guard let client = await self?.client else { throw PlimailError.unauthorized(nil) }
+                try await client.chatRoomPresence(roomId: id, deafened: deafened)
+            })
         controller.onChange = { [weak self] in self?.sync() }
         // iOS takes the camera away in the background: the call stops it then (the others see the avatar, the audio goes on)
         // and brings back only a camera that was on in this same call.

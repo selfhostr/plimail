@@ -21,6 +21,8 @@ struct CallScreen: View {
     @State private var knownPeople: [String: String] = [:]
 
     private var state: RoomCallState { call.state }
+    /// The people with their sound state: the user's own at once, the others' from the room list.
+    private var people: [CallPeer] { state.shownPeers(room: call.room) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -250,7 +252,7 @@ struct CallScreen: View {
 
     // MARK: Cameras
 
-    private var cameraLayout: CallCameraLayout { CallCameraLayout.make(peers: state.peers, screenShown: !sharers.isEmpty) }
+    private var cameraLayout: CallCameraLayout { CallCameraLayout.make(peers: people, screenShown: !sharers.isEmpty) }
 
     private func cameraTile(_ tile: CallCameraLayout.Tile, height: CGFloat? = nil) -> some View {
         // Under a full screen picture or viewer, nothing of the tiles is on screen: they let go of their pictures.
@@ -307,7 +309,7 @@ struct CallScreen: View {
                 Text(state.phase == .joining ? String(localized: "Connexion…") : String(localized: "Personne dans le salon pour le moment."))
                     .plimailFont(15).foregroundStyle(Color.ink2).padding(.vertical, 12)
             }
-            ForEach(state.peers) { person in
+            ForEach(people) { person in
                 personRow(person)
             }
         }
@@ -327,8 +329,9 @@ struct CallScreen: View {
                     if person.isBot { botLines(person) }
                 }
                 Spacer(minLength: 0)
-                if person.isMuted {
-                    Image(systemName: "mic.slash.fill").plimailFont(14).foregroundStyle(Color.ink3)
+                if person.voiceMark != .none {
+                    VoiceMarkIcon(mark: person.voiceMark, size: 14).foregroundStyle(Color.ink3)
+                        .accessibilityIdentifier(person.isDeafened ? "callDeafened-\(person.name)" : "callMuted-\(person.name)")
                 }
                 if person.isSharingScreen {
                     Image(systemName: "rectangle.on.rectangle").plimailFont(14).foregroundStyle(Color.info)
@@ -399,7 +402,11 @@ struct CallScreen: View {
         if person.isBot { parts.append(String(localized: "Bot")) }
         if person.isBot, let text = botStatus(person)?.text { parts.append(text) }
         if person.isSpeaking && !person.isMuted { parts.append(String(localized: "Parle")) }
-        if person.isMuted { parts.append(String(localized: "Micro coupé")) }
+        if person.isDeafened {
+            parts.append(String(localized: "Son coupé"))
+        } else if person.isMuted {
+            parts.append(String(localized: "Micro coupé"))
+        }
         if person.isSharingScreen { parts.append(String(localized: "Partage son écran")) }
         if person.hasCamera { parts.append(String(localized: "Caméra allumée")) }
         return parts.joined(separator: ", ")
@@ -583,9 +590,11 @@ struct CallBar: View {
 
     private func subtitle(_ state: RoomCallState) -> String {
         switch state.phase {
-        case .joining: String(localized: "Connexion…")
-        case .reconnecting: String(localized: "Reconnexion…")
-        default: state.micEnabled ? String(localized: "Micro ouvert") : String(localized: "Micro coupé")
+        case .joining: return String(localized: "Connexion…")
+        case .reconnecting: return String(localized: "Reconnexion…")
+        default:
+            if state.deafened { return String(localized: "Son coupé") }
+            return state.micEnabled ? String(localized: "Micro ouvert") : String(localized: "Micro coupé")
         }
     }
 
@@ -753,6 +762,16 @@ private struct CallCameraTile: View {
     /// adaptive stream only looks at layout, not at this.
     private var shown: Bool { visible && scenePhase != .background && !covered }
 
+    /// Whose camera, and the sound state in words when it is off (the icon is hidden from the screen reader).
+    private var tileLabel: String {
+        let who = tile.isLocal ? String(localized: "Votre caméra") : String(localized: "Caméra de \(tile.name)")
+        switch tile.voiceMark {
+        case .deafened: return who + ", " + String(localized: "Son coupé")
+        case .muted: return who + ", " + String(localized: "Micro coupé")
+        case .none: return who
+        }
+    }
+
     var body: some View {
         // Read so that the tile is drawn again when a picture arrives or goes.
         let _ = call.cameraRevision
@@ -770,7 +789,7 @@ private struct CallCameraTile: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(alignment: .bottomLeading) {
             HStack(spacing: 4) {
-                if tile.isMuted { Image(systemName: "mic.slash.fill").plimailFont(11) }
+                VoiceMarkIcon(mark: tile.voiceMark, size: 11)
                 Text(tile.isLocal ? String(localized: "\(tile.name) (vous)") : tile.name).plimailFont(12, weight: .medium).lineLimit(1)
             }
             .foregroundStyle(Color.white)
@@ -792,7 +811,7 @@ private struct CallCameraTile: View {
         }
         .onChange(of: shown, initial: true) { _, now in call.cameraSeen(tile.identity, by: source, now) }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(tile.isLocal ? String(localized: "Votre caméra") : String(localized: "Caméra de \(tile.name)"))
+        .accessibilityLabel(tileLabel)
         .accessibilityHint(String(localized: "Affiche en plein écran"))
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("callCameraTile-\(tile.name)")
@@ -845,6 +864,15 @@ private struct CallCameraFullScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     private let call = CallCenter.shared
 
+    private var fullScreenLabel: String {
+        let who = tile.isLocal ? String(localized: "\(tile.name), vous") : tile.name
+        switch tile.voiceMark {
+        case .deafened: return who + ", " + String(localized: "Son coupé")
+        case .muted: return who + ", " + String(localized: "Micro coupé")
+        case .none: return who
+        }
+    }
+
     var body: some View {
         let _ = call.cameraRevision
         let person = CallPeer(identity: tile.identity, name: tile.name, isLocal: tile.isLocal)
@@ -863,13 +891,18 @@ private struct CallCameraFullScreen: View {
         }
         .onDisappear { call.cameraSeen(tile.identity, by: source, false) }
         .overlay(alignment: .topLeading) {
-            Text(tile.isLocal ? String(localized: "\(tile.name) (vous)") : tile.name)
-                .plimailFont(14, weight: .medium)
-                .foregroundStyle(Color.white)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(Color.black.opacity(0.55), in: Capsule())
-                .padding(16)
+            HStack(spacing: 6) {
+                VoiceMarkIcon(mark: tile.voiceMark, size: 13)
+                Text(tile.isLocal ? String(localized: "\(tile.name) (vous)") : tile.name)
+                    .plimailFont(14, weight: .medium)
+            }
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Color.black.opacity(0.55), in: Capsule())
+            .padding(16)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(fullScreenLabel)
         }
         .overlay(alignment: .topTrailing) {
             HStack(spacing: 0) {

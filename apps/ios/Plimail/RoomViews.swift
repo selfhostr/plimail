@@ -27,6 +27,42 @@ struct RoomsHeader: View {
     }
 }
 
+/// Crossed-out headphones: the sign of someone whose sound is off, in place of the crossed-out microphone (they are muted
+/// too). Drawn from the plain headphones and a slash, in the colour the caller gives it. Hidden from the screen reader:
+/// the row says it in words.
+struct DeafenedIcon: View {
+    let size: CGFloat
+
+    var body: some View {
+        Image(systemName: "headphones")
+            .plimailFont(size)
+            .overlay {
+                Capsule()
+                    .frame(width: size * 1.4, height: max(1.5, size * 0.14))
+                    .rotationEffect(.degrees(45))
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+/// The sign of a voice, or nothing: crossed-out headphones when the sound is off, a crossed-out microphone when only the
+/// microphone is.
+struct VoiceMarkIcon: View {
+    let mark: VoiceMark
+    let size: CGFloat
+
+    var body: some View {
+        switch mark {
+        case .none:
+            EmptyView()
+        case .muted:
+            Image(systemName: "mic.slash.fill").plimailFont(size)
+        case .deafened:
+            DeafenedIcon(size: size)
+        }
+    }
+}
+
 /// One room of the list: its name, a lock or « n/limit », and who is in it, with who is muted and who shares a screen.
 struct RoomRow: View {
     let room: ChatRoom
@@ -91,7 +127,10 @@ struct RoomRow: View {
                         HStack(spacing: 6) {
                             RoomPersonAvatar(identity: person.identity, userId: person.userId, name: person.name, size: 20)
                             Text(person.name).plimailFont(14).foregroundStyle(Color.inkBody).lineLimit(1)
-                            if person.muted {
+                            if person.voiceMark == .deafened {
+                                DeafenedIcon(size: 11).foregroundStyle(Color.ink3)
+                                    .accessibilityIdentifier("roomDeafened-\(person.name)")
+                            } else if person.voiceMark == .muted {
                                 Image(systemName: "mic.slash.fill").plimailFont(11).foregroundStyle(Color.ink3)
                                     .accessibilityIdentifier("roomMuted-\(person.name)")
                             }
@@ -141,7 +180,11 @@ struct RoomRow: View {
             if let occupancy = room.occupancy { parts.append(String(localized: "\(occupancy.count) sur \(occupancy.limit)")) }
             for person in room.participants.prefix(Self.shown) {
                 var line = person.name
-                if person.muted { line += ", " + String(localized: "Micro coupé") }
+                if person.voiceMark == .deafened {
+                    line += ", " + String(localized: "Son coupé")
+                } else if person.voiceMark == .muted {
+                    line += ", " + String(localized: "Micro coupé")
+                }
                 if person.sharingScreen { line += ", " + String(localized: "Partage son écran") }
                 if person.camera { line += ", " + String(localized: "Caméra allumée") }
                 parts.append(line)

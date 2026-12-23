@@ -65,8 +65,8 @@ data class CallState(
 
 /** What the call asks of the Android side: a foreground service that keeps it alive. */
 internal interface CallHost {
-    /** Starts, or refreshes the type of, the service of the call. */
-    fun start()
+    /** Starts, or refreshes the type of, the service of the call; false when the system refuses it (app not on screen). */
+    fun start(): Boolean
     fun stop()
 }
 
@@ -172,7 +172,11 @@ internal class CallManager(
         val mine = ++attempt
         engineUp = true
         _state.value = CallState(phase = CallPhase.Joining, roomId = roomId, roomName = roomName, micAllowed = micAllowed, micMuted = !micAllowed, noiseReduction = noise.enabled)
-        host.start()
+        if (!host.start()) {
+            // Without its service the call would run with no visible sign and the system would cut its microphone.
+            fail(mine, CallProblem.Failed)
+            return
+        }
         join = scope.launch {
             val grant = try {
                 repository.join(roomId)

@@ -93,6 +93,18 @@ class CallManagerTest {
     }
 
     @Test
+    fun `a service the system refuses to start ends the join before the server is asked`() = runTest(StandardTestDispatcher()) {
+        val r = rig()
+        r.host.allowed = false
+        r.manager.join("r1", "Atelier", true)
+        runCurrent()
+        assertEquals(CallPhase.Failed, r.manager.state.value.phase)
+        assertEquals(CallProblem.Failed, r.manager.state.value.problem)
+        assertTrue(r.api.sent.isEmpty())
+        assertTrue(r.engines.isEmpty())
+    }
+
+    @Test
     fun `no network at join is the audio server being unreachable`() = runTest(StandardTestDispatcher()) {
         val r = rig()
         r.api.join = ok(ChatRoomJoin("wss://x", "t", "u"))

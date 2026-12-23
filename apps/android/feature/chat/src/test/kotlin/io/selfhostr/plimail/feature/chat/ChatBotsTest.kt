@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import io.selfhostr.plimail.core.testing.MainDispatcherExtension
 import io.selfhostr.plimail.core.testing.MockServer
 import io.selfhostr.plimail.feature.rooms.BotTicks
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -350,6 +351,8 @@ class ChatBotThreadTest {
         val vm = vm(CHANNEL)
         vm.sync()
         vm.state.until { it.messages.isNotEmpty() && it.bots.isNotEmpty() }
+        // The delays below are virtual: on a busy machine only this says that the thread is listening.
+        edits.subscriptionCount.first { it > 0 }
         // Let the subscription start, then read: two reads so far (the opening, the bots' arrival).
         routes.reset("GET /api/chat/conversations/$CHANNEL/messages")
         routes.on("GET /api/chat/conversations/$CHANNEL/messages", 200, page(message("b1", 1, null, "DJ", "Titre suivant", conversation = CHANNEL, botId = "bot-1")))

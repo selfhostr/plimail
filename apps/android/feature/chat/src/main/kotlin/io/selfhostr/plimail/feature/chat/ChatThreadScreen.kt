@@ -62,6 +62,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.selfhostr.plimail.core.ui.ChatFocus
+import io.selfhostr.plimail.core.ui.NoticeKind
+import io.selfhostr.plimail.core.ui.Notices
 import io.selfhostr.plimail.core.designsystem.PlimailTheme
 import io.selfhostr.plimail.core.designsystem.Size
 import io.selfhostr.plimail.core.designsystem.Space
@@ -99,7 +101,6 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
 import io.selfhostr.plimail.core.designsystem.Chat
 import io.selfhostr.plimail.core.designsystem.MenuAction
@@ -151,8 +152,7 @@ internal fun ChatThreadRoute(
     LifecycleResumeEffect(viewModel) {
         ChatFocus.opened(viewModel.conversationId)
         // On screen is read: what was notified before goes.
-        NotificationManagerCompat.from(context)
-            .cancel(ChatFocus.notificationTag(viewModel.conversationId), ChatFocus.NOTIFICATION_ID)
+        Notices.cancel(context, NoticeKind.Chat, ChatFocus.notificationTag(viewModel.conversationId), ChatFocus.NOTIFICATION_ID)
         onPauseOrDispose { ChatFocus.closed(viewModel.conversationId) }
     }
     // "Aller dans #bots": the channel opens with the text typed here.

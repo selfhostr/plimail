@@ -30,9 +30,16 @@ import javax.inject.Singleton
 /** Starts and stops [CallService] for the [CallManager]. */
 @Singleton
 internal class ServiceCallHost @Inject constructor(@ApplicationContext private val context: Context) : CallHost {
-    override fun start() {
+    override fun start(): Boolean {
         CallService.pendingStarts.incrementAndGet()
-        ContextCompat.startForegroundService(context, Intent(context, CallService::class.java))
+        return try {
+            ContextCompat.startForegroundService(context, Intent(context, CallService::class.java))
+            true
+        } catch (_: IllegalStateException) {
+            // Android 12 and later: ForegroundServiceStartNotAllowedException, the app went to the background meanwhile.
+            CallService.pendingStarts.decrementAndGet()
+            false
+        }
     }
 
     override fun stop() {

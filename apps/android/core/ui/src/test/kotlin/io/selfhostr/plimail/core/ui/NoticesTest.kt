@@ -12,6 +12,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** The channels of mail, chat and calendar, and what a user's earlier choices become when the channel gets its sound. */
@@ -104,6 +105,38 @@ class NoticesTest {
         Notices.ensureChannel(context, NoticeKind.Chat)
         assertEquals(NotificationManager.IMPORTANCE_LOW, manager.getNotificationChannel(NoticeKind.Chat.channelId).importance)
         assertNull(manager.getNotificationChannel(NoticeKind.Chat.legacyChannelId))
+    }
+
+    @Test
+    fun `the second notification of a kind does not lower its channel`() {
+        NoticeKind.entries.forEach { kind ->
+            Notices.ensureChannel(context, kind)
+            Notices.ensureChannel(context, kind)
+            assertEquals(kind.importance, manager.getNotificationChannel(kind.channelId).importance)
+        }
+    }
+
+    @Test
+    fun `the sound of a channel is named, not numbered, so the next build still finds it`() {
+        assertEquals("android.resource://${context.packageName}/raw/notify_chat", Notices.soundUri(context, NoticeKind.Chat).toString())
+        assertEquals("android.resource://${context.packageName}/raw/notify_mail", Notices.soundUri(context, NoticeKind.Mail).toString())
+        assertEquals("android.resource://${context.packageName}/raw/notify_calendar", Notices.soundUri(context, NoticeKind.Calendar).toString())
+    }
+
+    @Test
+    fun `the group's summary goes with the last notification, not before`() {
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        Notices.ensureChannel(context, NoticeKind.Chat)
+        listOf("chat:a", "chat:b").forEach {
+            val n = NotificationCompat.Builder(context, NoticeKind.Chat.channelId).setSmallIcon(android.R.drawable.ic_dialog_info).setGroup(NoticeKind.Chat.group).build()
+            manager.notify(it, 3, n)
+        }
+        Notices.postSummary(context, NoticeKind.Chat, android.R.drawable.ic_dialog_info)
+        assertEquals(3, manager.activeNotifications.size)
+        Notices.cancel(context, NoticeKind.Chat, "chat:a", 3)
+        assertEquals(setOf("chat:b", "summary:Chat"), manager.activeNotifications.map { it.tag }.toSet())
+        Notices.cancel(context, NoticeKind.Chat, "chat:b", 3)
+        assertEquals(0, manager.activeNotifications.size)
     }
 
     @Test

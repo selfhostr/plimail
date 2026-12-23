@@ -184,8 +184,10 @@ internal class FakeRoomEngine : RoomEngine {
 internal class FakeHost : CallHost {
     var starts = 0
     var stops = 0
-    override fun start() {
+    var allowed = true
+    override fun start(): Boolean {
         starts++
+        return allowed
     }
 
     override fun stop() {

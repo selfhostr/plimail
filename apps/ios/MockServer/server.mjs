@@ -415,6 +415,24 @@ const postSummary = (m) => {
     excerpt: firstLine(m.text), deleted: !!m.deletedAt, webhookId: m.webhookId, heading: m.title || firstLine(m.text), preview: firstLine(m.text),
     ...(m.card?.status ? { status: m.card.status } : {}) };
 };
+
+const seedPreviews = () => {
+  const general = 'b1000000-0000-4000-8000-000000000001';
+  const [alex, camille] = chat.people;
+  const mk = (n, who, text, previews) => {
+    chat.seq += 1;
+    chat.messages.push({ id: `d1000000-0000-4000-8000-${String(800 + n).padStart(12, '0')}`, seq: String(chat.seq), conversationId: general,
+      authorId: who.id, authorName: who.displayName ?? who.username, webhookId: null, webhook: false, text, card: null, mentions: [],
+      createdAt: new Date(Date.now() - (10 - n) * 20000).toISOString(), attachments: [], reactions: [], gifs: [], editedAt: null, deletedAt: null, previews });
+  };
+  const img = (id, w, h, large) => ({ src: `/api/chat/previews/${id}/image`, width: w, height: h, large });
+  mk(1, alex, 'Le lac en hiver : https://example.org/lac', [{ id: 'pv-large', url: 'https://example.org/lac', siteName: 'Example', title: 'Le lac en hiver',
+    description: 'Photos de la semaine, au bord de l’eau.', video: false, image: img('pv-large', 640, 400, true) }]);
+  mk(2, alex, 'Notre site https://example.org/site', [{ id: 'pv-icon', url: 'https://example.org/site', siteName: 'Example', title: 'Le site du lac',
+    description: 'Horaires et accès.', video: false, image: img('pv-icon', 128, 128, false) }]);
+  mk(3, camille, 'Regardez https://example.org/video', [{ id: 'pv-video', url: 'https://example.org/video', siteName: 'Vidéos', title: 'Une visite du lac',
+    description: 'Trois minutes.', video: true, image: img('pv-video', 1280, 720, true) }]);
+};
 const chatEditable = (m, me) => (m.webhook ? 'chat_message_webhook' : m.authorId !== me.id ? 'chat_not_author' : null);
 
 function load() {
@@ -779,6 +797,9 @@ const mockServer = createServer(async (req, res) => {
     // `posts=1`: a posts channel "annonces" with four posts: the user's own, Camille's with two replies, and two of webhooks
     // ("CI", made by the user, with Markdown and a green state; "Alertes", someone else's, orange).
     if (url.searchParams.get('posts') === '1' && !chat.conversations.some((c) => c.posts)) seedPosts();
+    // `previews=1`: three link cards in "general": a large picture and a small icon (messages of the user, who may take them
+    // off), a video (Camille's).
+    if (url.searchParams.get('previews') === '1' && !chat.messages.some((m) => m.previews?.length)) seedPreviews();
     if (url.searchParams.get('gifs')) chat.gifSearch = url.searchParams.get('gifs') === 'on';
     // `voice=old` (a server before v2.2), `off` (no transcription service), `fail`, `aiquota`, `hold` (stays pending), `on`.
     if (url.searchParams.get('voice')) chat.voiceMode = url.searchParams.get('voice');
@@ -1670,6 +1691,21 @@ const mockServer = createServer(async (req, res) => {
       const replies = chat.messages.filter((m) => m.parentId === post.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
       return send(res, 200, { post, replies, heading: post.title || firstLine(post.text), bodyStart: 0 });
     }
+    const previewImage = /^GET \/api\/chat\/previews\/([^/]+)\/image$/.exec(route);
+    if (previewImage) {
+      const small = previewImage[1] === 'pv-icon';
+      res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=86400' });
+      return res.end(small ? mockAvatar() : mockPhoto());
+    }
+    const previewRemove = /^DELETE \/api\/chat\/conversations\/([^/]+)\/messages\/([^/]+)\/previews\/([^/]+)$/.exec(route);
+    if (previewRemove) {
+      const c = chat.conversations.find((x) => x.id === previewRemove[1] && x.memberIds.includes(me.id));
+      const m = c && chat.messages.find((x) => x.id === previewRemove[2] && x.conversationId === c.id);
+      if (!m) return closed();
+      if (m.authorId !== me.id) return send(res, 403, { error: 'Not allowed', code: 'chat_not_author' });
+      m.previews = (m.previews ?? []).filter((x) => x.id !== previewRemove[3]);
+      return send(res, 200, { message: m });
+    }
     const hooksRoute = /^GET \/api\/chat\/conversations\/([^/]+)\/webhooks$/.exec(route);
     if (hooksRoute) return send(res, 200, { webhooks: chat.hooks ?? [] });
     // Editing and deleting one's own message (specs/api/chat.md#chateditmessage): the author only, never a webhook's.
@@ -1697,7 +1733,9 @@ const mockServer = createServer(async (req, res) => {
       const text = input.text.replace(/^\s*\n/, '').trimEnd();
       if (text.length > 4000) return send(res, 400, { error: 'Invalid body: text: Too big' });
       if (!text.trim() && !m.attachments.length) return send(res, 400, { error: 'The message is empty', code: 'chat_message_empty' });
-      if (text !== m.text) Object.assign(m, { text, editedAt: new Date().toISOString() });
+      const retitled = c.posts && !m.parentId && typeof input.title === 'string' && input.title.trim() && input.title.trim() !== m.title;
+      if (retitled) m.title = input.title.trim();
+      if (text !== m.text || retitled) Object.assign(m, { text, editedAt: new Date().toISOString() });
       return send(res, 200, { message: m });
     }
     return send(res, 404, { error: 'Not found' });

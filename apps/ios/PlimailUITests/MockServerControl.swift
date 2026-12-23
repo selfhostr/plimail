@@ -39,6 +39,9 @@ enum MockServerControl {
     /// user, with Markdown; "Alertes", someone else's).
     static func addChatPosts() -> Bool { call("chat?posts=1") }
 
+    /// Three link cards in "general": a large picture and a small icon (the user's own messages), a video (Camille's).
+    static func addChatLinkPreviews() -> Bool { call("chat?previews=1") }
+
     /// Turns the server's GIF search on or off.
     static func setChatGifs(_ on: Bool) -> Bool { call("chat?gifs=\(on ? "on" : "off")") }
 

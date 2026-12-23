@@ -138,7 +138,7 @@ export const Account = z.object({
   /**
    * An address not verified yet: `checking` while the server reads its own code back from the mailbox (nothing to
    * do), `code` when a code was sent that it has not found (`accounts.confirmVerification` takes it). Null or absent:
-   * neither. Each change is announced by `account_connected` on `/ws`.
+   * neither. Each change is announced by `accounts_changed` on `/ws`.
    */
   verification: z.enum(['checking', 'code']).nullable().optional(),
   /** Live sync state, see `AccountSyncStatus`: on `GET /api/accounts` and the single-account answers. */

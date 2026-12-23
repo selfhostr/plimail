@@ -315,11 +315,10 @@ Who and when (the engine):
   clears an error a restart left in the database;
 - a recorded account error was cleared by a successful connect or sync (only on an error to clear
   transition, never on every tick);
-- an explicit retry ("Try again") forgot the recorded error before reconnecting;
-- `apps/api`: the address verification of a connected account moved on (`verified`, `verification`).
+- an explicit retry ("Try again") forgot the recorded error before reconnecting.
 
 Frontend: sets `sync_error` and `sync_error_code` of that account to `null` in the store. This is the
-only way an error banner disappears without a reload. The account list is read again (also on `account_error`).
+only way an error banner disappears without a reload.
 
 Source: `backend/src/services/imapManager.js:3489,3566,3703-3710,3813-3830`,
 `frontend/src/hooks/useWebSocket.js:195-198`.
@@ -351,8 +350,9 @@ Source: `backend/src/services/imapManager.js:213,3772-3808`, `backend/src/servic
 
 `{ "type": "accounts_changed", "kind": "mail" | "calendar" | "contacts" }`
 
-An account of the user was added, changed or removed by an administrator (admin.md#admin-user-accounts), or the first
-sync of a new CalDAV or CardDAV account ended. Sent to that user only, never to the administrator. It carries nothing
+An account of the user was added, changed or removed by an administrator (admin.md#admin-user-accounts), the
+verification of its address moved on (`verified`, `verification`), or the first sync of a new CalDAV or CardDAV account
+ended. Sent to that user only, never to the administrator. It carries nothing
 of the account: the client reads its accounts again (`accounts.*`, `calendar.*` or `addressBooks.*`).
 
 Source: new (2026-12-23).

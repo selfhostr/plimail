@@ -135,7 +135,7 @@ describe('mail accounts list', () => {
       const list = await screen.findByRole('list', { name: 'Comptes mail' });
       await within(list).findByText(first.name);
       const row = () => rowOf(screen.getByRole('list', { name: 'Comptes mail' }), first.name);
-      const event = () => applyEvent(queryClient, { type: 'account_connected', accountId: first.id });
+      const event = () => applyEvent(queryClient, { type: 'accounts_changed', kind: 'mail' });
       return { user, list, row, event, queryClient };
     }
 

@@ -248,9 +248,14 @@ describe('threaded lists', () => {
             threaded: true,
             ...(accountId ? { accountId } : {}),
           };
-          // `nextCursor` is the one field the earlier query did not have: compare the rest.
+          // The earlier query had neither `nextCursor` nor the two verdicts on the sender: compare the rest.
           const { nextCursor: _next, ...now } = await listMessages(t.db, o);
-          expect(now).toEqual(await legacyThreaded(o, accountId));
+          const messages = (now.messages as Record<string, unknown>[]).map((row) => {
+            const { sender_verified, reply_sender_verified, ...rest } = row;
+            expect([sender_verified, reply_sender_verified]).toEqual([null, null]);
+            return rest;
+          });
+          expect({ ...now, messages }).toEqual(await legacyThreaded(o, accountId));
         }
       });
     }

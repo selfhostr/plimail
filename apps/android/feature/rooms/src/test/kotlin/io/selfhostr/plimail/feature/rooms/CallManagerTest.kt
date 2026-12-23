@@ -1104,7 +1104,12 @@ class CallManagerTest {
         assertTrue(r.manager.state.value.camera)
         r.engine.emit(EngineEvent.CameraError)
         runCurrent()
+        // Closed at once; the verdict waits a moment for the news that the app left the front.
+        assertFalse(r.engine.filming)
+        advanceTimeBy(CAMERA_ERROR_GRACE_MS + 1)
+        runCurrent()
         assertFalse(r.manager.state.value.camera)
+        assertFalse(r.manager.state.value.cameraBusy)
         assertEquals(CallNotice.CameraFailed, r.manager.state.value.notice)
         assertFalse(r.engine.filming)
         // The next start works again.
@@ -1112,6 +1117,77 @@ class CallManagerTest {
         cameraOn(r)
         assertTrue(r.manager.state.value.camera)
         assertTrue(r.engine.filming)
+    }
+
+    @Test
+    fun `a camera Android cut because the app left the front comes back with it, with no notice`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        cameraOn(r)
+        // Android cuts the camera first; the app hears it left the front 700 ms later.
+        r.engine.emit(EngineEvent.CameraError)
+        runCurrent()
+        assertFalse(r.engine.filming)
+        advanceTimeBy(700)
+        r.front.value = false
+        runCurrent()
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertFalse(r.manager.state.value.camera)
+        assertFalse(r.manager.state.value.cameraBusy)
+        assertNull(r.manager.state.value.notice)
+        assertFalse(r.engine.filming)
+        r.front.value = true
+        runCurrent()
+        assertTrue(r.manager.state.value.camera)
+        assertTrue(r.engine.filming)
+        assertNull(r.manager.state.value.notice)
+    }
+
+    @Test
+    fun `a button tapped off while a camera error waits ends off, with no notice`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        cameraOn(r)
+        r.engine.emit(EngineEvent.CameraError)
+        runCurrent()
+        assertNull(r.manager.toggleCamera(true))
+        runCurrent()
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertFalse(r.manager.state.value.camera)
+        assertNull(r.manager.state.value.notice)
+        assertFalse(r.engine.filming)
+    }
+
+    @Test
+    fun `the camera notice goes once a later start succeeds`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        r.engine.cameraResult = CameraResult.Failed
+        cameraOn(r)
+        assertEquals(CallNotice.CameraFailed, r.manager.state.value.notice)
+        r.engine.cameraResult = CameraResult.On
+        cameraOn(r)
+        assertTrue(r.manager.state.value.camera)
+        assertNull(r.manager.state.value.notice)
+    }
+
+    @Test
+    fun `an off then an on while a start is in flight is not closed by the cancelled start`() = runTest(StandardTestDispatcher()) {
+        val r = joined()
+        val gate = CompletableDeferred<Unit>()
+        r.engine.cameraGate = gate
+        r.manager.toggleCamera(true)
+        runCurrent()
+        r.engine.cameraGate = null
+        // Off and on again with no pause between: the cancelled start must not queue one more off behind the new start.
+        r.manager.toggleCamera(true)
+        r.manager.toggleCamera(true)
+        runCurrent()
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertTrue(r.manager.state.value.camera)
+        assertFalse(r.manager.state.value.cameraBusy)
+        assertTrue(r.engine.filming)
+        assertEquals(1, r.engine.calls.count { it == "camera:false" })
     }
 
     @Test

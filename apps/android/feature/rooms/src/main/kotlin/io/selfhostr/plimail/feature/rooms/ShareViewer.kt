@@ -3,6 +3,7 @@ package io.selfhostr.plimail.feature.rooms
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -111,6 +112,14 @@ internal fun ShareViewer(share: RoomShare?, views: ShareViews, onBack: () -> Uni
             controller?.show(WindowInsetsCompat.Type.systemBars())
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
+    }
+
+    // A screen or a camera is watched, not touched: the system timeout must not blank it. The window's own flag, not the
+    // view's property: the call screen under the viewer clears that one when it leaves the composition.
+    DisposableEffect(share != null) {
+        val window = (context as? Activity)?.window
+        if (share != null) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { if (share != null) window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black).testTag("shareViewer")) {

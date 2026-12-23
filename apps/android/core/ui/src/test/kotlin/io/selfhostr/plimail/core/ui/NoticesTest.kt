@@ -140,6 +140,27 @@ class NoticesTest {
     }
 
     @Test
+    fun `a mail account's summary goes with its last message, and another account's stays`() {
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        Notices.ensureChannel(context, NoticeKind.Mail)
+        fun post(tag: String, id: Int, group: String, summary: Boolean = false) = manager.notify(
+            tag,
+            id,
+            NotificationCompat.Builder(context, NoticeKind.Mail.channelId).setSmallIcon(android.R.drawable.ic_dialog_info).setGroup(group).setGroupSummary(summary).build(),
+        )
+        post("mail:m1", 1, "account:a"); post("mail:m2", 1, "account:a"); post("account:a", 2, "account:a", summary = true)
+        post("mail:m3", 1, "account:b"); post("account:b", 2, "account:b", summary = true)
+        val summary = { group: String -> group to 2 }
+        Notices.cancelGrouped(context, "mail:m1", 1, summary)
+        assertEquals(setOf("mail:m2", "account:a", "mail:m3", "account:b"), manager.activeNotifications.map { it.tag }.toSet())
+        Notices.cancelGrouped(context, "mail:m2", 1, summary)
+        assertEquals(setOf("mail:m3", "account:b"), manager.activeNotifications.map { it.tag }.toSet())
+        // A notification already gone changes nothing.
+        Notices.cancelGrouped(context, "mail:m2", 1, summary)
+        assertEquals(setOf("mail:m3", "account:b"), manager.activeNotifications.map { it.tag }.toSet())
+    }
+
+    @Test
     fun `the kind leads the sub text, with the colour and the category`() {
         assertEquals("Discussion", Notices.subText("Discussion", null))
         assertEquals("Discussion", Notices.subText("Discussion", " "))

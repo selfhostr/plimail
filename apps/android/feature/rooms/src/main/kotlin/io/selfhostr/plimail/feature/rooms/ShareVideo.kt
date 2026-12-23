@@ -22,6 +22,8 @@ internal fun ShareVideo(shareId: String, views: ShareViews, modifier: Modifier =
         modifier = modifier,
         factory = { context ->
             FrameLayout(context).also { frame ->
+                // A factory that runs again lets go of what the first run held: never two renderers for one place.
+                holder[0]?.release?.invoke()
                 val share = views.create(context, shareId)
                 holder[0] = share
                 if (share != null) {

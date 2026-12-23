@@ -213,6 +213,23 @@ object Notices {
         if (!left) manager.cancel(summaryTag(kind), SUMMARY_ID)
     }
 
+    /**
+     * The same for a group the notification itself names (mail groups by account, so the kind has no fixed group): the
+     * group is read from the notification on screen, and [summary] says where that group's summary sits. A summary the
+     * app posted stays on screen alone when its last child is removed by the app.
+     */
+    fun cancelGrouped(context: Context, tag: String, id: Int, summary: (group: String) -> Pair<String, Int>) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val group = manager.activeNotifications.firstOrNull { it.tag == tag && it.id == id }?.notification?.group
+        manager.cancel(tag, id)
+        if (group == null) return
+        val (summaryTag, summaryId) = summary(group)
+        val left = manager.activeNotifications.any {
+            it.notification.group == group && !(it.tag == summaryTag && it.id == summaryId) && !(it.tag == tag && it.id == id)
+        }
+        if (!left) manager.cancel(summaryTag, summaryId)
+    }
+
     private fun summaryTag(kind: NoticeKind) = "summary:${kind.name}"
 
     private const val SUMMARY_ID = 3

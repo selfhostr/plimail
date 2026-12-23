@@ -288,17 +288,29 @@ internal class CallManager(
                 _state.update { it.copy(sharing = false) }
                 scope.launch { engine?.stopShare() }
             }
-            EngineEvent.CameraError -> {
-                // Android refused or lost the camera: shown off, closed for good, and said.
-                if (_state.value.camera) {
-                    cameraGen++
-                    cameraJob?.cancel()
-                    cameraJob = null
-                    cameraRepublish = false
-                    _state.update { it.copy(camera = false, cameraBusy = false, notice = CallNotice.CameraFailed) }
-                    stopCameraOnEngine()
-                }
-            }
+            EngineEvent.CameraError -> onCameraError()
+        }
+    }
+
+    /**
+     * Android refused or lost the camera: closed for good at once. Leaving the app makes Android cut the camera some
+     * 700 ms before the app hears it left the front, so the verdict waits a moment: if the app left meanwhile it was
+     * that (the camera comes back with the front, no notice); otherwise it is shown off, with the notice.
+     */
+    private fun onCameraError() {
+        if (!_state.value.camera) return
+        cameraGen++
+        cameraJob?.cancel()
+        cameraRepublish = false
+        _state.update { it.copy(cameraBusy = true) }
+        stopCameraOnEngine()
+        val gen = cameraGen
+        cameraJob = scope.launch {
+            delay(CAMERA_ERROR_GRACE_MS)
+            if (gen != cameraGen) return@launch
+            cameraJob = null
+            // Had the app left the front meanwhile, onAppFront took over (it cancels this wait and remembers the camera).
+            _state.update { it.copy(camera = false, cameraBusy = false, notice = CallNotice.CameraFailed) }
         }
     }
 
@@ -577,8 +589,8 @@ internal class CallManager(
             val result = try {
                 eng.setCamera(true)
             } catch (e: CancellationException) {
-                // Turned off (or the call left) while it opened: the engine closes what it had opened.
-                withContext(NonCancellable) { runCatching { eng.setCamera(false) } }
+                // Turned off (or the call left) while it opened: the engine closes what it had opened by itself, and whoever
+                // cancelled queues its own off. Queueing another one here could land after a newer start and close it.
                 throw e
             } catch (_: Exception) {
                 CameraResult.Failed
@@ -593,7 +605,7 @@ internal class CallManager(
             cameraRepublish = false
             _state.update {
                 when (result) {
-                    CameraResult.On -> it.copy(camera = true, cameraBusy = false, cameraFront = true, cameraFlippable = eng.canFlipCamera())
+                    CameraResult.On -> it.copy(camera = true, cameraBusy = false, cameraFront = true, cameraFlippable = eng.canFlipCamera(), notice = if (it.notice == CallNotice.CameraFailed) null else it.notice)
                     CameraResult.Off -> it.copy(camera = false, cameraBusy = false)
                     CameraResult.Denied -> it.copy(camera = false, cameraBusy = false, notice = CallNotice.CameraDenied)
                     CameraResult.NoCamera -> it.copy(camera = false, cameraBusy = false, notice = CallNotice.NoCamera)
@@ -778,6 +790,9 @@ internal val EXPLAIN_AGAIN_MS = listOf(700L, 1500L, 3000L)
 
 /** How long to wait for LiveKit's own republish of the microphone after a full reconnect (its limit is 20 s). */
 internal const val REPUBLISH_WAIT_MS = 25_000L
+
+/** How long a camera error waits for the news that the app left the front (Android cuts the camera first). */
+internal const val CAMERA_ERROR_GRACE_MS = 1_000L
 
 /** Whether the app is in front of the user: the process is at least started. Main thread. */
 internal fun processInFront(): Flow<Boolean> = kotlinx.coroutines.flow.callbackFlow {

@@ -29,6 +29,12 @@ enum MockServerControl {
     /// Makes the user an organisation `admin` or a plain `member` (a member cannot create groups).
     static func setChatRole(_ role: String) -> Bool { call("chat?role=\(role)") }
 
+    /// `chat.me` says `createChannels: false` (an external user) or says nothing (allowed).
+    static func setChatCreateChannels(_ on: Bool) -> Bool { call("chat?createChannels=\(on ? "on" : "off")") }
+
+    /// Two webhooks in "general", each with a message: "CI" (made by the user) and "Alertes" (made by someone else).
+    static func addChatWebhooks() -> Bool { call("chat?hooks=1") }
+
     /// Turns the server's GIF search on or off.
     static func setChatGifs(_ on: Bool) -> Bool { call("chat?gifs=\(on ? "on" : "off")") }
 

@@ -732,6 +732,18 @@ const mockServer = createServer(async (req, res) => {
   if (route === 'GET /__mock/chat') {
     if (url.searchParams.get('org') === 'none') chat.org = null;
     if (url.searchParams.get('role')) chat.role = url.searchParams.get('role');
+    // `createChannels=off`: chat.me says `createChannels: false` (an external user); `hooks=1`: two webhooks in "general", each
+    // with a message (the user made "CI"), see `GET .../webhooks`.
+    if (url.searchParams.get('createChannels')) chat.createChannels = url.searchParams.get('createChannels') !== 'off';
+    if (url.searchParams.get('hooks') === '1' && !chat.messages.some((m) => m.webhook)) {
+      chat.hooks = [{ id: 'wh-ci', name: 'CI', mine: true }, { id: 'wh-alerts', name: 'Alertes', mine: false }];
+      for (const [i, h] of chat.hooks.entries()) {
+        chat.seq += 1;
+        chat.messages.push({ id: `d1000000-0000-4000-8000-${String(chat.seq).padStart(12, '0')}`, seq: String(chat.seq), conversationId: 'b1000000-0000-4000-8000-000000000001', authorId: null, authorName: h.name, webhookId: h.id, webhook: true,
+          text: i === 0 ? 'Build vert sur main' : 'Disque à 91 %', card: null, mentions: [], createdAt: new Date(Date.now() - 1000 * (30 - i)).toISOString(),
+          attachments: [], reactions: [], gifs: [], editedAt: null, deletedAt: null });
+      }
+    }
     if (url.searchParams.get('gifs')) chat.gifSearch = url.searchParams.get('gifs') === 'on';
     // `voice=old` (a server before v2.2), `off` (no transcription service), `fail`, `aiquota`, `hold` (stays pending), `on`.
     if (url.searchParams.get('voice')) chat.voiceMode = url.searchParams.get('voice');
@@ -1213,6 +1225,7 @@ const mockServer = createServer(async (req, res) => {
         features: { gifs: chat.gifSearch, maxAttachmentBytes: 26214400, ...(chat.voiceMode === 'old' ? {} : { voiceTranscription: chat.voiceMode !== 'off' }), ...(chat.roomsOn ? { rooms: true } : {}) },
         calendarDnd: chat.presenceSettings.calendarDnd,
         unreadTotal: chat.org ? chatUnreadTotal() : 0,
+        ...(chat.createChannels === false ? { createChannels: false } : {}),
       });
     const closed = () => send(res, 404, { error: 'Not found', code: 'chat_not_found' });
     if (!chat.org) return closed();
@@ -1605,13 +1618,18 @@ const mockServer = createServer(async (req, res) => {
       }
       return send(res, 200, { messages: all.slice(start, end), hasMore: start > 0, hasBefore: start > 0, hasAfter: end < all.length });
     }
+    const hooksRoute = /^GET \/api\/chat\/conversations\/([^/]+)\/webhooks$/.exec(route);
+    if (hooksRoute) return send(res, 200, { webhooks: chat.hooks ?? [] });
     // Editing and deleting one's own message (specs/api/chat.md#chateditmessage): the author only, never a webhook's.
     const own = /^(PATCH|DELETE) \/api\/chat\/conversations\/([^/]+)\/messages\/([^/]+)$/.exec(route);
     if (own) {
       const c = chat.conversations.find((x) => x.id === own[2] && x.memberIds.includes(me.id));
       const m = c && chat.messages.find((x) => x.id === own[3] && x.conversationId === c.id);
       if (!m) return closed();
-      const refused = chatEditable(m, me);
+      // A webhook's message may be deleted (never edited) by a manager of the team or by the person who made the webhook.
+      const manager = chat.role === 'admin' || c.createdBy === me.id;
+      const hookMine = m.webhook && (chat.hooks ?? []).some((h) => h.id === m.webhookId && h.mine);
+      const refused = own[1] === 'DELETE' && m.webhook ? (manager || hookMine ? null : 'chat_message_webhook') : chatEditable(m, me);
       if (refused) return send(res, 403, { error: 'Not allowed', code: refused });
       if (own[1] === 'DELETE') {
         if (!m.deletedAt) {

@@ -30,7 +30,9 @@ struct MainView: View {
     /// The tab on screen decides alone.
     private var showsBar: Bool { chrome.page(tab).showsBar }
 
-    var body: some View {
+    /// The tabs with the bars over them. Apart from `body`, whose chain of modifiers was too long for the compiler to
+    /// type-check (« unable to type-check this expression in reasonable time ») once the share hooks joined it.
+    private var tabs: some View {
         ZStack {
             page(.mail) { InboxView() }
             page(.agenda) { AgendaView() }
@@ -63,6 +65,10 @@ struct MainView: View {
         .showsBarTrace()
         .environment(chrome)
         .tint(Color.ink)
+    }
+
+    var body: some View {
+        tabs
         .task(id: store.revision) { await refreshBadges() }
         // The app icon adds the chat's unread count (the tab's) to the mail's.
         .task {

@@ -6,9 +6,9 @@
 import type { Database } from '@plimail/core';
 import { addressHash, judgeSender, type SenderReason, sealMessageId } from '@plimail/mime';
 import { sql } from 'kysely';
-import { ensureRule, learnedServer, recordVotes } from './senderServer.ts';
 import { loadFolderRoles } from './folderList.ts';
 import type { MessageRow } from './rows.ts';
+import { ensureRule, learnedServer, recordVotes } from './senderServer.ts';
 import { senderStats } from './senderStats.ts';
 
 /** One verdict per row, in the order of `rows`: true, false, or null (nothing to say, or already decided). */

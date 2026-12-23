@@ -35,7 +35,8 @@ export function majorityHost(hosts: readonly string[]): string | null {
   }
   for (const spellings of groups.values()) {
     const n = [...spellings.values()].reduce((a, b) => a + b, 0);
-    if (n * 2 > hosts.length) return [...spellings].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null;
+    if (n * 2 > hosts.length)
+      return [...spellings].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null;
   }
   return null;
 }
@@ -59,7 +60,11 @@ export async function ensureRule(tx: Database, accountId: string): Promise<void>
     .where('account_id', '=', accountId)
     .executeTakeFirst();
   if (state && state.rule >= SENDER_RULE) return;
-  await tx.updateTable('email_accounts').set({ trusted_authserv_id: null }).where('id', '=', accountId).execute();
+  await tx
+    .updateTable('email_accounts')
+    .set({ trusted_authserv_id: null })
+    .where('id', '=', accountId)
+    .execute();
   await resetVerdicts(tx, accountId);
   await tx
     .insertInto('sender_account_state')
@@ -112,7 +117,11 @@ export async function learnedServer(tx: Database, accountId: string): Promise<st
   const current = account?.trusted_authserv_id ?? null;
   if (current === learned) return current;
   if (current && learned && sameServer(current, learned)) return current;
-  await tx.updateTable('email_accounts').set({ trusted_authserv_id: learned }).where('id', '=', accountId).execute();
+  await tx
+    .updateTable('email_accounts')
+    .set({ trusted_authserv_id: learned })
+    .where('id', '=', accountId)
+    .execute();
   await resetVerdicts(tx, accountId);
   return learned;
 }

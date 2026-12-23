@@ -157,7 +157,9 @@ describe('sender_verified at sync', () => {
     await q('DELETE FROM sender_account_state');
     await q('UPDATE email_accounts SET trusted_authserv_id = NULL, folder_mappings = $1', ['{}']);
     // Both accounts have received enough mail from SERVER for it to be their server (see senderLearn.test.ts for the learning).
-    await q('INSERT INTO sender_account_state (account_id, rule) SELECT id, $1 FROM email_accounts', [SENDER_RULE]);
+    await q('INSERT INTO sender_account_state (account_id, rule) SELECT id, $1 FROM email_accounts', [
+      SENDER_RULE,
+    ]);
     for (const account of [accountId, other])
       for (let i = 0; i < 5; i++)
         await q(

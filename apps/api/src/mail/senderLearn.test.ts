@@ -1,6 +1,6 @@
 // The name of an account's receiving server is what most of its last INBOX mails show (specs/api/mail-sender-verified.md),
 // and a verdict made with another name or another rule is made again.
-import { backfillSenders, majorityHost, type MessageRow, SENDER_RULE, upsertMessages } from '@plimail/imap';
+import { backfillSenders, type MessageRow, majorityHost, SENDER_RULE, upsertMessages } from '@plimail/imap';
 import { evidenceOf, parseHeadersOnly } from '@plimail/mime';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestDb, type TestDb } from '../testing/db.ts';
@@ -17,9 +17,9 @@ describe('majorityHost', () => {
     expect(majorityHost([A, A, B, B])).toBeNull();
   });
   it('counts the hosts of one registrable domain as one name, the most frequent spelling winning', () => {
-    expect(majorityHost(['mda-1.mail.infomaniak.ch', 'mda-2.mail.infomaniak.ch', 'mda-2.mail.infomaniak.ch', B])).toBe(
-      'mda-2.mail.infomaniak.ch',
-    );
+    expect(
+      majorityHost(['mda-1.mail.infomaniak.ch', 'mda-2.mail.infomaniak.ch', 'mda-2.mail.infomaniak.ch', B]),
+    ).toBe('mda-2.mail.infomaniak.ch');
   });
 });
 
@@ -72,19 +72,26 @@ describe('the server name an account is judged against', () => {
     for (const h of hosts) await upsertMessages(t.db, accountId, folder, [rowOf(h, days)]);
   };
   const trusted = async () =>
-    (await q('SELECT trusted_authserv_id AS n FROM email_accounts WHERE id = $1', [accountId]))[0].n as string | null;
+    (await q('SELECT trusted_authserv_id AS n FROM email_accounts WHERE id = $1', [accountId]))[0].n as
+      | string
+      | null;
   const verdicts = async () =>
-    (await q('SELECT sender_verified AS v FROM messages WHERE account_id = $1 ORDER BY uid', [accountId])).map(
-      (r) => r.v as boolean | null,
-    );
+    (
+      await q('SELECT sender_verified AS v FROM messages WHERE account_id = $1 ORDER BY uid', [accountId])
+    ).map((r) => r.v as boolean | null);
 
   beforeAll(async () => {
     t = await createTestDb();
     const u = (
-      await q(`INSERT INTO users (username, password_hash) VALUES ('sl-' || gen_random_uuid(), 'x') RETURNING id`)
+      await q(
+        `INSERT INTO users (username, password_hash) VALUES ('sl-' || gen_random_uuid(), 'x') RETURNING id`,
+      )
     )[0].id;
     accountId = (
-      await q(`INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'm', 'me@example.ch') RETURNING id`, [u])
+      await q(
+        `INSERT INTO email_accounts (user_id, name, email_address) VALUES ($1, 'm', 'me@example.ch') RETURNING id`,
+        [u],
+      )
     )[0].id;
   });
   beforeEach(async () => {
@@ -125,9 +132,9 @@ describe('the server name an account is judged against', () => {
     await sync([B, B, B, B, B], 'Sent');
     await sync([B, B], 'Archive/Imported');
     await sync([A]);
-    expect(await q('SELECT count(*)::int AS n FROM sender_server_votes WHERE account_id = $1', [accountId])).toEqual([
-      { n: 1 },
-    ]);
+    expect(
+      await q('SELECT count(*)::int AS n FROM sender_server_votes WHERE account_id = $1', [accountId]),
+    ).toEqual([{ n: 1 }]);
     expect(await trusted()).toBeNull();
   });
 
@@ -135,10 +142,16 @@ describe('the server name an account is judged against', () => {
     await sync([A, A, A, A], 'INBOX', 50);
     expect(await trusted()).toBe(A);
     await q('UPDATE messages SET sender_verified = false, date = now() WHERE account_id = $1', [accountId]);
-    await sync(Array.from({ length: 50 }, () => B), 'INBOX', 0);
+    await sync(
+      Array.from({ length: 50 }, () => B),
+      'INBOX',
+      0,
+    );
     expect(await trusted()).toBe(B);
     // The mails of the old name went back to "not looked at" (the ones of the new name were judged as they came).
-    const old = await q(`SELECT sender_verified AS v FROM messages WHERE account_id = $1 AND uid <= 4`, [accountId]);
+    const old = await q(`SELECT sender_verified AS v FROM messages WHERE account_id = $1 ORDER BY uid LIMIT 4`, [
+      accountId,
+    ]);
     expect(old.map((r) => r.v)).toEqual([null, null, null, null]);
     expect((await q('SELECT count(*)::int AS n FROM sender_server_votes'))[0].n).toBe(50);
   });
@@ -146,7 +159,13 @@ describe('the server name an account is judged against', () => {
   it('another host of the same domain keeps the name and the verdicts', async () => {
     await sync([A, A, A, A]);
     const before = await verdicts();
-    await sync(['mda-9.a.example', 'mda-8.a.example', 'mda-7.a.example', 'mda-6.a.example', 'mda-5.a.example']);
+    await sync([
+      'mda-9.a.example',
+      'mda-8.a.example',
+      'mda-7.a.example',
+      'mda-6.a.example',
+      'mda-5.a.example',
+    ]);
     expect(await trusted()).toBe(A);
     expect((await verdicts()).slice(0, before.length)).toEqual(before);
   });

@@ -805,7 +805,7 @@ public final class RoomCallController {
     private static func isCameraNotice(_ notice: CallNotice) -> Bool {
         switch notice {
         case .cameraDenied, .cameraNotFound, .cameraUnavailable, .cameraFailed: true
-        case .micDenied, .micFailed, .interrupted: false
+        case .micDenied, .micFailed, .interrupted, .screenShareFailed: false
         }
     }
 

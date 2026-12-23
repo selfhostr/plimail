@@ -2,6 +2,7 @@
 // puts existing users in them. Every route runs behind the admin guard (users.is_admin, re-read per request).
 import { chatAdminRoutes } from '@plimail/contract';
 import { deleteGiphyKey, giphyKeyState, saveGiphyKey } from '../chat/gifKey.ts';
+import { audiencesOf } from '../chat/people.ts';
 import {
   adminCreateOrg,
   adminDeleteOrg,
@@ -11,8 +12,10 @@ import {
   adminRemoveMember,
   adminRenameOrg,
   adminSetMember,
+  LastAdminError,
   OtherOrgError,
-  orgMemberUserIds,
+  orgPeopleIds,
+  placeOf,
 } from '../chat/store.ts';
 import type { Api } from '../route.ts';
 import { tellConversations } from './chat.ts';
@@ -52,7 +55,7 @@ export function registerChatAdminRoutes(api: Api): void {
     async (c, { params, body }) => {
       const org = await adminRenameOrg(db, params.id, body.name);
       if (!org) return c.json(notFound, 404);
-      tellConversations(deps, await orgMemberUserIds(db, org.id));
+      tellConversations(deps, await orgPeopleIds(db, org.id));
       return c.json({ org }, 200);
     },
     admin,
@@ -84,8 +87,12 @@ export function registerChatAdminRoutes(api: Api): void {
     setMember,
     async (c, { params, body }) => {
       if (!(await adminOrgExists(db, params.id))) return c.json(notFound, 404);
+      const userId = params.userId.toLowerCase();
+      const aware = async () => (await audiencesOf(db, params.id, [userId])).get(userId) ?? [];
+      const was = await placeOf(db, userId);
+      const before = await aware();
       try {
-        if (!(await adminSetMember(db, params.id, params.userId, body.role))) return c.json(notFound, 404);
+        if (!(await adminSetMember(db, params.id, userId, body.role))) return c.json(notFound, 404);
       } catch (err) {
         if (err instanceof OtherOrgError) {
           return c.json(
@@ -93,9 +100,19 @@ export function registerChatAdminRoutes(api: Api): void {
             409,
           );
         }
+        if (err instanceof LastAdminError) {
+          return c.json({ error: 'This is the last organisation admin', code: 'chat_last_admin' }, 409);
+        }
         throw err;
       }
-      tellConversations(deps, [params.userId]);
+      const external = body.role === 'external';
+      if (external && was && !was.external) {
+        // Out of the voice rooms before the answer; a call that cannot be ended now is retried by the reading.
+        await deps.rooms?.recheck().catch((err) => deps.log.warn({ err }, 'voice rooms not checked'));
+      }
+      // The teams and the people others see changed with a member who came, or became external, or the reverse.
+      const told = !was || was.external !== external ? [...before, ...(await aware())] : [];
+      tellConversations(deps, [userId, ...told]);
       return c.json({ ok: true as const }, 200);
     },
     admin,

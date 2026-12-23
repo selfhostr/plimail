@@ -1,0 +1,135 @@
+// Who may know of whom in the team chat (specs/api/chat.md#external-people, migration 0092_chat_externals). An
+// organisation has its members (`chat_org_members`), who all see each other and the external people, and external
+// people (`chat_org_people.external`), who see only the people they share a conversation or a voice room with.
+//
+// Two rules keep them apart:
+// - an external person has no row in `chat_org_members`: a query over the members, or a route that asks `orgOf`,
+//   answers as if they were in no organisation. What is open to them says so by asking `placeOf`;
+// - whatever reads people for a caller, or tells people of someone, goes through `knownTo` or `audiencesOf` here.
+import type { ChatRole } from '@plimail/contract';
+import type { Database } from '@plimail/core';
+import { type RawBuilder, sql } from 'kysely';
+
+/** The caller's place in an org. An external person's `role` is an ordinary member's: it is what they are told. */
+export type OrgSeat = {
+  orgId: string;
+  orgName: string;
+  role: ChatRole;
+  userId: string;
+  external: boolean;
+};
+
+/** Whose eyes a read is for. */
+export type Viewer = Pick<OrgSeat, 'orgId' | 'userId' | 'external'>;
+
+/** The caller's place in their org as one of its members; null for an external person, as for a stranger. */
+export async function orgOf(db: Database, userId: string): Promise<OrgSeat | null> {
+  const place = await placeOf(db, userId);
+  return place && !place.external ? place : null;
+}
+
+/** The caller's place in their org, member or external: for the routes that hold an external person to their own. */
+export async function placeOf(db: Database, userId: string): Promise<OrgSeat | null> {
+  const { rows } = await sql<{
+    org_id: string;
+    name: string;
+    user_id: string;
+    external: boolean;
+    role: ChatRole | null;
+  }>`
+    SELECT p.org_id, o.name, p.user_id, p.external, m.role
+    FROM chat_org_people p JOIN chat_orgs o ON o.id = p.org_id
+    LEFT JOIN chat_org_members m ON m.org_id = p.org_id AND m.user_id = p.user_id
+    WHERE p.user_id = ${userId}::uuid`.execute(db);
+  const r = rows[0];
+  if (!r) return null;
+  const external = r.external || r.role === null;
+  return {
+    orgId: r.org_id,
+    orgName: r.name,
+    role: external ? 'member' : (r.role as ChatRole),
+    userId: r.user_id,
+    external,
+  };
+}
+
+/** `a` and `b` (SQL uuids) are the same person, or in one conversation or one voice room together. */
+const together = (a: RawBuilder<unknown>, b: RawBuilder<unknown>) => sql`(${a} = ${b}
+  OR EXISTS (SELECT 1 FROM chat_conversation_members ca
+    JOIN chat_conversation_members cb ON cb.conversation_id = ca.conversation_id
+    WHERE ca.user_id = ${a} AND cb.user_id = ${b})
+  OR EXISTS (SELECT 1 FROM chat_room_members ra JOIN chat_room_members rb ON rb.room_id = ra.room_id
+    WHERE ra.user_id = ${a} AND rb.user_id = ${b}))`;
+
+/** SQL condition: the viewer may know that `who` (a column holding a person of their org) exists. */
+export const knownTo = (viewer: Viewer, who: string) =>
+  viewer.external ? together(sql`${viewer.userId}::uuid`, sql.ref(who)) : sql`TRUE`;
+
+/** The ids among `userIds` of people of the viewer's org that the viewer may know of. */
+export async function knownIds(
+  db: Database,
+  viewer: Viewer,
+  userIds: readonly string[],
+): Promise<Set<string>> {
+  if (userIds.length === 0) return new Set();
+  const { rows } = await sql<{ user_id: string }>`
+    SELECT p.user_id FROM chat_org_people p
+    WHERE p.org_id = ${viewer.orgId}::uuid AND p.user_id = ANY(${[...userIds]}::uuid[])
+      AND ${knownTo(viewer, 'p.user_id')}`.execute(db);
+  return new Set(rows.map((r) => r.user_id));
+}
+
+/** Who may be told of each of these people of the org: every member, and the external people who know them. */
+export async function audiencesOf(
+  db: Database,
+  orgId: string,
+  userIds: readonly string[],
+): Promise<Map<string, string[]>> {
+  const ids = [...new Set(userIds.map((i) => i.toLowerCase()))];
+  if (ids.length === 0) return new Map();
+  const members = await orgMemberUserIds(db, orgId);
+  const out = new Map(ids.map((id) => [id, [...members]]));
+  const { rows } = await sql<{ who: string; user_id: string }>`
+    SELECT w.who, p.user_id FROM chat_org_people p CROSS JOIN unnest(${ids}::uuid[]) AS w(who)
+    WHERE p.org_id = ${orgId}::uuid AND p.external AND ${together(sql`p.user_id`, sql`w.who`)}`.execute(db);
+  for (const r of rows) out.get(r.who)?.push(r.user_id);
+  return out;
+}
+
+/** The members of the org, never its external people. */
+export async function orgMemberUserIds(db: Database, orgId: string): Promise<string[]> {
+  const { rows } = await sql<{ user_id: string }>`
+    SELECT user_id FROM chat_org_members WHERE org_id = ${orgId}::uuid`.execute(db);
+  return rows.map((r) => r.user_id);
+}
+
+/** Everyone of the org, external people included: for what is no secret to any of them (its name, its end). */
+export async function orgPeopleIds(db: Database, orgId: string): Promise<string[]> {
+  const { rows } = await sql<{ user_id: string }>`
+    SELECT user_id FROM chat_org_people WHERE org_id = ${orgId}::uuid`.execute(db);
+  return rows.map((r) => r.user_id);
+}
+
+/** Only an organisation admin puts an external person in a team or a voice room. */
+export class ExternalRefusedError extends Error {}
+
+/**
+ * Holds these people as they are until the transaction ends (someone being made external at this moment is seen as
+ * such) and refuses the external ones, unless `allowed` or already in (`present`). Returns those of the org.
+ */
+export async function admit(
+  trx: Database,
+  orgId: string,
+  userIds: readonly string[],
+  allowed: boolean,
+  present: readonly string[],
+): Promise<string[]> {
+  if (userIds.length === 0) return [];
+  const { rows } = await sql<{ user_id: string; external: boolean }>`
+    SELECT user_id, external FROM chat_org_people
+    WHERE org_id = ${orgId}::uuid AND user_id = ANY(${[...userIds]}::uuid[])
+    ORDER BY user_id FOR SHARE`.execute(trx);
+  const inside = new Set(present);
+  if (!allowed && rows.some((r) => r.external && !inside.has(r.user_id))) throw new ExternalRefusedError();
+  return rows.map((r) => r.user_id);
+}

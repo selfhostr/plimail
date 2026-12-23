@@ -17,7 +17,7 @@ import {
   renewBotToken,
   updateBot,
 } from '../chat/bots.ts';
-import { conversationOf, orgMemberUserIds, orgOf } from '../chat/store.ts';
+import { conversationOf, orgMemberUserIds, orgOf, placeOf } from '../chat/store.ts';
 import type { AppDeps, AppEnv } from '../env.ts';
 import type { Api } from '../route.ts';
 import { CHAT_ADMIN_REQUIRED, notFound, tell, tellConversations } from './chat.ts';
@@ -76,10 +76,12 @@ export function registerChatBotRoutes(api: Api): void {
 
   api.route(byId['chat.bots'], async (c) => {
     const userId = c.get('userId');
-    const seat = await orgOf(db, userId);
+    const seat = await placeOf(db, userId);
     if (!seat) return notFound(c);
     const channel = await botChannelOf(db, seat.orgId);
     const mine = channel ? await conversationOf(db, seat.orgId, userId, channel) : null;
+    // The bots are in their channel: an external person an admin did not put there knows of none.
+    if (seat.external && !mine) return c.json({ bots: [], channelId: null }, 200);
     return c.json({ bots: await listBots(db, seat.orgId), channelId: mine ? channel : null }, 200);
   });
 

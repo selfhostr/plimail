@@ -39,6 +39,10 @@ export const CHAT_REACTION_USERS_MAX = 10;
 export const ChatRole = z.enum(['admin', 'member']);
 export type ChatRole = z.infer<typeof ChatRole>;
 
+/** What someone is in an organisation, as the instance admin sets it (specs/api/chat.md#external-people). */
+export const ChatAdminRole = z.enum(['admin', 'member', 'external']);
+export type ChatAdminRole = z.infer<typeof ChatAdminRole>;
+
 export const ChatCardStatus = z.enum(['ok', 'warn', 'bad']);
 export type ChatCardStatus = z.infer<typeof ChatCardStatus>;
 
@@ -64,6 +68,11 @@ export const ChatMember = z.object({
   customStatus: ChatCustomStatus.nullable().optional(),
   /** The member's job title; null: none. Always sent. */
   jobTitle: z.string().nullable().optional(),
+  /**
+   * An external person (specs/api/chat.md#external-people), whose `role` is then `member`. Sent as true to the
+   * members of the organisation only, and left out in every other case. Since v2.6.
+   */
+  external: z.boolean().optional(),
 });
 export type ChatMember = z.infer<typeof ChatMember>;
 
@@ -242,6 +251,8 @@ export const ChatFeatures = z.object({
   voiceTranscription: z.boolean().optional(),
   /** Voice rooms are set up (specs/api/chat-rooms.md). Since v2.4; optional for older servers. */
   rooms: z.boolean().optional(),
+  /** The caller may make teams and voice rooms. Since v2.6; an older server leaves it out, and everyone may. */
+  createChannels: z.boolean().optional(),
 });
 export type ChatFeatures = z.infer<typeof ChatFeatures>;
 
@@ -281,7 +292,7 @@ export const ChatAdminMember = z.object({
   displayName: z.string().nullable(),
   /** The colour of the member's avatar (auth.md#avatar-colour). */
   avatarColor: AvatarColor,
-  role: ChatRole,
+  role: ChatAdminRole,
 });
 export type ChatAdminMember = z.infer<typeof ChatAdminMember>;
 
@@ -464,6 +475,7 @@ export const chatRoutes = defineRoutes([
       201: z.object({ team: ChatTeam }),
       400: ErrorBody,
       401: ErrorBody,
+      403: CodedErrorBody,
       404: NotFound,
       409: CodedErrorBody,
     },
@@ -913,7 +925,7 @@ export const chatAdminRoutes = defineRoutes([
     path: '/api/admin/chat/orgs/:id/members/:userId',
     auth: 'session',
     params: MemberParams,
-    body: z.object({ role: ChatRole }),
+    body: z.object({ role: ChatAdminRole }),
     responses: {
       200: OkBody,
       400: ErrorBody,

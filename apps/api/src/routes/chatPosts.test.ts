@@ -740,7 +740,7 @@ describe('editing a post', () => {
       const text = `salut @${row?.username as string}`;
       const byBoss = (await jsonOf(await edit(s.w, s.boss, s.a.team, s.reply.id, { text }))).message;
       expect(byBoss.mentions).toEqual([]);
-      const byAuthor = (await jsonOf(await edit(s.w, s.a.m1, s.a.team, s.reply.id, { text }))).message;
+      const byAuthor = (await jsonOf(await edit(s.w, s.a.m1, s.a.team, s.reply.id, { text: `${text} !` }))).message;
       expect(byAuthor.mentions).toEqual([s.a.m2]);
     });
 

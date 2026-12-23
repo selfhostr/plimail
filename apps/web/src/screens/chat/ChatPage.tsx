@@ -274,6 +274,8 @@ function Conversation({
   // A webhook's message is deleted by a manager of its team or by the person who made that webhook: the webhooks
   // are read only where one shows (a posts channel, or a loaded webhook message), and not for a manager.
   const hasWebhooks = useChatMe().data?.features.createChannels !== false;
+  // The rule of who edits what is the contract's: `viewer` is the caller's place in the organisation.
+  const viewer = { userId: selfId, orgAdmin: isAdmin, external: useChatMe().data?.external === true };
   const hookManager = conversation.kind === 'team' && !inBotChannel && manager;
   const showsHooks =
     conversation.kind === 'team' &&
@@ -333,7 +335,7 @@ function Conversation({
               <PostMenu
                 conversationId={id}
                 postId={openPost}
-                selfId={selfId}
+                viewer={viewer}
                 manager={hookManager}
                 mineHooks={mineHooks}
                 onDeleted={() => setOpenPost(null)}
@@ -370,6 +372,7 @@ function Conversation({
             name={title}
             members={members}
             selfId={selfId}
+            viewer={viewer}
             manager={hookManager}
             mineHooks={mineHooks}
             open={openPost}

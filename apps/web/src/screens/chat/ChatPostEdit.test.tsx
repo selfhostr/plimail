@@ -166,38 +166,125 @@ describe('editing a post', () => {
     expect(screen.getByText('(modifié)')).toBeTruthy();
   });
 
-  it('the post of someone else, of a webhook, and their replies have nothing to edit, even for a manager', async () => {
-    setMyChatRole('admin');
+  it('a member edits the post of someone else and of a webhook, from the list and the post; a reply is not theirs', async () => {
+    setMyChatRole('member');
     const user = userEvent.setup();
     const id = await makeChannel('wiki');
     const other = addPersonPost(id, 'x', { title: 'Autre' });
     addPersonPost(id, 'leur réponse', { parentId: other });
     addWebhookPost(id, 'ci', { title: 'Hook' });
     await renderApp(`/chat?c=${id}`);
-    // The row menus: delete only.
     await user.click(await screen.findByRole('button', { name: /Plus : Autre/ }));
-    expect(screen.queryByRole('menuitem', { name: 'Modifier' })).toBeNull();
-    expect(screen.getByRole('menuitem', { name: 'Supprimer le post' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Modifier' })).toBeTruthy();
     await user.keyboard('{Escape}');
     await user.click(await screen.findByRole('button', { name: /Plus : Hook/ }));
-    expect(screen.queryByRole('menuitem', { name: 'Modifier' })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Modifier' })).toBeTruthy();
     await user.keyboard('{Escape}');
-    // The open post and its reply.
+    const list = await screen.findByRole('list', { name: 'Posts' });
+    await user.click(within(list).getByRole('button', { name: /^Autre/ }));
+    await screen.findByRole('heading', { level: 2, name: 'Autre' });
+    expect(screen.getByRole('button', { name: 'Modifier le post' })).toBeTruthy();
+    // The reply is its author's, or an administrator's: a plain member has no menu on it.
+    expect(screen.queryByRole('button', { name: 'Plus' })).toBeNull();
+  });
+
+  it('an administrator edits the replies of others; the editor named in « modifié par »', async () => {
+    setMyChatRole('admin');
+    const user = userEvent.setup();
+    const id = await makeChannel('wiki');
+    const other = addPersonPost(id, 'x', { title: 'Autre' });
+    addPersonPost(id, 'leur réponse', { parentId: other });
+    await open(user, id, /^Autre/);
+    const replies = await screen.findByRole('list', { name: '1 réponse' });
+    await user.click(within(replies).getByRole('button', { name: 'Plus' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Modifier' }));
+    await user.type(await screen.findByRole('textbox', { name: 'Modifier la réponse' }), ' !{Enter}');
+    expect(await within(await screen.findByRole('list', { name: '1 réponse' })).findByText('leur réponse !')).toBeTruthy();
+    expect(screen.getByText(/^\(modifié par /)).toBeTruthy();
+    expect(screen.queryByText('(modifié)')).toBeNull();
+  });
+
+  it('an external person edits only their own post', async () => {
+    setMyChatRole('external');
+    const user = userEvent.setup();
+    const id = await makeChannel('wiki');
+    addPersonPost(id, 'x', { title: 'Autre' });
+    await send(id, { title: 'Mien', text: 'a' });
+    await renderApp(`/chat?c=${id}`);
+    await user.click(await screen.findByRole('button', { name: /Plus : Mien/ }));
+    expect(screen.getByRole('menuitem', { name: 'Modifier' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('button', { name: /Plus : Autre/ })).toBeNull();
     const list = await screen.findByRole('list', { name: 'Posts' });
     await user.click(within(list).getByRole('button', { name: /^Autre/ }));
     await screen.findByRole('heading', { level: 2, name: 'Autre' });
     expect(screen.queryByRole('button', { name: 'Modifier le post' })).toBeNull();
-    const replies = await screen.findByRole('list', { name: '1 réponse' });
-    await user.click(within(replies).getByRole('button', { name: 'Plus' }));
-    expect(screen.queryByRole('menuitem', { name: 'Modifier' })).toBeNull();
   });
 
-  it('a webhook post opened has no pencil', async () => {
+  it('a webhook post: title and text change, the card stays', async () => {
+    setMyChatRole('admin');
+    const user = userEvent.setup();
+    const id = await makeChannel('wiki');
+    const card = { title: 'Disk', status: 'warn' as const, fields: [{ label: 'Host', value: 'dev' }] };
+    const hook = addWebhookPost(id, 'Disque à 91 %', { card, title: 'Disque' });
+    await open(user, id, /^Disque/);
+    await user.click(await pencil());
+    const title = await screen.findByRole('textbox', { name: 'Titre' });
+    await user.clear(title);
+    await user.type(title, 'Disque plein');
+    await user.type(screen.getByRole('textbox', { name: 'Contenu' }), ' (corrigé)');
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    await screen.findByRole('heading', { level: 2, name: 'Disque plein' });
+    const stored = (await (await fetch(`/api/chat/conversations/${id}/posts/${hook}`)).json()) as {
+      post: { card: unknown; text: string; title: string | null; webhook: boolean };
+    };
+    expect(stored.post).toMatchObject({ card, text: 'Disque à 91 % (corrigé)', title: 'Disque plein', webhook: true });
+    expect(screen.getByText(/^\(modifié par /)).toBeTruthy();
+  });
+
+  it('a post changed meanwhile by someone else: the typed text stays, a notice says why, a second save replaces', async () => {
+    const user = userEvent.setup();
+    const id = await makeChannel('wiki');
+    const p = await send(id, { title: 'Plan', text: 'a' });
+    await open(user, id, /^Plan/);
+    await user.click(await pencil());
+    const body = await screen.findByRole('textbox', { name: 'Contenu' });
+    await user.type(body, ' + moi');
+    // Somebody else saves first.
+    await fetch(`/api/chat/conversations/${id}/messages/${p.message.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'a + eux' }),
+    });
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    expect((await screen.findByRole('alert')).textContent).toContain('modifié ce post entre-temps');
+    expect((screen.getByRole('textbox', { name: 'Contenu' }) as HTMLTextAreaElement).value).toBe('a + moi');
+    expect(await stored(id, p.message.id)).toMatchObject({ text: 'a + eux' });
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Contenu' })).toBeNull());
+    expect(await stored(id, p.message.id)).toMatchObject({ text: 'a + moi' });
+  });
+
+  it('no photo nor initials anywhere in a posts channel: list, post, replies', async () => {
+    const user = userEvent.setup();
+    const id = await makeChannel('wiki');
+    const p = await send(id, { title: 'Plan', text: 'a' });
+    await send(id, { parentId: p.message.id, text: 'une réponse' });
+    await renderApp(`/chat?c=${id}`);
+    const list = await screen.findByRole('list', { name: 'Posts' });
+    expect(list.querySelector('img, [class*="avatar"]')).toBeNull();
+    await user.click(within(list).getByRole('button', { name: /^Plan/ }));
+    const pane = (await screen.findByRole('heading', { level: 2, name: 'Plan' })).closest('[class*="postsPane"]') as HTMLElement;
+    await screen.findByRole('list', { name: '1 réponse' });
+    expect(pane.querySelector('img, [class*="avatar"]')).toBeNull();
+  });
+
+  it('a webhook post opened without a way to edit it does not exist: the pencil is there', async () => {
     const user = userEvent.setup();
     const id = await makeChannel('wiki');
     addWebhookPost(id, 'ci', { title: 'Hook' });
     await open(user, id, /^Hook/);
     await screen.findByRole('heading', { level: 2, name: 'Hook' });
-    expect(screen.queryByRole('button', { name: 'Modifier le post' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Modifier le post' })).toBeTruthy();
   });
 });

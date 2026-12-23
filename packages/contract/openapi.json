@@ -44616,6 +44616,12 @@
       "ChatEditBody": {
         "type": "object",
         "properties": {
+          "expectedEditedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "title": {
             "type": "string",
             "minLength": 1,
@@ -44993,6 +44999,24 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "editedBy": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
             ]
           },
           "deletedAt": {

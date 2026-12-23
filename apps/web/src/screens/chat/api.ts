@@ -381,10 +381,14 @@ export function useReact(conversationId: string) {
 export function useEditMessage(conversationId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { messageId: string; text: string; title?: string }) =>
+    mutationFn: (v: { messageId: string; text: string; title?: string; expectedEditedAt?: string | null }) =>
       api.call(route('chat.editMessage'), {
         params: { id: conversationId, messageId: v.messageId },
-        body: { text: v.text, ...(v.title !== undefined ? { title: v.title } : {}) },
+        body: {
+          text: v.text,
+          ...(v.title !== undefined ? { title: v.title } : {}),
+          ...(v.expectedEditedAt !== undefined ? { expectedEditedAt: v.expectedEditedAt } : {}),
+        },
       }),
     onSuccess: ({ message }) => {
       qc.setQueriesData({ queryKey: messagesKey(conversationId) }, (old: unknown) =>
@@ -408,6 +412,11 @@ export function useRemovePreview(conversationId: string) {
       qc.setQueriesData({ queryKey: messagesKey(conversationId) }, (old: unknown) =>
         replaceChatMessage(old, message),
       );
+      void qc.invalidateQueries({ queryKey: ['chat.post', { id: conversationId }] });
+    },
+    // A message changed meanwhile (409): the open post and its list read again, the editor keeps the typed text.
+    onError: () => {
+      void qc.invalidateQueries({ queryKey: postsKey(conversationId) });
       void qc.invalidateQueries({ queryKey: ['chat.post', { id: conversationId }] });
     },
   });
